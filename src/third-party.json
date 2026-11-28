@@ -1,0 +1,169 @@
+{
+  "notice": "LTspice is a trademark of Analog Devices, Inc.; Micro-Cap of Spectrum Software; MATLAB is a registered trademark of The MathWorks, Inc. nomosim (a fork of nomospice) is an independent project, not affiliated with or endorsed by them, and ships none of their files: it reads and writes the LTspice file formats for compatibility. Origin of its own parts: the built-in circuit symbols are drawn for nomospice; the Nomosim library's icons are drawn by its generator (scripts/library.py); only what an .asc file depends on follows LTspice's symbols of the same name (pin positions, pin names and order, attribute names, where their labels sit). Its default device models (1N4148, 2N3904, 2N3906) are its own estimates from public datasheet values (forward voltage, current gain, transit frequency, junction capacitances, recovery time), not taken from a vendor's or LTspice's library; its op-amp, logic-gate, switch and line models are written for nomospice. Model libraries found on the computer (LTspice's, a Micro-Cap install) are listed switched off: they come with their own terms, and the user decides whether to use them. nomosim passes no model library's text to AI clients (MCP).",
+  "included": [
+    {
+      "name": "ngspice",
+      "url": "https://ngspice.sourceforge.io",
+      "use": "Simulation engine (bundled with the Windows and macOS apps)",
+      "license": "Modified BSD; parts LGPL-2.0+, GPL-2.0+, MPL-2.0, public domain"
+    },
+    {
+      "name": "Tauri",
+      "url": "https://tauri.app",
+      "use": "App framework (Rust)",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "React",
+      "url": "https://react.dev",
+      "use": "User interface",
+      "license": "MIT"
+    },
+    {
+      "name": "CodeMirror 6",
+      "url": "https://codemirror.net",
+      "use": "The Text view's editor",
+      "license": "MIT"
+    },
+    {
+      "name": "uPlot",
+      "url": "https://github.com/leeoniya/uPlot",
+      "use": "Waveform plots",
+      "license": "MIT"
+    },
+    {
+      "name": "Zustand",
+      "url": "https://github.com/pmndrs/zustand",
+      "use": "App state",
+      "license": "MIT"
+    },
+    {
+      "name": "Tailwind CSS, tailwind-merge, clsx",
+      "url": "https://tailwindcss.com",
+      "use": "Styling",
+      "license": "MIT"
+    },
+    {
+      "name": "Lucide",
+      "url": "https://lucide.dev",
+      "use": "Icons",
+      "license": "ISC"
+    },
+    {
+      "name": "IBM Plex (via Fontsource)",
+      "url": "https://github.com/IBM/plex",
+      "use": "Fonts",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "Vite",
+      "url": "https://vite.dev",
+      "use": "Build tool (small runtime helper in the app)",
+      "license": "MIT"
+    },
+    {
+      "name": "OpenPCB",
+      "url": "https://github.com/OpenPCB-app/OpenPCB",
+      "use": "Design tokens, theme, UI primitives (code adapted)",
+      "license": "AGPL-3.0-or-later"
+    },
+    {
+      "name": "SwiftFlow",
+      "url": "https://github.com/aaurelions/SwiftFlow",
+      "use": "Canvas interaction: zoom, MiniMap, Controls (code ported)",
+      "license": "MIT"
+    },
+    {
+      "name": "rumoca",
+      "url": "https://github.com/CogniPilot/rumoca",
+      "use": "Modelica compiler, simulator and formatter; reads the classes a diagram's symbols come from",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "Modelica Standard Library 4.1.0",
+      "url": "https://github.com/modelica/ModelicaStandardLibrary",
+      "use": "Modelica classes to place and simulate (its .mo sources, bundled; without its Resources)",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "async-opcua",
+      "url": "https://github.com/FreeOpcUa/async-opcua",
+      "use": "OPC UA server coupling of a running model",
+      "license": "MPL-2.0"
+    },
+    {
+      "name": "Z3 (and its Rust bindings z3.rs)",
+      "url": "https://github.com/Z3Prover/z3",
+      "use": "places faceplates over the diagram without overlaps",
+      "license": "MIT"
+    },
+    {
+      "name": "libloading",
+      "url": "https://github.com/nagisa/rust_libloading",
+      "use": "Loads the ngspice library",
+      "license": "ISC"
+    },
+    {
+      "name": "serde, serde_json",
+      "url": "https://serde.rs",
+      "use": "Data exchange",
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "LLVM OpenMP runtime",
+      "url": "https://openmp.llvm.org",
+      "use": "Windows: needed by ngspice.dll",
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "name": "libsndfile",
+      "url": "https://github.com/libsndfile/libsndfile",
+      "use": "Windows: needed by ngspice.dll",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "libsamplerate",
+      "url": "https://github.com/libsndfile/libsamplerate",
+      "use": "Windows: needed by ngspice.dll",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "About 370 further Rust crates",
+      "url": "",
+      "use": "Dependencies of Tauri, rumoca and the above",
+      "license": "MIT, Apache-2.0, ISC, BSD, Zlib, Unicode-3.0, MPL-2.0"
+    }
+  ],
+  "external": [
+    {
+      "name": "Git",
+      "url": "https://git-scm.com",
+      "use": "Version history: runs the installed git",
+      "license": "GPL-2.0"
+    },
+    {
+      "name": "tar / unzip",
+      "url": "",
+      "use": "Micro-Cap library: unpacking the archive the user chose (system tools)",
+      "license": "BSD-2-Clause / Info-ZIP"
+    },
+    {
+      "name": "WebView2 (Windows), WebKit (macOS, Linux)",
+      "url": "",
+      "use": "The system's web view",
+      "license": "Microsoft license; LGPL-2.1 and BSD"
+    },
+    {
+      "name": "LTspice (Analog Devices)",
+      "url": "https://www.analog.com/ltspice",
+      "use": "Optional: a local installation's symbols are read, its model library once the user switches it on",
+      "license": "Proprietary (Analog Devices); not distributed with nomosim"
+    },
+    {
+      "name": "Micro-Cap 12 (Spectrum Software)",
+      "url": "https://spectrum-soft.com/download/download.shtm",
+      "use": "Optional: model library unpacked from the CD archive (mc12cd.zip) the user chooses",
+      "license": "Freeware since 2019; its models carry their makers' terms; not distributed with nomosim"
+    }
+  ]
+}

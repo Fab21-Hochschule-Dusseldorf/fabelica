@@ -1,0 +1,23 @@
+Version 4
+SymbolType CELL
+LINE Normal 16 0 16 24
+LINE Normal 16 42 16 64
+LINE Normal 4 24 28 24
+LINE Normal 28 24 16 42
+LINE Normal 16 42 4 24
+LINE Normal 4 42 28 42
+LINE Normal 4 42 4 37
+LINE Normal 4 37 0 37
+LINE Normal 28 42 28 47
+LINE Normal 28 47 32 47
+WINDOW 0 24 0 Left 2
+WINDOW 3 24 64 Left 2
+SYMATTR Prefix D
+PIN 16 0 NONE 0
+PINATTR PinName +
+PINATTR SpiceOrder 1
+PIN 16 64 NONE 0
+PINATTR PinName -
+PINATTR SpiceOrder 2
+SYMATTR Value D
+SYMATTR Description Schottky diode

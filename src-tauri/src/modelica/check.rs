@@ -1,0 +1,247 @@
+//! Checking a diagram's text as a run would compile it: the quick check after each edit and the full
+//! one, in rumoca sessions kept between checks (their libraries loaded once).
+
+use super::*;
+
+/// A Modelica diagram's text checked as a run compiles it: nothing wrong, what
+/// it is (its equations, unknowns, states); else what is wrong, where in the text if it is there.
+/// The sessions checks compile in, kept for the next one, one per set of source roots (a few:
+/// windows of other packages or libraries do not take each other's): their roots (MSL among them)
+/// loaded once. Made anew when a file of a library folder changed, and after many checks (what
+/// one keeps grows). A check of roots whose session another check has out waits for it (a quick
+/// check during a full one: else it would read the libraries anew).
+pub(super) struct KeptSet {
+    pub(super) free: Vec<Kept>,
+    /// the roots of the sessions out, since when, for how many seconds at most they hold up others
+    busy: Vec<(Vec<String>, std::time::Instant, u64)>,
+}
+pub(super) static KEPT: std::sync::Mutex<KeptSet> = std::sync::Mutex::new(KeptSet { free: Vec::new(), busy: Vec::new() });
+static KEPT_BACK: std::sync::Condvar = std::sync::Condvar::new();
+pub(super) struct Kept {
+    roots: Vec<String>,
+    /// the .mo files of the folders that can change (not the bundled MSL): their paths, times and
+    /// sizes, hashed
+    files: u64,
+    uses: u32,
+    pub(super) session: rumoca::Session,
+}
+
+/// Roots' session given back when a check is done, also when rumoca panicked in it (its session
+/// then lost, the next check makes one).
+struct Out(Vec<String>, std::time::Instant);
+impl Drop for Out {
+    fn drop(&mut self) {
+        let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = g.busy.iter().position(|r| r.0 == self.0 && r.1 == self.1) {
+            g.busy.remove(i);
+        }
+        KEPT_BACK.notify_all();
+    }
+}
+
+/// The .mo files of folders, their paths, times and sizes hashed (a file replaced by an older one
+/// too): scanned for each check, not kept for a while (a file saved meanwhile would be missed; a
+/// library's thousand files take milliseconds).
+fn files_of<'a>(dirs: impl Iterator<Item = &'a std::path::PathBuf>, own: Option<&std::path::Path>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut paths = vec![];
+    for d in dirs {
+        mo_files(d, &mut paths, 0, 20000);
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    // (the diagram's own file, in its package's folder: its text is the editor's, saved or not)
+    for p in paths.iter().filter(|p| Some(p.as_path()) != own) {
+        p.hash(&mut h);
+        if let Ok(m) = p.metadata() {
+            (m.modified().ok(), m.len()).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// `f` with the kept session of these roots, their changeable folders' files as `files` hashes them
+/// ([files_of]). One that another compile has out is waited for.
+fn with_kept<R>(roots: &[String], files: u64, f: impl FnOnce(&mut rumoca::Session) -> R) -> R {
+    let found = {
+        let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        // (for a check out less than half a minute, three for a new session parsing the libraries,
+        // a minute after rumoca's update: one stuck in rumoca holds up no later ones, which make
+        // a session of their own)
+        let young = |g: &KeptSet| g.busy.iter().any(|(r, at, most)| r == roots && at.elapsed().as_secs() < *most);
+        while young(&g) {
+            g = KEPT_BACK.wait_timeout(g, std::time::Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        let now = std::time::Instant::now();
+        let found = g.free.iter().position(|k| k.roots == roots).map(|i| g.free.remove(i)).filter(|k| k.files == files && k.uses < 200);
+        g.busy.push((roots.to_vec(), now, if found.is_some() { 30 } else { 180 }));
+        (found, now)
+    };
+    let (found, now) = found;
+    let out = Out(roots.to_vec(), now);
+    let mut k = found.unwrap_or_else(|| Kept { roots: roots.to_vec(), files, uses: 0, session: rumoca::Session::new(rumoca::SessionConfig::default()) });
+    k.uses += 1;
+    let r = f(&mut k.session);
+    {
+        let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        // (one of these roots given back meanwhile by another check: this one, the newer, instead)
+        g.free.retain(|o| o.roots != k.roots);
+        g.free.insert(0, k);
+        g.free.truncate(3);
+    }
+    drop(out);
+    r
+}
+
+/// `f` with the kept session of these roots if it is free now; None while another compile has it
+/// out or none is kept.
+fn with_kept_if_free<R>(roots: &[String], files: u64, f: impl FnOnce(&mut rumoca::Session) -> R) -> Option<R> {
+    let (mut k, now) = {
+        let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if g.busy.iter().any(|(r, ..)| r == roots) {
+            return None;
+        }
+        let i = g.free.iter().position(|k| k.roots == roots && k.files == files && k.uses < 200)?;
+        let now = std::time::Instant::now();
+        g.busy.push((roots.to_vec(), now, 30));
+        (g.free.remove(i), now)
+    };
+    let out = Out(roots.to_vec(), now);
+    k.uses += 1;
+    let r = f(&mut k.session);
+    {
+        let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        g.free.retain(|o| o.roots != k.roots);
+        g.free.insert(0, k);
+        g.free.truncate(3);
+    }
+    drop(out);
+    Some(r)
+}
+
+/// The last compiles by what they compiled (the roots, their folders' files, the model, its
+/// text), and those under way: the check and the run compile the same text, so a run of a
+/// diagram the check has compiled, and a run started again, compile nothing.
+struct Compiles {
+    done: Vec<(u64, Arc<rumoca::CompilationResult>)>,
+    under_way: Vec<u64>,
+}
+static COMPILES: std::sync::Mutex<Compiles> = std::sync::Mutex::new(Compiles { done: Vec::new(), under_way: Vec::new() });
+static COMPILED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// A compile under way, over when this goes (also where rumoca panicked in it): who waits for it
+/// looks again.
+struct UnderWay(u64);
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        COMPILES.lock().unwrap_or_else(|e| e.into_inner()).under_way.retain(|k| *k != self.0);
+        COMPILED.notify_all();
+    }
+}
+
+/// `all`'s model `model` compiled, or as it was compiled before. A run started while the check
+/// of the same text still compiles waits for that and takes its result; a compile of another
+/// text goes into the kept session of these roots (the check's: `wait`, it waits for it) or,
+/// while that is out, by itself.
+pub(super) fn compile_kept<'a>(roots: &[String], changeable: impl Iterator<Item = &'a std::path::PathBuf>, own: Option<&std::path::Path>, model: &str, all: &str, wait: bool) -> Result<Arc<rumoca::CompilationResult>, rumoca::CompilerError> {
+    use std::hash::{Hash, Hasher};
+    let files = files_of(changeable, own);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (roots, files, model, all).hash(&mut h);
+    let key = h.finish();
+    let _mine = {
+        let mut g = COMPILES.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(c) = g.done.iter().find(|c| c.0 == key) {
+                return Ok(c.1.clone());
+            }
+            if !g.under_way.contains(&key) {
+                break;
+            }
+            g = COMPILED.wait_timeout(g, std::time::Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        g.under_way.push(key);
+        UnderWay(key)
+    };
+    let compile = |s: &mut rumoca::Session| rumoca::Compiler::new().model(model).source_roots(roots).compile_str_in(s, all, "diagram.mo");
+    let c = Arc::new(match wait {
+        true => with_kept(roots, files, compile),
+        false => with_kept_if_free(roots, files, compile).unwrap_or_else(|| rumoca::Compiler::new().model(model).source_roots(roots).compile_str(all, "diagram.mo")),
+    }?);
+    let mut g = COMPILES.lock().unwrap_or_else(|e| e.into_inner());
+    g.done.insert(0, (key, c.clone()));
+    g.done.truncate(2);
+    Ok(c)
+}
+
+/// The quick check of a diagram's text, after each edit: rumoca's editor diagnostics in the kept
+/// session (about half a second), names that resolve nowhere and types that do not fit, at their
+/// places in the text. Not the model's size, balance or warnings: those are check_model's (some
+/// seconds). The libraries' own documents' diagnostics, lenient where a compile is strict, are
+/// left out; so is all of it when rumoca cannot say (the full check will).
+pub fn quick_check(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Problem> {
+    let syn = syntax(text);
+    if !syn.is_empty() {
+        return syn;
+    }
+    let lead = text.len() - text.trim_start_matches('\u{feff}').len();
+    let p = match prepare(&load(text), dir, libs, false) {
+        Ok(p) => p,
+        Err(e) => return vec![Problem::of(e)],
+    };
+    let (all, model) = p.compiled();
+    let roots = roots_with_library(&p.root, libs);
+    let place = placer(&p, lead);
+    let own = dir.map(|d| d.join(format!("{}.mo", p.name.rsplit('.').next().unwrap_or(&p.name))));
+    let Ok(d) = with_kept(&roots, files_of(libs.iter().chain(&p.root), own.as_deref()), |s| rumoca::Compiler::new().model(&model).source_roots(&roots).diagnostics_in(s, &all, "diagram.mo")) else { return vec![] };
+    d.diagnostics
+        .iter()
+        .filter_map(|x| {
+            let severity = match x.severity {
+                rumoca_core::DiagnosticSeverity::Error => "error",
+                rumoca_core::DiagnosticSeverity::Warning => "warning",
+                _ => return None,
+            };
+            let (a, b) = x.labels.first().and_then(&place)?;
+            Some(Problem { severity, code: x.code.clone(), notes: x.notes.clone(), ..Problem::at(text, a, b, x.message.clone()) })
+        })
+        .chain(calls_left_out(text))
+        .collect()
+}
+
+/// A model checked: what it is (its name, equations, unknowns, states), and its warnings.
+#[derive(Serialize, Debug)]
+pub struct Checked {
+    pub summary: String,
+    pub problems: Vec<Problem>,
+}
+
+pub fn check_model(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Checked, Vec<Problem>> {
+    let syn = syntax(text);
+    if !syn.is_empty() {
+        return Err(syn);
+    }
+    let lead = text.len() - text.trim_start_matches('\u{feff}').len();
+    // (as a run compiles it, the switches of its signals forced by hand among it: the run takes
+    // this compile)
+    let p = prepare(&load(text), dir, libs, true).map_err(|e| vec![Problem::of(e)])?;
+    let (all, model) = p.compiled();
+    let roots = roots_with_library(&p.root, libs);
+    let place = placer(&p, lead);
+    let broken = p.broken.iter().map(|b| Problem::of(b.clone()));
+    let placed = |label: Option<&rumoca_core::Label>, message: &str| match label.and_then(&place) {
+        Some((a, b)) => Problem::at(text, a, b, message.to_string()),
+        None => Problem::of(said(message)),
+    };
+    let own = dir.map(|d| d.join(format!("{}.mo", p.name.rsplit('.').next().unwrap_or(&p.name))));
+    match compile_kept(&roots, libs.iter().chain(&p.root), own.as_deref(), &model, &all, true) {
+        Ok(c) => {
+            let b = &c.balance_detail;
+            let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
+            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations(), b.unknowns(), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).collect() })
+        }
+        Err(rumoca::CompilerError::CompileDiagnosticsError { failures, .. }) if !failures.is_empty() => {
+            Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label.as_ref(), &f.error) }).chain(broken).collect())
+        }
+        Err(e) => Err(std::iter::once(Problem::of(said(&format!("{e:#}")))).chain(broken).collect()),
+    }
+}

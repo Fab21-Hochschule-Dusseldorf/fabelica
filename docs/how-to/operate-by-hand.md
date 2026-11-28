@@ -1,0 +1,44 @@
+# Operate a plant by hand
+
+In **Real time** the diagram is the operator's screen (try it on the example [TankWithPlc](../examples/tanks-and-levels.md#tankwithplc)): the symbols show the plant's state, a click opens a part's faceplate, the diagram's inputs have controls, and any signal can be forced by hand (manual mode). Start a run first: choose **Real time** and press ++cmd+enter++ (see [Run, pace and take snapshots](run-and-snapshots.md)).
+
+## Watch the plant
+
+While the run goes, the symbols show what their icons say: a valve's opening, a pump running (green), a tank's level as a fill and in %, a transmitter's value. Connectors nothing is connected to are left out, and so are the circles of the fluid, heat and measuring ports: the lines meet the symbols, a signal's arrow stays.
+
+## Open a faceplate
+
+1. Click a part, or right-click it and choose **Faceplate**.
+2. The faceplate opens beside the part, apart from the others, and shows the part's values as the run goes: → marks an input, ← an output.
+3. Drag it by its head to move it; **×** closes it. Open as many as you like; a click on a part whose faceplate is open brings that one to the top.
+
+## Set the diagram's inputs
+
+The diagram's own input connectors (a `RealInput` or `BooleanInput` placed in the diagram: what a PLC sets) have a control beside them while the run goes:
+
+- a binary input a switch: click it to turn it on or off;
+- an analog input a slider from its **min** to its **max** (set as the connector's modifiers, such as `min = 0, max = 100`, or `min = -10, max = 10` for a voltage; without them from 0 to its start value, to 1 at least, which suits few inputs: give an input you steer by hand its range): drag it or click where you want it.
+
+The bottom panel's **Signals** tab (++cmd+l++) lists all of the diagram's signals: name, direction, type, OPC UA node (with PROFINET: channel) and value. For an input, type a value under **Set** and press ++enter++, or tick a binary one.
+
+With a PLC coupled the PLC writes these inputs too: as an [OPC UA](opc-ua.md) server, its next change counts again; as an OPC UA client or over PROFINET, its value within a second (each is read anew once a second). To hold a value against the PLC, force it.
+
+## Force a signal by hand
+
+Forcing overrides what is seen; the equations under it go on. What the model or the PLC says no longer counts until you release it.
+
+1. Find the hand button: in a faceplate beside a signal connector or a value that can be forced, or in the **Signals** tab's **By hand** column.
+2. Click it. The signal is forced, at its value now.
+3. Type the value it should have and press ++enter++, or tick a binary one.
+4. Click the hand again to release it: the model's or the PLC's value counts again.
+
+A forced value is shown in orange, its row marked; in a faceplate, pointing at it says the model's own value. A new run starts with nothing forced.
+
+What can be forced:
+
+- a signal connection from an output to an input, analog or binary: forced where it goes in, so the part that reads it sees the forced value. Forcing a part's output forces every connection it feeds;
+- a part's input that nothing is connected to: its preset or the value given in the Properties panel;
+- a value a part's class works out, such as a tank's `level`: what reads it (an indicator, and through it the PLC) sees the forced value, while the tank itself goes on filling or emptying;
+- the diagram's own signals: an input forces the connections it feeds, an output what the PLC reads.
+
+In **Simulate**, while a paced run goes, the same hand buttons are in the **Model · variables** tree.

@@ -1,0 +1,4565 @@
+//! modelica.rs's tests: its parser and writer, its symbols, its runs; and, the larger part, the
+//! Nomosim library's blocks and the examples against what they are to do.
+use super::*;
+
+const TANK: &str = include_str!("../../../examples/TankWithPlc.mo");
+
+#[test]
+fn values() {
+    let v = parse_value("Placement(transformation(origin = {-90, 30}, extent = {{-10, -10}, {10, 10}}, rotation = -90))");
+    let tr = v.get("transformation").unwrap();
+    assert_eq!(tr.get("origin").and_then(V::nums), Some(vec![-90.0, 30.0]));
+    assert_eq!(tr.get("extent").and_then(V::pts), Some(vec![(-10.0, -10.0), (10.0, 10.0)]));
+    assert_eq!(tr.get("rotation").and_then(V::num), Some(-90.0));
+    assert_eq!(parse_value("2*x"), V::Other);
+    assert!(parse_value("Line(points = {{0, 0}, {1, 2}}, pattern = LinePattern.Dash)").get("pattern").unwrap().is_ref("Dash"));
+}
+
+#[test]
+fn placements_round_trip() {
+    // every orientation and a size survive Modelica → canvas → Modelica
+    for q in 0..4 {
+        for fx in [1.0, -1.0] {
+            let (w, h) = (20.0 * fx, 10.0);
+            let text = format!("transformation(origin = {{6, -4}}, extent = {{{{{}, {}}}, {{{}, {}}}}}, rotation = {})", -w, -h, w, h, q * 90);
+            let p = place_of(&parse_value(&text)).unwrap();
+            assert_eq!(place_of(&parse_value(&transformation(&p))).unwrap(), p, "{text}");
+        }
+    }
+    // an extent off the origin: the anchor is its centre
+    let p = place_of(&parse_value("transformation(extent = {{40, 20}, {60, 40}})")).unwrap();
+    assert_eq!((p.x, p.y, p.rot.as_str()), (400, -240, "R0"));
+}
+
+#[test]
+fn diagram_items_and_unchanged_file() {
+    let items = load(TANK);
+    assert_eq!(write(&items).unwrap(), TANK, "nothing edited: the very same file");
+    let syms: Vec<_> = items.iter().filter(|i| matches!(i, Item::Sym { .. })).collect();
+    let conns = items.iter().filter(|i| matches!(i, Item::Conn { .. })).count();
+    assert_eq!((syms.len(), conns), (18, 16));
+    let by = |n: &str| syms.iter().find_map(|i| match i { Item::Sym { attrs, x, y, rot, .. } if attrs["InstName"] == n => Some((*x, *y, rot.clone(), attrs.clone())), _ => None }).unwrap();
+    assert_eq!(by("feed").0, -800);
+    assert_eq!(by("feed").3["Modifiers"], "Pressure = 3, Temperature = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater");
+    assert_eq!(by("sink").2, "M0", "a reversed extent mirrors");
+    assert_eq!(by("tank").3["MoScale"], "2 2");
+    assert_eq!(by("H101_Q").2, "R270", "rotation 90: a quarter turn counter-clockwise on screen");
+}
+
+/// A tool, not a check: the pins each connection of the diagram in $PINS_FILE names, in Modelica's
+/// coordinates (`PIN a x y b x y`), to draw an example's lines by script (vectors' elements not).
+#[test]
+#[ignore]
+fn pins_of_a_diagram() {
+    let lib = MoLib::for_dir(None, &[]);
+    let items = load(&std::fs::read_to_string(std::env::var("PINS_FILE").unwrap()).unwrap());
+    let pin = |r: &str| -> Option<(f64, f64)> {
+        let (inst, pin) = r.split_once('.')?;
+        let Some(Item::Sym { sym, x, y, rot, attrs, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { return None };
+        let p = lib.symbol(sym)?.pins.into_iter().find(|p| p.name == pin)?;
+        let k = sym_place(*x, *y, rot, attrs);
+        let (dx, dy) = xform(rot, (p.x as f64 * k.kx).round() as i32, (p.y as f64 * k.ky).round() as i32);
+        Some(((x + dx) as f64 / K, -((y + dy) as f64) / K))
+    };
+    for it in &items {
+        if let Item::Conn { a, b, .. } = it {
+            let f = |p: Option<(f64, f64)>| p.map_or("? ?".to_string(), |(x, y)| format!("{x} {y}"));
+            println!("PIN {a} {} {b} {}", f(pin(a)), f(pin(b)));
+        }
+    }
+}
+
+/// Each connection's ends lie on the pins it names, in every example of the Nomosim library: placements,
+/// orientations, sizes and the symbols' pins agree.
+#[test]
+fn connections_end_on_their_pins() {
+    let lib = MoLib::for_dir(None, &[]);
+    for (file, text) in EXAMPLES {
+    let items = load(text);
+    assert_eq!(write(&items).unwrap(), text, "{file}: nothing edited: the very same file");
+    // (a vector's element: at its height over the part's (a tank's ShellLength, a reactor's
+    // Height), PortHeights or MeasuringPointHeights as it sets them, else its class's: a
+    // drum's feed at its bottom, its steam at its top)
+    let frac = |attrs: &BTreeMap<String, String>, sym: &str, v: &str, i: usize| -> f64 {
+        let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let after = |k: &str| mods.split(&format!("{k} = ")).nth(1).map(str::to_string);
+        let h = after("ShellLength").or_else(|| after("Height")).and_then(|r| r.split(|c| c == ',' || c == ')').next().and_then(|x| x.trim().parse::<f64>().ok())).unwrap_or(1.0);
+        let list = after(if v == "N" { "PortHeights" } else { "MeasuringPointHeights" }).and_then(|r| r.strip_prefix('{').and_then(|r| r.split('}').next()).map(|l| l.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).collect::<Vec<_>>()));
+        match list {
+            Some(l) => l[i - 1] / h,
+            None if sym.ends_with("SteamDrum") && v == "N" => [0.0, 1.0][i - 1],
+            None => 0.0,
+        }
+    };
+    let pin = |r: &str| -> (i32, i32) {
+        let (inst, pin) = r.split_once('.').unwrap_or((r, ""));
+        let Some(Item::Sym { sym, x, y, rot, attrs, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { panic!("{inst}") };
+        let d = lib.symbol(sym).unwrap_or_else(|| panic!("symbol {sym}"));
+        let (pin, el) = pin.split_once('[').map_or((pin, None), |(n, i)| (n, i.trim_end_matches(']').parse::<usize>().ok()));
+        let p = d.pins.iter().find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
+        // (a vector without heights of its own, a step chain's Transition[i]: spread evenly over
+        // its size, as the canvas places them)
+        let size = || attrs.get("Modifiers").and_then(|m| m.split(", ").find_map(|m| m.strip_prefix(&format!("{} = ", p.dim))).and_then(|n| n.parse::<f64>().ok()))
+            .or_else(|| d.params.iter().find(|q| q.0 == p.dim).and_then(|q| q.1.parse::<f64>().ok())).unwrap_or_else(|| panic!("{r}: its size"));
+        let (px, py) = match el {
+            Some(i) => { let f = if p.along.is_empty() { (i as f64 - 0.5) / size() } else { frac(attrs, sym, pin, i) }; (p.seg[0] + f * (p.seg[2] - p.seg[0]), p.seg[1] + f * (p.seg[3] - p.seg[1])) }
+            None => (p.x as f64, p.y as f64),
+        };
+        let k = sym_place(*x, *y, rot, attrs);
+        let (dx, dy) = xform(rot, (px * k.kx).round() as i32, (py * k.ky).round() as i32);
+        (x + dx, y + dy)
+    };
+    for it in &items {
+        // (a connect without a line: drawn from its pins, nothing to check)
+        if let Item::Conn { a, b, p, .. } = it.clone() {
+            if p.len() < 4 {
+                continue;
+            }
+            let (a, b) = (&a, &b);
+            assert_eq!(pin(a), (p[0], p[1]), "{file}: {a} – {b}: start");
+            assert_eq!(pin(b), (p[p.len() - 2], p[p.len() - 1]), "{file}: {a} – {b}: end");
+        }
+    }
+    }
+}
+
+#[test]
+fn icons_carry_their_dynamic_graphics() {
+    let lib = MoLib::for_dir(None, &[]);
+    let bare = |e: &str| e.split_whitespace().collect::<String>();
+    // (the tank's level: a fill whose extent follows level/ShellLength, in symbol coordinates by m)
+    let tank = lib.symbol("Nomosim.Process.Vessels.StorageTank").unwrap();
+    let fill = tank.mo.iter().find(|s| s.dynamic.iter().any(|(a, _)| a == "extent")).expect("the level's fill");
+    assert_eq!((fill.k, fill.p.len(), fill.m.map(|m| (m[0], m[3]))), ("rect", 4, Some((0.8, -0.8))));
+    assert!(fill.dynamic.iter().any(|(_, e)| bare(e).contains("level/Height")), "{:?}", fill.dynamic);
+    // (the valve's position: an empty text until a run says it; its halves green when open)
+    let v = lib.symbol("Nomosim.Process.Valves.ControlValve").unwrap();
+    assert!(v.mo.iter().any(|s| s.k == "text" && s.text.is_empty() && s.dynamic.iter().any(|(a, e)| a == "textString" && bare(e).contains("String(Position"))));
+    assert!(v.mo.iter().filter(|s| s.dynamic.iter().any(|(a, _)| a == "fillColor")).count() == 2);
+    // (its ports N and measuring points M: vectors as many as their sizes say, along its walls
+    // from the bottom up, at their heights; the measuring points analog signals)
+    let n = tank.pins.iter().find(|p| p.name == "N").unwrap();
+    assert_eq!((n.dim.as_str(), n.along.as_str(), n.seg.clone(), n.medium.as_str()), ("NumberOfPorts", "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height", vec![-72.0, 72.0, -72.0, -72.0], "Medium"));
+    let m = tank.pins.iter().find(|p| p.name == "M").unwrap();
+    assert_eq!((m.dim.as_str(), m.along.as_str(), m.seg.clone(), m.domain.as_str()), ("NumberOfMeasuringPoints", "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height", vec![72.0, 72.0, 72.0, -72.0], "real"));
+    // (its parameters as the properties show them: the protected ones not)
+    let ps: Vec<_> = tank.params.iter().map(|p| (p.0.as_str(), p.1.as_str())).collect();
+    assert!(ps.contains(&("NumberOfPorts", "1")) && ps.iter().any(|p| p.0 == "PortHeights") && !ps.iter().any(|p| p.0 == "heights"), "{ps:?}");
+    let el: Vec<_> = tank.mo.iter().filter(|s| s.pin == "N").collect();
+    assert!(!el.is_empty() && el.iter().all(|s| s.p.iter().all(|v| v.abs() <= 8.001)), "an element's look about the origin: {el:?}");
+    // (a drive's run times: inputs with presets, the properties' placeholders)
+    let d = lib.symbol("Nomosim.Automation.Drives.ValveDrive").unwrap();
+    let start = |n: &str| d.pins.iter().find(|p| p.name == n).map(|p| (p.start.clone(), p.dir.clone())).unwrap();
+    assert_eq!((start("TOpen"), start("Open"), start("Y")), (("10".to_string(), "in".to_string()), (String::new(), "in".to_string()), (String::new(), "out".to_string())));
+}
+
+#[test]
+fn symbols_have_domains() {
+    let lib = MoLib::for_dir(None, &[]);
+    let v = lib.symbol("Nomosim.Process.Valves.ControlValve").unwrap();
+    let dom = |n: &str| v.pins.iter().find(|p| p.name == n).map(|p| (p.x, p.y, p.domain.clone()));
+    assert_eq!(dom("A"), Some((-80, 0, "fluid".into())));
+    assert_eq!(dom("B"), Some((80, 0, "fluid".into())));
+    assert_eq!(dom("Position"), Some((0, -64, "real".into())));
+    assert!(v.mo.iter().any(|s| s.k == "poly") && v.mo.iter().any(|s| s.text == "%name"));
+    let pump = lib.symbol("Nomosim.Process.Pumps.Pump").unwrap();
+    assert_eq!(pump.pins.iter().find(|p| p.name == "Speed").map(|p| p.domain.as_str()), Some("real"));
+    let input = lib.symbol("Nomosim.Interfaces.RealInput").unwrap();
+    assert_eq!((input.pins.len(), input.pins[0].domain.as_str()), (1, "real"));
+    assert!(!input.mo.is_empty(), "a connector draws its own icon");
+    assert!(lib.symbol("Nomosim.Nothing").is_none());
+    assert_eq!(v.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["Characteristic", "Kvs", "Kv0", "CharacteristicPoints"], "its parameters");
+    let classes = lib.classes();
+    assert!(classes.iter().any(|c| c.0 == "Nomosim.Process.Pumps.Pump" && c.2 == "model") && classes.iter().any(|c| c.0 == "Nomosim.Interfaces.BooleanInput" && c.2 == "signal"));
+    assert!(!classes.iter().any(|c| c.0 == "Nomosim.Interfaces.FluidPort" || c.0 == "Nomosim"));
+}
+
+#[test]
+fn edits_touch_only_their_statement() {
+    let mut items = load(TANK);
+    for it in items.iter_mut() {
+        match it {
+            Item::Sym { attrs, x, .. } if attrs["InstName"] == "feed" => *x -= 16,
+            Item::Sym { attrs, .. } if attrs["InstName"] == "v101" => _ = attrs.insert("Modifiers".into(), "Kvs = 4".into()),
+            Item::Conn { a, p, .. } if a == "feed.A" => p[0] -= 16,
+            _ => {}
+        }
+    }
+    let out = write(&items).unwrap();
+    let changed: Vec<(&str, &str)> = TANK.lines().zip(out.lines()).filter(|(a, b)| a != b).collect();
+    assert_eq!(changed.len(), 3, "{changed:#?}");
+    assert!(out.contains("Nomosim.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) \"Feed at 3 bar, 60 degC\" annotation(Placement(transformation(origin = {-102, 30}, extent = {{-10, -10}, {10, 10}})));"), "{out}");
+    assert!(out.contains("Nomosim.Process.Valves.ControlValve v101(Kvs = 4) annotation"));
+    assert!(out.contains("connect(feed.A, v101.A) annotation(Line(points = {{-92, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));"));
+    assert_eq!(write(&load(&out)).unwrap(), out);
+}
+
+#[test]
+fn new_items_go_where_they_belong() {
+    let mut items = load(TANK);
+    items.push(Item::Sym { sym: "Nomosim.Process.Valves.ControlValve".into(), x: 0, y: 160, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "v103".into())]), extra: vec![] });
+    items.push(Item::Conn { a: "v102.B".into(), b: "v103.A".into(), p: vec![480, 80, 480, 160], extra: vec![], ap: String::new() });
+    let out = write(&items).unwrap();
+    let v103 = out.find("Nomosim.Process.Valves.ControlValve v103 annotation(Placement(transformation(origin = {0, -20}, extent = {{-10, -10}, {10, 10}})));").expect("component written");
+    let conn = out.find("connect(v102.B, v103.A) annotation(Line(points = {{60, -10}, {60, -20}}));").expect("connection written");
+    assert!(v103 < out.find("equation").unwrap() && conn > out.rfind("connect(pump_ACT.IsRunning").unwrap() && conn < out.find("annotation(experiment").unwrap());
+    let again = load(&out);
+    assert_eq!(again.iter().filter(|i| matches!(i, Item::Sym { .. })).count(), 19);
+    assert_eq!(write(&again).unwrap(), out);
+    // a model without equations gets a section
+    let bare = "model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nend M;\n";
+    let mut items = load(bare);
+    items.push(Item::Conn { a: "p.A".into(), b: "p.B".into(), p: vec![], extra: vec![], ap: String::new() });
+    assert_eq!(write(&items).unwrap(), "model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(p.A, p.B);\nend M;\n");
+}
+
+#[test]
+fn renames_and_duplicates() {
+    let mut items = load(TANK);
+    let k = items.iter().position(|i| matches!(i, Item::Sym { attrs, .. } if attrs["InstName"] == "V101_Y")).unwrap();
+    let mut copy = items[k].clone();
+    if let Item::Sym { attrs, .. } = &mut items[k] {
+        attrs.insert("InstName".into(), "V101_SET".into());
+    }
+    if let Item::Sym { attrs, x, .. } = &mut copy {
+        attrs.insert("InstName".into(), "U1".into());
+        *x += 160;
+    }
+    items.push(copy); // (after the file's last text, as a duplicate is)
+    let c = items.iter().find(|i| matches!(i, Item::Conn { .. })).unwrap().clone();
+    items.push(c);
+    let out = write(&items).unwrap();
+    assert!(out.contains(r#"Nomosim.Interfaces.RealInput V101_SET(start = 100, min = 0, max = 100) "PLC: V101 position set point in %" annotation"#), "a rename keeps the modifiers and the description");
+    // (and a connection renamed with it keeps its line as written)
+    let mut items2 = load(TANK);
+    for it in items2.iter_mut() {
+        if let Item::Conn { b, .. } = it {
+            if b == "v101_ACT.Value" {
+                *b = "drive.Value".into();
+            }
+        }
+    }
+    assert!(write(&items2).unwrap().contains("connect(V101_Y, drive.Value) annotation(Line(points = {{-87.75, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));"));
+    let u1 = out.find("Nomosim.Interfaces.RealInput U1(start = 100, min = 0, max = 100) annotation(Placement(transformation(origin = {-67.75, 51.125}, extent = {{-2, -2}, {2, 2}})));").expect("the duplicate is declared");
+    assert!(u1 < out.find("equation").unwrap());
+    assert!(out.trim_end().ends_with("end TankWithPlc;") && out.matches("connect(water.A").count() == 1, "nothing after the end, no connection twice");
+}
+
+#[test]
+fn refuses_what_it_cannot_write() {
+    let mut items = load(TANK);
+    items.push(Item::Wire { x1: 0, y1: 0, x2: 16, y2: 0 });
+    assert!(write(&items).is_err());
+    let mut items = load(NOMOSIM_LIB);
+    items.push(Item::Conn { a: "a.p".into(), b: "b.p".into(), p: vec![], extra: vec![], ap: String::new() });
+    assert!(write(&items).is_err(), "a package has no place for it");
+}
+
+/// Connections inside blocks are the blocks': nested ones, an `if` after `then` or `else`, and
+/// an expression's `if` (no block) do not hide the diagram's connections after them.
+#[test]
+fn blocks_hide_no_connections() {
+    // (a comparison's `=` is no equation's: `if n == 1 then if b then …`)
+    let cmp = "model M\nequation\n  if n == 1 then if b then x = 1; end if; end if;\n  if x >= 1 then for i in 1:2 loop y[i] = 0; end for; end if;\n  connect(a1.p, b1.p);\nend M;\n";
+    assert_eq!(load(cmp).into_iter().filter(|i| matches!(i, Item::Conn { .. })).count(), 1);
+    let src = "model M\n  Real y, y2;\n  Boolean a, c;\nequation\n  when c then\n    if a then\n      y = 1;\n    else\n      y = 0;\n    end if;\n  end when;\n  for i in 1:2 loop\n    for j in 1:2 loop\n      connect(x[i].p, x[j].n);\n    end for;\n  end for;\n  y2 = if a then 1 else if c then 2 else 3;\n  connect(a1.p, b1.p);\nend M;\n";
+    let conns: Vec<String> = load(src).into_iter().filter_map(|i| match i { Item::Conn { a, .. } => Some(a), _ => None }).collect();
+    assert_eq!(conns, ["a1.p"]);
+}
+
+/// An input's start worked out: arithmetic yes, a parameter's name no (refused, not 0).
+#[test]
+fn input_starts_are_worked_out() {
+    let sym = |m: &str| Item::Sym { sym: "Nomosim.Interfaces.RealInput".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "T_set".into()), ("Modifiers".into(), m.into())]), extra: vec![] };
+    assert_eq!(signals(&[sym("start = 273.15 + 60, min = 0")]).unwrap()[0].1, 333.15);
+    assert!(signals(&[sym("start = T_nom")]).is_err_and(|e| e.contains("T_nom")));
+}
+
+#[test]
+fn odd_files() {
+    // a byte order mark; elements after the equations; an extent that is no round number
+    let src = "\u{feff}model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-1.4, -1.4}, {1.4, 1.4}})));\nequation\n  connect(p.port_a, p.port_b);\nprotected\n  Real x;\nend M;\n";
+    let mut items = load(src);
+    assert_eq!(items.iter().filter(|i| matches!(i, Item::Sym { .. })).count(), 1);
+    if let Item::Sym { x, .. } = items.iter_mut().find(|i| matches!(i, Item::Sym { .. })).unwrap() {
+        *x += 16;
+    }
+    items.push(Item::Sym { sym: "Nomosim.Process.Pumps.Pump".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "q".into())]), extra: vec![] });
+    items.push(Item::Conn { a: "p.port_b".into(), b: "q.port_a".into(), p: vec![], extra: vec![], ap: String::new() });
+    let out = write(&items).unwrap();
+    assert!(out.contains("transformation(origin = {2, 0}, extent = {{-1.4, -1.4}, {1.4, 1.4}})"), "{out}");
+    // (a new component among the public ones, not in the protected section at the end)
+    assert!(out.contains("{1.4, 1.4}})));\n  Nomosim.Process.Pumps.Pump q annotation") && out.contains("  connect(p.port_a, p.port_b);\n  connect(p.port_b, q.port_a);\nprotected\n  Real x;\nend M;"), "{out}");
+    assert_eq!(decode(b"model M \"Gr\xf6\xdfe\" end M;"), "model M \"Größe\" end M;");
+}
+
+/// TankWithPlc over its experiment: filling at 60 °C with the pump on and the heater at 20 kW.
+/// Open class: a class that shares its file with others, as a diagram of its own (a copy,
+/// `within` its package): its names looked up inside it (`Interfaces.FluidPort`), its
+/// connectors, its icon; listed once; a library's example run as the library has it.
+#[test]
+fn opens_a_class_alone() {
+    let f = class_file("Nomosim.Process.Vessels.StorageTank", None, &[], "").unwrap();
+    let text = std::fs::read_to_string(&f).unwrap();
+    assert!(text.starts_with("within Nomosim.Process.Vessels;\nmodel StorageTank \"Storage tank") && text.ends_with("\nend StorageTank;\n") && text.contains("\n  parameter Real Volume(unit = \"m3\") = 1.0"), "{text}");
+    assert_eq!(scope_of(&text), "Nomosim.Process.Vessels.StorageTank");
+    let dir = f.parent();
+    let parts: Vec<String> = load(&text).iter().filter_map(|it| if let Item::Sym { attrs, .. } = it { attrs.get("InstName").cloned() } else { None }).collect();
+    // (its ports N and measuring points M, vector connectors: not parts to place, the text keeps them)
+    assert_eq!(parts, ["Q"]);
+    let lib = MoLib::for_dir(dir, &[]);
+    assert!(lib.symbol_in(&scope_of(&text), "Interfaces.RealOutput").is_some_and(|s| s.pins.len() == 1) && lib.symbol("Interfaces.RealOutput").is_none());
+    assert_eq!(icon(&text, dir, &[]).unwrap().ports.len(), 1);
+    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Nomosim.Process.Vessels.StorageTank").count(), 1);
+    // (a name as the class has it: the class it means)
+    let port = class_file("Interfaces.RealOutput", dir, &[], "Nomosim.Process.Vessels.StorageTank").unwrap();
+    let t = std::fs::read_to_string(&port).unwrap();
+    assert!(t.starts_with("within Nomosim.Interfaces;\nconnector RealOutput"), "{t}");
+    // (a connector opened: its icon to see; Modelica.Fluid's, a whole class)
+    let fluid = class_file("Modelica.Fluid.Interfaces.FluidPort_a", dir, &[], "Nomosim.Process.Vessels.StorageTank").unwrap();
+    let ft = std::fs::read_to_string(&fluid).unwrap();
+    assert!(icon(&ft, fluid.parent(), &[]).is_ok_and(|d| !d.bg.is_empty() || !d.shapes.is_empty()), "{ft}");
+    // (opened again: the same file, not written anew)
+    let when = std::fs::metadata(&f).unwrap().modified().unwrap();
+    assert_eq!(class_file("Nomosim.Process.Vessels.StorageTank", None, &[], ""), Some(f.clone()));
+    assert_eq!(std::fs::metadata(&f).unwrap().modified().unwrap(), when);
+    // an MSL example: checked and run as the library has it
+    let ex = class_file("Modelica.Blocks.Examples.PID_Controller", None, &[], "").unwrap();
+    let text = std::fs::read_to_string(&ex).unwrap();
+    let ok = check_model(&text, ex.parent(), &[]).unwrap_or_else(|e| panic!("{e:?}")).summary;
+    assert!(ok.starts_with("Modelica.Blocks.Examples.PID_Controller: "), "{ok}");
+    let (id, names, _) = simulate_in(&load(&text), ex.parent()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(names.iter().any(|n| n == "PI.y") && trace("PI.y", id, None).is_some_and(|r| r.is_ok_and(|r| r.0.len() > 10)), "{names:?}");
+}
+
+/// A class's copy saved back in place of the class in its file (its other classes as they
+/// are there), indented as there; the Nomosim library copied into a library folder stands in for the
+/// bundled one (its classes, its file to open, what runs).
+#[test]
+fn saves_a_class_back() {
+    let pkg = "within;\npackage P \"p\"\n  model A\n    Real x;\n  equation\n    x = 1;\n  end A;\n\n  model B\n    Real y = 2;\n  end B;\nend P;\n";
+    let copy = "within P;\nmodel A\n  Real x;\n  Real z = 3;\nequation\n  x = 1;\nend A;\n";
+    let out = splice(copy, pkg, "P.A").unwrap();
+    assert_eq!(out, "within;\npackage P \"p\"\n  model A\n    Real x;\n    Real z = 3;\n  equation\n    x = 1;\n  end A;\n\n  model B\n    Real y = 2;\n  end B;\nend P;\n");
+    assert!(splice(copy, &pkg.replace("model A", "model C").replace("end A;", "end C;"), "P.A").is_err());
+    // the Nomosim library in a library folder: it is the one
+    let root = std::env::temp_dir().join(format!("nomosim-lib-copy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let f = copy_nomosim_lib(&root).unwrap();
+    assert_eq!(nomosim_lib_in(&[root.clone()]), Some(f.clone()));
+    std::fs::write(&f, NOMOSIM_LIB.replace("model StorageTank \"Storage tank", "model StorageTank \"Edited storage tank")).unwrap();
+    let lib = MoLib::for_dir(None, &[root.clone()]);
+    assert!(lib.classes().iter().any(|c| c.0 == "Nomosim.Process.Vessels.StorageTank" && c.1.starts_with("Edited storage tank")));
+    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Nomosim.Process.Vessels.StorageTank").count(), 1);
+    // (Open class: a copy whose origin is that file; saved back into it)
+    let c = class_file("Nomosim.Process.Vessels.StorageTank", Some(&root), &[root.clone()], "").unwrap();
+    let o = origin_of(&c).unwrap();
+    assert_eq!((o.file.as_deref(), o.class.as_str()), (Some(f.as_path()), "Nomosim.Process.Vessels.StorageTank"));
+    let edited = std::fs::read_to_string(&c).unwrap().replace("parameter Real Volume(unit = \"m3\") = 1.0", "parameter Real Volume(unit = \"m3\") = 2.0");
+    let back = splice(&edited, &std::fs::read_to_string(&f).unwrap(), &o.class).unwrap();
+    assert!(back.contains("\n        parameter Real Volume(unit = \"m3\") = 2.0 \"Volume V\";") && back.len() == NOMOSIM_LIB.len() + "Edited s".len() - "S".len());
+    // (a diagram of it runs with the library folder's copy of the Nomosim library, not the bundled one twice)
+    let r = check_model(TANK, None, &[root.clone()]);
+    assert!(r.is_ok(), "{r:?}");
+    let _ = std::fs::remove_dir_all(&root);
+    // (the bundled one: a copy that says so)
+    let b = class_file("Nomosim.Process.Pumps.Pump", None, &[], "").unwrap();
+    assert!(origin_of(&b).is_some_and(|o| o.file.is_none()));
+}
+
+/// What the Text view completes: the classes' names, a class's components (its bases' too).
+#[test]
+fn names_and_members() {
+    let lib = MoLib::for_dir(None, &[]);
+    let names = lib.names();
+    assert!(names.iter().any(|n| n.0 == "Modelica.Blocks.Continuous.FirstOrder" && n.2 == "block"));
+    assert!(names.iter().any(|n| n.0 == "Modelica.Units.SI.Time" && n.2 == "type"));
+    assert!(names.iter().any(|n| n.0 == "Nomosim.Process.Pumps" && n.2 == "package"));
+    let m = lib.members("", "Modelica.Blocks.Continuous.FirstOrder");
+    assert!(m.iter().any(|m| m.0 == "k" && m.3 == "parameter"), "{m:?}");
+    assert!(m.iter().any(|m| m.0 == "y" && m.1 == "Modelica.Blocks.Interfaces.RealOutput"), "{m:?}");
+}
+
+/// A tool, not a test: how long a check takes, in a new session and in the kept one
+/// (`cargo test --release --bin nomosim -- --ignored times_checks --nocapture`).
+#[test]
+#[ignore]
+fn times_checks() {
+    let ex = |n: &str| EXAMPLES.iter().find(|e| e.0 == n).unwrap().1.to_string();
+    let runs = [("LevelControl, new session", ex("LevelControl"), true), ("LevelControl, kept", ex("LevelControl"), false), ("edited, kept", ex("LevelControl").replace("Volume = 2", "Volume = 3"), false), ("TankWithPlc, kept", ex("TankWithPlc"), false), ("TankWithPlc, new session", ex("TankWithPlc"), true), ("LevelControl, kept", ex("LevelControl"), false)];
+    for (what, text, fresh) in runs {
+        if fresh {
+            KEPT.lock().unwrap_or_else(|e| e.into_inner()).free.clear();
+        }
+        let t = std::time::Instant::now();
+        let r = check_model(&text, None, &[]);
+        eprintln!("{what}: {:.2} s, {}", t.elapsed().as_secs_f64(), r.map(|c| c.summary).unwrap_or_else(|e| format!("{e:?}")));
+    }
+    {
+        let text = ex("LevelControl");
+        let t = std::time::Instant::now();
+        let _ = syntax(&text);
+        let t1 = t.elapsed().as_secs_f64();
+        let items = load(&text);
+        let t2 = t.elapsed().as_secs_f64();
+        let p = prepare(&items, None, &[], false).unwrap();
+        let t3 = t.elapsed().as_secs_f64();
+        let _ = p.compiled();
+        eprintln!("parts: syntax {t1:.2} s, load {:.2} s, prepare {:.2} s, compiled {:.2} s", t2 - t1, t3 - t2, t.elapsed().as_secs_f64() - t3);
+    }
+    for (what, text) in [("quick, edited", ex("LevelControl").replace("Volume = 2", "Volume = 5")), ("quick, an error", ex("LevelControl").replace("Volume = 2", "Volume = undefinedThing"))] {
+        let t = std::time::Instant::now();
+        let q = quick_check(&text, None, &[]);
+        eprintln!("{what}: {:.2} s, {q:?}", t.elapsed().as_secs_f64());
+    }
+    // (the editor's diagnostics instead, after an edit, in the kept session)
+    for (what, text) in [("diagnostics, edited", ex("LevelControl").replace("Volume = 2", "Volume = 4")), ("diagnostics, an error", ex("LevelControl").replace("Volume = 2", "Volume = undefinedThing"))] {
+        let p = prepare(&load(&text), None, &[], false).unwrap();
+        let (all, model) = p.compiled();
+        let mut kept = KEPT.lock().unwrap();
+        let k = &mut kept.free[0];
+        let t = std::time::Instant::now();
+        k.session.update_document("diagram.mo", &all);
+        let d = k.session.semantic_diagnostics_query(&model, rumoca::SemanticDiagnosticsMode::Standard);
+        eprintln!("{what}: {:.2} s, {} diagnostics: {:?}", t.elapsed().as_secs_f64(), d.diagnostics.len(), d.diagnostics.iter().filter(|d| matches!(d.severity, rumoca_core::DiagnosticSeverity::Error)).map(|d| &d.message).collect::<Vec<_>>());
+    }
+}
+
+/// The quick check: a name that resolves nowhere, where it is; nothing wrong in any example
+/// (lenient as it is, it finds no error in what compiles).
+#[test]
+fn quick_checks() {
+    let t = "model M\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -nowhere;\nend M;\n";
+    let q = quick_check(t, None, &[]);
+    assert!(q.iter().any(|p| p.severity == "error" && p.from.is_some_and(|f| t[f..].starts_with("nowhere"))), "{q:?}");
+    for (name, src) in EXAMPLES {
+        let q = quick_check(src, None, &[]);
+        assert!(q.iter().all(|p| p.severity != "error"), "{name}: {q:?}");
+    }
+}
+
+/// What rumoca warns of, compiling a model and building its simulation, is in the run's log.
+#[test]
+fn a_run_says_what_rumoca_warned_of() {
+    let t = "model M\n  parameter Boolean useB = true;\n  Real x(start = 1, fixed = true);\n  Real b;\n  Real z;\nequation\n  der(x) = -x;\n  b = 2 * x;\n  z = if useB then x else b;\n  annotation(experiment(StopTime = 1));\nend M;\n";
+    let (_, _, log) = simulate(&load(t)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(log.iter().filter(|l| l.starts_with("warning[WD001]: ") && l.contains("useB")).count(), 1, "{log:?}");
+}
+
+/// The Text view's Check: a diagram as a run compiles it; what is wrong where it is in the
+/// text (past a `within` clause, a byte order mark, a non-ASCII comment), the size if nothing.
+#[test]
+fn checks_models() {
+    let ok = check_model(TANK, None, &[]).unwrap().summary;
+    assert!(ok.starts_with("TankWithPlc: ") && ok.contains("equations") && ok.contains("states"), "{ok}");
+    let at = |t: &str, p: &Problem| (p.from.map(|f| t.encode_utf16().skip(f).take(p.to.unwrap() - f).collect::<Vec<u16>>()).map(|u| String::from_utf16(&u).unwrap()), p.message.clone());
+    let t = "\u{feff}within P;\nmodel M \"größer\"\n  Real x;\nequation\n  der(x) = -y;\nend M;\n";
+    let e = check_model(t, None, &[]).unwrap_err();
+    assert_eq!(at(t, &e[0]).0.as_deref(), Some("y"), "{e:?}");
+    // (a syntax error, as typed: where it is)
+    let t = "model M \"ä\"\n  Real x\nend M;";
+    let e = syntax(t);
+    assert_eq!(e.len(), 1);
+    assert_eq!(at(t, &e[0]).0.as_deref(), Some("x"), "{e:?}"); // (rumoca: the `x` without its `;`)
+    assert_eq!(check_model(t, None, &[]).unwrap_err()[0].from, e[0].from);
+    // (unbalanced: said of the model)
+    let e = check_model("model M\n  Real x;\n  Real z;\nequation\n  der(x) = -x;\nend M;", None, &[]).unwrap_err();
+    assert!(e[0].message.contains("unbalanced"), "{e:?}");
+    // (a class of the library that is not: where it is named)
+    let t = "model M\n  Modelica.Blocks.Continuous.FirstOrderX f;\nend M;";
+    let e = check_model(t, None, &[]).unwrap_err();
+    assert_eq!(at(t, &e[0]).0.as_deref(), Some("Modelica"), "{e:?}"); // (rumoca: its first part)
+    assert_eq!((e[0].severity, e[0].inst.as_deref()), ("error", Some("f")), "{e:?}");
+    // (a model that compiles with a warning: rumoca's code, where it is)
+    let t = "model M\n  parameter Boolean useB = true;\n  Real x(start = 1, fixed = true);\n  Real b;\n  Real z;\nequation\n  der(x) = -x;\n  b = 2 * x;\n  z = if useB then x else b;\nend M;\n";
+    let w = check_model(t, None, &[]).unwrap().problems;
+    assert!(w.iter().any(|p| p.severity == "warning" && p.code.as_deref() == Some("WD001") && at(t, p).0.is_some_and(|s| s.contains("useB"))), "{w:?}");
+    // (the component a place is at: its declaration's, a connect's first)
+    let d = "model D \"a; b\"\n  Tank t(V = 2) \"the; tank\" annotation(Placement(x = 1));\n  Real[2] y;\nequation\n  connect(t.port, v.a) annotation(Line(points = {{1, 2}}));\n  y = {1, 2};\nend D;\n";
+    let of = |s: &str| inst_at(d, d.find(s).unwrap());
+    assert_eq!((of("V = 2").as_deref(), of("Placement").as_deref(), of("y;").as_deref(), of("v.a").as_deref(), of("{1, 2};").as_deref(), of("model D").as_deref()), (Some("t"), Some("t"), Some("y"), Some("t"), None, None));
+    // (an equation names no component: `t.port.p = y` is not a declaration of `y`)
+    let b = "model B\n  /* removed; see issue */ Tank t(V = 2) annotation(Placement(x = 1));\nend B;\n";
+    assert_eq!(inst_at(b, b.find("V = 2").unwrap()).as_deref(), Some("t"));
+    let n = "model N\n  Real n;\n  Real m;\nequation\n  n = m;\nend N;\n";
+    assert_eq!(inst_at(n, n.find("n = m").unwrap() + 4), None);
+    let e = "model E\n  Real y;\nequation\n  t.port.p = y;\n  y := 1;\nend E;\n";
+    assert_eq!((inst_at(e, e.find("= y").unwrap()), inst_at(e, e.find("Real y").unwrap() + 6).as_deref()), (None, Some("y")));
+    let p = "model P\nprotected FirstOrder p(k = bad);\nequation\n  y = 1;\nend P;\n";
+    assert_eq!((inst_at(p, p.find("bad").unwrap()).as_deref(), inst_at(p, p.find("equation").unwrap())), (Some("p"), None));
+    assert!(syntax(TANK).is_empty());
+    // (formatted: still the model it was)
+    let f = format("model M\nReal x;\nequation\nder(x) = -x;\nend M;\n").unwrap();
+    assert!(f.contains("\n  Real x;") && syntax(&f).is_empty(), "{f}");
+}
+
+/// MSL media and solvers rumoca's upstream refuses, which nomosim's rumoca branch compiles (see
+/// ARCHITECTURE.md): IF97 wet steam (a record result one branch leaves partly unset), Brent's
+/// solver (`error()` and an unbounded `while`), loop binders shadowing locals of their name.
+#[test]
+fn a_tank_overflows() {
+    // (the outlet closed, the pump off: full in about 200 s, at its 95 % (FreeboardPercent
+    // 5), then it spills, the run goes on)
+    let src = TANK.replace("V102_Y(start = 50", "V102_Y(start = 0").replace("P101_ON(start = true", "P101_ON(start = false").replace("StopTime = 600, Interval = 0.1", "StopTime = 1200, Interval = 0.5");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let (t, level) = trace("tank.level", id, None).unwrap().unwrap();
+    let spilled = trace("tank.overflow", id, None).unwrap().unwrap().1;
+    assert_eq!(*t.last().unwrap(), 1200.0);
+    assert!(level.iter().all(|l| *l < 1.95) && *level.last().unwrap() > 1.89 && *spilled.last().unwrap() > 1.0, "{:?} {:?}", level.last(), spilled.last());
+}
+
+/// The Nomosim library's SteamDrum (MSL DrumBoiler's evaporator, IF97 water and steam): fed water by an
+/// FlowBoundary, heated, its steam through a control valve to a header.
+#[test]
+fn drum_and_heat_exchanger_run() {
+    let src = "model Plant
+  inner Modelica.Fluid.System system;
+  Nomosim.Process.Net.FlowBoundary feedwater(redeclare package Medium = Modelica.Media.Water.StandardWater, Enthalpy = 533);
+  Nomosim.Process.Vessels.SteamDrum drum(redeclare package Medium = Modelica.Media.Water.StandardWater, Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10);
+  Nomosim.Process.Valves.ControlValve steamvalve(redeclare package Medium = Modelica.Media.Water.StandardWater, Kvs = 30);
+  Nomosim.Process.Net.PressureBoundary header(redeclare package Medium = Modelica.Media.Water.StandardWater, Pressure = 5, Temperature = 177);
+  Nomosim.Interfaces.RealInput F(start = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.RealInput Q(start = 2500) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.RealInput Y(start = 50) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(feedwater.A, drum.N[1]);
+  connect(drum.N[2], steamvalve.A);
+  connect(steamvalve.B, header.A);
+  connect(F, feedwater.MassFlow);
+  connect(Q, drum.Q);
+  connect(Y, steamvalve.Position);
+  annotation(experiment(StopTime = 600, Interval = 1));
+end Plant;
+";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")).1.last().unwrap();
+    // (boiling at the drum's pressure; fed 1 kg/s, less steam out: the water rises)
+    let (p, tdrum, level, steam) = (last("drum.p"), last("drum.T"), last("drum.level"), last("steamvalve.m_flow"));
+    eprintln!("drum: {p} bar, {tdrum} degC, level {level} m, steam {steam} kg/s");
+    assert!(p > 7.0 && p < 15.0 && level > 1.0 && steam > 0.2 && steam < 1.5, "{p} {level} {steam}");
+    let tsat = 1.0 / (1.0 / 453.04 - 8.314 / (0.018015 * 2.0e6) * (p / 10.0).ln()) - 273.15; // (Clausius-Clapeyron near 10 bar)
+    assert!((tdrum - tsat).abs() < 2.0, "{tdrum} {tsat}");
+}
+
+#[test]
+fn msl_media_and_solvers_compute() {
+    let src = "model MslMedia
+  package W = Modelica.Media.Water.StandardWater;
+  function cube
+    extends Modelica.Math.Nonlinear.Interfaces.partialScalarFunction;
+    input Real c;
+  algorithm
+    y := u^3 - c;
+  end cube;
+  function nested
+    input Real x;
+    output Real y;
+  protected
+    Integer i;
+    Integer j;
+    Real r;
+    constant Integer a[2] = {1, 2};
+  algorithm
+    y := 0;
+    if x < 0 then
+      y := -1;
+    else
+      for i in 1:2 loop
+        r := 1;
+        for j in 1:3 loop
+          if j <> 1 then
+            r := r*x;
+          end if;
+          y := y + i*r + sum(a[i] for i in 1:2);
+        end for;
+      end for;
+    end if;
+  end nested;
+  Real p = 1e5 + 9e5*time;
+  Real hl = W.bubbleEnthalpy(W.setSat_p(p));
+  Real hv = W.dewEnthalpy(W.setSat_p(p));
+  Real x = (2e6 - hl)/(hv - hl);
+  Real d = W.density_ph(p, 2e6);
+  Real Tsat = W.saturationTemperature(p);
+  Real root = Modelica.Math.Nonlinear.solveOneNonlinearEquation(function cube(c = 2 + time), 0, 5);
+  Real n = nested(1 + time);
+  annotation(experiment(StopTime = 1, Interval = 0.5));
+end MslMedia;
+";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap().1.last().unwrap();
+    // (IF97 at 10 bar: 179.88 degC, h' 762.7 kJ/kg, h'' 2777.1 kJ/kg; 2000 kJ/kg is 61.4 % steam)
+    let close = |n: &str, want: f64, tol: f64| assert!((last(n) - want).abs() < tol, "{n} = {}, want {want} ({log:?})", last(n));
+    close("Tsat", 453.036, 0.01);
+    close("hl", 762_683.0, 10.0);
+    close("hv", 2_777_119.0, 10.0);
+    close("x", 0.61422, 1e-4);
+    close("d", 8.3467, 1e-3);
+    close("root", 3f64.cbrt(), 1e-9);
+    // (x = 2: i = 1 gives 1 + 2 + 4, i = 2 gives 2 * 7, each row adding 3 three times)
+    close("n", 7.0 + 14.0 + 6.0 * 3.0, 1e-9);
+}
+
+#[test]
+fn simulates_the_tank_with_plc() {
+    assert_eq!(experiment(TANK), (600.0, 0.1));
+    let t = set_experiment(TANK, 120.0, Some(0.05)).unwrap();
+    assert!(t.contains("  annotation(experiment(StopTime = 120, Interval = 0.05));\nend TankWithPlc;") && experiment(&t) == (120.0, 0.05));
+    assert!(experiment(&set_experiment(TANK, 1e-3, Some(1e-7)).unwrap()) == (1e-3, 1e-7));
+    assert_eq!(set_experiment("model M\nend M;\n", 5.0, Some(0.5)).unwrap(), "model M\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend M;\n");
+    assert_eq!(set_experiment("model M\n  annotation(Icon(graphics = {}));\nend M;\n", 5.0, Some(0.5)).unwrap(), "model M\n  annotation(experiment(StopTime = 5, Interval = 0.5), Icon(graphics = {}));\nend M;\n");
+    assert_eq!(rename_model("within P;\nmodel T101 \"T101's tank\"\n  Real x;\nend T101;\n", "Tank2"), "within P;\nmodel Tank2 \"T101's tank\"\n  Real x;\nend Tank2;\n");
+    assert_eq!(experiment3("model M\n  annotation(experiment(StartTime = 100, StopTime = 200));\nend M;\n"), (100.0, 200.0, 0.2));
+    // (StopTime alone: the Interval as the model has it, or none)
+    assert_eq!(experiment(&set_experiment(TANK, 900.0, None).unwrap()), (900.0, 0.1));
+    assert_eq!(set_experiment("model M\nend M;\n", 5.0, None).unwrap(), "model M\n  annotation(experiment(StopTime = 5));\nend M;\n");
+    // (its other settings stay)
+    assert_eq!(set_experiment("model M\n  annotation(experiment(StartTime = 0, StopTime = 1, Tolerance = 1e-6));\nend M;\n", 5.0, Some(0.5)).unwrap(), "model M\n  annotation(experiment(StartTime = 0, StopTime = 5, Tolerance = 1e-6, Interval = 0.5));\nend M;\n");
+    let mut lib = MoLib::new(&[("lib".into(), NOMOSIM_LIB.to_string()), ("d".into(), TANK.to_string())]);
+    lib.defs.extend(msl().iter().cloned()); // (the Nomosim library's connectors are Modelica.Fluid's: their units the MSL's)
+    let u = lib.units("TankWithPlc");
+    let unit = |n: &str| u.get(n).map(String::as_str);
+    assert_eq!((unit("tank.level"), unit("tank.T"), unit("lt101.PV"), unit("P101_ON"), unit("pump_ACT.IsRunning"), unit("V101_Y")), (Some("m"), Some("degC"), Some("m"), Some(BINARY), Some(BINARY), None));
+    let st = start(&load(TANK), None, &[], 0.0, false, None, |_| {}).unwrap();
+    stop_run(st.id);
+    assert_eq!((st.units.get("LT101_PV").map(String::as_str), st.units.get("H101_Q").map(String::as_str)), (Some("m"), Some("kW")));
+    let (id, names, log) = simulate(&load(TANK)).unwrap();
+    assert!(names.iter().any(|n| n == "tank.level") && log.iter().any(|l| l == "input V101_Y = 100"), "{log:?}");
+    let (t, level) = trace("tank.level", id, None).unwrap().unwrap();
+    let (_, pv) = trace("LT101_PV", id, None).unwrap().unwrap();
+    assert_eq!((t.len(), *t.last().unwrap()), (6001, 600.0));
+    let (l, p) = (*level.last().unwrap(), *pv.last().unwrap());
+    assert!(l > 0.6 && l < 2.5 && (p - l).abs() < 1e-6, "level {l}, PV {p}");
+    // (no run of that id: not `id + 1`, another test's run beside this one may have it)
+    assert!(trace("nothing", id, None).unwrap().is_err() && trace("tank.level", u64::MAX, None).is_none());
+    let (_, c) = trace("(tank.T - 273.15) * 2 + -1", id, None).unwrap().unwrap();
+    let (_, k) = trace("tank.T", id, None).unwrap().unwrap();
+    assert!((c[100] - ((k[100] - 273.15) * 2.0 - 1.0)).abs() < 1e-9);
+    let (_, r) = trace("LT101_PV / tank.level", id, None).unwrap().unwrap();
+    assert!((r[5] - 1.0).abs() < 1e-9 && trace("tank.T +", id, None).unwrap().is_err() && trace("tank.T )", id, None).unwrap().is_err());
+}
+
+/// A paced, endless run: an input set on the way takes effect, pacing holds it to the clock,
+/// a stop ends it.
+#[test]
+fn live_run_takes_inputs_and_stops() {
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(TANK), None, &[], 100.0, true, None, move |t| void(ticks.send(t))).unwrap();
+    let k = st.signals.iter().position(|s| s.name == "P101_RUNNING").unwrap();
+    assert!(st.signals.iter().any(|s| s.name == "P101_ON" && s.input && s.boolean));
+    // (its first ticks may come before it has run up, on a slow machine)
+    assert!(seen.iter().take(100).any(|t| t.values[k] == 1.0), "the pump runs from its start value (TUp 1 s)");
+    set_input(st.id, "P101_ON", 0.0);
+    let off = seen.iter().find(|t| t.values[k] == 0.0).expect("the pump stops");
+    // (a model that does not compile leaves the run before going)
+    let since = std::time::Instant::now();
+    let broken = load(&TANK.replace("Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Pumps.NoSuchPump pump"));
+    assert!(start(&broken, None, &[], 0.0, false, None, |_| {}).is_err() && is_live(st.id));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    stop_run(st.id);
+    let last = seen.iter().find(|t| t.done).unwrap();
+    // 100 s per second in steps of 0.1 s: about 100 s more per second since (the broken model's
+    // compiling, then 300 ms), not thousands
+    let paced = 100.0 * since.elapsed().as_secs_f64();
+    assert!(last.t > off.t + 10.0 && last.t < off.t + paced + 30.0 && last.error.is_none(), "{} → {} ({paced} paced)", off.t, last.t);
+    let (t, _) = trace("tank.level", st.id, None).unwrap().unwrap();
+    assert!((t.last().unwrap() - last.t).abs() < 1e-9);
+}
+
+/// Manual mode: a signal forced by hand while the run goes (the PLC's level output
+/// held, the pump's run command overridden, a Boolean), and released again; the switches are
+/// no variables of the run's.
+#[test]
+fn signals_are_forced_by_hand() {
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(TANK), None, &[], 100.0, true, None, move |t| void(ticks.send(t))).unwrap();
+    assert!(st.forces.contains(&("LT101_PV".to_string(), false)) && st.forces.contains(&("pump_ACT.Run".to_string(), true)), "{:?}", st.forces);
+    assert!(!st.names.iter().any(|n| n.starts_with("force")));
+    let at = |n: &str| st.signals.iter().position(|s| s.name == n).unwrap();
+    let (pv, running) = (at("LT101_PV"), at("P101_RUNNING"));
+    let first = seen.recv().unwrap();
+    assert!(first.values[pv] > 0.0 && first.values[pv] != 42.0);
+    assert!(seen.iter().take(100).any(|t| t.values[running] == 1.0), "the pump runs up (TUp 1 s)");
+    let (f, v) = force_inputs("LT101_PV");
+    set_inputs(st.id, &[(v.clone(), 42.0), (f.clone(), 1.0)]);
+    assert!(seen.iter().take(100).any(|t| t.values[pv] == 42.0), "LT101_PV held at 42");
+    let (pf, pv2) = force_inputs("pump_ACT.Run");
+    set_inputs(st.id, &[(pv2, 0.0), (pf, 1.0)]);
+    assert!(seen.iter().take(100).any(|t| t.values[running] == 0.0), "the pump stopped by hand");
+    set_inputs(st.id, &[(f, 0.0)]);
+    assert!(seen.iter().take(100).any(|t| t.values[pv] != 42.0), "released: the transmitter's level again");
+    // a part's value its class binds (StorageTank's `level = vessel.level`): forced, what
+    // reads it sees it (its measuring point, the indicator: 1.9 m), the tank under it goes on
+    assert!(st.forces.contains(&("tank.level".to_string(), false)) && st.forces.contains(&("tank.T".to_string(), false)), "{:?}", st.forces);
+    assert_eq!(st.units.get("tank.level").map(String::as_str), Some("m"), "the forced part's units: its class's");
+    let (lf, lv) = force_inputs("tank.level");
+    set_inputs(st.id, &[(lv, 1.9), (lf.clone(), 1.0)]);
+    assert!(seen.iter().take(100).any(|t| (t.values[pv] - 1.9).abs() < 1e-9), "the indicator sees the forced level");
+    set_inputs(st.id, &[(lf, 0.0)]);
+    assert!(seen.iter().take(100).any(|t| (t.values[pv] - 1.9).abs() > 0.02), "released: the tank's own level again");
+    stop_run(st.id);
+    seen.iter().find(|t| t.done).unwrap();
+    let tank = super::values(st.id, "tank");
+    assert!(tank.iter().any(|(n, v)| n == "tank.level" && *v > 0.4 && *v < 2.0), "{tank:?}");
+}
+
+/// Every connector of a Nomosim part touches its icon's graphic: its centre within 10 (half a
+/// connector's width and a little) of a line of it, a lead's or the body's; none hangs beside it
+/// (scripts/library.py draws a lead to one placed outside it).
+#[test]
+fn every_connector_touches_its_icon() {
+    let lib = MoLib::for_dir(None, &[]);
+    let mut loose = vec![];
+    for (q, _, _) in lib.classes().into_iter().filter(|c| c.0.starts_with("Nomosim.") && !c.0.starts_with("Nomosim.Interfaces.")) {
+        let Some(def) = lib.symbol_in("", &q) else { continue };
+        let mo = &def.mo;
+        let body: Vec<&MoShape> = mo.iter().filter(|m| m.pin.is_empty() && m.k != "text").collect();
+        if body.is_empty() || def.pins.is_empty() { continue; }
+        let segs: Vec<((f64, f64), (f64, f64))> = body.iter().flat_map(|m| {
+            let p = &m.p;
+            let pts: Vec<(f64, f64)> = match m.k {
+                "rect" => vec![(p[0], p[1]), (p[2], p[1]), (p[2], p[3]), (p[0], p[3]), (p[0], p[1])],
+                "ellipse" => (0..=24).map(|k| { let a = k as f64 * std::f64::consts::TAU / 24.0; ((p[0] + p[2]) / 2.0 + (p[2] - p[0]).abs() / 2.0 * a.cos(), (p[1] + p[3]) / 2.0 + (p[3] - p[1]).abs() / 2.0 * a.sin()) }).collect(),
+                "poly" => { let mut v: Vec<(f64, f64)> = p.chunks(2).map(|c| (c[0], c[1])).collect(); if let Some(&f) = v.first() { v.push(f); } v }
+                _ => p.chunks(2).map(|c| (c[0], c[1])).collect(),
+            };
+            pts.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
+        }).collect();
+        let xs: Vec<f64> = segs.iter().flat_map(|s| [s.0 .0, s.1 .0]).collect();
+        let ys: Vec<f64> = segs.iter().flat_map(|s| [s.0 .1, s.1 .1]).collect();
+        let size = (xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min)).max(ys.iter().cloned().fold(f64::MIN, f64::max) - ys.iter().cloned().fold(f64::MAX, f64::min));
+        let dist = |(px, py): (f64, f64)| segs.iter().map(|&((ax, ay), (bx, by))| {
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = if dx * dx + dy * dy > 0.0 { (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0) } else { 0.0 };
+            ((px - ax - t * dx).powi(2) + (py - ay - t * dy).powi(2)).sqrt()
+        }).fold(f64::MAX, f64::min);
+        for p in &def.pins {
+            let d = dist((p.x as f64, p.y as f64));
+            if d > 10.0 {
+                loose.push(format!("{q}.{}: {d:.0} from its graphic (size {size:.0})", p.name));
+            }
+        }
+    }
+    assert!(loose.is_empty(), "{loose:#?}");
+}
+
+#[test]
+fn unconnected_inputs_and_bound_values_are_forceable() {
+    // (a value given `final`: given, not an open input to set 0 again)
+    let mods = ["A = 1".to_string(), "final y = 0.5".into(), "y(start = 1)".into()];
+    assert_eq!((own_mod(&mods, "y"), own_mod(&mods, "A"), own_mod(&mods, "start")), (Some(1), Some(0), None));
+    // (a value bound beside its own modifiers: bound; its modifiers only: not)
+    assert_eq!((mod_parts("level(start = 0) = 0.5"), mod_parts("level(start = 0)"), mod_parts("p = {1, 2}")), (("level", "level(start = 0)", Some("0.5")), ("level", "level(start = 0)", None), ("p", "p", Some("{1, 2}"))));
+    assert_eq!(mod_parts("x(unit = \")\") = 1").2, Some("1"), "a bracket in a string is none");
+    assert_eq!(own_start(&["Position(unit = \"%\", start = 20)".to_string()], "Position"), Some("20".to_string()));
+    let lib = MoLib::for_dir(None, &[]);
+    let vals = lib.bound_values("Nomosim.Process.Vessels.StorageTank");
+    assert!(vals.iter().any(|(n, b, boolean)| n == "level" && b == "vessel.level" && !boolean), "{vals:?}");
+    assert!(!vals.iter().any(|(n, ..)| n == "Volume" || n == "N" || n == "vessel"), "no parameters, connectors or protected parts: {vals:?}");
+    // (a binding through its class's enclosing packages, `Internal.twice`: spelled from the root,
+    // for the forceable copy at the top level knows no `Internal`; its own names as they are)
+    // (a package's constant and one imported too: `k`, `pi`)
+    let pkg = "package C\n  constant Real pi = 3.14;\nend C;\npackage P\n  constant Real k = 3;\n  package Internal\n    function twice\n      input Real x;\n      output Real y;\n    algorithm\n      y := 2*x;\n    end twice;\n  end Internal;\n  package Parts\n    model M\n      import C.pi;\n      Real x = time;\n      Real a = Internal.twice(x) + Internal.twice(Modelica.Constants.pi);\n      Real b = k*pi*x + Internal.twice(x = k) + sum(k*i for i in 1:3);\n    end M;\n  end Parts;\nend P;\n";
+    let lib = MoLib::new(&[("P.mo".to_string(), pkg.replace("  end Parts;", "    model D\n      extends M(a(start = 0) = 2*x, final x);\n    end D;\n  end Parts;"))]);
+    let vals = lib.bound_values("P.Parts.D");
+    assert!(vals.iter().any(|v| v.0 == "a" && v.1.replace(' ', "") == "2*x") && !vals.iter().any(|v| v.0 == "x"), "a derived class's extends binds anew: {vals:?}");
+    let vals = lib.bound_values("P.Parts.M");
+    let at = |n: &str| vals.iter().find(|v| v.0 == n).map(|v| v.1.replace(' ', "")).unwrap_or_default();
+    assert_eq!((at("a"), at("b")), ("P.Internal.twice(x)+P.Internal.twice(Modelica.Constants.pi)".into(), "P.k*C.pi*x+P.Internal.twice(x=P.k)+sum({P.k*iforiin1:3})".into()), "{vals:?}");
+    // (a valve whose position is given, not connected: switched where it is given)
+    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Nomosim.Process.Valves.ControlValve v101(", "Nomosim.Process.Valves.ControlValve v101(Position = 80, ");
+    let p = prepare(&load(&src), None, &[], true).unwrap();
+    assert!(p.forces.contains(&("v101.Position".to_string(), false)) && p.forces.contains(&("tank.level".to_string(), false)), "{:?}", p.forces);
+    assert!(p.src.contains("Position = if force__v101__Position then forceval__v101__Position else (80)") && p.src.contains("nomosim_forced_Nomosim_Process_Vessels_StorageTank tank("), "{}", p.src);
+    assert!(p.stubs.contains("extends Nomosim.Process.Vessels.StorageTank(level = if force__level then forceval__level else vessel.level"), "{}", p.stubs);
+    // (a part that sets a bound value itself: its own, as given; the class's copy, one for every part of it,
+    // still switches it, its switch off here)
+    let p = prepare(&load(&TANK.replace("StorageTank tank(Volume = 2,", "StorageTank tank(level = 0.5, Volume = 2,")), None, &[], true).unwrap();
+    assert!(p.src.contains("tank(level = 0.5, ") && p.src.contains("force__level = false, forceval__level = 0"), "{}", p.src);
+    assert!(p.stubs.contains("StorageTank(level = if force__level then"), "{}", p.stubs);
+    // (an open input with a modifier of its own, no value: switched in it, its start the value, once)
+    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Nomosim.Process.Valves.ControlValve v101(", "Nomosim.Process.Valves.ControlValve v101(Position(start = 20), ");
+    let p = prepare(&load(&src), None, &[], true).unwrap();
+    assert!(p.src.contains("Position(start = 20) = if force__v101__Position then forceval__v101__Position else (20)") && p.src.matches("force__v101__Position then").count() == 1, "{}", p.src);
+    // (none given: their class's preset, else 0 or false, by hand too; a run
+    // needs no source for it: the drives' run times, 10 s)
+    let src = TANK.replace("connect(v102_ACT.Y, v102.Position)", "// none").replace("connect(P101_ON, pump_ACT.Run)", "// none");
+    let p = prepare(&load(&src), None, &[], true).unwrap();
+    assert!(p.forces.contains(&("v102.Position".to_string(), false)) && p.forces.contains(&("pump_ACT.Run".to_string(), true)), "{:?}", p.forces);
+    assert!(p.src.contains("TOpen = if force__v101_ACT__TOpen then forceval__v101_ACT__TOpen else (10)"), "{}", p.src);
+    // (a conditional input as the part switches it: MSL's Boundary_pT has p_in only with
+    // use_p_in, off by default; on, and open, it takes 0 too; off again, nothing)
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let with = |m: &str| format!("model C\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, nPorts = 1{m}) {pl};\n  Modelica.Fluid.Sources.Boundary_pT c(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, nPorts = 1) {pl};\nequation\n  connect(b.ports[1], c.ports[1]);\nend C;\n");
+    let lib = MoLib::for_dir(None, &[]);
+    assert_eq!(open_inputs(&load(&with(", use_p_in = true")), &lib, ""), [("b".to_string(), "p_in".to_string(), false, "0".to_string())]);
+    assert!(open_inputs(&load(&with("")), &lib, "").is_empty() && open_inputs(&load(&with(", use_p_in = false")), &lib, "").is_empty());
+    // (a condition its class's defaults do not decide, `if b` with `b = a`: not taken to be there)
+    let class = "model P\n  parameter Boolean a = true;\n  parameter Boolean b = a;\n  Modelica.Blocks.Interfaces.RealInput u if b annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));\n  Modelica.Blocks.Interfaces.RealInput v if a annotation(Placement(transformation(extent = {{-110, 20}, {-90, 40}})));\nend P;\n";
+    let mut own = MoLib::for_dir(None, &[]);
+    own.defs.extend(MoLib::new(&[("P.mo".to_string(), class.to_string())]).defs);
+    assert_eq!(open_inputs(&load(&format!("model D\n  P x {pl};\nend D;\n")), &own, ""), [("x".to_string(), "v".to_string(), false, "0".to_string())]);
+    // (an input the model's equations set is not open; one they only read is)
+    let read = src.replace("equation\n", "  Real seen = if pump_ACT.Run then 1 else 0;\nequation\n");
+    assert!(open_inputs(&load(&read), &lib, "").contains(&("pump_ACT".to_string(), "Run".to_string(), true, "false".to_string())));
+    let set = src.replace("equation\n", "equation\n  pump_ACT.Run = time > 1;\n");
+    assert!(!open_inputs(&load(&set), &lib, "").iter().any(|o| o.0 == "pump_ACT" && o.1 == "Run"));
+    // (a check takes them so too: what runs, checks)
+    assert!(check_model(&src, None, &[]).is_ok_and(|m| m.summary.starts_with("TankWithPlc:")), "{:?}", check_model(&src, None, &[]));
+    assert!(p.src.contains("Position = if force__v102__Position then forceval__v102__Position else (0)") && p.src.contains("Run = if force__pump_ACT__Run then forceval__pump_ACT__Run > 0.5 else (false)"), "{}", p.src);
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let level = trace("tank.level", id, None).unwrap().unwrap().1;
+    assert!(*level.last().unwrap() > 1.0, "the outlet shut, the pump off: the tank fills: {:?} {log:?}", level.last());
+}
+
+/// A run from a snapshot goes on where the snapshot was taken: same time, level and inputs.
+#[test]
+fn a_run_starts_from_a_snapshot() {
+    let (id, ..) = simulate(&load(TANK)).unwrap();
+    let snap = snapshot(id).unwrap();
+    let level = |id| trace("tank.level", id, None).unwrap().unwrap();
+    let (_, l1) = level(id);
+    let (_, temp1) = trace("tank.T", id, None).unwrap().unwrap();
+    assert_eq!(snap.t, 600.0);
+    // (a snapshot at the StopTime: nothing to run, said)
+    assert!(start(&load(TANK), None, &[], 0.0, false, Some(snap.clone()), |_| {}).is_err_and(|e| e.contains("past the StopTime")));
+    // (on to 700 s from there, the pump off in the snapshot)
+    let mut snap2 = snap.clone();
+    snap2.values.iter_mut().filter(|v| v.0 == "P101_ON").for_each(|v| v.1 = 0.0);
+    let (end, ended) = std::sync::mpsc::channel();
+    let items = load(&TANK.replace("StopTime = 600", "StopTime = 700"));
+    let st = start(&items, None, &[], 0.0, false, Some(snap2), move |t| if t.done { void(end.send(t)) }).unwrap();
+    let last = ended.recv().unwrap();
+    let (t, l2) = level(st.id);
+    assert_eq!((t[0], last.t), (600.0, 700.0), "{:?}", last.error);
+    assert!((l2[0] - l1.last().unwrap()).abs() < 1e-6, "{} after {}", l2[0], l1.last().unwrap());
+    let (_, temp2) = trace("tank.T", st.id, None).unwrap().unwrap();
+    assert!((temp2[0] - temp1.last().unwrap()).abs() < 1e-6);
+    let k = st.signals.iter().position(|s| s.name == "P101_RUNNING").unwrap();
+    let (_, out) = trace("pump.m_flow", st.id, None).unwrap().unwrap();
+    assert!(last.values[k] == 0.0 && out.last().unwrap() < &(out[0] - 0.5) && l2.last().unwrap() >= &(l2[0] - 1e-3), "the pump is off: less out ({} kg/s from {}), the tank no lower", out.last().unwrap(), out[0]);
+}
+
+/// The library's components, all compiled and run. A plant with measuring points and
+/// a valve drive (PressureBoundary at 2 bar, 60 degC → MeasuringPoint → Pipe → Valve opened by ValveDrive in
+/// 10 s → tank, its measuring points to a pressure and a temperature indicator → control valve
+/// shut → PressureBoundary); and the rest: a Joint, Orifice, Nozzle, StopValve, ThreeWayValve on a
+/// ValvePositioner, ElectricHeater, AngleValve on a ValveDriveOpenClose, SafetyValve, ValveDrivePulse, a pump on a
+/// PumpDrivePulse, a NetMedium.
+#[test]
+fn the_library_s_components_run() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let decl = |d: &[&str]| d.iter().map(|d| format!("  {d} {pl};\n")).collect::<String>();
+    let eqs = |c: &[&str]| c.iter().map(|c| format!("  connect({c});\n")).collect::<String>();
+    let src = format!("model Plant\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.1));\nend Plant;\n",
+        decl(&["Nomosim.Process.Net.PressureBoundary source(Pressure = 2, Temperature = 60)", "Nomosim.Process.Measurements.MeasuringPoint pm", "Nomosim.Process.Measurements.FlowIndicator fi", "Nomosim.Process.Fittings.Pipe pipe(Diameter = 50, Length = 10, Elbows = 2)",
+            "Nomosim.Process.Valves.Valve xv", "Nomosim.Automation.Drives.ValveDrive xv_ACT", "Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2, PortHeights = {0, 0.9}, NumberOfMeasuringPoints = 2, LevelStart = 50)",
+            "Nomosim.Process.Measurements.PressureIndicator pi", "Nomosim.Process.Measurements.TemperatureIndicator ti", "Nomosim.Process.Valves.ControlValve cv", "Nomosim.Process.Net.PressureBoundary sink",
+            "Nomosim.Interfaces.BooleanInput XV_OPEN(start = true)", "Nomosim.Interfaces.RealInput CV_Y(start = 0)",
+            "Nomosim.Interfaces.RealOutput FT", "Nomosim.Interfaces.RealOutput PT", "Nomosim.Interfaces.RealOutput TT", "Nomosim.Interfaces.BooleanOutput ZSO", "Nomosim.Interfaces.BooleanOutput ZSC"]),
+        eqs(&["source.A, pm.A", "pm.B, pipe.A", "pipe.B, xv.A", "xv.B, tank.N[1]", "tank.N[2], cv.A", "cv.B, sink.A", "pm.Measure, fi.Measure", "fi.PV, FT",
+            "tank.M[1], pi.Measure", "pi.PV, PT", "tank.M[2], ti.Measure", "ti.PV, TT", "XV_OPEN, xv_ACT.Open", "xv_ACT.Y, xv.Position", "xv_ACT.IsOpen, ZSO", "xv_ACT.IsClosed, ZSC", "CV_Y, cv.Position"]));
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (the drive's run time, its preset 10 s; its limit switches)
+    assert_eq!((at("ZSC", 0.0), at("ZSO", 0.0), at("ZSC", 5.0), at("ZSO", 5.0), at("ZSO", 12.0)), (1.0, 0.0, 0.0, 0.0, 1.0), "the valve travels 10 s");
+    // (what the measuring point says flows in: the tank's mass, 1 m2 of 995.586 kg/m3, rises by it)
+    let (f, rise) = (at("FT", 50.0), (at("tank.level", 55.0) - at("tank.level", 45.0)) / 10.0 * 995.586);
+    assert!(f > 0.5 && (f - rise).abs() < 0.05 * f, "{f} kg/s in, the level rises by {rise} kg/s");
+    // (the pressure at its bottom: its 1 bar outside and its level's; the temperature between the
+    // tank's 20 degC and the feed's 60)
+    assert!((at("PT", 60.0) - (1.0 + 995.586 * 9.80665 * at("tank.level", 60.0) / 1e5)).abs() < 1e-6, "{}", at("PT", 60.0));
+    assert!(at("TT", 60.0) > 20.5 && at("TT", 60.0) < 60.0, "{}", at("TT", 60.0));
+    let rest = format!("model Rest\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.5));\nend Rest;\n",
+        decl(&["Nomosim.Process.Net.NetMedium net", "Nomosim.Process.Net.PressureBoundary s(Pressure = 3)", "Nomosim.Process.Fittings.Joint j", "Nomosim.Process.Fittings.Orifice o(PipeDiameter = 50, OrificeDiameter = 20)",
+            "Nomosim.Process.Fittings.Nozzle nz(Kvs = 50)", "Nomosim.Process.Valves.StopValve sv(Kvs = 50)", "Nomosim.Process.Valves.ThreeWayValve tw(Kvs = 20)", "Nomosim.Automation.Drives.ValvePositioner tw_ACT(Value = 30)",
+            "Nomosim.Process.HeatExchangers.ElectricHeater eh(Power = 100)", "Nomosim.Process.Valves.AngleValve av", "Nomosim.Automation.Drives.ValveDriveOpenClose av_ACT(Open = time > 1, Close = false)",
+            "Nomosim.Process.Net.PressureBoundary outA", "Nomosim.Process.Net.PressureBoundary outB", "Nomosim.Process.Valves.SafetyValve sfv(OpeningPressure = 1, OpeningTime = 2, Kvs = 5)", "Nomosim.Process.Net.PressureBoundary outC",
+            "Nomosim.Automation.Drives.ValveDrivePulse v3(Open = time > 1, Close = time > 20, Stop = false)", "Nomosim.Automation.Drives.PumpDrivePulse p2(Start = time > 1, Stop = time > 30)",
+            "Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Net.PressureBoundary pin", "Nomosim.Process.Net.PressureBoundary pout"]),
+        eqs(&["net.A, s.A", "s.A, j.A", "j.B, o.A", "o.B, nz.A", "nz.B, sv.A", "sv.B, tw.AB", "tw.A, eh.A", "eh.B, av.A", "av.B, outA.A", "tw.B, outB.A", "j.C, sfv.A", "sfv.B, outC.A",
+            "tw_ACT.Y, tw.Position", "av_ACT.Y, av.Position", "pin.A, pump.A", "pump.B, pout.A", "p2.Y, pump.Speed"]));
+    let (id, _, log) = simulate(&load(&rest)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (through the stop valve forward, split by the three-way valve at 30 %, heated by 100 kW)
+    assert!(at("sv.m_flow", 60.0) > 0.5 && at("av.m_flow", 60.0) > 0.1 && at("tw.Position", 60.0) > 29.0 && at("tw.Position", 60.0) < 31.0, "{} {}", at("sv.m_flow", 60.0), at("av.m_flow", 60.0));
+    assert!(at("eh.T", 60.0) > 25.0, "{}", at("eh.T", 60.0));
+    // (the safety valve open at 2 bar over its 1; the pulse-driven valve open, then closed; the
+    // pump run from 1 s, stopped at 30 s)
+    assert!(at("sfv.Position", 60.0) > 99.0 && at("sfv.m_flow", 60.0) > 0.1, "{}", at("sfv.Position", 60.0));
+    assert!(at("v3.Y", 15.0) > 99.0 && at("v3.Y", 60.0) < 1.0, "{} {}", at("v3.Y", 15.0), at("v3.Y", 60.0));
+    assert!(at("pump.m_flow", 20.0) > 0.1 && at("pump.m_flow", 60.0).abs() < 0.01 && at("p2.IsRunning", 20.0) == 1.0, "{} {}", at("pump.m_flow", 20.0), at("pump.m_flow", 60.0));
+}
+
+/// The library's newer parts in a water plant: a lying closed tank (its gas cushion compressed
+/// as it fills: p*V of the gas the same), a valve on a polygon, indicators in other units
+/// (mbar, %, m3/h), a heating jacket on the tank, a separator, a burner; an agitator and an
+/// electric jacket (shown only).
+#[test]
+fn the_library_s_newer_parts_run() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let decl = |d: &[&str]| d.iter().map(|d| format!("  {d} {pl};\n")).collect::<String>();
+    let eqs = |c: &[&str]| c.iter().map(|c| format!("  connect({c});\n")).collect::<String>();
+    let src = format!("model Newer\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.5));\nend Newer;\n",
+        decl(&["Nomosim.Process.Net.PressureBoundary feed(Pressure = 3)", "Nomosim.Process.Valves.ControlValve cv(Characteristic = Nomosim.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 50, 10; 100, 100], Kvs = 10, Position = 50)",
+            "Nomosim.Process.Vessels.StorageTank tank(Position = Nomosim.Process.Vessels.TankPosition.Horizontally, Closed = true, Volume = 2, ShellLength = 4, PortHeights = {0}, LevelStart = 30, PressureStart = 1)",
+            "Nomosim.Process.Measurements.PressureIndicator pi(Unit = Nomosim.Process.Measurements.PressureUnit.mbar)", "Nomosim.Process.Measurements.LevelIndicator li(Unit = Nomosim.Process.Measurements.LevelUnit.percent)",
+            "Nomosim.Process.Net.PressureBoundary hot(Pressure = 2, Temperature = 80)", "Nomosim.Process.Vessels.HeatingJacket jacket(Kvs = 5, Area = 5, k = 1)", "Nomosim.Process.Net.PressureBoundary back(Pressure = 1)",
+            "Nomosim.Process.Net.PressureBoundary s(Pressure = 3)", "Nomosim.Process.Measurements.MeasuringPoint pm", "Nomosim.Process.Measurements.FlowIndicator fi(Unit = Nomosim.Process.Measurements.FlowUnit.m3_h)", "Nomosim.Process.Separators.Separator sep(Kvs = 10, RateA = 30)",
+            "Nomosim.Process.Net.PressureBoundary outB", "Nomosim.Process.Net.PressureBoundary outC", "Nomosim.Process.Net.PressureBoundary fuel(Pressure = 2)", "Nomosim.Process.Combustion.Burner b(HeatingValue = 10, Kvs = 0.1, Ignition = time > 1)", "Nomosim.Process.Net.PressureBoundary flue",
+            "Nomosim.Process.Vessels.Agitator ag(Speed = 50)", "Nomosim.Process.Vessels.ElectricJacket ej(Q_In = 5)"]),
+        eqs(&["feed.A, cv.A", "cv.B, tank.N[1]", "tank.M[1], pi.Measure", "tank.M[1], li.Measure", "hot.A, jacket.A", "jacket.B, back.A", "tank.M[1], jacket.M", "jacket.Q, tank.Q",
+            "s.A, pm.A", "pm.B, sep.A", "pm.Measure, fi.Measure", "sep.B, outB.A", "sep.C, outC.A", "fuel.A, b.A", "b.B, flue.A"]));
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (lying: 2 m3 over 4 m, its diameter 0.798 m; its liquid's volume from its level as a
+    // horizontal cylinder's; the cushion's p*V as at the start, 1 bar over 70 % of it)
+    let (r, len) = ((2.0 / (std::f64::consts::PI * 4.0)).sqrt(), 4.0);
+    let vol = |l: f64| len * (r * r * (1.0 - l / r).acos() - (r - l) * (2.0 * r * l - l * l).sqrt());
+    let (l0, l) = (0.3 * 2.0 * r, at("tank.level", 60.0));
+    assert!(l > l0 + 0.005 && at("tank.p_gas", 60.0) > 1.01, "{l} {}", at("tank.p_gas", 60.0));
+    assert!((at("tank.p_gas", 60.0) * (2.0 - vol(l)) - 1.0 * (2.0 - vol(l0))).abs() < 1e-3, "{} {}", at("tank.p_gas", 60.0) * (2.0 - vol(l)), 2.0 - vol(l0));
+    // (indicators: the bottom's pressure in mbar, the level in % of the diameter)
+    assert!((at("pi.PV", 60.0) - 1000.0 * (at("tank.p_gas", 60.0) + 995.586 * 9.80665 * l / 1e5)).abs() < 0.5, "{}", at("pi.PV", 60.0));
+    assert!((at("li.PV", 60.0) - 100.0 * l / (2.0 * r)).abs() < 1e-6, "{}", at("li.PV", 60.0));
+    // (the polygon's 10 % at 50 %: Kv 1 m3/h, at first 2 bar over the cushion's 1)
+    assert!((at("cv.m_flow", 0.0) - 1.0 / 3600.0 * (995.586f64 / 100.0 * 2e5).sqrt()).abs() < 0.01, "{}", at("cv.m_flow", 0.0));
+    // (the jacket's 80 degC water heats the tank's)
+    assert!(at("jacket.Q", 60.0) > 1.0 && at("tank.T", 60.0) > 20.1, "{} {}", at("jacket.Q", 60.0), at("tank.T", 60.0));
+    // (30 % of what enters the separator out of C; the flow in m3/h)
+    assert!((at("sep.m_flow_C", 60.0) - 0.3 * at("sep.m_flow", 60.0)).abs() < 1e-6 && at("sep.m_flow", 60.0) > 0.5, "{} {}", at("sep.m_flow_C", 60.0), at("sep.m_flow", 60.0));
+    assert!((at("fi.PV", 60.0) - at("sep.m_flow", 60.0) / 995.586 * 3600.0).abs() < 0.01, "{}", at("fi.PV", 60.0));
+    // (the burner lit at 1 s: its heat the fuel's flow times 10 MJ/kg)
+    assert!(at("b.Q", 0.5) == 0.0 && (at("b.Q", 60.0) - at("b.m_flow", 60.0) * 10.0 * 1000.0).abs() < 1e-6 && at("b.Q", 60.0) > 1.0, "{} {}", at("b.Q", 60.0), at("b.m_flow", 60.0));
+    assert_eq!(at("ej.Q", 60.0), 5.0);
+}
+
+/// A compressor and a turbine on air: the compressor's rise of 2 bar at full speed (5 at no flow,
+/// 4 at 1 Nm3/s: sqrt 3 Nm3/s), its air heated polytropic; the turbine at its operating point
+/// gives its power.
+#[test]
+fn a_compressor_and_a_turbine_run_on_air() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let air = "redeclare package Medium = Modelica.Media.Air.DryAirNasa";
+    // (each in a model of its own, then the two in one: our rumoca fork's a15c76c6 lets a
+    // package's function through two owners be two)
+    let run = |parts: &str, eqs: &str| {
+        let src = format!("model Air\n  inner Modelica.Fluid.System system;\n{parts}equation\n{eqs}  annotation(experiment(StopTime = 5, Interval = 0.5));\nend Air;\n");
+        let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+        move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] }
+    };
+    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Nomosim.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n");
+    let d_n = 1.01325e5 / (287.05 * 273.15);
+    assert!((at("c.m_flow", 5.0) - 3f64.sqrt() * d_n).abs() < 0.02, "{} {}", at("c.m_flow", 5.0), 3f64.sqrt() * d_n);
+    assert!((at("c.T_out", 5.0) - (293.15 * 3f64.powf(0.4 / 1.4) - 273.15)).abs() < 0.5, "{}", at("c.T_out", 5.0));
+    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Nomosim.Process.Pumps.Turbine t {pl};\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
+    assert!((at("t.m_flow", 5.0) - 5000.0 / 3600.0).abs() < 1e-3 && (at("t.P", 5.0) - 200.0).abs() < 10.0 && at("t.T_out", 5.0) < 400.0, "{} {} {}", at("t.m_flow", 5.0), at("t.P", 5.0), at("t.T_out", 5.0));
+    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Nomosim.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Nomosim.Process.Pumps.Turbine t {pl};\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
+    assert!((at("c.m_flow", 5.0) - 3f64.sqrt() * d_n).abs() < 0.02 && (at("t.P", 5.0) - 200.0).abs() < 10.0, "together: {} {}", at("c.m_flow", 5.0), at("t.P", 5.0));
+}
+
+/// nomosim's own findings before rumoca: a compressor (air) between water nodes, a reactor in a
+/// net of water, an open port; TankWithPlc has none but its open ports' warnings, and runs.
+#[test]
+fn a_diagram_is_linted_in_its_own_words() {
+    let lib = MoLib::for_dir(None, &[]);
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model L\n  inner Modelica.Fluid.System system {pl};\n  Nomosim.Process.Net.PressureBoundary a {pl};\n  Nomosim.Process.Pumps.Compressor c {pl};\n  Nomosim.Process.Net.PressureBoundary b {pl};\n  Nomosim.Process.Reactors.StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) {pl};\n  Nomosim.Process.Net.PressureBoundary f {pl};\n  Nomosim.Process.Valves.Valve v {pl};\nequation\n  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(f.A, r.N[1]);\nend L;\n");
+    let items = load(&src);
+    let found = lint(&items, &lib, "");
+    let errors: Vec<_> = found.iter().filter(|f| f.error).map(|f| (f.inst.as_str(), f.message.as_str())).collect();
+    assert!(errors.iter().any(|(i, m)| *i == "c" && m.contains("DryAirNasa") && m.contains("ConstantPropertyLiquidWater")), "{errors:?}");
+    assert!(errors.iter().any(|(i, m)| *i == "r" && m.contains("needs a mixture")), "{errors:?}");
+    assert!(found.iter().any(|f| !f.error && f.inst == "v" && f.pin == "A") && !errors.iter().any(|(i, _)| *i == "a" || *i == "v"), "{found:?}");
+    // (a run stops at them, before rumoca)
+    let err = prepare(&items, None, &[], false).err().unwrap_or_default();
+    assert!(err.contains("one net, one medium"), "{err}");
+    // (the reactor with its own mixture, the node feeding it too: fine)
+    let ok = src.replace("StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater)", "StirredTankReactor r").replace(&format!("Nomosim.Process.Net.PressureBoundary f {pl}"), &format!("Nomosim.Process.Net.PressureBoundary f(redeclare package Medium = Nomosim.Media.LiquidMixture) {pl}"));
+    assert!(!lint(&load(&ok), &lib, "").iter().any(|f| f.error && (f.inst == "r" || f.inst == "f")), "{:?}", lint(&load(&ok), &lib, ""));
+    for (name, text) in EXAMPLES {
+        assert!(!lint(&load(text), &lib, "").iter().any(|f| f.error), "{name}: {:?}", lint(&load(text), &lib, ""));
+    }
+    // (an Integer into a Real: said by name, the block that converts named)
+    let src = format!("model L\n  Nomosim.Automation.Logic.StepChain c {pl};\n  Nomosim.Interfaces.RealOutput y {pl};\n  Modelica.Blocks.Continuous.FirstOrder f {pl};\n  Modelica.Blocks.Math.IntegerToReal i {pl};\nequation\n  connect(c.Step, y);\n  connect(f.u, c.Step);\n  connect(c.Step, i.u);\nend L;\n");
+    let found: Vec<_> = lint(&load(&src), &lib, "").into_iter().filter(|f| f.error).map(|f| (f.inst, f.pin, f.message)).collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|(i, p, m)| i == "c" && p == "Step" && m.contains("c.Step is an Integer") && m.contains("a Real: put a Modelica.Blocks.Math.IntegerToReal between them")) && found.iter().any(|(_, _, m)| m.contains(", y a Real")) && found.iter().any(|(_, _, m)| m.contains(", f.u a Real")), "{found:?}");
+}
+
+/// Mixtures: a tank fed with A and B starts pure I (its start values kept), mixing and
+/// warming; a reactor makes C of them, its composition summing to 1; a column splits a 0.4 feed
+/// into a richer distillate and a poorer bottoms, its reflux running, its reboiler heating; each
+/// component goes by its boiling point, one its condenser cannot condense leaves at I.
+#[test]
+fn mixtures_react_and_separate() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let m = "redeclare package Medium = Nomosim.Media.LiquidMixture";
+    let run = |parts: String, eqs: &str, stop: f64| {
+        let src = format!("model Mix\n  inner Modelica.Fluid.System system;\n{parts}equation\n{eqs}  annotation(experiment(StopTime = {stop}, Interval = 1));\nend Mix;\n");
+        let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+        move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] }
+    };
+    let feeds = format!("  Nomosim.Process.Net.PressureBoundary fa(Pressure = 3, Temperature = 30, X = {{1, 0, 0, 0, 0}}, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary fb(Pressure = 3, Temperature = 50, X = {{0, 1, 0, 0, 0}}, {m}) {pl};\n  Nomosim.Process.Valves.Valve va(Kvs = 2, Position = 100, {m}) {pl};\n  Nomosim.Process.Valves.Valve vb(Kvs = 2, Position = 100, {m}) {pl};\n");
+    let at = run(format!("{feeds}  Nomosim.Process.Vessels.StorageTank tank(Volume = 4, ShellLength = 2, NumberOfPorts = 2, PortHeights = {{0, 0}}, LevelStart = 25, TemperatureStart = 20, XStart = {{0, 0, 0, 0, 1}}, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, tank.N[1]);\n  connect(vb.B, tank.N[2]);\n", 100.0);
+    assert!(at("tank.X[5]", 0.0) > 0.999 && at("tank.T", 0.0) > 19.9 && at("tank.T", 0.0) < 20.1, "its start: {} {}", at("tank.X[5]", 0.0), at("tank.T", 0.0));
+    assert!(at("tank.X[5]", 100.0) < 0.95 && at("tank.X[1]", 100.0) > 0.01 && at("tank.T", 100.0) > 20.5, "{} {} {}", at("tank.X[5]", 100.0), at("tank.X[1]", 100.0), at("tank.T", 100.0));
+    let sum = |at: &dyn Fn(&str, f64) -> f64, p: &str, t: f64| (1..=5).map(|i| at(&format!("{p}[{i}]"), t)).sum::<f64>();
+    assert!((sum(&at, "tank.X", 100.0) - 1.0).abs() < 1e-6);
+    let at = run(format!("{feeds}  Nomosim.Process.Reactors.StirredTankReactor rx(Volume = 2, Height = 2, PortHeights = {{1.5, 1.5}}, LevelStart = 20, ReactionEnthalpy = -500, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, rx.N[1]);\n  connect(vb.B, rx.N[2]);\n", 100.0);
+    assert!(at("rx.xC", 0.0).abs() < 1e-9 && at("rx.xC", 100.0) > 0.005 && at("rx.r", 100.0) > 0.0 && at("rx.Q_reaction", 100.0) > 0.0, "{} {} {}", at("rx.xC", 100.0), at("rx.r", 100.0), at("rx.Q_reaction", 100.0));
+    assert!((at("rx.xA", 100.0) + at("rx.xB", 100.0) + at("rx.xC", 100.0) + at("rx.xD", 100.0) + at("rx.xI", 100.0) - 1.0).abs() < 1e-6);
+    // (a column: A and B its keys, I lighter than both (40 degC): I goes up with A)
+    let column = |x: &str, col: &str, st: &str, tst: f64, more: &str, eqs: &str| run(format!("  Nomosim.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, X = {{{x}}}, {m}) {pl};\n  Nomosim.Process.Valves.Valve vf(Kvs = 15, Position = 100, {m}) {pl};\n  Nomosim.Process.Separators.Column col(RefluxSpeed = 100, RefluxPosition = 100{col}) {pl};\n  Nomosim.Process.Valves.Valve vd(Kvs = 10, Position = 30, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary dist(Pressure = 0.5, {m}) {pl};\n  Nomosim.Process.Valves.Valve vb(Kvs = 10, Position = 40, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary bot(Pressure = 0.5, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary cwi(Pressure = 3, Temperature = 20) {pl};\n  Nomosim.Process.Net.PressureBoundary cwo(Pressure = 1) {pl};\n  Nomosim.Process.Net.PressureBoundary sti(Pressure = 3, Temperature = {tst}{st}) {pl};\n  Nomosim.Process.Net.PressureBoundary sto(Pressure = 1{st}) {pl};\n{more}"),
+        &format!("{eqs}  connect(feed.A, vf.A);\n  connect(vf.B, col.F);\n  connect(col.D, vd.A);\n  connect(vd.B, dist.A);\n  connect(col.B, vb.A);\n  connect(vb.B, bot.A);\n  connect(cwi.A, col.CoolingIn);\n  connect(col.CoolingOut, cwo.A);\n  connect(sti.A, col.HeatingIn);\n  connect(col.HeatingOut, sto.A);\n"), 60.0);
+    let at = column("0.4, 0.6, 0, 0, 0", "", "", 125.0, "", "");
+    assert!(at("col.xD", 60.0) > 0.6 && at("col.xB", 60.0) < 0.35 && at("col.R", 60.0) > 0.1 && at("col.Q_Reb", 60.0) > 100.0, "{} {} {} {}", at("col.xD", 60.0), at("col.xB", 60.0), at("col.R", 60.0), at("col.Q_Reb", 60.0));
+    let at = column("0.4, 0.5, 0, 0, 0.1", ", BoilingPointsOther = {100, 100, 40}", "", 125.0, "", "");
+    let (d, b) = (|i: usize| at(&format!("col.X_D[{i}]"), 60.0), |i: usize| at(&format!("col.X_B[{i}]"), 60.0));
+    assert!(d(1) > b(1) && d(5) > 0.1 && b(5) < 0.1 && d(5) > 2.0*b(5), "A {} {}, I {} {}", d(1), b(1), d(5), b(5));
+    assert!(((1..=5).map(d).sum::<f64>() - 1.0).abs() < 1e-6 && ((1..=5).map(b).sum::<f64>() - 1.0).abs() < 1e-6);
+    // (I boiling at -20 degC: its condenser (cooling water 20 degC) does not condense it; it leaves at I, open to 0.5 bar)
+    let at = column("0.4, 0.5, 0, 0, 0.1", ", BoilingPointsOther = {100, 100, -20}", "", 125.0, &format!("  Nomosim.Process.Valves.Valve vi(Kvs = 10, Position = 100, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary vent(Pressure = 0.5, {m}) {pl};\n"), "  connect(col.I, vi.A);\n  connect(vi.B, vent.A);\n");
+    assert!(at("col.m_flow_I", 60.0) > 0.05 && (at("col.m_flow_I", 60.0) - at("col.m_flow_gas", 60.0)).abs() < 1e-3 && at("col.X_D[5]", 60.0) < 0.01, "I {} gas {} X_D[5] {}", at("col.m_flow_I", 60.0), at("col.m_flow_gas", 60.0), at("col.X_D[5]", 60.0));
+    // (its reboiler heated with IF97 steam, superheated at 3 bar, condensing at 1 bar: two-phase)
+    let at = column("0.4, 0.6, 0, 0, 0", ", redeclare package Medium_ST = Modelica.Media.Water.StandardWater", ", redeclare package Medium = Modelica.Media.Water.StandardWater", 150.0, "", "");
+    assert!(at("col.Q_Reb", 60.0) > 100.0 && at("col.xD", 60.0) > at("col.xB", 60.0), "{} {} {}", at("col.Q_Reb", 60.0), at("col.xD", 60.0), at("col.xB", 60.0));
+}
+
+/// The component library's previews: each of the Nomosim library's runs and draws what its part does (a
+/// valve's Kvs fully open, a pump's head at zero flow, a draining tank's level falling, a batch
+/// making C); an MSL block a step response, a source its output; a fluid part without one of
+/// its own none; the previews are no parts to place.
+#[test]
+fn previews_run_and_show_what_a_part_does() {
+    let lib = MoLib::for_dir(None, &[]);
+    assert!(!lib.classes().iter().any(|c| c.0.contains(".Previews.")));
+    let run = |q: &str| {
+        let spec = lib.preview_spec(q).unwrap_or_else(|| panic!("{q}: no preview"));
+        run_preview(&spec, None, &[]).unwrap_or_else(|e| panic!("{q}: {e}\n{}", spec.model))
+    };
+    let last = |p: &Preview, k: usize| (*p.curves[k].x.last().unwrap(), *p.curves[k].y.last().unwrap());
+    let first = |p: &Preview, k: usize| (p.curves[k].x[0], p.curves[k].y[0]);
+    for q in ["Valve", "ControlValve", "AngleValve"] {
+        let p = run(&format!("Nomosim.Process.Valves.{q}"));
+        assert_eq!(p.curves.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Linear", "Quadratic", "Equal %"]);
+        // (fully open: Kvs 10 each; half open: linear 5, quadratic 2.5)
+        assert!(p.curves.iter().all(|c| (c.y.last().unwrap() - 10.0).abs() < 0.2), "{q}: {:?}", p.curves.iter().map(|c| c.y.last()).collect::<Vec<_>>());
+        let half = |k: usize| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= 50.0).unwrap()];
+        assert!((half(0) - 5.0).abs() < 0.3 && (half(1) - 2.5).abs() < 0.3 && half(2) < half(1), "{q}: {} {} {}", half(0), half(1), half(2));
+    }
+    let p = run("Nomosim.Process.Pumps.Pump");
+    // (full speed: 5 bar at no flow, sqrt(5) kg/s at none; 50 %: a quarter of the head)
+    assert!((first(&p, 0).0 - 5f64.sqrt()).abs() < 0.05 && p.curves[0].x.iter().zip(&p.curves[0].y).any(|(m, dp)| m.abs() < 0.05 && (dp - 5.0).abs() < 0.15), "{:?}", first(&p, 0));
+    assert!((first(&p, 2).0 - 1.25f64.sqrt()).abs() < 0.05, "{:?}", first(&p, 2));
+    let p = run("Nomosim.Process.Pumps.Compressor");
+    assert!(p.curves.len() == 3 && first(&p, 0).0 > first(&p, 2).0 && first(&p, 2).0 > 0.0, "{:?} {:?}", first(&p, 0), first(&p, 2));
+    let p = run("Nomosim.Process.Fittings.Orifice");
+    assert!(last(&p, 1).0 > last(&p, 0).0 && last(&p, 0).0 > 0.0, "{:?} {:?}", last(&p, 0), last(&p, 1));
+    let p = run("Nomosim.Process.Vessels.StorageTank");
+    assert!(first(&p, 0).1 > 0.85 && last(&p, 0).1 < first(&p, 0).1 - 0.2 && last(&p, 1).1 < first(&p, 1).1, "{:?} {:?} {:?}", first(&p, 0), last(&p, 0), last(&p, 1));
+    let p = run("Nomosim.Process.Reactors.StirredTankReactor");
+    assert!(last(&p, 2).1 > 0.1 && last(&p, 0).1 < 0.45 && first(&p, 2).1.abs() < 1e-9, "{:?} {:?}", last(&p, 0), last(&p, 2));
+    // (a buffer charged from the top: its top warm within half an hour, its bottom still cold, at the end
+    // warm too; a CHP's 5 kW and 9.5 kW at full load, its fuel cut once stopped; a stove's water
+    // jacket 6 kW and its room 4 kW after three hours, the embers dying down)
+    let at = |p: &Preview, k: usize, x: f64| p.curves[k].y[p.curves[k].x.iter().position(|v| *v >= x).unwrap()];
+    let p = run("Nomosim.Thermal.BufferTank");
+    assert!(at(&p, 0, 0.5) > 65.0 && at(&p, 2, 0.5) < 41.0 && last(&p, 2).1 > 65.0, "{} {} {:?}", at(&p, 0, 0.5), at(&p, 2, 0.5), last(&p, 2));
+    let p = run("Nomosim.Thermal.CombinedHeatPower");
+    assert!((at(&p, 0, 55.0) - 5.0).abs() < 0.01 && (at(&p, 1, 55.0) - 9.5).abs() < 0.1 && last(&p, 2).1.abs() < 1e-6, "{} {} {:?}", at(&p, 0, 55.0), at(&p, 1, 55.0), last(&p, 2));
+    // (a heat pump's map: the datasheet's 11.2 kW at 3.05 kW at A2/W35)
+    let p = run("Nomosim.Thermal.HeatPump");
+    assert!((at(&p, 0, 2.0) - 11.2).abs() < 0.2 && (at(&p, 1, 2.0) - 3.05).abs() < 0.05 && at(&p, 0, 10.0) > at(&p, 0, -5.0), "{} {} {} {}", at(&p, 0, 2.0), at(&p, 1, 2.0), at(&p, 0, 10.0), at(&p, 0, -5.0));
+    let p = run("Nomosim.Thermal.WoodStove");
+    assert!((5.4..6.1).contains(&at(&p, 1, 2.95)) && (3.6..4.1).contains(&at(&p, 2, 2.95)) && last(&p, 0).1 < 0.5, "{} {} {:?}", at(&p, 1, 2.95), at(&p, 2, 2.95), last(&p, 0));
+    let p = run("Nomosim.Automation.Drives.PumpDrive");
+    let y = |t: f64| p.curves[0].y[p.curves[0].x.iter().position(|x| *x >= t).unwrap()];
+    assert!(y(0.5).abs() < 1e-6 && (y(6.5) - 100.0).abs() < 0.5 && (y(11.5) - 40.0).abs() < 0.5 && y(15.9).abs() < 0.5, "{} {} {} {}", y(0.5), y(6.5), y(11.5), y(15.9));
+    let p = run("Nomosim.Automation.Drives.ValveDrive");
+    assert!((p.curves[0].y.iter().cloned().fold(0.0, f64::max) - 100.0).abs() < 0.5 && last(&p, 0).1 < 0.5);
+    // (the controllers and their blocks, two packages deep: each its own preview by its name.
+    // A lag of 10 s behind a P controller of gain 2 settles at 2/3 of the set point 50, behind a
+    // PI controller on it)
+    let c = |n: &str| run(&format!("Nomosim.Automation.Control.{n}"));
+    let p = c("PIDController");
+    assert!((last(&p, 1).1 - 100.0 / 3.0).abs() < 0.05 && (last(&p, 2).1 - 50.0).abs() < 0.05, "{:?} {:?}", last(&p, 1), last(&p, 2));
+    // (off above 6 on the way up, on again below 4 on the way down: at 5 both)
+    let p = c("TwoPointController");
+    let ys: Vec<f64> = p.curves[0].x.iter().zip(&p.curves[0].y).filter(|(x, _)| (**x - 5.0).abs() < 0.05).map(|(_, y)| *y).collect();
+    assert!(ys.contains(&100.0) && ys.contains(&0.0), "{ys:?}");
+    // (a dead band of 20 %: at 50 % both closed, each fully open at its end)
+    let p = c("SplitRange");
+    let mid = p.curves[0].x.iter().position(|x| *x >= 50.0).unwrap();
+    assert!(first(&p, 0).1 == 100.0 && p.curves[0].y[mid] == 0.0 && p.curves[1].y[mid] == 0.0 && (last(&p, 1).1 - 100.0).abs() < 1e-6);
+    assert!((last(&c("Selector"), 2).1).abs() < 1e-6 && (first(&c("Selector"), 2).1 - 50.0).abs() < 1e-6);
+    let p = c("RatioStation");
+    assert!((last(&p, 0).1 - 5.0).abs() < 1e-6 && (last(&p, 1).1 - 20.0).abs() < 1e-6);
+    // (the lead jumps to TLead/TLag = 2, both settle at 1)
+    let p = c("LeadLag");
+    assert!((p.curves[1].y.iter().cloned().fold(0.0, f64::max) - 2.0).abs() < 0.03 && (last(&p, 1).1 - 1.0).abs() < 0.01 && (last(&p, 2).1 - 1.0).abs() < 0.01, "{:?}", last(&p, 1));
+    // (the input 3 s before: 1 + 0.2*(10 - 3 - 1))
+    assert!((last(&c("DeadTime"), 1).1 - 2.2).abs() < 1e-3);
+    assert!((c("SetpointRamp").curves[1].y.iter().cloned().fold(0.0, f64::max) - 10.0).abs() < 0.02);
+    // (past its last point, 120: linear 100 + 0.5*20, the others hold 100)
+    let p = c("LookupTable1D");
+    assert!((last(&p, 0).1 - 110.0).abs() < 1e-6 && last(&p, 1).1 == 100.0 && last(&p, 2).1 == 100.0 && (first(&p, 0).1 + 40.0).abs() < 1e-6, "{:?}", last(&p, 0));
+    let p = c("LookupTable2D");
+    assert!((last(&p, 0).1 - 30.0).abs() < 1e-6 && (last(&p, 1).1 - 80.0).abs() < 1e-6 && (last(&p, 2).1 - 100.0).abs() < 1e-6, "{:?}", last(&p, 1));
+    // (the logic blocks, their signals one above the other, 2 apart. The limit switch's Above on
+    // above U 80 on the way up, off below 75 on the way down: at 78 both; Below likewise at 22)
+    let l = |n: &str| run(&format!("Nomosim.Automation.Logic.{n}"));
+    let y = |p: &Preview, k: usize, t: f64| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= t).unwrap()];
+    let p = l("LimitSwitch");
+    let at_u = |k: usize, u: f64| p.curves[k].x.iter().zip(&p.curves[k].y).filter(|(x, _)| (**x - u).abs() < 0.2).map(|(_, y)| *y).collect::<Vec<_>>();
+    assert!(at_u(0, 78.0).contains(&1.0) && at_u(0, 78.0).contains(&0.0) && at_u(1, 22.0).contains(&1.0) && at_u(1, 22.0).contains(&0.0), "{:?} {:?}", at_u(0, 78.0), at_u(1, 22.0));
+    // (Set and Reset both at 7 s: Reset wins, Q 0, drawn at 2; Set wins, 1)
+    let p = l("Latch");
+    assert!(y(&p, 2, 7.0) == 2.0 && y(&p, 3, 7.0) == 1.0 && y(&p, 2, 2.0) == 3.0);
+    // (on delay 2 s: the pulse at 1 s passes nothing, the one from 4 s from 6 s; off delay: to 8 s)
+    let p = l("OnDelay");
+    assert!(y(&p, 1, 1.5) == 0.0 && y(&p, 1, 5.9) == 0.0 && y(&p, 1, 6.1) == 1.0 && y(&p, 1, 9.1) == 0.0);
+    let p = l("OffDelay");
+    assert!(y(&p, 1, 4.5) == 1.0 && y(&p, 1, 7.9) == 1.0 && y(&p, 1, 8.1) == 0.0);
+    // (two of three from 3 s to 9 s; all three agree from 5 s to 7 s)
+    let p = l("Voter2oo3");
+    assert!(y(&p, 3, 2.5) == 2.0 && y(&p, 3, 4.0) == 3.0 && y(&p, 3, 9.5) == 2.0 && y(&p, 4, 6.0) == 0.0 && y(&p, 4, 8.0) == 1.0);
+    let p = l("EdgeDetector");
+    assert!(y(&p, 1, 2.5) == 3.0 && y(&p, 1, 3.5) == 2.0 && y(&p, 2, 6.5) == 1.0 && y(&p, 2, 7.5) == 0.0);
+    let p = l("StepChain");
+    assert!([2.0, 4.0, 6.0, 9.0].map(|t| y(&p, 0, t)) == [1.0, 2.0, 3.0, 0.0] && y(&p, 1, 9.0) == 1.0, "{:?}", [2.0, 4.0, 6.0, 9.0].map(|t| y(&p, 0, t)));
+    // (the instrumentation: a step through one lag of 10 s, 63 % at 11 s, through two (10 and 5 s)
+    // less; the transmitter's current held at 3.8 and 20.5 mA beyond its range, 0 mA in its break
+    // at 15 s, its Y there U as the break came, 12; two seeds, two noises; 3 bits, 8 steps of 100/7)
+    let i = |n: &str| run(&format!("Nomosim.Automation.Instrumentation.{n}"));
+    let p = i("SensorLag");
+    assert!((y(&p, 1, 11.0) - (1.0 - (-1f64).exp())).abs() < 0.01 && y(&p, 2, 11.0) < y(&p, 1, 11.0) - 0.1 && first(&p, 1).1 == 0.0, "{} {}", y(&p, 1, 11.0), y(&p, 2, 11.0));
+    let p = i("Transmitter");
+    assert!(first(&p, 1).1 == 3.8 && p.curves[1].y.iter().cloned().fold(0.0, f64::max) == 20.5 && y(&p, 1, 15.0) == 0.0 && (y(&p, 2, 15.0) - 12.0).abs() < 1e-6, "{:?} {} {}", first(&p, 1), y(&p, 1, 15.0), y(&p, 2, 15.0));
+    let p = i("Noise");
+    assert!(p.curves[0].y != p.curves[1].y && p.curves[0].y.iter().all(|v| v.abs() < 5.0) && p.curves[0].y.iter().any(|v| v.abs() > 0.5));
+    let p = i("Quantizer");
+    let mut steps: Vec<i64> = p.curves[1].y.iter().map(|v| (v * 0.07).round() as i64).collect();
+    steps.dedup();
+    assert!(steps == (0..8).collect::<Vec<i64>>() && p.curves[1].y.iter().all(|v| (v * 0.07 - (v * 0.07).round()).abs() < 1e-9), "{steps:?}");
+    // (an MSL block: a step at its time constant, its output to 1 - e^-8 by the end)
+    let p = run("Modelica.Blocks.Continuous.FirstOrder");
+    assert_eq!(p.curves.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["u", "y"]);
+    assert!((last(&p, 1).1 - 1.0).abs() < 1e-3 && first(&p, 1).1.abs() < 1e-9, "{:?}", last(&p, 1));
+    let p = run("Modelica.Blocks.Sources.Sine");
+    assert!(p.curves.len() == 1 && p.curves[0].y.iter().any(|v| *v > 0.9) && p.curves[0].y.iter().any(|v| *v < -0.9));
+    // (the thermal parts: 90 l of water, 374.9 kJ/K, cooling from 80 degC through 20 W/K, 20 +
+    // 60*e^(-24 h/18745 s) after a day; the wall warmed before the water, both alike at the end;
+    // the radiators Qn at 75 degC (their water lagging a little behind the ramp), above it the
+    // exponent 1.3 the higher; the room 20*(1 - e^(-43200/20000)) = 17.69 degC after 12 h; 1000
+    // kW in 1 kg/s of air some 920 K, cp 1.09 kJ/(kg.K) on the average)
+    let t = |n: &str| run(&format!("Nomosim.Thermal.{n}"));
+    let p = t("HeatLoss");
+    assert!((last(&p, 0).1 - (20.0 + 60.0 * (-86400f64 * 20.0 / (0.09 * 995.586 * 4184.0)).exp())).abs() < 0.01 && y(&p, 1, 3.0) < y(&p, 0, 3.0) - 10.0, "{:?}", last(&p, 0));
+    let p = t("WallCapacity");
+    assert!(y(&p, 0, 200.0) > y(&p, 1, 200.0) + 5.0 && (last(&p, 0).1 - last(&p, 1).1).abs() < 0.2 && first(&p, 1).1 == 20.0, "{} {}", y(&p, 0, 200.0), y(&p, 1, 200.0));
+    let p = t("Radiator");
+    assert!((y(&p, 0, 75.0) / 2.0 - 1.0).abs() < 0.02 && (y(&p, 1, 75.0) / 2.0 - 1.0).abs() < 0.02 && last(&p, 0).1 > last(&p, 1).1 && first(&p, 0).1 < first(&p, 1).1, "{} {} {:?} {:?}", y(&p, 0, 75.0), y(&p, 1, 75.0), last(&p, 0), last(&p, 1));
+    let p = t("Room");
+    assert!((y(&p, 0, 12.0) - 20.0 * (1.0 - (-43200f64 / 20000.0).exp())).abs() < 0.01 && first(&p, 0).1 == 0.0, "{}", y(&p, 0, 12.0));
+    let p = t("CombustionChamber");
+    assert!((900.0..960.0).contains(&last(&p, 0).1) && first(&p, 0).1 < 21.0, "{:?}", last(&p, 0));
+    // (the fittings. The check valves closed against the flow (their leak) and below their
+    // opening pressures, both fully open at 0.6 bar, 10/3600*sqrt(rho*600) = 2.1469 kg/s; at 0.15
+    // bar the one of 0.05 bar fully open, 1.0735 kg/s, the one of 0.2 closed. The reducer drawn on
+    // by 0.1 kg/s in its rounded corner: 0.0399 of its band, 2.98003 bar; by 6.1 kg/s fully
+    // open, 6 - (6.1*360)^2*100/rho Pa = 1.1563 bar. The filter: 0.13017*e^(2*2*399/rho) = 0.6456
+    // bar at 399 s, clean again after 400 s)
+    let f = |n: &str| run(&format!("Nomosim.Process.{n}"));
+    let p = f("Valves.CheckValve");
+    let at_dp = |k: usize, d: f64| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= d - 1e-9).unwrap()];
+    assert!((last(&p, 0).1 - 2.1469).abs() < 1e-3 && (last(&p, 1).1 - 2.1469).abs() < 1e-3 && (at_dp(0, 0.15) - 1.0735).abs() < 2e-3 && at_dp(1, 0.15).abs() < 1e-5 && first(&p, 0).1 < 0.0 && first(&p, 0).1 > -1e-6, "{:?} {:?} {}", last(&p, 0), first(&p, 0), at_dp(0, 0.15));
+    let p = f("Valves.PressureReducer");
+    assert!((first(&p, 0).0 - 0.1).abs() < 1e-9 && (first(&p, 0).1 - 2.98003).abs() < 1e-4 && (last(&p, 0).1 - 1.1563).abs() < 1e-3 && last(&p, 1).1 == 3.0, "{:?} {:?}", first(&p, 0), last(&p, 0));
+    let p = f("Fittings.Filter");
+    assert!((y(&p, 0, 399.0) - 0.13017 * (4.0f64 * 399.0 / 995.586).exp()).abs() < 1e-3 && y(&p, 0, 410.0) < 0.15 && y(&p, 1, 410.0) < 0.05 && first(&p, 1).1 == 0.0, "{} {}", y(&p, 0, 399.0), y(&p, 0, 410.0));
+    assert!(lib.preview_spec("Modelica.Fluid.Vessels.OpenTank").is_none() && lib.preview_spec("Nomosim.Process.Measurements.LevelIndicator").is_none());
+}
+
+/// Gas volumes in our rumoca fork: the MSL's room with CO2 (moist air, a trace substance)
+/// starts near 1000 ppm and is aired to about 320 ppm in an hour (100 m3, 5 changes of air an
+/// hour at 1.2 kg/m3: a time constant of 1031 s).
+#[test]
+fn a_room_is_aired_of_its_co2() {
+    let src = "model R\n  extends Modelica.Fluid.Examples.TraceSubstances.RoomCO2;\n  annotation(experiment(StopTime = 3600, Interval = 10));\nend R;\n";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let (x, y) = trace("traceVolume.C", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let at = |t: f64| y[x.iter().position(|v| *v >= t - 1e-9).unwrap()];
+    assert!(at(60.0) > 1.2e-3 && (at(3600.0) - 4.884e-4).abs() < 1e-5, "{} {}", at(60.0), at(3600.0));
+    // (e-folding: the excess over the fresh air's 4.557e-4, a time constant later, down to 1/e)
+    let excess = |t: f64| at(t) - 0.3 * 1.519e-3;
+    assert!((excess(1631.0) / excess(600.0) - (-1f64).exp()).abs() < 0.03, "{}", excess(1631.0) / excess(600.0));
+}
+
+/// A part's parameters to estimate from data are kept in its annotation
+/// (`__nomosim(estimate(…))`): set, changed and taken away again, the rest as written.
+#[test]
+fn estimate_marks_are_kept_in_the_annotation() {
+    let pl = "annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Modelica.Blocks.Continuous.FirstOrder p(k = 2, T = 5) \"a lag\" {pl};\n  Modelica.Blocks.Continuous.FirstOrder q(k = 1) annotation(__nomosim(along = \"x\"), Placement(transformation(origin = {{40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nend M;\n");
+    let mark = |items: &mut Vec<Item>, inst: &str, est: &str| {
+        for it in items.iter_mut() {
+            if let Item::Sym { attrs, .. } = it {
+                if attrs.get("InstName").map(String::as_str) == Some(inst) {
+                    if est.is_empty() { attrs.remove("Estimate"); } else { attrs.insert("Estimate".into(), est.into()); }
+                }
+            }
+        }
+    };
+    let est = |items: &[Item], inst: &str| items.iter().find_map(|it| match it { Item::Sym { attrs, .. } if attrs.get("InstName").map(String::as_str) == Some(inst) => Some(attrs.get("Estimate").cloned().unwrap_or_default()), _ => None }).unwrap();
+    let mut items = load(&src);
+    mark(&mut items, "p", "k(min = 0.5, max = 5), T(min = 1, max = 20)");
+    mark(&mut items, "q", "k(min = 0, max = 3)");
+    let w = write(&items).unwrap();
+    assert!(w.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})), __nomosim(estimate(k(min = 0.5, max = 5), T(min = 1, max = 20))));"), "{w}");
+    assert!(w.contains("annotation(__nomosim(along = \"x\", estimate(k(min = 0, max = 3))), Placement("), "{w}");
+    let mut back = load(&w);
+    assert_eq!((est(&back, "p"), est(&back, "q")), ("k(min = 0.5, max = 5), T(min = 1, max = 20)".to_string(), "k(min = 0, max = 3)".to_string()));
+    // (changed, moved; taken away: as it was)
+    mark(&mut back, "p", "T(min = 2, max = 9)");
+    if let Some(Item::Sym { x, .. }) = back.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").map(String::as_str) == Some("p"))) { *x = 10; }
+    let w2 = write(&back).unwrap();
+    assert!(w2.contains("origin = {1.25, 0}") && w2.contains("__nomosim(estimate(T(min = 2, max = 9)))"), "{w2}");
+    let mut gone = load(&w2);
+    mark(&mut gone, "p", "");
+    mark(&mut gone, "q", "");
+    let w3 = write(&gone).unwrap();
+    assert!(!w3.contains("estimate") && w3.contains("annotation(__nomosim(along = \"x\"), Placement(") && w3.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {1.25, 0}, extent = {{-10, -10}, {10, 10}})));"), "{w3}");
+}
+
+/// A connection's linear analysis point is kept in its annotation (`__nomosim(analysis = …)`),
+/// set, changed and taken away again, the rest of the statement as written; a new connection
+/// carries its own.
+#[test]
+fn analysis_points_are_kept_in_their_connections() {
+    let src = "model M\n  Modelica.Blocks.Continuous.PI pi;\n  Modelica.Blocks.Continuous.FirstOrder plant;\nequation\n  connect(pi.y, plant.u) annotation(Line(points = {{10, 0}, {20, 0}}, color = {0, 0, 127}));\n  connect(plant.y, pi.u);\nend M;\n";
+    let with = |items: &[Item], k: usize, to: &str| items.iter().enumerate().map(|(j, it)| match it {
+        Item::Conn { a, b, p, extra, .. } if j == k => Item::Conn { a: a.clone(), b: b.clone(), p: p.clone(), extra: extra.clone(), ap: to.into() },
+        it => it.clone(),
+    }).collect::<Vec<_>>();
+    let items = load(src);
+    let conns: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i, Item::Conn { .. })).map(|(k, _)| k).collect();
+    let marked = write(&with(&with(&items, conns[0], "loop"), conns[1], "out")).unwrap();
+    assert!(marked.contains("connect(pi.y, plant.u) annotation(Line(points = {{10, 0}, {20, 0}}, color = {0, 0, 127}), __nomosim(analysis = \"loop\"));"), "{marked}");
+    assert!(marked.contains("connect(plant.y, pi.u) annotation(__nomosim(analysis = \"out\"));"), "{marked}");
+    let back = load(&marked);
+    let aps: Vec<String> = back.iter().filter_map(|i| if let Item::Conn { ap, .. } = i { Some(ap.clone()) } else { None }).collect();
+    assert_eq!(aps, ["loop", "out"]);
+    let changed = write(&with(&back, conns[0], "in")).unwrap();
+    assert!(changed.contains("__nomosim(analysis = \"in\")") && !changed.contains("\"loop\""));
+    assert_eq!(write(&with(&with(&back, conns[0], ""), conns[1], "")).unwrap(), src);
+    let mut items = load(src);
+    items.push(Item::Conn { a: "pi.y".into(), b: "plant.k".into(), p: vec![], extra: vec![], ap: "in".into() });
+    assert!(write(&items).unwrap().contains("connect(pi.y, plant.k) annotation(__nomosim(analysis = \"in\"));"));
+}
+
+/// A loop linearized at its analysis points: a P controller of gain 4 around
+/// 1/(s + 1)³, the loop opened after the controller, L = 4/(s + 1)³: 6.02 dB of gain margin at
+/// √3 rad/s, 27.1° of phase margin; the plant measured: its gain 1 open. Closed instead, an input
+/// perturbation there: from it to the plant's output 1/5; its steady state searched first: the
+/// plant's output at 4/5, the point steady.
+#[test]
+fn a_loop_is_linearized_at_its_analysis_points() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = |ap: &str| format!("model Loop\n  Modelica.Blocks.Sources.Constant r(k = 1) {pl};\n  Modelica.Blocks.Math.Feedback fb {pl};\n  Modelica.Blocks.Math.Gain k(k = 4) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p3(k = 1, T = 1) {pl};\nequation\n  connect(r.y, fb.u1);\n  connect(fb.y, k.u);\n  connect(k.y, p1.u) annotation(__nomosim(analysis = \"{ap}\"));\n  connect(p1.y, p2.u);\n  connect(p2.y, p3.u);\n  connect(p3.y, fb.u2) annotation(__nomosim(analysis = \"out\"));\n  annotation(experiment(StopTime = 10));\nend Loop;\n");
+    let near = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol * b.abs().max(1.0);
+    let out = linearization(&load(&src("loop")), None, &[], &LinAsk::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(out.lin.inputs, ["k.y → p1.u (L)"]);
+    assert_eq!(out.lin.outputs, ["k.y (L)", "p3.y"]);
+    assert_eq!(out.lin.states.len(), 3, "{:?}", out.lin.states);
+    let l = out.analysis.channels.iter().find(|c| c.output == 0).unwrap();
+    let m = l.margins.clone().expect("a loop's margins");
+    assert!(near(m.gm_db.unwrap(), 6.0206, 3e-3) && near(m.w_gm.unwrap(), 3f64.sqrt(), 3e-3), "{m:?}");
+    assert!(near(m.pm_deg.unwrap(), 27.1, 5e-3) && near(m.w_pm.unwrap(), 1.2328, 3e-3), "{m:?}");
+    let plant = out.analysis.channels.iter().find(|c| c.output == 1).unwrap();
+    assert!(near(plant.dc_gain.unwrap(), 1.0, 1e-9) && plant.margins.is_none(), "{:?}", plant.dc_gain);
+    assert!(out.analysis.modes.iter().all(|md| near(md.re, -1.0, 1e-6)), "{:?}", out.analysis.modes);
+    // (closed, a perturbation: its steady state first)
+    let out = linearization(&load(&src("in")), None, &[], &LinAsk { trim: true, ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let ch = &out.analysis.channels[0];
+    assert!(near(ch.dc_gain.unwrap(), 0.2, 1e-9) && out.dx < 1e-9, "{:?} {}", ch.dc_gain, out.dx);
+    assert!(out.label.starts_with("steady state"), "{}", out.label);
+    // (no analysis point, nothing asked: said)
+    assert!(linearization(&load(&src("out").replace("analysis = \"out\"", "analysis = \"\"")), None, &[], &LinAsk::default()).unwrap_err().contains("no input"));
+}
+
+/// The level control example: its PI controller holds the tank at its 1 m set point; linearized
+/// at its steady state, the loop opened at the controller's output has a phase margin of more
+/// than 45° and a gain margin of more than 6 dB or none, its plant a self-regulating tank.
+#[test]
+fn the_level_control_example_holds_and_is_robust() {
+    let src = include_str!("../../../examples/LevelControl.mo");
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let (x, y) = trace("tank.level", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    assert!((y.last().unwrap() - 1.0).abs() < 0.02, "level {} at {}", y.last().unwrap(), x.last().unwrap());
+    let out = linearization(&load(src), None, &[], &LinAsk { trim: true, outputs: vec!["tank.level".into()], ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let l = out.analysis.channels.iter().find(|c| c.margins.is_some()).expect("its loop");
+    let m = l.margins.clone().unwrap();
+    assert!(m.pm_deg.unwrap() > 45.0 && m.gm_db.map_or(true, |g| g > 6.0) && out.dx < 1e-6, "{m:?} {}", out.dx);
+}
+
+/// LevelMPC: on the set point's step to 1.7 m the PI controller's level passes the limit of
+/// 1.75 m, the MPC's does not and is at its set point within 300 s; the outlet's disturbance it
+/// has made up for within 150 s, where the PI controller is still 2 cm short; on the step down to
+/// 1.2 m its level does not fall below it.
+#[test]
+fn the_mpc_keeps_its_level_below_its_limit_where_a_pi_controller_passes_it() {
+    let (id, _, log) = simulate(&load(include_str!("../../../examples/LevelMPC.mo"))).unwrap_or_else(|e| panic!("{e}"));
+    let get = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}"));
+    let ((t, pi), (_, mpc)) = (get("lt101.PV"), get("lt201.PV"));
+    let at = |y: &[f64], s: f64| y[t.iter().position(|v| *v >= s - 1e-6).unwrap_or(t.len() - 1)];
+    let span = |y: &[f64], a: f64, b: f64| t.iter().zip(y).filter(|(s, _)| **s >= a && **s <= b).map(|(_, v)| *v).collect::<Vec<f64>>();
+    let max = |v: Vec<f64>| v.into_iter().fold(f64::MIN, f64::max);
+    let min = |v: Vec<f64>| v.into_iter().fold(f64::MAX, f64::min);
+    assert!(max(span(&pi, 100.0, 1300.0)) > 1.76, "the PI controller passes 1.75 m");
+    assert!(max(span(&mpc, 0.0, 2000.0)) < 1.705 && (at(&mpc, 400.0) - 1.7).abs() < 0.005, "the MPC: below the limit, at 1.7 m by 400 s: {} max, {} at 400 s", max(span(&mpc, 0.0, 2000.0)), at(&mpc, 400.0));
+    assert!((at(&mpc, 950.0) - 1.7).abs() < 0.003 && at(&pi, 950.0) < 1.68, "the disturbance: MPC {}, PI {}", at(&mpc, 950.0), at(&pi, 950.0));
+    assert!(min(span(&mpc, 1300.0, 2000.0)) > 1.195 && min(span(&pi, 1300.0, 2000.0)) < 1.17, "the step down: MPC {}, PI {}", min(span(&mpc, 1300.0, 2000.0)), min(span(&pi, 1300.0, 2000.0)));
+    assert!((at(&mpc, 2000.0) - 1.2).abs() < 0.002, "{}", at(&mpc, 2000.0));
+    // (a model of a cost not unimodal: its least at u = 0.02, both first probes of a golden
+    // section over 0 to 1 alike; the grid finds it)
+    let bell = "model Bump\n  function Lin\n    extends Nomosim.Automation.Predictive.Derivative;\n  algorithm\n    dxi := u;\n  end Lin;\n  function Bell\n    extends Nomosim.Automation.Predictive.Output;\n  algorithm\n    y := 1 - exp(-1000*(x[1] - 0.02)^2);\n  end Bell;\n  Modelica.Blocks.Sources.Constant zero(k = 0);\n  Nomosim.Automation.Predictive.MPC mpc(redeclare function derivative = Lin, redeclare function controlled = Bell, ModelParameters = {0}, Moves = 1, StepsPerMove = 1, Horizon = 1, Ts = 1, UMin = 0, UMax = 1, MoveWeight = 0, StateGain = {0}, DisturbanceGain = 0);\nequation\n  connect(zero.y, mpc.SP);\n  connect(zero.y, mpc.PV);\n  annotation(experiment(StopTime = 2));\nend Bump;\n";
+    let (id, _, log) = simulate(&load(bell)).unwrap_or_else(|e| panic!("{e}"));
+    let (_, y) = trace("mpc.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    assert!((y[y.len() / 4] - 0.02).abs() < 1e-3, "{}", y[y.len() / 4]);
+}
+
+/// LevelLinearMPC: the LinearMPC, its model the linear analysis's of the tank at 1.18 m, keeps
+/// its level below the limit as the nonlinear MPC does and comes to 1.7 m as soon; it starts
+/// where the measurement is (no drift at 1.0 m), and past the disturbance, its model slower
+/// than the plant then, its observer's disturbance brings it back to its set point.
+#[test]
+fn the_linear_mpc_keeps_its_level_below_its_limit_as_the_nonlinear_one() {
+    let (id, _, log) = simulate(&load(include_str!("../../../examples/LevelLinearMPC.mo"))).unwrap_or_else(|e| panic!("{e}"));
+    let get = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}"));
+    let ((t, lin), (_, mpc)) = (get("lt101.PV"), get("lt201.PV"));
+    let at = |y: &[f64], s: f64| y[t.iter().position(|v| *v >= s - 1e-6).unwrap_or(t.len() - 1)];
+    let top = lin.iter().fold(f64::MIN, |a, b| a.max(*b));
+    assert!(top < 1.705 && (at(&lin, 400.0) - 1.7).abs() < 0.005 && (at(&lin, 400.0) - at(&mpc, 400.0)).abs() < 0.005, "{top} max, {} at 400 s", at(&lin, 400.0));
+    assert!((at(&lin, 50.0) - 1.0).abs() < 0.001 && (at(&lin, 1300.0) - 1.7).abs() < 0.002 && (at(&lin, 2000.0) - 1.2).abs() < 0.002, "{} at 50 s, {} at 1300 s, {} at 2000 s", at(&lin, 50.0), at(&lin, 1300.0), at(&lin, 2000.0));
+    let d = get("lic101.Disturbance").1;
+    assert!(at(&d, 700.0).abs() < 1.0 && (at(&d, 1300.0) + 11.3).abs() < 1.0, "the disturbance {} at 700 s, {} at 1300 s", at(&d, 700.0), at(&d, 1300.0));
+}
+
+/// The linear analysis's model as a LinearMPC's: two lags linearized between their analysis
+/// points, the LinearMPC of that channel (its matrices, its point, its horizon and cycle), and
+/// with it the lags held at a set point and freed of a disturbance at their output.
+#[test]
+fn a_linear_mpc_from_the_linear_analysis_holds_its_set_point() {
+    let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
+    let plant = format!("model P\n  Modelica.Blocks.Sources.Constant u(k = 1) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5) {};\n  Nomosim.Interfaces.RealOutput y {};\nequation\n  connect(u.y, p1.u) annotation(Line(points = {{{{-49, 0}}, {{-11, 0}}}}), __nomosim(analysis = \"in\"));\n  connect(p1.y, p2.u) annotation(Line(points = {{{{11, 0}}, {{29, 0}}}}));\n  connect(p2.y, y) annotation(Line(points = {{{{51, 0}}, {{80, 0}}}}), __nomosim(analysis = \"out\"));\nend P;\n", place(-60), place(0), place(40), place(80));
+    let out = linearization(&load(&plant), None, &[], &LinAsk { trim: true, ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let (mods, kept, notes) = crate::linear::linear_mpc(&out.lin, 0, 0, out.u0[0], out.y0[0]).unwrap();
+    assert_eq!(mods, "States = 2, A = [-0.05, 0; 0.2, -0.2], B = {0.1, 0}, C = {0, 1}, D = 0, U0 = 1, Y0 = 2, Ts = 5, Horizon = 100", "{kept:?}");
+    assert!(notes.is_empty(), "{notes:?}");
+    let run = format!("model L\n  Modelica.Blocks.Sources.Step sp(height = 1, offset = 2, startTime = 20) {};\n  Nomosim.Automation.Predictive.LinearMPC mpc({mods}, UMax = 5) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Sources.Step dist(height = 0.5, startTime = 300) {};\n  Modelica.Blocks.Math.Add pv {};\nequation\n  connect(sp.y, mpc.SP);\n  connect(mpc.Y, p1.u);\n  connect(p1.y, p2.u);\n  connect(p2.y, pv.u1);\n  connect(dist.y, pv.u2);\n  connect(pv.y, mpc.PV);\n  annotation(experiment(StopTime = 600, Interval = 1));\nend L;\n", place(-60), place(-20), place(20), place(40), place(60), place(80));
+    let (id, _, log) = simulate(&load(&run)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("pv.y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let at = |s: f64| y[t.iter().position(|v| *v >= s - 1e-6).unwrap_or(t.len() - 1)];
+    assert!((at(280.0) - 3.0).abs() < 0.01 && (at(600.0) - 3.0).abs() < 0.01, "{} {}", at(280.0), at(600.0));
+}
+
+/// A stiff model on the implicit solver it asks for (`__nomosim_solver = "bdf"`, set and taken
+/// away again as the rest of the experiment stays): Modelica.Fluid's HeatingSystem, its valve
+/// opened at 2000 s, carries 1.6 kW at 0.0133 kg/s, 70 degC forward, 40 degC back.
+#[test]
+fn a_stiff_model_runs_on_its_implicit_solver() {
+    let src = "model H\n  extends Modelica.Fluid.Examples.HeatingSystem;\n  annotation(experiment(StopTime = 6000, Interval = 10));\nend H;\n";
+    let bdf = set_solver(src, "bdf").unwrap();
+    assert!(bdf.contains("experiment(StopTime = 6000, Interval = 10, __nomosim_solver = \"bdf\")") && solver_of(&bdf) == "bdf" && solver_of(src) == "rk", "{bdf}");
+    assert_eq!(set_solver(&bdf, "rk").unwrap(), src);
+    assert_eq!(experiment(&bdf), (6000.0, 10.0));
+    let (id, _, log) = simulate(&load(&bdf)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")).1.last().unwrap();
+    assert!((last("sensor_m_flow.m_flow") - 0.013256).abs() < 3e-4 && (last("T_forward") - 343.10).abs() < 0.5 && (last("T_return") - 313.60).abs() < 0.5, "{} {} {}", last("sensor_m_flow.m_flow"), last("T_forward"), last("T_return"));
+}
+
+/// Linearized where a run is: LevelControl run to its steady state at a 1.4 m set point, its snapshot
+/// (every variable by name, rumoca's own state coordinates too, numbered as that run's compile
+/// numbers them) taken as the point of the linearization's own compile: steady there, its loop's
+/// margins as at the trimmed point.
+#[test]
+fn a_loop_is_linearized_where_its_run_is() {
+    let src = include_str!("../../../examples/LevelControl.mo").replace("LIC101_SP(start = 1,", "LIC101_SP(start = 1.4,");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let snap = snapshot(id).unwrap_or_else(|| panic!("no snapshot: {log:?}"));
+    let at = linearization(&load(&src), None, &[], &LinAsk { op: Some(snap), outputs: vec!["tank.level".into()], ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let trimmed = linearization(&load(&src), None, &[], &LinAsk { trim: true, outputs: vec!["tank.level".into()], ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let pm = |o: &LinOut| o.analysis.channels.iter().find_map(|c| c.margins.clone()).and_then(|m| m.pm_deg);
+    assert!(at.dx < 1e-4 && at.unset.is_empty(), "|dx/dt| {} ({}), unset {:?}", at.dx, at.dx_state, at.unset);
+    assert!(pm(&at).is_some_and(|p| (p - pm(&trimmed).unwrap()).abs() < 1.0), "{:?} {:?}", pm(&at), pm(&trimmed));
+}
+
+/// A tank fed from a boundary at the ambient pressure (a PressureBoundary's default, 1 bar) over a port
+/// above its level: nothing drives the feed, the port stays shut (no event chattering on the
+/// solver's noise at zero drive), the tank drains through its outlet.
+#[test]
+fn a_tank_fed_without_drive_starts_and_drains() {
+    let src = "model Tanks\n  Nomosim.Process.Net.PressureBoundary feed annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Valves.ControlValve v1(Position = 60) annotation(Placement(transformation(origin = {-30, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2) annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Valves.ControlValve v2(Position = 40) annotation(Placement(transformation(origin = {30, -20}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Net.PressureBoundary sink annotation(Placement(transformation(origin = {60, -20}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(feed.A, v1.A);\n  connect(v1.B, tank.N[2]);\n  connect(tank.N[1], v2.A);\n  connect(v2.B, sink.A);\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Tanks;\n";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let (_, l) = trace("tank.level", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    assert!(l[0] > 0.029 && l.last().unwrap() < &l[0] && l.last().unwrap() > &0.0, "{} → {}", l[0], l.last().unwrap());
+}
+
+/// TankWithPlc linearized where its run ended (the tank full, spilling): its PLC's set points act on
+/// the level, the feed valve's too though its drive settled a rounding past 100 % (the Nomosim library's
+/// lim: the slope from inside, not min/max's none); an unknown name is named without the list.
+#[test]
+fn the_tank_plant_is_linearized_where_its_run_ended() {
+    let (id, _, _) = simulate(&load(TANK)).unwrap_or_else(|e| panic!("{e}"));
+    let at = LinAsk { op: Some(snapshot(id).unwrap()), inputs: vec!["V101_Y".into(), "V102_Y".into()], outputs: vec!["LT101_PV".into()], ..Default::default() };
+    let o = linearization(&load(TANK), None, &[], &at).unwrap_or_else(|e| panic!("{e}"));
+    let dc = |input: usize| o.analysis.channels.iter().find(|c| c.input == input).and_then(|c| (!c.none).then_some(c.dc_gain).flatten());
+    let (feed, outlet) = (dc(0).expect("V101_Y has no effect"), dc(1).expect("V102_Y has no effect"));
+    assert!(feed > 1e-5 && outlet < -1e-5, "{feed} {outlet}");
+    // (its steady state searched from its start: the drives still travelling, the tank filling
+    // to its spill; our fork's pseudo-transient continuation where Newton stalls)
+    let rest = linearization(&load(TANK), None, &[], &LinAsk { op: None, trim: true, ..at.clone() }).unwrap_or_else(|e| panic!("{e}"));
+    assert!(rest.dx < 1e-6, "{} {} ({})", rest.label, rest.dx, rest.dx_state);
+    assert!(rest.analysis.channels.iter().all(|c| !c.none), "{:?}", rest.analysis.channels.iter().map(|c| c.dc_gain).collect::<Vec<_>>());
+    let e = linearization(&load(TANK), None, &[], &LinAsk { outputs: vec!["v101.position".into()], ..at.clone() }).unwrap_err();
+    assert!(e.contains("v101.position") && !e.contains("valid names"), "{e}");
+}
+
+/// Our rumoca fork's messages in a check: an unbalanced model names what it leaves over.
+#[test]
+fn an_unbalanced_model_names_its_leftovers() {
+    let err = check_model("model U\n  Real x;\n  Real y;\nequation\n  y = 1;\nend U;\n", None, &[]).unwrap_err();
+    let all = err.iter().map(|p| p.message.as_str()).collect::<Vec<_>>().join("\n");
+    assert!(all.contains("left without an equation") && all.contains("`x`"), "{all}");
+}
+
+/// The pump drive: full speed, then its low speed; Dir switched while it runs takes effect
+/// only once it stands, then it runs backwards (Y negative), its feedbacks alike.
+#[test]
+fn a_pump_drive_turns_backwards_only_from_standstill() {
+    let src = "model D\n  Nomosim.Automation.Drives.PumpDrive d(Run = time > 1 and time < 15 or time > 20, Speed = time < 8, LowSpeed = 40, Dir = time > 5, TUp = 1, TDown = 1);\n  annotation(experiment(StopTime = 30, Interval = 0.1));\nend D;\n";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let got = |t: f64| (at("d.Y", t), at("d.IsRunning", t), at("d.AtFullSpeed", t), at("d.IsReverse", t));
+    let near = |(y, run, speed, dir): (f64, f64, f64, f64), (y2, run2, speed2, dir2): (f64, f64, f64, f64)| (y - y2).abs() < 0.1 && run == run2 && speed == speed2 && dir == dir2;
+    // (full speed forwards; Dir 1 from 5 s, but it runs: still forwards at its low speed)
+    assert!(near(got(4.0), (100.0, 1.0, 1.0, 0.0)), "{:?}", got(4.0));
+    assert!(near(got(12.0), (40.0, 1.0, 0.0, 0.0)), "{:?}", got(12.0));
+    // (stopped at 15 s, standing within 0.4 s: now backwards; run again from 20 s)
+    assert!(near(got(18.0), (0.0, 0.0, 0.0, 1.0)), "{:?}", got(18.0));
+    assert!(near(got(25.0), (-40.0, 1.0, 0.0, 1.0)), "{:?}", got(25.0));
+}
+
+/// A run of a model's text: its values by name at a time.
+fn run_at(src: &str) -> impl Fn(&str, f64) -> f64 {
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap_or_else(|| panic!("{n} at {t}"))] }
+}
+const CTL: &str = "Nomosim.Automation.Control";
+
+/// The PID controller, each case by hand. P: its bias 20 and 5 %/unit times a deviation of 2.
+/// PI (Kp 10, Tn 10 s, deviation 1): 10 + t %, at its limit of 100 % from 90 s, where the
+/// integral part comes to rest at the limit (led back within Tn); the deviation five times as
+/// large for 10 s and back, it stays at the limit; the deviation turned at 300 s, it leaves the
+/// limit at once, to 100 - 10 = 90 and on down by 1 %/s (the integral part wound up would hold
+/// 100 % for another 190 s). P alone (Tn 0), driven to its limit for 4 s, has its bias after it. Manual: at YManual 40 %, and
+/// from there on in automatic, without a jump. DirectActing: PV 2 above SP moves a feedforward
+/// of 50 % up by 10, else down. The derivative part acts on PV: a ramp of 0.5/s in both SP
+/// and PV, Kp 2, Tv 5 s, takes 2*5*0.5 = 5 % off.
+#[test]
+fn the_pid_controller_limits_tracks_and_reverses() {
+    let c = |n: &str, mods: &str| format!("  {CTL}.PIDController {n}({mods});\n");
+    let src = format!("model M\n{}{}{}{}{}{}{}  annotation(experiment(StopTime = 320, Interval = 0.1));\nend M;\n",
+        c("p", "Kp = 5, Tn = 0, YStart = 20, SP = 10, PV = if time > 1 then 8 else 10, FF = 0, Manual = false, YManual = 0"),
+        c("pi", "Kp = 10, Tn = 10, SP = if time < 200 then 1 elseif time < 210 then 5 elseif time < 300 then 1 else -1, PV = 0, FF = 0, Manual = false, YManual = 0"),
+        c("bias", "Kp = 5, Tn = 0, YStart = 50, SP = 10, PV = if time > 100 and time < 104 then -10 else 10, FF = 0, Manual = false, YManual = 0"),
+        c("man", "Kp = 10, Tn = 10, SP = 1, PV = 0, FF = 0, Manual = time < 50, YManual = 40"),
+        c("direct", "Kp = 5, Tn = 0, DirectActing = true, SP = 10, PV = 12, FF = 50, Manual = false, YManual = 0"),
+        c("reverse", "Kp = 5, Tn = 0, SP = 10, PV = 12, FF = 50, Manual = false, YManual = 0"),
+        c("d", "Kp = 2, Tn = 0, Tv = 5, SP = 0.5*time, PV = 0.5*time, FF = 50, Manual = false, YManual = 0"));
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    near("p.Y", 0.5, 20.0, 1e-6);
+    near("p.Y", 2.0, 30.0, 1e-6);
+    near("pi.Y", 0.5, 10.5, 0.01);
+    near("pi.Y", 50.0, 60.0, 0.01);
+    near("pi.Y", 95.0, 100.0, 1e-9);
+    near("pi.Y", 299.0, 100.0, 1e-9);
+    near("pi.Y", 205.0, 100.0, 1e-9);
+    near("pi.Y", 211.0, 100.0, 1e-9);
+    near("pi.I", 299.0, 100.0, 0.2);
+    near("pi.Y", 300.5, 89.5, 0.3);
+    near("pi.Y", 310.0, 80.0, 0.3);
+    near("bias.Y", 102.0, 100.0, 1e-9);
+    near("bias.Y", 110.0, 50.0, 1e-6);
+    near("man.Y", 49.0, 40.0, 1e-9);
+    near("man.Y", 50.1, 40.1, 0.05);
+    near("man.Y", 60.0, 50.0, 0.05);
+    near("direct.Y", 5.0, 60.0, 1e-6);
+    near("reverse.Y", 5.0, 40.0, 1e-6);
+    near("d.Y", 10.0, 45.0, 0.01);
+}
+
+/// The PID controller's Hold (PI, Kp 10, Tn 10 s, SP 1, YStart 0: Y = 10 + t while PV is 0).
+/// Held from 10.3 to 20.3 s: Y stays 20.3, the integral part 10.3, though PV goes to 0.5 at 15.3
+/// s; released, Y goes on from 20.3 with the new PV, at Kp*0.5/Tn = 0.5 %/s (21.3 at 22.3 s; the
+/// proportional part fell by 5, the integral part was set up by 5). Held from the start (until
+/// 5.3 s), YStart 30: 30, not the 40 of automatic, then on from 30 at 1 %/s. Manual beats Hold:
+/// held at 15.3 from 5.3 s, in manual (YManual 40) from 10.3 to 12.3 s, held again at 40 until
+/// 15.3 s, then on from 40.
+#[test]
+fn the_pid_controller_holds_and_goes_on_without_a_bump() {
+    let c = |n: &str, mods: &str| format!("  {CTL}.PIDController {n}(Kp = 10, Tn = 10, SP = 1, FF = 0, {mods});\n");
+    let src = format!("model M\n{}{}{}  annotation(experiment(StopTime = 30, Interval = 0.1));\nend M;\n",
+        c("h", "PV = if time < 15.3 then 0 else 0.5, Manual = false, YManual = 0, Hold = time > 10.3 and time < 20.3"),
+        c("s", "YStart = 30, PV = 0, Manual = false, YManual = 0, Hold = time < 5.3"),
+        c("m", "PV = 0, Manual = time > 10.3 and time < 12.3, YManual = 40, Hold = time > 5.3 and time < 15.3"));
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64| assert!((at(n, t) - v).abs() < 0.01, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    for (t, y) in [(10.0, 20.0), (10.4, 20.3), (15.4, 20.3), (20.2, 20.3), (20.4, 20.35), (22.3, 21.3)] {
+        near("h.Y", t, y);
+    }
+    near("h.I", 20.2, 10.3);
+    near("h.I", 20.4, 15.35);
+    for (t, y) in [(0.0, 30.0), (5.2, 30.0), (5.4, 30.1), (8.0, 32.7)] {
+        near("s.Y", t, y);
+    }
+    for (t, y) in [(8.0, 15.3), (11.0, 40.0), (12.4, 40.0), (15.2, 40.0), (16.3, 41.0)] {
+        near("m.Y", t, y);
+    }
+}
+
+/// A lead-lag and a set point ramp behind a tank's temperature start at it and leave the tank at
+/// its start, 50 degC (started at rest by der(y) = 0 they took it away: the tank started at 0
+/// degC). The lead-lag of gain 2 gives 100; the ramp 50; a ramp from YStart 10 at 2 a second 14
+/// at 2 s.
+#[test]
+fn a_lead_lag_and_a_ramp_behind_a_tank_leave_its_start() {
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {CTL}.LeadLag ll(U = ti.PV, K = 2, TLead = 0, TLag = 10);\n  {CTL}.SetpointRamp r(U = ti.PV);\n  {CTL}.SetpointRamp y(U = ti.PV, RateUp = 2, StartAtInput = false, YStart = 10);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let at = run_at(&src);
+    assert!(at("tank.T", 0.0) == 50.0 && at("ll.Y", 0.0) == 100.0 && (at("ll.Y", 10.0) - 100.0).abs() < 1e-9, "{} degC, {}", at("tank.T", 0.0), at("ll.Y", 0.0));
+    assert!(at("r.Y", 0.0) == 50.0 && (at("r.Y", 10.0) - 50.0).abs() < 1e-9 && at("y.Y", 0.0) == 10.0 && (at("y.Y", 2.0) - 14.0).abs() < 0.03, "{} {} {}", at("r.Y", 0.0), at("y.Y", 0.0), at("y.Y", 2.0));
+}
+
+/// The blocks of a control loop, each against what it must do. PV runs from 0 up to 10 (at
+/// 10 s) and back: the two-point controller around 5 with a band of 2 is on until PV passes 6
+/// (6 s) and again once it is below 4 (16 s), direct acting the other way round. The split
+/// range over U = 5 %/s: Y1 = 100*(1 - U/50), with a dead band of 20 % down to 0 at 40 % and
+/// Y2 from 60 %, with an overlap of 20 % (-20) the other way round. The selector between 50 and
+/// 100 - 5 t: the second from 10 s (Min), until then (Max). The ratio station: 2.5 t + 1. The
+/// lead-lag (K 3, TLead 10 s, TLag 5 s), a step of 2 at 1 s: at once 3*2*10/5 = 12, then 6 + 6
+/// e^(-(t - 1)/5); at rest from the start with its input held. The dead time: time, 3 s late. The
+/// ramp: a step of 10 at 1 s at 2/s (10 at 6 s), back at 11 s at 0.5/s.
+#[test]
+fn the_control_blocks_do_what_they_say() {
+    let src = format!("model M\n  Real pv = 10 - abs(time - 10);\n{}  annotation(experiment(StopTime = 20, Interval = 0.05));\nend M;\n", [
+        "TwoPointController heat(SP = 5, PV = pv, Hysteresis = 2)", "TwoPointController cool(SP = 5, PV = pv, Hysteresis = 2, DirectActing = true)",
+        "SplitRange s(U = 5*time)", "SplitRange sd(U = 5*time, DeadBand = 20)", "SplitRange so(U = 5*time, DeadBand = -20)",
+        "Selector lo(U1 = 50, U2 = 100 - 5*time)", "Selector hi(U1 = 50, U2 = 100 - 5*time, Select = Nomosim.Automation.Control.Selection.Max)",
+        "RatioStation r(U = time, Ratio = 2.5, Bias = 1)",
+        "LeadLag ll(U = if time > 1 then 2 else 0, K = 3, TLead = 10, TLag = 5)", "LeadLag rest(U = 2, K = 3, TLead = 10, TLag = 5)",
+        "DeadTime dt(U = time, T = 3)", "SetpointRamp ramp(U = if time > 1 and time < 11 then 10 else 0, RateUp = 2, RateDown = 0.5)",
+        "SetpointRamp from(U = 10, RateUp = 2, StartAtInput = false, YStart = 4)",
+    ].iter().map(|c| format!("  {CTL}.{c};\n")).collect::<String>());
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    for (t, on) in [(0.0, 1.0), (5.9, 1.0), (6.1, 0.0), (15.9, 0.0), (16.1, 1.0)] {
+        assert_eq!((at("heat.On", t), at("heat.Y", t), at("cool.On", t)), (on, 100.0 * on, 1.0 - on), "at {t} s");
+    }
+    for (n, t, y1, y2) in [("s", 0.0, 100.0, 0.0), ("s", 5.0, 50.0, 0.0), ("s", 10.0, 0.0, 0.0), ("s", 15.0, 0.0, 50.0), ("s", 20.0, 0.0, 100.0),
+        ("sd", 4.0, 50.0, 0.0), ("sd", 8.0, 0.0, 0.0), ("sd", 10.0, 0.0, 0.0), ("sd", 12.0, 0.0, 0.0), ("sd", 16.0, 0.0, 50.0),
+        ("so", 6.0, 50.0, 0.0), ("so", 10.0, 100.0 / 6.0, 100.0 / 6.0), ("so", 12.0, 0.0, 100.0 / 3.0), ("so", 14.0, 0.0, 50.0)] {
+        near(&format!("{n}.Y1"), t, y1, 1e-6);
+        near(&format!("{n}.Y2"), t, y2, 1e-6);
+    }
+    for (n, t, y, second) in [("lo", 9.0, 50.0, 0.0), ("lo", 11.0, 45.0, 1.0), ("hi", 9.0, 55.0, 1.0), ("hi", 11.0, 50.0, 0.0)] {
+        near(&format!("{n}.Y"), t, y, 1e-6);
+        assert_eq!(at(&format!("{n}.U2Selected"), t), second, "{n} at {t} s");
+    }
+    near("r.Y", 8.0, 21.0, 1e-9);
+    near("ll.Y", 0.5, 0.0, 1e-9);
+    near("ll.Y", 1.05, 6.0 + 6.0 * (-0.05f64 / 5.0).exp(), 0.05);
+    near("ll.Y", 6.0, 6.0 + 6.0 * (-1f64).exp(), 0.02);
+    near("ll.Y", 20.0, 6.0 + 6.0 * (-19f64 / 5.0).exp(), 0.02);
+    near("rest.Y", 0.0, 6.0, 1e-6);
+    near("rest.Y", 10.0, 6.0, 1e-6);
+    near("dt.Y", 2.0, 0.0, 1e-9);
+    near("dt.Y", 8.0, 5.0, 1e-3);
+    near("ramp.Y", 3.0, 4.0, 0.03);
+    near("ramp.Y", 8.0, 10.0, 0.03);
+    near("ramp.Y", 15.0, 8.0, 0.03);
+    near("from.Y", 0.0, 4.0, 1e-9);
+    near("from.Y", 2.0, 8.0, 0.03);
+    near("from.Y", 5.0, 10.0, 0.03);
+}
+
+/// The characteristic curve and map. The curve over the points 0, 30, 60, 100 with the values 0,
+/// 60, 80, 100, U from -20 by 10 a second: its points themselves (U 30 at 5 s: 60, however
+/// read); between them linear (15: 30; 50: 60 + 20*20/30), in steps the point before (15: 0;
+/// 50: 60), the nearer point (22: 60; 50: 80); past its ends held (0 and 100), or its end
+/// segments on (-20: 2*-20 = -40; 120: 100 + 0.5*20). The map: in a cell's middle the mean of its
+/// four corners (0, 10, 20, 50: 20), on a point itself (50); past its edge held (U2 150: as at
+/// 100) or its edge cell on. A valve's polygon is read by the same function: 25 % of its Kvs
+/// at 10 %, 75 % at 60 %. And the icons: their curves are drawn from X and Table.
+#[test]
+fn the_lookup_tables_read_their_points() {
+    let t1 = "X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}";
+    let t2 = "X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]";
+    let w = "redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater";
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Real u = -20 + 10*time;\n{}  Modelica.Fluid.Sources.Boundary_pT a({w}, p = 2e5, T = 293.15, nPorts = 1);\n  Modelica.Fluid.Sources.Boundary_pT b({w}, p = 1e5, T = 293.15, nPorts = 1);\n  Nomosim.Process.Valves.Valve v(Kvs = 10, Characteristic = Nomosim.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 20, 50; 100, 100], Position = 10*time);\nequation\n  connect(a.ports[1], v.A);\n  connect(v.B, b.ports[1]);\n  annotation(experiment(StopTime = 14, Interval = 0.1));\nend M;\n", [
+        format!("LookupTable1D lin(U = u, {t1})"), format!("LookupTable1D linx(U = u, {t1}, Extrapolation = {CTL}.TableExtrapolation.Linear)"),
+        format!("LookupTable1D steps(U = u, {t1}, Interpolation = {CTL}.TableInterpolation.Previous)"), format!("LookupTable1D near(U = u, {t1}, Interpolation = {CTL}.TableInterpolation.Nearest)"),
+        format!("LookupTable2D map(U1 = 10*time, U2 = 25, {t2})"), format!("LookupTable2D on(U1 = 50, U2 = 50, {t2})"),
+        format!("LookupTable2D held(U1 = 10*time, U2 = 150, {t2})"), format!("LookupTable2D past(U1 = 10*time, U2 = 150, {t2}, Extrapolation = {CTL}.TableExtrapolation.Linear)"),
+    ].iter().map(|c| format!("  {CTL}.{c};\n")).collect::<String>());
+    let at = run_at(&src);
+    // (U: -20 at 0 s, 0 at 2, 15 at 3.5, 22 at 4.2, 30 at 5, 50 at 7, 60 at 8, 100 at 12, 120 at 14)
+    let near = |n: &str, t: f64, v: f64| assert!((at(n, t) - v).abs() < 1e-6, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    for n in ["lin", "linx", "steps", "near"] {
+        for (t, y) in [(2.0, 0.0), (5.0, 60.0), (8.0, 80.0), (12.0, 100.0)] {
+            near(&format!("{n}.Y"), t, y);
+        }
+    }
+    for (n, ys) in [("lin", [0.0, 30.0, 44.0, 60.0 + 20.0 * 20.0 / 30.0, 100.0]), ("linx", [-40.0, 30.0, 44.0, 60.0 + 20.0 * 20.0 / 30.0, 110.0]), ("steps", [0.0, 0.0, 0.0, 60.0, 100.0]), ("near", [0.0, 60.0, 60.0, 80.0, 100.0])] {
+        for (t, y) in [0.0, 3.5, 4.2, 7.0, 14.0].iter().zip(ys) {
+            near(&format!("{n}.Y"), *t, y);
+        }
+    }
+    // (the map at U2 = 25: between its columns for 0 and 50; U1 25, the cell's middle, at 2.5 s)
+    near("map.Y", 2.5, (0.0 + 10.0 + 20.0 + 50.0) / 4.0);
+    near("map.Y", 0.0, 5.0);
+    near("map.Y", 10.0, 55.0);
+    near("on.Y", 1.0, 50.0);
+    near("held.Y", 0.0, 40.0);
+    near("held.Y", 5.0, 70.0);
+    near("past.Y", 0.0, 40.0 + 30.0);
+    near("past.Y", 10.0, 100.0 + 20.0);
+    // (the valve: Kv in m3/h is its flow at 1 bar, of water at 995.6 kg/m3, times 3.608)
+    for (t, kv) in [(1.0, 2.5), (2.0, 5.0), (6.0, 7.5), (10.0, 10.0)] {
+        assert!((at("v.m_flow", t) * 3.608 - kv).abs() < 0.01, "the polygon at {t} s: {}", at("v.m_flow", t) * 3.608);
+    }
+    // (two packages deep: found, their inputs and outputs on the icon, the tables as parameters)
+    let lib = MoLib::for_dir(None, &[]);
+    let d = lib.symbol(&format!("{CTL}.LookupTable2D")).unwrap();
+    assert_eq!(d.pins.iter().map(|p| (p.name.as_str(), p.dir.as_str())).collect::<Vec<_>>(), [("U1", "in"), ("U2", "in"), ("Y", "out")]);
+    assert_eq!(d.params.iter().map(|p| (p.0.as_str(), p.1.as_str())).take(3).collect::<Vec<_>>(), [("X1", "{0, 100}"), ("X2", "{0, 100}"), ("Table", "[[0, 50]; [50, 100]]")], "(a matrix as rumoca writes it: the symbols' expressions read it so)");
+    assert_eq!(d.mo.iter().filter(|s| s.dynamic.iter().any(|(a, e)| a == "points" && e.split_whitespace().collect::<String>().contains("Table[i,"))).count(), 3, "its three curves: {:?}", d.mo.iter().map(|s| &s.dynamic).collect::<Vec<_>>());
+    let d = lib.symbol(&format!("{CTL}.PIDController")).unwrap();
+    assert_eq!(d.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["SP", "PV", "FF", "Manual", "YManual", "Hold", "Y"]);
+    assert_eq!(preview_of(&format!("{CTL}.PIDController")), "Nomosim.Previews.PIDController");
+}
+
+/// LevelControlFeedforward as it is: the set point runs from 1 m to 1.2 m at 2 mm/s (1.1 m at 50 s) and the level
+/// follows. At 1.2 m the outlet valve, half open (Kv 10), passes 10/3600*sqrt(9.956*995.6*9.807*
+/// 1.2) = 0.949 kg/s (the tank's port takes a little of the head: 0.947); the feed valve passes
+/// 20/3600*sqrt(9.956*2e5) = 7.84 kg/s at 3 bar fully open, so it stands at 0.947/7.84 = 12.1 %:
+/// what the map says for that flow, the controller's integral part adds nothing. At a feed
+/// pressure of 2 bar the valve passes 5.54 kg/s: 17.1 %, by the map's column for it, again
+/// without the integral part.
+#[test]
+fn level_control_feedforward_follows_its_ramp_and_its_feedforward_carries_the_valve() {
+    let at = run_at(EXAMPLES[7].1);
+    assert!((at("ramp701.Y", 50.0) - 1.1).abs() < 1e-3 && (at("ramp701.Y", 200.0) - 1.2).abs() < 1e-3, "{} {}", at("ramp701.Y", 50.0), at("ramp701.Y", 200.0));
+    let (l, y, i, f) = (at("LT701_PV", 1800.0), at("LIC701_Y", 1800.0), at("lic701.I", 1800.0), at("ft702.PV", 1800.0));
+    assert!((l - 1.2).abs() < 1e-3 && (f - 0.949).abs() < 0.004 && (y - 12.1).abs() < 0.1 && i.abs() < 0.1, "{l} m, {f} kg/s, {y} %, its integral part {i} %");
+    let at = run_at(&EXAMPLES[7].1.replace("feed(Pressure = 3", "feed(Pressure = 2"));
+    let (l, y, i) = (at("LT701_PV", 1800.0), at("LIC701_Y", 1800.0), at("lic701.I", 1800.0));
+    assert!((l - 1.2).abs() < 1e-3 && (y - 17.1).abs() < 0.15 && i.abs() < 0.15, "at 2 bar: {l} m, {y} %, its integral part {i} %");
+}
+
+/// SplitRangeTemperature as it is: the feed valve (Kvs 1, half open) passes m = 0.196 kg/s at 30 degC. For 40
+/// degC hot water of 90 degC must add m*(40 - 30)/(90 - 40) = m/5: its valve, as large, at a
+/// fifth of the feed valve's 50 %, 10 %; the split range gives that at 55 %, the cold water
+/// valve closed. For 25 degC cold water of 10 degC must add m*(30 - 25)/(25 - 10) = m/3: its
+/// valve at 16.7 %, the controller's output at 50*(1 - 0.167) = 41.7 %.
+#[test]
+fn split_range_temperature_heats_and_cools_in_split_range() {
+    let at = run_at(EXAMPLES[8].1);
+    let (t, u, c, h) = (at("TT702_PV", 3600.0), at("tic702.Y", 3600.0), at("v702c.Position", 3600.0), at("v702h.Position", 3600.0));
+    assert!((t - 40.0).abs() < 0.02 && (u - 55.0).abs() < 0.05 && c == 0.0 && (h - 10.0).abs() < 0.1, "40 degC: {t} degC, {u} %, cold {c} %, hot {h} %");
+    let at = run_at(&EXAMPLES[8].1.replace("TIC702_SP(start = 40", "TIC702_SP(start = 25"));
+    let (t, u, c, h) = (at("TT702_PV", 3600.0), at("tic702.Y", 3600.0), at("v702c.Position", 3600.0), at("v702h.Position", 3600.0));
+    assert!((t - 25.0).abs() < 0.02 && (u - 125.0 / 3.0).abs() < 0.05 && (c - 50.0 / 3.0).abs() < 0.1 && h == 0.0, "25 degC: {t} degC, {u} %, cold {c} %, hot {h} %");
+}
+
+/// FlowControlWithOverride as it is: the feed valve (Kvs 20 at 5 %: Kv 1) passes 1/3600*sqrt(9.956*2e5) = 0.392
+/// kg/s, less than the flow controller's 0.6 kg/s: it holds them (the level falling, a hair
+/// below) while the level override stands at 100 %; at the override's 0.5 m that one's output
+/// has fallen below and has the valve: the level stays at 0.5 m, the outflow is the feed's
+/// 0.392 kg/s, the flow controller waits at 100 %. The valve then: 0.392 kg/s under 0.5 m,
+/// Kv = 0.392*3600/sqrt(9.956*995.6*9.807*0.5) = 6.4 of 20, 32 % (the tank's port takes 3 % of
+/// that head: 32.5 %).
+#[test]
+fn flow_control_with_override_s_level_override_takes_the_valve() {
+    let at = run_at(EXAMPLES[9].1);
+    assert!((at("ft703.PV", 60.0) - 0.6).abs() < 0.01 && at("FIC703_THROUGH", 60.0) == 1.0 && at("lic703.Y", 60.0) == 100.0, "{} kg/s", at("ft703.PV", 60.0));
+    let (l, f, v) = (at("lt703.PV", 1800.0), at("ft703.PV", 1800.0), at("v704.Position", 1800.0));
+    assert!((l - 0.5).abs() < 2e-3 && (f - 0.392).abs() < 2e-3 && v > 32.0 && v < 33.0, "{l} m, {f} kg/s, the valve at {v} %");
+    assert!(at("FIC703_THROUGH", 1800.0) == 0.0 && at("fic703.Y", 1800.0) == 100.0 && (at("sel703.Y", 1800.0) - at("lic703.Y", 1800.0)).abs() < 1e-9);
+}
+
+/// RatioControl as it is: stream A's valve (Kvs 20 at 40 %: Kv 8) passes 8/3600*sqrt(9.956*2e5) =
+/// 3.136 kg/s; at the ratio 0.5 stream B is 1.568 kg/s, a fifth of what its valve passes fully
+/// open (7.84 kg/s): the controller's output 20 %, and the equal-percentage valve at
+/// 100*(1 + ln(0.2)/ln(50)) = 58.86 %, a point of the table. The mixture: (20 + 0.5*60)/1.5 =
+/// 33.33 degC. At the ratio 1: 3.136 kg/s, 40 %, and 40 degC.
+#[test]
+fn ratio_control_holds_its_ratio() {
+    let at = run_at(EXAMPLES[10].1);
+    let (a, b, y, v, t) = (at("ft704a.PV", 300.0), at("ft704b.PV", 300.0), at("fic704.Y", 300.0), at("v704b.Position", 300.0), at("TT704_PV", 300.0));
+    assert!((a - 3.136).abs() < 2e-3 && (b - a / 2.0).abs() < 1e-3 && (y - 20.0).abs() < 0.05 && (v - 58.86).abs() < 0.05 && (t - 100.0 / 3.0).abs() < 0.01, "{a} and {b} kg/s, {y} %, the valve at {v} %, {t} degC");
+    let at = run_at(&EXAMPLES[10].1.replace("FFC704_R(start = 0.5", "FFC704_R(start = 1"));
+    let (a, b, y, t) = (at("ft704a.PV", 300.0), at("ft704b.PV", 300.0), at("fic704.Y", 300.0), at("TT704_PV", 300.0));
+    assert!((b - a).abs() < 2e-3 && (y - 40.0).abs() < 0.1 && (t - 40.0).abs() < 0.01, "the ratio 1: {a} and {b} kg/s, {y} %, {t} degC");
+}
+
+/// TwoPointTemperature as it is: the feed (Kvs 1 at 30 %) is 0.3/3600*sqrt(9.956*2e5) = 0.1176 kg/s of 20
+/// degC, taking 0.1176*4.184 = 0.492 kW a K from the tank's 91.8 kg (0.2 m2, 0.461 m; 384
+/// kJ/K): a time constant of 780 s. Heating with 20 kW it runs towards 20 + 20/0.492 = 60.65
+/// degC, cooling towards 20. The controller switches off as 41 degC reach the measuring point,
+/// 41.6 s after the tank had them: by then the tank is at 60.65 - 19.65*e^(-41.6/780) = 42.02
+/// degC; and on at 39, the tank by then at 20 + 19*e^(-41.6/780) = 38.01 degC.
+#[test]
+fn two_point_temperature_swings_wider_than_its_band_by_the_dead_time() {
+    let (id, _, log) = simulate(&load(EXAMPLES[11].1)).unwrap_or_else(|e| panic!("{e}"));
+    let of = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}"));
+    let (x, t) = of("tank.T");
+    let late = || x.iter().zip(&t).filter(|(x, _)| **x > 1200.0).map(|(_, t)| *t);
+    let (hi, lo) = (late().fold(f64::MIN, f64::max), late().fold(f64::MAX, f64::min));
+    assert!((hi - 42.02).abs() < 0.05 && (lo - 38.01).abs() < 0.05, "the tank between {lo} and {hi} degC");
+    // (what the controller sees is the tank, 41.6 s before; it switches at 39 and 41 degC)
+    let (seen, on) = (of("line705.Y").1, of("tc705.On").1);
+    let k = x.iter().position(|v| *v >= 2000.0).unwrap();
+    assert!((seen[k] - t[k - 83]).abs() < 0.02, "{} then, {} seen", t[k - 83], seen[k]);
+    assert!(on.windows(2).zip(seen.windows(2)).skip(400).filter(|(o, _)| o[0] != o[1]).all(|(o, s)| if o[1] == 0.0 { (s[1] - 41.0).abs() < 0.05 } else { (s[1] - 39.0).abs() < 0.05 }));
+}
+
+/// A SPICE block in a diagram: an RC low-pass (0.1 s) run by ngspice between a model's input
+/// and its output follows the input's step as the circuit does.
+#[test]
+fn a_spice_block_co_simulates() {
+    let _s = crate::ngspice::TEST_SIM.lock();
+    let dir = std::env::temp_dir().join(format!("nomosim-cosim-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let asc = crate::schematic::write_asc(&[
+        // (`in`, LTspice's usual input label, is a word of Modelica's own: its connector is `in_`)
+        Item::Flag { x: 0, y: 0, name: "in".into(), extra: vec!["IOPIN 0 0 In".into()] },
+        Item::Flag { x: 0, y: 64, name: "y".into(), extra: vec!["IOPIN 0 64 Out".into()] },
+        Item::Text { x: 0, y: 128, text: "R1 in y 1k\nC1 y 0 100u\n.tran 1m".into(), directive: true, align: String::new() },
+    ]);
+    std::fs::write(dir.join("Filt.asc"), asc).unwrap();
+    let blocks = spice_blocks(Some(&dir));
+    assert_eq!((blocks.len(), blocks[0].class.as_str(), &blocks[0].ins, &blocks[0].outs), (1, "Filt", &vec!["in".to_string()], &vec!["y".to_string()]));
+    // the block's symbol: a box with its two connectors
+    let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Filt").unwrap();
+    assert_eq!(sym.pins.iter().map(|p| (p.name.as_str(), p.x, p.domain.as_str())).collect::<Vec<_>>(), [("in_", -88, "real"), ("y", 88, "real")]);
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    // (two blocks of one schematic: one subcircuit, two instances, each with its own input)
+    let src = format!("model Co\n  Filt f {pl};\n  Filt g {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Nomosim.Interfaces.RealOutput Y2 {pl};\nequation\n  f.in_ = if time > 0.1 then 2 else 0;\n  g.in_ = if time > 0.2 then 1 else 0;\n  connect(f.y, Y);\n  connect(g.y, Y2);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend Co;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("Y", id, None).unwrap().unwrap();
+    let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    assert!((t.len(), *t.last().unwrap()) == (51, 0.5), "{log:?}");
+    // 0 until the step at 0.1 s, then 2 V (1 - e^(-(t - 0.1 s)/0.1 s)), a step of the exchange late at most
+    assert!(at(0.1).abs() < 1e-9 && (at(0.2) - 1.264).abs() < 0.13 && (at(0.5) - 1.963).abs() < 0.03, "{} {} {} {log:?}", at(0.1), at(0.2), at(0.5));
+    let (t2, y2) = trace("Y2", id, None).unwrap().unwrap();
+    let at2 = |x: f64| y2[t2.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    assert!(at2(0.2).abs() < 1e-9 && (at2(0.3) - 0.632).abs() < 0.07 && (at2(0.5) - 0.950).abs() < 0.02, "{} {} {}", at2(0.2), at2(0.3), at2(0.5));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A SPICE block's schematic cannot run commands either: the co-simulation's deck is prepared
+/// as a run's and passes ngspice's last gate (nomospice's security fixes, its path too).
+#[test]
+fn a_hostile_spice_block_runs_no_commands() {
+    let _s = crate::ngspice::TEST_SIM.lock();
+    let dir = std::env::temp_dir().join(format!("nomosim-hostile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join("pwned");
+    let asc = crate::schematic::write_asc(&[
+        Item::Flag { x: 0, y: 0, name: "u".into(), extra: vec!["IOPIN 0 0 In".into()] },
+        Item::Flag { x: 0, y: 64, name: "y".into(), extra: vec!["IOPIN 0 64 Out".into()] },
+        Item::Text { x: 0, y: 128, text: format!("R1 u y 1k\nC1 y 0 100u\n.control\nshell touch {m}\n.endc\n*# shell touch {m}\n.title *ng_script\n.tran 1m", m = mark.display()), directive: true, align: String::new() },
+    ]);
+    std::fs::write(dir.join("Filt.asc"), asc).unwrap();
+    let b = spice_blocks(Some(&dir)).remove(0);
+    let deck = cosim_deck(&[("f".into(), b)], 0.01, 0.1).unwrap();
+    assert!(!deck.contains("shell") && !deck.lines().any(|l| crate::schematic::command_line(l) || crate::schematic::opens_file(l)), "{deck}");
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Co\n  Filt f {pl};\nequation\n  f.u = 1;\n  annotation(experiment(StopTime = 0.05, Interval = 0.01));\nend Co;\n");
+    let ran = simulate_in(&load(&src), Some(&dir));
+    assert!(!mark.exists(), "a shell command ran: {ran:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A tool, not a test: each example as nomosim runs it (its open inputs given their presets, no
+/// switches to force by hand), written to EXPORT_DIR: what another Modelica tool is tried on.
+#[test]
+#[ignore]
+fn export_the_examples_as_run() {
+    let Ok(to) = std::env::var("EXPORT_DIR") else { return };
+    for (name, src) in EXAMPLES {
+        let p = prepare(&load(src), None, &[], std::env::var("EXPORT_FORCE").is_ok()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        std::fs::write(std::path::Path::new(&to).join(format!("{name}.mo")), format!("{}{}", p.stubs, p.src)).unwrap();
+    }
+}
+
+/// A tool, not a test: a diagram (DIAGRAM_FILE) as the editor gets it, its items and its parts'
+/// symbols, as JSON (to DUMP_TO): what the editor's layout is tried on outside the app.
+#[test]
+#[ignore]
+fn dump_a_diagram() {
+    let (Ok(f), Ok(to)) = (std::env::var("DIAGRAM_FILE"), std::env::var("DUMP_TO")) else { return };
+    let text = std::fs::read_to_string(&f).unwrap();
+    let lib = MoLib::for_dir(std::path::Path::new(&f).parent(), &[]);
+    let (items, scope) = (load(&text), scope_of(&text));
+    let defs: Vec<SymbolDef> = items.iter().filter_map(|it| if let Item::Sym { sym, .. } = it { lib.symbol_in(&scope, sym) } else { None }).collect();
+    std::fs::write(to, serde_json::to_string(&serde_json::json!({ "items": items, "defs": defs })).unwrap()).unwrap();
+}
+
+/// The sampled blocks follow their continuous twins: driven alike, at a cycle of 10 ms their
+/// outputs the twins' within Euler's error, their times within a cycle.
+#[test]
+fn the_sampled_blocks_follow_their_continuous_twins() {
+    let pair = |cls: &str, mods: &str| {
+        let (g, short) = cls.split_once('.').unwrap();
+        format!("  Nomosim.Automation.{g}.{short} c_{short}({mods});\n  Nomosim.Automation.Sampled.{short} s_{short}({mods}{}Ts = 0.01);\n", if mods.is_empty() { "" } else { ", " })
+    };
+    let both = |eq: &str| format!("  {};\n  {};\n", eq.replace("#", "c_"), eq.replace("#", "s_"));
+    let src = format!("model Twins\n{}{}{}{}{}{}equation\n{}{}{}{}{}{}{}{}{}{}{}{}{}  annotation(experiment(StopTime = 12, Interval = 0.05));\nend Twins;\n",
+        pair("Control.PIDController", "Kp = 2, Tn = 4, Tv = 1, YMax = 90"), pair("Control.LeadLag", "K = 2, TLead = 3, TLag = 1"), pair("Control.DeadTime", "T = 1.5"),
+        pair("Control.SetpointRamp", "RateUp = 5, RateDown = 10"), pair("Logic.OnDelay", "T = 2"), pair("Logic.OffDelay", "T = 2"),
+        both("#PIDController.SP = 50"), both("#PIDController.PV = if time < 1 then 40 else 40 + 2*time"), both("#PIDController.FF = 0"), both("#PIDController.YManual = 0"),
+        both("#PIDController.Manual = false"), both("#PIDController.Hold = time > 8 and time < 9"),
+        both("#LeadLag.U = if time < 1 then 0 else 1"), both("#DeadTime.U = sin(time)"), both("#SetpointRamp.U = if time < 2 then 0 elseif time < 6 then 30 else -10"),
+        both("#OnDelay.U = time > 1 and time < 4.5 or time > 5 and time < 6"), both("#OffDelay.U = time > 1 and time < 4.5 or time > 5 and time < 6"), "", "");
+    let (id, _, log) = run_to_end(&load(&src), None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let near = |name: &str, tol: f64, times: &[f64]| for &t in times {
+        let (c, s) = (at(&format!("c_{name}"), t), at(&format!("s_{name}"), t));
+        assert!((c - s).abs() <= tol, "{name} at {t} s: {c} continuous, {s} sampled");
+    };
+    near("PIDController.Y", 1.0, &[0.5, 2.0, 4.0, 6.0, 8.5, 10.0, 12.0]);
+    near("LeadLag.Y", 0.03, &[0.5, 1.5, 2.0, 4.0, 8.0]);
+    near("DeadTime.Y", 0.03, &[0.5, 2.0, 3.5, 6.0, 10.0]);
+    near("SetpointRamp.Y", 0.2, &[1.0, 3.0, 5.0, 7.0, 9.0, 11.0]);
+    // (the times: away from their edges by more than a cycle)
+    near("OnDelay.Y", 0.0, &[1.5, 2.9, 3.1, 4.4, 4.6, 5.5, 7.0]);
+    near("OffDelay.Y", 0.0, &[0.5, 2.0, 4.6, 5.5, 7.9, 8.1, 9.0]);
+    assert_eq!((at("s_OnDelay.Y", 3.1), at("s_OffDelay.Y", 7.9), at("s_OffDelay.Y", 8.1)), (1.0, 1.0, 0.0), "they switched");
+}
+
+/// A user's controller of the MSL's blocks and an equation of its own.
+const USER_CTL: &str = "model UserCtl \"A controller of the MSL's blocks\"
+  Modelica.Blocks.Interfaces.RealInput w annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Interfaces.RealInput y annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Interfaces.RealOutput u annotation(Placement(transformation(origin = {120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Interfaces.BooleanOutput high annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Interfaces.IntegerOutput n(start = 0) annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Math.Feedback fb annotation(Placement(transformation(origin = {-60, 40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Continuous.PI pi(k = 2, T = 3) annotation(Placement(transformation(origin = {0, 40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Continuous.FirstOrder filter(k = 1, T = 0.5) annotation(Placement(transformation(origin = {-60, -40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Logical.Hysteresis hyst(uLow = 0.4, uHigh = 0.6) annotation(Placement(transformation(origin = {0, -40}, extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(w, fb.u1);
+  connect(y, filter.u);
+  connect(filter.y, fb.u2);
+  connect(fb.y, pi.u);
+  connect(pi.y, u);
+  connect(filter.y, hyst.u);
+  connect(hyst.y, high);
+  when high then
+    n = pre(n) + 1;
+  end when;
+end UserCtl;
+";
+
+/// A user's controller of the MSL's continuous blocks, exported as C: discretized by rumoca (its
+/// states an Euler step a cycle, its events at the cycles), it runs as nomosim's continuous run
+/// does, within the step's error; its hysteresis switches as often. (Not without a C compiler.)
+#[test]
+fn a_user_s_controller_of_the_msl_runs_as_c() {
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("nomosim-export-user-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("UserCtl.mo"), USER_CTL).unwrap();
+    export_code(USER_CTL, Some(&dir), &[], CodeTarget::C, 0.01, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    let run = "model Run\n  UserCtl ctl;\nequation\n  ctl.w = 1;\n  ctl.y = 0.5 + 0.5*sin(time);\n  annotation(experiment(StopTime = 10, Interval = 0.01));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    // (its grid's times summed up: 9.99999… for 10)
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-6).unwrap_or(t.len() - 1)] };
+    let (u, high, n) = (at("ctl.u"), at("ctl.high"), at("ctl.n"));
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"UserCtl.h\"\nint main(void) {\n  static UserCtlState s;\n  UserCtl_startup(&s);\n  for (int k = 0; k <= 1000; k++) {\n    double t = k*0.01;\n    s.w = 1.0f;\n    s.y = (float)(0.5 + 0.5*sin(t));\n    UserCtl_dostep(&s);\n    printf(\"%.9g %d %d %u\\n\", (double)s.u, (int)s.high, (int)s.n, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "UserCtl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout).into_owned();
+    let rows: Vec<Vec<f64>> = out.lines().map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect()).collect();
+    let mut switched_apart = 0;
+    for (k, v) in rows.iter().enumerate() {
+        let t = k as f64 * 0.01;
+        assert!((v[0] - u(t)).abs() < 0.05, "{t} s: u {} in C, {} in its run", v[0], u(t));
+        assert_eq!(v[3], 0.0, "{t} s: an error signal");
+        switched_apart += (v[1] != high(t)) as i32;
+    }
+    // (a switch a cycle apart at most, now and then; the rises counted alike)
+    assert!(switched_apart <= 6, "{switched_apart} cycles with the hysteresis switched otherwise");
+    let last = rows.last().unwrap();
+    assert!(last[2] >= 1.0 && last[2] == n(10.0), "rises: {} in C, {} in its run", last[2], n(10.0));
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a user may bring exports: Nomosim's drives and instruments, the MSL's timer, its limited
+/// PID (a max of a literal matrix), its slew rate limiter (an initial output from its input), its
+/// fixed delay; a table of the MSL's external C functions is refused, said.
+#[test]
+fn what_a_user_brings_is_exported() {
+    let dir = std::env::temp_dir().join(format!("nomosim-export-range-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    let place = "annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})))";
+    for decl in ["Nomosim.Automation.Drives.ValveDrive d", "Nomosim.Automation.Instrumentation.SensorLag l", "Nomosim.Automation.Instrumentation.Transmitter t",
+                 "Nomosim.Automation.Instrumentation.Quantizer q", "Modelica.Blocks.Logical.Timer tm", "Modelica.Blocks.Continuous.LimPID pid(yMax = 1)",
+                 "Modelica.Blocks.Nonlinear.SlewRateLimiter sl(Rising = 1)", "Modelica.Blocks.Nonlinear.FixedDelay fd(delayTime = 1)",
+                 "Nomosim.Automation.Predictive.MPC mpc(YMax = 1.75, Ts = 0.1)"] {
+        let src = format!("model M\n  {decl} {place};\nend M;\n");
+        let files = export_code(&src, None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{decl}: {e}"));
+        assert!(std::fs::read_to_string(&files[0]).unwrap().contains("END_FUNCTION_BLOCK"), "{decl}");
+    }
+    let e = export_code(&format!("model M\n  Modelica.Blocks.Tables.CombiTable1Ds tb(table = [0, 0; 1, 2]) {place};\nend M;\n"), None, &[], CodeTarget::St, 0.1, &dir).unwrap_err();
+    assert!(e.starts_with("an external C function"), "{e}");
+    // (a Real to an Integer power: its exponent a DINT)
+    let files = export_code("model M\n  Nomosim.Interfaces.RealInput u;\n  Nomosim.Interfaces.RealOutput s;\n  Real x(start = 0);\nequation\n  der(x) = (u - 1)^3 - x;\n  s = x;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{e}"));
+    assert!(std::fs::read_to_string(&files[0]).unwrap().contains("EXPT((u - 1.0), 3)"));
+    // (a controller inside a model of the folder the diagram places: its twin too, at the cycle)
+    let folder = dir.join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Inner.mo"), "model Inner\n  Nomosim.Interfaces.RealInput sp;\n  Nomosim.Interfaces.RealInput pv;\n  Nomosim.Interfaces.RealOutput y;\n  Nomosim.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1);\nequation\n  connect(sp, pid.SP);\n  connect(pv, pid.PV);\n  connect(pid.Y, y);\n  pid.FF = 0;\n  pid.Manual = false;\n  pid.YManual = 0;\n  pid.Hold = false;\nend Inner;\n").unwrap();
+    let outer = format!("model Outer\n  Nomosim.Interfaces.RealInput SP {place};\n  Nomosim.Interfaces.RealInput PV {place};\n  Nomosim.Interfaces.RealOutput Y {place};\n  Inner c {place};\nequation\n  connect(SP, c.sp);\n  connect(PV, c.pv);\n  connect(c.y, Y);\nend Outer;\n");
+    let files = export_code(&outer, Some(&folder), &[], CodeTarget::St, 0.5, &dir).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(st.contains("    c_pid_Ts := 0.5;\n") && !st.contains("der_"), "{st}");
+    // (a refusal where it is in the diagram: its line there)
+    let e = export_code("model M\n  Integer k(start = 0);\n  Real y;\nequation\n  when sample(0, 0.1) then\n    k = mod(pre(k) + 1, 4);\n  end when;\n  y = k;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_err();
+    assert!(e.contains("(at line 6 of the diagram: mod(pre(k) + 1, 4);)"), "{e}");
+    // (nothing at the cycle: an MPC of 2 s alone, exported at 0.5 s)
+    let e = export_code(&format!("model M\n  Nomosim.Automation.Predictive.MPC mpc {place};\nend M;\n"), None, &[], CodeTarget::C, 0.5, &dir).unwrap_err();
+    assert!(e.starts_with("the code runs every 2 s, not every 0.5 s"), "{e}");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A controller of the sampled blocks, for the export's tests: a PID, an on delay, a step chain.
+const SAMPLED_CTL: &str = "model Ctl \"A controller\"
+  Nomosim.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.BooleanInput START annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.BooleanInput HOLD annotation(Placement(transformation(origin = {-120, -80}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.BooleanOutput ON annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.IntegerOutput STEP annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1) annotation(Placement(transformation(origin = {0, 40}, extent = {{-20, -12}, {20, 12}})));
+  Nomosim.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));
+  Nomosim.Automation.Sampled.StepChain chain(N = 3, Ts = 0.1) annotation(Placement(transformation(origin = {0, -40}, extent = {{-20, -20}, {20, 20}})));
+equation
+  connect(SP, pid.SP);
+  connect(PV, pid.PV);
+  connect(pid.Y, Y);
+  connect(START, delay.U);
+  connect(delay.Y, ON);
+  connect(START, chain.Start);
+  connect(chain.Step, STEP);
+  connect(HOLD, pid.Hold);
+  chain.Transition[1] = delay.Y;
+  chain.Transition[2] = PV > SP;
+  chain.Transition[3] = false;
+  pid.FF = 0;
+  pid.YManual = 0;
+  pid.Manual = false;
+end Ctl;
+";
+
+/// A controller exported as C runs as nomosim runs it: cycle by cycle its outputs the same (its
+/// Reals as floats), its inputs driven alike. (Not without a C compiler.)
+#[test]
+fn exported_c_runs_as_its_run_does() {
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("nomosim-export-c-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Ctl.mo"), SAMPLED_CTL).unwrap();
+    let files = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("Ctl.c")) && files.iter().any(|f| f.ends_with("Ctl.h")), "{files:?}");
+    // its run: the controller driven by the same inputs (read at each cycle, k*0.1 s)
+    let run = "model Run\n  Ctl ctl;\nequation\n  ctl.SP = 50;\n  ctl.PV = 40 + 15*sin(0.7*time);\n  ctl.START = time > 1.05;\n  ctl.HOLD = time > 6.05 and time < 7.55;\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()] };
+    let (y, on, step) = (at("ctl.Y"), at("ctl.ON"), at("ctl.STEP"));
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Ctl.h\"\nint main(void) {\n  static CtlState s;\n  Ctl_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.SP = 50.0f;\n    s.PV = (float)(40.0 + 15.0*sin(0.7*t));\n    s.START = t > 1.05;\n    s.HOLD = t > 6.05 && t < 7.55;\n    Ctl_dostep(&s);\n    printf(\"%.9g %d %d %u\\n\", (double)s.Y, (int)s.ON, (int)s.STEP, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Ctl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let mut moved = (false, 0);
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let s = k as f64 * 0.1 + 0.05;
+        assert!((v[0] - y(s)).abs() < 1e-3 + 1e-4 * y(s).abs(), "cycle {k}: Y {} in C, {} in its run", v[0], y(s));
+        assert_eq!((v[1], v[2], v[3]), (on(s), step(s), 0.0), "cycle {k}: ON, STEP in C, its run's {} {}", on(s), step(s));
+        moved = (moved.0 || v[1] == 1.0, moved.1.max(v[2] as i32));
+    }
+    assert_eq!(moved, (true, 3), "the delay switched, the chain went through its steps");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A LinearMPC of two states exported: as C it runs as nomosim runs it, cycle by cycle (its
+/// observer's covariance in floats too); as Structured Text and as PLCopen XML its functions
+/// are there. (The C part not without a C compiler.)
+#[test]
+fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
+    let ctl = "model Lc\n  Nomosim.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Automation.Predictive.LinearMPC lmpc(States = 2, A = [-0.05, 0; 0.2, -0.2], B = {0.1, 0}, C = {0, 1}, D = 0, U0 = 1, Y0 = 2, Ts = 5, Horizon = 100, UMax = 5) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(SP, lmpc.SP);\n  connect(PV, lmpc.PV);\n  connect(lmpc.Y, Y);\nend Lc;\n";
+    let dir = std::env::temp_dir().join(format!("nomosim-export-lmpc-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Lc.mo"), ctl).unwrap();
+    let st = export_code(ctl, Some(&dir), &[], CodeTarget::St, 5.0, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION Lc_covarianceNext : BOOL\n") && st.contains("FUNCTION_BLOCK Lc\n"), "{st}");
+    // (as PLCopen XML: the same units, an example program beside them, and its notes)
+    let xml = export_code(ctl, Some(&dir), &[], CodeTarget::Plcopen, 5.0, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(xml[0].ends_with("Lc.xml") && xml[1].ends_with("Lc_notes.txt"), "{xml:?}");
+    let (xml, notes) = (std::fs::read_to_string(&xml[0]).unwrap(), std::fs::read_to_string(&xml[1]).unwrap());
+    assert!(xml.contains("<pou name=\"Lc_covarianceNext\" pouType=\"function\">") && xml.contains("<pou name=\"Lc_Example\" pouType=\"program\">") && xml.contains("ctl(SP := SP_lo + INT_TO_LREAL(SP_raw)") && notes.contains("Make a cyclic task of 5 s"), "{notes}");
+    let c = export_code(ctl, Some(&dir), &[], CodeTarget::C, 5.0, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    // (every exported file says that it comes without warranty)
+    assert!(st.contains("No warranty: ") && xml.contains("No warranty: ") && notes.contains("\nNo warranty\n   This code is generated"), "{notes}");
+    // (and that nomosim's license leaves it free)
+    assert!(st.contains("   Terms: nomosim's license") && xml.contains("Terms: nomosim's license") && notes.contains("\nTerms\n   Nomosim's license") && std::fs::read_to_string(&c[0]).unwrap().contains("code export exception"), "{notes}");
+    for f in &c {
+        let code = f.extension().is_some_and(|e| e == "c" || e == "h");
+        assert_eq!(std::fs::read_to_string(f).unwrap().starts_with("/* No warranty: "), code, "{}", f.display());
+    }
+    assert!(c.iter().any(|f| f.ends_with(".clang-format")), "{c:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    let run = "model Run\n  Lc ctl;\nequation\n  ctl.SP = 3;\n  ctl.PV = 2.2 + 0.5*sin(0.02*time);\n  annotation(experiment(StopTime = 200, Interval = 2.5));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("ctl.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 39; k++) {\n    s.SP = 3.0f;\n    s.PV = (float)(2.2 + 0.5*sin(0.02*k*5.0));\n    Lc_dostep(&s);\n    printf(\"%.9g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let (mut worst, mut span) = (0.0f64, (f64::MAX, f64::MIN));
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let want = y[t.iter().position(|x| *x >= k as f64 * 5.0 + 2.5 - 1e-9).unwrap()];
+        assert_eq!(v[1], 0.0, "cycle {k}: an error");
+        worst = worst.max((v[0] - want).abs());
+        span = (span.0.min(want), span.1.max(want));
+    }
+    assert!(worst < 0.01 && span.1 - span.0 > 1.0, "Y in C {worst} off its run's, which moved over {span:?}");
+    // (a new model, its version changed while it runs: the observer starts anew with it, the
+    // disturbance it had estimated by the old model gone, and estimated again from there)
+    let driver = "#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 30; k++) {\n    s.SP = 3.0f;\n    s.PV = 2.5f;\n    if (k == 20) {\n      s.ModelVersion = 1;\n      Lc_recalibrate(&s);\n    }\n    Lc_dostep(&s);\n    printf(\"%.9g\\n\", (double)s.lmpc_Disturbance);\n  }\n  return 0;\n}\n";
+    std::fs::write(c.join("drv2.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv2.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv2"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv2")).output().unwrap();
+    let d: Vec<f64> = String::from_utf8_lossy(&out.stdout).lines().map(|l| l.parse().unwrap()).collect();
+    assert!(d.len() == 30 && d[19].abs() > 0.05 && d[20] == 0.0 && d[25].abs() > 0.01, "the disturbance before the new model {}, with it {}, five cycles on {}", d[19], d[20], d[25]);
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A diagram's continuous controller exported: its blocks the sampled ones at the cycle given;
+/// as Structured Text a function block with its inputs, outputs and parameters. A plant's part
+/// is refused, said.
+#[test]
+fn a_diagram_s_controller_is_exported_as_structured_text() {
+    let ctl = SAMPLED_CTL.replace("Nomosim.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1)", "Nomosim.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80)")
+        .replace("Nomosim.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1)", "Nomosim.Automation.Logic.OnDelay delay(T = 0.5)");
+    let dir = std::env::temp_dir().join(format!("nomosim-export-st-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    let files = export_code(&ctl, None, &[], CodeTarget::St, 0.05, &dir).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(files[0].ends_with("Ctl.st"), "{files:?}");
+    for want in ["FUNCTION_BLOCK Ctl\n", "    SP : LREAL := 0.0;\n", "    START : BOOL := FALSE;\n", "    Y : LREAL := 0.0;\n", "    STEP2 : DINT", "Named otherwise here (a keyword of ST's, or a name taken): ON is ON2, STEP is STEP2.", "    Error : BOOL;\n",
+                 "    pid_Kp : LREAL := 2.0;\n", "FUNCTION Ctl_stepAfter : BOOL\n", "END_FUNCTION_BLOCK\n"] {
+        assert!(st.contains(want), "{want:?} in\n{st}");
+    }
+    // (a block's Ts fixed in the code, its cycle: no input)
+    assert!(!st.contains("_Ts : LREAL :=") && st.contains("    pid_Ts : LREAL;\n"), "{st}");
+    // (no conditional expression, no GALEC name left, each IF closed)
+    let code = &st[st.find("*)").unwrap()..];
+    // (a failed call taken back at the next; a NaN in its Reals a failure)
+    assert!(code.contains("IF Error THEN\n") && code.contains("\n    pid_x := before_pid_x;\n") && code.contains("before_pid_x := pid_x;") && code.contains("(pid_I <> pid_I)"), "{st}");
+    assert!(!code.contains('\'') && !code.contains("__") && !code.contains("IF TRUE THEN") && !code.contains("DINT_TO_LREAL(0)"), "{st}");
+    assert_eq!(st.matches("IF ").count() - st.matches("ELSIF ").count() - st.matches("END_IF").count(), 0, "{st}");
+    // (no branch without a statement: CODESYS asks for one)
+    let lines: Vec<&str> = code.lines().map(str::trim).collect();
+    assert!(!lines.windows(2).any(|w| (w[0].ends_with("THEN") || w[0] == "ELSE") && (w[1].starts_with("END_IF") || w[1] == "ELSE" || w[1].starts_with("ELSIF"))), "{st}");
+    let plant = ctl.replace("equation\n", "  Nomosim.Process.Valves.Valve v1 annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n");
+    let e = export_code(&plant, None, &[], CodeTarget::St, 0.05, &dir).unwrap_err();
+    assert!(e.contains("v1: Nomosim.Process.Valves.Valve is a part of the plant"), "{e}");
+    assert!(export_code(&ctl, None, &[], CodeTarget::St, 0.0, &dir).is_err(), "a cycle of 0 s");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A tool: every library class's symbol as JSON, to look at them all at once
+/// (`ICONS_TO=<file> cargo test dump_the_library_icons -- --ignored`).
+#[test]
+#[ignore]
+fn dump_the_library_icons() {
+    let Ok(to) = std::env::var("ICONS_TO") else { return };
+    let lib = MoLib::for_dir(None, &[]);
+    let all: Vec<_> = lib.classes().into_iter().filter(|c| c.0.starts_with("Nomosim.")).filter_map(|(q, _, kind)| lib.symbol_in("", &q).map(|d| serde_json::json!({ "q": q, "kind": kind, "def": d }))).collect();
+    std::fs::write(to, serde_json::to_string(&all).unwrap()).unwrap();
+}
+
+#[test]
+fn icons_are_read_and_written() {
+    // TankWithPlc has an experiment annotation and no icon: one is added beside it
+    let doc = icon(TANK, None, &[]).unwrap();
+    let port = |doc: &IconDoc, n: &str| doc.ports.iter().find_map(|p| match p { Item::Sym { x, y, rot, attrs, .. } if attrs["InstName"] == n => Some((*x, *y, rot.clone(), attrs["MoScale"].clone())), _ => None });
+    assert!(doc.shapes.is_empty() && port(&doc, "LT101_PV") == Some((124, -68, "R0".into(), "0.1 0.1".into())), "{:?}", doc.ports);
+    // (a connector moved and turned in the Icon view: its iconTransformation, added; its place in the diagram as it was)
+    let moved: Vec<Item> = doc.ports.iter().map(|p| match p {
+        Item::Sym { attrs, .. } if attrs["InstName"] == "LT101_PV" => Item::Sym { sym: "x".into(), x: 0, y: -400, rot: "R90".into(), attrs: attrs.clone(), extra: vec![] },
+        p => p.clone(),
+    }).collect();
+    let t = set_icon_ports(TANK, &moved).unwrap();
+    let st = t.lines().find(|l| l.contains(" LT101_PV")).unwrap();
+    assert!(st.contains("iconTransformation(origin = {0, 100}, extent = {{-2, -2}, {2, 2}}, rotation = 270)") && st.contains("transformation(origin"), "{st}");
+    assert_eq!(t.lines().filter(|l| l.contains("iconTransformation")).count(), 1, "only the one moved");
+    let again = icon(&t, None, &[]).unwrap();
+    assert_eq!(port(&again, "LT101_PV"), Some((0, -400, "R90".into(), "0.1 0.1".into())));
+    assert_eq!(set_icon_ports(&t, &again.ports).unwrap(), t, "none moved: as it was");
+    // (one moved in the diagram instead, the icon's place its diagram's so far: the icon keeps it)
+    let moved: Vec<Item> = load(TANK).into_iter().map(|it| match it {
+        Item::Sym { sym, x, y, rot, mut attrs, extra } if attrs["InstName"] == "LT101_PV" => {
+            attrs.insert("MoIconStays".into(), "1".into());
+            Item::Sym { sym, x: x + 80, y, rot, attrs, extra }
+        }
+        it => it,
+    }).collect();
+    let t = write(&moved).unwrap();
+    let st = t.lines().find(|l| l.contains(" LT101_PV")).unwrap();
+    assert!(st.contains("transformation(origin = {41, 17}, extent = {{-2, -2}, {2, 2}}), iconTransformation(origin = {31, 17}, extent = {{-2, -2}, {2, 2}})"), "{st}");
+    assert_eq!(port(&icon(&t, None, &[]).unwrap(), "LT101_PV"), port(&doc, "LT101_PV"), "its icon's place as before");
+    let line = icon_graphic(&Item::Draw { kind: "LINE".into(), width: "Normal".into(), p: vec![-400, 0, 400, -200], style: None }, None).unwrap();
+    let t = set_icon(TANK, &[line.clone()]).unwrap();
+    assert!(t.contains("annotation(Icon(graphics = {Line(points = {{-100, 0}, {100, 50}}, color = {63, 63, 70})}), experiment(StopTime = 600, Interval = 0.1));"), "{t}");
+    assert_eq!(write(&load(&t)).unwrap(), t);
+    // read back: every graphic editable as drawn (a polygon, a filled rectangle, a text, a
+    // line's origin and rotation folded into its points); a rotated text kept as written
+    let t2 = set_icon(&t, &[line.clone(), "Polygon(points = {{0, 0}, {10, 0}, {0, 10}})".into(), "Rectangle(extent = {{-50, 50}, {50, -50}}, fillPattern = FillPattern.Solid)".into(), "Ellipse(extent = {{-10, 10}, {10, -10}})".into(), "Text(extent = {{-20, 10}, {20, -10}}, textString = \"%name\")".into(), "Line(origin = {10, 0}, rotation = 90, points = {{0, 0}, {10, 0}, {10, 10}})".into(), "Text(rotation = 90, extent = {{-20, 10}, {20, -10}}, textString = \"T\")".into()]).unwrap();
+    let doc = icon(&t2, None, &[]).unwrap();
+    let kinds: Vec<_> = doc.shapes.iter().map(|s| s.1.as_ref().map(|i| match i { Item::Draw { kind, p, .. } => (kind.clone(), p.clone()), _ => unreachable!() })).collect();
+    assert_eq!(kinds, [Some(("LINE".into(), vec![-400, 0, 400, -200])), Some(("POLYGON".into(), vec![0, 0, 40, 0, 0, -40])), Some(("RECTANGLE".into(), vec![-200, -200, 200, 200])), Some(("CIRCLE".into(), vec![-40, -40, 40, 40])), Some(("TEXT".into(), vec![-80, -40, 80, 40])), Some(("LINE".into(), vec![40, 0, 40, -40, 0, -40])), None]);
+    assert_eq!((doc.shapes[0].0.as_str(), doc.bg.len()), (line.as_str(), 1));
+    assert!(doc.shapes[2].2.as_ref().is_some_and(|s| s.fill == Some([0, 0, 0])) && doc.shapes[4].2.as_ref().is_some_and(|s| s.text == "%name"));
+    // (a line with an origin and a rotation moved: its points as drawn, the two gone)
+    let Some(Item::Draw { p, .. }) = doc.shapes[5].1.clone() else { unreachable!() };
+    let moved = Item::Draw { kind: "LINE".into(), width: "Normal".into(), p: p.iter().map(|v| v + 40).collect(), style: None };
+    assert_eq!(icon_graphic(&moved, Some(&doc.shapes[5].0)).unwrap(), "Line(points = {{20, -10}, {20, 0}, {10, 0}})");
+    // (a property changed: the graphic written so, drawn so)
+    let (g, look) = graphic_set("Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {1, 2, 3})", Some("fillColor"), Some("{255, 0, 0}")).unwrap();
+    let (g, look2) = graphic_set(&g, Some("fillPattern"), Some("FillPattern.Solid")).map(|(g, l)| (g, (look, l))).unwrap();
+    assert_eq!(g, "Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {1, 2, 3}, fillColor = {255, 0, 0}, fillPattern = FillPattern.Solid)");
+    assert!(look2.0.fill.is_none() && look2.1.fill == Some([255, 0, 0]) && look2.1.stroke == Some([1, 2, 3]));
+    assert_eq!(graphic_set(&g, Some("fillPattern"), None).unwrap().0, "Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {1, 2, 3}, fillColor = {255, 0, 0})");
+    // (a new polygon and text: what the editor writes for them)
+    let poly = Item::Draw { kind: "POLYGON".into(), width: "Normal".into(), p: vec![0, 0, 40, 0, 0, -40], style: None };
+    assert_eq!(icon_graphic(&poly, None).unwrap(), "Polygon(points = {{0, 0}, {10, 0}, {0, 10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)");
+    // no annotation at all; an Icon without graphics
+    let bare = "model M\n  Real x;\nend M;\n";
+    assert_eq!(set_icon(bare, &["Ellipse(extent = {{-1, 1}, {1, -1}})".into()]).unwrap(), "model M\n  Real x;\n  annotation(Icon(graphics = {Ellipse(extent = {{-1, 1}, {1, -1}})}));\nend M;\n");
+    let empty = "model M\n  annotation(Icon(coordinateSystem(extent = {{-100, -100}, {100, 100}})));\nend M;\n";
+    assert!(set_icon(empty, &["Line(points = {{0, 0}, {1, 1}})".into()]).unwrap().contains("Icon(graphics = {Line(points = {{0, 0}, {1, 1}})}, coordinateSystem("));
+    assert!(icon(NOMOSIM_LIB, None, &[]).is_err());
+    // moved: written as it was, at its new place
+    let moved = Item::Draw { kind: "RECTANGLE".into(), width: "Normal".into(), p: vec![0, 0, 40, 40], style: None };
+    assert_eq!(icon_graphic(&moved, Some("Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {1, 2, 3}, pattern = LinePattern.Dash)")).unwrap(), "Rectangle(extent = {{0, 0}, {10, -10}}, lineColor = {1, 2, 3}, pattern = LinePattern.Dash)");
+    assert_eq!(icon_graphic(&moved, Some("Ellipse(extent = {{0, 0}, {1, 1}})")).unwrap(), "Rectangle(extent = {{0, 0}, {10, -10}}, lineColor = {63, 63, 70})");
+}
+
+/// A model of the folder as a component of another diagram: found, drawn by its icon, compiled.
+#[test]
+fn a_folder_s_model_is_a_component() {
+    let dir = std::env::temp_dir().join(format!("nomosim-folder-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pl = |x: i32| format!("annotation(Placement(transformation(extent = {{{{{}, -10}}, {{{}, 10}}}})))", x - 10, x + 10);
+    std::fs::write(dir.join("Gain.mo"), format!("model Gain \"Twice its input\"\n  Nomosim.Interfaces.RealInput u {};\n  Nomosim.Interfaces.RealOutput y {};\nequation\n  y = Twice(u);\n  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}})}}));\nend Gain;\n", pl(-110), pl(110))).unwrap();
+    // (a function of the folder, which the folder's model uses: compiled with it)
+    // (`within;` of no package, as some tools write it; a byte order mark)
+    std::fs::write(dir.join("Twice.mo"), "\u{feff}within ;\nfunction Twice\n  input Real x;\n  output Real y;\nalgorithm\n  y := 2*x;\nend Twice;\n").unwrap();
+    let lib = MoLib::for_dir(Some(&dir), &[]);
+    assert!(lib.classes().iter().any(|c| c.0 == "Gain" && c.1 == "Twice its input"));
+    assert_eq!(lib.symbol("Gain").unwrap().pins.iter().map(|p| (p.name.as_str(), p.x)).collect::<Vec<_>>(), [("u", -88), ("y", 88)]);
+    let top = format!("model Top\n  Gain g {};\n  Nomosim.Interfaces.RealInput U(start = 1.5) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
+    std::fs::write(dir.join("Top.mo"), &top).unwrap(); // (the diagram's own file is there too: not taken twice)
+    // (a diagram has no icon: placed elsewhere, a box with its name and connectors)
+    let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Top").unwrap();
+    assert!(sym.mo.first().is_some_and(|s| s.k == "rect") && sym.mo.iter().any(|s| s.text == "%name") && sym.pins.len() == 2, "{sym:?}");
+    std::fs::write(dir.join("Broken.mo"), "model Broken\n  Real x\nend Broken;\n").unwrap(); // (not used: stops nothing)
+    let (id, ..) = simulate_in(&load(&top), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(trace("Y", id, None).unwrap().unwrap().1.last(), Some(&3.0));
+    // (a component's latest values, the model's own; the file of a folder's model)
+    assert!(super::values(id, "g").iter().any(|(n, v)| n == "g.y" && *v == 3.0) && super::values(id, "").iter().any(|(n, _)| n == "Y"));
+    assert_eq!(class_file("Gain", Some(&dir), &[], ""), Some(dir.join("Gain.mo")));
+    // (fetched on from a sample: only what follows it)
+    let all = trace("Y * 2", id, None).unwrap().unwrap();
+    let part = trace("Y * 2", id, Some(all.0[2])).unwrap().unwrap(); // (after the third sample's time)
+    assert!(part.0 == all.0[3..] && part.1 == all.1[3..] && trace("1", id, Some(f64::MAX)).unwrap().unwrap().0.is_empty());
+    assert!(snapshot(id).is_some() && snapshot(u64::MAX).is_none() && !is_live(id));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A diagram of a package (`within P;`) runs, its package's classes found by their full names.
+#[test]
+fn a_package_s_diagram_runs() {
+    let root = std::env::temp_dir().join(format!("nomosim-within-{}", std::process::id()));
+    let dir = root.join("P");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("package.mo"), "package P\nend P;\n").unwrap();
+    std::fs::write(dir.join("Gain.mo"), "within P;\nmodel Gain\n  Real y = 2;\nend Gain;\n").unwrap();
+    let d = "within P;\nmodel D\n  P.Gain g;\n  Real x(start = 0);\nequation\n  der(x) = g.y;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend D;\n";
+    std::fs::write(dir.join("D.mo"), d).unwrap();
+    let (id, _, log) = simulate_in(&load(d), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    assert!((trace("x", id, None).unwrap().unwrap().1.last().unwrap() - 2.0).abs() < 1e-6);
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// A library folder: a package in files (`within`), its class a component with a symbol,
+/// compiled through rumoca's source roots.
+#[test]
+fn a_library_folder_is_used() {
+    let dir = std::env::temp_dir().join(format!("nomosim-lib-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("MyLib")).unwrap();
+    std::fs::write(dir.join("MyLib/package.mo"), "package MyLib \"A library of ours\"\nend MyLib;\n").unwrap();
+    let pl = |x: i32| format!("annotation(Placement(transformation(extent = {{{{{}, -10}}, {{{}, 10}}}})))", x - 10, x + 10);
+    std::fs::write(dir.join("MyLib/Triple.mo"), format!("within MyLib;\nmodel Triple \"Three times its input\"\n  Nomosim.Interfaces.RealInput u {};\n  Nomosim.Interfaces.RealOutput y(unit = \"V\") {};\nequation\n  y = 3*u;\nend Triple;\n", pl(-110), pl(110))).unwrap();
+    let libs = vec![dir.clone()];
+    let lib = MoLib::for_dir(None, &libs);
+    assert!(lib.classes().iter().any(|c| c.0 == "MyLib.Triple" && c.1 == "Three times its input"));
+    assert_eq!(lib.symbol("MyLib.Triple").unwrap().pins.len(), 2);
+    let top = format!("model Top\n  MyLib.Triple g {};\n  Nomosim.Interfaces.RealInput U(start = 1.5) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
+    let st = start(&load(&top), None, &libs, 0.0, false, None, |_| {}).unwrap_or_else(|e| panic!("{e}"));
+    stop_run(st.id);
+    assert_eq!(trace("Y", st.id, None).unwrap().unwrap().1.last(), Some(&4.5));
+    assert_eq!(st.units.get("Y").map(String::as_str), Some("V"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The MSL's classes are looked up by an index of their names: each found as a search through
+/// all its files finds it, and what is no class there as little.
+#[test]
+fn the_msl_s_classes_are_found_by_index_as_by_search() {
+    let lib = MoLib::for_dir(None, &[]);
+    let names = lib.names();
+    assert!(names.len() > 5000, "{}", names.len());
+    for q in names.iter().step_by(13).map(|n| n.0.as_str()).chain(["Modelica", "Modelica.Blocks", "Modelica.Blocks.Continuous.PI.k", "Modelica.No.Such", "Nomosim.Process.Vessels.StorageTank", "Complex", "ModelicaServices.Machine", ""]) {
+        let by_search = lib.defs.iter().find_map(|d| class_in(d, q));
+        assert_eq!(lib.find(q).map(|c| c as *const _), by_search.map(|c| c as *const _), "{q}");
+    }
+}
+
+/// The MSL: parsed, its classes listed and drawn with their connectors, a diagram of its
+/// blocks and electrical parts compiled and run.
+#[test]
+fn the_msl_is_there() {
+    let t = std::time::Instant::now();
+    assert!(msl().len() > 2500, "{}", msl().len());
+    eprintln!("MSL parsed in {:?}", t.elapsed());
+    let lib = MoLib::for_dir(None, &[]);
+    let classes = lib.classes();
+    assert!(classes.iter().any(|c| c.0 == "Modelica.Electrical.Analog.Basic.Resistor") && classes.iter().any(|c| c.0 == "Modelica.Blocks.Continuous.FirstOrder"));
+    assert!(!classes.iter().any(|c| c.0.contains(".Examples.")));
+    let r = lib.symbol("Modelica.Electrical.Analog.Basic.Resistor").unwrap();
+    assert_eq!(r.pins.iter().map(|p| (p.name.as_str(), p.x, p.domain.as_str())).collect::<Vec<_>>(), [("p", -80, "elec"), ("n", 80, "elec")]);
+    assert!(r.mo.len() > 2 && r.params.iter().any(|p| p.0 == "R"));
+    assert!(!r.mo.iter().any(|m| m.dash), "the heat port's dotted line is drawn only with useHeatPort");
+    // (units by declared SI types, inherited ones too: a resistor's v, i from OnePort, its pins')
+    let u = lib.units("Modelica.Electrical.Analog.Basic.Resistor");
+    assert_eq!((u.get("v").map(String::as_str), u.get("i").map(String::as_str), u.get("p.v").map(String::as_str)), (Some("V"), Some("A"), Some("V")), "{u:?}");
+    // (connectors' causality: a pump drive's run command in, its feedback out; a pump's ports none)
+    let drive = lib.symbol("Nomosim.Automation.Drives.PumpDrive").unwrap();
+    let dir = |n: &str| drive.pins.iter().find(|p| p.name == n).map(|p| p.dir.clone()).unwrap();
+    let pump = lib.symbol("Nomosim.Process.Pumps.Pump").unwrap();
+    assert_eq!((dir("Run").as_str(), dir("IsRunning").as_str(), pump.pins.iter().find(|p| p.name == "A").map(|p| p.dir.as_str())), ("in", "out", Some("")));
+    // (a class of a package's file opened: a copy of it alone, the MSL's, the Nomosim library's)
+    let f = class_file("Modelica.Blocks.Continuous.FirstOrder", None, &[], "").unwrap();
+    assert!(std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with("within Modelica.Blocks.Continuous;\nblock FirstOrder")), "{f:?}");
+    assert!(class_file("Nomosim.Process.Pumps.Pump", None, &[], "").is_some_and(|f| std::fs::read_to_string(f).is_ok_and(|t| t.starts_with("within Nomosim.Process.Pumps;\nmodel Pump"))));
+    // (a rotational Support extends a Flange: mechanical, as the flanges it connects to)
+    let g = lib.symbol("Modelica.Mechanics.Rotational.Interfaces.Support").unwrap();
+    assert_eq!(g.pins.iter().map(|p| p.domain.as_str()).collect::<Vec<_>>(), ["mech"]);
+    let f = lib.symbol("Modelica.Blocks.Continuous.FirstOrder").unwrap();
+    assert_eq!(f.pins.iter().map(|p| (p.name.as_str(), p.domain.as_str())).collect::<Vec<_>>(), [("u", "real"), ("y", "real")]);
+    // a first-order lag of a step, and an RC charged through its resistor
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Modelica.Blocks.Sources.Step step(startTime = 0.1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 0.1) {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Modelica.Electrical.Analog.Sources.ConstantVoltage V(V = 10) {pl};\n  Modelica.Electrical.Analog.Basic.Resistor R(R = 1000) {pl};\n  Modelica.Electrical.Analog.Basic.Capacitor C(C = 1e-4) {pl};\n  Modelica.Electrical.Analog.Basic.Ground G {pl};\nequation\n  connect(step.y, lag.u);\n  connect(lag.y, Y);\n  connect(V.p, R.p);\n  connect(R.n, C.p);\n  connect(C.n, G.p);\n  connect(V.n, G.p);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend M;\n");
+    let t = std::time::Instant::now();
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("compiled and run in {:?}: {log:?}", t.elapsed());
+    let at = |n: &str, x: f64| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}")); y[t.iter().position(|v| *v >= x - 1e-9).unwrap()] };
+    assert!((at("Y", 0.2) - (1.0 - (-1.0f64).exp())).abs() < 0.02, "{}", at("Y", 0.2));
+    assert!((at("C.v", 0.1) - 10.0 * (1.0 - (-1.0f64).exp())).abs() < 0.1, "{}", at("C.v", 0.1));
+}
+
+/// The heat exchanger between a hot product and a cold service stream of 1 kg/s each (FlowBoundaries
+/// at 80 and 20 degC): its outlets settle where both sides' balances meet (K Area = 5000 W/K: a
+/// difference of 60 K / (1 + 2 K Area / (m cp))).
+#[test]
+fn a_heat_exchanger_exchanges() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    // (Modelica.Media's constant-property water: h = cp (T - 0 degC), cp 4184 J/(kg K))
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.HeatExchanger hx {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    let d = 60.0 / (1.0 + 2.0 * 5000.0 / 4184.0);
+    assert!((last("hx.TP") - (80.0 - 5000.0 * d / 4184.0)).abs() < 0.05 && (last("hx.TS") - (20.0 + 5000.0 * d / 4184.0)).abs() < 0.05, "{} {}", last("hx.TP"), last("hx.TS"));
+    assert!((last("hx.Q") + 5.0 * d).abs() < 0.3, "{} kW from the service side", last("hx.Q"));
+}
+
+/// The plate heat exchanger in the same plant, its 20 cells along the plate: the outlets the
+/// analytic solution has (effectiveness, NTU = K Area / (m cp) = 5000/4184): counter flow
+/// NTU/(1 + NTU), parallel flow (1 - exp(-2 NTU))/2; its profile's ends the inlets.
+#[test]
+fn a_plate_heat_exchanger_meets_the_analytic_solution() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let ntu: f64 = 5000.0 / 4184.0;
+    for (arrangement, e) in [("CounterFlow", ntu / (1.0 + ntu)), ("ParallelFlow", (1.0 - (-2.0 * ntu).exp()) / 2.0)] {
+        let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx(Arrangement = Nomosim.Process.HeatExchangers.FlowArrangement.{arrangement}) {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+        let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+        let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+        // (the service side's outlet and inlet: at the plate's start in counter flow, at its end in parallel flow)
+        let (s_out, s_in) = if arrangement == "CounterFlow" { ("hx.TS[1]", "hx.TS[21]") } else { ("hx.TS[21]", "hx.TS[1]") };
+        let (hot_out, cold_out) = (last("hx.TP[21]"), last(s_out));
+        assert!((hot_out - (80.0 - 60.0 * e)).abs() < 0.02 && (cold_out - (20.0 + 60.0 * e)).abs() < 0.02, "{arrangement}: {hot_out} {cold_out}");
+        assert!((last("hx.TP[1]") - 80.0).abs() < 1e-6 && (last(s_in) - 20.0).abs() < 1e-6, "{arrangement}: its inlets");
+        assert!((last("hx.Q") + 60.0 * e * 4.184).abs() < 0.1, "{arrangement}: {} kW from the service side", last("hx.Q"));
+    }
+}
+
+/// The heat pump HeatPump (Nomosim.Process.Refrigeration, Media.R134a) at its expansion valve's 38.4 %: the
+/// lecture's operating point (0 and 45 degC: 2.93 and 11.6 bar; 10 K superheat, 15 K subcooling,
+/// a COP of 5.4), and what the condenser gives is what the evaporator takes plus the compressor's work.
+#[test]
+fn the_heat_pump_settles_at_its_operating_point_and_closes_its_energy_balance() {
+    let (id, _, log) = simulate(&load(include_str!("../../../examples/HeatPump.mo"))).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    for (name, value, within) in [("PI101_PV", 2.93, 0.03), ("PI102_PV", 11.6, 0.1), ("TDI101_PV", 10.0, 0.5), ("TDI103_PV", 15.0, 0.5), ("COP", 5.38, 0.05)] {
+        assert!((last(name) - value).abs() < within, "{name} = {}, not {value}", last(name));
+    }
+    let (given, taken, work) = (last("e103.Q"), last("e101.Q"), last("v102.P"));
+    assert!((given - taken - work).abs() < 0.02 && work > 1.0, "{given} kW given, {taken} kW taken, {work} kW of work");
+}
+
+/// Create subsystem: HybridHeating's return boost (its valve, measuring point and indicator, thermostat,
+/// wax element, pump and the pump's controller) made a model of its own, its connectors where its
+/// connections left it (fluid ports with its own Medium, the stove's temperature in): the plant with one
+/// part of it in their place runs as before, the stove burning. One named in an equation: refused.
+#[test]
+fn a_subsystem_is_made_of_parts() {
+    let src = include_str!("../../../examples/HybridHeating.mo").replace("FIRE(start = false)", "FIRE(start = true)").replace("StopTime = 86400", "StopTime = 21600");
+    let lib = MoLib::for_dir(None, &[]);
+    let insts: Vec<String> = ["boost", "mboost", "tiboost", "thermostat", "element", "pstove", "stoveCtl"].map(String::from).into();
+    let (outer, model) = subsystem(&src, &insts, "ReturnBoost", &lib).unwrap();
+    assert!(model.starts_with("model ReturnBoost \"Subsystem: boost, mboost") && model.contains("replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby") && model.contains("Nomosim.Process.Valves.ThreeWayValve boost(Kvs = 4, redeclare package Medium = Medium)"), "{model}");
+    assert!(outer.contains("ReturnBoost returnBoost(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) \"Subsystem:") && !outer.contains(" pstove(") && outer.contains("returnBoost."), "{outer}");
+    let dir = std::env::temp_dir().join(format!("nomosim-subsystem-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ReturnBoost.mo"), &model).unwrap();
+    let ends = |text: &str, dir: Option<&std::path::Path>| {
+        let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
+        ["T_ROOM", "T_STOVE", "T_BUFFER_TOP", "Q_STOVE"].map(|n| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap())
+    };
+    let (before, after) = (ends(&src, None), ends(&outer, Some(&dir)));
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(before.iter().zip(&after).all(|(a, b)| (a - b).abs() < 1e-3), "{before:?} {after:?}");
+    let named = src.replacen("  inner Modelica.Fluid.System", "  Real s = pstove.Speed;\n  inner Modelica.Fluid.System", 1);
+    assert!(subsystem(&named, &insts, "ReturnBoost", &lib).unwrap_err().contains("Real s = pstove.Speed"));
+}
+
+/// The hybrid heating HybridHeating a day at 0 degC outside: the supply held at the heating curve's 50 degC,
+/// the house at 21 degC (its gains 0.5 kW), the CHP unit running throughout, the heat pump now and then; what
+/// the two give, the house takes (the buffers' losses and what they hold within some kWh).
+#[test]
+fn the_hybrid_heating_keeps_the_house_warm() {
+    let (id, _, log) = simulate(&load(include_str!("../../../examples/HybridHeating.mo"))).unwrap_or_else(|e| panic!("{e}"));
+    let tr = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}"));
+    let last = |n: &str| *tr(n).1.last().unwrap();
+    let kwh = |n: &str| {
+        let (t, v) = tr(n);
+        t.windows(2).zip(v.windows(2)).map(|(t, v)| (t[1] - t[0]) * (v[0] + v[1]) / 2.0).sum::<f64>() / 3600.0
+    };
+    assert!((last("T_SUPPLY") - 50.0).abs() < 0.5 && (20.5..21.5).contains(&last("T_ROOM")), "supply {} degC, room {} degC", last("T_SUPPLY"), last("T_ROOM"));
+    let (chp, hp, house) = (kwh("Q_CHP"), kwh("Q_HP"), kwh("house.Q"));
+    assert!(chp > 200.0 && hp > 50.0 && (chp + hp - house).abs() < 15.0, "CHP unit {chp} kWh, heat pump {hp} kWh, the house {house} kWh");
+}
+
+/// The air-to-water heat pump AirSourceHeatPump (Media.R410A) at A2/W35 meets the nameplate it was laid out
+/// after: 11.2 kW of heat at 3.05 kW (a COP of 3.67), the heating water at 35 degC, its superheat held at
+/// 5 K by TDC101; what the condenser gives is what the evaporator takes plus the compressor's work. And
+/// R410A's medium where CoolProp has it: 8.007 bar at 0 degC, 60.5 degC and 73.5 kg/m3 at 22 bar and 460 kJ/kg.
+#[test]
+fn the_air_source_heat_pump_meets_its_nameplate() {
+    let (id, _, log) = simulate(&load(include_str!("../../../examples/AirSourceHeatPump.mo"))).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    for (name, value, within) in [("e103.Q", 11.2, 0.15), ("v102.P", 3.05, 0.05), ("COP", 3.67, 0.05), ("TI106_PV", 35.0, 0.3), ("TDI101_PV", 5.0, 0.1)] {
+        assert!((last(name) - value).abs() < within, "{name} = {}, not {value}", last(name));
+    }
+    let (given, taken, work) = (last("e103.Q"), last("e101.Q"), last("v102.P"));
+    assert!((given - taken - work).abs() < 0.03, "{given} kW given, {taken} kW taken, {work} kW of work");
+
+    let src = "model X\n  Real p0 = Nomosim.Media.R410A.saturationPressure(273.15)/1e5;\n  Real T = Nomosim.Media.R410A.T_ph(22e5, 460e3) - 273.15;\n  Real d = Nomosim.Media.R410A.d_ph(22e5, 460e3);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend X;\n";
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    assert!((last("p0") - 8.007).abs() < 0.04 && (last("T") - 60.5).abs() < 0.3 && (last("d") / 73.5 - 1.0).abs() < 0.01, "{} bar, {} degC, {} kg/m3", last("p0"), last("T"), last("d"));
+}
+
+/// A net of R134a between a FlowBoundary and a PressureBoundary (Modelica.Fluid's sources ask the medium for its
+/// BaseProperties): superheated vapour of 420 kJ/kg through a valve to 3 bar, its temperature
+/// before the valve the reference equation's; its liquid in a pipe; and the oil's heat in a plate heat exchanger is
+/// its mass flow times its 2200 J/(kg.K) times what it warms by.
+#[test]
+fn a_refrigerant_net_ends_in_boundaries_and_the_thermal_oil_has_its_heat_capacity() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let r = "redeclare package Medium = Nomosim.Media.R134a";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary src({r}, Enthalpy = 420) {pl};\n  Nomosim.Process.Valves.ControlValve v({r}, Kvs = 1) {pl};\n  Nomosim.Process.Net.PressureBoundary snk({r}, Pressure = 3) {pl};\n  Nomosim.Interfaces.RealInput F(start = 0.03) {pl};\n  Nomosim.Interfaces.RealInput Y(start = 50) {pl};\n  Real T = src.node.medium.T - 273.15;\nequation\n  connect(F, src.MassFlow);\n  connect(Y, v.Position);\n  connect(src.A, v.A);\n  connect(v.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    // (CoolProp: 29.1 degC at 5.04 bar and 420 kJ/kg)
+    assert!((last("v.A.m_flow") - 0.03).abs() < 1e-9 && (last("T") - 29.1).abs() < 0.5, "{} kg/s at {} degC", last("v.A.m_flow"), last("T"));
+
+    // (in a pipe, which asks for its viscosity: liquid of 240 kJ/kg through 10 m of 10 mm; the
+    // reference correlation has 0.187 mPa.s there, and Colebrook some 0.02 bar at Re 20000)
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary src({r}, Enthalpy = 240) {pl};\n  Nomosim.Process.Fittings.Pipe pipe({r}, Length = 10, Diameter = 10) {pl};\n  Nomosim.Process.Net.PressureBoundary snk({r}, Pressure = 11) {pl};\n  Nomosim.Interfaces.RealInput F(start = 0.03) {pl};\n  Real drop = (src.A.p - snk.A.p)/1e5;\n  Real eta = pipe.pipe.flowModel.mus[1];\nequation\n  connect(F, src.MassFlow);\n  connect(src.A, pipe.A);\n  connect(pipe.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    assert!((last("eta") / 1.874e-4 - 1.0).abs() < 0.02 && (0.015..0.03).contains(&last("drop")), "{} Pa.s, {} bar", last("eta"), last("drop"));
+
+    let oil = "redeclare package Medium = Nomosim.Media.ThermalOil";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary cold({oil}, Enthalpy = 44) {pl};\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx(redeclare package Medium_1 = Nomosim.Media.ThermalOil, Area = 4, K = 600) {pl};\n  Nomosim.Process.Net.PressureBoundary out1({oil}) {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, cold.MassFlow);\n  connect(F, hot.MassFlow);\n  connect(cold.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(hot.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    let (t_in, t_out, q) = (last("hx.TP[1]"), last("hx.TP[21]"), last("hx.Q"));
+    assert!((t_in - 20.0).abs() < 1e-6 && t_out > 30.0 && (q - 2.2 * (t_out - t_in)).abs() < 0.05, "oil from {t_in} to {t_out} degC with {q} kW");
+}
+
+/// A plate heat exchanger whose product side stands, hot water before its inlet: none of it comes
+/// in, so its cells stay at the service side's 20 degC and no heat passes (a cell's mean
+/// temperature once counted what stood before it: -37, 74, -31 … degC along the plate). And a
+/// refrigerant compressor before a lower pressure passes its gas on without work: no turbine.
+#[test]
+fn a_standing_side_exchanges_no_heat_and_a_compressor_gives_no_work_back() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F1(start = 0) {pl};\n  Nomosim.Interfaces.RealInput F2(start = 1) {pl};\nequation\n  connect(F1, hot.MassFlow);\n  connect(F2, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    for k in 2..=21 {
+        assert!((last(&format!("hx.TP[{k}]")) - 20.0).abs() < 0.01, "hx.TP[{k}] = {} degC", last(&format!("hx.TP[{k}]")));
+    }
+    assert!(last("hx.Q").abs() < 0.01, "{} kW", last("hx.Q"));
+
+    // (and at a low flow, its heat capacity flow below a cell's conductance: 0.02 kg/s of 80 degC
+    // against 20 degC cools along the plate to 20 degC, never below; with the plain mean of what
+    // flows in and out its first cell was at 8 degC)
+    let (id, _, log) = simulate(&load(&src.replace("F1(start = 0)", "F1(start = 0.02)").replace("StopTime = 300", "StopTime = 3000"))).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    let tp: Vec<f64> = (1..=21).map(|k| last(&format!("hx.TP[{k}]"))).collect();
+    assert!(tp.windows(2).all(|w| w[1] <= w[0] + 1e-6) && tp[20] > 20.0 - 1e-6 && tp[20] < 20.5 && (tp[0] - 80.0).abs() < 1e-6, "{tp:?}");
+    // (in parallel flow, both sides at 0.03 kg/s: they near each other and never cross)
+    let both = src.replace("F1(start = 0)", "F1(start = 0.03)").replace("F2(start = 1)", "F2(start = 0.03)").replace("PlateHeatExchanger hx ", "PlateHeatExchanger hx(Arrangement = Nomosim.Process.HeatExchangers.FlowArrangement.ParallelFlow) ").replace("StopTime = 300", "StopTime = 3000"); // (each side's 10 l flushed nine times)
+    let (id, _, log) = simulate(&load(&both)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    let (tp, ts): (Vec<f64>, Vec<f64>) = (1..=21).map(|k| (last(&format!("hx.TP[{k}]")), last(&format!("hx.TS[{k}]")))).unzip();
+    // (to a millikelvin: the solver's tolerance shows along the plate as some 0.05 mK, which does not grow)
+    assert!(tp.windows(2).all(|w| w[1] <= w[0] + 1e-3) && ts.windows(2).all(|w| w[1] >= w[0] - 1e-3) && tp.iter().zip(&ts).all(|(p, s)| p >= &(s - 1e-3)) && (tp[20] - 50.0).abs() < 1e-3, "{tp:?} {ts:?}");
+
+    let r = "redeclare package Medium = Nomosim.Media.R134a";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary a({r}, Pressure = 5, Temperature = 40) {pl};\n  Nomosim.Process.Refrigeration.Compressor v({r}) {pl};\n  Nomosim.Process.Net.PressureBoundary b({r}, Pressure = 3, Temperature = 40) {pl};\n  Nomosim.Interfaces.RealInput S(start = 100) {pl};\nequation\n  connect(S, v.Speed);\n  connect(a.A, v.A);\n  connect(v.B, b.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
+    assert!(last("v.m_flow") > 0.01 && last("v.P").abs() < 1e-9 && (last("v.h_out") - last("v.h_in")).abs() < 1e-9, "{} kg/s, {} kW", last("v.m_flow"), last("v.P"));
+}
+
+/// An evaporator in a net of water: said before it runs (rumoca would miss the medium's saturation
+/// functions); in a net of R134a it is fine. And a symbol names its enumeration parameters.
+#[test]
+fn a_refrigeration_part_needs_a_two_phase_medium() {
+    let lib = MoLib::for_dir(None, &[]);
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = |medium: &str| format!("model X\n  Nomosim.Process.Net.PressureBoundary a(redeclare package Medium = {medium}) {pl};\n  Nomosim.Process.Refrigeration.Compressor v(redeclare package Medium = {medium}) {pl};\n  Nomosim.Process.Net.PressureBoundary b(redeclare package Medium = {medium}) {pl};\nequation\n  connect(a.A, v.A);\n  connect(v.B, b.A);\nend X;\n");
+    let found = lint(&load(&src("Modelica.Media.Water.ConstantPropertyLiquidWater")), &lib, "");
+    assert!(found.iter().any(|f| f.error && f.inst == "v" && f.message.contains("boils and condenses")), "{found:?}");
+    assert!(!found.iter().any(|f| f.inst == "a" || f.inst == "b"), "{found:?}");
+    assert!(!lint(&load(&src("Nomosim.Media.R134a")), &lib, "").iter().any(|f| f.error), "{:?}", lint(&load(&src("Nomosim.Media.R134a")), &lib, ""));
+    let pid = lib.symbol_in("", "Modelica.Blocks.Continuous.LimPID").unwrap();
+    assert!(pid.enums.contains(&"controllerType".to_string()) && !pid.enums.contains(&"k".to_string()), "{:?}", pid.enums);
+}
+
+/// Two classes of one name: each its own preview. Pumps.Compressor has Nomosim.Previews.Compressor,
+/// Refrigeration.Compressor, which that preview does not show, has none.
+#[test]
+fn a_preview_shows_the_class_it_holds_not_another_of_its_name() {
+    let lib = MoLib::for_dir(None, &[]);
+    assert!(lib.preview_spec("Nomosim.Process.Pumps.Compressor").is_some_and(|p| p.model.contains("Nomosim.Previews.Compressor")));
+    assert!(lib.preview_spec("Nomosim.Process.Refrigeration.Compressor").is_none());
+    assert!(lib.preview_spec("Nomosim.Process.Valves.ControlValve").is_some());
+}
+
+/// TankWithPlc with its inlet closed: the pump draws the tank down to empty, and no further; the run
+/// goes on (a PLC's dry-run test). Its last step ends at StopTime, though Interval does not divide it.
+#[test]
+fn a_tank_runs_dry() {
+    // (the heater off: 20 kW on the last 50 kg of water heat it past 130 °C in 15 minutes, where
+    // Modelica.Media's constant-property water ends, and says so)
+    let src = TANK.replace("V101_Y(start = 100", "V101_Y(start = 0").replace("H101_Q(start = 20", "H101_Q(start = 0").replace("StopTime = 600, Interval = 0.1", "StopTime = 1000, Interval = 0.3");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let (t, level) = trace("tank.level", id, None).unwrap().unwrap();
+    let temp = trace("tank.T", id, None).unwrap().unwrap().1;
+    assert_eq!(*t.last().unwrap(), 1000.0);
+    // (empty: below its 0.5 % of 2 m that stays, HeelPercent; 1 cm)
+    assert!(level.iter().all(|l| *l > 0.0) && *level.last().unwrap() < 0.03 && temp.iter().all(|x| x.is_finite()), "{:?} {:?}", level.last(), temp.last());
+}
+
+/// A tank's port above its level lets nothing out: TankWithPlc's outlet moved up to
+/// 0.8 m, the level at 0.5 m, the feed closed, the pump on: the level stays; then fed, it
+/// rises past the outlet, and the pump draws it back down to it.
+#[test]
+fn a_port_above_the_level_lets_nothing_out() {
+    let src = TANK.replace("PortHeights = {1.5, 0}", "PortHeights = {1.5, 0.8}").replace("V101_Y(start = 100", "V101_Y(start = 0").replace("H101_Q(start = 20", "H101_Q(start = 0").replace("StopTime = 600, Interval = 0.1", "StopTime = 200, Interval = 0.5");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let (t, level) = trace("tank.level", id, None).unwrap().unwrap();
+    assert_eq!(*t.last().unwrap(), 200.0);
+    assert!(level.iter().all(|l| (l - 0.5).abs() < 1e-3), "{:?}", level.last());
+    // (fed: up past 0.8 m; the outlet takes from there)
+    let fed = TANK.replace("PortHeights = {1.5, 0}", "PortHeights = {1.5, 0.8}").replace("H101_Q(start = 20", "H101_Q(start = 0").replace("V102_Y(start = 50", "V102_Y(start = 100").replace("StopTime = 600, Interval = 0.1", "StopTime = 600, Interval = 0.5");
+    let (id, _, _) = simulate(&load(&fed)).unwrap_or_else(|e| panic!("{e}"));
+    let level = trace("tank.level", id, None).unwrap().unwrap().1;
+    assert!(level.iter().any(|l| *l > 0.81) && *level.last().unwrap() > 0.78, "{:?}", level.iter().cloned().fold(0.0, f64::max));
+}
+
+/// A plant: a PressureBoundary at 3 bar through a valve, opened by its drive, into a
+/// tank; a pump, run by its drive, from the tank to a PressureBoundary at the ambient 1 bar, the tank's.
+#[test]
+fn a_source_as_placed_fills_a_tank() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary source(Pressure = 3) {pl};\n  Nomosim.Process.Valves.Valve valve {pl};\n  Nomosim.Automation.Drives.ValveDrive valve_ACT(Open = true) {pl};\n  Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2, LevelStart = 50) {pl};\n  Nomosim.Process.Pumps.Pump pump {pl};\n  Nomosim.Automation.Drives.PumpDrive pump_ACT(Run = true) {pl};\n  Nomosim.Process.Net.PressureBoundary sink {pl};\nequation\n  connect(source.A, valve.A);\n  connect(valve.B, tank.N[2]);\n  connect(valve_ACT.Y, valve.Position);\n  connect(tank.N[1], pump.A);\n  connect(pump.B, sink.A);\n  connect(pump_ACT.Y, pump.Speed);\n  annotation(experiment(StopTime = 60, Interval = 0.5));\nend M;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")).1.last().unwrap();
+    assert!(at("valve.m_flow") > 1.0 && at("pump.m_flow") > 1.0 && at("valve.Position") > 99.0, "{} {} {log:?}", at("valve.m_flow"), at("pump.m_flow"));
+}
+
+/// The tutorial's tank, TankWithPlc, operated by hand: its outlet valve opened to 90 % at 40 s,
+/// its feed valve throttled to 50 % at 100 s. The pump on its curve, 3 bar less 0.04 bar per
+/// (kg/s)^2, with the tank's 0.5 m (0.049 bar), against V102 at 90 % (Kv 18: 100*(3600/18)^2/995.6
+/// Pa = 0.0402 bar per (kg/s)^2): m^2 = 3.049/0.0802, 6.17 kg/s. The feed valve wide open (Kv 20
+/// at 2 bar: 20/3600*sqrt(995.6*2e5/100)) lets in 7.84 kg/s, more: the level still rises, by
+/// (7.84 - 6.17)/995.6 m2 = 1.7 mm a second; at 50 % 3.92 kg/s, less: it falls by 2.25 mm a second.
+#[test]
+fn the_tutorials_tank_falls_once_its_feed_is_throttled() {
+    let src = TANK.replace("Nomosim.Interfaces.RealInput V102_Y(start = 50, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V102_Y = if time < 40 then 50 else 90")
+        .replace("Nomosim.Interfaces.RealInput V101_Y(start = 100, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V101_Y = if time < 100 then 100 else 50")
+        .replace("StopTime = 600, Interval = 0.1", "StopTime = 200, Interval = 0.5");
+    let at = run_at(&src);
+    let rate = |a: f64, b: f64| (at("tank.level", b) - at("tank.level", a)) / (b - a) * 1000.0;
+    let (rising, falling) = (rate(60.0, 100.0), rate(120.0, 200.0));
+    assert!((rising - 1.7).abs() < 0.1 && (falling + 2.25).abs() < 0.1, "{rising} mm/s with V102 at 90 %, {falling} mm/s with V101 at 50 % as well");
+}
+
+/// ProductCooler, its two sides ideally mixed: Q = (80 - 15)/(1/UA + 1/Cp + 1/Cw), UA = 2
+/// kW/(m2.K)*20 m2 = 40 kW/K. The product through the half open hand valve (Kv 5 at 2 bar), 1.96
+/// kg/s: Cp = 8.19 kW/K; the cooling water from A to B through TV201 at 50 %, as much: Q = 65/(0.025
+/// + 0.122 + 0.122) = 241 kW, the product out at 80 - 241/8.19 = 50.5 degC. At 100 % (3.90 kg/s,
+/// 16.3 kW/K) 312 kW, 41.9 degC; at 10 % (0.39 kg/s, 1.64 kW/K) 86 kW, 69.5 degC: the valve sets
+/// the temperature.
+#[test]
+fn the_product_cooler_cools_as_its_valve_says() {
+    for (y, by_hand) in [(50, 50.5), (100, 41.9), (10, 69.5)] {
+        let at = run_at(&EXAMPLES[1].1.replace("TV201_Y(start = 50", &format!("TV201_Y(start = {y}")));
+        let (t, product, water) = (at("TI201_PV", 600.0), at("FI201_PV", 600.0), at("tv201.m_flow", 600.0));
+        let (cp, cw) = (4.184 * product, 4.184 * water);
+        let q = 65.0 / (1.0 / 40.0 + 1.0 / cp + 1.0 / cw);
+        assert!(water > 0.0 && (product - 1.96).abs() < 0.01 && (t - (80.0 - q / cp)).abs() < 0.05 && (t - by_hand).abs() < 0.1 && (at("hx201.Q", 600.0) + q).abs() < 0.5, "TV201 at {y} %: {water} kg/s of water from A to B, the product's {product} kg/s out at {t} degC (by hand {by_hand})");
+    }
+}
+
+/// TankTransfer, a batch: T301 (2 m2) full at 1.8 m, its feed closed, the pump transferring it into
+/// T302 (3 m2). The pump, 3 bar less 0.0625 bar per (kg/s)^2, with T301's head (0.098 bar a m),
+/// through the open check valve (Kvs 30: 0.0145 bar per (kg/s)^2) into T302's inlet above its
+/// level: m^2 = (3 + 0.098*h)/0.077, 6.42 kg/s at 1.8 m, 6.26 at 0.2 m. LSH301 goes off as the
+/// level passes 1.7 m, 0.1 m*2 m2*995.6 kg/m3 = 199 kg at 6.42 kg/s: after 31 s; LSL301 comes on
+/// at 0.2 m, 3186 kg further at 6.36 kg/s on average: after 502 s. T301 then runs empty, to its
+/// heel (0.01 m), and T302 ends at 0.2 + 1.79*2/3 = 1.393 m, not spilling. The pump stopped,
+/// nothing moves: the check valve (0.3 bar) holds T301's head (0.18 bar). Refilled from 0.1 m, the
+/// pump stopped: the feed (Kv 15 at 2 bar: 5.88 kg/s, 2.95 mm a second, its valve open within 10
+/// s, 5 s lost) takes LSL301 off at 0.2 m after 34 + 5 s and puts LSH301 on at 1.7 m after 542 + 5
+/// s, while T302 stays.
+#[test]
+fn tank_transfer_switches_at_its_levels() {
+    let run = |text: &str| {
+        let (id, _, log) = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        move |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"))
+    };
+    // (each switch shows what its level says, but at the very instant it switches; and when it
+    // first shows v)
+    let says = |s: &[f64], l: &[f64], at: f64, above: bool| s.iter().zip(l).all(|(s, l)| (l - at).abs() < 1e-4 || (*s == 1.0) == ((*l > at) == above));
+    let when = |(t, s): &(Vec<f64>, Vec<f64>), v: f64| t[s.iter().position(|x| *x == v).unwrap_or_else(|| panic!("never {v}"))];
+    let tr = run(EXAMPLES[2].1);
+    let (l1, l2, high, low) = (tr("LI301_PV").1, tr("LI302_PV").1, tr("LSH301"), tr("LSL301"));
+    assert!(says(&high.1, &l1, 1.7, true) && says(&low.1, &l1, 0.2, false) && high.1[0] == 1.0 && low.1[0] == 0.0, "TankTransfer: its switches at 1.7 and 0.2 m");
+    let (off, on) = (when(&high, 0.0), when(&low, 1.0));
+    assert!((off - 31.0).abs() < 1.5 && (on - 502.0).abs() < 3.0, "TankTransfer: LSH301 off at {off} s, LSL301 on at {on} s");
+    assert!(l2.iter().all(|l| *l < 1.9) && tr("t302.overflow").1.iter().all(|m| m.abs() < 1e-6) && (l2.last().unwrap() - 1.393).abs() < 0.005 && *l1.last().unwrap() < 0.011, "TankTransfer: T302 at {:?}", l2.last());
+    let tr = run(&EXAMPLES[2].1.replace("P301_ON(start = true", "P301_ON(start = false"));
+    assert!(tr("LI301_PV").1.iter().all(|l| (l - 1.8).abs() < 1e-3) && tr("LI302_PV").1.iter().all(|l| (l - 0.2).abs() < 1e-6) && tr("cv301.m_flow").1.iter().all(|m| m.abs() < 1e-6), "TankTransfer, its pump stopped");
+    let tr = run(&EXAMPLES[2].1.replace("P301_ON(start = true", "P301_ON(start = false").replace("XV301_OPEN(start = false", "XV301_OPEN(start = true").replace("LevelStart = 90", "LevelStart = 5"));
+    let (l1, high, low) = (tr("LI301_PV").1, tr("LSH301"), tr("LSL301"));
+    let (off, on) = (when(&low, 0.0), when(&high, 1.0));
+    assert!(says(&high.1, &l1, 1.7, true) && says(&low.1, &l1, 0.2, false) && (off - 39.0).abs() < 1.5 && (on - 547.0).abs() < 3.0, "TankTransfer refilled: LSL301 off at {off} s, LSH301 on at {on} s");
+    assert!(tr("LI302_PV").1.iter().all(|l| (l - 0.2).abs() < 1e-6) && tr("cv301.m_flow").1.iter().all(|m| m.abs() < 1e-6) && tr("t301.overflow").1.iter().all(|m| m.abs() < 1e-6), "TankTransfer refilled: T302 stays");
+}
+
+/// PressureReducingStation's safety valve opens once its control valve is opened wide, and not before.
+#[test]
+fn the_examples_run() {
+    let run = |text: &str| {
+        let (id, _, log) = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        move |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}")).1
+    };
+    let last = |v: Vec<f64>| *v.last().unwrap();
+    let p = run(EXAMPLES[3].1);
+    assert!(last(p("PI501_PV")) < 6.0 && last(p("PSH501")) == 0.0 && last(p("psv501.Position")) < 1.0, "PressureReducingStation at 30 %: {} bar", last(p("PI501_PV")));
+    let p = run(&EXAMPLES[3].1.replace("PCV501_Y(start = 30", "PCV501_Y(start = 100"));
+    assert!(last(p("PSH501")) == 1.0 && last(p("psv501.Position")) > 99.0 && last(p("psv501.m_flow")) > 0.1, "PressureReducingStation at 100 %: {} bar, its safety valve at {} %", last(p("PI501_PV")), last(p("psv501.Position")));
+}
+
+/// SteamBoiler in balance: the burner's 2425 kW evaporate feed water at 120 degC (505 kJ/kg at 20
+/// bar) into steam at 10 bar (2777 kJ/kg): 2425/2272 = 1.067 kg/s. The steam valve at 80 % (Kv 24)
+/// passes 24/3600*sqrt(5.145*5e5/100) = 1.069 kg/s of steam at 10 bar (5.145 kg/m3) to the 5 bar
+/// header, the feed valve at 25 % (Kv 1.25) lets in 1.25/3600*sqrt(943.5*1e6/100) = 1.067 kg/s:
+/// the pressure holds at 10 bar, the level at 1 m (but for the first seconds, while the
+/// positioners open the valves: 10.09 bar). Upset, 3000 kW make 3000/2272 = 1.32 kg/s of steam,
+/// which the steam valve passes only at some 11.6 bar (5.93 kg/m3: 24/3600*sqrt(5.93*6.6e5/100)),
+/// where the feed valve lets in only 1.067*sqrt(8.4/10) = 0.98 kg/s: the pressure rises, the level
+/// falls.
+#[test]
+fn the_steam_boiler_holds_its_balance_and_can_be_upset() {
+    let (id, _, log) = simulate(&load(EXAMPLES[4].1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let tr = |n: &str| trace(n, id, None).unwrap().unwrap().1;
+    let (p, l) = (tr("PI401_PV"), tr("LI401_PV"));
+    let (feed, steam) = (*tr("fv401.m_flow").last().unwrap(), *tr("pv401.m_flow").last().unwrap());
+    let range = |v: &[f64]| (v.iter().cloned().fold(f64::MAX, f64::min), v.iter().cloned().fold(f64::MIN, f64::max));
+    assert!(p.iter().all(|p| (p - 10.0).abs() < 0.1) && (p.last().unwrap() - 10.0).abs() < 0.02 && l.iter().all(|l| (l - 1.0).abs() < 0.003), "SteamBoiler: {:?} bar, {:?} m", range(&p), range(&l));
+    assert!((feed - 1.067).abs() < 0.005 && (steam - 1.067).abs() < 0.005 && (steam * 2272.0 - 2425.0).abs() < 15.0, "SteamBoiler: {feed} kg/s in, {steam} kg/s out");
+    let at = run_at(&EXAMPLES[4].1.replace("B401_Q(start = 2425", "B401_Q(start = 3000"));
+    let (p, l, steam, feed) = (at("PI401_PV", 600.0), at("LI401_PV", 600.0), at("pv401.m_flow", 600.0), at("fv401.m_flow", 600.0));
+    assert!(p > 11.5 && l < 0.98 && (steam - 1.32).abs() < 0.02 && (feed - 0.98).abs() < 0.02, "SteamBoiler at 3000 kW: {p} bar, {l} m, {steam} kg/s out, {feed} kg/s in");
+}
+
+/// A table's point written twice is a step: its value before it, its next value from it on, and
+/// beyond it, extended as a line, the end's value (the segment has no width to extend). Points
+/// that fall are refused by name. A dead time of 0 passes its input on.
+#[test]
+fn a_table_steps_at_a_doubled_point_and_a_dead_time_of_zero_passes() {
+    let t = |n: &str, u: f64| format!("  {CTL}.LookupTable1D {n}(X = {{0, 50, 50}}, Table = {{0, 0, 100}}, Extrapolation = {CTL}.TableExtrapolation.Linear, U = {u});\n");
+    let src = format!("model M\n{}{}{}{}  {CTL}.DeadTime d(T = 0, U = time);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend M;\n", t("a", 25.0), t("b", 49.9), t("c", 50.0), t("e", 60.0));
+    let at = run_at(&src);
+    for (n, v) in [("a.Y", 0.0), ("b.Y", 0.0), ("c.Y", 100.0), ("e.Y", 100.0)] {
+        assert!((at(n, 1.0) - v).abs() < 1e-9, "{n}: {} (by hand {v})", at(n, 1.0));
+    }
+    assert!((at("d.Y", 3.0) - 3.0).abs() < 1e-3, "{}", at("d.Y", 3.0));
+    let falling = format!("model M\n  {CTL}.LookupTable1D f(X = {{100, 50, 0}}, Table = {{0, 50, 100}}, U = 20);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend M;\n");
+    let said = match simulate(&load(&falling)) { Err(e) => e, Ok((_, _, log)) => log.join("\n") };
+    assert!(said.contains("must rise"), "{said}");
+}
+
+const LOG: &str = "Nomosim.Automation.Logic";
+
+/// The interlock blocks, each against what it must do. U runs from 0 up to 100 (at 100 s) and
+/// back down: the limit switch at 80 and 20 with a hysteresis of 5 is Above from 80 s until U
+/// is below 75 again (125 s), Below until U is above 25 (25 s) and again from 180 s, below 20;
+/// without its upper limit never Above; at 77 from the start, within its band, neither. The
+/// latch, Set from 10 to 30 s, Reset from 20 to 40 s: set at 10 s; both at once from 20 s,
+/// Reset wins (0), or with Set's priority Set, until Set is gone at 30 s; started 1
+/// (InitialState), it stays until its Reset at 50 s. The on delay (5 s): a pulse of 2 s from 10
+/// s passes nothing (4 s left at 11 s), U from 20 to 30 s passes from 25 s (3 s left at 22 s),
+/// U from 40 s from 45 s. The off delay (5 s): 1 from 10 s, through the gap from 20 to 22 s (4 s
+/// left at 21 s), until 5 s after U's fall at 30 s (3 s left at 32 s). The voter's channels count
+/// up in binary every 10 s (U1 the lowest bit): its truth table and its discrepancy (all but
+/// none and all three). The edge detector: pulses of 2 s from 10 and 30 s; a U of 1 from the
+/// start counts as a rise there, as in a PLC's first cycle.
+#[test]
+fn the_logic_blocks_do_what_they_say() {
+    let src = format!("model M\n  Real u = if time < 100 then time else 200 - time;\n{}  annotation(experiment(StopTime = 200, Interval = 0.1));\nend M;\n", [
+        "LimitSwitch ls(U = u, UpperLimit = 80, LowerLimit = 20, Hysteresis = 5)", "LimitSwitch lo(U = u, UpperLimit = 80, LowerLimit = 20, Hysteresis = 5, UseUpperLimit = false)",
+        "LimitSwitch band(U = 77, UpperLimit = 80, LowerLimit = 20, Hysteresis = 5)",
+        "Latch rp(Set = time > 10 and time < 30, Reset = time > 20 and time < 40)", "Latch sp(Set = time > 10 and time < 30, Reset = time > 20 and time < 40, ResetPriority = false)",
+        "Latch init(Set = false, Reset = time > 50, InitialState = true)",
+        "OnDelay on(U = time > 10 and time < 12 or time > 20 and time < 30 or time > 40, T = 5)", "OffDelay off(U = time > 10 and time < 20 or time > 22 and time < 30, T = 5)",
+        "Voter2oo3 v(U1 = mod(floor(time/10), 2) >= 1, U2 = mod(floor(time/20), 2) >= 1, U3 = mod(floor(time/40), 2) >= 1)",
+        "EdgeDetector ed(U = time > 10 and time < 30, Width = 2)", "EdgeDetector ed0(U = time < 30)",
+    ].iter().map(|c| format!("  {LOG}.{c};\n")).collect::<String>());
+    let at = run_at(&src);
+    let is = |n: &str, ts: &[f64], v: f64| for t in ts { assert_eq!(at(n, *t), v, "{n} at {t} s") };
+    is("ls.Above", &[0.0, 79.9, 125.1, 199.0], 0.0);
+    is("ls.Above", &[80.1, 100.0, 124.9], 1.0);
+    is("ls.Below", &[0.0, 24.9, 180.1], 1.0);
+    is("ls.Below", &[25.1, 100.0, 179.9], 0.0);
+    is("lo.Above", &[90.0, 100.0], 0.0);
+    is("lo.Below", &[24.9, 180.1], 1.0);
+    is("band.Above", &[0.0, 100.0], 0.0);
+    is("band.Below", &[0.0, 100.0], 0.0);
+    is("rp.Q", &[9.9, 21.0, 35.0, 45.0], 0.0);
+    is("rp.Q", &[11.0, 19.9], 1.0);
+    is("sp.Q", &[11.0, 21.0, 29.9], 1.0);
+    is("sp.Q", &[30.1, 45.0], 0.0);
+    is("init.Q", &[0.0, 49.9], 1.0);
+    is("init.Q", &[50.1], 0.0);
+    is("on.Y", &[11.0, 13.0, 24.9, 30.1, 44.9], 0.0);
+    is("on.Y", &[25.1, 29.9, 45.1, 100.0], 1.0);
+    is("off.Y", &[0.0, 9.9, 35.1, 50.0], 0.0);
+    is("off.Y", &[10.1, 21.0, 34.9], 1.0);
+    for (n, t, v) in [("on.Remaining", 11.0, 4.0), ("on.Remaining", 22.0, 3.0), ("on.Remaining", 27.0, 0.0), ("off.Remaining", 21.0, 4.0), ("off.Remaining", 32.0, 3.0), ("off.Remaining", 15.0, 0.0)] {
+        assert!((at(n, t) - v).abs() < 1e-6, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    }
+    for (k, (y, d)) in [(0.0, 0.0), (0.0, 1.0), (0.0, 1.0), (1.0, 1.0), (0.0, 1.0), (1.0, 1.0), (1.0, 1.0), (1.0, 0.0)].into_iter().enumerate() {
+        let t = 5.0 + 10.0 * k as f64;
+        assert_eq!((at("v.Y", t), at("v.Discrepancy", t)), (y, d), "the voter at {k:03b} ({t} s)");
+    }
+    is("ed.Rising", &[9.9, 12.1, 30.5], 0.0);
+    is("ed.Rising", &[10.1, 11.9], 1.0);
+    is("ed.Falling", &[29.9, 32.1], 0.0);
+    is("ed.Falling", &[30.1, 31.9], 1.0);
+    is("ed0.Rising", &[0.0, 0.9], 1.0);
+    is("ed0.Rising", &[1.1, 30.5], 0.0);
+    is("ed0.Falling", &[30.5], 1.0);
+}
+
+/// The step chain. Four steps, started at 10 s, on at 20 s; the third step's transition holds
+/// from 25 s, so as it is entered at 30 s it is passed in the same instant: the chain goes on
+/// at once, the third step never shows, Step is 4 from 30 s. Its last transition at 40 s: done,
+/// back at 0. A second chain of three is reset in its second step at 35 s and stays idle while
+/// Reset holds, a start then is not taken; started again at 60 s it waits in step 1 until its
+/// transition holds again at 70 s, and runs through to the end at 90 s. The third step of the
+/// first, passed at once, is 1 within that instant's event iteration alone: an edge detector on
+/// it gives a rise and a fall at 30 s (pulses of 1 s both), a latch on it is set.
+#[test]
+fn the_step_chain_runs_through_its_steps() {
+    let src = format!("model M\n  {LOG}.StepChain c(N = 4, Start = time > 10 and time < 11, Reset = false, Transition = {{time > 20, time > 30, time > 25, time > 40}});\n  {LOG}.EdgeDetector e3(U = c.Active[3]);\n  {LOG}.Latch l3(Set = c.Active[3], Reset = false);\n  {LOG}.StepChain r(N = 3, Start = time > 10 and time < 11 or time > 35.5 and time < 36.5 or time > 60 and time < 61, Reset = time > 35 and time < 37, Transition = {{time > 20 and time < 50 or time > 70, time > 80, time > 90}});\n  annotation(experiment(StopTime = 100, Interval = 0.1));\nend M;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let all = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"));
+    let at = |n: &str, t: f64| { let (x, y) = all(n); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let steps = |n: &str, ts: &[f64]| ts.iter().map(|t| at(&format!("{n}.Step"), *t)).collect::<Vec<_>>();
+    assert_eq!(steps("c", &[0.0, 9.9, 10.1, 19.9, 20.1, 29.9, 30.1, 39.9, 40.1]), [0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 4.0, 4.0, 0.0]);
+    // (at no point the run recorded, its events' too)
+    let (_, third) = all("c.Active[3]");
+    assert!(third.len() > 1000 && third.iter().all(|v| *v == 0.0), "the third step shows");
+    assert_eq!([at("e3.Rising", 29.9), at("e3.Rising", 30.1), at("e3.Falling", 30.1), at("e3.Rising", 31.1), at("e3.Falling", 31.1)], [0.0, 1.0, 1.0, 0.0, 0.0], "an edge detector on the passed step");
+    assert_eq!([at("l3.Q", 29.9), at("l3.Q", 30.1), at("l3.Q", 99.0)], [0.0, 1.0, 1.0], "a latch on the passed step");
+    assert_eq!([at("c.Active[1]", 15.0), at("c.Active[2]", 25.0), at("c.Active[4]", 35.0), at("c.Active[4]", 45.0)], [1.0, 1.0, 1.0, 0.0]);
+    assert_eq!([at("c.Done", 39.9), at("c.Done", 40.1), at("c.Done", 99.0)], [0.0, 1.0, 1.0]);
+    assert_eq!(steps("r", &[15.0, 25.0, 35.2, 36.0, 45.0, 59.9, 60.5, 69.9, 70.1, 80.1, 89.9, 90.1]), [1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 3.0, 0.0]);
+    assert_eq!([at("r.Done", 45.0), at("r.Done", 89.9), at("r.Done", 90.1)], [0.0, 0.0, 1.0]);
+}
+
+/// A 1 at the start is a rise there, whether it comes from an expression (pre false) or from an
+/// input of the diagram started at 1 (pre true): the edge detector pulses from 0 s to its width,
+/// the step chain is in step 1 from the start and goes on at 5 s.
+#[test]
+fn a_one_at_the_start_is_a_rise() {
+    let src = format!("model M\n  Nomosim.Interfaces.BooleanInput go(start = true) annotation(Placement(transformation(extent = {{{{-2, -2}}, {{2, 2}}}})));\n  {LOG}.EdgeDetector e(U = go);\n  {LOG}.EdgeDetector f(U = time < 30);\n  {LOG}.StepChain c(N = 2, Start = go, Reset = false, Transition = {{time > 5, time > 10}});\n  {LOG}.StepChain d(N = 2, Start = time < 1, Reset = false, Transition = {{time > 5, time > 10}});\n  annotation(experiment(StopTime = 40, Interval = 0.1));\nend M;\n");
+    let at = run_at(&src);
+    for n in ["e", "f"] {
+        assert_eq!([at(&format!("{n}.Rising"), 0.0), at(&format!("{n}.Rising"), 0.9), at(&format!("{n}.Rising"), 1.1), at(&format!("{n}.Falling"), 0.0)], [1.0, 1.0, 0.0, 0.0], "{n}");
+    }
+    assert_eq!([at("f.Falling", 30.5), at("e.Falling", 30.5)], [1.0, 0.0]);
+    for n in ["c", "d"] {
+        assert_eq!([at(&format!("{n}.Step"), 0.0), at(&format!("{n}.Step"), 4.9), at(&format!("{n}.Step"), 5.1), at(&format!("{n}.Done"), 10.1)], [1.0, 1.0, 2.0, 1.0], "{n}");
+    }
+}
+
+/// A limit switch without hysteresis is refused by name.
+#[test]
+fn a_limit_switch_needs_its_hysteresis() {
+    let src = format!("model M\n  {LOG}.LimitSwitch s(U = time, Hysteresis = 0);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend M;\n");
+    let said = match simulate(&load(&src)) { Err(e) => e, Ok((_, _, log)) => log.join("\n") };
+    assert!(said.contains("Hysteresis must be above 0"), "{said}");
+}
+
+/// The separator's outlet C carries what enters: in a net of the liquid mixture, 40 % A and 60
+/// % B from the feed, half of it out at C into a tank of inert. The main stream, the half that
+/// stays, takes 1 bar through Kv 10: 10/3600*sqrt(997.337*1e5/100) = 2.774 kg/s, so as much
+/// goes into the tank of 1 m2 and fills it from 0.1 m by 2.774/997.337 m a second: 0.378 m at
+/// 100 s, 0.278 m of it 40 % A, so 0.4*0.278/0.378 of A in the tank. What C would carry sums
+/// to 1 and is never below 0, as the source checks it, also with nothing taken (RateA 0): of a
+/// medium of a fixed composition (the mixture fixed at 40/60) its reference composition, of a
+/// feed with A at -1e-12 (within the medium's own tolerance) A at 0.
+#[test]
+fn the_separator_passes_on_the_composition_it_takes() {
+    let m = "redeclare package Medium = Nomosim.Media.LiquidMixture";
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary feed({m}, Pressure = 2, X = {{0.4, 0.6, 0, 0, 0}});\n  Nomosim.Process.Separators.Separator s({m}, RateA = 50, RateB = 0);\n  Nomosim.Process.Net.PressureBoundary sink({m}, Pressure = 1);\n  Nomosim.Process.Vessels.StorageTank tank({m}, Volume = 1, ShellLength = 1, NumberOfPorts = 1, PortHeights = {{0}}, LevelStart = 10, Q = 0);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, tank.N[1]);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend M;\n");
+    let at = run_at(&src);
+    let (c, a, b) = (at("s.m_flow_C", 100.0), at("s.C.Xi_outflow[1]", 100.0), at("s.C.Xi_outflow[2]", 100.0));
+    assert!((c - 2.774).abs() < 0.001 && (at("s.m_flow", 100.0) - 2.0 * c).abs() < 1e-6 && (a - 0.4).abs() < 1e-9 && (b - 0.6).abs() < 1e-9, "{c} kg/s out at C: {a} A, {b} B");
+    let level = 0.1 + 100.0 * 2.77408 / 997.337;
+    assert!((at("tank.level", 100.0) - level).abs() < 1e-3 && (at("tank.X[1]", 100.0) - 0.4 * (level - 0.1) / level).abs() < 1e-3, "the tank: {} m, {} A", at("tank.level", 100.0), at("tank.X[1]", 100.0));
+    let x = |at: &dyn Fn(&str, f64) -> f64| (1..=5).map(|k| at(&format!("s.X_C[{k}]"), 10.0)).collect::<Vec<_>>();
+    let at = run_at(&src.replace("X = {0.4, 0.6, 0, 0, 0}", "X = {-1e-12, 0.6, 0.4 + 1e-12, 0, 0}").replace("RateA = 50", "RateA = 0"));
+    let got = x(&at);
+    assert!(got[0] == 0.0 && (got.iter().sum::<f64>() - 1.0).abs() < 1e-12 && at("s.m_flow_C", 10.0).abs() < 1e-9, "{got:?}");
+    // (the library's mixture of a fixed composition: rumoca takes no modifier of a medium's
+    // constants, so its text with them set; its states then of the reference composition)
+    let a = NOMOSIM_LIB.find("    package LiquidMixture ").unwrap();
+    let b = NOMOSIM_LIB.find("    end LiquidMixture;").unwrap() + "    end LiquidMixture;".len();
+    let fixed = NOMOSIM_LIB[a..b].replace("package LiquidMixture ", "package Fixed ").replace("end LiquidMixture;", "end Fixed;").replace("fixedX = false", "fixedX = true").replace("reference_X = {0, 0, 0, 0, 1}", "reference_X = {0.4, 0.6, 0, 0, 0}")
+        .replace("state := ThermodynamicState(p = p, T = T, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T, X = reference_X) else ThermodynamicState(p = p, T = T, X = X);")
+        .replace("state := ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = reference_X) else ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = X);")
+        .replace("state := ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = reference_X) else ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = X);")
+        .replace("state := ThermodynamicState(p = 1e5, T = T, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = 1e5, T = T, X = reference_X) else ThermodynamicState(p = 1e5, T = T, X = X);");
+    assert_eq!(fixed.matches("size(X, 1) == 0").count(), 4);
+    let f = "redeclare package Medium = Fixed";
+    let src = format!("model M\n{fixed}\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary feed({f}, Pressure = 2);\n  Nomosim.Process.Separators.Separator s({f}, RateA = 0, RateB = 0);\n  Nomosim.Process.Net.PressureBoundary sink({f}, Pressure = 1);\n  Nomosim.Process.Net.PressureBoundary c({f}, Pressure = 1);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, c.A);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let at = run_at(&src);
+    assert!(x(&at) == [0.4, 0.6, 0.0, 0.0, 0.0] && (at("s.m_flow", 10.0) - 2.77408).abs() < 1e-4 && at("s.m_flow_C", 10.0).abs() < 1e-9, "{:?}", x(&at));
+}
+
+/// TemperedWaterStation: at 50 % the three-way valve's two ways are equal (Kv 5
+/// each), so hot (80 degC) and cold (15 degC) mix to 47.5 degC; the trim heater's 40 kW add
+/// 40/(F*4.184) K. The flow: the valve's ways together Kv 10 and the hand valve's Kv 5 in
+/// series are 4.47 m3/h, at 2 bar 4.47/3600*sqrt(995.6*2e5/100) = 1.75 kg/s, less with the
+/// line's 0.17 bar: 1.68 kg/s, and so 5.7 K. Fully to the hot way and unheated: 80 degC.
+#[test]
+fn the_mixing_station_blends_and_trims() {
+    let at = run_at(EXAMPLES[12].1);
+    let (f, t) = (at("FI801_PV", 300.0), at("TI801_PV", 300.0));
+    assert!((1.6..1.76).contains(&f) && (t - (47.5 + 40.0 / (f * 4.184))).abs() < 0.05 && (t - 53.2).abs() < 0.3, "{f} kg/s at {t} degC");
+    let at = run_at(&EXAMPLES[12].1.replace("TV801_Y(start = 50", "TV801_Y(start = 100").replace("E801_P(start = 40", "E801_P(start = 0"));
+    assert!((at("TI801_PV", 300.0) - 80.0).abs() < 0.05, "the hot way alone: {} degC", at("TI801_PV", 300.0));
+}
+
+/// FlowMeasuringRun at 2 kg/s: in the 50 mm pipe (1.9635e-3 m2) the water runs at
+/// 2/(995.586*1.9635e-3) = 1.023 m/s; the orifice of 25 mm has zeta = (1/(0.61*0.25) - 1)^2 =
+/// 30.88, so it drops 30.88*995.586*1.023^2/2 = 16090 Pa = 160.9 mbar; the inlet run of 10 m
+/// some 25 mbar (Re 51000, lambda 0.0245: 0.0245*200*521 Pa); the nozzle of Kvs 20
+/// (2*3600/20)^2*100/995.586 = 13017 Pa; and the tank of 1 m2 rises by 2/995.586 m/s: from
+/// 0.1 m to 1.305 m in 600 s.
+#[test]
+fn the_measuring_run_drops_what_its_orifice_must() {
+    let at = run_at(EXAMPLES[13].1);
+    assert!((at("PDI802_PV", 600.0) - 160.9).abs() < 0.5, "its orifice: {} mbar", at("PDI802_PV", 600.0));
+    let run = (at("pipe.A.p", 600.0) - at("pm802a.A.p", 600.0)) / 100.0;
+    let nozzle = at("n802.A.p", 600.0) - at("n802.B.p", 600.0);
+    assert!((22.0..28.0).contains(&run) && (nozzle / 13017.0 - 1.0).abs() < 0.01, "its inlet run {run} mbar, its nozzle {nozzle} Pa");
+    assert!((at("LI802_PV", 0.0) - 0.1).abs() < 1e-6 && (at("LI802_PV", 600.0) - 1.3053).abs() < 0.002, "its tank: {} m", at("LI802_PV", 600.0));
+}
+
+/// SemiBatchReactor. Before the pump starts, the electric jacket's 30 kW warm the
+/// feed tank's 0.8 m3 (0.8*997.337*4.18 = 3335 kJ/K) by 30*119/3335 = 1.07 K in 119 s. The
+/// pump runs from its start pulse (120 s) to its stop pulse (420 s) and stands before and
+/// after; what it doses, M kg (the feed tank's level fallen, times its 1 m2 and 997.337
+/// kg/m3), thins the reactor's inert, 0.5 of 0.6 m3 (598.4 kg), to 299.2/(598.4 + M). The
+/// jacket gives 0.5 kW/(m2.K)*4 m2 = 2 kW per K it is warmer than the reactor. The drain
+/// valve opens from its pulse at 900 s by 10 %/s, stops at 905 s at 50 %, and is closed 5 s
+/// after its close pulse at 1100 s; A and B have reacted to C, the fractions summing to 1.
+#[test]
+fn the_reactor_is_dosed_heated_and_drained_by_pulses() {
+    let at = run_at(EXAMPLES[14].1);
+    assert!((at("t803.T", 119.0) - 21.0704).abs() < 0.01, "the feed tank at 119 s: {} degC", at("t803.T", 119.0));
+    let running: Vec<f64> = [119.0, 125.0, 419.0, 425.0].iter().map(|t| at("P803_RUNNING", *t)).collect();
+    assert!(running == [0.0, 1.0, 1.0, 0.0] && at("p803.m_flow", 119.0).abs() < 1e-3 && at("p803.m_flow", 300.0) > 0.9 && at("p803.m_flow", 600.0).abs() < 1e-3, "{running:?}, {} kg/s", at("p803.m_flow", 300.0));
+    let dosed = (0.8 - at("t803.level", 600.0)) * 997.337;
+    assert!((250.0..350.0).contains(&dosed) && (at("r803.xI", 600.0) - 299.2 / (598.4 + dosed)).abs() < 1e-3, "{dosed} kg dosed, the inert at {}", at("r803.xI", 600.0));
+    assert!((at("j803.Q", 300.0) - 2.0 * (at("j803.T", 300.0) - at("TI803_PV", 300.0))).abs() < 0.01 && at("j803.Q", 300.0) > 10.0 && at("TI803_PV", 1200.0) > 40.0, "its jacket: {} kW", at("j803.Q", 300.0));
+    let y: Vec<f64> = [899.0, 903.0, 906.0, 1099.0, 1106.0].iter().map(|t| at("v803_ACT.Y", *t)).collect();
+    assert!(y.iter().zip([0.0, 30.0, 50.0, 50.0, 0.0]).all(|(y, w)| (y - w).abs() < 0.5), "its drain valve: {y:?}");
+    assert!(at("V803_ZSC", 899.0) == 1.0 && at("V803_ZSC", 1000.0) == 0.0 && at("V803_ZSO", 1000.0) == 0.0 && at("V803_ZSC", 1106.0) == 1.0);
+    assert!(at("LI803_PV", 1200.0) < at("LI803_PV", 899.0) - 0.1 && at("v803.m_flow", 1000.0) > 0.5 && at("v803.m_flow", 1200.0).abs() < 1e-3, "drained from {} m to {} m", at("LI803_PV", 899.0), at("LI803_PV", 1200.0));
+    let sum: f64 = ["xA", "xB", "xC", "xD", "xI"].iter().map(|x| at(&format!("r803.{x}"), 1200.0)).sum();
+    assert!(at("r803.xC", 0.0) == 0.0 && at("r803.xC", 1200.0) > 0.5 && (sum - 1.0).abs() < 1e-6, "C at {}, the sum {sum}", at("r803.xC", 1200.0));
+}
+
+/// GasTurbine, the gas turbine set: compressor, turbine and generator on one shaft, its governor
+/// holding 100 % speed at a load of 100 kW. The compressor delivers some 1 kg/s at
+/// p2 = 4.46 bar; polytropic with 1.5 the air leaves it at 288.15*(p2/1)^(1/3) K = 201 degC
+/// and takes 1.007*1.013*(201 - 15) = 190 kW (its P). The turbine gives that and the load:
+/// some 290 kW, a sixth of the fuel's heat at the shaft, which needs some 747 degC before
+/// the turbine, below the limiter's 800 degC. The burner's heat is its fuel flow times
+/// 50 MJ/kg and warms the air: m*1.085 kJ/(kg.K)*(T - t2). The chamber starts at 4 bar
+/// (PressureStart): the delivery at 4.4 bar from the start. The load dropped to 20 kW at
+/// 30 s: the surplus speeds the shaft up (5 kg.m2: 80 kW give 80e3/(5*314)/314 = 16 %/s at
+/// first) until the governor has taken the fuel back, a few % above its speed, and back to
+/// 100 % with 20 kW at the shaft. Raised to 140 kW, more than the set gives at its limit:
+/// the limiter takes the fuel, the shaft slows down and comes to rest, not turning back.
+#[test]
+fn the_gas_turbine_set_drives_its_compressor_and_its_load() {
+    let at = run_at(EXAMPLES[15].1);
+    let last = |n: &str| at(n, 120.0);
+    let (m, p2, t2, q, tit) = (last("k804.m_flow"), last("PI804_PV"), last("k804.T_out"), last("b804.Q"), last("TI804_PV"));
+    assert!(at("PI804_PV", 0.0) > 4.3, "the delivery at the start: {} bar", at("PI804_PV", 0.0));
+    assert!((last("SI804_PV") - 100.0).abs() < 0.05 && (m - 1.0).abs() < 0.05 && (p2 - 4.46).abs() < 0.1, "{} %, {m} kg/s, {p2} bar", last("SI804_PV"));
+    assert!((t2 - (288.15 * p2.powf(1.0 / 3.0) - 273.15)).abs() < 0.5, "the compressor's outlet: {t2} degC");
+    let (compressor, turbine, net) = (last("JI804K_PV"), last("JI804T_PV"), last("JI804_PV"));
+    assert!((compressor / (m * 1.007 * 1.013 * (t2 - 15.0)) - 1.0).abs() < 0.03 && (turbine - compressor - net).abs() < 1e-6 && (net - 100.0).abs() < 0.5, "the compressor {compressor} kW, the turbine {turbine} kW, at the shaft {net} kW");
+    assert!(last("b804.burning") == 1.0 && (q - 50000.0 * last("fuel.MassFlow")).abs() < 0.01 && (q / (m * 1.085 * (tit - t2)) - 1.0).abs() < 0.03 && (0.15..0.19).contains(&(net / q)), "the burner: {q} kW at {tit} degC");
+    assert!(tit < 800.0 && last("sel804.U2Selected") == 0.0, "the governor has the fuel: {tit} degC");
+    let load = |kw: u32| EXAMPLES[15].1.replace("Nomosim.Interfaces.RealInput G804_LOAD(start = 100, min = 0, max = 150)", &format!("Nomosim.Interfaces.RealOutput G804_LOAD = if time < 30 then 100 else {kw}"));
+    let at = run_at(&load(20));
+    let peak = (300..400).map(|k| at("SI804_PV", k as f64 / 10.0)).fold(0.0, f64::max);
+    assert!((101.0..106.0).contains(&peak) && (at("SI804_PV", 60.0) - 100.0).abs() < 0.1 && (at("JI804_PV", 60.0) - 20.0).abs() < 0.5, "load dropped: a peak of {peak} %, then {} % and {} kW", at("SI804_PV", 60.0), at("JI804_PV", 60.0));
+    let at = run_at(&load(140));
+    assert!(at("sel804.U2Selected", 32.0) == 1.0 && at("SI804_PV", 34.0) < 90.0 && at("SI804_PV", 60.0).abs() < 1e-6 && at("SI804_PV", 120.0).abs() < 1e-6, "overloaded: {} % at 34 s, {} % at 120 s", at("SI804_PV", 34.0), at("SI804_PV", 120.0));
+}
+
+/// The shaft's power balance by hand: 10 kg.m2 at 3000 1/min (314.16 rad/s), driven by
+/// 100 kW. Its load dropped to 50 kW at 2 s, w^2 grows by 2*50e3/10 = 1e4 each second:
+/// sqrt(98696 + 4e4) = 372.4 rad/s, 118.5 %, at 6 s; raised to 120 kW, w^2 falls by 4e3 a
+/// second: 350.3 rad/s, 111.5 %, at 10 s. Undriven under a load of 50 kW, it comes to rest at
+/// 98696/1e4 = 9.9 s and stays there.
+#[test]
+fn a_shaft_speeds_up_slows_down_and_comes_to_rest() {
+    let src = "model M\n  Nomosim.Process.Pumps.Shaft s(Drive = 100, Driven = 0, Load = if time < 2 then 100 else if time < 6 then 50 else 120);\n  Nomosim.Process.Pumps.Shaft r(Drive = 0, Driven = 0, Load = 50);\n  annotation(experiment(StopTime = 20, Interval = 0.01));\nend M;\n";
+    let at = run_at(src);
+    assert!((at("s.Speed", 2.0) - 100.0).abs() < 1e-6 && (at("s.Speed", 6.0) - 118.55).abs() < 0.05 && (at("s.Speed", 10.0) - 111.50).abs() < 0.05, "{} % at 6 s, {} % at 10 s", at("s.Speed", 6.0), at("s.Speed", 10.0));
+    assert!(at("r.Speed", 9.0) > 0.0 && at("r.Speed", 10.5).abs() < 1e-6 && at("r.Speed", 20.0).abs() < 1e-6 && (at("r.n", 5.0) - 3000.0 * (1.0 - 5e4 / 98696.04f64).sqrt()).abs() < 5.0, "{} % at 9 s, {} % at 20 s, {} 1/min at 5 s", at("r.Speed", 9.0), at("r.Speed", 20.0), at("r.n", 5.0));
+}
+
+/// OilCooler. The oil: the hand valve's Kv 5 at 3 bar and 870 kg/m3 passes
+/// 5/3600*sqrt(870*3e5/100) = 2.24 kg/s, 4.93 kW/K at 2.2 kJ/(kg.K). The river pump, 6 bar at no
+/// flow and 2 bar at 2 kg/s (6 - m^2 bar), feeds the separator, which sends 5 % of what enters it
+/// out at C and the rest on through TV805 (Kv 5: 0.52 bar per (kg/s)^2) and the cooler, R = 0.554
+/// bar per (kg/s)^2 in all: 6 = (0.554 + 1/0.95^2)*m^2, 1.9 kg/s on (7.95 kW/K), the pump at 2.0
+/// kg/s and 2.0 bar. In counter flow with K*A = 0.8*5 = 4 kW/K: NTU = 4/4.93 = 0.81, C =
+/// 4.93/7.95 = 0.62, effectiveness (1 - exp(-NTU*(1 - C)))/(1 - C*exp(-NTU*(1 - C))) = 0.487: the
+/// oil cools by 0.487*(90 - 12) = 38 K to 52 degC, giving 4.93*38 = 187 kW. With 20 % sent out:
+/// 6 = (0.554 + 1/0.8^2)*m^2, 1.68 kg/s on, the pump at 2.10 kg/s and 1.57 bar: of the 0.32 kg/s
+/// the separator takes more, the pump makes up 0.10, the cooler misses 0.22; effectiveness 0.479,
+/// the oil 0.7 K warmer.
+#[test]
+fn the_oil_cooler_cools_as_its_ntu_says_and_its_separator_takes_its_part() {
+    // (the oil's temperature out of the cooler by its NTU, and the effectiveness)
+    let cooled = |oil: f64, water: f64| {
+        let (c_oil, c_water) = (2.2 * oil, 4.184 * water);
+        let x = (-4.0 / c_oil * (1.0 - c_oil / c_water)).exp();
+        let e = (1.0 - x) / (1.0 - c_oil / c_water * x);
+        (90.0 - e * 78.0, e)
+    };
+    let at = run_at(EXAMPLES[16].1);
+    let last = |n: &str| at(n, 600.0);
+    let (oil, water, entering, taken, head) = (last("hv805.m_flow"), last("tv805.m_flow"), last("s805.m_flow"), last("s805.m_flow_C"), last("p805.dP"));
+    assert!((oil - 2.24).abs() < 0.01 && (taken - 0.05 * entering).abs() < 1e-6 && (entering - taken - water).abs() < 1e-6 && (water - 1.9).abs() < 0.01 && (head - (6.0 - entering * entering)).abs() < 0.01 && (entering - 2.0).abs() < 0.01, "{oil} kg/s of oil; {entering} kg/s of water at {head} bar, {taken} kg/s of it out at C, {water} kg/s on");
+    let (t5, e) = (last("TI805_PV"), cooled(oil, water).1);
+    assert!((e - 0.487).abs() < 0.005 && (t5 - cooled(oil, water).0).abs() < 0.1 && (last("hx805.Q") + 2.2 * oil * (90.0 - t5)).abs() < 0.1, "effectiveness {e}: {t5} degC, {} kW", last("hx805.Q"));
+    // (the system behind the pump, from the run: its head over the cooler's flow squared)
+    let r = head / (water * water);
+    let at = run_at(&EXAMPLES[16].1.replace("S805_Y(start = 5", "S805_Y(start = 20"));
+    let (water20, entering20, t20) = (at("tv805.m_flow", 600.0), at("s805.m_flow", 600.0), at("TI805_PV", 600.0));
+    let by_hand = (6.0 / (r + 1.0 / 0.64)).sqrt();
+    assert!((r - 0.554).abs() < 0.002 && (water20 - by_hand).abs() < 0.005 && (water20 - 1.68).abs() < 0.01 && (entering20 - 2.10).abs() < 0.01 && (t20 - cooled(oil, water20).0).abs() < 0.1 && (t20 - t5 - 0.7).abs() < 0.1, "20 % out at C: {entering20} kg/s in, {water20} kg/s on (by hand {by_hand}), the oil at {t20} degC");
+}
+
+/// DistillationColumn at its operating point: 0.5 kg/s of feed with 40 % A, split into a
+/// distillate of 90 % and bottoms of 10 % A, so D/F = (0.4 - 0.1)/(0.9 - 0.1) = 0.375: 0.1875
+/// kg/s of distillate, 0.3125 kg/s of bottoms; with the reflux of 0.375 kg/s the boil-up is
+/// 0.5625 kg/s, which takes 1175 kW at the reboiler (120 kW/K times the 9.8 K its hot water
+/// is warmer than the sump); and A in is A out: 0.5*0.4 = 0.1875*0.9 + 0.3125*0.1.
+#[test]
+fn the_column_runs_at_its_operating_point() {
+    let at = run_at(EXAMPLES[17].1);
+    let last = |n: &str| at(n, 1800.0);
+    let (f, d, b, xd, xb) = (last("c806.m_flow_F"), last("hv806.m_flow"), last("hv807.m_flow"), last("c806.xD"), last("c806.xB"));
+    assert!((f - 0.5).abs() < 0.005 && (xd - 0.9).abs() < 0.01 && (xb - 0.1).abs() < 0.01 && (d / f - 0.375).abs() < 0.01, "{f} kg/s: {d} kg/s of {xd}, {b} kg/s of {xb}");
+    assert!((f * 0.4 - d * xd - b * xb).abs() < 0.002 && (f - d - b).abs() < 0.005, "A in {}, out {}", f * 0.4, d * xd + b * xb);
+    assert!((last("c806.R") - 0.375).abs() < 0.005 && (last("c806.V") - d - last("c806.R")).abs() < 0.005 && (last("c806.Q_Reb") - 1175.0).abs() < 15.0, "reflux {}, boil-up {}, {} kW", last("c806.R"), last("c806.V"), last("c806.Q_Reb"));
+    assert!((last("LI806_PV") - at("LI806_PV", 900.0)).abs() < 0.01 && (last("LI807_PV") - at("LI807_PV", 900.0)).abs() < 0.01 && (last("TI806_PV") - 68.5).abs() < 0.5, "its levels hold: {} m, {} m; its top at {} degC", last("LI806_PV"), last("LI807_PV"), last("TI806_PV"));
+}
+
+/// PumpDryRunProtection. The feed, Kv 5 at 1 bar into the tank above its level:
+/// 5/3600*sqrt(995.586*1e5/100) = 1.386 kg/s; the pump draws some 3 kg/s, so the level falls
+/// from 1 m. Below 0.3 m the low level switch, 5 s later (the on delay) the trip: the permissive
+/// and the pump go off, and the level rises by the feed alone, 1.386/995.586 = 1.392 mm a
+/// second; above 0.4 m the switch is off again, but without an acknowledgement the pump stays
+/// off. With the acknowledgement held from the start the trip still wins while the level is
+/// low, and the pump runs again as the level passes 0.4 m.
+#[test]
+fn pump_dry_run_protection_trips_its_pump_on_a_low_level_and_holds_the_trip() {
+    let ts: Vec<f64> = (0..1800).map(|k| k as f64 * 0.5).collect();
+    let at = run_at(EXAMPLES[18].1);
+    let low = *ts.iter().find(|t| at("LSL710", **t) == 1.0).unwrap();
+    // (when the level passed 0.3 m: the on delay's time left says)
+    let switched = low - 5.0 + at("dly710.Remaining", low);
+    assert!(at("LI710_PV", low - 0.5) >= 0.3 && (at("LI710_PV", low) - 0.3).abs() < 0.002, "the switch at {low} s: {} m", at("LI710_PV", low));
+    assert!(at("P710_OK", switched + 4.5) == 1.0 && at("P710_RUNNING", switched + 4.5) == 1.0 && at("P710_OK", switched + 5.5) == 0.0 && at("P710_RUNNING", switched + 6.5) == 0.0, "the trip 5 s after {switched} s");
+    let rate = (at("LI710_PV", switched + 80.0) - at("LI710_PV", switched + 20.0)) / 60.0;
+    assert!((rate / (1.38582 / 995.586) - 1.0).abs() < 0.01 && (at("v710.m_flow", 100.0) - 1.38582).abs() < 0.001, "the level rises at {rate} m/s");
+    let back = *ts.iter().find(|t| **t > low && at("LSL710", **t) == 0.0).unwrap();
+    assert!(at("LI710_PV", back) > 0.4 && at("LI710_PV", back - 0.5) <= 0.4 && at("P710_OK", 899.0) == 0.0 && at("P710_RUNNING", 899.0) == 0.0, "the switch off at {back} s, the pump still off");
+    let at = run_at(&EXAMPLES[18].1.replace("P710_ACK(start = false", "P710_ACK(start = true"));
+    assert!(at("P710_OK", switched + 5.5) == 0.0 && at("P710_RUNNING", switched + 6.5) == 0.0, "acknowledged, the trip still holds while the level is low");
+    assert!(at("P710_OK", back) == 1.0 && at("P710_RUNNING", back + 2.0) == 1.0 && at("P710_OK", back - 0.5) == 0.0, "and the pump runs again from {back} s");
+}
+
+/// HeaterTrip2oo3, the heater's 2-out-of-3 trip. 1 m of water in 0.2 m2, 0.2*995.586 = 199.1 kg,
+/// 833.1 kJ/K, heated by 50 kW and losing 0.1 kW/K over 20 degC: it would settle at 20 + 50/0.1 =
+/// 520 degC with a time constant of 833.1/0.1 = 8331 s, so from 70 degC T = 520 -
+/// 450*exp(-t/8331). 79 degC after 8331*ln(450/441) = 168.3 s: the first switch alone, a
+/// discrepancy, no trip; 80 degC after 8331*ln(450/440) = 187.2 s: the second, the trip, the
+/// heater off. Then the tank cools, T = 20 + 60*exp(-(t - 187.2)/8331): below 80 degC at once, so
+/// the voter lets go; below 79 degC 8331*ln(60/59) = 140 s later, at 327.2 s, and the discrepancy
+/// is gone. The trip holds to the end all the same. Acknowledged at 400 s (78.49 degC), and the
+/// acknowledgement held: the heater on again, 80 degC 8331*ln(441.5/440) = 28.6 s later, the trip
+/// again, which the held acknowledgement does not clear (only its rise does). A switch failed high
+/// (set at 20 degC) reports a discrepancy from the start, and the trip comes with the first sound
+/// one at 79 degC.
+#[test]
+fn heater_trip_2oo3_trips_its_heater_two_out_of_three() {
+    let tau = 0.2 * 995.586 * 4.184 / 0.1;
+    let heated = |from: f64, to: f64| tau * ((520.0 - from) / (520.0 - to)).ln();
+    let (a, b) = (heated(70.0, 79.0), heated(70.0, 80.0));
+    let c = b + tau * (60.0f64 / 59.0).ln();
+    let at = run_at(EXAMPLES[19].1);
+    assert!((at("TI715_PV", 100.0) - (520.0 - 450.0 * (-100.0 / tau).exp())).abs() < 0.01, "{} degC at 100 s", at("TI715_PV", 100.0));
+    assert!(at("H715_DISC", a - 0.5) == 0.0 && at("H715_DISC", a + 0.5) == 1.0 && at("H715_OK", a + 0.5) == 1.0 && at("e715.Q", b - 0.5) == 50.0, "the first switch at {a} s");
+    assert!(at("H715_OK", b + 0.5) == 0.0 && at("e715.Q", b + 0.5) == 0.0 && at("tz715.Y", b + 1.0) == 0.0 && at("tsh715c.Above", 599.0) == 0.0, "the trip at {b} s");
+    assert!(at("H715_DISC", c - 1.0) == 1.0 && at("H715_DISC", c + 1.0) == 0.0 && at("tsh715a.Above", c + 1.0) == 0.0 && at("H715_OK", 599.0) == 0.0 && at("e715.Q", 599.0) == 0.0, "the switches back at {c} s, the trip held");
+    let at = run_at(&EXAMPLES[19].1.replace("Nomosim.Interfaces.BooleanInput H715_ACK(start = false)", "Nomosim.Interfaces.BooleanOutput H715_ACK = time > 400"));
+    let warm = 20.0 + 60.0 * (-(400.0 - b) / tau).exp();
+    let d = 400.0 + heated(warm, 80.0);
+    assert!(at("H715_OK", 399.0) == 0.0 && at("H715_OK", 400.5) == 1.0 && at("e715.Q", 400.5) == 50.0 && at("H715_OK", d - 1.0) == 1.0 && at("H715_OK", d + 1.0) == 0.0 && at("H715_OK", 599.0) == 0.0, "acknowledged at 400 s, {warm} degC: the trip again at {d} s");
+    let at = run_at(&EXAMPLES[19].1.replace("tsh715c(UseUpperLimit = true, UpperLimit = 81", "tsh715c(UseUpperLimit = true, UpperLimit = 20"));
+    assert!(at("H715_DISC", 0.0) == 1.0 && at("H715_OK", a - 0.5) == 1.0 && at("H715_OK", a + 0.5) == 0.0 && at("e715.Q", a + 0.5) == 0.0, "one switch failed: the trip at {a} s");
+}
+
+/// BatchSequence, the batch. Started at 10 s, the fill valve opens within 10 s (losing 5 s of its full
+/// flow) and passes Kv 10 at 1 bar into the tank's top: 10/3600*sqrt(995.586*1e5/100) = 2.772
+/// kg/s, 2.784 mm a second, so 0.45 m more take 161.7 s: full (0.5 m) at 176.7 s. Heating: every
+/// drop at 15 degC, so 150 kW warm the M kg in the tank by 45 K in M*4.184*45/150 s. Held 120 s,
+/// then drained by the pump to 0.1 m and done. The stirrer from heating on, and 60 s after the
+/// drain; the pulse drives open and close, start and stop at their steps' edges. In step 3 the
+/// heater goes on to 60.5 degC (0.5 K more, some 7 s). With a heat loss of 1 kW a K over 20 degC
+/// (40 kW at 60 degC, a K in some 50 s) the heater keeps the temperature within 59.5 and 60.5
+/// degC through the hold, which still takes its 2 min once, and the chain gets done. Its step
+/// is an Integer signal for the PLC.
+#[test]
+fn batch_sequence_runs_its_batch_through_its_steps() {
+    let ts: Vec<f64> = (0..2400).map(|k| k as f64 * 0.5).collect();
+    let at = run_at(EXAMPLES[20].1);
+    let from = |k: f64| *ts.iter().find(|t| at("sc720.Step", **t) == k).unwrap_or_else(|| panic!("step {k}"));
+    let (t1, t2, t3) = (from(2.0), from(3.0), from(4.0));
+    let t4 = *ts.iter().find(|t| **t > t3 && at("sc720.Done", **t) == 1.0).unwrap();
+    assert!(at("sc720.Step", 9.5) == 0.0 && at("sc720.Step", 11.0) == 1.0 && at("B720_STEP", 11.0) == 1.0 && (t1 - (10.0 + 5.0 + 0.45 / (2.77162 / 995.586))).abs() < 1.0, "full at {t1} s");
+    assert!((at("lsh720.PV", t1) - 0.5).abs() < 0.002 && (at("v721_ACT.Y", 100.0) - 100.0).abs() < 1e-3 && at("v721_ACT.Y", t1 + 11.0).abs() < 1e-6, "the fill valve open, closed after {t1} s");
+    let m = at("lsh720.PV", t2) * 995.586;
+    assert!(((t2 - t1) / (m * 4.184 * 45.0 / 150.0) - 1.0).abs() < 0.005 && (at("ti720.PV", t2) - 60.0).abs() < 0.05 && at("e720.Q", t2 + 1.0) == 150.0 && at("e720.Q", t2 + 10.0) == 0.0 && (at("ti720.PV", t2 + 20.0) - 60.5).abs() < 0.01, "{m} kg heated from {t1} s to {t2} s");
+    assert!((t3 - t2 - 120.0).abs() <= 0.5 && at("p722_ACT.IsRunning", t3 - 1.0) == 0.0 && at("p722_ACT.IsRunning", t3 + 2.0) == 1.0 && at("p722.m_flow", t3 + 10.0) > 3.0, "held from {t2} s to {t3} s");
+    assert!((at("lsh720.PV", t4) - 0.1).abs() < 0.03 && at("sc720.Step", t4) == 0.0 && at("p722_ACT.IsRunning", t4 + 2.0) == 0.0 && at("p722.m_flow", t4 + 10.0).abs() < 1e-3, "drained at {t4} s: {} m", at("lsh720.PV", t4));
+    for (t, n) in [(t1 - 1.0, 0.0), (t1 + 1.0, 60.0), (t4 + 59.0, 60.0), (t4 + 61.0, 0.0)] {
+        assert_eq!(at("a720.Speed", t), n, "the stirrer at {t} s");
+    }
+    let lossy = EXAMPLES[20].1.replace("  connect(e720.Q, t720.Q)", "  t720.Q = e720.Q - 1.0*(ti720.PV - 20); // connect(e720.Q, t720.Q)");
+    assert!(lossy.contains("1.0*(ti720.PV - 20)"));
+    let at = run_at(&lossy);
+    let from = |k: f64| *ts.iter().find(|t| at("sc720.Step", **t) == k).unwrap_or_else(|| panic!("with the loss: step {k}"));
+    let (t2, t3) = (from(3.0), from(4.0));
+    let held: Vec<f64> = ts.iter().filter(|t| **t > t2 + 10.0 && **t < t3).map(|t| at("ti720.PV", *t)).collect();
+    assert!((t3 - t2 - 120.0).abs() <= 0.5 && held.iter().all(|v| (59.45..60.55).contains(v)) && held.iter().any(|v| *v < 59.6), "held from {t2} s to {t3} s: {:?}", held.iter().step_by(20).collect::<Vec<_>>());
+    assert!(ts.iter().any(|t| *t > t2 + 10.0 && *t < t3 && at("e720.Q", *t) == 150.0) && at("sc720.Done", 1199.0) == 1.0, "reheated in the hold, done");
+    let sig = signals(&load(EXAMPLES[20].1)).unwrap();
+    assert!(sig.iter().any(|(g, _)| g.name == "B720_STEP" && g.integer && !g.boolean && !g.input), "{sig:?}");
+}
+
+/// FiltrationStation. As it starts, it rinses its half clogged filter (Clogging 0.5): SM2 opens in 2 s
+/// while AF3 closes in 1 s, and the chain goes on once SG8/BG9 reports both there; PL2 pushes VE2's
+/// water back through the filter for 3 s, the air blows at 500 mbar for 10 s and at the recipe's
+/// 600 mbar for 30 s; then the air and PL2 go off, the valves 1 s later (KF4's off delay: PL2 stands
+/// first), and the chain is done once SG6/BG7 reports them back, 3 s after its last step began. The
+/// controller (Kp 0.025 %/mbar, Tn 2 s) on VC1, which holds its set point, ends at 600 of 2000 mbar,
+/// 30 %, without overshoot. The cake is knocked off at 10 per kg/s of air: the filter's dirt,
+/// -ln(1 - Clogging), falls by e^-(the integral of Backwash), its Backwash 10 times the air's flow.
+/// PL2 stops as VE2 falls below BG5's 0.5 l, before it runs dry. Filtering (VA1 at 6 l, VE2 at 0.3 l, a
+/// clean filter): PL1 and the stirrer run until VE2 is full at BG4's 6 l; the filter's Clogging is
+/// then 1 - e^(-40*V) on the V m3 it passed. With BG4 moved to 95 %, SG11 trips at 90 %: KF10
+/// drops out and PL1 stands though the chain still filters, and VE2 does not spill. With the
+/// downstream station ready, PL2 pumps the filtered water on while VE2 has any (BG5): VE2 stays
+/// near its 0.5 l, some 5.5 l go on, and the filter ends with VA1 empty.
+#[test]
+fn the_filtration_station_rinses_filters_and_holds_its_overflow() {
+    let ex = EXAMPLES[36].1;
+    let run = |text: &str| {
+        let (id, _, log) = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        series_of(id)
+    };
+    let first = |s: &(Vec<f64>, Vec<f64>), v: f64| s.0[s.1.iter().position(|x| *x == v).unwrap_or_else(|| panic!("never {v}"))];
+    let at = |s: &(Vec<f64>, Vec<f64>), t: f64| s.1[s.0.iter().position(|x| *x >= t - 1e-9).unwrap()];
+    let integral = |s: &(Vec<f64>, Vec<f64>)| s.0.windows(2).zip(s.1.windows(2)).map(|(t, v)| (v[0] + v[1]) / 2.0 * (t[1] - t[0])).sum::<f64>();
+    let s = run(ex);
+    let step = s("rinse.Step");
+    let (t2, t3, t4, t5, done) = (first(&step, 2.0), first(&step, 3.0), first(&step, 4.0), first(&step, 5.0), first(&s("rinse.Done"), 1.0));
+    assert!((t2 - 2.0).abs() < 0.2 && (t3 - t2 - 3.0).abs() < 0.15 && (t4 - t3 - 10.0).abs() < 0.15 && (t5 - t4 - 30.0).abs() < 0.15 && (done - t5 - 3.0).abs() < 0.2, "steps at {t2}, {t3}, {t4}, {t5} s, done at {done} s");
+    let p = s("PI_BP1");
+    assert!((at(&p, t5 - 0.1) - 600.0).abs() < 6.0 && p.1.iter().all(|x| *x < 605.0) && (at(&s("pic_bp1.Y"), t5 - 0.1) - 30.0).abs() < 1.0, "{} mbar at {} %", at(&p, t5 - 0.1), at(&s("pic_bp1.Y"), t5 - 0.1));
+    let (b, air) = (s("fl1.Backwash"), s("vh12.m_flow"));
+    let clog = *s("fl1.Clogging").1.last().unwrap();
+    let dirt = |c: f64| -(1.0 - c).ln();
+    assert!(b.1.iter().zip(&air.1).all(|(b, a)| (b - 10.0 * a).abs() < 1e-9) && ((dirt(0.5) / dirt(clog)).ln() / integral(&b) - 1.0).abs() < 0.01 && clog < 0.2, "Clogging {clog}, {} knocked off", integral(&b));
+    let pl2 = s("pl2.m_flow");
+    let dry = first(&s("bg5.Above"), 0.0);
+    assert!(at(&pl2, t3) > 0.1 && dry < t5 && at(&pl2, dry + 1.5).abs() < 1e-3 && at(&pl2, t5 + 0.9).abs() < 1e-3 && at(&s("sm2_ACT.Y"), t5 + 0.9) > 99.9 && at(&s("ve2.level"), done) > 0.0045, "PL2 at {} kg/s, off at {dry} s, before SM2 moves", at(&pl2, t3));
+    let filtering = ex.replace("MODE_RINSE(start = true", "MODE_RINSE(start = false").replace("LevelStart = 3, redeclare", "LevelStart = 60, redeclare").replace("LevelStart = 58, redeclare", "LevelStart = 3, redeclare").replace("CloggingStart = 0.5,", "CloggingStart = 0,").replace("StopTime = 120", "StopTime = 60");
+    let s = run(&filtering);
+    let end = first(&s("filter.Done"), 1.0);
+    let passed = integral(&s("pl1.m_flow")) / 995.586;
+    assert!(at(&s("bg4.Above"), end) == 1.0 && at(&s("bg3.Below"), end) == 0.0 && (at(&s("pl1.m_flow"), 2.0) - 0.177).abs() < 0.01 && at(&s("pl1.m_flow"), end + 2.0).abs() < 1e-3, "full at {end} s");
+    assert!((at(&s("fl1.Clogging"), 59.0) - (1.0 - (-40.0 * passed).exp())).abs() < 2e-3 && at(&s("ag4.Speed"), end - 1.0) == 60.0 && at(&s("ag4.Speed"), end + 1.0) == 0.0, "{passed} m3 through the filter");
+    let s = run(&filtering.replace("DOWNSTREAM_READY(start = false", "DOWNSTREAM_READY(start = true"));
+    let (on, level) = (s("vv7.m_flow"), s("ve2.level"));
+    let litres = integral(&on) / 0.995586;
+    assert!((5.0..6.0).contains(&litres) && at(&s("bg3.Below"), first(&s("filter.Done"), 1.0)) == 1.0 && level.0.iter().zip(&level.1).all(|(t, l)| *t < 6.0 || *l < 0.02) && on.1.iter().all(|m| *m < 0.25), "{litres} l on to the downstream station");
+    let s = run(&filtering.replace("LevelStart = 3, redeclare", "LevelStart = 50, redeclare").replace("UseUpperLimit = true, UpperLimit = 60) \"BG4", "UseUpperLimit = true, UpperLimit = 95) \"BG4"));
+    let trip = first(&s("sg11.Above"), 1.0);
+    assert!(at(&s("kf10.y"), trip) == 0.0 && at(&s("pl1.m_flow"), trip + 2.0).abs() < 1e-3 && at(&s("filter.Step"), 59.0) == 1.0 && s("ve2.overflow").1.iter().all(|m| m.abs() < 1e-9) && (at(&s("ve2.level"), 59.0) / 0.3 - 0.9).abs() < 0.01, "SG11 at {trip} s");
+}
+
+const INS: &str = "Nomosim.Automation.Instrumentation";
+
+/// The mean and the standard deviation of a run's expression from a time on, each sample
+/// weighted by the time to the next (events add samples at their instants: so they weigh none).
+fn time_stats(expr: &str, id: u64, from: f64) -> (f64, f64) {
+    let (x, y) = trace(expr, id, None).unwrap().unwrap_or_else(|e| panic!("{expr}: {e}"));
+    let w: Vec<(f64, f64)> = x.windows(2).zip(&y).filter(|(t, _)| t[0] >= from).map(|(t, v)| (t[1] - t[0], *v)).collect();
+    let span: f64 = w.iter().map(|(d, _)| d).sum();
+    let mean = w.iter().map(|(d, v)| d * v).sum::<f64>() / span;
+    (mean, (w.iter().map(|(d, v)| d * (v - mean).powi(2)).sum::<f64>() / span).sqrt())
+}
+
+/// The instrumentation's blocks, each against what it must do. A step of 1 at 1 s through one
+/// lag of 10 s: 1 - e^-1 = 0.632 at 11 s; through two of 10 s, 1 - (1 + x) e^-x with x = t/10:
+/// half at x = 1.67835 (17.78 s), 90 % at x = 3.88972 (39.90 s). A ramp 5 + t through lags of 10
+/// and 5 s: at rest at the start (5 at 0 s, no jump), T1 + T2 = 15 behind once they have settled
+/// (90 at 100 s). The transmitter over 0..20, U = t - 2: 4 + 16*9/20 = 11.2 mA at 11 s, 20 mA at
+/// 22 s; below the range 4 + 16*(-1.5)/20 = 2.8 mA (0.5 s) held at 3.8 mA, Y 0; above it 21.2 mA
+/// (23.5 s) held at 20.5 mA, Y 20; no fault there. Three more on U = 5 + t/2, each faulted by a
+/// wire break from 10 to 12 s (0 mA) and a short circuit from 20 to 21 s (22 mA): their Y the
+/// value as the fault came (10, then 15), RangeLow or RangeHigh, by FaultValue; between and after
+/// the faults U again (11.05 at 12.1 s). A wire break from the start has no last good value: Y is
+/// RangeLow (1), Fault 1; after it U (6 at 2 s).
+/// The quantizer, 3 bits over 0..100 (steps of 100/7), read every 0.1 s, U = 10 t - 10: 0 below
+/// the range, 100 above it; 20 at 3 s is 1.4 steps: 100/7; U passes 1.5 steps (21.43) at 3.143 s,
+/// Y holds 100/7 until the reading at 3.2 s, then 200/7. A sensor lag behind a tank's
+/// temperature starts at it and leaves the tank at its start (50 degC).
+#[test]
+fn the_instrumentation_blocks_do_what_they_say() {
+    let src = format!("model M\n  Real step = if time > 1 then 1 else 0;\n{}  annotation(experiment(StopTime = 100, Interval = 0.01));\nend M;\n", [
+        "SensorLag one(U = step, T1 = 10)", &format!("SensorLag two(U = step, Order = {INS}.LagOrder.Second, T1 = 10, T2 = 10)"),
+        &format!("SensorLag ramp(U = 5 + time, Order = {INS}.LagOrder.Second, T1 = 10, T2 = 5)"),
+        "Transmitter t(U = time - 2, RangeLow = 0, RangeHigh = 20, WireBreak = false, ShortCircuit = false)",
+        "Transmitter hold(U = 5 + time/2, RangeLow = 0, RangeHigh = 20, WireBreak = time > 10 and time < 12, ShortCircuit = time > 20 and time < 21)",
+        &format!("Transmitter low(U = 5 + time/2, RangeLow = 0, RangeHigh = 20, FaultValue = {INS}.ValueOnFault.Low, WireBreak = time > 10 and time < 12, ShortCircuit = time > 20 and time < 21)"),
+        &format!("Transmitter high(U = 5 + time/2, RangeLow = 0, RangeHigh = 20, FaultValue = {INS}.ValueOnFault.High, WireBreak = time > 10 and time < 12, ShortCircuit = time > 20 and time < 21)"),
+        "Transmitter early(U = 5 + time/2, RangeLow = 1, RangeHigh = 21, WireBreak = time < 1, ShortCircuit = false)",
+        "Transmitter same(U = if time > 10.3 then 15 else 5, RangeLow = 0, RangeHigh = 20, WireBreak = time > 10.3, ShortCircuit = false)",
+    ].iter().map(|c| format!("  {INS}.{c};\n")).collect::<String>());
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    near("one.Y", 0.5, 0.0, 1e-9);
+    near("one.Y", 11.0, 1.0 - (-1f64).exp(), 1e-3);
+    near("two.Y", 1.0 + 16.7835, 0.5, 1e-3);
+    near("two.Y", 1.0 + 38.8972, 0.9, 1e-3);
+    near("ramp.Y", 0.0, 5.0, 1e-6);
+    near("ramp.Y", 100.0, 90.0, 0.01);
+    for (time, ma, y) in [(0.5, 3.8, 0.0), (11.0, 11.2, 9.0), (22.0, 20.0, 20.0), (23.5, 20.5, 20.0)] {
+        near("t.Current", time, ma, 1e-6);
+        near("t.Y", time, y, 1e-6);
+        assert_eq!(at("t.Fault", time), 0.0, "at {time} s");
+    }
+    for (n, broken, shorted) in [("hold", 10.0, 15.0), ("low", 0.0, 0.0), ("high", 20.0, 20.0)] {
+        assert_eq!([at(&format!("{n}.Fault"), 9.9), at(&format!("{n}.Fault"), 10.1), at(&format!("{n}.Fault"), 12.1), at(&format!("{n}.Fault"), 20.5), at(&format!("{n}.Fault"), 21.1)], [0.0, 1.0, 0.0, 1.0, 0.0], "{n}");
+        near(&format!("{n}.Current"), 11.0, 0.0, 1e-9);
+        near(&format!("{n}.Current"), 20.5, 22.0, 1e-9);
+        near(&format!("{n}.Y"), 11.9, broken, 1e-6);
+        near(&format!("{n}.Y"), 20.9, shorted, 1e-6);
+        near(&format!("{n}.Y"), 12.1, 11.05, 1e-6);
+        near(&format!("{n}.Y"), 21.1, 15.55, 1e-6);
+    }
+    near("early.Y", 0.5, 1.0, 1e-9);
+    near("early.Y", 2.0, 6.0, 1e-6);
+    // (U jumping at the fault's own instant: the 15 was never read, the 5 before it holds)
+    near("same.Y", 11.0, 5.0, 1e-9);
+    assert_eq!([at("early.Fault", 0.0), at("early.Fault", 0.5), at("early.Fault", 1.5)], [1.0, 1.0, 0.0]);
+    // (the quantizer apart: rumoca misses a relation of time that crosses at another event's
+    // instant, as the faults' at 10 s would at a reading)
+    let at = run_at(&format!("model M\n  {INS}.Quantizer q(U = 10*time - 10, Bits = 3);\n  annotation(experiment(StopTime = 12, Interval = 0.01));\nend M;\n"));
+    for (time, y) in [(0.5, 0.0), (3.0, 100.0 / 7.0), (3.17, 100.0 / 7.0), (3.21, 200.0 / 7.0), (11.5, 100.0)] {
+        assert!((at("q.Y", time) - y).abs() < 1e-9, "q.Y at {time} s: {} (by hand {y})", at("q.Y", time));
+    }
+    // (behind a tank's temperature the lags start at it, and leave the tank at its start: 50 degC)
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {INS}.SensorLag well(U = ti.PV, Order = {INS}.LagOrder.Second, T1 = 30, T2 = 5);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let at = run_at(&src);
+    assert!(at("tank.T", 0.0) == 50.0 && at("well.Y", 0.0) == 50.0 && (at("well.Y", 10.0) - 50.0).abs() < 1e-9, "{} {}", at("tank.T", 0.0), at("well.Y", 0.0));
+}
+
+/// The noise, Sigma 1 and Tc 1 s, an hour, drawn every Tc (as it comes) and every Tc/5: its
+/// standard deviation 1 within 5 % either way (its white noise scaled by sqrt(1 - (Tc/Ts)*(1 -
+/// e^(-Ts/Tc)))), its mean 0 within 0.1 (an hour's mean scatters by sqrt(2*Tc/3600) = 0.024).
+/// Drawn every Tc/5 it is close to a first-order noise: its values Tc apart correlated by e^-1 =
+/// 0.37, through a lag of 10 s sqrt(Tc/(Tc + 10)) = 0.30 of it left (drawn every Tc it holds more
+/// of its slow part: 0.53 and 0.33). The same seed, the same noise to the last digit; another
+/// seed, another noise, correlated with the first by less than 0.1. Sigma 0.5 and Tc 0.2 s: 0.5.
+/// It starts at 0: Y at U.
+#[test]
+fn the_noise_has_its_sigma_and_repeats_by_its_seed() {
+    let src = format!("model M\n  {INS}.Noise a(U = 0, Seed = 1);\n  {INS}.Noise b(U = 0, Seed = 1);\n  {INS}.Noise c(U = 0, Seed = 2);\n  {INS}.Noise d(U = 3, Sigma = 0.5, Tc = 0.2, Seed = 4);\n  {INS}.Noise e(U = 0, Seed = 1, Ts = 0.2);\n  {INS}.SensorLag f(U = e.Y, T1 = 10);\n  annotation(experiment(StopTime = 3600, Interval = 0.05));\nend M;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let (mean, sd) = time_stats("a.Y", id, 0.0);
+    assert!((sd - 1.0).abs() < 0.05 && mean.abs() < 0.1, "a: mean {mean}, sd {sd}");
+    for n in ["c.Y", "e.Y"] {
+        let (mean, sd) = time_stats(n, id, 0.0);
+        assert!((sd - 1.0).abs() < 0.05 && mean.abs() < 0.1, "{n}: mean {mean}, sd {sd}");
+    }
+    let (mean_d, sd_d) = time_stats("d.Y", id, 0.0);
+    assert!((sd_d - 0.5).abs() < 0.025 && (mean_d - 3.0).abs() < 0.05, "d: mean {mean_d}, sd {sd_d}");
+    let (_, sd_f) = time_stats("f.Y", id, 100.0);
+    assert!((sd_f - (1f64 / 11.0).sqrt()).abs() < 0.03, "behind the lag: sd {sd_f}");
+    // (every 0.05 s, the value then: the run records its events' instants too)
+    let even = |n: &str| {
+        let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"));
+        let mut k = 0;
+        (0..72000).map(|i| { while k + 1 < x.len() && x[k + 1] <= i as f64 * 0.05 + 1e-9 { k += 1; } y[k] }).collect::<Vec<f64>>()
+    };
+    let (a, b, c, d, e) = (even("a.Y"), even("b.Y"), even("c.Y"), even("d.Y"), even("e.Y"));
+    assert!(a == b && a != c, "the same seed, the same noise");
+    assert!(a[0] == 0.0 && d[0] == 3.0, "it starts at 0: {} {}", a[0], d[0]);
+    let corr = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(p, q)| p * q).sum::<f64>() / (x.iter().map(|p| p * p).sum::<f64>() * y.iter().map(|q| q * q).sum::<f64>()).sqrt();
+    assert!(corr(&a, &c).abs() < 0.1, "seeds 1 and 2 correlated by {}", corr(&a, &c));
+    // (Tc = 1 s: 20 samples of 0.05 s)
+    let lagged = corr(&e[..e.len() - 20], &e[20..]);
+    assert!((lagged - (-1f64).exp()).abs() < 0.05, "correlated by {lagged} over Tc");
+}
+
+/// TemperatureTransmitter, a temperature loop through a thermowell and a transmitter. The feed valve at 25.5 % of
+/// Kvs 1 passes 0.255/3600*sqrt(995.586*2e5/100) = 0.09995 kg/s into the tank's top at 1 bar;
+/// warmed from 20 to 50 degC it takes 0.09995*4.184*30 = 12.546 kW, the heater's 0.3 kW a % at
+/// the controller's 41.82 %: the tank stays at 50 degC. The transmitter sends 4 + 16*50/150 =
+/// 9.333 mA, the PLC reads 50 (the code 1365 of 4095), the thermowell starts at the tank's 50. A
+/// wire break from 600.5 to 660.5 s: 0 mA, Fault, the controller's output held from then until 2
+/// s past it (662.5 s, the analog input has read the sound value): the heater stays at 12.546 kW,
+/// the tank at 50 degC; after it the current is back. The same break with Y going to RangeLow:
+/// held, and released with the PV of then, the controller goes on from 41.82 %, no jump. Not
+/// held: it sees 0 degC from the reading at 601 s and heats with all 30 kW, and the tank (M =
+/// level*0.1*995.586 kg) warms by (30 - 12.546)/0.4182*(1 - exp(-0.4182*t/(4.184*M))) in t = 59 s,
+/// 1.81 K; it then swings below its set point, as the integral part has run up. A wire break from
+/// the start: the transmitter has no good value, the PLC reads RangeLow (0), the controller holds
+/// YStart, and released at 302.5 s goes on from there. A set point of 52 degC from the start:
+/// through the thermowell (30 and 5 s) the tank overshoots it by 0.86 K, through a sensor of 1 s
+/// by 0.32 K (the runs').
+#[test]
+fn temperature_transmitter_holds_its_heater_on_a_wire_break_and_overshoots_through_its_thermowell() {
+    let breaking = |when: &str| EXAMPLES[21].1.lines().map(|l| if l.starts_with("  connect(TT730_BREAK, tt730.WireBreak)") { format!("  tt730.WireBreak = {when};") } else { l.to_string() }).collect::<Vec<_>>().join("\n");
+    let broken = breaking("time > 600.5 and time < 660.5");
+    assert!(broken.contains("tt730.WireBreak = time"));
+    let at = run_at(&broken);
+    let q0 = 0.255 / 3600.0 * (995.586f64 * 2e5 / 100.0).sqrt() * 4.184 * 30.0;
+    assert!((at("v730.m_flow", 10.0) - 0.0999519).abs() < 1e-5 && (at("e730.Q", 0.0) - q0).abs() < 1e-3, "{} kg/s, {} kW (by hand {q0})", at("v730.m_flow", 10.0), at("e730.Q", 0.0));
+    assert!((at("TT730_MA", 0.0) - (4.0 + 16.0 / 3.0)).abs() < 1e-6 && at("TT730_PV", 0.0) == 50.0 && at("te730.Y", 0.0) == 50.0, "{} mA, {} degC", at("TT730_MA", 0.0), at("TT730_PV", 0.0));
+    for t in [600.0, 601.0, 630.0, 660.0, 661.0, 1799.0] {
+        assert!((at("e730.Q", t) - q0).abs() < 1e-3 && (at("ti730.PV", t) - 50.0).abs() < 0.01, "at {t} s: {} kW, {} degC", at("e730.Q", t), at("ti730.PV", t));
+    }
+    assert_eq!([at("TT730_FAULT", 600.0), at("TT730_FAULT", 601.0), at("tic730.Hold", 630.0), at("TT730_MA", 630.0), at("TT730_FAULT", 660.0), at("TT730_FAULT", 661.0), at("tic730.Hold", 662.0), at("tic730.Hold", 663.0)], [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+    assert!((at("TT730_MA", 661.0) - (4.0 + 16.0 / 3.0)).abs() < 1e-3);
+    let low = broken.replace("tt730(RangeLow = 0, RangeHigh = 150)", &format!("tt730(RangeLow = 0, RangeHigh = 150, FaultValue = {INS}.ValueOnFault.Low)"));
+    assert!(low.contains("ValueOnFault.Low"));
+    let at = run_at(&low);
+    for t in [601.0, 630.0, 661.0, 662.5, 663.0, 700.0, 1799.0] {
+        assert!((at("TIC730_Y", t) - 41.82).abs() < 0.01 && (at("ti730.PV", t) - 50.0).abs() < 0.01, "held through Low, released at 662.5 s: at {t} s {} %, {} degC", at("TIC730_Y", t), at("ti730.PV", t));
+    }
+    assert_eq!([at("TT730_PV", 630.0), at("TT730_PV", 661.0)], [0.0, 50.0]);
+    let unheld = low.lines().filter(|l| !l.starts_with("  connect(hd730.Y, tic730.Hold)")).collect::<Vec<_>>().join("\n");
+    assert!(unheld.len() < low.len());
+    let at = run_at(&unheld);
+    let mcp = at("t730.level", 601.0) * 0.1 * 995.586 * 4.184;
+    let ua = 0.0999519 * 4.184;
+    let rise = (30.0 - q0) / ua * (1.0 - (-ua * 59.0 / mcp).exp());
+    assert!(at("e730.Q", 630.0) == 30.0 && ((at("ti730.PV", 660.0) - at("ti730.PV", 601.0)) - rise).abs() < 0.005, "{} K up in the break (by hand {rise})", at("ti730.PV", 660.0) - at("ti730.PV", 601.0));
+    assert!((661..1200).any(|t| at("ti730.PV", t as f64) < 49.7), "it swings below after");
+    let at = run_at(&breaking("time < 300.5"));
+    assert_eq!([at("TT730_FAULT", 0.0), at("TT730_PV", 0.0), at("TT730_PV", 300.0), at("tic730.Hold", 302.0), at("tic730.Hold", 303.0), at("TT730_PV", 301.0)], [1.0, 0.0, 0.0, 1.0, 0.0, 50.0]);
+    for t in [0.0, 300.0, 302.5, 303.0, 400.0, 1799.0] {
+        assert!((at("TIC730_Y", t) - 41.82).abs() < 0.01 && (at("ti730.PV", t) - 50.0).abs() < 0.01, "a fault from the start: at {t} s {} %, {} degC", at("TIC730_Y", t), at("ti730.PV", t));
+    }
+    let peak = |src: &str| {
+        let (id, _, _) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+        trace("ti730.PV", id, None).unwrap().unwrap().1.into_iter().fold(0.0, f64::max) - 52.0
+    };
+    let step = EXAMPLES[21].1.replace("TIC730_SP(start = 50", "TIC730_SP(start = 52");
+    let well = peak(&step);
+    let fast = peak(&step.replace(&format!("Order = {INS}.LagOrder.Second, T1 = 30, T2 = 5"), "T1 = 1"));
+    assert!(well > 0.7 && fast < 0.4 && well > 2.0 * fast, "overshoot through the thermowell {well} K, through a fast sensor {fast} K");
+}
+
+/// The how-to's measurement chain (docs/how-to/measurement-chains.md) runs as it says: from 600.3
+/// to 660.3 s the wire is broken (0 mA, Fault), the controller holds 41.82 % and the tank stays at
+/// 50 degC; after it 4 + 16*50/150 = 9.333 mA again.
+#[test]
+fn the_measurement_chain_how_to_runs() {
+    let doc = include_str!("../../../docs/how-to/measurement-chains.md");
+    let src = doc.split("```modelica\n").nth(1).and_then(|r| r.split("```").next()).unwrap();
+    assert!(src.contains("connect(tt.Fault, tic.Hold)") && src.contains("time > 600.3"));
+    let at = run_at(src);
+    assert_eq!([at("tt.Fault", 600.0), at("tt.Fault", 600.5), at("tic.Hold", 630.0), at("tt.Current", 630.0), at("tt.Fault", 661.0)], [0.0, 1.0, 1.0, 0.0, 0.0]);
+    for t in [0.0, 600.0, 630.0, 661.0, 1799.0] {
+        assert!((at("tic.Y", t) - 41.82).abs() < 0.01 && (at("tank.T", t) - 50.0).abs() < 0.01, "at {t} s: {} %, {} degC", at("tic.Y", t), at("tank.T", t));
+    }
+    assert!((at("tt.Current", 661.0) - (4.0 + 16.0 / 3.0)).abs() < 1e-3);
+}
+
+/// LevelControlNoisy, a level loop on noise. What the transmitter passes on less the level itself is the
+/// noise, 10 mm (within 8 %: half an hour's scatters by some 3 %). The controller's output moves
+/// with it by Kp = 200 % a m: without the filter 200*0.010 = 2.0 %; with it, its fast part at
+/// least 200*0.010*sqrt(1/11) = 0.6 % (the filter's share of a first-order noise; drawn every Tc,
+/// as here, it holds a little more of its slow part), and the loop's slow following of the
+/// noise the same in both, so less than 0.4 of it all. The level stays at 1 m.
+#[test]
+fn level_control_noisy_filters_its_noisy_level() {
+    let run = |src: &str| {
+        let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        (time_stats("LT735_PV - t735.level", id, 300.0).1, time_stats("LIC735_Y", id, 300.0).1, time_stats("t735.level", id, 300.0).0)
+    };
+    let (noise, filtered, level) = run(EXAMPLES[22].1);
+    assert!((noise / 0.01 - 1.0).abs() < 0.08 && (level - 1.0).abs() < 0.002, "noise {noise} m, level {level} m");
+    let bare = EXAMPLES[22].1.lines().map(|l| if l.starts_with("  connect(f735.Y, lic735.PV)") { "  connect(lt735.Y, lic735.PV);" } else { l }).collect::<Vec<_>>().join("\n");
+    assert!(bare.contains("connect(lt735.Y, lic735.PV);"));
+    let (_, unfiltered, _) = run(&bare);
+    assert!((unfiltered / (200.0 * noise) - 1.0).abs() < 0.1 && filtered < 0.4 * unfiltered && filtered > 200.0 * noise * (1f64 / 11.0).sqrt(), "the valve moves by {filtered} % filtered, {unfiltered} % without");
+}
+
+const TH: &str = "Nomosim.Thermal";
+const FI: &str = "Nomosim.Process.Fittings";
+
+/// The heat loss, the wall and the room, each against a hand reckoning. Water of 0.1 m3 (99.56
+/// kg, 416.55 kJ/K at 4.184 kJ/(kg.K)) at 50 degC losing UA = 100 W/K to 20 degC: Q = -UA*30 =
+/// -3 kW at the start, and it cools exponentially with m*cp/UA = 4165.5 s, 20 + 30/e = 31.04
+/// degC after it. The surroundings at 40 degC instead, and 2 kW passed on through Q_In: towards
+/// 40 + 2/0.1 = 60 degC, Q 2 - 1 = 1 kW at the start. The wall, 100 kg of steel
+/// (Cw = 50 kJ/K) between 2 kW and the same water, G = 500 W/K to it: its own time constant Cw/G
+/// = 100 s, the water's Cc/G = 833 s; their difference settles with 1/(1/100 + 1/833) = 89.3 s
+/// to P*Cc/(G*(Cw + Cc)) = 3.571 K, and both rise by P/(Cw + Cc) = 4.29 mK/s: the water at T0 +
+/// P t/(Cw + Cc) - Cw/(Cw + Cc)*d(t), the wall d(t) above it. So the water lags: after 10 s the
+/// wall is 0.38 K up, the water 2 mK (the heat off at 2500 s, before the water boils). The room,
+/// C = 2000 kJ/K, UA = 100 W/K, from 10 degC: 2 kW at 0 degC outside hold it at 2/0.1 = 20 degC,
+/// 0.5 kW of gains more at 25; it gets there with C/UA = 20000 s, 20 - 10/e = 16.32 and 25 -
+/// 15/e = 19.48 degC after it. Behind a tank at 50 degC, the loss, the wall (its TemperatureStart
+/// as the tank's) and a room on its temperature leave it at its start.
+#[test]
+fn the_heat_loss_the_wall_and_the_room_follow_their_time_constants() {
+    let tank = |n: &str| format!("  Nomosim.Process.Vessels.StorageTank {n}(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50);\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}  {TH}.HeatLoss loss(UA = 100, TAmbient = 20, Q_In = 0);\n  {TH}.HeatLoss given(UA = 100, TAmbient = 40, Q_In = 2);\n  {TH}.WallCapacity wall(Mass = 100, cp = 0.5, UA_inner = 500, TemperatureStart = 50, Q_In = if time < 2500 then 2 else 0);\n  {TH}.Room room(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0, TOutside = 0);\n  {TH}.Room gains(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0.5, TOutside = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {TH}.Room behind(TOutside = ti.PV, Q = 0, QGains = 0);\nequation\n  connect(t1.M[1], loss.M);\n  connect(loss.Q, t1.Q);\n  connect(t2.M[1], given.M);\n  connect(given.Q, t2.Q);\n  connect(t3.M[1], wall.M);\n  connect(wall.Q, t3.Q);\n  connect(t4.M[1], ti.Measure);\n  annotation(experiment(StopTime = 20000, Interval = 10));\nend M;\n",
+        tank("t1"), tank("t2"), tank("t3"), tank("t4").replace(");", ", Q = 0);"));
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    let cc = 0.1 * 995.586 * 4.184;
+    let tau = cc / 0.1;
+    near("loss.Q", 0.0, -3.0, 1e-9);
+    near("given.Q", 0.0, 1.0, 1e-9);
+    for t in [10.0, 600.0, 4170.0, 10000.0] {
+        near("t1.T", t, 20.0 + 30.0 * (-t / tau).exp(), 1e-3);
+        near("t2.T", t, 60.0 - 10.0 * (-t / tau).exp(), 1e-3);
+    }
+    let (cw, g, p) = (50.0, 0.5, 2.0);
+    let (d, t2) = (p * cc / (g * (cw + cc)), cw * cc / (g * (cw + cc)));
+    assert!((d - 3.571).abs() < 1e-3 && (t2 - 89.28).abs() < 0.01, "{d} K, {t2} s");
+    for t in [10.0, 100.0, 600.0, 2000.0] {
+        let dd = d * (1.0 - (-t / t2).exp());
+        let water = 50.0 + p * t / (cw + cc) - cw / (cw + cc) * dd;
+        near("t3.T", t, water, 1e-3);
+        near("wall.T", t, water + dd, 1e-3);
+    }
+    assert!(at("wall.T", 10.0) - 50.0 > 0.37 && at("t3.T", 10.0) - 50.0 < 0.003, "the water lags the wall");
+    for (n, rest) in [("room", 20.0), ("gains", 25.0)] {
+        near(&format!("{n}.T"), 20000.0, rest - (rest - 10.0) / std::f64::consts::E, 1e-3);
+    }
+    assert!(at("t4.T", 0.0) == 50.0 && at("t3.T", 0.0) == 50.0 && at("wall.T", 0.0) == 50.0 && at("t1.T", 0.0) == 50.0 && (at("t4.T", 20000.0) - 50.0).abs() < 1e-9, "the tanks start at 50 degC: {} {} {}", at("t4.T", 0.0), at("t3.T", 0.0), at("wall.T", 0.0));
+}
+
+/// The radiator, Qn 2 kW at 75/65/20 degC, its 10 l in 4 cells, each giving Qn/4*(x/dTr)^1.3 on
+/// its own excess x over the room: dTr = 48.570 K, so that at its nominal flow, 2/(4.184*10) =
+/// 0.0478 kg/s of water at 75 degC, the cells settle at 72.251, 69.677, 67.264 and 65 degC: Qn,
+/// the return at 65 (cell by cell, m*cp*(T[i-1] - T[i]) = its heat, by bisection). At half the
+/// flow the chain ends at 57.638 degC: 1.7362 kW. Full of 45 degC water with 18 degC flowing in
+/// at the nominal flow, its heat follows its water: Qn*(25/dTr)^1.3 = 0.8435 kW at first, and
+/// once the cold water is through (its cells at 18.04 to 18.15 degC) it takes 0.0297 kW from the
+/// room. Without flow, its water at x0 = dTr/2 gives Qn*0.5^1.3 = 0.8123 kW, EN 442's law at half
+/// the excess, and cools by C*dx/dt = -Qn*(x/dTr)^n (C = 41.66 kJ/K): x = (x0^(1 - n) + (n -
+/// 1)*Qn*t/(C*dTr^n))^(1/(1 - n)), 3.963 K and 0.0769 kW after 3000 s. The flow reversed, B to A:
+/// Qn again, the return at A at 65 degC. Behind a tank at 50 degC as its room, the tank keeps
+/// its start.
+#[test]
+fn the_radiator_gives_its_heat_after_en_442() {
+    let flow = |n: &str, h: f64, m: f64, t: f64| format!("  Nomosim.Process.Net.FlowBoundary s{n}(Enthalpy = {h}, MassFlow = {m});\n  {TH}.Radiator {n}(TRoom = 20, TemperatureStart = {t});\n  Nomosim.Process.Net.PressureBoundary o{n}(Pressure = 1.0);\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}{}  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\nequation\n{}  connect(srev.A, rev.B);\n  connect(rev.A, orev.A);\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 3000, Interval = 1));\nend M;\n",
+        flow("full", 313.8, 0.0478011, 65.0), flow("half", 313.8, 0.0239006, 65.0), flow("cold", 4.184 * 18.0, 0.0478011, 45.0), flow("none", 313.8, 0.0, 48.57042280104578 / 2.0 + 20.0),
+        flow("rev", 313.8, 0.0478011, 65.0), flow("room", 313.8, 0.0478011, 65.0).replace("TRoom = 20", "TRoom = ti.PV"),
+        ["full", "half", "cold", "none", "room"].iter().map(|n| format!("  connect(s{n}.A, {n}.A);\n  connect({n}.B, o{n}.A);\n")).collect::<String>());
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    near("full.TSupply", 3000.0, 75.0, 1e-6);
+    near("full.Q", 3000.0, 2.0, 1e-4);
+    for (k, t) in [72.251, 69.677, 67.264, 65.0].iter().enumerate() {
+        near(&format!("full.TCells[{}]", k + 1), 3000.0, *t, 2e-3);
+    }
+    near("full.T", 3000.0, 65.0, 1e-3);
+    near("half.T", 3000.0, 57.638, 2e-3);
+    near("half.Q", 3000.0, 1.7362, 1e-4);
+    near("cold.Q", 0.0, 2.0 * (25.0 / 48.57042280104578f64).powf(1.3), 1e-4);
+    near("cold.Q", 3000.0, -0.0297, 1e-4);
+    near("cold.T", 3000.0, 18.149, 2e-3);
+    near("none.Q", 0.0, 2.0 * 0.5f64.powf(1.3), 1e-4);
+    let (c, dtr, x0): (f64, f64, f64) = (0.01 * 995.586 * 4.184, 48.57042280104578, 48.57042280104578 / 2.0);
+    let x = (x0.powf(-0.3) + 0.3 * 2.0 * 3000.0 / (c * dtr.powf(1.3))).powf(-1.0 / 0.3);
+    near("none.T", 3000.0, 20.0 + x, 2e-3);
+    near("none.Q", 3000.0, 2.0 * (x / dtr).powf(1.3), 1e-4);
+    assert!((x - 3.963).abs() < 1e-3, "{x} K");
+    near("rev.Q", 3000.0, 2.0, 1e-4);
+    near("rev.T", 3000.0, 65.0, 1e-3);
+    near("rev.TCells[1]", 3000.0, 65.0, 1e-3);
+    assert!(at("rev.m_flow", 3000.0) < -0.047, "B to A");
+    assert!(at("tank.T", 0.0) == 50.0 && (at("tank.T", 3000.0) - 50.0).abs() < 1e-9 && at("room.Q", 0.0) > 0.0, "{}", at("tank.T", 0.0));
+}
+
+/// The combustion chamber: 1 kg/s of air at 20 degC takes 10 kW, so it leaves 10/(1*1.005) =
+/// 9.95 K warmer (Q = m_flow*cp*dT, air's cp 1.005 kJ/(kg.K) near 25 degC). Its Kvs 300 passes
+/// 1 kg/s at dp = 100*(3600/300)^2/rho, rho = (1 bar + dp)/(287.05*293.15) at its inlet: 0.109 bar.
+#[test]
+fn the_combustion_chamber_heats_its_gas_by_q() {
+    let air = "redeclare package Medium = Modelica.Media.Air.DryAirNasa";
+    let at = run_at(&format!("model M\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.MassFlowSource_T air({air}, m_flow = 1, T = 293.15, nPorts = 1);\n  {TH}.CombustionChamber cc(Kvs = 300, Q = 10);\n  Modelica.Fluid.Sources.Boundary_pT out({air}, p = 1e5, T = 293.15, nPorts = 1);\nequation\n  connect(air.ports[1], cc.A);\n  connect(cc.B, out.ports[1]);\n  annotation(experiment(StopTime = 5, Interval = 0.01));\nend M;\n"));
+    assert!((at("cc.T", 5.0) - (20.0 + 10.0 / 1.005)).abs() < 0.01 && at("cc.m_flow", 5.0) == 1.0, "{} degC", at("cc.T", 5.0));
+    let dp = at("cc.dP", 5.0) * 1e5;
+    assert!((dp / (100.0 * 12f64.powi(2) * 287.05 * 293.15 / (1e5 + dp)) - 1.0).abs() < 1e-3 && (dp - 10925.0).abs() < 15.0, "{dp} Pa");
+}
+
+/// HotWaterStorage overnight: 475 l of water (472.9 kg, Cc = 1978.6 kJ/K) and the wall's 60 kJ/K at 60 degC
+/// lose 3 W/K to 15 degC, through the wall (G = 1.2 kW/K to the water): UA*G/(UA + G) = 2.9925
+/// W/K from the water. After 12 h: 15 + 45*e^(-43200*2.9925/2038630) = 57.235 degC, 2.8 K lost;
+/// 0.135 kW at the start. Both cooling alike, the wall stays Loss*Cc/(G*(Cc + Cw)) = 0.10 K below
+/// the water; with the heating band at 6 kW (an hour) it runs ahead by (P - Loss)*Cc/(G*(Cc + Cw))
+/// = 4.71 K.
+#[test]
+fn hot_water_storage_cools_overnight_through_its_wall() {
+    let at = run_at(EXAMPLES[23].1);
+    let (cc, cw, ua, g): (f64, f64, f64, f64) = (0.475 * 995.586 * 4.184, 60.0, 0.003, 1.2);
+    let night = 15.0 + 45.0 * (-43200.0 * ua * g / (ua + g) / (cc + cw)).exp();
+    assert!((at("TI750_PV", 43200.0) - night).abs() < 5e-3 && (night - 57.235).abs() < 1e-3, "{} degC (by hand {night})", at("TI750_PV", 43200.0));
+    assert!((at("l750.Loss", 0.0) - 0.135).abs() < 1e-9 && (at("TI750_PV", 43200.0) - at("w750.T", 43200.0) - at("l750.Loss", 43200.0) * cc / (g * (cc + cw))).abs() < 1e-3, "the wall {} K below", at("TI750_PV", 43200.0) - at("w750.T", 43200.0));
+    let at = run_at(&EXAMPLES[23].1.replace("E750_Q(start = 0", "E750_Q(start = 6").replace("StopTime = 43200", "StopTime = 3600"));
+    let ahead = (6.0 - at("l750.Loss", 3600.0)) * cc / (g * (cc + cw));
+    assert!((at("w750.T", 3600.0) - at("TI750_PV", 3600.0) - ahead).abs() < 2e-3 && (ahead - 4.71).abs() < 0.01, "the wall {} K ahead (by hand {ahead})", at("w750.T", 3600.0) - at("TI750_PV", 3600.0));
+}
+
+/// HotWaterStorage heated by its band, run to 1800 s, its snapshot taken there, and run on from it to 3600 s,
+/// ends where a run of 3600 s in one goes: the wall's temperature a state, restored with the
+/// water's (a wall whose start was taken at initial() lost its 4.7 K over the water, 280 kJ).
+#[test]
+fn hot_water_storage_goes_on_from_a_snapshot_as_without_one() {
+    let heated = EXAMPLES[23].1.replace("E750_Q(start = 0", "E750_Q(start = 6");
+    let until = |t: &str| heated.replace("StopTime = 43200", &format!("StopTime = {t}"));
+    let at = run_at(&until("3600"));
+    let (wall, water) = (at("w750.T", 3600.0), at("TI750_PV", 3600.0));
+    let (id, _, log) = simulate(&load(&until("1800"))).unwrap_or_else(|e| panic!("{e}"));
+    let snap = snapshot(id).unwrap_or_else(|| panic!("no snapshot: {log:?}"));
+    assert!(snap.t == 1800.0 && snap.values.iter().any(|v| v.0 == "w750.T" && v.1 - 60.0 > 5.0), "{:?}", snap.values.iter().find(|v| v.0 == "w750.T"));
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start(&load(&until("3600")), None, &[], 0.0, false, Some(snap), move |t| if t.done { void(end.send(t)) }).unwrap();
+    let last = ended.recv().unwrap();
+    let on = |n: &str| { let (t, v) = trace(n, st.id, None).unwrap().unwrap(); (t[0], *v.last().unwrap()) };
+    assert!(last.t == 3600.0 && on("w750.T").0 == 1800.0, "{:?}", last.error);
+    assert!((on("w750.T").1 - wall).abs() < 2e-3 && (on("TI750_PV").1 - water).abs() < 2e-3 && wall - water > 4.0, "on from the snapshot: the wall {} and the water {} degC, in one run {wall} and {water}", on("w750.T").1, on("TI750_PV").1);
+}
+
+/// RoomHeating: the heating curve asks for 50.4 degC at 0 degC outside, 67 + (50.4 - 67)*5/15 = 61.47
+/// at -10 degC, 30.3 at 15 and, in mild weather, 22.9 degC at 19 (the radiator then 2 to 3 K
+/// above the room, where its cells' slope runs out to 0), and the controller holds the flow
+/// there. After a day (C/UA = 3.7 h) the room is at rest: UA*(T - TOutside) = Q, the radiator's
+/// heat; the radiator's balance m*cp*(flow - return) = Q, and so is the boiler's, its water in
+/// less what goes back: the valve's flow times (75 degC - the return). The curve was laid out
+/// for 20 degC in the room (the loop's 0.24 kg/s through the radiator's 6 kW in 4 cells): it is
+/// within 0.1 K of it at each.
+#[test]
+fn room_heating_heats_its_room_by_the_heating_curve() {
+    for (outside, flow) in [(0.0, 50.4), (-10.0, 67.0 - 16.6 / 3.0), (15.0, 30.3), (19.0, 22.9)] {
+        let at = run_at(&EXAMPLES[24].1.replace("TO755(start = 0", &format!("TO755(start = {outside}")));
+        let end = |n: &str| at(n, 86400.0);
+        let (q, back) = (end("r755.Q"), end("r755.T"));
+        assert!((end("TT755_PV") - flow).abs() < 0.01 && (end("fy755.Y") - flow).abs() < 1e-6, "{outside} degC: the flow at {}", end("TT755_PV"));
+        assert!((0.15 * (end("rm755.T") - outside) / q - 1.0).abs() < 2e-3 && (end("rm755.T") - 20.0).abs() < 0.1, "{outside} degC: the room at {} degC, {q} kW", end("rm755.T"));
+        assert!((end("r755.m_flow") * 4.184 * (flow - back) / q - 1.0).abs() < 2e-3 && (end("v755.m_flow") * 4.184 * (75.0 - back) / q - 1.0).abs() < 1e-2, "{outside} degC: {q} kW, the return at {back} degC, the boiler's {} kW", end("v755.m_flow") * 4.184 * (75.0 - back));
+    }
+}
+
+/// The long pipe, by hand. A step of 60 K into 100 m of DN 100 at 2 kg/s, without a loss: its
+/// 0.7854 m3 (781.9 kg) take tau = 390.97 s through it, and its 50 cells are 50 mixed tanks in a
+/// row, so its outlet follows Erlang's distribution, 1 - e^-x*sum(x^k/k!, k < 50), x = 50*t/tau:
+/// 51.128 degC at tau, the step's 50 % point at 0.9933 tau, within 1 % of tau. 1000 m of DN 50 at
+/// 1 kg/s, 2 W/(m.K) to 0 degC, from 80 degC: at rest T(x) = 80*e^(-2*x/4184), 62.993 degC
+/// halfway and 49.601 at its end, and it loses 4.184*(80 - 49.601) = 127.19 kW; the flow
+/// reversed, the same from B (TP mirrored). Its pressure loss a Pipe's (its cells' own below 1
+/// Pa). A slow flow, 0.005 kg/s through 30 m of DN 25 at 0.5 W/(m.K): the same law, 80*e^(-15/20.92)
+/// = 39.057 degC (what stands behind its outlet, at 20 degC, does not come in: a cell's mean blends
+/// the two sides only below a tenth of G/cp, 3.6e-6 kg/s). Without flow, 100 m of DN 100 at 80 degC
+/// through 1 W/(m.K) to 20 degC: 20 + 60*e^(-t*UA*L/(m*cp)) (32716 s), 69.946 degC after 6000 s,
+/// TP[1] its first cell's water and TransportTime its cap, a day. A tank at 50 degC draining
+/// through 50 m of DN 50 whose TAmbient is the tank's temperature: once the line's 20 degC water is
+/// through, it gives 50 degC and loses nothing. A gas in it stops the run, naming it.
+#[test]
+fn the_long_pipe_delays_and_loses_heat_as_by_hand() {
+    let w = "redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater";
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Modelica.Blocks.Sources.Step step(height = 60, offset = 293.15, startTime = 10);\n  Modelica.Fluid.Sources.MassFlowSource_T s({w}, use_T_in = true, m_flow = 2, nPorts = 1);\n  {FI}.LongPipe p(UAPerMetre = 0, TAmbient = 20);\n  Nomosim.Process.Net.PressureBoundary op;\n{}{}  Modelica.Fluid.Sources.MassFlowSource_T sref({w}, m_flow = 1, T = 353.15, nPorts = 1);\n  {FI}.Pipe ref(Length = 1000, Diameter = 50);\n  Nomosim.Process.Net.PressureBoundary oref;\n  Modelica.Fluid.Sources.MassFlowSource_T slow({w}, m_flow = 0.005, T = 353.15, nPorts = 1);\n  {FI}.LongPipe low(Length = 30, Diameter = 25, UAPerMetre = 0.5, TAmbient = 0, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary olow;\n  Nomosim.Process.Net.PressureBoundary a;\n  {FI}.LongPipe still(UAPerMetre = 1, TAmbient = 20, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary b;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {FI}.LongPipe drain(Length = 50, Diameter = 50, TAmbient = ti.PV);\n  Nomosim.Process.Net.PressureBoundary od;\nequation\n  connect(step.y, s.T_in);\n  connect(s.ports[1], p.A);\n  connect(p.B, op.A);\n  connect(sf.ports[1], f.A);\n  connect(f.B, of.A);\n  connect(sr.ports[1], r.B);\n  connect(r.A, orev.A);\n  connect(sref.ports[1], ref.A);\n  connect(ref.B, oref.A);\n  connect(slow.ports[1], low.A);\n  connect(low.B, olow.A);\n  connect(a.A, still.A);\n  connect(still.B, b.A);\n  connect(tank.M[1], ti.Measure);\n  connect(tank.N[1], drain.A);\n  connect(drain.B, od.A);\n  annotation(experiment(StopTime = 8000, Interval = 1));\nend M;\n",
+        ["f", "r"].iter().map(|n| format!("  Modelica.Fluid.Sources.MassFlowSource_T s{n}({w}, m_flow = 1, T = 353.15, nPorts = 1);\n  {FI}.LongPipe {n}(Length = 1000, Diameter = 50, UAPerMetre = 2, TAmbient = 0, TemperatureStart = 80);\n")).collect::<String>(),
+        "  Nomosim.Process.Net.PressureBoundary of;\n  Nomosim.Process.Net.PressureBoundary orev;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let series = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"));
+    let at = |n: &str, t: f64| { let (x, y) = series(n); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    // (the step: Erlang's distribution of 50 cells)
+    let tau = std::f64::consts::PI / 4.0 * 0.01 * 100.0 * 995.586 / 2.0;
+    let erlang = |x: f64| { let (mut s, mut t) = (0.0, 1.0); for k in 0..50 { s += t; t *= x / (k + 1) as f64; } 1.0 - (-x).exp() * s };
+    assert!((at("p.TransportTime", 0.0) / tau - 1.0).abs() < 1e-9 && (tau - 390.97).abs() < 0.01, "{} s", at("p.TransportTime", 0.0));
+    for t in [300.0, 401.0, 500.0] {
+        near("p.T", t, 20.0 + 60.0 * erlang(50.0 * (t - 10.0) / tau), 2e-3);
+    }
+    assert!((20.0 + 60.0 * erlang(50.0) - 51.128).abs() < 1e-3);
+    let (x, y) = series("p.T");
+    let k = y.iter().position(|v| *v >= 50.0).unwrap();
+    let half = x[k - 1] + (50.0 - y[k - 1]) / (y[k] - y[k - 1]) * (x[k] - x[k - 1]) - 10.0;
+    assert!((half / tau - 0.9933).abs() < 1e-3 && (half / tau - 1.0).abs() < 0.01, "the step's 50 % point {half} s after it, tau {tau} s");
+    // (the loss along it: the exponential at rest, either way, and for a slow flow)
+    for k in [1usize, 11, 26, 51] {
+        let x = (k - 1) as f64 * 20.0;
+        near(&format!("f.TP[{k}]"), 8000.0, 80.0 * (-2.0 * x / 4184.0).exp(), 1e-3);
+        near(&format!("r.TP[{}]", 52 - k), 8000.0, at(&format!("f.TP[{k}]"), 8000.0), 1e-6);
+    }
+    near("f.T", 8000.0, 49.601, 1e-3);
+    near("r.T", 8000.0, at("f.T", 8000.0), 1e-6);
+    near("f.Loss", 8000.0, 4.184 * (80.0 - at("f.T", 8000.0)), 1e-4);
+    assert!(at("f.m_flow", 8000.0) == 1.0 && at("r.m_flow", 8000.0) == -1.0 && (at("r.Loss", 8000.0) - at("f.Loss", 8000.0)).abs() < 1e-6, "{}", at("r.m_flow", 8000.0));
+    assert!((at("f.dP", 0.0) * 1e5 - (at("ref.A.p", 0.0) - 1e5)).abs() < 1.0 && at("f.dP", 0.0) > 0.5, "{} bar, a Pipe's {} bar", at("f.dP", 0.0), (at("ref.A.p", 0.0) - 1e5) / 1e5);
+    let slow = 80.0 * (-15.0f64 / (0.005 * 4184.0)).exp();
+    assert!((slow - 39.057).abs() < 1e-3);
+    near("low.T", 8000.0, slow, 1e-3);
+    near("low.Loss", 8000.0, 0.005 * 4.184 * (80.0 - at("low.T", 8000.0)), 1e-5);
+    // (without flow: each cell cools by itself)
+    let tc = std::f64::consts::PI / 4.0 * 0.01 * 100.0 * 995.586 * 4184.0 / 100.0;
+    assert!(at("still.m_flow", 6000.0) == 0.0 && (tc - 32716.0).abs() < 1.0);
+    for t in [1000.0, 6000.0] {
+        near("still.T", t, 20.0 + 60.0 * (-t / tc).exp(), 1e-6);
+        near("still.TP[1]", t, at("still.T", t), 1e-9);
+    }
+    near("still.T", 6000.0, 69.946, 1e-3);
+    near("still.TransportTime", 6000.0, 86400.0, 1e-6);
+    // (behind a tank: what the tank gives, once the line's own water is through, and no loss)
+    assert!(at("tank.T", 0.0) == 50.0 && at("drain.T", 0.0) == 20.0 && at("drain.m_flow", 0.0) > 1.0, "{} kg/s", at("drain.m_flow", 0.0));
+    for t in [600.0, 8000.0] {
+        near("drain.T", t, 50.0, 1e-3);
+        near("drain.Loss", t, 0.0, 1e-5);
+    }
+    let gas = "model G\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.MassFlowSource_T s(redeclare package Medium = Modelica.Media.Air.DryAirNasa, m_flow = 0.1, T = 353.15, nPorts = 1);\n  Nomosim.Process.Fittings.LongPipe duct(redeclare package Medium = Modelica.Media.Air.DryAirNasa, TAmbient = 20);\n  Modelica.Fluid.Sources.Boundary_pT o(redeclare package Medium = Modelica.Media.Air.DryAirNasa, p = 1e5, T = 293.15, nPorts = 1);\nequation\n  connect(s.ports[1], duct.A);\n  connect(duct.B, o.ports[1]);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend G;\n";
+    let said = match simulate(&load(gas)) { Err(e) => e, Ok((_, _, log)) => log.join("\n") };
+    assert!(said.contains("G.duct: a LongPipe holds a liquid"), "{said}");
+}
+
+/// DistrictHeatingLine at the consumer's design flow, 0.483 kg/s: 300 m of DN 50, 586.4 kg of water, take
+/// TD770 = 1214 s. Started cold (40 degC, the ground at 10 degC), for half of that the consumer
+/// sees nothing of the plant: its water cools as a line standing would, 10 +
+/// 30*e^(-t*UA*L/(m*cp)) (69 W/K: 35561 s), 39.581 degC at 500 s. TIC772, at the consumer,
+/// winds up through the dead time (past 75 degC) and after 8 h holds 70 degC there, the plant at
+/// 10 + (T772 - 10)*e^(UA*L/(m_flow*cp)), 72.08 degC: the line's loss made up. At the least flow
+/// (25 %: 0.244 kg/s, 40 min) its oscillation dies away, hour by hour, within 0.05 K in the
+/// eighth. TIC771, at the plant, holds 70 degC there within minutes, and the consumer gets 10 +
+/// 60*e^(-UA*L/(m_flow*cp)) = 67.986. Switched from TIC772 to TIC771 after 3 h and back after 4 h,
+/// the boiler's power goes on without a jump, the plant within 0.05 K of 70 degC 5 min later.
+#[test]
+fn district_heating_line_holds_its_far_end_through_the_line_s_dead_time() {
+    let (m, ua) = (300.0 * std::f64::consts::PI / 4.0 * 0.0025 * 995.586, 0.23 * 300.0);
+    let run = |src: &str| {
+        let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+        let series = move |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"));
+        // (the largest deviation of the consumer's temperature from 70 degC, each hour)
+        let (t, y) = series("TT772_PV");
+        let hours: Vec<f64> = (0..8).map(|h| t.iter().zip(&y).filter(|(t, _)| **t >= h as f64 * 3600.0 && **t <= (h + 1) as f64 * 3600.0).map(|(_, y)| (y - 70.0).abs()).fold(0.0, f64::max)).collect();
+        (move |n: &str, t: f64| { let (x, y) = series(n); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] }, hours)
+    };
+    let ex = EXAMPLES[25].1;
+    let (at, hours) = run(ex);
+    let flow = at("line.m_flow", 28800.0);
+    assert!((at("TD770", 28800.0) - m / flow).abs() < 1e-6 && (m / flow - 1214.2).abs() < 0.1, "{} s", at("TD770", 28800.0));
+    let cold = 10.0 + 30.0 * (-500.0 * ua / (m * 4184.0)).exp();
+    assert!((at("TT772_PV", 500.0) - cold).abs() < 1e-3 && (cold - 39.581).abs() < 1e-3 && at("TT771_PV", 500.0) > 70.0, "at 500 s: {} degC at the consumer, {} at the plant", at("TT772_PV", 500.0), at("TT771_PV", 500.0));
+    let e = (ua / (flow * 4184.0)).exp();
+    let (plant, far) = (at("TT771_PV", 28800.0), at("TT772_PV", 28800.0));
+    assert!((far - 70.0).abs() < 0.05 && (plant - (10.0 + (far - 10.0) * e)).abs() < 0.02 && (10.0 + 60.0 * e - 72.084).abs() < 1e-3 && at("TT772_PV", 2310.0) > 75.0 && hours[7] < 0.05, "the consumer at {far}, the plant at {plant} degC; {hours:?}");
+    let (_, hours) = run(&ex.replace("V772_Y(start = 50", "V772_Y(start = 25"));
+    assert!(hours[7] < 0.05 && hours[7] < hours[6] / 2.0 && hours[6] < hours[5] && hours[5] < hours[4], "at the least flow, each hour: {hours:?}");
+    let (at, _) = run(&ex.replace("TIC770_FAR(start = true", "TIC770_FAR(start = false"));
+    let (plant, far) = (at("TT771_PV", 28800.0), at("TT772_PV", 28800.0));
+    assert!((at("TT771_PV", 600.0) - 70.0).abs() < 0.02 && (plant - 70.0).abs() < 1e-3 && (far - (10.0 + (plant - 10.0) / e)).abs() < 1e-3 && (10.0 + 60.0 / e - 67.986).abs() < 1e-3, "the plant at {plant} ({} at 600 s), the consumer at {far} degC", at("TT771_PV", 600.0));
+    assert!((at("line.Loss", 28800.0) / (flow * 4.184 * (plant - far)) - 1.0).abs() < 1e-4, "{} kW", at("line.Loss", 28800.0));
+    // (switched: TIC770_FAR given by the time, its value every half second)
+    let (at, _) = run(&ex.replace("Nomosim.Interfaces.BooleanInput TIC770_FAR(start = true)", "Nomosim.Interfaces.BooleanOutput TIC770_FAR = time < 10800 or time > 14400").replace("Interval = 10,", "Interval = 0.5,"));
+    for t in [10800.0, 14400.0] {
+        let (before, after) = (at("sw770.y", t - 0.5), at("sw770.y", t + 0.5));
+        assert!((after - before).abs() < 0.1 && at("tic771.Y", t - 0.5) == before && at("tic772.Y", t - 0.5) == before, "at {t} s: {before} % before, {after} % after");
+    }
+    assert!((at("TT771_PV", 11100.0) - 70.0).abs() < 0.05 && at("TT771_PV", 10799.0) > 72.0, "the plant at {} degC 5 min after the switch", at("TT771_PV", 11100.0));
+}
+
+/// A run's series of n, for a test that reads more than single values.
+fn series_of(id: u64) -> impl Fn(&str) -> (Vec<f64>, Vec<f64>) {
+    move |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"))
+}
+
+/// The check valve, by hand (Kvs 10, OpeningPressure 0.05 bar, OpeningBand 0.05 bar; water at
+/// 995.586 kg/m3). 0.5 bar forwards, fully open: Kvs/3600*sqrt(rho*dp/100) = 1.95985 kg/s;
+/// 0.5 bar backwards, its leak Kv0 (1e-6): 1.96e-7 kg/s against it, and so for one opening at 0
+/// bar. Its inlet ramped from 1.0 to 1.2 bar in 1000 s over an outlet at 1 bar: shut up to 0.05
+/// bar (250 s) and at it, half open at 0.075 bar (375 s: Kv 5, 0.37952 kg/s), fully open from
+/// 0.1 bar (1.23952 kg/s at 0.2); IsOpen on once, at 5 % ((x - 0.02)/0.96 = 0.05: x = 0.068 of
+/// the band, 267 s), and never off again: it does not chatter, and the run ends. A stopped pump
+/// between a tank 1.5 m full at 50 degC (its head 14645 Pa) and a tank whose inlet lies above its
+/// level: a check valve opening at 0.2 bar holds it (its leak, 1.0607e-7 kg/s; the tank's level
+/// stays), where a StopValve, a check valve without a spring, lets the head through (0.36 kg/s).
+/// The tank keeps its start.
+#[test]
+fn the_check_valve_opens_at_its_spring_and_holds_a_stopped_pump() {
+    let src = r#"model M
+  inner Modelica.Fluid.System system;
+  Nomosim.Process.Net.PressureBoundary hi1(Pressure = 1.5);
+  Nomosim.Process.Valves.CheckValve fwd;
+  Nomosim.Process.Net.PressureBoundary lo1(Pressure = 1.0);
+  Nomosim.Process.Net.PressureBoundary lo2(Pressure = 1.0);
+  Nomosim.Process.Valves.CheckValve back;
+  Nomosim.Process.Net.PressureBoundary hi2(Pressure = 1.5);
+  Nomosim.Process.Net.PressureBoundary lo4(Pressure = 1.0);
+  Nomosim.Process.Valves.CheckValve zero(OpeningPressure = 0);
+  Nomosim.Process.Net.PressureBoundary hi4(Pressure = 1.5);
+  Modelica.Blocks.Sources.Ramp pr(height = 0.2e5, duration = 1000, offset = 1e5);
+  Modelica.Fluid.Sources.Boundary_pT src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 1);
+  Nomosim.Process.Valves.CheckValve ramp;
+  Nomosim.Process.Net.PressureBoundary lo3(Pressure = 1.0);
+  Nomosim.Process.Vessels.StorageTank t1(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, TemperatureStart = 50, Q = 0);
+  Nomosim.Process.Pumps.Pump p1(Speed = 0);
+  Nomosim.Process.Valves.CheckValve held(OpeningPressure = 0.2);
+  Nomosim.Process.Vessels.StorageTank t2(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
+  Nomosim.Process.Vessels.StorageTank t3(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, Q = 0);
+  Nomosim.Process.Pumps.Pump p3(Speed = 0);
+  Nomosim.Process.Valves.StopValve plain;
+  Nomosim.Process.Vessels.StorageTank t4(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
+equation
+  connect(hi1.A, fwd.A);
+  connect(fwd.B, lo1.A);
+  connect(lo2.A, back.A);
+  connect(back.B, hi2.A);
+  connect(lo4.A, zero.A);
+  connect(zero.B, hi4.A);
+  connect(pr.y, src.p_in);
+  connect(src.ports[1], ramp.A);
+  connect(ramp.B, lo3.A);
+  connect(t1.N[1], p1.A);
+  connect(p1.B, held.A);
+  connect(held.B, t2.N[1]);
+  connect(t3.N[1], p3.A);
+  connect(p3.B, plain.A);
+  connect(plain.B, t4.N[1]);
+  annotation(experiment(StopTime = 1000, Interval = 0.5));
+end M;
+"#;
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let series = series_of(id);
+    let at = |n: &str, t: f64| { let (x, y) = series(n); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    let flow = |kv: f64, dp: f64| kv / 3600.0 * (995.586 * dp / 100.0).sqrt();
+    near("fwd.m_flow", 1000.0, flow(10.0, 0.5e5), 1e-4);
+    near("back.m_flow", 1000.0, -flow(1e-6, 0.5e5), 1e-10);
+    near("zero.m_flow", 1000.0, -flow(1e-6, 0.5e5), 1e-10);
+    assert!((flow(10.0, 0.5e5) - 1.95985).abs() < 1e-5);
+    near("ramp.Opening", 200.0, 0.0, 1e-12);
+    near("ramp.Opening", 250.0, 0.0, 1e-12);
+    near("ramp.Opening", 375.0, 50.0, 1e-6);
+    near("ramp.m_flow", 375.0, flow(5.0, 0.075e5), 1e-4);
+    near("ramp.Opening", 500.0, 100.0, 1e-9);
+    near("ramp.m_flow", 1000.0, flow(10.0, 0.2e5), 1e-4);
+    let (t, open) = series("ramp.IsOpen");
+    let switched: Vec<f64> = (1..t.len()).filter(|&k| open[k] != open[k - 1]).map(|k| t[k]).collect();
+    assert!(switched.len() == 1 && (switched[0] - 267.0).abs() <= 0.5 && *t.last().unwrap() == 1000.0, "IsOpen switched at {switched:?}");
+    near("held.m_flow", 1000.0, flow(1e-6, 995.586 * 9.80665 * 1.5), 1e-10);
+    near("t2.level", 1000.0, 0.2, 1e-6);
+    assert!(at("t1.T", 0.0) == 50.0 && (at("t1.T", 1000.0) - 50.0).abs() < 1e-9 && (at("t1.level", 1000.0) - 1.5).abs() < 1e-6, "{} degC", at("t1.T", 0.0));
+    assert!(at("plain.m_flow", 0.0) > 0.3 && at("t4.level", 1000.0) > 0.5, "a StopValve passes {} kg/s", at("plain.m_flow", 0.0));
+}
+
+/// The pressure reducer from 6 bar, SetPressure 3 bar, ProportionalBand 0.5 bar, Kvs 10, by
+/// hand: its outlet at p, x = (3 - p)/0.5 of the band, it is (x - 0.02)/0.96 open (its rounded
+/// corners inside the band) and passes 10*that/3600*sqrt(rho*(6 - p)*1000): drawn on by 0.91500
+/// kg/s its outlet is at 2.9 bar (18.75 % open), by 2.49832 at 2.75 (half), by 4.15241 at 2.6
+/// (81.25 %). Drawing 6 kg/s it is fully open (below 2.5 bar): 6 - (6*3600/10)^2*100/rho Pa =
+/// 1.31371 bar. Its SetPressure a signal, 3 then 3.5 bar: at 2.49832 kg/s 2.75, then 3.23003 bar
+/// (by the same law about 3.5). At its set pressure it is shut: its leak Kv0 (1e-8) alone, 4.6e-9
+/// kg/s on 3 bar. Behind a tank at 50 degC (whose 1.15 bar it cannot hold up: fully open) the
+/// tank keeps its start.
+#[test]
+fn the_pressure_reducer_holds_its_outlet_within_its_band() {
+    let reducer = |n: usize, draw: f64, set: &str| format!("  Nomosim.Process.Net.PressureBoundary a{n}(Pressure = 6);\n  Nomosim.Process.Valves.PressureReducer r{n}(SetPressure = {set});\n  Nomosim.Process.Net.FlowBoundary d{n}(MassFlow = -{draw});\n");
+    let draw = |p: f64| 10.0 * ((3.0 - p) / 0.5 - 0.02) / 0.96 / 3600.0 * (995.586 * (6.0 - p) * 1000.0).sqrt();
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}  Nomosim.Process.Net.PressureBoundary a7(Pressure = 6);\n  Nomosim.Process.Valves.PressureReducer r7(SetPressure = 3);\n  Nomosim.Process.Net.PressureBoundary b7(Pressure = 3);\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Valves.PressureReducer rt(SetPressure = 3);\n  Nomosim.Process.Valves.Valve vt(Kvs = 1, Position = 100);\n  Nomosim.Process.Net.PressureBoundary ot(Pressure = 1);\nequation\n{}  connect(a7.A, r7.A);\n  connect(r7.B, b7.A);\n  connect(tank.N[1], rt.A);\n  connect(rt.B, vt.A);\n  connect(vt.B, ot.A);\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend M;\n",
+        reducer(1, draw(2.9), "3"), reducer(2, draw(2.75), "3"), reducer(3, draw(2.6), "3"), reducer(4, 6.0, "3"), reducer(6, draw(2.75), "if time < 5 then 3 else 3.5"),
+        [1, 2, 3, 4, 6].iter().map(|n| format!("  connect(a{n}.A, r{n}.A);\n  connect(r{n}.B, d{n}.A);\n")).collect::<String>());
+    assert!((draw(2.9) - 0.91500).abs() < 1e-5 && (draw(2.75) - 2.49832).abs() < 1e-5 && (draw(2.6) - 4.15241).abs() < 1e-5);
+    let at = run_at(&src);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    for (n, out, open) in [(1, 2.9, 18.75), (2, 2.75, 50.0), (3, 2.6, 81.25)] {
+        near(&format!("r{n}.PressureOut"), 10.0, out, 1e-6);
+        near(&format!("r{n}.Opening"), 10.0, open, 1e-4);
+    }
+    near("r4.PressureOut", 10.0, 6.0 - (6.0f64 * 360.0).powi(2) * 100.0 / 995.586 / 1e5, 1e-6);
+    near("r4.Opening", 10.0, 100.0, 1e-9);
+    assert!((at("r4.PressureOut", 10.0) - 1.31371).abs() < 1e-5);
+    near("r6.PressureOut", 4.5, 2.75, 1e-6);
+    near("r6.PressureOut", 10.0, 3.23003, 1e-5);
+    near("r7.Opening", 10.0, 0.0, 1e-12);
+    near("r7.m_flow", 10.0, 1e-8 / 3600.0 * (995.586f64 * 3000.0).sqrt(), 1e-13);
+    assert!(at("tank.T", 0.0) == 50.0 && (at("tank.T", 10.0) - 50.0).abs() < 1e-9 && at("rt.Opening", 10.0) == 100.0, "{} degC", at("tank.T", 0.0));
+}
+
+/// The filter (Kvs 20, Kv0 1e-6) passing 2 kg/s: clean, 100*(2*3600/20)^2/rho Pa = 0.13017
+/// bar. Clogging by 0.5 per m3, after V = 2*t/rho m3 it is 1 - e^(-0.5*V) clogged, its Kv Kv0 +
+/// (Kvs - Kv0)*(1 - Clogging) and its pressure loss about e^(2*0.5*V) times the clean one: 0.26017
+/// and 0.23783 bar at 300 s, 0.45265 and 0.43450 bar at 600 s. Clean rises at 600.5 s: within the
+/// second after it its dirt falls to e^-20 of itself, and from 601.5 s it clogs anew, 0.32986 and
+/// 0.28987 bar at 1000 s. The flow backwards, B to A, brings no dirt: clean all along, its dP the
+/// clean one's negative. One dirty to start with (0.5, no more dirt): four times the clean loss,
+/// 0.52070 bar. Behind a tank at 50 degC, the tank keeps its start. At a fixed 2 kg/s through a
+/// filter clogging by 1 per m3, a long run (28 h, 200 m3) runs to its end: fully clogged, it
+/// passes 2 kg/s on its Kv0, 100*(2*3600/1e-6)^2/rho Pa = 5.2070e13 bar.
+#[test]
+fn the_filter_clogs_by_its_law_and_is_cleaned() {
+    let at = run_at(&format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 600.5);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\n  Nomosim.Process.Net.FlowBoundary sb(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter back(Backwash = 0, CloggingRate = 0.5, Clean = false);\n  Nomosim.Process.Net.PressureBoundary ob(Pressure = 1);\n  Nomosim.Process.Net.FlowBoundary s2(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter dirty(Backwash = 0, CloggingStart = 0.5, CloggingRate = 0, Clean = false);\n  Nomosim.Process.Net.PressureBoundary o2(Pressure = 1);\n  Nomosim.Process.Vessels.StorageTank t(Volume = 20, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  {FI}.Filter g(Backwash = 0, CloggingRate = 0.01, Clean = false);\n  Nomosim.Process.Net.PressureBoundary og(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(sb.A, back.B);\n  connect(back.A, ob.A);\n  connect(s2.A, dirty.A);\n  connect(dirty.B, o2.A);\n  connect(t.N[1], g.A);\n  connect(g.B, og.A);\n  annotation(experiment(StopTime = 1000, Interval = 0.5));\nend M;\n"));
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    let dp = |c: f64| 100.0 * (2.0 * 3600.0 / (1e-6 + (20.0 - 1e-6) * (1.0 - c))).powi(2) / 995.586 / 1e5;
+    assert!((dp(0.0) - 0.13017).abs() < 1e-5);
+    for (t, from) in [(0.0, 0.0), (300.0, 0.0), (600.0, 0.0), (1000.0, 601.5)] {
+        let c = 1.0 - (-0.5 * 2.0 * (t - from) / 995.586f64).exp();
+        near("f.Clogging", t, c, 1e-6);
+        near("f.dP", t, dp(c), 1e-5);
+    }
+    let dirt: f64 = 0.5 * 2.0 * 600.5 / 995.586;
+    near("f.Clogging", 601.0, 1.0 - (-dirt * (-10.0f64).exp()).exp(), 1e-7);
+    assert!((at("f.dP", 600.0) - 0.43450).abs() < 1e-4 && (at("f.dP", 1000.0) - 0.28987).abs() < 1e-4 && (at("f.Clogging", 1000.0) - 0.32986).abs() < 1e-5, "{} bar at 1000 s", at("f.dP", 1000.0));
+    near("back.Clogging", 1000.0, 0.0, 1e-12);
+    near("back.dP", 1000.0, -dp(0.0), 1e-5);
+    near("dirty.dP", 1000.0, dp(0.5), 1e-5);
+    assert!((dp(0.5) / dp(0.0) - 4.0).abs() < 1e-6);
+    // (the tank to its own integration as it drains 2 m3: some 1e-8 K)
+    assert!(at("t.T", 0.0) == 50.0 && (at("t.T", 1000.0) - 50.0).abs() < 1e-6 && at("g.Clogging", 1000.0) > 0.01, "{} and {} degC, Clogging {}", at("t.T", 0.0), at("t.T", 1000.0), at("g.Clogging", 1000.0));
+    let at = run_at(&format!("model L\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 1, Clean = false);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  annotation(experiment(StopTime = 100000, Interval = 100));\nend L;\n"));
+    let full = 100.0 * (2.0f64 * 3600.0 / 1e-6).powi(2) / 995.586 / 1e5;
+    assert!((at("f.dP", 100000.0) / full - 1.0).abs() < 1e-6 && (full / 5.2070e13 - 1.0).abs() < 1e-4 && at("f.m_flow", 100000.0) == 2.0, "{} bar", at("f.dP", 100000.0));
+}
+
+/// A run from a snapshot goes on as without one where its parts keep their state in states: a
+/// filter (its dirt), cleaned at 300.5 s, and a long pipe cooling without flow (its cells'
+/// enthalpies), run to 600 s, their snapshot taken there and run on to 1000 s, end where a run
+/// of 1000 s in one goes. (A discrete value, a latch's state, a controller's held output, is not
+/// restored: rumoca takes start values for continuous states only.)
+#[test]
+fn fittings_go_on_from_a_snapshot_as_without_one() {
+    let until = |t: &str| format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 300.5);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\n  Nomosim.Process.Net.PressureBoundary la(Pressure = 1);\n  {FI}.LongPipe lp(Cells = 5, UAPerMetre = 10, TAmbient = 20, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary lb(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(la.A, lp.A);\n  connect(lp.B, lb.A);\n  annotation(experiment(StopTime = {t}, Interval = 1));\nend M;\n");
+    let at = run_at(&until("1000"));
+    let (c, dp, line) = (at("f.Clogging", 1000.0), at("f.dP", 1000.0), at("lp.T", 1000.0));
+    let (id, _, log) = simulate(&load(&until("600"))).unwrap_or_else(|e| panic!("{e}"));
+    let snap = snapshot(id).unwrap_or_else(|| panic!("no snapshot: {log:?}"));
+    assert!(snap.t == 600.0 && snap.values.iter().any(|v| v.0 == "f.dirt" && v.1 > 0.1), "{:?}", snap.values.iter().find(|v| v.0 == "f.dirt"));
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start(&load(&until("1000")), None, &[], 0.0, false, Some(snap), move |t| if t.done { void(end.send(t)) }).unwrap();
+    let last = ended.recv().unwrap();
+    let on = |n: &str| { let (t, v) = trace(n, st.id, None).unwrap().unwrap(); (t[0], *v.last().unwrap()) };
+    assert!(last.t == 1000.0 && on("f.Clogging").0 == 600.0, "{:?}", last.error);
+    assert!((on("f.Clogging").1 - c).abs() < 1e-6 && (on("f.dP").1 - dp).abs() < 1e-6 && c > 0.2, "on from the snapshot: {} and {} bar, in one run {c} and {dp}", on("f.Clogging").1, on("f.dP").1);
+    assert!((on("lp.T").1 - line).abs() < 1e-4 && line < 79.0, "the long pipe on from the snapshot: {} degC, in one run {line}", on("lp.T").1);
+}
+
+/// A function called in an equation for its effect alone is left out by the compiler without a
+/// word: the check says so at its place, in an if too; not for a when's call, an assert, a
+/// terminate outside a for-equation, or a call whose result is used.
+#[test]
+fn a_call_the_compiler_leaves_out_is_said() {
+    let text = "model M\n  Real x = time;\n  Real ok = F.f(x);\nequation\n  F.check(x);\n  assert(x < 2, \"x\");\n  if x > 0 then\n    F.check(2*x);\n  end if;\n  when x > 1 then\n    F.check(x);\n  end when;\nend M;\n";
+    let found = calls_left_out(text);
+    let places: Vec<&str> = found.iter().map(|p| &text[p.from.unwrap()..p.to.unwrap()]).collect();
+    assert_eq!(places, ["F.check(x)", "F.check(2*x)"], "{found:?}");
+    assert!(found.iter().all(|p| p.severity == "warning" && p.message.starts_with("F.check(..) is called for its effect alone") && p.notes[0].contains("assert(condition") && p.notes[0].contains("ok = F.check(..)")), "{found:?}");
+    assert!(calls_left_out(include_str!("../../../examples/LevelControl.mo")).is_empty() && calls_left_out("model M\n  Real x\n").is_empty());
+    // (not in a class written inside the model, which may be used nowhere)
+    assert!(calls_left_out("model M\n  model Inner\n    Real x = time;\n  equation\n    F.check(x);\n  end Inner;\n  Real y = time;\nend M;\n").is_empty());
+    // (a terminate ends the run, alone and in an if-equation's branches; in a for-equation it is left out)
+    for ends in ["  if x > 0.5 then\n    terminate(\"over\");\n  end if;", "  terminate(\"over\");", "  if x > 0.2 then\n    if x > 0.5 then\n      terminate(\"over\");\n    end if;\n  end if;"] {
+        assert!(calls_left_out(&format!("model M\n  Real x = time;\nequation\n{ends}\nend M;\n")).is_empty(), "{ends}");
+    }
+    let looped = calls_left_out("model M\n  Real x = time;\nequation\n  for i in 1:2 loop\n    terminate(\"over\");\n  end for;\nend M;\n");
+    assert!(looped.len() == 1 && looped[0].message.starts_with("terminate(..) is called for its effect alone") && looped[0].notes[0].contains("outside a for-equation"), "{looped:?}");
+}
+
+/// A pressure boundary checks its mass fractions itself (the Standard Library's source does it by
+/// a call the compiler leaves out): fractions that sum to 0.7 do not start, said;
+/// right ones run.
+#[test]
+fn a_boundary_s_mass_fractions_are_checked() {
+    let m = "redeclare package Medium = Modelica.Media.Air.MoistAir";
+    let model = |x: &str| format!("model PB\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.NetMedium air({m});\n  Nomosim.Process.Net.PressureBoundary feed(Pressure = 2, X = {x}, {m});\n  Nomosim.Process.Valves.ControlValve v(Kvs = 5, {m});\n  Nomosim.Process.Net.PressureBoundary sink(Pressure = 1, {m});\nequation\n  connect(feed.A, v.A);\n  connect(v.B, sink.A);\n  connect(air.A, sink.A);\n  v.Position = 50;\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend PB;\n");
+    let e = simulate(&load(&model("{0.5, 0.2}"))).err().expect("fractions that sum to 0.7 do not start");
+    assert!(e.contains("PressureBoundary: its mass fractions X must not be negative and must sum to 1") && e.contains("their sum 0.7"), "{e}");
+    let (_, _, log) = simulate(&load(&model("{0.01, 0.99}"))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+}
+
+/// A diagram is linearized through a dead time: the laboratory rig from its pump's voltage to
+/// its flow sensor's, a dead time of 0.16 s and a lag of 0.2 s between them. The step's answer
+/// begins 0.16 s late and settles at the curve's slope at 6 V times the sensor's 0.5 V per ml/s;
+/// the phase is the lag's less ω·T, far below what a Padé approximant gives; the rational model
+/// has three Padé states for it. (A dead time's output answers nothing at once: before, the
+/// channel showed no effect at all.)
+#[test]
+fn a_diagram_is_linearized_through_its_dead_time() {
+    let rig = EXAMPLES.iter().find(|e| e.0 == "LevelFlowRig").unwrap().1;
+    // (at 8 s of its run: the pump running at 6 V, the measuring tank half full)
+    let (id, _, log) = simulate(&load(&rig.replace("StopTime = 40", "StopTime = 8"))).unwrap_or_else(|e| panic!("{e}"));
+    let ask = || LinAsk { op: Some(snapshot(id).unwrap_or_else(|| panic!("no snapshot: {log:?}"))), inputs: vec!["VIN".into()], outputs: vec!["XFLOW".into()], ..Default::default() };
+    assert!((ask().op.unwrap().t - 8.0).abs() < 1e-9);
+    let out = linearization(&load(rig), None, &[], &ask()).unwrap_or_else(|e| panic!("{e}"));
+    let ch = &out.analysis.channels[0];
+    // (the point is the run's: what leaves the dead time there is what the run had, nothing but the tanks' levels moves)
+    assert!(!ch.none && out.dx < 1e-4 && out.lin.inputs == ["VIN"] && out.lin.outputs == ["XFLOW"], "{} {} {:?} {:?}", out.dx, out.dx_state, out.lin.inputs, out.lin.outputs);
+    assert_eq!(out.lin.states.iter().filter(|s| s.starts_with("dead (Padé ")).count(), 3, "{:?}", out.lin.states);
+    assert!(out.analysis.notes.iter().any(|n| n.starts_with("Dead time dead (0.16 s)")), "{:?}", out.analysis.notes);
+    let gain = 0.5 * (7.77 - 6.36);
+    for (t, y) in ch.t.iter().zip(&ch.step).take_while(|(t, _)| **t < 3.0) {
+        let want = if *t < 0.16 { 0.0 } else { gain * (1.0 - (-(t - 0.16) / 0.2).exp()) };
+        assert!((y - want).abs() < 0.01, "at {t} s: {y}, not {want}");
+    }
+    assert!(ch.t[1] < 0.16 && ch.step[1] == 0.0 && ch.t.iter().any(|t| *t > 0.16 && *t < 3.0), "{:?}", &ch.t[..3]);
+    let k = ch.w.iter().position(|w| *w >= 30.0).unwrap();
+    let want = -(0.2 * ch.w[k]).atan().to_degrees() - (0.16 * ch.w[k]).to_degrees();
+    assert!((ch.phase_deg[k] - want).abs() < 1.0 && ch.phase_deg[k] < -330.0, "{} at {} rad/s, not {want}", ch.phase_deg[k], ch.w[k]);
+    // (without the block the same channel, less the dead time)
+    let plain = rig.replace("Nomosim.Automation.Control.DeadTime dead(T = 0.16)", "Nomosim.Automation.Control.DeadTime dead(T = 0)");
+    assert!(plain != rig);
+    let out0 = linearization(&load(&plain), None, &[], &ask()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out0.lin.states.iter().all(|s| !s.contains("Padé")) && out0.analysis.notes.is_empty() && !out0.analysis.channels[0].none, "{:?} {:?}", out0.lin.states, out0.analysis.notes);
+}
+
+/// A dead time is found wherever it stands: in a part of the folder (Drive) and in a part of a
+/// part (Station's Drive), each behind a lag of 1 s. The step's answer begins after both dead
+/// times, 1 s, and is two lags' from there; the note names them by their paths.
+#[test]
+fn a_dead_time_inside_a_part_is_linearized_through_too() {
+    let dir = std::env::temp_dir().join(format!("nomosim-deadparts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let io = "  Nomosim.Interfaces.RealInput u annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\n  Nomosim.Interfaces.RealOutput y annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n";
+    let icon = "  annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));\n";
+    std::fs::write(dir.join("Drive.mo"), format!("model Drive\n{io}  Nomosim.Automation.Control.DeadTime dead(T = 0.5) annotation(Placement(transformation(origin = {{-40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 1) annotation(Placement(transformation(origin = {{20, 0}}, extent = {{{{-6, -6}}, {{6, 6}}}})));\nequation\n  connect(u, dead.U);\n  connect(dead.Y, lag.u);\n  connect(lag.y, y);\n{icon}end Drive;\n")).unwrap();
+    std::fs::write(dir.join("Station.mo"), format!("model Station\n{io}  Drive drive annotation(Placement(transformation(origin = {{0, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(u, drive.u);\n  connect(drive.y, y);\n{icon}end Station;\n")).unwrap();
+    let top = "model Top\n  Nomosim.Interfaces.RealInput U(start = 1, min = 0, max = 10) annotation(Placement(transformation(origin = {-80, 0}, extent = {{-2, -2}, {2, 2}})));\n  Drive drive annotation(Placement(transformation(origin = {-40, 0}, extent = {{-10, -10}, {10, 10}})));\n  Station station annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {40, 0}, extent = {{-2, -2}, {2, 2}})));\nequation\n  connect(U, drive.u);\n  connect(drive.y, station.u);\n  connect(station.y, Y);\n  annotation(experiment(StopTime = 12, Interval = 0.05));\nend Top;\n";
+    let out = linearization(&load(top), Some(&dir), &[], &LinAsk { inputs: vec!["U".into()], outputs: vec!["Y".into()], ..Default::default() });
+    _ = std::fs::remove_dir_all(&dir);
+    let out = out.unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.analysis.notes.iter().any(|n| n.starts_with("Dead time drive.dead (0.5 s), station.drive.dead (0.5 s)")), "{:?}", out.analysis.notes);
+    assert_eq!(out.lin.states.len(), 2 + 6, "{:?}", out.lin.states);
+    let ch = &out.analysis.channels[0];
+    assert!(!ch.none && (ch.dc_gain.unwrap() - 1.0).abs() < 1e-6);
+    for (t, y) in ch.t.iter().zip(&ch.step) {
+        let tau = t - 1.0;
+        let want = if tau < 0.0 { 0.0 } else { 1.0 - (1.0 + tau) * (-tau).exp() };
+        assert!((y - want).abs() < 2e-3, "at {t} s: {y}, not {want}");
+    }
+    assert!(ch.t.iter().any(|t| *t > 1.5) && ch.t[10] < 1.0 && ch.step[10] == 0.0);
+}
+
+/// A run compiled in the session a check left (the same diagram run again finds its compile
+/// there) gives what a run compiled by itself gives, value for value.
+#[test]
+fn a_run_in_the_check_s_session_gives_the_same() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "LevelControl").unwrap().1;
+    let run = || {
+        let (id, names, _) = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}"));
+        names.iter().take(4).map(|n| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}")).1).collect::<Vec<_>>()
+    };
+    let alone = run();
+    assert!(check_model(text, None, &[]).is_ok());
+    let (after, again) = (run(), run());
+    assert!(!alone.is_empty() && alone.iter().all(|v| v.len() > 100) && alone == after && alone == again);
+}
+
+/// The check compiles what a run compiles and keeps it: a run of a diagram the check has compiled
+/// takes that compile, and so does a run started again.
+#[test]
+fn a_run_of_a_checked_diagram_compiles_nothing() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "TwoPointTemperature").unwrap().1;
+    let p = prepare(&load(text), None, &[], true).unwrap();
+    let (all, model) = p.compiled();
+    let roots = roots_with_library(&p.root, &[]);
+    let compiled = || check::compile_kept(&roots, p.root.iter(), None, &model, &all, false).unwrap_or_else(|e| panic!("{e:#}"));
+    // (the last two compiles are kept, and other tests compile beside this one: tried again
+    // where theirs came between)
+    let taken = (0..6).any(|_| {
+        assert!(check_model(text, None, &[]).is_ok());
+        let at = std::time::Instant::now();
+        let (a, b) = (compiled(), compiled());
+        std::sync::Arc::ptr_eq(&a, &b) && at.elapsed().as_secs_f64() < 0.3
+    });
+    assert!(taken, "the run's compile after a check: the check's own, in no time");
+}
+
+/// A tool, not a test: what a check and the starts after it cost in one process, the libraries
+/// parsed once in the session they share (`cargo test --release -- --ignored times_a_check_and_its_runs --nocapture`).
+#[test]
+#[ignore]
+fn times_a_check_and_its_runs() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "LevelControl").unwrap().1;
+    let timed = |what: &str, f: &dyn Fn()| { let t = std::time::Instant::now(); f(); eprintln!("{what}: {:.1} s", t.elapsed().as_secs_f64()); };
+    timed("the check", &|| _ = check_model(text, None, &[]));
+    timed("the check again", &|| _ = check_model(text, None, &[]));
+    timed("a run", &|| _ = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}")));
+    timed("a run again", &|| _ = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}")));
+    timed("another model's run", &|| _ = simulate(&load(EXAMPLES.iter().find(|e| e.0 == "LevelFlowRig").unwrap().1)).unwrap_or_else(|e| panic!("{e}")));
+}
+
+/// Every example's Real input declares its range, `min` and `max`: the slider beside it in a run
+/// goes over that range (without one over 0 … 1, which opens a valve of 0 … 100 % by a hundredth
+/// and gives a pump of -10 … 10 V nothing to start on).
+#[test]
+fn the_examples_inputs_declare_their_range() {
+    for (name, text) in EXAMPLES {
+        for line in text.lines().filter(|l| l.trim_start().starts_with("Nomosim.Interfaces.RealInput ")) {
+            let decl = line.split(" annotation(").next().unwrap_or(line);
+            assert!(decl.contains("min = ") && decl.contains("max = "), "{name}: {decl}");
+        }
+    }
+}
+
+/// A displacement pump runs backwards with a negative speed, and where its inlet runs dry it
+/// brings nothing and the run goes on: the laboratory rig at -6 V empties its half-full
+/// measuring tank by 5.8 ml/s (XFLOW -2.9 V) and then stands at an empty one.
+#[test]
+fn a_displacement_pump_runs_backwards_and_dry() {
+    let rig = EXAMPLES.iter().find(|e| e.0 == "LevelFlowRig").unwrap().1;
+    assert!(rig.contains("VIN(start = 6") && rig.contains("LevelStart = 1, "));
+    let (id, _, log) = simulate(&load(&rig.replace("VIN(start = 6", "VIN(start = -6").replace("LevelStart = 1, ", "LevelStart = 50, "))).unwrap_or_else(|e| panic!("{e}"));
+    let at = |expr: &str, time: f64| {
+        let (t, v) = trace(expr, id, None).unwrap().unwrap_or_else(|e| panic!("{expr}: {e}"));
+        v[t.iter().position(|x| *x >= time - 1e-9).unwrap_or(t.len() - 1)]
+    };
+    assert!((at("XFLOW", 5.0) + 2.92).abs() < 0.05 && (at("li.PV", 5.0) - 50.0).abs() < 8.0, "at 5 s: XFLOW {} V, level {} mm {log:?}", at("XFLOW", 5.0), at("li.PV", 5.0));
+    assert!(at("XFLOW", 40.0).abs() < 0.05 && (-0.01..1.5).contains(&at("li.PV", 40.0)) && at("p1.A.p", 40.0).is_finite(), "at 40 s: XFLOW {} V, level {} mm", at("XFLOW", 40.0), at("li.PV", 40.0));
+}
+
+/// A model that ends its own run, a `terminate(..)` in a branch of an if-equation, says so with
+/// its message and records nothing after it: where the branch comes to hold, in an if-equation
+/// nested in another, and from the start (no run then, refused by that).
+#[test]
+fn a_model_s_terminate_ends_the_run_and_is_said() {
+    let model = |body: &str| format!("model Ends\n  Real x(start = 0, fixed = true);\nequation\n  der(x) = 1;\n{body}\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend Ends;\n");
+    let run = |body: &str| run_to_end_said(&load(&model(body)), None, &[]).map(|(id, _, _, end)| (trace("x", id, None).and_then(|r| r.ok()).map(|(_, x)| x).unwrap_or_default(), end));
+    for (body, at) in [
+        ("  if x > 0.55 then\n    terminate(\"x passed 0.55\");\n  end if;", 0.55),
+        ("  if x > 0.25 then\n    if x > 0.75 then\n      terminate(\"x passed 0.75\");\n    end if;\n  end if;", 0.75),
+    ] {
+        let (x, end) = run(body).unwrap_or_else(|e| panic!("{body}: {e}"));
+        let end = end.unwrap_or_else(|| panic!("{body}: ran to its stop time"));
+        assert!(end.starts_with(&format!("ended by the model at {at} s: x passed {at}")), "{end}");
+        assert!(x.iter().all(|v| v.is_finite()) && x.last().is_some_and(|v| (*v - at).abs() < 0.1 && *v <= at + 1e-9), "{body}: {x:?}");
+    }
+    let refused = run("  if x > -1 then\n    terminate(\"from the start\");\n  end if;").err().expect("no run");
+    assert!(refused.contains("terminate") && refused.contains("from the start"), "{refused}");
+}
+
+/// What the compiler got wrong without a word, each found by the corpus or met in a model, and
+/// kept right here across its updates. Two gases of one base package in one model each read their
+/// own data (they shared one, which one changing from run to run): air 28.97 g/mol beside methane
+/// 16.04 g/mol. And a relation of time that crosses at a sample's instant switches there, not at
+/// the next event: `time > 6` beside `sample(0, 2)` gives 4 s of `late` by 10 s (it gave 2).
+#[test]
+fn the_compiler_s_silent_errors_stay_fixed() {
+    let gases = "model TwoGases\n  model Gas\n    replaceable package Medium = Modelica.Media.Interfaces.PartialMedium;\n    Medium.BaseProperties m;\n  equation\n    m.p = 1e5;\n    m.T = 300;\n  end Gas;\n  Gas a(redeclare package Medium = Modelica.Media.Air.DryAirNasa);\n  Gas b(redeclare package Medium = Modelica.Media.IdealGases.SingleGases.CH4);\n  Real MMa = a.m.MM;\n  Real MMb = b.m.MM;\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend TwoGases;\n";
+    for round in 0..4 {
+        let at = run_at(gases);
+        assert!((at("MMa", 1.0) - 0.0289651).abs() < 1e-6 && (at("MMb", 1.0) - 0.0160425).abs() < 1e-6, "round {round}: air {}, methane {}", at("MMa", 1.0), at("MMb", 1.0));
+    }
+    let late = "model Late\n  Real late(start = 0, fixed = true);\n  discrete Real k(start = 0, fixed = true);\n  Boolean b;\nequation\n  b = time > 6;\n  der(late) = if b then 1 else 0;\n  when sample(0, 2) then\n    k = pre(k) + 1;\n  end when;\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend Late;\n";
+    let at = run_at(late);
+    assert!((at("late", 10.0) - 4.0).abs() < 1e-6 && (at("late", 6.5) - 0.5).abs() < 1e-6 && at("k", 10.0) == 6.0, "late {} at 10 s, {} at 6.5 s, {} ticks", at("late", 10.0), at("late", 6.5), at("k", 10.0));
+}
+
+/// A start whose model's compiling does not come back in its time gives up, said, and is no run
+/// when the compiler returns after all; the next start is as ever.
+#[test]
+fn a_compile_that_does_not_come_back_is_given_up() {
+    COMPILING_HERE.with(|c| c.set(Some(0.01)));
+    let e = start(&load(TANK), None, &[], 0.0, true, None, |_| {}).err().expect("its compiling takes longer than 10 ms");
+    assert!(e.contains("has not come back after 0.01 s and is given up"), "{e}");
+    COMPILING_HERE.with(|c| c.set(None));
+    // (the compiler returns after all: no run of this thread's comes of it; it would run without end)
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    assert!(lives().iter().all(|(owner, _)| *owner != this_thread()));
+    let (id, _, log) = simulate(&load(TANK)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(trace("tank.level", id, None).unwrap().is_ok(), "{log:?}");
+}
+
+/// A run whose last report fails (its callback panics on it) is over all the same: the next
+/// start, which stops it and waits for that, comes back.
+#[test]
+fn a_run_whose_last_report_fails_is_over() {
+    let st = start(&load(TANK), None, &[], 0.0, false, None, |t| if t.done { panic!("the report failed") }).unwrap();
+    let (told, next) = std::sync::mpsc::channel();
+    std::thread::spawn(move || void(told.send(simulate(&load(TANK)).map(|r| r.0))));
+    let after = next.recv_timeout(std::time::Duration::from_secs(120)).expect("the next start waits for a run that never counts as over").unwrap();
+    assert!(after != st.id && !is_live(st.id));
+}
+
+/// A step that does not come back ends the run, said, after STALL seconds (and not much later:
+/// within five minutes, the model's compiling included, which a loaded machine slows): a function that, once its
+/// argument, the time, passes 0.5 s, goes round three nested loops (each bounded, as rumoca wants its
+/// while loops: some 10^12 rounds in all; a solver's search that does not converge sticks a step the
+/// same way). Its bound out of reach, the same runs in a second.
+#[test]
+fn a_run_that_sticks_is_stopped_and_said() {
+    let began = std::time::Instant::now();
+    let (_, _, log) = simulate(&load(STUCK)).unwrap_or_else(|e| panic!("{e}"));
+    let waited = began.elapsed().as_secs_f64();
+    assert!(log.iter().any(|l| l.starts_with("stopped at ") && l.contains("its step from there has not come back after 30 s")) && waited > STALL && waited < STALL + 300.0, "after {waited} s: {log:?}");
+    // (its loops short here: the compiler reserves memory by a loop's bound, which Windows, unlike
+    // macOS, must be able to commit; beside the run given up above, still in its loops, it cannot)
+    let (_, _, log) = simulate(&load(&STUCK.replace("if x > 0.5 then", "if x > 1e9 then").replace("9000", "9"))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+}
+/// A model whose step sticks from 0.5 s on (see a_run_that_sticks_is_stopped_and_said).
+const STUCK: &str = r#"model Stuck "A function that does not come back for a very long time once the time passes 0.5 s"
+  function hang "x itself, from 0.5 on after some 10^12 rounds of its loops"
+    input Real x;
+    output Real y;
+  protected
+    Integer i;
+    Integer j;
+    Integer k;
+  algorithm
+    y := x;
+    if x > 0.5 then
+      i := 0;
+      while i < 9000 loop
+        j := 0;
+        while j < 9000 loop
+          k := 0;
+          while k < 9000 loop
+            y := y + 1e-12;
+            k := k + 1;
+          end while;
+          j := j + 1;
+        end while;
+        i := i + 1;
+      end while;
+    end if;
+  end hang;
+  Real y = hang(time);
+  annotation(experiment(StopTime = 2, Interval = 0.1));
+end Stuck;
+"#;
+
+/// BuildingWaterSupply, by hand: the consumers draw on their Kv, 3/3600*sqrt(rho*(p - 1 bar)/100), the
+/// reducer passes it from 6 bar less the backflow preventer's loss (Kvs 10) on its Kv, 10*(x -
+/// 0.02)/0.96 with x = (4 - p)/0.5: with one tap open 3.81608 bar and 1.39534 kg/s, with both
+/// 3.60495 bar and 1.34202 kg/s each, within its band; both shut, the taps' leaks (Kv0 1e-6 each,
+/// 2.449e-6 on 3 bar against the reducer's 2 bar) hold it in its rounded corner, 2.4394e-7 open,
+/// x^2/0.0768: 4 - 0.5*sqrt(0.0768*2.4394e-7) = 3.99993 bar.
+#[test]
+fn building_water_supply_holds_the_building_s_pressure_within_its_band() {
+    let at = run_at(&EXAMPLES[26].1.replace("Nomosim.Interfaces.RealInput V791_Y(start = 100, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V791_Y = if time < 40 then 100 else 0")
+        .replace("Nomosim.Interfaces.RealInput V792_Y(start = 0, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V792_Y = if time > 20 and time < 45 then 100 else 0"));
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
+    near("PI790_PV", 10.0, 3.81608, 1e-5);
+    near("v791.m_flow", 10.0, 1.39534, 1e-5);
+    near("PI790_PV", 30.0, 3.60495, 1e-5);
+    near("v792.m_flow", 30.0, 1.34202, 1e-5);
+    near("PI790_PV", 42.0, 3.81608, 1e-5);
+    near("PI790_PV", 50.0, 4.0 - 0.5 * (0.0768f64 * 2.4394e-7).sqrt(), 1e-6);
+    assert!(at("v791.m_flow", 50.0).abs() < 1e-6 && (at("PI790_PV", 50.0) - 3.99993).abs() < 1e-5, "{} kg/s", at("v791.m_flow", 50.0));
+}
+
+/// CoolingWaterLoop. After run-up, clean and with T795 2 m full, by hand: the pump's 3 bar - 3125*m^2 and
+/// T795's 0.195 bar against the check valve, in its band (64.3 % open: 0.332 bar), the filter's
+/// and the coolers' Kvs 40 and 10, and the tanks' own ports (each 0.1 kg/(s.Pa) and its velocity
+/// head): 4.10865 kg/s, the filter's dP 100*(3600*m/40)^2/rho Pa = 0.13734 bar. The dirt, 0.15 per
+/// m3: its Clogging 1 - e^(-0.15*V) on the volume the flow has passed, its dP at the flow over
+/// (1 - Clogging)^2; PDSH795 trips where dP passes 0.4 bar (near 987 s); a backwash at 1200.5 s
+/// makes it clean within a second (its dP at the flow's clean one) and the alarm goes off. The pump stopped: the
+/// check valve (0.3 bar) holds T795's 0.195 bar, its leak 1.2248e-7 kg/s, T796's level stays;
+/// with an opening pressure of 0.05 bar the head goes through the stopped pump (some 0.87 kg/s).
+#[test]
+fn cooling_water_loop_trips_its_filter_alarm_cleans_it_and_holds_while_its_pump_stands() {
+    let ex = EXAMPLES[27].1;
+    let rho = 995.586;
+    let at = run_at(&ex.replace("F795_DIRT(start = 0.15", "F795_DIRT(start = 0").replace("StopTime = 1800", "StopTime = 10"));
+    assert!((at("FI795_PV", 3.0) - 4.10865).abs() < 1e-4 && (at("PDI795_PV", 3.0) - 0.13734).abs() < 1e-4 && at("CV795_ZSO", 3.0) == 1.0 && (at("cv795.Opening", 3.0) - 64.33).abs() < 0.01, "{} kg/s, {} bar", at("FI795_PV", 3.0), at("PDI795_PV", 3.0));
+    let (id, _, log) = simulate(&load(&ex.replace("Nomosim.Interfaces.BooleanInput F795_CLEAN(start = false)", "Nomosim.Interfaces.BooleanOutput F795_CLEAN = time > 1200.5"))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let series = series_of(id);
+    let (t, m) = series("FI795_PV");
+    let (c, dp, alarm) = (series("f795.Clogging").1, series("PDI795_PV").1, series("PDSH795").1);
+    let mut v = 0.0;
+    for k in 1..t.len() {
+        if t[k] > 1200.0 { break; }
+        v += (m[k] + m[k - 1]) / 2.0 * (t[k] - t[k - 1]) / rho;
+        assert!((c[k] - (1.0 - (-0.15 * v).exp())).abs() < 1e-4 && (dp[k] / (100.0 * (3600.0 * m[k] / 40.0 / (1.0 - c[k])).powi(2) / rho / 1e5) - 1.0).abs() < 1e-3, "at {} s: Clogging {} on {v} m3, {} bar", t[k], c[k], dp[k]);
+    }
+    let trip = alarm.iter().position(|a| *a == 1.0).unwrap();
+    assert!(dp[trip] >= 0.4 && dp[trip - 1] < 0.4 && (t[trip] - 987.0).abs() <= 2.0, "PDSH795 at {} s, {} bar", t[trip], dp[trip]);
+    let k = t.iter().position(|x| *x >= 1201.0).unwrap();
+    assert!((dp[k] / (100.0 * (3600.0 * m[k] / 40.0).powi(2) / rho / 1e5) - 1.0).abs() < 1e-3 && c[k] < 1e-3 && alarm[k] == 0.0 && alarm[k - 2] == 1.0, "cleaned: {} bar, Clogging {}", dp[k], c[k]);
+    let stopped = ex.replace("P795_ON(start = true", "P795_ON(start = false").replace("StopTime = 1800", "StopTime = 600");
+    let at = run_at(&stopped);
+    let leak = 1e-6 / 3600.0 * (rho * rho * 9.80665 * 2.0 / 100.0).sqrt();
+    assert!((at("FI795_PV", 600.0) - leak).abs() < 1e-10 && (at("LI796_PV", 600.0) - 0.48).abs() < 1e-6 && at("CV795_ZSO", 600.0) == 0.0, "the pump stopped: {} kg/s, T796 at {} m", at("FI795_PV", 600.0), at("LI796_PV", 600.0));
+    let at = run_at(&stopped.replace("OpeningPressure = 0.3,", "OpeningPressure = 0.05,"));
+    assert!(at("FI795_PV", 600.0) > 0.8 && at("LI796_PV", 600.0) > 0.53, "a weaker spring: {} kg/s, T796 at {} m", at("FI795_PV", 600.0), at("LI796_PV", 600.0));
+}
+
+/// Every part of the Nomosim library (the models and blocks of its packages: not its connectors, media,
+/// internals and previews) is in one of the examples, by its full name.
+#[test]
+fn every_part_is_in_an_example() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    let examples: String = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mo")).map(|p| std::fs::read_to_string(p).unwrap()).collect();
+    let parts: Vec<String> = MoLib::for_dir(None, &[]).classes().into_iter().filter(|c| (c.2 == "model" || c.2 == "block") && c.0.starts_with("Nomosim.") && c.0.matches('.').count() >= 2 && !c.0.starts_with("Nomosim.Interfaces.")).map(|c| c.0).collect();
+    assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Nomosim.Process.Separators.Column") && parts.iter().any(|p| p == "Nomosim.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
+    // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a sampled twin
+    // not: its continuous twin is, and the_sampled_blocks_follow_their_continuous_twins drives them)
+    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} "))).collect();
+    assert!(missing.is_empty(), "in no example: {missing:?}");
+}
+
+/// Every example is in examples/index.json (the app's list by theme and the manual's order) and
+/// on its theme's page of the manual, docs/examples/<page>: its heading `## <title> {#<name>}`
+/// (lower case) in the index's order, the picture of its diagram (docs/img/examples/<name>.png,
+/// which docs/scenes/examples.js takes) and its download (<name>.mo, served by
+/// scripts/docs_hooks.py). The overview links each in that order, and the nav lists each page.
+#[test]
+fn every_example_is_indexed_and_in_the_manual() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let read = |p: &str| std::fs::read_to_string(format!("{root}/{p}")).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let index = example_index();
+    let sorted = |mut v: Vec<String>| { v.sort(); v };
+    let files = std::fs::read_dir(format!("{root}/examples")).unwrap().filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".mo").map(String::from)).collect();
+    assert_eq!(sorted(index.iter().map(|e| e.1.clone()).collect()), sorted(EXAMPLES.iter().map(|e| e.0.to_string()).collect()), "examples/index.json against EXAMPLES");
+    assert_eq!(sorted(EXAMPLES.iter().map(|e| e.0.to_string()).collect()), sorted(files), "EXAMPLES against examples/*.mo");
+    let themes: Vec<serde_json::Value> = serde_json::from_str(&read("examples/index.json")).unwrap();
+    let (nav, overview) = (read("mkdocs.yml"), read("docs/examples/index.md"));
+    let (mut seen, mut listed) = (0, 0);
+    for theme in &themes {
+        let page = theme["page"].as_str().unwrap();
+        let text = read(&format!("docs/examples/{page}"));
+        assert!(nav.contains(&format!(": examples/{page}\n")), "mkdocs.yml's nav lacks examples/{page}");
+        let mut at = 0;
+        for (_, id, title) in index.iter().filter(|e| Some(e.0.as_str()) == theme["theme"].as_str()) {
+            let head = format!("\n## {title} {{#{}}}\n", id.to_lowercase());
+            let k = text.find(&head).unwrap_or_else(|| panic!("{page}: no `{}`", head.trim()));
+            assert!(k > at, "{page}: {id} not in the index's order");
+            at = k;
+            let entry = &text[k..text[k + 1..].find("\n## ").map_or(text.len(), |j| k + 1 + j)];
+            assert!(entry.contains(&format!("](../img/examples/{id}.png)")) && entry.contains(&format!("]({id}.mo)")), "{page}: {id} without its picture or its download");
+            let o = overview.find(&format!("]({page}#{})", id.to_lowercase())).unwrap_or_else(|| panic!("docs/examples/index.md does not link {id}"));
+            assert!(o > listed, "docs/examples/index.md: {id} not in the index's order");
+            listed = o;
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, EXAMPLES.len(), "a theme of examples/index.json twice, or an example under no theme");
+}
+
+/// Traces of array elements, as rumoca names them (`z[1]`), in arithmetic too.
+#[test]
+fn traces_take_subscripts() {
+    let rec = Record { id: 0, time: vec![0.0, 1.0], names: vec!["z[1]".into(), "p.T[2,3]".into()], cols: vec![vec![1.0, 2.0], vec![3.0, 4.0]], inputs: vec![] };
+    let calc = |e: &str| { let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 }; c.sum().map(|v| match v { Val::Series(s) => s, Val::Num(x) => vec![x] }) };
+    assert_eq!(calc("z[1] * 2 + p.T[2, 3]"), Ok(vec![5.0, 8.0]));
+    assert!(calc("z[2]").is_err() && calc("z[1").is_err());
+}
+
+#[test]
+fn not_a_diagram_stays_text() {
+    let items = load(NOMOSIM_LIB);
+    assert_eq!(items.len(), 1);
+    assert_eq!(write(&items).unwrap(), NOMOSIM_LIB);
+}
+
+/// A tool (scripts/profile.sh): one of the compiler's ways in a loop, to be sampled. PROF = fresh (a
+/// compile in a session of its own), check (a check after an edit, in the kept session) or run;
+/// PROF_N times; PROF_MODEL an example's name.
+#[test]
+#[ignore]
+fn loops_a_way_of_the_compiler_to_be_sampled() {
+    let name = std::env::var("PROF_MODEL").unwrap_or("LevelControl".into());
+    let text = EXAMPLES.iter().find(|e| e.0 == name).unwrap().1;
+    let n: usize = std::env::var("PROF_N").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
+    let how = std::env::var("PROF").unwrap_or("fresh".into());
+    let t = |what: &str, at: std::time::Instant| eprintln!("  {what}: {:.2} s", at.elapsed().as_secs_f64());
+    // (once, before the loop: the libraries' classes and the kept session's first compile)
+    let at = std::time::Instant::now();
+    _ = MoLib::for_dir(None, &[]);
+    t("MoLib::for_dir, first", at);
+    if how != "fresh" {
+        let at = std::time::Instant::now();
+        _ = check_model(text, None, &[]);
+        t("first check", at);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    eprintln!("LOOP");
+    for i in 0..n {
+        let at = std::time::Instant::now();
+        match how.as_str() {
+            "fresh" => {
+                let p = prepare(&load(text), None, &[], true).unwrap();
+                let (all, model) = p.compiled();
+                let roots = roots_with_library(&p.root, &[]);
+                t("prepare", at);
+                let at = std::time::Instant::now();
+                rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&all, "diagram.mo").unwrap_or_else(|e| panic!("{e:#}"));
+                t("compile_str", at);
+            }
+            // (an edit: the text changes, as a moved part's does)
+            // (an edit: a parameter's value)
+            "check" => _ = check_model(&text.replacen("Ti = 200", &format!("Ti = {}", 201 + i), 1), None, &[]).map_err(|e| panic!("{e:?}")),
+            _ => _ = simulate(&load(text)).unwrap_or_else(|e| panic!("{e}")),
+        }
+        t(&how, at);
+    }
+}
+
+/// A library of GitHub's as typed (owner/repo, its page's address, a tag's page) and as listed.
+#[test]
+fn a_library_of_github_s_is_named_as_typed_and_as_listed() {
+    let some = |o: &str, r: &str, v: Option<&str>| Ok((o.to_string(), r.to_string(), v.map(str::to_string)));
+    assert_eq!(github_source("modelica/PlanarMechanics"), some("modelica", "PlanarMechanics", None));
+    assert_eq!(github_source(" https://github.com/modelica/PlanarMechanics/ "), some("modelica", "PlanarMechanics", None));
+    assert_eq!(github_source("https://github.com/modelica/PlanarMechanics.git"), some("modelica", "PlanarMechanics", None));
+    assert_eq!(github_source("github.com/a/b/tree/v1.6.0"), some("a", "b", Some("v1.6.0")));
+    assert_eq!(github_source("https://github.com/a/b/releases/tag/v1.6.0"), some("a", "b", Some("v1.6.0")));
+    assert_eq!(github_source("https://github.com/a/b/commit/0123abc"), some("a", "b", Some("0123abc")));
+    assert_eq!(github_source("a/b@release/1.x"), some("a", "b", Some("release/1.x")));
+    assert_eq!(github_source("github:a/b@v1"), some("a", "b", Some("v1")));
+    assert_eq!(github_source("https://github.com/a/b?tab=readme-ov-file#readme"), some("a", "b", None));
+    assert!(github_source("just-a-name").is_err() && github_source("a/b@../../x").is_err() && github_source("a/..").is_err() && github_source("").is_err());
+    let g = github_entry("github:a/b@v1.6.0").unwrap();
+    assert_eq!((g.owner.as_str(), g.repo.as_str(), g.reference.as_str(), g.entry().as_str()), ("a", "b", "v1.6.0", "github:a/b@v1.6.0"));
+    // (two refs, two folders: a branch `feature/x` is not `feature_x`'s)
+    let at = |e: &str| github_folder(e).unwrap();
+    assert_ne!(at("github:a/b@feature/x"), at("github:a/b@feature_x"));
+    assert_eq!(at("github:a/b@feature/x").parent(), at("github:a/b@feature_x").parent());
+    // (a folder's path, a way out of the store: none)
+    assert!(github_entry("/some/folder").is_none() && github_entry("github:a/b").is_none());
+    assert!(github_entry("github:../b@v1").is_none() && github_entry("github:a/b@../../etc").is_none() && github_entry("github:a/b@/abs").is_none());
+    // (the command line's: one meant as GitHub's without its version is said, not taken for a folder)
+    assert!(github_installed("github:a/b").is_err() && github_installed("/some/folder") == Ok(None));
+    // (a folder's page: the version is the one offered that its path begins with; a branch with a slash stays)
+    let offers = ["v1".to_string(), "main".to_string()];
+    assert_eq!(offered("github.com/a/b/tree/main/src", "main/src", &offers), Some("main".to_string()));
+    assert!(offered("github.com/a/b/tree/main", "main", &offers).is_none() && offered("github.com/a/b/tree/release/1.x", "release/1.x", &offers).is_none() && offered("a/b@main/src", "main/src", &offers).is_none());
+}
+
+/// A library folder's packages with their versions (the folder's name, else the package's own
+/// annotation); of two versions side by side the highest is the one read and compiled.
+#[test]
+fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
+    let root = std::env::temp_dir().join(format!("nomosim-libs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let put = |rel: &str, text: &str| {
+        let f = root.join(rel);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    };
+    put("Lib 1.0.0/package.mo", "within;\npackage Lib\n  model Old\n    Real x = 1;\n  end Old;\n  model A\n    Real x = 1;\n  end A;\n  annotation(version = \"1.0.0\");\nend Lib;\n");
+    put("Lib 2.0.0/package.mo", "within;\npackage Lib\n  model A\n    Real x = 2;\n  end A;\n  annotation(version = \"2.0.0\", conversion(noneFromVersion = \"1.5.0\", noneFromVersion = \"1.6.0\"));\nend Lib;\n");
+    put("Other/package.mo", "within;\npackage Other\n  model B\n    Real y = 3;\n  end B;\n  annotation(version = \"0.3\");\nend Other;\n");
+    put("Single.mo", "within;\npackage Single\n  model C\n    Real z = 4;\n  end C;\nend Single;\n");
+    put(".git/Hidden/package.mo", "within;\npackage Hidden\nend Hidden;\n");
+    let found: Vec<(String, String)> = packages_in(&root).into_iter().map(|p| (p.name, p.version)).collect();
+    let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(found, [s("Lib", "2.0.0"), s("Lib", "1.0.0"), s("Other", "0.3"), s("Single", "")]);
+    assert_eq!(loaded_roots(&[root.clone()]), [root.join("Lib 2.0.0"), root.join("Other"), root.join("Single.mo")]);
+    // (a file of two top-level classes claims both, as the compiler takes it: a later folder's package of the second's name is not loaded beside it)
+    let two = root.with_extension("two");
+    std::fs::create_dir_all(two.join("b").join("Second")).unwrap();
+    std::fs::create_dir_all(two.join("a")).unwrap();
+    std::fs::write(two.join("a").join("Two.mo"), "within;\npackage First\nend First;\npackage Second\n  model Y\n    Real y = 1;\n  end Y;\nend Second;\n").unwrap();
+    std::fs::write(two.join("b").join("Second").join("package.mo"), "within;\npackage Second\n  model Z\n    Real z = 1;\n  end Z;\nend Second;\n").unwrap();
+    assert_eq!(loaded_roots(&[two.join("a"), two.join("b")]), [two.join("a").join("Two.mo")]);
+    assert!(MoLib::for_dir(None, &[two.join("a"), two.join("b")]).find("Second.Z").is_none() && check_model("model M\n  Second.Y u;\nend M;\n", None, &[two.join("a"), two.join("b")]).is_ok());
+    let _ = std::fs::remove_dir_all(&two);
+    // (a folder that is a package itself; a repository with its packages one level down)
+    assert_eq!(packages_in(&root.join("Other")).len(), 1);
+    put("wrapped/src/Deep/package.mo", "within;\npackage Deep\n  model D\n    Real x = 1;\n  end D;\n  annotation(version = \"7\");\nend Deep;\n");
+    assert_eq!(packages_in(&root.join("wrapped")).into_iter().map(|p| (p.name, p.version)).collect::<Vec<_>>(), [s("Deep", "7")]);
+    // (Open class takes a class from the package that is loaded: the one a level down, the higher version)
+    let from = |q: &str, libs: &[std::path::PathBuf]| class_file(q, None, libs, "").and_then(|f| origin_of(&f)).and_then(|o| o.file);
+    assert_eq!(from("Deep.D", &[root.join("wrapped")]), Some(root.join("wrapped/src/Deep/package.mo")));
+    assert_eq!(from("Lib.A", &[root.clone()]), Some(root.join("Lib 2.0.0/package.mo")));
+    // (a loose model at its top beside it: both, the library a level down is not left out for it)
+    put("wrapped/Demo.mo", "within;\nmodel Demo\n  Real x = 1;\nend Demo;\n");
+    assert_eq!(packages_in(&root.join("wrapped")).into_iter().map(|p| p.name).collect::<Vec<_>>(), ["Deep", "Demo"]);
+    std::fs::remove_dir_all(root.join("wrapped")).unwrap();
+    let lib = MoLib::for_dir(None, &[root.clone()]);
+    assert!(lib.find("Lib.A").is_some() && lib.find("Lib.Old").is_none() && lib.find("Other.B").is_some() && lib.find("Single.C").is_some());
+    let model = "model M\n  Lib.A a;\n  Other.B b;\n  annotation(uses(Lib(version = \"2.0.0\"), Other(version = \"0.3\"), Modelica(version = \"4.1.0\")));\nend M;\n";
+    let r = check_model(model, None, &[root.clone()]);
+    assert!(r.is_ok(), "{r:?}");
+    assert!(check_model(&model.replace("Lib.A a", "Lib.Old a"), None, &[root.clone()]).is_err());
+    // its `uses` against what is loaded
+    assert_eq!(uses_of(model), [s("Lib", "2.0.0"), s("Other", "0.3"), s("Modelica", "4.1.0")]);
+    assert!(version_findings(model, &[root.clone()], &|_| false).is_empty());
+    let said = |m: &str| version_findings(m, &[root.clone()], &|_| false).into_iter().map(|f| (f.error, f.message)).collect::<Vec<_>>();
+    // (another version: said; one the loaded library stands in for: not)
+    assert_eq!(said(&model.replace("\"2.0.0\"", "\"1.0.0\"")), [(false, "this model is made for Lib 1.0.0; loaded is Lib 2.0.0 (Modelica Libraries…)".to_string())]);
+    assert!(said(&model.replace("\"2.0.0\"", "\"1.6.0\"")).is_empty());
+    assert_eq!(said(&model.replace("Other(version", "Missing(version")), [(false, "this model uses the library Missing 0.3, which is not among the libraries (Modelica Libraries…)".to_string())]);
+    assert_eq!(said(&model.replace("\"4.1.0\"", "\"3.2.3\"")), [(false, "this model is made for Modelica 3.2.3; this nomosim has Modelica 4.1.0".to_string())]);
+    // (the Nomosim library as built in: a model of an older one reads as it is, of a newer one not)
+    let ours = env!("CARGO_PKG_VERSION");
+    assert!(said(&format!("model N\n  annotation(uses(Nomosim(version = \"{ours}\")));\nend N;\n")).is_empty());
+    assert!(said("model N\n  annotation(uses(Nomosim(version = \"0.0.1\")));\nend N;\n").is_empty());
+    assert_eq!(said("model N\n  annotation(uses(Nomosim(version = \"99.0.0\")));\nend N;\n").len(), 1);
+    // (a library without a version: nothing to hold against)
+    assert!(said("model N\n  Single.C c;\n  annotation(uses(Single(version = \"1\")));\nend N;\n").is_empty());
+    // (a model without an annotation: what a class after it in the file says is not its)
+    let two = "model M\n  Lib.A a;\nend M;\nmodel Later\n  annotation(uses(Lib(version = \"1.0.0\")), experiment(StopTime = 7));\nend Later;\n";
+    assert!(uses_of(two).is_empty() && version_findings(two, &[root.clone()], &|_| false).is_empty());
+    // the versions a model's text names, written as its `uses` and read back
+    let plain = "model M\n  Lib.A a;\n  Nomosim.Automation.Control.PIDController c;\n  Modelica.Blocks.Sources.Constant k(k = 1);\nend M;\n";
+    let uses = uses_for(plain, &[root.clone()]);
+    assert_eq!(uses, [s("Lib", "2.0.0"), s("Nomosim", ours), s("Modelica", "4.1.0")]);
+    let with = set_uses(plain, &uses).unwrap();
+    assert!(with.contains(&format!("  annotation(uses(Lib(version = \"2.0.0\"), Nomosim(version = \"{ours}\"), Modelica(version = \"4.1.0\")));\nend M;")), "{with}");
+    assert_eq!(uses_of(&with), uses);
+    // (beside an experiment; set again: replaced, one that is no longer named gone; none: taken out)
+    let exp = plain.replace("end M;", "  annotation(experiment(StopTime = 10));\nend M;");
+    let both = set_uses(&exp, &uses[..1]).unwrap();
+    assert!(both.contains("annotation(uses(Lib(version = \"2.0.0\")), experiment(StopTime = 10));"), "{both}");
+    let again = set_uses(&both, &[s("Other", "0.3")]).unwrap();
+    assert!(again.contains("annotation(uses(Other(version = \"0.3\")), experiment(StopTime = 10));"), "{again}");
+    assert_eq!(set_uses(&again, &[]).unwrap(), exp);
+    // (as another tool spaced it: no empty `uses()` left)
+    assert_eq!(set_uses("model M\n  annotation (\n    uses(Lib(version=\"1\")),\n    experiment(StopTime=1));\nend M;\n", &[]).unwrap(), "model M\n  annotation (\n    experiment(StopTime=1));\nend M;\n");
+    assert_eq!(set_uses("model M\n  annotation (experiment(StopTime=1),uses(Lib(version=\"1\")));\nend M;\n", &[]).unwrap(), "model M\n  annotation (experiment(StopTime=1));\nend M;\n");
+    assert_eq!(set_uses("model M\n  annotation (uses(Lib(version=\"1\")));\nend M;\n", &[]).unwrap(), "model M\nend M;\n");
+    // (the same letters in a class after the model: the model's own goes, those stay)
+    assert_eq!(set_uses("model M\n  annotation(uses(Lib(version=\"1\")));\nend M;\nmodel N \"uses() of none\"\nend N;\n", &[]).unwrap(), "model M\nend M;\nmodel N \"uses() of none\"\nend N;\n");
+    // (a library its `uses` names and its text no longer: not recorded again)
+    assert_eq!(uses_for(&set_uses(plain, &[s("Other", "0.3")]).unwrap(), &[root.clone()]), uses);
+    // (one its text still names and none is loaded for, not installed here: kept as it says it)
+    let away = set_uses(&plain.replace("  Lib.A a;\n", "  Lib.A a;\n  Away.B b;\n"), &[s("Away", "3.1")]).unwrap();
+    assert_eq!(uses_for(&away, &[root.clone()]), [uses.clone(), vec![s("Away", "3.1")]].concat());
+    // (a package two library folders have: the first folder's alone, as the compiler takes it)
+    let second = root.with_extension("second");
+    std::fs::create_dir_all(second.join("Lib")).unwrap();
+    std::fs::write(second.join("Lib/package.mo"), "within;\npackage Lib\n  model Only\n    Real x = 1;\n  end Only;\nend Lib;\n").unwrap();
+    // (and the folder's other packages are loaded: not the folder skipped whole for the one)
+    std::fs::create_dir_all(second.join("Extra")).unwrap();
+    std::fs::write(second.join("Extra/package.mo"), "within;\npackage Extra\n  model X\n    Real x = 1;\n  end X;\nend Extra;\n").unwrap();
+    let two = MoLib::for_dir(None, &[root.clone(), second.clone()]);
+    assert!(two.find("Lib.A").is_some() && two.find("Lib.Only").is_none() && two.find("Extra.X").is_some());
+    assert!(check_model("model M\n  Lib.Only a;\nend M;\n", None, &[root.clone(), second.clone()]).is_err());
+    let r = check_model("model M\n  Lib.A a;\n  Extra.X x;\n  Single.C c;\nend M;\n", None, &[root.clone(), second.clone()]);
+    assert!(r.is_ok(), "{r:?}");
+    // (the loaded Lib says no version: the one of the Lib it hides is not recorded for it)
+    assert_eq!(uses_for(plain, &[second.clone(), root.clone()]), uses[1..].to_vec());
+    let _ = std::fs::remove_dir_all(&second);
+    // (a Nomosim library in a versioned folder stands in for the bundled one, as the compiler takes it)
+    std::fs::create_dir_all(second.join("Nomosim 99.0.0")).unwrap();
+    std::fs::write(second.join("Nomosim 99.0.0/package.mo"), "within;\npackage Nomosim\n  model Mine\n    Real x = 1;\n  end Mine;\nend Nomosim;\n").unwrap();
+    assert_eq!(nomosim_lib_in(&[root.clone(), second.clone()]), Some(second.join("Nomosim 99.0.0").join("package.mo")));
+    let ours_too = MoLib::for_dir(None, &[second.clone()]);
+    assert!(ours_too.find("Nomosim.Mine").is_some() && ours_too.find("Nomosim.Automation.Control.PIDController").is_none());
+    let _ = std::fs::remove_dir_all(&second);
+    // (a class of a library names its own library not; a version is written as a string, whatever is in it)
+    assert!(uses_for("within Lib.Sub;\nmodel M\n  Lib.A a;\nend M;\n", &[root.clone()]).is_empty());
+    assert_eq!(uses_of(&set_uses(plain, &[s("Lib", "2\"), X(y = \"")]).unwrap()), [s("Lib", "2\"), X(y = \"")]);
+    assert_eq!(set_uses(&with, &[]).unwrap(), plain);
+    assert!(syntax(&with).is_empty() && syntax(&both).is_empty());
+    // (a diagram read and written keeps it)
+    assert_eq!(uses_of(&write(&load(&with)).unwrap()), uses);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The Nomosim library says its version, nomosim's own: scripts/library.py writes it (run it
+/// when the version changes).
+#[test]
+fn the_nomosim_library_says_nomosim_s_version() {
+    assert!(NOMOSIM_LIB.contains(&format!("  annotation(version = \"{}\", uses(Modelica(version = \"4.1.0\")));\nend Nomosim;", env!("CARGO_PKG_VERSION"))));
+    let all = libraries_in(&std::env::temp_dir().join("nomosim-no-store"), &[]);
+    let builtin: Vec<(String, String)> = all.iter().filter(|l| l.scope == "builtin").flat_map(|l| l.packages.iter().map(|p| (p.name.clone(), p.version.clone()))).collect();
+    // (this computer's own library folder with a copy of the Nomosim library: that one is listed, not the built-in)
+    let copied = nomosim_lib_in(&user_libraries().into_iter().collect::<Vec<_>>()).is_some();
+    assert!(copied || builtin.contains(&("Nomosim".to_string(), env!("CARGO_PKG_VERSION").to_string())), "{builtin:?}");
+    assert!(builtin.contains(&("Modelica".to_string(), "4.1.0".to_string())), "{builtin:?}");
+}
+
+/// A repository's archive installed as a library: its packages in the store, listed with the
+/// project that names it; no link followed, no file outside its folder, none without a package.
+#[test]
+fn a_repository_s_archive_is_installed_as_a_library() {
+    fn archive(files: &[(&str, &str)], raw: Option<&str>) -> Vec<u8> {
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(vec![], flate2::Compression::fast()));
+        for (path, text) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(text.len() as u64);
+            h.set_mode(0o644);
+            b.append_data(&mut h, path, text.as_bytes()).unwrap();
+        }
+        // (a link, and a path that leaves the folder: written as they are)
+        let mut l = tar::Header::new_gnu();
+        l.set_entry_type(tar::EntryType::Symlink);
+        l.set_size(0);
+        b.append_link(&mut l, "repo-v1/Lib/link.mo", "/etc/passwd").unwrap();
+        if let Some(path) = raw {
+            let mut h = tar::Header::new_gnu();
+            h.as_gnu_mut().unwrap().name[..path.len()].copy_from_slice(path.as_bytes());
+            h.set_size(1);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append(&h, &b"x"[..]).unwrap();
+        }
+        b.into_inner().unwrap().finish().unwrap()
+    }
+    let store = std::env::temp_dir().join(format!("nomosim-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store);
+    let g = github_entry("github:someone/repo@v1").unwrap();
+    let lib = "within;\npackage Lib\n  model A\n    Real x = 1;\n  end A;\n  annotation(version = \"1.0.0\");\nend Lib;\n";
+    let dir = install_archive(&store, &g, &archive(&[("repo-v1/README.md", "hello"), ("repo-v1/Lib/package.mo", lib), ("repo-v1/Lib/Resources/data.txt", "1 2 3"),
+        ("repo-v1/docs/guide.txt", "…"), ("repo-v1/tests/unit/TestLib/package.mo", "within;\npackage TestLib\nend TestLib;\n"), ("repo-v1/tools/Loose.mo.txt", "x")], None)).unwrap();
+    assert_eq!(dir, store.join("github").join("someone").join("repo").join("v1"));
+    assert!(dir.join("Lib/Resources/data.txt").is_file() && dir.join("README.md").is_file() && !dir.join("Lib/link.mo").exists());
+    // (the library's packages and what says whose it is: not the repository's tests, documents and tools)
+    assert!(!dir.join("docs").exists() && !dir.join("tests").exists() && !dir.join("tools").exists());
+    assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+    let entry = g.entry();
+    assert_eq!(library_folders_in(&store, &[entry.clone()])[0], dir);
+    let listed = libraries_in(&store, &[entry.clone(), "/no/such/folder".into()]);
+    let first = &listed[0];
+    assert_eq!((first.scope, first.source.as_deref(), first.reference.as_deref(), first.missing), ("project", Some("someone/repo"), Some("v1"), false));
+    assert_eq!(first.packages.iter().map(|p| (p.name.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("Lib", "1.0.0")]);
+    assert!(listed[1].missing && listed[1].packages.is_empty());
+    assert!(check_model("model M\n  Lib.A a;\nend M;\n", None, &library_folders_in(&store, &[entry.clone()])).is_ok());
+    // (listed for every project: after the project's own; the same package there: hidden)
+    let other = github_entry("github:someone/repo@v2").unwrap();
+    install_archive(&store, &other, &archive(&[("repo-v2/Lib/package.mo", &lib.replace("1.0.0", "2.0.0"))], None)).unwrap();
+    // (a list is changed by what is to change, in the list as it is kept then: another window's
+    // entry added meanwhile stays)
+    let c = |add: Option<&str>, remove: Option<&str>, replace: Option<(&str, &str)>| ListChange { add: add.map(str::to_string), remove: remove.map(str::to_string), replace: replace.map(|(a, b)| (a.to_string(), b.to_string())) };
+    let l = |e: &[&str]| e.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let ch = |list: &[&str], c: &ListChange| changed_list(l(list), c);
+    assert_eq!(ch(&["a", "b"], &c(Some("c"), None, None)), Ok(l(&["a", "b", "c"])));
+    assert_eq!(ch(&["a", "b"], &c(Some("a"), None, None)), Ok(l(&["a", "b"])));
+    assert_eq!(ch(&["a", "b", "c"], &c(None, Some("b"), None)), Ok(l(&["a", "c"])));
+    assert_eq!(ch(&["a", "b", "c"], &c(None, None, Some(("b", "x")))), Ok(l(&["a", "x", "c"])));
+    // (put in the place of one beside itself: once)
+    assert_eq!(ch(&["x", "b"], &c(None, None, Some(("b", "x")))), Ok(l(&["x"])));
+    // (in the place of one that is gone meanwhile, another window took it out or chose another
+    // version: refused, not put in the place of another version of that repository listed on purpose)
+    assert!(ch(&["github:o/r@v2"], &c(None, None, Some(("github:o/r@v1", "github:o/r@v3")))).unwrap_err().contains("o/r@v1 is no longer in the list"));
+    assert!(change_user_entries_in(&store, &c(None, None, Some(("/gone", "/new")))).is_err() && user_entries_in(&store).is_empty());
+    assert_eq!(change_user_entries_in(&store, &c(Some("/one"), None, None)).unwrap(), l(&["/one"]));
+    assert_eq!(change_user_entries_in(&store, &c(Some("/two"), None, None)).unwrap(), l(&["/one", "/two"]));
+    assert_eq!(change_user_entries_in(&store, &c(None, Some("/one"), None)).unwrap(), l(&["/two"]));
+    assert_eq!(user_entries_in(&store), l(&["/two"]));
+    set_user_entries_in(&store, &[other.entry()]).unwrap();
+    let both = libraries_in(&store, &[entry.clone()]);
+    assert_eq!(both.iter().map(|l| (l.scope, l.hidden.len())).take(2).collect::<Vec<_>>(), [("project", 0), ("user", 1)]);
+    assert_eq!(library_folders_in(&store, &[]).first(), Some(&store.join("github").join("someone").join("repo").join("v2")));
+    // (a model that asks for the other version: said)
+    let asks = "model M\n  Lib.A a;\n  annotation(uses(Lib(version = \"2.0.0\")));\nend M;\n";
+    assert_eq!(version_findings(asks, &library_folders_in(&store, &[entry.clone()]), &|_| false).len(), 1);
+    assert!(version_findings(asks, &library_folders_in(&store, &[]), &|_| false).is_empty());
+    // installed again: replaced; refused ones leave what is there
+    install_archive(&store, &g, &archive(&[("repo-v1/Lib/package.mo", &lib.replace("1.0.0", "1.0.1"))], None)).unwrap();
+    assert_eq!(packages_in(&dir)[0].version, "1.0.1");
+    assert!(!dir.join("README.md").exists());
+    assert!(install_archive(&store, &g, &archive(&[("repo-v1/README.md", "no package here")], None)).unwrap_err().contains("holds no Modelica package"));
+    assert!(install_archive(&store, &g, &archive(&[("repo-v1/Lib/package.mo", lib)], Some("repo-v1/../../../evil.mo"))).unwrap_err().contains("outside its folder"));
+    assert_eq!(packages_in(&dir)[0].version, "1.0.1");
+    assert!(!store.join("github").join("evil.mo").exists() && !store.join("evil.mo").exists());
+    // (a repository that is a package itself: named by its class, not by its tag's folder)
+    let whole = github_entry("github:someone/whole@v3.0").unwrap();
+    let at = install_archive(&store, &whole, &archive(&[("whole-v3.0/package.mo", lib), ("whole-v3.0/README.md", "hello")], None)).unwrap();
+    assert_eq!(packages_in(&at).iter().map(|p| (p.name.as_str(), p.version.as_str())).collect::<Vec<_>>(), [("Lib", "1.0.0")]);
+    assert!(at.join("Lib").join("README.md").is_file());
+    let r = check_model("model M\n  Lib.A a;\nend M;\n", None, &library_folders_in(&store, &[whole.entry()]));
+    assert!(r.is_ok(), "{r:?}");
+    // (one whose package has a quoted name with a path in it: refused, its folder is the name's)
+    let sly = github_entry("github:someone/sly@v1").unwrap();
+    let said = install_archive(&store, &sly, &archive(&[("sly-v1/package.mo", "within;\npackage 'a/../../../b'\nend 'a/../../../b';\n")], None)).unwrap_err();
+    assert!(said.contains("no folder's name"), "{said}");
+    // (one whose package.mo does not parse: in a folder of the repository's name, not the unpacking folder's)
+    let odd = github_entry("github:someone/odd@v1").unwrap();
+    let at = install_archive(&store, &odd, &archive(&[("odd-v1/package.mo", "this is no Modelica")], None)).unwrap();
+    assert!(at.join("odd").join("package.mo").is_file());
+    // (a listed library that is not installed is said, a listed folder that is not found too;
+    // neither is a folder a compile is given)
+    let said = not_installed(&["github:someone/not-installed-here@v0".into(), "/no/such/folder".into()]);
+    // (this computer's own list for every project may name more)
+    assert!(said.iter().filter(|f| !f.error && f.message.contains("someone/not-installed-here@v0 is listed and not installed")).count() == 1, "{said:?}");
+    assert!(said.iter().filter(|f| !f.error && f.message.contains("/no/such/folder is listed and not found")).count() == 1, "{said:?}");
+    assert!(library_folders_in(&store, &["/no/such/folder".into(), "github:someone/not-installed-here@v0".into()]).iter().all(|f| f.is_dir()));
+    // (a package of the diagram's own folder is no library of the lists: its `uses` is not held against them)
+    assert!(version_findings("model N\n  annotation(uses(Mine(version = \"1\")));\nend N;\n", &[], &|n| n == "Mine").is_empty());
+    assert_eq!(version_findings("model N\n  annotation(uses(Mine(version = \"1\")));\nend N;\n", &[], &|_| false).len(), 1);
+    uninstall(&store, &g).unwrap();
+    assert!(!dir.exists() && store.join("github").join("someone").join("repo").join("v2").is_dir());
+    assert!(libraries_in(&store, &[entry])[0].missing);
+    let _ = std::fs::remove_dir_all(&store);
+}
+
+/// A start tells what it is doing, in order, before its run is there: the page's progress line.
+#[test]
+fn a_start_tells_its_phases() {
+    let said = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+    let to = said.clone();
+    let st = start_telling(&load(TANK), None, &[], 0.0, false, None, |_| {}, Arc::new(move |p| to.lock().unwrap().push(p))).unwrap();
+    // (all told by the time the start answers: none comes late into the next start's line)
+    assert_eq!(*said.lock().unwrap(), ["read", "compile", "build"]);
+    stop_run(st.id);
+    // (a model that does not compile: told as far as it came)
+    said.lock().unwrap().clear();
+    let to = said.clone();
+    let broken = load(&TANK.replace("Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Pumps.NoSuchPump pump"));
+    assert!(start_telling(&broken, None, &[], 0.0, false, None, |_| {}, Arc::new(move |p| to.lock().unwrap().push(p))).is_err());
+    assert!(said.lock().unwrap().first() == Some(&"read") && !said.lock().unwrap().contains(&"build"), "{:?}", said.lock().unwrap());
+}

@@ -1,0 +1,111 @@
+//! Modelica diagrams (`.mo`): a model's placed components and its connections as items, the rest
+//! of the file as raw text, written back changing only what was edited; and symbols of library
+//! classes drawn from their Icon annotations.
+//!
+//! Canvas units: 1 Modelica unit = 8, y downward (the usual 2-unit Modelica grid is nomospice's 16). A
+//! class's icon (±100) is drawn at ±80, the size of a component placed with extent ±10.
+
+use crate::schematic::{xform, Item, Pin, SymbolDef};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+// Its parts, each using those before it: the text read (syntax), a diagram loaded and written
+// (diagram), SPICE blocks, the classes it can name (molib), its edits (edit), what the compiler gets
+// (prepare); then what is done with that: checks, runs, class files, linearization, the code
+// export, and previews (small runs). All of them one namespace, `modelica::`.
+mod syntax;
+mod diagram;
+mod spice_block;
+mod molib;
+mod edit;
+mod prepare;
+mod check;
+mod run;
+mod class_file;
+mod linearize;
+mod export;
+mod preview;
+mod libs;
+#[cfg(test)]
+pub(crate) mod tests;
+
+pub use syntax::*;
+pub use diagram::*;
+pub use spice_block::*;
+pub use molib::*;
+pub use edit::*;
+pub use prepare::*;
+pub use check::*;
+pub use run::*;
+pub use class_file::*;
+pub use linearize::*;
+pub use export::*;
+pub use preview::*;
+pub use libs::*;
+
+const K: f64 = 8.0;
+
+/// The bundled process library.
+pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
+
+/// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
+/// a new one goes at the end). Their themes and titles: [example_index].
+pub const EXAMPLES: [(&str, &str); 38] = [
+    ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
+    ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
+    ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
+    ("PressureReducingStation", include_str!("../../examples/PressureReducingStation.mo")),
+    ("SteamBoiler", include_str!("../../examples/SteamBoiler.mo")),
+    ("LevelControl", include_str!("../../examples/LevelControl.mo")),
+    ("HeatPump", include_str!("../../examples/HeatPump.mo")),
+    ("LevelControlFeedforward", include_str!("../../examples/LevelControlFeedforward.mo")),
+    ("SplitRangeTemperature", include_str!("../../examples/SplitRangeTemperature.mo")),
+    ("FlowControlWithOverride", include_str!("../../examples/FlowControlWithOverride.mo")),
+    ("RatioControl", include_str!("../../examples/RatioControl.mo")),
+    ("TwoPointTemperature", include_str!("../../examples/TwoPointTemperature.mo")),
+    ("TemperedWaterStation", include_str!("../../examples/TemperedWaterStation.mo")),
+    ("FlowMeasuringRun", include_str!("../../examples/FlowMeasuringRun.mo")),
+    ("SemiBatchReactor", include_str!("../../examples/SemiBatchReactor.mo")),
+    ("GasTurbine", include_str!("../../examples/GasTurbine.mo")),
+    ("OilCooler", include_str!("../../examples/OilCooler.mo")),
+    ("DistillationColumn", include_str!("../../examples/DistillationColumn.mo")),
+    ("PumpDryRunProtection", include_str!("../../examples/PumpDryRunProtection.mo")),
+    ("HeaterTrip2oo3", include_str!("../../examples/HeaterTrip2oo3.mo")),
+    ("BatchSequence", include_str!("../../examples/BatchSequence.mo")),
+    ("TemperatureTransmitter", include_str!("../../examples/TemperatureTransmitter.mo")),
+    ("LevelControlNoisy", include_str!("../../examples/LevelControlNoisy.mo")),
+    ("HotWaterStorage", include_str!("../../examples/HotWaterStorage.mo")),
+    ("RoomHeating", include_str!("../../examples/RoomHeating.mo")),
+    ("DistrictHeatingLine", include_str!("../../examples/DistrictHeatingLine.mo")),
+    ("BuildingWaterSupply", include_str!("../../examples/BuildingWaterSupply.mo")),
+    ("CoolingWaterLoop", include_str!("../../examples/CoolingWaterLoop.mo")),
+    ("AirSourceHeatPump", include_str!("../../examples/AirSourceHeatPump.mo")),
+    ("HybridHeating", include_str!("../../examples/HybridHeating.mo")),
+    ("LevelMPC", include_str!("../../examples/LevelMPC.mo")),
+    ("LevelLinearMPC", include_str!("../../examples/LevelLinearMPC.mo")),
+    ("LevelMPCPlant", include_str!("../../examples/LevelMPCPlant.mo")),
+    ("ApcTank", include_str!("../../examples/ApcTank.mo")),
+    ("IdentTankTwin", include_str!("../../examples/IdentTankTwin.mo")),
+    ("IdentTank", include_str!("../../examples/IdentTank.mo")),
+    ("FiltrationStation", include_str!("../../examples/FiltrationStation.mo")),
+    ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
+];
+
+/// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
+/// (theme, name, title) each.
+pub fn example_index() -> Vec<(String, String, String)> {
+    #[derive(serde::Deserialize)]
+    struct Theme {
+        theme: String,
+        examples: Vec<Example>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Example {
+        name: String,
+        title: String,
+    }
+    let themes: Vec<Theme> = serde_json::from_str(include_str!("../../examples/index.json")).unwrap_or_default(); // (a test reads it)
+    themes.into_iter().flat_map(|t| t.examples.into_iter().map(move |e| (t.theme.clone(), e.name, e.title))).collect()
+}

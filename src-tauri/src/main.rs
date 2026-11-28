@@ -1,0 +1,2911 @@
+// Prevents an extra console window on Windows in release.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+// (the compiler allocates much, on all cores: Windows' own heap makes it twice as slow)
+#[cfg(windows)]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+mod curves;
+mod linear;
+mod git;
+mod ident;
+mod laplace;
+mod layout;
+mod library;
+mod mcp;
+mod modelica;
+mod ngspice;
+mod coupling;
+mod opcua;
+mod profinet;
+mod schematic;
+mod st;
+mod plcopen;
+mod apc;
+
+use schematic::{Item, Library, Netlist, SymbolDef};
+use serde::Serialize;
+use std::sync::Mutex;
+
+struct Lib(Mutex<Library>);
+
+// Async commands run off the main thread (symbol lookup may hit the disk).
+#[tauri::command]
+///
+/// `mo`: for a Modelica diagram, whose names are Modelica classes first (a class `Filter` beside a
+/// Filter.asy is the class); `libraries`: its project's library folders.
+async fn symbols(window: tauri::Window, names: Vec<String>, dir: Option<String>, mo: Option<bool>, libraries: Option<Vec<String>>, scope: Option<String>, lib: tauri::State<'_, Lib>) -> Result<Vec<SymbolDef>, String> {
+    let at = dir.as_deref().map(std::path::Path::new);
+    // ponytail: the folder's and the library folders' .mo files are parsed on every request (the MSL once)
+    // (off the runtime's workers: the OPC UA coupling's tasks run there; the libraries' lists and
+    // folders are looked for there too, [lib_dirs]: a listed folder on a drive that is away answers late)
+    let found: Vec<SymbolDef> = if mo.unwrap_or(false) {
+        let (dir, names) = (dir.clone(), names.clone());
+        blocking(move || {
+            let libs = lib_dirs(libraries);
+            let m = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &libs);
+            names.iter().filter_map(|n| m.symbol_in(scope.as_deref().unwrap_or(""), n)).collect()
+        }).await?
+    } else {
+        vec![] // (a schematic's: its symbol files only)
+    };
+    let mut defs = {
+        let mut lib = lib.0.lock().unwrap_or_else(|e| e.into_inner());
+        lib.sync(); // library sources switched off: their symbols go
+        lib.set_dir(at, true); // a symbol saved there meanwhile counts
+        lib.news_for(window.label()); // (this window has them now)
+        if mo.unwrap_or(false) {
+            vec![] // (a diagram's names are Modelica classes only: one that does not resolve has no symbol, not an LTspice part's of its name)
+        } else {
+            // (from symbol files: loaded as asked for, the folder's, LTspice's, a library's)
+            names.iter().for_each(|n| _ = lib.get(n));
+            lib.defs.values().cloned().collect::<Vec<SymbolDef>>()
+        }
+    };
+    defs.extend(found);
+    Ok(defs)
+}
+
+/// The examples to offer, (theme, name, title) each: the Modelica diagrams by theme as the manual
+/// has them (`TankWithPlc.mo`: a name with its extension is a diagram's), then the circuits. Names only:
+/// `example` reads one when it is opened.
+#[tauri::command]
+fn examples() -> Vec<(String, String, String)> {
+    let mo = modelica::example_index().into_iter().map(|(theme, id, title)| (theme, format!("{id}.mo"), title));
+    mo.chain(schematic::EXAMPLES.iter().map(|(n, _)| ("Circuits".to_string(), n.to_string(), String::new()))).collect()
+}
+
+/// An example's items, by its name in `examples` (off the main thread: a diagram is parsed).
+#[tauri::command]
+async fn example(name: String) -> Result<Vec<Item>, String> {
+    match name.strip_suffix(".mo") {
+        Some(id) => modelica::EXAMPLES.iter().find(|(n, _)| *n == id).map(|(_, s)| modelica::load(s)),
+        None => schematic::EXAMPLES.iter().find(|(n, _)| *n == name).map(|(_, s)| schematic::parse_asc(s)),
+    }
+    .ok_or_else(|| format!("no example {name}"))
+}
+
+/// Off the main thread: reading an iCloud-evicted or network file can block for a while.
+#[tauri::command]
+/// The items, and whether the file was a netlist (a schematic of one directive holding it: the
+/// app saves it elsewhere, never over it).
+async fn open_asc(path: String) -> Result<(Vec<Item>, bool), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        Ok(schematic::load(&path, &bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+static SAVES: Mutex<()> = Mutex::new(());
+
+/// Write a uniquely named temp file next to the target, sync, rename: a full disk or crash never
+/// truncates the user's file. Mode, and on macOS xattrs (Finder tags) and ACLs, carry over (the
+/// temp file is private until then). Symlinks are written through; a file we may not write is
+/// refused like a plain write. Where a rename cannot preserve the file (hard
+/// links) or the folder is not writable, it falls back to an in-place write.
+fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let _serial = SAVES.lock().unwrap_or_else(|e| e.into_inner());
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let exists = path.exists();
+    if exists {
+        std::fs::OpenOptions::new().write(true).open(&path)?; // ownership, ACLs, read-only: as fs::write
+    }
+    #[cfg(unix)]
+    if std::fs::metadata(&path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1) {
+        return std::fs::write(&path, data); // a rename would split the hard link
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let prefix = format!("{name}.nomospice-");
+    if let Some(dir) = path.parent().filter(|_| !name.is_empty()) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefix) && is_stale(&e.path()) {
+                let _ = std::fs::remove_file(e.path()); // leftover of an interrupted save
+            }
+        }
+    }
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let mut tmp = path.clone().into_os_string();
+    tmp.push(format!(".nomospice-{}-{nanos}", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if exists {
+        // private until copy_metadata applies the original mode; a new file just follows the umask
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    }
+    let mut f = match opts.open(&tmp) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return std::fs::write(&path, data), // folder not writable
+        Err(e) => return Err(e),
+    };
+    let res = f.write_all(data).and_then(|_| f.sync_all()).and_then(|_| {
+        if exists {
+            copy_metadata(&path, &tmp)?;
+        }
+        std::fs::rename(&tmp, &path)
+    });
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Mode (via chmod, so the umask cannot strip group/other bits) and, on macOS, ACLs and
+/// xattrs such as Finder tags. The modification time stays the new one.
+fn copy_metadata(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::set_permissions(to, std::fs::metadata(from)?.permissions())?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_int, c_void, CString};
+        use std::os::unix::ffi::OsStrExt;
+        extern "C" {
+            fn copyfile(from: *const c_char, to: *const c_char, state: *mut c_void, flags: u32) -> c_int;
+        }
+        const COPYFILE_ACL: u32 = 1 << 0;
+        const COPYFILE_XATTR: u32 = 1 << 2;
+        let (a, b) = (CString::new(from.as_os_str().as_bytes())?, CString::new(to.as_os_str().as_bytes())?);
+        if unsafe { copyfile(a.as_ptr(), b.as_ptr(), std::ptr::null_mut(), COPYFILE_ACL | COPYFILE_XATTR) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Older than [`STALE`]: safe to treat as left behind by a dead process.
+fn is_stale(p: &std::path::Path) -> bool {
+    std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() > STALE)
+}
+
+#[tauri::command]
+async fn path_exists(path: String) -> bool {
+    std::path::Path::new(&path).exists()
+}
+
+#[tauri::command]
+async fn save_asc(app: tauri::AppHandle, path: String, items: Vec<Item>) -> Result<(), String> {
+    // (a symbol's name is how schematics place it: one word, not a built-in symbol's, which wins)
+    // (a file there already, opened and edited: written as asked)
+    let symbol = schematic::is_symbol(&path);
+    if symbol && !std::path::Path::new(&path).exists() {
+        let stem = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if stem.contains(char::is_whitespace) {
+            return Err(format!("“{stem}”: a symbol's name has no spaces (a schematic places it by name)"));
+        }
+        if schematic::builtin_symbol(&stem.to_lowercase()) {
+            return Err(format!("{stem} is a built-in symbol's name, which a placed {stem} would be: choose another"));
+        }
+    }
+    // (a symbol as one; Latin-1 like LTspice, UTF-16 if needed; Modelica in UTF-8; all off the
+    // async workers, as the reading of what it is)
+    let at = path.clone();
+    let told = blocking(move || {
+        // (a library's own file, opened as a class of it: the MSL's and an installed library's stay as they came)
+        if modelica::is_diagram(&at) && (modelica::within(std::path::Path::new(&at), modelica::msl_dir()) || modelica::installed_file(std::path::Path::new(&at))) {
+            return Err("this file is part of a library that is kept as it came (the Modelica Standard Library, a library installed from GitHub): Save As… for a copy of your own".into());
+        }
+        let data = if modelica::is_diagram(&at) {
+            modelica::write(&items)?.into_bytes()
+        } else {
+            schematic::encode(&if symbol { schematic::write_asy(&items) } else { schematic::write_asc(&items) })
+        };
+        write_atomic(std::path::Path::new(&at), &data).map_err(|e| e.to_string())?;
+        // (a class's copy, Open class: saved back into the file it came from, in place of the class)
+        let back = match modelica::is_diagram(&at).then(|| modelica::origin_of(std::path::Path::new(&at))).flatten() {
+            None => None,
+            Some(mut o) => {
+                // (the bundled Nomosim library: a library folder's, if one has it by now)
+                if o.file.is_none() {
+                    o.file = modelica::nomosim_lib_in(&lib_dirs(Some(o.libraries.iter().map(|l| l.to_string_lossy().into_owned()).collect())));
+                    if o.file.is_some() {
+                        modelica::set_origin(std::path::Path::new(&at), &o)?;
+                    }
+                }
+                let file = o.file.clone().ok_or(modelica::BUNDLED)?;
+                if modelica::within(&file, modelica::msl_dir()) {
+                    return Err(format!("{} is a class of the Modelica Standard Library, which is read only: saved in this copy only", o.class));
+                }
+                if modelica::installed_file(&file) {
+                    return Err(format!("{} is a class of a library installed from GitHub, which is kept as downloaded (a version listed is that version in every project): saved in this copy only", o.class));
+                }
+                let text = modelica::splice(&String::from_utf8_lossy(&data), &modelica::decode(&std::fs::read(&file).map_err(|e| e.to_string())?), &o.class)?;
+                write_atomic(&file, text.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))?;
+                Some(file)
+            }
+        };
+        // (a symbol; a diagram's folder model or SPICE block, which other diagrams place: their windows draw it anew)
+        Ok::<_, String>((symbol || modelica::is_diagram(&at) || modelica::is_spice_block(std::path::Path::new(&at)), back))
+    }).await??;
+    if told.0 {
+        symbols_changed(&app, &path);
+    }
+    // (a library's class changed: every window's parts of it anew)
+    if let Some(file) = told.1 {
+        symbols_changed(&app, &file.to_string_lossy());
+        use tauri::Emitter;
+        let _ = app.emit("libraries-changed", ());
+    }
+    Ok(())
+}
+
+/// A symbol was written (`path`): the windows of its folder draw and netlist it anew.
+fn symbols_changed(app: &tauri::AppHandle, path: &str) {
+    use tauri::Emitter;
+    let _ = app.emit("symbols-changed", path);
+}
+
+/// A block symbol for the schematic at `path` (`<name>.asy` beside it), from its port labels:
+/// placed in another schematic of that folder, it stands for this one. The folder's symbol of that
+/// name (any case) is written over if `replace`; else its file name comes back (None: written).
+#[tauri::command]
+async fn block_symbol(app: tauri::AppHandle, path: String, items: Vec<Item>, replace: bool) -> Result<Option<String>, String> {
+    let path = std::path::PathBuf::from(path);
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if schematic::builtin_symbol(&schematic::sym_key(&stem)) {
+        return Err(format!("{stem} is the name of a built-in symbol, which a placed {stem} would be: save the schematic under another name first"));
+    }
+    if stem.contains(char::is_whitespace) {
+        return Err(format!("“{stem}”: a symbol's name has no spaces (a schematic places it by name): save the schematic as e.g. {}.asc first", stem.split_whitespace().collect::<Vec<_>>().join("_")));
+    }
+    let data = schematic::encode(&schematic::block_asy(&items)?);
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = path.parent().unwrap_or(std::path::Path::new("."));
+        let there = schematic::folder_contents(dir).0.remove(&schematic::sym_key(&stem));
+        match there {
+            Some(p) if !replace => Ok(Some(p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())),
+            // (the one there: on a case-sensitive disk another case of it would not be the one used)
+            there => {
+                let to = there.unwrap_or_else(|| path.with_extension("asy"));
+                write_atomic(&to, &data).map_err(|e| e.to_string())?;
+                symbols_changed(&app, &to.to_string_lossy());
+                Ok(None)
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Live netlist for the UI; includes are resolved too, only to surface their warnings.
+/// SVG export (schematic, plots): only .svg files, written like a schematic save.
+#[tauri::command]
+async fn export_svg(path: String, svg: String) -> Result<(), String> {
+    if !path.to_lowercase().ends_with(".svg") {
+        return Err(format!("{path}: not an .svg file"));
+    }
+    tauri::async_runtime::spawn_blocking(move || write_atomic(std::path::Path::new(&path), svg.as_bytes()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn netlist(items: Vec<Item>, dir: Option<String>, lib: tauri::State<'_, Lib>) -> Result<Netlist, String> {
+    let mut nl = schematic::netlist(&items, &mut lib_at(&lib, dir.as_deref()));
+    schematic::prepare_warnings(&nl.text, dir.as_deref().map(std::path::Path::new), &mut nl.warnings);
+    Ok(nl)
+}
+
+#[derive(Serialize)]
+struct Sim {
+    netlist: Netlist,
+    /// What ngspice actually got (sensors, inlined includes): the log's line numbers refer to it.
+    simulated: String,
+    run: Option<ngspice::Run>,
+    log: Vec<String>,
+    /// What a root locus can vary: the schematic's .params and R/C/L parts (`schematic::sweepable`)
+    sweepable: Vec<String>,
+    /// The schematic folder's symbols changed since last asked (edited there): reload them
+    symbols: bool,
+    /// a Modelica diagram's coupling signals (a run's ticks hold their values in this order)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    signals: Vec<modelica::Signal>,
+    /// a Modelica run's variables' units (each plots in the pane of its unit)
+    #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
+    units: std::collections::HashMap<String, String>,
+    /// a Modelica run's signals that can be forced by hand: where each goes to, Boolean
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    forces: Vec<(String, bool)>,
+}
+
+/// The symbol library, set to the schematic's folder (its own .asy symbols): every netlisting goes
+/// through here, so none uses another document's folder.
+fn lib_at<'a>(lib: &'a Lib, dir: Option<&str>) -> std::sync::MutexGuard<'a, Library> {
+    let mut lib = lib.0.lock().unwrap_or_else(|e| e.into_inner());
+    lib.set_dir(dir.map(std::path::Path::new), false);
+    lib
+}
+
+/// A root locus loads one .pz deck after another. A sweep holds this lock for its whole run, so a
+/// simulation waits for it (one of the same window stops it first, via SWEEP_GEN; another window's
+/// waits for all of it); traces check the run id instead.
+static SWEEP: Mutex<()> = Mutex::new(());
+
+/// SWEEP, waited for while `stop` says go on (another window's run or sweep may hold it, for
+/// long); None: stopped meanwhile. (Polled by every waiter alike: none waits behind the others.)
+fn sweep_lock(stop: impl Fn() -> bool) -> Option<std::sync::MutexGuard<'static, ()>> {
+    loop {
+        match SWEEP.try_lock() {
+            Ok(g) => return Some(g),
+            Err(std::sync::TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if stop() => return None,
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+}
+/// Bumped to stop a running sweep at its next step (a new simulation, or the locus panel's Halt).
+static SWEEP_GEN: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
+/// Window `who`'s sweep generation; `bump`: moved on first (its running sweep stops).
+fn sweep_gen(who: &str, bump: bool) -> u64 {
+    let Ok(mut g) = SWEEP_GEN.lock() else { return 0 };
+    if !bump {
+        return g.get(who).copied().unwrap_or(0); // (polled during a sweep: no allocation)
+    }
+    let n = g.entry(who.to_string()).or_insert(0);
+    *n += 1;
+    *n
+}
+
+/// `dir`: folder of the .asc, for relative `.include`/`.lib` paths.
+#[tauri::command]
+async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, lib: tauri::State<'_, Lib>) -> Result<Sim, String> {
+    let who = window.label().to_string();
+    let op = ngspice::begin(&who); // a Halt pressed from here on (netlisting, include expansion) still counts
+    // the UI gets the clean netlist (same nets/insts/probes); the one with current sensors runs
+    // both netlists from one state of the library (the UI's nets, insts, probes match what runs)
+    let (mut netlist, sim, symbols) = {
+        let mut lib = lib.0.lock().unwrap_or_else(|e| e.into_inner());
+        // a run looks again: a symbol edited next to the schematic counts (the UI reloads it)
+        lib.set_dir(dir.as_deref().map(std::path::Path::new), true);
+        let symbols = lib.news_for(&who); // (changed since this window last loaded them)
+        lib.reread_sheets();
+        (schematic::netlist(&items, &mut lib), schematic::netlist_for_sim(&items, &mut lib), symbols)
+    };
+    // the newer request wins: this window's running root locus stops at its next step, then this
+    // runs (another window's: this one waits for it)
+    sweep_gen(&who, true);
+    tauri::async_runtime::spawn_blocking(move || {
+        let prepared = sim.prepared(dir.as_deref().map(std::path::Path::new), &mut netlist.warnings);
+        let simulated = prepared.text().to_string();
+        netlist.own_models_in(&simulated); // (an included .subckt of a model's name: not nomospice's)
+        // (waiting for another window's root locus: this window's Halt still ends the wait)
+        let sweep = sweep_lock(|| ngspice::halted_since(&who, op));
+        let res = match &sweep {
+            Some(_) => ngspice::run_until(&prepared, &|| ngspice::halted_since(&who, op)),
+            None => Err(vec!["Halted before it ran (ngspice was busy with another window's run).".into()]),
+        };
+        drop(sweep);
+        // for the s-plane view's root locus; from the user's deck, not the libraries
+        let pz = res.as_ref().is_ok_and(|r| r.plot.starts_with("pz"));
+        // (with the parameters only a .step sets: the locus runs on the first step's deck, where they are)
+        let stepped = res.as_ref().is_ok_and(|r| !r.steps.is_empty()); // (its .step ran: the locus runs its first step)
+        let sweepable = if pz {
+            let mut s = schematic::sweepable(&netlist.text, &netlist.insts);
+            if stepped {
+                s.extend(schematic::step_params(&netlist.steps).into_iter().filter(|p| !s.iter().any(|x| x.eq_ignore_ascii_case(p))).collect::<Vec<_>>());
+            }
+            s
+        } else {
+            vec![]
+        };
+        match res {
+            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![] },
+            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![] },
+        }
+    }).await.map_err(|e| e.to_string())
+}
+
+/// Run a Modelica diagram with rumoca: a time plot of its variables, as a transient's, which
+/// grows while the run goes (`mo:tick` events to its window; `pace`, `endless`: modelica::start).
+///
+/// `opcua`: the port of the OPC UA server that serves the run's coupling signals (None: not served);
+/// `host`: the address its endpoints name (None: the default route's interface).
+/// `client`: a PLC's OPC UA server to couple the run to, and the node id of a signal there with
+/// `{name}` for its name (None: not coupled); `nodes`: a signal's own node id there.
+/// `profinet`: a pn-device-sim's address, its stations coupled instead (crate::profinet), `nodes`
+/// the signals' channels there (`station/channel id`). What a coupling says later: `mo:log` events.
+#[tauri::command]
+async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String>, pace: f64, endless: bool, opcua: Option<u16>, client: Option<(String, String)>, nodes: Option<std::collections::HashMap<String, String>>, login: Option<(String, String)>, secure: Option<bool>, from: Option<modelica::Snapshot>, libraries: Option<Vec<String>>, host: Option<String>, profinet: Option<String>) -> Result<Sim, String> {
+    use tauri::Emitter;
+    let login_given = login.as_ref().is_some_and(|l| !l.0.is_empty());
+    // (a login without its password, after a restart say: refused, not served with an empty one)
+    if (opcua.is_some() || client.is_some()) && login.as_ref().is_some_and(|l| !l.0.is_empty() && l.1.is_empty()) {
+        return Err("the coupling's login has no password: type it in the coupling dialog (it is kept until nomosim quits, in no file)".into());
+    }
+    let st = blocking(move || {
+        let (coupled, w) = (opcua.is_some() || client.is_some() || profinet.is_some(), window.clone());
+        let libs = lib_dirs(libraries);
+        // (to the window that runs it: another window's run is not this one's)
+        let to = tauri::EventTarget::webview_window(window.label());
+        let to2 = to.clone();
+        // (this window's from now: closed while the model compiles, the run stops once it is there)
+        let label = window.label().to_string();
+        let before = {
+            let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = o.iter().position(|(l, ..)| *l == label).map(|k| o.remove(k).1);
+            o.push((label.clone(), 0, prev.unwrap_or(0))); // (its run before kept: closed meanwhile, that one stops too)
+            prev
+        };
+        // (what the start is doing, while the page waits for it: its status line)
+        let (w3, to3) = (w.clone(), to.clone());
+        let phase: modelica::Phase = std::sync::Arc::new(move |p| _ = w3.emit_to(to3.clone(), "mo:phase", p));
+        let told = phase.clone();
+        let st = modelica::start_telling(&items, dir.as_deref().map(std::path::Path::new), &libs, pace, endless, from, move |t| {
+            // (while its coupling is being made: not yet)
+            let c = match COUPLED.try_lock() {
+                Ok(c) => Some(c.0),
+                Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner().0),
+                Err(std::sync::TryLockError::WouldBlock) => None,
+            };
+            if coupled && c == Some(t.id) {
+                crate::coupling::publish(t.id, &t.values);
+                crate::opcua::publish(&t.values);
+            }
+            // (the run's end ends its coupling: its server stops, a client's writes stop, the PLC's
+            // side holding the last values as a device's would; one being made is waited for)
+            if t.done {
+                let mut c = COUPLED.lock().unwrap_or_else(|e| e.into_inner());
+                c.1 = t.id;
+                if c.0 == t.id {
+                    crate::opcua::stop();
+                    crate::coupling::end();
+                    c.0 = 0;
+                }
+            }
+            // (its plot in a window of its own, if one is open: there too)
+            if let tauri::EventTarget::WebviewWindow { label } = &to {
+                _ = w.emit_to(format!("plot-{label}").as_str(), "mo:tick", &t);
+            }
+            _ = w.emit_to(to.clone(), "mo:tick", t);
+        }, phase);
+        let st = match st {
+            Ok(st) => st,
+            Err(e) => {
+                // (not started: a run before it may still go, its window's as before)
+                let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(k) = o.iter().position(|(l, r, _)| *l == label && *r == 0) {
+                    match before {
+                        Some(r) => o[k] = (label.clone(), r, 0),
+                        None => _ = o.remove(k),
+                    }
+                }
+                return Err(e);
+            }
+        };
+        let mut coupling = COUPLED.lock().unwrap_or_else(|e| e.into_inner());
+        // (stopped already, by another window's start: the coupling is that run's now, left alone)
+        let coupled = coupled && modelica::is_live(st.id);
+        // (the start's last phase: a client's connecting takes as long as its server lets it wait)
+        if coupled {
+            told("couple");
+        }
+        let (client, opcua, profinet) = if coupled { (client, opcua, profinet) } else { (None, None, None) };
+        if coupled || coupling.0 == 0 {
+            coupling.0 = if coupled { st.id } else { 0 };
+            crate::coupling::end();
+        }
+        let w2 = window.clone();
+        let run = st.id; // (its inputs: this run's only)
+        let (set, say) = (move |n: &str, v| modelica::set_input(run, n, v), move |text| _ = w2.emit_to(to2.clone(), "mo:log", text));
+        let client = match (client, profinet) {
+            (_, Some(url)) => Some(crate::profinet::connect(&url, &nodes.unwrap_or_default(), &st.signals, run, 50, set, say).map(|()| format!("PROFINET: coupled to the stations at {url} every 50 ms"))),
+            (Some((url, template)), None) => Some(crate::opcua::connect(&url, &template, &nodes.unwrap_or_default(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, run, 100, set, say).map(|()| format!("OPC UA client: coupled to {url} every 100 ms"))),
+            (None, None) => None,
+        };
+        // (served once the model runs: a client's write finds it)
+        let served = match opcua {
+            _ if !coupled && coupling.0 != 0 => None, // (another run's: not stopped)
+            Some(port) => {
+                Some(crate::opcua::serve(port, host.as_deref(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, set))
+            }
+            None => {
+                crate::opcua::stop();
+                None
+            }
+        };
+        // (a run over already: its coupling ends now; one ending meanwhile ends it in its last report)
+        if coupling.1 == st.id && coupling.0 == st.id {
+            crate::opcua::stop();
+            crate::coupling::end();
+            coupling.0 = 0;
+        }
+        drop(coupling);
+        let mut owners = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner());
+        match owners.iter_mut().find(|(l, r, _)| *l == label && *r == 0) {
+            Some(o) => *o = (label.clone(), st.id, 0),
+            None => {
+                drop(owners);
+                modelica::stop_run(st.id);
+                return Err("the run stopped: its window was closed".into());
+            }
+        }
+        Ok::<_, String>((st, served, client))
+    }).await??;
+    let (st, served, client) = st;
+    let login_set = login_given;
+    let mut log = st.log;
+    match client {
+        Some(Ok(text)) => log.push(text),
+        Some(Err(e)) => log.push(format!("error: {e}")),
+        None => {}
+    }
+    match served {
+        Some(Ok(url)) => log.push(format!("OPC UA server: {url} ({}, {}); signals at ns=2;s=<name>", if login_set && !secure.unwrap_or(false) { "with a login, unencrypted: its password readable on the network" } else if login_set { "with a login" } else { "anonymous" }, if secure.unwrap_or(false) { "signed and encrypted only" } else { "no security" })),
+        Some(Err(e)) => log.push(format!("error: {e}")),
+        None => {}
+    }
+    let run = ngspice::Run { id: st.id, plot: "tran1".into(), scale: "time".into(), vectors: st.names, ..Default::default() };
+    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces })
+}
+
+/// A Modelica diagram's source text as its items are now, and a text's items (the Text view).
+#[tauri::command]
+async fn mo_text(items: Vec<Item>) -> Result<String, String> {
+    blocking(move || modelica::write(&items)).await?
+}
+/// A project's library folders as the frontend names them.
+/// (Its entries: folders, libraries of GitHub's where they are installed; then the user's for
+/// every project and the user's own library folder: see modelica/libs.rs.)
+fn lib_dirs(libraries: Option<Vec<String>>) -> Vec<std::path::PathBuf> {
+    modelica::library_folders(&libraries.unwrap_or_default())
+}
+
+/// The libraries of a project as the Modelica Libraries dialog lists them, in lookup order:
+/// each with its packages and their versions; `text`: a diagram's, whose `uses` annotation is
+/// held against them. `user`: the list for every project as it is kept (`libraries` shows an
+/// entry the project lists too once, as the project's). `store`: where installed libraries are kept.
+#[derive(serde::Serialize)]
+struct MoLibraries {
+    libraries: Vec<modelica::LibraryInfo>,
+    uses: Vec<modelica::Use>,
+    user: Vec<String>,
+    store: std::path::PathBuf,
+}
+#[tauri::command]
+async fn mo_libraries(libraries: Option<Vec<String>>, text: Option<String>, dir: Option<String>) -> Result<MoLibraries, String> {
+    blocking(move || {
+        let project = libraries.unwrap_or_default();
+        let folders = modelica::library_folders(&project);
+        let store = modelica::library_store();
+        // (a package of the diagram's own folder is there, and none of these lists)
+        let uses = text.map(|t| {
+            let all = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &folders);
+            modelica::uses_against(&t, &folders, &|name| all.has(name))
+        });
+        MoLibraries { libraries: modelica::libraries(&project), uses: uses.unwrap_or_default(), user: modelica::user_entries_in(&store), store }
+    })
+    .await
+}
+
+/// What was typed for a library of GitHub's (owner/repo, its page's address, with a version or
+/// not), understood: the repository and the versions it offers (tags, the latest release first,
+/// its default branch last); the version typed, if one was. A version typed while GitHub answers
+/// no question (its hourly limit, no network): no versions, and why, so that one installs as typed.
+#[tauri::command]
+async fn mo_library_versions(source: String) -> Result<(String, Option<String>, Vec<String>, String), String> {
+    let (owner, repo, reference) = modelica::github_source(&source)?;
+    let (versions, why) = match modelica::github_versions(&owner, &repo).await {
+        Ok(v) => (v, String::new()),
+        Err(e) if reference.is_some() && !e.contains("no such repository") => (vec![], e),
+        Err(e) => return Err(e),
+    };
+    // (a folder's page, …/tree/main/src: the version is the one the repository offers, not the path after it)
+    let offered = reference.as_deref().and_then(|r| modelica::offered(&source, r, &versions));
+    Ok((format!("{owner}/{repo}"), offered.or(reference), versions, why))
+}
+
+/// A library of GitHub's (`github:owner/repo@ref`) downloaded and installed, for every project
+/// that lists it; every window's libraries anew.
+#[tauri::command]
+async fn mo_library_install(app: tauri::AppHandle, entry: String) -> Result<(), String> {
+    use tauri::Emitter;
+    let g = modelica::github_entry(&entry).ok_or_else(|| format!("{entry}: not a library of GitHub's (github:owner/repository@version)"))?;
+    // (one at a time: another window's install of the same library waits, and finds it there)
+    // ponytail: every install waits for the one before; a lock per library if downloads should go side by side
+    static ONE: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    // (there already, installed for another project: that one copy, not downloaded again and
+    // replaced under a compile that reads it; the dialog knows only what this window lists)
+    if !modelica::github_folder(&entry).is_some_and(|f| f.is_dir()) {
+        modelica::github_install(&modelica::library_store(), &g).await?;
+    }
+    let _ = app.emit("libraries-changed", ());
+    Ok(())
+}
+
+/// An installed library of GitHub's deleted from this computer (a project that lists it shows
+/// it as not installed).
+#[tauri::command]
+async fn mo_library_uninstall(app: tauri::AppHandle, entry: String) -> Result<(), String> {
+    use tauri::Emitter;
+    let g = modelica::github_entry(&entry).ok_or_else(|| format!("{entry}: not a library of GitHub's"))?;
+    blocking(move || modelica::uninstall(&modelica::library_store(), &g)).await??;
+    let _ = app.emit("libraries-changed", ());
+    Ok(())
+}
+
+/// The libraries listed for every project, changed (an entry added, taken out or put in
+/// another's place, in the list as it is kept then); the list now. Every window's libraries anew.
+#[tauri::command]
+async fn mo_user_libraries(app: tauri::AppHandle, change: modelica::ListChange) -> Result<Vec<String>, String> {
+    use tauri::Emitter;
+    let list = blocking(move || modelica::change_user_entries_in(&modelica::library_store(), &change)).await??;
+    let _ = app.emit("libraries-changed", ());
+    Ok(list)
+}
+
+/// A project's libraries changed likewise, in its nomosim.json as it is then (read, changed and
+/// written under the project's lock: another window's change of the list meanwhile stays); the
+/// list now. Every window's libraries anew.
+#[tauri::command]
+async fn mo_project_libraries(app: tauri::AppHandle, dir: String, change: modelica::ListChange) -> Result<Vec<String>, String> {
+    use tauri::Emitter;
+    // (a library's own folder is no project: see project_update)
+    if library_own(std::path::Path::new(&dir)) {
+        return Err("this folder is a library's own, kept as it came: it has no libraries of its own".into());
+    }
+    let list = blocking(move || {
+        let mut now = vec![];
+        // (a change that is refused: nothing written, the file as it is)
+        project_change_if(std::path::Path::new(&dir), |mut p| {
+            let was = p.get("libraries").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            now = modelica::changed_list(was, &change)?;
+            p.insert("libraries".into(), now.iter().cloned().map(serde_json::Value::String).collect());
+            Ok(p)
+        })?;
+        Ok::<_, String>(now)
+    })
+    .await??;
+    let _ = app.emit("libraries-changed", ());
+    Ok(list)
+}
+
+/// A diagram with its `uses` annotation set to the versions of the libraries it names, as they
+/// are loaded now (`record` false: the annotation taken out).
+#[tauri::command]
+async fn mo_set_uses(items: Vec<Item>, libraries: Option<Vec<String>>, record: bool) -> Result<Vec<Item>, String> {
+    blocking(move || {
+        let libs = lib_dirs(libraries);
+        let text = modelica::write(&items)?;
+        let uses = if record { modelica::uses_for(&text, &libs) } else { vec![] };
+        Ok(modelica::load(&modelica::set_uses(&text, &uses)?))
+    })
+    .await?
+}
+/// Work of rumoca's parser and the diagram writer off the async workers (the OPC UA coupling's
+/// tasks run there).
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn mo_parse(text: String) -> Result<Vec<Item>, String> {
+    blocking(move || modelica::load(&text)).await
+}
+/// A Modelica model's icon to edit (the Icon view), and the text with an edited icon: the
+/// graphics as written (kept ones) or as drawn (new and changed ones).
+#[tauri::command]
+async fn mo_icon(text: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<modelica::IconDoc, String> {
+    blocking(move || modelica::icon(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await?
+}
+#[tauri::command]
+/// (each: as written, or as drawn and what it was written as before it moved)
+/// `ports`: its connectors where the Icon view has them now (none: none moved)
+async fn mo_set_icon(text: String, graphics: Vec<(Option<String>, Option<Item>, Option<String>)>, ports: Option<Vec<Item>>) -> Result<String, String> {
+    let list: Vec<String> = graphics.into_iter().filter_map(|(src, item, was)| src.or_else(|| item.as_ref().and_then(|it| modelica::icon_graphic(it, was.as_deref())))).collect();
+    blocking(move || {
+        let text = modelica::set_icon(&text, &list)?;
+        match ports {
+            Some(ports) => modelica::set_icon_ports(&text, &ports),
+            None => Ok(text),
+        }
+    }).await?
+}
+/// A subsystem of the parts `insts` (see modelica::subsystem): the model with it in their place, and
+/// the new class `name`'s text, to be written beside the model (refused where a file of that name is).
+#[tauri::command]
+async fn mo_subsystem(text: String, insts: Vec<String>, name: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<(String, String), String> {
+    blocking(move || {
+        let at = dir.as_deref().map(std::path::Path::new);
+        if at.is_some_and(|d| d.join(format!("{name}.mo")).exists()) {
+            return Err(format!("{name}.mo is there already: choose another name"));
+        }
+        modelica::subsystem(&text, &insts, &name, &modelica::MoLib::for_dir(at, &lib_dirs(libraries)))
+    }).await?
+}
+/// A diagram's controllers and logic exported as code into the folder `out` (see
+/// modelica::export_code): C ("c"), Structured Text ("st") or PLCopen XML ("plcopen"), a cycle of `cycle` seconds; the files.
+#[tauri::command]
+async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec<String>>, target: modelica::CodeTarget, cycle: f64, out: String) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let files = modelica::export_code(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), target, cycle, std::path::Path::new(&out))?;
+        Ok(files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect())
+    }).await?
+}
+/// An icon graphic with an attribute set or removed (the icon editor's properties; no key: as it
+/// is): its text and how it is drawn.
+#[tauri::command]
+async fn mo_graphic(src: String, key: Option<String>, value: Option<String>) -> Option<(String, modelica::MoShape)> {
+    blocking(move || modelica::graphic_set(&src, key.as_deref(), value.as_deref())).await.ok().flatten()
+}
+/// A Modelica diagram's items with its model named `name` (saved as `name`.mo); None: so named.
+#[tauri::command]
+async fn mo_rename(items: Vec<Item>, name: String) -> Result<Option<Vec<Item>>, String> {
+    blocking(move || {
+        let src = modelica::write(&items)?;
+        let out = modelica::rename_model(&src, &name);
+        Ok((out != src).then(|| modelica::load(&out)))
+    }).await?
+}
+/// A Modelica diagram's experiment (StopTime, Interval), and its items with another one.
+#[tauri::command]
+async fn mo_experiment(items: Vec<Item>) -> Result<(f64, f64, String), String> {
+    blocking(move || {
+        let text = modelica::write(&items)?;
+        let (stop, dt) = modelica::experiment(&text);
+        Ok((stop, dt, modelica::solver_of(&text)))
+    })
+    .await?
+}
+/// The model's solver set ("rk", "bdf", "auto").
+#[tauri::command]
+async fn mo_set_solver(items: Vec<Item>, solver: String) -> Result<Vec<Item>, String> {
+    blocking(move || Ok(modelica::load(&modelica::set_solver(&modelica::write(&items)?, &solver)?))).await?
+}
+#[tauri::command]
+/// `interval`: None, the model's own stays (no Interval: 500 steps of the new StopTime).
+async fn mo_set_experiment(items: Vec<Item>, stop: f64, interval: Option<f64>) -> Result<Vec<Item>, String> {
+    if !(stop > 0.0 && interval.is_none_or(|i| i > 0.0 && i <= stop)) {
+        return Err("a stop time and an interval above 0, the interval at most the stop time".into());
+    }
+    blocking(move || Ok(modelica::load(&modelica::set_experiment(&modelica::write(&items)?, stop, interval)?))).await?
+}
+/// A Modelica text's syntax errors, where they are (as it is typed).
+#[tauri::command]
+async fn mo_check(text: String) -> Vec<modelica::Problem> {
+    blocking(move || modelica::syntax(&text)).await.unwrap_or_default()
+}
+
+/// A diagram's text checked as a run compiles it (the Text view's Check): Ok, what it is; Err,
+/// what is wrong where.
+#[tauri::command]
+async fn mo_check_model(text: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<modelica::Checked, Vec<modelica::Problem>> {
+    blocking(move || modelica::check_model(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await.map_err(|e| vec![modelica::Problem::of(e)])?
+}
+
+/// The quick check of a diagram's text (after each edit): rumoca's editor diagnostics at their
+/// places, about half a second; mo_check_model follows with the full one.
+#[tauri::command]
+async fn mo_quick_check(text: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<modelica::Problem> {
+    blocking(move || modelica::quick_check(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await.unwrap_or_default()
+}
+
+/// What nomosim finds wrong in a Modelica diagram before rumoca compiles it, by part (the parts it
+/// marks: media of a net, a mixture needed, open fluid ports).
+#[tauri::command]
+async fn mo_lint(items: Vec<schematic::Item>, dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<modelica::Finding> {
+    // (the lists read and their folders looked for off the async workers too: a listed folder on a
+    // drive that is away answers late)
+    blocking(move || {
+        // (a listed library that is not installed is none of the folders: said, its classes are missing)
+        let missing = modelica::not_installed(libraries.as_deref().unwrap_or_default());
+        let libs = lib_dirs(libraries);
+        let mut found = modelica::lint_items(&items, dir.as_deref().map(std::path::Path::new), &libs);
+        found.extend(missing);
+        found
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Every class a Modelica text of `dir` can name (for completing names as they are typed).
+#[tauri::command]
+async fn mo_names(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String, String)> {
+    blocking(move || modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries)).names()).await.unwrap_or_default()
+}
+
+/// A class's components, its bases' too (for completing `tank.` as it is typed).
+#[tauri::command]
+async fn mo_members(name: String, dir: Option<String>, libraries: Option<Vec<String>>, scope: Option<String>) -> Vec<(String, String, String, String)> {
+    blocking(move || modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries)).members(scope.as_deref().unwrap_or(""), &name)).await.unwrap_or_default()
+}
+
+/// A Modelica text laid out by rumoca's formatter.
+#[tauri::command]
+async fn mo_format(text: String) -> Result<String, String> {
+    blocking(move || modelica::format(&text)).await?
+}
+
+/// The Modelica classes a diagram in `dir` can place (the bundled library's, the folder's).
+#[tauri::command]
+async fn mo_classes(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String, &'static str)> {
+    blocking(move || modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries)).classes()).await.unwrap_or_default()
+}
+
+/// The run under way, if it is `run` (a window steers its own): an input's value, its pace,
+/// paused or not, stopped.
+#[tauri::command]
+fn mo_set(name: String, value: f64, run: u64) {
+    modelica::set_input(run, &name, value);
+}
+/// Signals of the run under way, if it is `run`, forced by hand (manual mode) or released:
+/// each where it goes to (a connector, the diagram's output), its value; none: released.
+#[tauri::command]
+fn mo_force(to: Vec<String>, value: Option<f64>, run: u64) {
+    let set: Vec<(String, f64)> = to.iter().flat_map(|t| {
+        let (f, v) = modelica::force_inputs(t);
+        // (the value first: no step with the switch on and the value before)
+        [(v, value.unwrap_or(0.0)), (f, if value.is_some() { 1.0 } else { 0.0 })]
+    }).filter(|(n, _)| value.is_some() || n.starts_with("force__")).collect();
+    modelica::set_inputs(run, &set);
+}
+/// Each window's run (closed: its run stops; a run id of 0: being started, beside the run before it).
+static MO_OWNER: Mutex<Vec<(String, u64, u64)>> = Mutex::new(Vec::new());
+/// The run whose OPC UA coupling is up (0: none), and the run that ended last; held while a
+/// coupling is made.
+static COUPLED: Mutex<(u64, u64)> = Mutex::new((0, 0));
+/// A server's address space below `node` (None: Objects), `depth` levels: to couple signals with
+/// its variables. The browsing's session stays until `opcua_browse_end`.
+#[tauri::command]
+async fn opcua_browse(url: String, login: Option<(String, String)>, secure: bool, node: Option<String>, depth: u32) -> Result<Vec<coupling::Node>, String> {
+    blocking(move || opcua::browse(&url, login.filter(|l| !l.0.is_empty()), secure, node.as_deref(), depth)).await?
+}
+/// A pn-device-sim's stations, or the channels of one (`node`): to couple signals with them.
+#[tauri::command]
+async fn profinet_browse(url: String, node: Option<String>) -> Result<Vec<coupling::Node>, String> {
+    profinet::browse(&url, node.as_deref()).await
+}
+#[tauri::command]
+async fn opcua_browse_end() {
+    _ = blocking(opcua::browse_end).await;
+}
+
+/// Overlap-free places for boxes over the diagram (faceplates), worked out by z3 (None: no room).
+#[tauri::command]
+async fn layout_boxes(layout: layout::Layout) -> Option<Vec<[i64; 2]>> {
+    blocking(move || layout::place(&layout)).await.ok().flatten()
+}
+
+/// Run `run`'s latest values of component `inst`'s variables (a faceplate's, the inspector's).
+#[tauri::command]
+async fn mo_values(run: u64, inst: String) -> Vec<(String, f64)> {
+    blocking(move || modelica::values(run, &inst)).await.unwrap_or_default()
+}
+/// A run's last values of `names` (a running diagram's dynamic graphics).
+#[tauri::command]
+fn mo_pick(run: u64, names: Vec<String>) -> Vec<Option<f64>> {
+    modelica::pick(run, &names)
+}
+/// The file class `name` is written in (a diagram of the folder, a library's file), to open it.
+#[tauri::command]
+async fn mo_class_file(name: String, dir: Option<String>, libraries: Option<Vec<String>>, scope: Option<String>) -> Option<String> {
+    blocking(move || modelica::class_file(&name, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), scope.as_deref().unwrap_or("")).map(|p| p.to_string_lossy().into_owned())).await.ok().flatten()
+}
+
+/// A project's settings: `nomosim.json` in its folder (None: none there, or unreadable).
+#[tauri::command]
+async fn project_read(dir: String) -> Option<String> {
+    blocking(move || std::fs::read_to_string(std::path::Path::new(&dir).join("nomosim.json")).ok()).await.ok().flatten()
+}
+/// A project's settings with one part changed (see `project_update`).
+fn project_merge(mut p: serde_json::Map<String, serde_json::Value>, key: String, value: serde_json::Value, file: Option<String>) -> serde_json::Map<String, serde_json::Value> {
+    match file {
+        Some(f) => {
+            let mut all = p.get(&key).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+            if value.as_array().is_some_and(|a| a.is_empty()) || value.is_null() {
+                all.remove(&f);
+            } else {
+                all.insert(f, value);
+            }
+            p.insert(key, serde_json::Value::Object(all));
+        }
+        None => _ = p.insert(key, value),
+    }
+    if let Some(c) = p.get_mut("coupling").and_then(|c| c.as_object_mut()) {
+        c.remove("password"); // (one from before goes too)
+    }
+    p
+}
+
+/// One part of a project's settings written: `key` set to `value` (`file`: a diagram's own entry
+/// under `key`, its snapshots; an empty one goes). Read, changed and written under one lock: two
+/// windows of a folder saving at once lose neither's change. A coupling's password never goes in.
+#[tauri::command]
+async fn project_update(app: tauri::AppHandle, dir: String, key: String, value: serde_json::Value, file: Option<String>) -> Result<(), String> {
+    use tauri::Emitter;
+    // (a window on an installed library's or the MSL's own file, a class of it opened: that folder
+    // is no project to write settings into; the library stays as it came)
+    if library_own(std::path::Path::new(&dir)) {
+        return Ok(());
+    }
+    let libraries = key == "libraries";
+    blocking(move || project_change(std::path::Path::new(&dir), |p| project_merge(p, key, value, file))).await??;
+    // (the project's libraries: another window of the folder reads them anew, once they are written)
+    if libraries {
+        let _ = app.emit("libraries-changed", ());
+    }
+    Ok(())
+}
+
+/// A folder of a library that is kept as it came (the MSL, a library installed from GitHub): no
+/// project's, nothing of nomosim's is written there.
+fn library_own(dir: &std::path::Path) -> bool {
+    modelica::installed_file(dir) || modelica::within(dir, modelica::msl_dir())
+}
+
+/// A project's settings changed by `f`, read and written under one lock.
+fn project_change(dir: &std::path::Path, f: impl FnOnce(serde_json::Map<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    project_change_if(dir, |p| Ok(f(p)))
+}
+
+/// [project_change] by a change that may be refused: then nothing is written, the file stays as
+/// it is, and why is said.
+fn project_change_if(dir: &std::path::Path, f: impl FnOnce(serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Map<String, serde_json::Value>, String>) -> Result<(), String> {
+    static PROJECT: Mutex<()> = Mutex::new(());
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("nomosim.json");
+    // (none, damaged or not ours: written anew)
+    let p = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(f(p)?)).map_err(|e| e.to_string())? + "\n";
+    write_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Where the class a window has open comes from, if it is a class's copy (Open class).
+#[tauri::command]
+async fn mo_origin(path: String) -> Option<modelica::Origin> {
+    // (`installed`: of a library installed from GitHub, read only, wherever its store is)
+    blocking(move || modelica::origin_of(std::path::Path::new(&path)).map(|o| modelica::Origin { installed: o.file.as_deref().is_some_and(modelica::installed_file), ..o })).await.ok().flatten()
+}
+
+/// The bundled Nomosim library copied to be edited, for the class's copy at `path`: into its project's
+/// Libraries folder (`to` "project", a library folder of that project from then on) or into the
+/// user's own library folder; the copy is saved there from then on. Every window's library anew.
+#[tauri::command]
+async fn mo_copy_nomosim_lib(app: tauri::AppHandle, path: String, to: String) -> Result<(), String> {
+    blocking(move || {
+        let path = std::path::Path::new(&path);
+        let mut o = modelica::origin_of(path).ok_or("not a library class's copy")?;
+        let root = match to.as_str() {
+            // (opened from a window on a library's own file: that folder is no project)
+            "project" => o.project.clone().filter(|p| !library_own(p)).ok_or("opened from no project: into your own libraries instead")?.join("Libraries"),
+            _ => modelica::user_libraries().ok_or("no home folder for your own libraries")?,
+        };
+        o.file = Some(modelica::copy_nomosim_lib(&root)?);
+        if to == "project" {
+            let lib = serde_json::Value::String(root.to_string_lossy().into_owned());
+            project_change(o.project.as_deref().unwrap(), |mut p| {
+                let mut all = p.get("libraries").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+                if !all.contains(&lib) {
+                    all.insert(0, lib); // (first: before other library folders' copies of the Nomosim library)
+                }
+                p.insert("libraries".into(), serde_json::Value::Array(all));
+                p
+            })?;
+            if !o.libraries.contains(&root) {
+                o.libraries.insert(0, root);
+            }
+        }
+        modelica::set_origin(path, &o)
+    }).await??;
+    use tauri::Emitter;
+    let _ = app.emit("libraries-changed", ());
+    Ok(())
+}
+
+/// Run `run`'s state now (if it is the latest): what a later run can start from.
+#[tauri::command]
+async fn mo_snapshot(run: u64) -> Option<modelica::Snapshot> {
+    blocking(move || modelica::snapshot(run)).await.ok().flatten() // (not on the main thread: a trace may hold the run's record)
+}
+#[tauri::command]
+fn mo_pace(pace: f64, run: u64) {
+    modelica::set_pace(run, pace);
+}
+#[tauri::command]
+fn mo_pause(paused: bool, run: u64) {
+    modelica::set_paused(run, paused);
+}
+#[tauri::command]
+async fn mo_stop(run: u64) {
+    _ = blocking(move || modelica::stop_run(run)).await;
+}
+
+/// Root locus: the schematic's `.pz` analysis once per value of `target` (a `.param` name or an
+/// R/C/L instance). Per step: the (re, im) of every pole, or None where `.pz` failed
+/// (it often does near a pole crossing; the view leaves a gap). Halt stops after the current step.
+#[tauri::command]
+async fn root_locus(window: tauri::Window, items: Vec<Item>, dir: Option<String>, target: String, values: Vec<f64>, lib: tauri::State<'_, Lib>) -> Result<Vec<Option<Vec<(f64, f64)>>>, String> {
+    let who = window.label().to_string();
+    let op = ngspice::begin(&who);
+    let gen = sweep_gen(&who, false); // at once: a cancel while netlisting counts
+    let sim = {
+        let mut lib = lib_at(&lib, dir.as_deref());
+        lib.reread_sheets(); // (a run reads the blocks' schematics again)
+        schematic::netlist_for_sim(&items, &mut lib)
+    };
+    // Halt, a new simulation or the panel's Halt: also mid-step (bg_halt)
+    let stop = move || ngspice::halted_since(&who, op) || sweep_gen(&who, false) != gen;
+    tauri::async_runtime::spawn_blocking(move || {
+        let deck = sim.prepared(dir.as_deref().map(std::path::Path::new), &mut vec![]);
+        // (a .step deck: its first step, so a parameter only .step defines is there; one .pz per locus step)
+        // (a .step that cannot run: the deck as it is, as a simulation runs it once)
+        let deck = match deck.steps().ok().flatten().and_then(|s| s.at(0).ok()) {
+            Some((_, first)) => first,
+            None => deck,
+        };
+        match schematic::pz_statement(deck.text()) {
+            None => return Err("the schematic has no .pz analysis (Simulation command → Poles/zeros)".into()),
+            // the type (pz, pol, zer) is the last token (pz_statement cut inline comments)
+            Some(l) if l.split_whitespace().last() == Some("zer") => return Err("the .pz analysis computes zeros only: a root locus needs the poles (Poles/zeros → Compute)".into()),
+            _ => {}
+        }
+        // where the value sits in the deck: found once, then spliced per step
+        let deck = deck.only_pz();
+        // the user's own .param of that name wins over a part of it; a library's does not
+        let own = schematic::sweepable(&sim.text, &[]).iter().any(|n| n.eq_ignore_ascii_case(target.trim()));
+        let spans = schematic::vary_spans(deck.text(), &target, own).ok_or_else(|| format!("`{target}` is neither a .param nor an R, C or L with a numeric value in the schematic"))?;
+        let Some(_sweep) = sweep_lock(&stop) else { return Ok(vec![]) }; // (stopped while another window ran)
+        let (mut steps, mut first_error, mut stopped) = (vec![], None, false);
+        for &v in &values {
+            if stop() {
+                stopped = true;
+                break;
+            }
+            let step = deck.at(&spans, v);
+            match ngspice::run_until(&step, &stop) {
+                // interrupted by Halt (bg_halt ends the run with partial data) or cancelled: not a step
+                _ if stop() => {
+                    stopped = true;
+                    break;
+                }
+                // aborted by ngspice itself (no convergence near a crossing): a gap, the sweep goes on
+                Ok(run) if run.aborted => steps.push(None),
+                Ok(run) => steps.push(Some(run.op.into_iter().filter(|o| o.0.starts_with("pole")).map(|o| (o.1, o.2)).collect())),
+                Err(log) => {
+                    first_error.get_or_insert(log.join("\n"));
+                    steps.push(None);
+                }
+            }
+        }
+        match first_error {
+            // all failed (and not merely stopped early): the reason, not an empty locus
+            Some(e) if !stopped && steps.iter().all(Option::is_none) => Err(e),
+            _ => Ok(steps),
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Save As into another folder: the schematic's own symbols (`<name>.asy` next to it) that `names`
+/// use, as (file, clash): clash when the new folder has a different file of that name (it would be
+/// used instead, and is not overwritten). `copy`: copy the others there (else only list them).
+#[tauri::command]
+async fn folder_symbols(app: tauri::AppHandle, from: String, to: String, names: Vec<String>, copy: bool, doc: Option<String>) -> Result<Vec<(String, bool)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // the library's own rule for which .asy files are a folder's symbols
+        let (old, old_sheets) = schematic::folder_contents(std::path::Path::new(&from));
+        let (new, new_sheets) = schematic::folder_contents(std::path::Path::new(&to));
+        let (mut out, mut failed): (Vec<(String, bool)>, Vec<String>) = (vec![], vec![]);
+        let mut seen = std::collections::HashSet::new(); // (many parts share a symbol)
+        let mut copied = None;
+        // (a block's schematic goes along with its symbol, and the symbols it uses with it)
+        let mut files: Vec<(std::path::PathBuf, Option<std::path::PathBuf>)> = vec![];
+        // (a diagram's classes of its folder: its models' .mo files and its SPICE blocks' .asc
+        // schematics, and what those place: a model's classes (.mo only: a name it uses is no
+        // block), a block's symbols (.asy, as a schematic's); each name with what it may be)
+        #[derive(Clone, Copy, PartialEq)]
+        enum Is { Class, ModelUse, Symbol }
+        let diagram = doc.as_deref().is_some_and(modelica::is_diagram); // (a schematic's blocks go by their symbols, below)
+        let mut queue: std::collections::VecDeque<(String, Is)> = names.into_iter().map(|n| (n, if diagram { Is::Class } else { Is::Symbol })).collect();
+        let listing = |d: &str| std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+        let (old_files, new_files) = (listing(&from), listing(&to));
+        let class_file = |files: &[std::path::PathBuf], n: &str, asc: bool| files.iter().find(|p| p.file_stem().is_some_and(|s| s == n) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo") || (asc && x.eq_ignore_ascii_case("asc")))).cloned();
+        let own = |p: &std::path::Path| doc.as_deref().is_some_and(|d| same_file(std::path::Path::new(d), p));
+        while let Some((n, is)) = queue.pop_front() {
+            if let Some(src) = class_file(&old_files, &n, is == Is::Class).filter(|p| is != Is::Symbol && !own(p) && seen.insert(p.to_string_lossy().into_owned())) {
+                if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")) {
+                    queue.extend(std::fs::read(&src).map(|b| modelica::idents(&modelica::decode(&b))).unwrap_or_default().into_iter().map(|n| (n, Is::ModelUse)));
+                } else {
+                    queue.extend(std::fs::read(&src).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default().into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
+                }
+                files.push((src, class_file(&new_files, &n, is == Is::Class)));
+                continue;
+            }
+            if is != Is::Symbol {
+                continue; // (a diagram's names are classes: an .asy of a name its models use is none of its)
+            }
+            let key = schematic::sym_key(&n);
+            let Some(src) = old.get(&key).filter(|_| seen.insert(key.clone())) else { continue };
+            files.push((src.clone(), new.get(&key).cloned()));
+            // (not where the new folder has its own symbol of that name, which it would turn into a
+            // block; not the document itself, a test bench of its own block, which is saved anyway)
+            // (the new folder's own symbol of that name: its sheet goes along only if that is this same symbol)
+            let bytes = std::fs::read(src).ok();
+            let same = new.get(&key).is_none_or(|t| std::fs::read(t).ok() == bytes);
+            let def = bytes.map(|b| schematic::parse_asy(&key, &schematic::decode(&b))).filter(|d| same && d.calls_sheet());
+            if let (Some(def), Some(sheet)) = (def, old_sheets.get(&key).filter(|p| !own(p))) {
+                // (only one the netlist would take as its block's: not a library part's test bench)
+                let items = std::fs::read(sheet).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default();
+                if def.sheet_fits(&items).is_ok() {
+                    files.push((sheet.clone(), new_sheets.get(&key).cloned()));
+                    queue.extend(items.into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
+                }
+            }
+        }
+        for (src, there) in files {
+            let src = &src;
+            let file = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            match there {
+                Some(there) => {
+                    // a different file of that name there: it would be used instead (an identical
+                    // one is simply the same symbol: nothing to tell)
+                    if std::fs::read(src).ok() != std::fs::read(there).ok() {
+                        out.push((file, true));
+                    }
+                }
+                None => {
+                    // every file tried: one that fails does not keep the others back
+                    if copy {
+                        match std::fs::copy(src, std::path::Path::new(&to).join(&file)) {
+                            Ok(_) => copied = Some(file.clone()),
+                            Err(e) => failed.push(format!("{file}: {e}")),
+                        }
+                    }
+                    out.push((file, false));
+                }
+            }
+        }
+        if let Some(file) = copied {
+            symbols_changed(&app, &std::path::Path::new(&to).join(file).to_string_lossy()); // (that folder's windows)
+        }
+        if failed.is_empty() { Ok(out) } else { Err(failed.join("; ")) }
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Whether two paths name one file (another case on a case-insensitive disk, a link, `..`).
+#[cfg(unix)]
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((std::fs::metadata(a), std::fs::metadata(b)), (Ok(x), Ok(y)) if (x.dev(), x.ino()) == (y.dev(), y.ino()))
+}
+#[cfg(not(unix))]
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).map(|c| c.to_string_lossy().to_lowercase());
+    matches!((canon(a), canon(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// Stops this window's running root locus at its next step (its panel's Halt; the toolbar Halt
+/// stops everything of the window).
+#[tauri::command]
+fn cancel_locus(window: tauri::Window) {
+    sweep_gen(window.label(), true);
+}
+
+/// The results of run `run` as a .raw file.
+#[tauri::command]
+/// Returns the vectors left out (none readable, another length: see ngspice::export_raw).
+async fn export_raw(path: String, run: u64) -> Result<Vec<String>, String> {
+    if !path.to_lowercase().ends_with(".raw") {
+        return Err(format!("{path}: not a .raw file"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (bytes, dropped) = ngspice::export_raw(run)?;
+        write_atomic(std::path::Path::new(&path), &bytes).map_err(|e| format!("{path}: {e}"))?; // (a failed write leaves the file as it was)
+        Ok(dropped)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// `run`: the id of the Run the trace is for (ngspice keeps only the latest run's results).
+#[tauri::command]
+/// `after`: a Modelica run's samples after this time (a run under way: what is new).
+async fn trace(expr: String, scale: String, run: u64, after: Option<f64>) -> Result<ngspice::Trace, String> {
+    // (off the async workers: a long run's series are copied, the run's record held meanwhile)
+    let e = expr.clone();
+    if let Some(r) = blocking(move || modelica::trace(&e, run, after)).await? {
+        return r.map(|(x, re)| ngspice::Trace { x, re, im: None, constant: false, typ: 0, steps: None });
+    }
+    tauri::async_runtime::spawn_blocking(move || ngspice::trace(&expr, &scale, run)).await.map_err(|e| e.to_string())?
+}
+
+static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+// ---------------------------------------------------------------- windows: one document each
+
+/// What a new window starts with (its `cli_args`): a file to open, `--restore`, `--new-symbol`.
+static PENDING: Mutex<std::collections::BTreeMap<String, Vec<String>>> = Mutex::new(std::collections::BTreeMap::new());
+/// The file each window has open (none: untitled), so a file is opened in one window only.
+static DOCS: Mutex<std::collections::BTreeMap<String, String>> = Mutex::new(std::collections::BTreeMap::new());
+static NEXT_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+/// The window focused last (while a sheet or the About panel has the focus, it is still the one).
+static LAST_FOCUSED: Mutex<String> = Mutex::new(String::new());
+
+/// The first window: `nomospice file.asc [--run]` (paths made absolute at startup); another: what
+/// it was opened for (asked once).
+#[tauri::command]
+fn cli_args(window: tauri::Window) -> Vec<String> {
+    if window.label() == "main" {
+        return ARGS.get().cloned().unwrap_or_default();
+    }
+    PENDING.lock().ok().and_then(|mut p| p.remove(window.label())).unwrap_or_default()
+}
+
+/// A new window (cascaded from the focused one), starting with `args`.
+fn open_window(app: &tauri::AppHandle, args: Vec<String>) -> Result<(), String> {
+    use tauri::Manager;
+    let label = format!("doc-{}", NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    // (as the first window is configured: size, tabs on macOS (Window → Merge All Windows) …)
+    let mut config = app.config().app.windows.first().cloned().unwrap_or_default();
+    config.label = label.clone();
+    let mut b = tauri::WebviewWindowBuilder::from_config(app, &config).map_err(|e| e.to_string())?;
+    PENDING.lock().map_err(|e| e.to_string())?.insert(label.clone(), args);
+    // cascaded from the focused window, past the windows already there
+    if let Some(w) = focused(app).and_then(|l| app.get_webview_window(&l)) {
+        if let (Ok(p), Ok(k)) = (w.outer_position(), w.scale_factor()) {
+            let at: Vec<_> = app.webview_windows().values().filter_map(|o| o.outer_position().ok().map(|q| q.to_logical::<f64>(k))).collect();
+            let (mut x, mut y) = (p.to_logical::<f64>(k).x + 28.0, p.to_logical::<f64>(k).y + 28.0);
+            while at.iter().any(|q| (q.x - x).abs() < 4.0 && (q.y - y).abs() < 4.0) {
+                (x, y) = (x + 28.0, y + 28.0);
+            }
+            b = b.position(x, y);
+        }
+    }
+    b.build().map(drop).map_err(|e| {
+        PENDING.lock().map(|mut p| p.remove(&label)).ok();
+        e.to_string()
+    })
+}
+
+/// The plot of window `window` in a window of its own (Real time: the diagram gets the room); open
+/// already: brought forward. It shows the document's traces, which the document sends it, and the
+/// runs' ticks, which come to it too.
+#[tauri::command]
+async fn plot_window(app: tauri::AppHandle, window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    use tauri::Manager;
+    let label = format!("plot-{}", window.label());
+    if let Some(w) = app.get_webview_window(&label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let url = tauri::WebviewUrl::App(format!("index.html?plot={}", window.label()).into());
+    tauri::WebviewWindowBuilder::new(&app, &label, url).title(title).inner_size(900.0, 480.0).build().map_err(|e| e.to_string())?;
+    own_menu(&app, &label);
+    Ok(())
+}
+
+/// A document's plot or linear analysis window, just built: its own menu bar is of what the
+/// document holds (macOS: the one bar follows the focus, see [show_menu]).
+fn own_menu(app: &tauri::AppHandle, label: &str) {
+    if cfg!(not(target_os = "macos")) {
+        show_menu(app, label);
+    }
+}
+
+/// The linear analysis of window `window` in a window of its own (room for its charts beside the
+/// diagram); open already: brought forward. The document sends it its diagram and run.
+#[tauri::command]
+async fn linear_window(app: tauri::AppHandle, window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    use tauri::Manager;
+    let label = format!("linear-{}", window.label());
+    if let Some(w) = app.get_webview_window(&label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let url = tauri::WebviewUrl::App(format!("index.html?linear={}", window.label()).into());
+    tauri::WebviewWindowBuilder::new(&app, &label, url).title(title).inner_size(1180.0, 760.0).build().map_err(|e| e.to_string())?;
+    own_menu(&app, &label);
+    Ok(())
+}
+
+/// (async: building a window from a synchronous command deadlocks on Windows)
+#[tauri::command]
+async fn new_window(app: tauri::AppHandle, args: Vec<String>) -> Result<(), String> {
+    open_window(&app, args)
+}
+
+#[tauri::command]
+fn window_count(app: tauri::AppHandle) -> usize {
+    use tauri::Manager;
+    app.webview_windows().keys().filter(|l| !l.starts_with("plot-")).count() // (documents' windows, not their plots')
+}
+
+/// The window's document is now `path` (None: untitled, or not written yet).
+#[tauri::command]
+fn doc_path(window: tauri::Window, path: Option<String>) {
+    if let Ok(mut d) = DOCS.lock() {
+        match path {
+            Some(p) => d.insert(window.label().to_string(), p),
+            None => d.remove(window.label()),
+        };
+    }
+}
+
+/// The window that has `path` open (`focus`: it comes to the front). None has it: None, and with
+/// `claim` it is this window's from now on (two windows opening it at once: one of them gets it).
+#[tauri::command]
+async fn doc_window(app: tauri::AppHandle, window: tauri::Window, path: String, focus: bool, claim: bool) -> Option<String> {
+    // (comparing files may touch the disk, a slow share: off the main thread and the async workers)
+    tauri::async_runtime::spawn_blocking(move || doc_window_now(&app, window.label(), path, focus, claim)).await.ok()?
+}
+fn doc_window_now(app: &tauri::AppHandle, own: &str, path: String, focus: bool, claim: bool) -> Option<String> {
+    use tauri::Manager;
+    // (its links resolved: a claim is written under this name, so two windows claiming it at once,
+    // one through a link, meet in the check under the lock too)
+    let real = std::fs::canonicalize(&path).map_or_else(|_| path.clone(), |p| p.to_string_lossy().into_owned());
+    // (compared without holding DOCS: the main thread's doc_path waits for no disk)
+    let docs = DOCS.lock().ok()?.clone();
+    let found = docs.iter().find(|(_, p)| **p == path || **p == real || same_file(std::path::Path::new(p.as_str()), std::path::Path::new(&path))).map(|(l, _)| l.clone());
+    let Some(label) = found.or_else(|| {
+        // none: claimed, unless a window claimed the same file meanwhile
+        let mut docs = DOCS.lock().ok()?;
+        let other = docs.iter().find(|(_, p)| **p == path || **p == real).map(|(l, _)| l.clone());
+        if other.is_none() && claim {
+            docs.insert(own.to_string(), real);
+        }
+        other
+    }) else {
+        return None;
+    };
+    if let Some(w) = app.get_webview_window(&label).filter(|_| focus) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    Some(label)
+}
+
+/// Quit: each window in turn (the focused one first) asks about its unsaved changes; one
+/// cancelled, the app stays as it is. Rounds until no window had anything new to ask about (one
+/// edited or opened while another asked is asked too); then it ends, their recovery copies with it.
+/// The window asked and where its answer goes: (go on, asked the user), or None: still asking. A
+/// window that closes meanwhile answers go on; one whose page answers nothing at all (it failed to
+/// load) is passed over, its recovery copy kept for the next start.
+static QUIT: Mutex<Option<(String, std::sync::mpsc::Sender<Option<(bool, bool)>>)>> = Mutex::new(None);
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Quit cleared the recovery copies and ends the app: a mirror write still on its way is dropped.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Which Quit it is (a window's "Don't Save" holds for its own Quit only).
+static QUIT_NO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn quit_all(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering::SeqCst;
+    use tauri::{Emitter, Manager};
+    let ask = |app: &tauri::AppHandle, label: &str| app.emit_to(tauri::EventTarget::webview_window(label), "quit-ask", QUIT_NO.load(SeqCst));
+    if QUITTING.swap(true, SeqCst) {
+        // asked again while a window has not answered (its page missed it, reloading): ask it again
+        if let Some(label) = QUIT.lock().ok().and_then(|q| q.as_ref().map(|(l, _)| l.clone())) {
+            let _ = ask(app, &label);
+        }
+        return;
+    }
+    QUIT_NO.fetch_add(1, SeqCst);
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let first = focused(&app);
+        // (a document's plot window holds nothing to save: not asked)
+        let mut labels: Vec<String> = app.webview_windows().into_keys().filter(|l| !l.starts_with("plot-")).collect();
+        labels.sort_by_key(|l| Some(l) != first.as_ref());
+        let (mut asked, mut mute) = (false, vec![]);
+        for label in &labels {
+            let label = label.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Ok(mut q) = QUIT.lock() {
+                *q = Some((label.clone(), tx));
+            }
+            if app.get_webview_window(&label).is_none() {
+                continue;
+            }
+            if ask(&app, &label).is_err() {
+                mute.push(label); // (not asked: its recovery copy kept)
+                continue;
+            }
+            // (no answer: its page may have missed the question, loading still: asked again; a page
+            // asking already says so)
+            let mut silent = 0;
+            let answer = loop {
+                match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+                    Ok(Some(a)) => break Some(a),
+                    Ok(None) => silent = 0,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if silent < 5 && app.get_webview_window(&label).is_some() => {
+                        silent += 1;
+                        let _ = ask(&app, &label);
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        mute.push(label.clone()); // (its page answers nothing: passed over)
+                        break None;
+                    }
+                    Err(_) => break None, // (closed meanwhile)
+                }
+            };
+            match answer {
+                Some((false, _)) => {
+                    QUIT.lock().map(|mut q| q.take()).ok();
+                    QUITTING.store(false, SeqCst);
+                    return;
+                }
+                Some((true, a)) => asked |= a,
+                None => {} // (closed meanwhile)
+            }
+        }
+        // (a window opened meanwhile, a restored one: one more round, so it is asked too)
+        if asked || app.webview_windows().keys().any(|l| !labels.contains(l)) {
+            continue;
+        }
+        if let Ok(held) = OWN.lock() {
+            EXITING.store(true, SeqCst);
+            for (label, (_, json)) in held.iter() {
+                if labels.contains(label) && !mute.contains(label) {
+                    let _ = std::fs::remove_file(json); // (each answered: saved, or not to be kept)
+                }
+            }
+        }
+        app.exit(0);
+        return;
+    });
+}
+
+/// Windows with unsaved changes (their recovery copies), for the update's warning.
+#[tauri::command]
+async fn unsaved_windows() -> usize {
+    tauri::async_runtime::spawn_blocking(|| OWN.lock().map_or(0, |held| held.values().filter(|(_, json)| json.exists()).count())).await.unwrap_or(0)
+}
+
+/// A window's answer to Quit: `ok`, go on (saved, or not to be kept), else stay; `asked`: the
+/// user was asked (something changed since the last round).
+#[tauri::command]
+fn quit_answer(window: tauri::Window, ok: bool, asked: bool) {
+    let Ok(mut q) = QUIT.lock() else { return };
+    if q.as_ref().is_some_and(|(l, _)| l == window.label()) {
+        let _ = q.take().unwrap().1.send(Some((ok, asked)));
+    }
+}
+
+/// A window asked by Quit again while its question is still open: it is there, deciding.
+#[tauri::command]
+fn quit_waiting(window: tauri::Window) {
+    if let Some((_, tx)) = QUIT.lock().ok().as_ref().and_then(|q| q.as_ref()).filter(|(l, _)| l == window.label()) {
+        let _ = tx.send(None);
+    }
+}
+
+/// The window menu commands go to: the focused one, else the one focused last, else any.
+fn focused(app: &tauri::AppHandle) -> Option<String> {
+    use tauri::Manager;
+    let ws = app.webview_windows();
+    let last = LAST_FOCUSED.lock().map(|l| l.clone()).unwrap_or_default();
+    let found = ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| !l.starts_with("plot-")).cloned());
+    // (a document's plot window: the document's)
+    found.map(|l| l.strip_prefix("plot-").map_or(l.clone(), str::to_string))
+}
+
+/// A window closed: what it held goes.
+fn forget_window(app: &tauri::AppHandle, label: &str) {
+    drop(MENU_KINDS.lock().map(|mut k| k.retain(|(l, _)| l != label)));
+    // (its plot in a window of its own goes with it)
+    if let Some(w) = tauri::Manager::get_webview_window(app, &format!("plot-{label}")) {
+        _ = w.close();
+    }
+    // its simulation or root locus stops (else another window waits for it, with no Halt for it).
+    // ponytail: their counts stay, a few bytes per closed window (gone, a stopped run would go on)
+    ngspice::halt(label);
+    sweep_gen(label, true);
+    // (these wait for a recovery write, a symbol lookup on the disk: not on the main thread)
+    let (app, l) = (app.clone(), label.to_string());
+    let mine = { let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner()); o.iter().position(|(l, ..)| l == label).map(|k| o.remove(k)) };
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        // its Modelica run stops, its OPC UA coupling with it (one being started: once it is there)
+        if let Some((_, run, before)) = mine {
+            [run, before].into_iter().filter(|r| *r != 0).for_each(modelica::stop_run);
+        }
+        recovery_release(&l);
+        app.state::<Lib>().0.lock().unwrap_or_else(|e| e.into_inner()).forget(&l);
+    });
+    if let Ok(mut q) = QUIT.lock() {
+        if q.as_ref().is_some_and(|(l, _)| l == label) {
+            q.take(); // (closed while asked by Quit: its answer is yes)
+        }
+    }
+    DOCS.lock().map(|mut d| d.remove(label)).ok();
+    PENDING.lock().map(|mut p| p.remove(label)).ok();
+}
+
+/// The id of the run whose results ngspice holds (a result tab brought back may hold an older one).
+#[tauri::command]
+fn run_id() -> u64 {
+    ngspice::current_run()
+}
+
+#[tauri::command]
+fn halt(window: tauri::Window) {
+    ngspice::halt(window.label());
+}
+
+// Crash/quit recovery: each window mirrors its unsaved work to recovery-<id>.json, because some
+// exits (Dock > Quit, logout, crashes) cannot be intercepted to ask about unsaved changes.
+// - Liveness: each window holds an exclusive lock on its recovery-<id>.lock while open, so a .lock
+//   we *can* lock belongs to a closed window or a dead instance and its .json is an orphan.
+// - Data is written to a temp file, synced and renamed: a crash mid-write keeps the last snapshot.
+// - <id> = pid + the process's start time + window, so a reused pid never touches an older file.
+// - An orphan offered for restore stays on disk (and locked by us) until the user decided.
+type Held = std::collections::BTreeMap<String, (std::fs::File, std::path::PathBuf)>;
+static OWN: Mutex<Held> = Mutex::new(Held::new());
+static CLAIM: Mutex<Held> = Mutex::new(Held::new());
+/// One scan for orphans at a time: a scan locks every candidate while it looks, and windows
+/// restoring at the same time would otherwise find each other's held.
+static SCAN: Mutex<()> = Mutex::new(());
+const STALE: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn recovery_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // unsaved work lives here: private to the user, whatever the umask
+    #[cfg(unix)]
+    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// This process's recovery files: `recovery-<pid>-<start>-` (a scan passes them over: an open
+/// window's own; a dead instance of the same pid had another start).
+fn own_prefix() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+        format!("recovery-{}-{t}-", std::process::id())
+    })
+}
+
+/// Window `label`'s recovery file (its lock file taken on first use), and the guard over them all
+/// (held for a whole save or clear).
+fn own(app: &tauri::AppHandle, label: &str) -> Result<(std::sync::MutexGuard<'static, Held>, std::path::PathBuf), String> {
+    let mut held = OWN.lock().map_err(|e| e.to_string())?;
+    if !held.contains_key(label) {
+        let base = recovery_dir(app)?.join(format!("{}{label}", own_prefix()));
+        let lock = std::fs::File::create(base.with_extension("lock")).map_err(|e| e.to_string())?;
+        if let Err(e) = lock.try_lock() {
+            let _ = std::fs::remove_file(base.with_extension("lock")); // no lock: do not leak the file
+            return Err(e.to_string());
+        }
+        held.insert(label.to_string(), (lock, base.with_extension("json")));
+    }
+    let json = held[label].1.clone();
+    Ok((held, json))
+}
+
+#[tauri::command]
+async fn recovery_save(app: tauri::AppHandle, window: tauri::Window, doc: serde_json::Value) -> Result<(), String> {
+    // blocking file IO + fsync: keep it off the async workers other commands share
+    // (under OWN: Quit's last clearing never comes between a write and its rename; writes wait
+    // for each other on SAVES anyway)
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_held, json) = own(&app, window.label())?;
+        if EXITING.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(()); // (after Quit cleared them: not written again)
+        }
+        write_atomic(&json, doc.to_string().as_bytes()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn recovery_clear(window: tauri::Window) -> Result<(), String> {
+    // (OWN may be held for another window's write: off the async workers)
+    tauri::async_runtime::spawn_blocking(move || {
+        let held = OWN.lock().map_err(|e| e.to_string())?;
+        match held.get(window.label()) {
+            Some((_, path)) if path.exists() => std::fs::remove_file(path).map_err(|e| e.to_string()),
+            _ => Ok(()), // never saved anything: nothing to create or remove
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A closed window lets go of its recovery file: unlocked, so unsaved work it left (closed
+/// without asking: never, but a crash of its page) is an orphan, offered at the next start (a
+/// scan passes over this process's files); nothing left: gone.
+fn recovery_release(label: &str) {
+    if let Some((f, json)) = OWN.lock().ok().and_then(|mut h| h.remove(label)) {
+        if !json.exists() {
+            let _ = std::fs::remove_file(json.with_extension("lock"));
+        }
+        drop(f);
+    }
+    drop(CLAIM.lock().ok().and_then(|mut c| c.remove(label))); // (undecided: stays for the next launch)
+}
+
+/// Recovery files in `dir` of closed windows and dead instances (their lock files), newest first,
+/// each locked by us while held (dropped: free again).
+fn candidates(dir: &std::path::Path) -> Vec<(std::fs::File, std::path::PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    let mut found = vec![];
+    for p in entries.flatten().map(|e| e.path()) {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = p.extension().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+        // (this process's: its open windows' (a scan would hold a lock one is just taking))
+        if !name.starts_with("recovery-") || name.starts_with(own_prefix()) {
+            continue;
+        }
+        if name.contains(".nomospice-") && is_stale(&p) {
+            let _ = std::fs::remove_file(&p); // interrupted write_atomic
+        }
+        if ext != "lock" {
+            continue;
+        }
+        let Ok(f) = std::fs::File::open(&p) else { continue };
+        if f.try_lock().is_err() {
+            continue; // an open window owns it (ours too: a second handle cannot lock it either)
+        }
+        let json = p.with_extension("json");
+        match std::fs::metadata(&json).and_then(|m| m.modified()) {
+            Ok(t) => found.push((t, f, p)),
+            // clean exit; "old" so a lock file another instance just created is never removed
+            Err(_) if is_stale(&p) => drop((f, std::fs::remove_file(&p))),
+            Err(_) => {}
+        }
+    }
+    found.sort_by_key(|o| std::cmp::Reverse(o.0));
+    found.into_iter().map(|(_, f, lock)| (f, lock)).collect()
+}
+
+/// Unsaved documents in `dir` of closed windows and dead instances, newest first, each locked by
+/// us while held (dropped: free again). `limit`: at most this many.
+fn orphans(dir: &std::path::Path, limit: usize) -> Vec<(std::fs::File, std::path::PathBuf, serde_json::Value)> {
+    let mut out = vec![];
+    for (f, lock) in candidates(dir) {
+        if out.len() == limit {
+            break;
+        }
+        let json = lock.with_extension("json");
+        let Ok(bytes) = std::fs::read(&json) else { continue }; // transient read error: keep it
+        match serde_json::from_slice(&bytes) {
+            Ok(doc) => out.push((f, lock, doc)),
+            Err(_) => {
+                // corrupt: drop it (still locked by us) so older valid sessions get their turn
+                let _ = std::fs::remove_file(json);
+                let _ = std::fs::remove_file(&lock);
+            }
+        }
+    }
+    out
+}
+
+/// The newest unsaved document left by a closed window or a dead instance, for this window. It
+/// stays on disk, locked by us, until `recovery_resolve`.
+#[tauri::command]
+async fn recovery_take(app: tauri::AppHandle, window: tauri::Window) -> Option<serde_json::Value> {
+    // (file IO under a lock: off the async workers other commands share)
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scan = SCAN.lock().ok()?;
+        let (f, lock, doc) = orphans(&recovery_dir(&app).ok()?, 1).pop()?;
+        CLAIM.lock().ok()?.insert(window.label().to_string(), (f, lock));
+        Some(doc)
+    })
+    .await
+    .ok()?
+}
+
+/// How many more unsaved documents wait to be restored (each in a window of its own).
+#[tauri::command]
+async fn recovery_count(app: tauri::AppHandle) -> usize {
+    // (a corrupt one counted too: the window opened for it finds none and closes)
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scan = SCAN.lock();
+        recovery_dir(&app).map_or(0, |d| candidates(&d).len())
+    })
+    .await
+    .unwrap_or(0)
+}
+
+/// The user answered the restore prompt. `keep`: the orphan becomes this window's recovery
+/// file (atomic rename, no round trip through the UI); otherwise it is deleted. Both happen while
+/// still holding the orphan's lock, so no other window or instance can claim it in between.
+#[tauri::command]
+async fn recovery_resolve(app: tauri::AppHandle, window: tauri::Window, keep: bool) -> Result<(), String> {
+    // (OWN may be held for another window's write: off the async workers)
+    tauri::async_runtime::spawn_blocking(move || resolve_now(&app, window.label(), keep)).await.map_err(|e| e.to_string())?
+}
+fn resolve_now(app: &tauri::AppHandle, label: &str, keep: bool) -> Result<(), String> {
+    // (this window's file first: failing, the orphan stays claimed and locked, offered no second time)
+    let own = if keep { Some(own(app, label)?) } else { None };
+    let Some((f, lock)) = CLAIM.lock().map_err(|e| e.to_string())?.remove(label) else { return Ok(()) };
+    let json = lock.with_extension("json");
+    if let Some((_held, dest)) = own {
+        std::fs::rename(&json, dest).map_err(|e| e.to_string())?;
+    } else {
+        let _ = std::fs::remove_file(&json);
+    }
+    let _ = std::fs::remove_file(&lock);
+    drop(f);
+    Ok(())
+}
+
+// ---------------------------------------------------------------- model libraries
+
+fn library_config(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("libraries.json"))
+}
+
+#[tauri::command]
+async fn library_sources() -> Vec<library::Source> {
+    library::sources()
+}
+
+#[tauri::command]
+async fn library_set_sources(app: tauri::AppHandle, sources: Vec<library::Source>) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(&sources).map_err(|e| e.to_string())?;
+    write_atomic(&library_config(&app)?, &json).map_err(|e| e.to_string())?;
+    library::set_sources(sources);
+    use tauri::Emitter;
+    let _ = app.emit("libraries-changed", ()); // (every window's parts from them)
+    Ok(())
+}
+
+#[tauri::command]
+async fn library_search(query: String, kind: Option<String>, limit: usize) -> Vec<library::Entry> {
+    // the first call may build the index (~0.2 s): off the async workers
+    tauri::async_runtime::spawn_blocking(move || {
+        let ix = library::index();
+        ix.as_ref().map(|ix| ix.search(&query, kind.as_deref(), limit).into_iter().cloned().collect()).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// A process of this program's own (`nomosim --curve`, `--mo-preview`): `req` on its stdin, its
+/// stdout back; killed after `limit` (said as `slow`).
+fn child(arg: &str, req: &[u8], limit: std::time::Duration, slow: &str) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Write};
+    let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .arg(arg)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    child.stdin.take().ok_or("no stdin")?.write_all(req).map_err(|e| e.to_string())?;
+    // (its output read while it runs: a full pipe would stall it)
+    let read = |mut r: Box<dyn Read + Send>| std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = r.read_to_end(&mut b);
+        b
+    });
+    let (out, err) = (read(Box::new(child.stdout.take().ok_or("no stdout")?)), read(Box::new(child.stderr.take().ok_or("no stderr")?)));
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(slow.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    if !status.success() {
+        return Err(String::from_utf8_lossy(&err).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it did not run").to_string());
+    }
+    Ok(out)
+}
+
+/// A library model's characteristic curves (curves.rs), run by a `nomosim --curve` process of its
+/// own (at most 10 s): the app's ngspice and its results stay as they are.
+#[tauri::command]
+async fn model_curve(name: String) -> Result<curves::Curves, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let req = {
+            let ix = library::index();
+            let ix = ix.as_ref().ok_or("no model library")?;
+            let e = ix.get(&name).ok_or_else(|| format!("{name}: not in the libraries"))?;
+            if !curves::shown(&e.kind) {
+                return Err(format!("no curves for a {} model", e.kind));
+            }
+            curves::Request { kind: e.kind.clone(), name: e.name.clone(), defs: ix.resolve(&e.name, &mut std::collections::HashSet::new()) }
+        };
+        let out = child("--curve", &serde_json::to_vec(&req).map_err(|e| e.to_string())?, std::time::Duration::from_secs(10), "the model's curves took too long")?;
+        serde_json::from_slice(&out).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The diagram linearized at an operating point (modelica.rs `linearization`): between its
+/// analysis points and the inputs and outputs asked for; at a run's state (`op`, its snapshot), or
+/// its start; its steady state searched first (`trim`).
+#[tauri::command]
+async fn mo_linearize(items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, op: Option<modelica::Snapshot>, trim: bool, inputs: Vec<String>, outputs: Vec<String>) -> Result<modelica::LinOut, String> {
+    blocking(move || modelica::linearization(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &modelica::LinAsk { op, trim, inputs, outputs })).await?
+}
+
+/// Measured data for the Identification tab, from a CSV file.
+#[tauri::command]
+async fn ident_csv(path: String) -> Result<ident::Data, String> {
+    blocking(move || ident::read_csv(std::path::Path::new(&path))).await?
+}
+
+/// The data of this app's run `id`: its variables `names` at its recorded times.
+#[tauri::command]
+async fn ident_run_data(id: u64, names: Vec<String>) -> Result<ident::Data, String> {
+    blocking(move || ident::run_data(id, &names)).await?
+}
+
+/// Run `id`'s variables `names` as a CSV file (a twin's run: the data another diagram is fitted to).
+#[tauri::command]
+async fn ident_save_csv(id: u64, names: Vec<String>, path: String) -> Result<(), String> {
+    blocking(move || ident::write_csv(&ident::run_data(id, &names)?, std::path::Path::new(&path))).await?
+}
+
+/// The diagram's own signals (its input and output connectors): name, whether an input.
+#[tauri::command]
+fn ident_signals(items: Vec<Item>) -> Result<Vec<(String, bool)>, String> {
+    Ok(modelica::signals(&items)?.into_iter().filter(|s| !s.0.boolean).map(|s| (s.0.name, s.0.input)).collect())
+}
+
+/// The diagram's parameters marked to estimate, fitted to `data` (what it does: `ident:say` events
+/// to the window).
+#[tauri::command]
+async fn ident_fit(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, data: ident::Data, ask: ident::Ask, fit: u64) -> Result<ident::Fitted, String> {
+    blocking(move || ident::fit(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &data, &ask, fit, &|m| _ = tauri::Emitter::emit_to(&window, window.label(), "ident:say", m))).await?
+}
+
+/// Fit `fit` stopped, at its next run (also before it began).
+#[tauri::command]
+fn ident_stop(fit: u64) {
+    ident::stop(fit);
+}
+
+/// The operator station's session with an APC process's server: its url, the session, its
+/// variables (name, node id).
+static APC_SERVER: std::sync::Mutex<Option<(String, opcua::Client, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
+
+/// An APC process's server (`nomosim --apc`) as its operator station reads it: each variable's
+/// name and value (browsed the first time, the session kept; a failed read drops it).
+#[tauri::command]
+async fn apc_read(url: String) -> Result<Vec<(String, f64)>, String> {
+    blocking(move || {
+        let mut g = APC_SERVER.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_none_or(|c| c.0 != url) {
+            *g = None;
+            // (its own variables: of string ids; not the server's standard ones, i=…)
+            let names: Vec<(String, String)> = opcua::browse(&url, None, false, None, 3)?.into_iter().filter(|n| n.variable && n.id.contains(";s=")).map(|n| (n.name, n.id)).collect();
+            opcua::browse_end();
+            if names.is_empty() {
+                return Err("its server has no APC variables (yet)".into());
+            }
+            *g = Some((url.clone(), opcua::Client::open(&url, None, false)?, names));
+        }
+        let (_, client, names) = g.as_mut().unwrap();
+        let ids: Vec<String> = names.iter().map(|n| n.1.clone()).collect();
+        match client.read(&ids) {
+            Ok(v) => Ok(names.iter().map(|n| n.0.clone()).zip(v).collect()),
+            Err(e) => {
+                *g = None;
+                Err(e)
+            }
+        }
+    }).await?
+}
+
+/// An operator's setting written to an APC process's server (On, a set point, a limit).
+#[tauri::command]
+async fn apc_write(url: String, name: String, value: f64) -> Result<(), String> {
+    blocking(move || {
+        let mut g = APC_SERVER.lock().unwrap_or_else(|e| e.into_inner());
+        let (_, client, names) = g.as_mut().filter(|c| c.0 == url).ok_or("not connected to that APC")?;
+        let id = names.iter().find(|n| n.0 == name).map(|n| n.1.clone()).ok_or_else(|| format!("{name}: not a variable of the APC's"))?;
+        client.write(&[(id, value)])
+    }).await?
+}
+
+/// An APC process started from this window (`nomosim --apc FILE`), and its last lines.
+static APC_PROCESS: std::sync::Mutex<Option<(std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<String>>>)>> = std::sync::Mutex::new(None);
+
+/// Runs an APC file as a process of this PC's (the one started before stopped); what it says is
+/// kept (`apc_log`).
+#[tauri::command]
+fn apc_start(path: String) -> Result<(), String> {
+    use std::io::BufRead;
+    apc_stop();
+    let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .arg("--apc")
+        .arg(&path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let pipes: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().ok_or("no stdout")?), Box::new(child.stderr.take().ok_or("no stderr")?)];
+    for pipe in pipes {
+        let log = log.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+                let mut l = log.lock().unwrap_or_else(|e| e.into_inner());
+                l.push(line);
+                if l.len() > 200 {
+                    l.remove(0);
+                }
+            }
+        });
+    }
+    *APC_PROCESS.lock().unwrap_or_else(|e| e.into_inner()) = Some((child, log));
+    Ok(())
+}
+
+/// Stops the APC process started here (also when nomosim quits); its lines stay.
+#[tauri::command]
+fn apc_stop() {
+    if let Some((c, _)) = APC_PROCESS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// The APC process started here: its id, whether it runs, its last lines (none started: 0).
+#[tauri::command]
+fn apc_log() -> (u32, bool, Vec<String>) {
+    let mut g = APC_PROCESS.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_mut().map_or((0, false, vec![]), |(c, log)| (c.id(), matches!(c.try_wait(), Ok(None)), log.lock().unwrap_or_else(|e| e.into_inner()).clone()))
+}
+
+/// A LinearMPC of a linearization's channel `input` → `output`, at the point where they are `u0`
+/// and `y0`: its modifiers, the states it kept, what to look at.
+#[tauri::command]
+fn mo_linear_mpc(lin: linear::Lin, input: usize, output: usize, u0: f64, y0: f64) -> Result<(String, Vec<String>, Vec<String>), String> {
+    linear::linear_mpc(&lin, input, output, u0, y0)
+}
+
+/// What a `nomosim --mo-preview` process runs: a class's preview experiment, where.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PreviewRequest {
+    spec: modelica::PreviewSpec,
+    dir: Option<String>,
+    libs: Vec<std::path::PathBuf>,
+    msl: std::path::PathBuf,
+}
+
+/// A Modelica class's preview for the component library (modelica.rs `preview_spec`): its short
+/// experiment run by a `nomosim --mo-preview` process of its own (the window's run stays), one at
+/// a time, at most 2 min; kept on disk by what it runs (the experiment, the class's and its
+/// preview's definitions, this version), a failure too: asked again, it is there at once.
+#[tauri::command]
+async fn mo_preview(class: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<modelica::Preview, String> {
+    // (one at a time; one asked for while another waited: the waiting one is not run, its window
+    // has moved on)
+    static ONE: Mutex<()> = Mutex::new(());
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let me = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    blocking(move || {
+        use std::hash::{Hash, Hasher};
+        let libs = lib_dirs(libraries);
+        let lib = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &libs);
+        let spec = lib.preview_spec(&class).ok_or("no preview: its icon says what it is")?;
+        // ponytail: what the class uses (its bases, its parts' classes) is not in the key; this
+        // version is (the bundled library and the MSL), the class's own definition and its preview's
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (env!("CARGO_PKG_VERSION"), &spec, lib.definition(&class), lib.definition(&modelica::preview_of(&class))).hash(&mut h);
+        let file = config_dir().map(|d| d.join("previews").join(format!("{:016x}.json", h.finish())));
+        if let Some(Ok(kept)) = file.as_ref().and_then(|f| std::fs::read(f).ok()).map(|b| serde_json::from_slice::<Result<modelica::Preview, String>>(&b)) {
+            return kept;
+        }
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        if ASKED.load(std::sync::atomic::Ordering::SeqCst) != me {
+            return Err("asked for another".into());
+        }
+        let req = PreviewRequest { spec, dir, libs, msl: modelica::msl_dir().to_path_buf() };
+        let got = child("--mo-preview", &serde_json::to_vec(&req).map_err(|e| e.to_string())?, std::time::Duration::from_secs(120), "its experiment took too long")
+            .and_then(|out| serde_json::from_slice::<Result<modelica::Preview, String>>(&out).map_err(|e| e.to_string()))
+            .and_then(|r| r.map_err(|e| format!("its experiment failed: {e}")));
+        // (kept: what it gave, or how it failed; not a run cut short)
+        if let Some(f) = file.filter(|_| !matches!(&got, Err(e) if e.ends_with("too long"))) {
+            let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
+            let _ = std::fs::write(&f, serde_json::to_vec(&got).unwrap_or_default());
+        }
+        got
+    })
+    .await?
+}
+
+/// The library's entries counted by kind and source (the component library's tree).
+#[tauri::command]
+async fn library_groups() -> Vec<(String, String, usize)> {
+    tauri::async_runtime::spawn_blocking(|| library::index().as_ref().map(|ix| ix.groups()).unwrap_or_default()).await.unwrap_or_default()
+}
+
+/// The entries of one source and kind (`NPN|PNP`), by name, at most `limit`.
+#[tauri::command]
+async fn library_list(kind: String, source: String, limit: usize) -> Vec<library::Entry> {
+    tauri::async_runtime::spawn_blocking(move || library::index().as_ref().map(|ix| ix.list(&kind, &source, limit).into_iter().cloned().collect()).unwrap_or_default())
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn library_text(name: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ix = library::index();
+        let ix = ix.as_ref()?;
+        ix.text(ix.get(&name)?)
+    })
+    .await
+    .ok()?
+}
+
+/// Micro-Cap 12 (freeware since Spectrum Software closed in 2019): its LIBRARY folder unpacked from
+/// the CD archive the user chose (mc12cd.zip) for local use. nomospice fetches nothing itself: where
+/// the archive comes from is the user's choice. Uses the system's tar/unzip; nothing is executed.
+#[tauri::command]
+async fn library_unpack_microcap(app: tauri::AppHandle, zip: String) -> Result<Vec<library::Source>, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("libraries").join("Micro-Cap 12");
+    static UNPACKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if UNPACKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("the Micro-Cap 12 library is already being unpacked".into());
+    }
+    let res = unpack_microcap(app, zip, dir).await;
+    UNPACKING.store(false, std::sync::atomic::Ordering::SeqCst);
+    res
+}
+
+/// `library_unpack_microcap` into `dir`, its one place: one there already is replaced only if no
+/// source uses it (an earlier unpack whose source was removed); nothing else is touched.
+async fn unpack_microcap(app: tauri::AppHandle, zip: String, dir: std::path::PathBuf) -> Result<Vec<library::Source>, String> {
+    // (a source of it or of a folder in it; not one of a folder around it, the home folder say)
+    let in_use = |dir: &std::path::Path| library::sources().iter().any(|s| s.path.starts_with(dir));
+    const IN_USE: &str = "the Micro-Cap 12 library is unpacked already (listed under Model Libraries; to unpack it anew, remove it there first)";
+    if in_use(&dir) {
+        return Err(IN_USE.into());
+    }
+    let at = dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let zip = std::path::Path::new(&zip);
+        // (unpacked beside its place, one file system: renamed into it once complete)
+        let staging = at.with_file_name(".Micro-Cap 12.new");
+        let _ = std::fs::remove_dir_all(&staging);
+        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        let mut cmd = if cfg!(target_os = "linux") {
+            let mut c = git::command("unzip");
+            c.args(["-q", "-o"]).arg(zip).arg("LIBRARY/*").arg("-d").arg(&staging);
+            c
+        } else {
+            let mut c = git::command("tar"); // (bsdtar reads zip)
+            c.arg("-xf").arg(zip).arg("-C").arg(&staging).arg("LIBRARY");
+            c
+        };
+        let out = cmd.output().map_err(|e| {
+            let _ = std::fs::remove_dir_all(&staging);
+            format!("{cmd:?}: {e}")
+        })?;
+        let lib = staging.join("LIBRARY");
+        // (unzip's 1: warnings only)
+        if !(out.status.success() || cfg!(target_os = "linux") && out.status.code() == Some(1)) || !lib.is_dir() {
+            let _ = std::fs::remove_dir_all(&staging);
+            // (the tool's reason: its first line that gives one; not unzip's `[archive]` heading, not
+            // tar's closing summary)
+            let said = [&out.stderr, &out.stdout].map(|b| String::from_utf8_lossy(b).into_owned());
+            let why = said.iter().flat_map(|t| t.lines()).map(str::trim).find(|l| !l.is_empty() && !l.starts_with('[') && !l.contains("Error exit delayed"));
+            let why = why.map_or_else(|| if out.status.success() { "the archive has no LIBRARY folder".into() } else { out.status.to_string() }, |l| l.chars().take(200).collect());
+            return Err(format!("{}: no LIBRARY folder unpacked ({why}): choose Micro-Cap 12's CD archive, mc12cd.zip", zip.display()));
+        }
+        // (an earlier unpack no source uses, asked again: the list may have changed meanwhile)
+        if in_use(&at) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(IN_USE.into());
+        }
+        if let Err(e) = std::fs::remove_dir_all(&at).or_else(|e| if at.exists() { Err(e) } else { Ok(()) }) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("the earlier unpacked library at {} could not be replaced: {e}", at.display()));
+        }
+        let moved = std::fs::rename(&lib, &at).map_err(|e| e.to_string());
+        let _ = std::fs::remove_dir_all(&staging);
+        moved
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let mut list = library::sources();
+    list.push(library::Source { name: "Micro-Cap 12".into(), path: dir, enabled: true });
+    library_set_sources(app, list.clone()).await?;
+    Ok(list)
+}
+
+// ---------------------------------------------------------------- git
+
+#[tauri::command]
+async fn git_status(path: String) -> git::Status {
+    tauri::async_runtime::spawn_blocking(move || git::status(std::path::Path::new(&path))).await.unwrap_or_default()
+}
+
+#[tauri::command]
+async fn git_log(path: String) -> Result<Vec<git::Commit>, String> {
+    tauri::async_runtime::spawn_blocking(move || git::log(std::path::Path::new(&path), 200)).await.map_err(|e| e.to_string())?
+}
+
+/// The schematic as it was in a commit.
+#[tauri::command]
+async fn git_show(path: String, hash: String) -> Result<Vec<Item>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::show(std::path::Path::new(&path), &hash).map(|b| schematic::load(&path, &b).0) // (a symbol's as one)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_commit(path: String, message: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::commit(std::path::Path::new(&path), &message)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn git_init(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || git::init(std::path::Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// The menu bar: the commands of the toolbar, hotkeys and context menus, each sent to the focused
+/// window as a "menu" event (its id; New and Quit are handled here). A key shown in a menu is the
+/// page's first (its hotkeys); one the page leaves (a dialog open, typing) reaches the menu, which
+/// then decides as the page would. Quit asks every window about unsaved changes first (macOS: the
+/// system's Quit cannot be vetoed). Undo, Redo and Select All are the page's (the schematic's, or
+/// a text field's), Cut, Copy and Paste the system's (a text field's; the schematic's by key or
+/// by the page's copy events). Windows: the system's edit items press their keys (Ctrl+C …)
+/// into the page. Their own keys (registered, unlike ours) never reach the menu while the page
+/// has the focus: WebView2 takes keys in its own process (were it otherwise, muda's Ctrl+C would
+/// press Ctrl+C again and again).
+fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem as P, Submenu, HELP_SUBMENU_ID};
+    type Items = Vec<Box<dyn IsMenuItem<tauri::Wry>>>;
+    // the key as the menu shows it; none on Linux, where GTK would take it before the page (typing,
+    // a context menu open: the page's own rules), so the page's hotkeys do it as before
+    // Windows: shown only (in the label's key column), the page's hotkeys do it; were it registered
+    // too, a key reaching both would run twice
+    let it = |id: &str, text: &str, key: Option<&str>| -> tauri::Result<Box<dyn IsMenuItem<tauri::Wry>>> {
+        Ok(Box::new(match key {
+            Some(k) if cfg!(windows) => MenuItem::with_id(app, id, format!("{text}\t{}", k.replace("CmdOrCtrl", "Ctrl")), true, None::<&str>),
+            _ => MenuItem::with_id(app, id, text, true, if cfg!(target_os = "linux") { None } else { key }),
+        }?))
+    };
+    let sep = || -> tauri::Result<Box<dyn IsMenuItem<tauri::Wry>>> { Ok(Box::new(P::separator(app)?)) };
+    let sub = |title: &str, items: Items| Submenu::with_items(app, title, true, &items.iter().map(|i| &**i).collect::<Vec<_>>());
+    // what the window holds: a schematic (SPICE), a Modelica diagram, a symbol; each its own items
+    let (diagram, symbol) = (kind == "diagram", kind == "symbol");
+    let schematic = !diagram && !symbol;
+    let (doc, text) = if diagram { ("Diagram", "Text") } else if symbol { ("Symbol", "Netlist") } else { ("Schematic", "Netlist") };
+    // (⌘, : the libraries of what the window holds)
+    let libraries = || it("libraries", if diagram { "Modelica Libraries…" } else { "Model Libraries…" }, Some("CmdOrCtrl+,"));
+
+    #[cfg(target_os = "macos")]
+    let app_menu = sub("nomosim", vec![
+        it("about", "About nomosim", None)?,
+        it("check-updates", "Check for Updates…", None)?,
+        sep()?,
+        libraries()?,
+        sep()?,
+        Box::new(P::services(app, None)?),
+        sep()?,
+        Box::new(P::hide(app, None)?),
+        Box::new(P::hide_others(app, None)?),
+        Box::new(P::show_all(app, None)?),
+        sep()?,
+        it("quit", "Quit nomosim", Some("CmdOrCtrl+Q"))?,
+    ])?;
+
+    let mut f: Items = vec![it("new", "New Window", Some("CmdOrCtrl+N"))?];
+    if !diagram {
+        f.push(it("new-symbol", "New Symbol", None)?);
+    }
+    f.extend([it("open", "Open…", Some("CmdOrCtrl+O"))?, sep()?, it("close", "Close", Some("CmdOrCtrl+W"))?, it("save", "Save", Some("CmdOrCtrl+S"))?, it("save-as", "Save As…", Some("CmdOrCtrl+Shift+S"))?, sep()?]);
+    if schematic {
+        f.extend([it("block-symbol", "Create Block Symbol…", None)?, sep()?]);
+    }
+    f.push(it("export-svg", &format!("Export {doc} as SVG…"), None)?);
+    if !symbol {
+        f.extend([it("export-plot", "Export Plot as SVG…", None)?, it("export-raw", "Export Results as .raw…", None)?]);
+    }
+    if diagram {
+        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?]);
+    }
+    if !cfg!(target_os = "macos") {
+        f.extend([sep()?, libraries()?, sep()?, it("quit", "Exit", None)?]);
+    }
+    let file = sub("File", f)?;
+
+    let mut e: Items = vec![];
+    #[cfg(not(windows))]
+    e.extend([it("undo", "Undo", Some("CmdOrCtrl+Z"))?, it("redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?]);
+    #[cfg(windows)]
+    e.extend([Box::new(P::undo(app, None)?) as Box<dyn IsMenuItem<tauri::Wry>>, Box::new(P::redo(app, None)?)]);
+    e.push(sep()?);
+    #[cfg(not(target_os = "linux"))]
+    e.extend([Box::new(P::cut(app, None)?) as Box<dyn IsMenuItem<tauri::Wry>>, Box::new(P::copy(app, None)?), Box::new(P::paste(app, None)?)]);
+    // (GTK's would press keys, which needs libxdo: the page's instead)
+    #[cfg(target_os = "linux")]
+    e.extend([it("cut", "Cut", None)?, it("copy", "Copy", None)?, it("paste", "Paste", None)?]);
+    e.extend([it("duplicate", "Duplicate", Some("CmdOrCtrl+D"))?, it("delete", "Delete", None)?]); // (Delete's keys are the page's: the log's selected text has them too)
+    #[cfg(not(windows))]
+    e.push(it("select-all", "Select All", Some("CmdOrCtrl+A"))?);
+    #[cfg(windows)]
+    e.push(Box::new(P::select_all(app, None)?));
+    if !symbol {
+        // (⌘ on macOS: ⌃E is a text field's end of line; ⌃R, ⌃E still turn parts, by the page)
+        e.extend([sep()?, it("rotate", "Rotate", Some("CmdOrCtrl+R"))?, it("mirror", "Mirror", Some("CmdOrCtrl+E"))?]);
+    }
+    e.extend([sep()?, it("find", "Find…", Some("CmdOrCtrl+F"))?]);
+    let edit = sub("Edit", e)?;
+
+    let mut p: Items = vec![it("wire", if diagram { "Connection" } else if symbol { "Line" } else { "Wire" }, Some("W"))?];
+    if schematic {
+        p.push(it("ground", "Ground", Some("G"))?);
+    }
+    if !diagram {
+        p.push(it("label", "Net Label…", Some("N"))?);
+    }
+    if schematic {
+        p.extend([sep()?, it("res", "Resistor", Some("R"))?, it("cap", "Capacitor", Some("C"))?, it("ind", "Inductor", Some("L"))?, it("diode", "Diode", Some("D"))?, it("voltage", "Voltage Source", Some("V"))?, it("current", "Current Source", Some("I"))?]);
+    }
+    if !symbol {
+        p.push(it("component", "Component…", Some("CmdOrCtrl+K"))?);
+    }
+    if !diagram {
+        p.extend([sep()?, it("comment", "Comment…", Some("T"))?]);
+    }
+    if schematic {
+        p.push(it("directive", "SPICE Directive…", Some("S"))?);
+    }
+    p.extend([sep()?, it("select", "Select", None)?, it("move", "Move", Some("M"))?, it("delete-tool", "Delete Mode", None)?]);
+    let place = sub("Place", p)?;
+
+    let mut r: Items = vec![it("run", "Run", Some("CmdOrCtrl+Enter"))?, it("halt", "Halt", None)?, sep()?];
+    if diagram {
+        r.extend([it("check", "Check Model", None)?, sep()?, it("mode-design", "Design", None)?, it("mode-simulate", "Simulate", None)?, it("mode-realtime", "Real Time", None)?, sep()?]);
+        r.extend([it("coupling", "Coupling (OPC UA, PROFINET)…", None)?, it("snapshot", "Take a Snapshot", None)?, sep()?]);
+    } else {
+        r.extend([it("sim-command", "Edit Simulation Command…", None)?, it("live", "Live Mode: Re-run on Every Edit", None)?, sep()?]);
+    }
+    r.push(it("add-trace", "Add Trace…", None)?);
+    let simulate = sub("Simulate", r)?;
+
+    let mut v: Items = vec![it("fit", "Fit to Window", None)?, it("zoom-in", "Zoom In", Some("CmdOrCtrl+="))?, it("zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?, sep()?];
+    v.push(it("view-diagram", doc, None)?);
+    if !symbol {
+        v.push(it("view-icon", if diagram { "Icon" } else { "Symbol" }, None)?);
+    }
+    v.extend([it("view-text", text, None)?, sep()?]);
+    v.push(it("panel", if diagram { "Log && Problems" } else { "Log && Netlist" }, Some("CmdOrCtrl+L"))?);
+    if diagram {
+        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-apc", "APC", None)?]);
+    }
+    v.extend([it("history", "Version History", None)?, sep()?, it("theme", "Light or Dark Theme", None)?]);
+    if !symbol {
+        v.push(it("up", &format!("Back to the {doc} Above"), None)?);
+    }
+    #[cfg(target_os = "macos")]
+    v.extend([sep()?, Box::new(P::fullscreen(app, None)?) as Box<dyn IsMenuItem<tauri::Wry>>]);
+    let view = sub("View", v)?;
+
+    #[cfg(target_os = "macos")]
+    let window = Submenu::with_id_and_items(app, tauri::menu::WINDOW_SUBMENU_ID, "Window", true, &[&P::minimize(app, None)?, &P::maximize(app, None)?])?;
+    let mut h: Items = vec![it("manual", "nomosim Manual", None)?, it("help", "Quick Reference", None)?];
+    if !cfg!(target_os = "macos") {
+        h.extend([sep()?, it("check-updates", "Check for Updates…", None)?, it("about", "About nomosim", None)?]);
+    }
+    let help = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &h.iter().map(|i| &**i).collect::<Vec<_>>())?;
+    let mut bar: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![];
+    #[cfg(target_os = "macos")]
+    bar.push(&app_menu);
+    bar.extend([&file as &dyn IsMenuItem<tauri::Wry>, &edit, &place]);
+    if !symbol {
+        bar.push(&simulate); // (a symbol runs nothing)
+    }
+    bar.push(&view);
+    #[cfg(target_os = "macos")]
+    bar.push(&window);
+    bar.push(&help);
+    let menu = Menu::with_items(app, &bar)?;
+    #[cfg(target_os = "macos")]
+    {
+        window.set_as_windows_menu_for_nsapp()?; // (the open windows listed, Merge All Windows)
+        help.set_as_help_menu_for_nsapp()?;
+    }
+    Ok(menu)
+}
+
+/// What each window holds, as its page says (`menu_kind`), and what the menu bar on show is of.
+static MENU_KINDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+#[cfg(target_os = "macos")]
+static MENU_SHOWN: Mutex<String> = Mutex::new(String::new());
+
+/// The menu bar for the window `label` (macOS: the one bar, of the focused window; elsewhere each
+/// window's own): the items of what it holds.
+fn show_menu(app: &tauri::AppHandle, label: &str) {
+    use tauri::Manager;
+    // (a document's plot or linear analysis window: the document's kind, as its commands go there)
+    let doc = label.strip_prefix("plot-").or_else(|| label.strip_prefix("linear-")).unwrap_or(label);
+    let kind = MENU_KINDS.lock().ok().and_then(|k| k.iter().find(|(l, _)| l == doc).map(|(_, k)| k.clone())).unwrap_or_else(|| "schematic".into());
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.get_webview_window(label); // (as elsewhere: the window is there)
+        let Ok(mut shown) = MENU_SHOWN.lock() else { return };
+        if *shown != kind {
+            if let Ok(m) = build_menu(app, &kind) {
+                *shown = kind;
+                let _ = app.set_menu(m);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let (Some(w), Ok(m)) = (app.get_webview_window(label), build_menu(app, &kind)) {
+        let _ = w.set_menu(m);
+    }
+}
+
+/// A window's page says what it holds ("schematic", "diagram", "symbol"): its menu bar follows.
+#[tauri::command]
+fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
+    let label = window.label().to_string();
+    if let Ok(mut kinds) = MENU_KINDS.lock() {
+        if kinds.iter().any(|(l, k)| *l == label && *k == kind) {
+            return;
+        }
+        kinds.retain(|(l, _)| *l != label);
+        kinds.push((label.clone(), kind));
+    }
+    // (macOS: the bar is the focused window's; another window's kind waits for its focus)
+    if cfg!(not(target_os = "macos")) || focused(&app).is_none_or(|f| f == label) {
+        show_menu(&app, &label);
+    }
+    // (its plot's and its linear analysis's own bars, where they are open)
+    for own in ["plot", "linear"] {
+        own_menu(&app, &format!("{own}-{label}"));
+    }
+}
+
+/// The manual (docs/, built by MkDocs) in the browser, offline: a release brings it as
+/// Resources/manual (scripts/macos-release.sh), a dev build reads the source tree's site/.
+#[tauri::command]
+fn open_manual(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let index = [app.path().resource_dir().ok().map(|d| d.join("manual")), Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site"))]
+        .into_iter()
+        .flatten()
+        .map(|d| d.join("index.html"))
+        .find(|f| f.is_file())
+        .ok_or("This build has no manual. Build it with mkdocs build (docs/documentation.md), or read it at fab21-hochschule-dusseldorf.github.io/nomosim.")?;
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(&index).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
+/// [--lib DIR].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// expressions' values at those times (its end by default; --signals: its own variables); `--mo-lin FILE [--lib DIR].. [--in
+/// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
+/// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen [--cycle S]
+/// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
+/// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
+/// stopped before its end (its values so far in the JSON, with `error`).
+fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
+    let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
+    let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
+    let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().unwrap_or_default();
+        match a.as_str() {
+            // (a folder, or a library of GitHub's as installed: github:owner/repo@version)
+            "--lib" => match Some(val()).map(|v| modelica::github_installed(&v).map(|f| f.unwrap_or_else(|| started_in.join(v)))).unwrap() {
+                Ok(f) => libs.push(f),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            },
+            "--at" => at = val().split(',').filter_map(|t| t.trim().parse::<f64>().ok()).collect(),
+            "--every" => every = val().parse::<f64>().ok().filter(|d| *d > 0.0),
+            "--samples" => samples = val().parse::<usize>().ok().filter(|n| *n > 0),
+            "--in" => ins.push(val()),
+            "--out" => outs.push(val()),
+            "--to" => to = val(),
+            "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
+            "--into" => into = Some(started_in.join(val())),
+            f if f.starts_with("--") => flags.push(f.to_string()),
+            _ if file.is_none() => file = Some(started_in.join(&a)),
+            _ => rest.push(a),
+        }
+    }
+    let Some(file) = file else {
+        eprintln!("{mode}: no .mo file given");
+        return 2;
+    };
+    // the MSL the app brings: a macOS bundle's Resources, else beside the program, else the source tree's
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    if let Some(msl) = [exe.join("../Resources/msl"), exe.join("msl")].into_iter().find(|d| d.join("Complex.mo").is_file()) {
+        modelica::set_msl_dir(msl);
+    }
+    let text = match std::fs::read(&file) {
+        Ok(bytes) => modelica::decode(&bytes), // (as the app reads it: an old library name too)
+        Err(e) => {
+            eprintln!("{}: {e}", file.display());
+            return 1;
+        }
+    };
+    let items = modelica::load(&text);
+    let dir = file.parent();
+    let got: Result<serde_json::Value, String> = (|| {
+        if mode == "--mo-export" {
+            let target: modelica::CodeTarget = to.parse().map_err(|e| format!("--to: {e}"))?;
+            let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
+            let files = modelica::export_code(&text, dir, &libs, target, cycle, &into)?;
+            return Ok(serde_json::json!({ "files": files }));
+        }
+        if mode == "--mo-lin" {
+            // (where its run ends: a run that stopped before its end is no point to linearize at)
+            let op = if flags.iter().any(|f| f == "--from-run") {
+                let (id, _, _, stopped) = modelica::run_to_end_said(&items, dir, &libs)?;
+                if let Some(e) = stopped {
+                    return Err(format!("the run did not reach its end: {e}"));
+                }
+                Some(modelica::snapshot(id).ok_or("the run left no state")?)
+            } else {
+                None
+            };
+            let ask = modelica::LinAsk { op, trim: flags.iter().any(|f| f == "--trim"), inputs: ins, outputs: outs };
+            let mut out = serde_json::to_value(modelica::linearization(&items, dir, &libs, &ask)?).map_err(|e| e.to_string())?;
+            if !flags.iter().any(|f| f == "--full") {
+                // (the curves: hundreds of points each; --full keeps them)
+                for c in out["analysis"]["channels"].as_array_mut().into_iter().flatten() {
+                    for k in ["w", "mag_db", "phase_deg", "re", "im", "t", "step"] {
+                        c.as_object_mut().map(|o| o.remove(k));
+                    }
+                }
+            }
+            return Ok(out);
+        }
+        let (id, names, log, stopped) = modelica::run_to_end_said(&items, dir, &libs)?;
+        let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
+        let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
+        let times: Vec<f64> = match (samples, every) {
+            // (the middles of N parts of the run: off the round instants its events fall on)
+            (Some(n), _) => (0..n).map(|k| begin + (k as f64 + 0.5) * (end - begin) / n as f64).collect(),
+            (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= end + 1e-9).collect(),
+            _ if at.is_empty() => vec![end],
+            _ => at,
+        };
+        // (--signals: the model's own variables, what its diagram shows at its boundary; a model
+        // without any, its first 30 by name)
+        let mut rest = rest.clone();
+        if rest.is_empty() && flags.iter().any(|f| f == "--signals") {
+            let mut all: Vec<&String> = names.iter().filter(|n| !n.starts_with('$') && n.as_str() != "time").collect();
+            all.sort();
+            let own: Vec<&String> = all.iter().copied().filter(|n| !n.contains('.')).collect();
+            rest = if own.is_empty() { all.into_iter().take(30).cloned().collect() } else { own.into_iter().cloned().collect() };
+        }
+        let mut values = serde_json::Map::new();
+        for e in &rest {
+            let (x, y) = modelica::trace(e, id, None).ok_or("no run")??;
+            let v: Vec<f64> = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).collect();
+            values.insert(e.clone(), v.into());
+        }
+        // (--digest: every other variable too, as its mean over those times: what a corpus compares,
+        // where a controller holds a signal whatever changed behind it)
+        let mut digest = serde_json::Map::new();
+        if flags.iter().any(|f| f == "--digest") {
+            for n in names.iter().filter(|n| !n.starts_with('$') && !values.contains_key(n.as_str())) {
+                if let Some(Ok((x, y))) = modelica::trace(n, id, None) {
+                    let sum: f64 = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).sum();
+                    digest.insert(n.clone(), (sum / times.len().max(1) as f64).into());
+                }
+            }
+        }
+        let mut out = serde_json::json!({ "t": times, "values": values, "variables": names.len(), "log": log });
+        // (a run that stopped before its end: what stopped it, and the exit code says so too)
+        if let Some(e) = stopped {
+            out["error"] = e.into();
+        }
+        if !digest.is_empty() {
+            out["digest"] = digest.into();
+        }
+        Ok(out)
+    })();
+    match got {
+        Ok(v) => {
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            match v.get("error").and_then(|e| e.as_str()) {
+                Some(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+                None => 0,
+            }
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+/// A menu item chosen: New and Quit here, the rest for the focused window.
+fn on_menu(app: &tauri::AppHandle, id: &str) {
+    use tauri::Emitter;
+    match id {
+        "quit" => quit_all(app),
+        "new" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { open_window(&app, vec![]) });
+        }
+        id => {
+            if let Some(label) = focused(app) {
+                let _ = app.emit_to(tauri::EventTarget::webview_window(label), "menu", id);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- documentation screenshots
+
+// Dev builds only (scripts/docs-shots.sh): NOMOSPICE_SCENES=<name> plays docs/scenes/<name>.js in the
+// first window (see src/scenes.ts), or an absolute path without .js another site's scene; each shot a
+// picture of the window in NOMOSPICE_SHOTS (that site's img folder).
+
+/// The scene to play and its work folder (NOMOSPICE_SCENE_WORK: where it saves files); none outside
+/// a dev build's first window.
+#[tauri::command]
+fn scene(window: tauri::Window) -> Option<(String, String)> {
+    let name = std::env::var("NOMOSPICE_SCENES").ok().filter(|_| cfg!(debug_assertions) && window.label() == "main")?;
+    let work = std::env::var("NOMOSPICE_SCENE_WORK").unwrap_or_else(|_| std::env::temp_dir().join("nomospice-scenes").to_string_lossy().into_owned());
+    let _ = std::fs::create_dir_all(&work);
+    Some((name, work))
+}
+
+/// The window as `<NOMOSPICE_SHOTS>/<name>.png`, 1600 px wide. (Sync: on the main thread, where
+/// AppKit wants the window asked.)
+#[tauri::command]
+fn scene_shot(window: tauri::WebviewWindow, name: String) -> Result<(), String> {
+    if !cfg!(debug_assertions) {
+        return Err("dev builds only".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let dir = std::env::var("NOMOSPICE_SHOTS").map_err(|_| "NOMOSPICE_SHOTS is not set".to_string())?;
+        let file = std::path::Path::new(&dir).join(format!("{name}.png"));
+        std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+        let ns = window.ns_window().map_err(|e| e.to_string())? as *mut objc2::runtime::AnyObject;
+        let number: isize = unsafe { objc2::msg_send![ns, windowNumber] };
+        // (-o: no shadow, -x: no sound; the window alone, whatever lies over it)
+        let ok = std::process::Command::new("screencapture").arg("-o").arg("-x").arg(format!("-l{number}")).arg(&file).status().map_err(|e| e.to_string())?.success()
+            && std::process::Command::new("sips").args(["--resampleWidth", "1600"]).arg(&file).stdout(std::process::Stdio::null()).status().map_err(|e| e.to_string())?.success();
+        if !ok {
+            let _ = std::fs::remove_file(&file); // (no half-made picture left for the docs)
+            return Err(format!("{}: not captured", file.display()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, name);
+        Err("screenshots are taken on macOS".into())
+    }
+}
+
+/// A scene's failure, for scripts/docs-shots.sh to show (the app's stderr).
+#[tauri::command]
+fn scene_log(message: String) {
+    eprintln!("scene: {message}");
+}
+
+/// The scene played: the app ends, with 1 if the scene failed (scripts/docs-shots.sh stops there).
+#[tauri::command]
+fn scene_done(app: tauri::AppHandle, failed: bool) {
+    if cfg!(debug_assertions) {
+        app.exit(i32::from(failed));
+    }
+}
+
+/// Tauri's app_config_dir without a running app (for `--mcp`).
+fn config_dir() -> Option<std::path::PathBuf> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?);
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA").map(Into::into).unwrap_or(home.join("AppData/Roaming"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(Into::into).unwrap_or(home.join(".config"))
+    };
+    Some(base.join("de.nomosim.app"))
+}
+
+fn main() {
+    // a panic fails only its command; no console on Windows, so keep it for bug reports
+    let log = config_dir().map(|d| d.join("panic.log"));
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(p) = &log {
+            let _ = std::fs::create_dir_all(p.parent().unwrap());
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                use std::io::Write;
+                let _ = writeln!(f, "nomosim {}: {info}", env!("CARGO_PKG_VERSION"));
+            }
+        }
+        default_hook(info);
+    }));
+    let started_in = std::env::current_dir().unwrap_or_default();
+    let args = std::env::args().skip(1).map(|a| std::fs::canonicalize(&a).map_or(a, |p| p.display().to_string()));
+    ARGS.set(args.collect()).ok();
+    // (a library store named from where nomosim was started, `NOMOSIM_LIBRARIES=libs`: there, as
+    // `--lib DIR` is, not in the home folder gone to below)
+    if let Some(d) = std::env::var_os("NOMOSIM_LIBRARIES").map(std::path::PathBuf::from).filter(|d| d.is_relative() && !d.as_os_str().is_empty()) {
+        std::env::set_var("NOMOSIM_LIBRARIES", started_in.join(d));
+    }
+    // ngspice reads `.spiceinit` from the working directory on init; a folder you merely opened a
+    // project from must not be able to inject commands. (ngSpice_nospiceinit() segfaults in ngspice-47.)
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let _ = std::env::set_current_dir(home);
+    }
+    // a terminal's question, not a file to open: answered without a window
+    let ask = std::env::args().nth(1).filter(|a| ["--version", "-V", "--help", "-h"].contains(&a.as_str()));
+    if let Some(a) = ask {
+        // (a Windows release build has no console of its own: the one it was started from, unless
+        // its output goes to a file or pipe)
+        #[cfg(windows)]
+        unsafe {
+            extern "system" { fn AttachConsole(pid: u32) -> i32; fn GetStdHandle(n: u32) -> isize; }
+            if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
+        }
+        use std::io::Write as _;
+        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
+        // (a reader gone already: nothing to say, no panic)
+        let _ = writeln!(std::io::stdout(), "nomosim {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
+        return;
+    }
+    if std::env::args().any(|a| a == "--curve") {
+        // a model's curves for the component library (curves.rs): its request on stdin, JSON out,
+        // in a process of its own so the app's ngspice and its results stay as they are
+        use std::io::Read;
+        let mut input = String::new();
+        let _ = std::io::stdin().read_to_string(&mut input);
+        match serde_json::from_str::<curves::Request>(&input).map_err(|e| e.to_string()).and_then(|r| curves::run(&r)) {
+            Ok(c) => println!("{}", serde_json::to_string(&c).unwrap_or_default()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if std::env::args().any(|a| a == "--mo-preview") {
+        // a class's preview for the component library (modelica.rs): its request on stdin, its
+        // curves (or why not) as JSON out, the run in a process of its own
+        use std::io::Read;
+        let mut input = String::new();
+        let _ = std::io::stdin().read_to_string(&mut input);
+        let got = serde_json::from_str::<PreviewRequest>(&input).map_err(|e| e.to_string()).and_then(|r| {
+            modelica::set_msl_dir(r.msl);
+            modelica::run_preview(&r.spec, r.dir.as_deref().map(std::path::Path::new), &r.libs)
+        });
+        println!("{}", serde_json::to_string(&got).unwrap_or_default());
+        return;
+    }
+    // (the APC process: beside its PLC until stopped)
+    if let Some(k) = std::env::args().position(|a| a == "--apc") {
+        let Some(file) = std::env::args().nth(k + 1) else {
+            eprintln!("usage: nomosim --apc FILE.apc");
+            std::process::exit(2)
+        };
+        if let Err(e) = apc::run(&started_in.join(file)) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if let Some(k) = std::env::args().position(|a| a == "--lib-install") {
+        // a library of GitHub's installed for `--lib github:owner/repo@version` and the app's projects
+        let got = tauri::async_runtime::block_on(async {
+            let g = modelica::github_entry_for(&std::env::args().nth(k + 1).ok_or("usage: nomosim --lib-install OWNER/REPO[@VERSION]")?).await?;
+            let dir = modelica::github_install(&modelica::library_store(), &g).await?;
+            Ok::<_, String>(serde_json::json!({ "entry": g.entry(), "folder": dir, "packages": modelica::packages_in(&dir) }))
+        });
+        match got {
+            Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export") {
+        std::process::exit(mo_cli(&mode, &started_in));
+    }
+    if std::env::args().any(|a| a == "--mcp") {
+        // MCP server on stdio instead of the GUI (same libraries as the app)
+        if let Some(list) = config_dir().and_then(|d| std::fs::read(d.join("libraries.json")).ok()).and_then(|b| serde_json::from_slice::<Vec<library::Source>>(&b).ok()) {
+            library::set_sources(list);
+        }
+        return mcp::serve(started_in);
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Lib(Mutex::new(Library::builtin())))
+        // updates from the GitHub releases (latest.json, signed with the key in ~/.tauri; see scripts/publish-release.sh)
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![symbols, examples, example, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
+            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_nomosim_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
+            git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
+        .setup(|app| {
+            // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed
+            // when a diagram first needs it (a schematic's user never pays for it)
+            if let Some(dir) = app.path().resource_dir().ok().map(|d| d.join("msl")).filter(|d| d.join("Complex.mo").is_file()) {
+                modelica::set_msl_dir(dir);
+            }
+            use tauri::Manager;
+            if let Ok(dir) = app.path().app_cache_dir() {
+                ngspice::set_scratch_dir(dir.clone());
+                modelica::set_library_dir(dir.clone());
+                // (earlier versions downloaded the Micro-Cap CD archive and unpacked it here: not needed any more)
+                std::thread::spawn(move || {
+                    let _ = std::fs::remove_file(dir.join("mc12cd.zip"));
+                    let _ = std::fs::remove_file(dir.join("mc12cd.zip.part"));
+                    let _ = std::fs::remove_dir_all(dir.join("mc12-unpack"));
+                });
+            }
+            // (the compiler's cache of one file per library file, thousands of them, 100 MB a
+            // version: a library is one bundle file now, source-roots/bundles beside it)
+            if let Ok(dir) = app.path().cache_dir() {
+                std::thread::spawn(move || {
+                    let _ = std::fs::remove_dir_all(dir.join(if cfg!(windows) { "Rumoca" } else { "rumoca" }).join("source-roots").join("parsed-files"));
+                });
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                opcua::set_pki_dir(dir.join("pki"));
+            }
+            // saved library sources (else: detected ones); warm the index in the background
+            if let Some(list) = library_config(app.handle()).ok().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Vec<library::Source>>(&b).ok()) {
+                library::set_sources(list);
+            }
+            std::thread::spawn(|| drop(library::index()));
+            app.set_menu(build_menu(app.handle(), "schematic")?)?;
+            #[cfg(target_os = "macos")]
+            drop(MENU_SHOWN.lock().map(|mut m| *m = "schematic".into()));
+            // (a scene: one window size for every screenshot)
+            if cfg!(debug_assertions) && std::env::var_os("NOMOSPICE_SCENES").is_some() {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_size(tauri::LogicalSize::new(1280.0, 800.0));
+                }
+            }
+            Ok(())
+        })
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(true) => {
+                drop(LAST_FOCUSED.lock().map(|mut l| *l = window.label().to_string()));
+                // (macOS: the one menu bar is of the window in front)
+                #[cfg(target_os = "macos")]
+                show_menu(tauri::Manager::app_handle(window), window.label());
+            }
+            tauri::WindowEvent::Destroyed => forget_window(tauri::Manager::app_handle(window), window.label()),
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running nomosim")
+        // (an APC process started from a window ends with nomosim)
+        .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop() });
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    /// A project's settings changed under their lock; a change that is refused writes nothing.
+    #[test]
+    fn a_refused_project_change_leaves_the_file_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("nomosim-project-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("nomosim.json");
+        super::project_change(&dir, |mut p| { p.insert("libraries".into(), serde_json::json!(["/a"])); p }).unwrap();
+        let was = std::fs::read_to_string(&file).unwrap();
+        assert!(was.contains("/a"));
+        // (as written by hand, not as nomosim would write it: a refusal does not rewrite it)
+        std::fs::write(&file, "{ \"libraries\": [\"/a\"],   \"mine\": 1 }").unwrap();
+        let refused = super::project_change_if(&dir, |_| Err("no".into()));
+        assert_eq!(refused, Err("no".to_string()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ \"libraries\": [\"/a\"],   \"mine\": 1 }");
+        // (a change that goes through keeps what it does not know)
+        super::project_change_if(&dir, |mut p| { p.insert("libraries".into(), serde_json::json!(["/b"])); Ok(p) }).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now.contains("/b") && now.contains("\"mine\": 1") && !now.contains("/a"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn orphans_newest_first_skipping_open_windows() {
+        let dir = std::env::temp_dir().join(format!("nomospice-orphans-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t0 = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        let doc = |name: &str, json: &str, age: u64| {
+            std::fs::File::create(dir.join(format!("{name}.lock"))).unwrap();
+            let f = std::fs::File::create(dir.join(format!("{name}.json"))).unwrap();
+            std::io::Write::write_all(&mut &f, json.as_bytes()).unwrap();
+            f.set_modified(t0 + std::time::Duration::from_secs(age)).unwrap();
+        };
+        doc("recovery-1-1-main", r#"{"path":"old"}"#, 1);
+        doc("recovery-1-2-doc-1", r#"{"path":"new"}"#, 2);
+        doc("recovery-1-3-doc-2", r#"{"path":"open"}"#, 3); // a window still open: locked
+        let open = std::fs::File::open(dir.join("recovery-1-3-doc-2.lock")).unwrap();
+        open.try_lock().unwrap();
+        doc("recovery-1-4-doc-3", "{", 4); // corrupt: removed
+        let found = super::orphans(&dir, usize::MAX);
+        let paths: Vec<_> = found.iter().map(|(_, _, d)| d["path"].as_str().unwrap()).collect();
+        assert_eq!(paths, ["new", "old"]);
+        assert!(!dir.join("recovery-1-4-doc-3.json").exists());
+        // held while found: another look skips them; let go: there again (one at a time)
+        assert!(super::orphans(&dir, usize::MAX).is_empty());
+        drop(found);
+        assert_eq!(super::orphans(&dir, 1).len(), 1);
+        drop(open);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn atomic_save_keeps_file_identity() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nomospice-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.asc");
+        std::fs::write(&f, "old").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let link = dir.join("link.asc");
+        let _ = std::os::unix::fs::symlink(&f, &link);
+        #[cfg(target_os = "macos")]
+        assert!(std::process::Command::new("/usr/bin/xattr").args(["-w", "user.nomospice", "tag"]).arg(&f).status().unwrap().success());
+        super::write_atomic(&link, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "new");
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "link replaced");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o664);
+        #[cfg(target_os = "macos")]
+        assert!(std::process::Command::new("/usr/bin/xattr").args(["-p", "user.nomospice"]).arg(&f).output().unwrap().status.success(), "xattr lost");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "temp file left behind");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    /// One part of a project's settings changed: the other diagrams' snapshots and the other parts
+    /// stay, an emptied entry goes, a password never stays.
+    #[test]
+    fn project_parts_merge() {
+        use serde_json::json;
+        let p = json!({"coupling": {"mode": "client", "password": "x"}, "snapshots": {"A.mo": [1]}, "other": 1}).as_object().cloned().unwrap();
+        let p = super::project_merge(p, "snapshots".into(), json!([2]), Some("B.mo".into()));
+        assert_eq!(serde_json::Value::Object(p.clone()), json!({"coupling": {"mode": "client"}, "snapshots": {"A.mo": [1], "B.mo": [2]}, "other": 1}));
+        let p = super::project_merge(p, "snapshots".into(), json!([]), Some("A.mo".into()));
+        assert_eq!(p["snapshots"], json!({"B.mo": [2]}));
+        assert_eq!(super::project_merge(p, "libraries".into(), json!(["/l"]), None)["libraries"], json!(["/l"]));
+    }
+}

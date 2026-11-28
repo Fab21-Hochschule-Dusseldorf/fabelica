@@ -1,0 +1,92 @@
+name: build
+
+# The installers of a release, started by hand for the commit that is to be released (then
+# scripts/publish-release.sh takes them from this run, signs them for the updater and publishes):
+# Windows (x64) installers with the manual; the macOS app (Apple Silicon) with its own ngspice and
+# the manual, signed ad hoc: no certificate, no notarization; Linux packages, and the tests.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+
+      # ngspice as a shared library
+      - name: ngspice + webview deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # (the runner's disk is too small for the tests' build beside its preinstalled toolchains)
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y libngspice0-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          # (z3, a dependency's, is C++20 now, <format>: g++ 13; Ubuntu 22.04 kept for its older glibc)
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get install -y g++-13
+          echo "CXX=g++-13" >> "$GITHUB_ENV"
+          echo "CC=gcc-13" >> "$GITHUB_ENV"
+      - name: ngspice (Windows, bundled into the installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47"
+          Invoke-WebRequest -Uri "$base/ngspice-47_dll_64.7z" -OutFile ngspice.7z -UserAgent "Wget"
+          Invoke-WebRequest -Uri "$base/ngspice-47_64.7z" -OutFile ngspice-console.7z -UserAgent "Wget"
+          7z x ngspice.7z -o"ngspice-tmp" | Out-Null
+          # ngspice.dll imports sndfile.dll + samplerate.dll, which only the console package ships
+          7z e ngspice-console.7z Spice64/bin/sndfile.dll Spice64/bin/samplerate.dll -o"ngspice-tmp/Spice64_dll/dll-vs" | Out-Null
+          Move-Item ngspice-tmp/Spice64_dll src-tauri/ngspice
+          "NGSPICE_LIB=$PWD/src-tauri/ngspice/dll-vs/ngspice.dll" | Out-File -FilePath $env:GITHUB_ENV -Append
+      # the manual, offline in the installer (Help > nomosim Manual), as scripts/windows-release.sh brings it
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with: { python-version: "3.12" }
+      - name: the manual (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pip install -q -r requirements-docs.txt
+          mkdocs build --strict -q -d src-tauri/manual
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm check
+      - name: Rust tests (netlister, ngspice FFI, MCP, git, the plants' runs)
+        # (on Linux: the suite takes a Windows runner hours, and one test of a run that sticks asks
+        # Windows for more memory than it gives beside the others; release: the plants' runs in a
+        # debug build take longer than a run's 30 s stall limit)
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo test --release
+      # (rumoca's parse cache keyed by rumoca's revision: an update of nomosim alone finds the last one's)
+      - name: rumoca's cache key
+        shell: bash
+        run: echo "RUMOCA_CACHE_KEY=$(grep -o 'rumoca?branch=nomosim#[0-9a-f]*' src-tauri/Cargo.lock | head -1 | cut -d'#' -f2)" >> "$GITHUB_ENV"
+      - uses: tauri-apps/tauri-action@v0
+        if: runner.os != 'macOS'
+      # (the corpus is the release's check on the machine that makes it: here the Linux job's tests)
+      - name: the macOS app, its disk image and the updater's archive
+        if: runner.os == 'macOS'
+        run: SKIP_CORPUS=1 scripts/macos-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nomosim-${{ matrix.os }}
+          path: |
+            src-tauri/target/**/release/bundle/**/*.msi
+            src-tauri/target/**/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/release/*.dmg
+            src-tauri/target/release/bundle/release/*.app.tar.gz
+            src-tauri/target/**/release/bundle/**/*.AppImage
+            src-tauri/target/**/release/bundle/**/*.deb

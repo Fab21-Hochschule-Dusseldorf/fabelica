@@ -1,0 +1,222 @@
+//! Linearization: a diagram's linear model between its analysis points, at its start, where a run is,
+//! or at the steady state from there (linear.rs analyses it).
+
+use super::*;
+
+/// A diagram compiled with some of its inputs driven from outside (the APC's manipulated and
+/// disturbance variables): each a part's open input (`v201.Position`, given an input of its own as
+/// the linearization gives it) or the diagram's own input; the compiled model, each one's input
+/// name in it, and the model's other inputs at their start values.
+pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], driven: &[String]) -> Result<(rumoca::CompilationResult, Vec<String>, Vec<(String, f64)>), String> {
+    let all = MoLib::for_dir(dir, libs);
+    let open = open_inputs(items, &all, &scope_of(&write(items)?));
+    let own: Vec<(String, f64)> = signals(items)?.into_iter().filter(|s| s.0.input).map(|s| (s.0.name, s.1)).collect();
+    let (mut opens, mut names) = (vec![], vec![]);
+    for (k, n) in driven.iter().enumerate() {
+        if open.iter().any(|(i, p, boolean, _)| !boolean && format!("{i}.{p}") == *n) {
+            let u = format!("apc__in{}", k + 1);
+            opens.push((n.clone(), u.clone()));
+            names.push(u);
+        } else if own.iter().any(|o| o.0 == *n) {
+            names.push(n.clone());
+        } else {
+            return Err(format!("{n}: neither a part's open Real input nor an input of the diagram's"));
+        }
+    }
+    let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![] })?;
+    let (src, model) = p.compiled_whole();
+    let roots = roots_of(&p.root, libs);
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
+    let others = own.into_iter().filter(|o| !names.contains(&o.0)).collect();
+    Ok((c, names, others))
+}
+
+/// A linearization asked for: where (a run's state, a snapshot: its values; none: the model's
+/// start), whether the steady state is searched from there first, the open inputs it varies and
+/// the variables it measures besides the diagram's analysis points.
+#[derive(serde::Deserialize, Debug, Default, Clone)]
+pub struct LinAsk {
+    pub op: Option<Snapshot>,
+    pub trim: bool,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+}
+
+/// A linearization done: where, the model linearized (its inputs and outputs by what they are),
+/// its analysis, how steady the point is (the largest |dx/dt| and whose), the snapshot's states it
+/// did not take (their start values instead).
+#[derive(Serialize, Debug)]
+pub struct LinOut {
+    pub label: String,
+    pub t: f64,
+    pub lin: crate::linear::Lin,
+    pub analysis: crate::linear::Analysis,
+    pub dx: f64,
+    pub dx_state: String,
+    pub unset: Vec<String>,
+    /// the inputs' values at the point (an analysis point's: its signal's, what it adds to)
+    pub u0: Vec<f64>,
+    /// the outputs' values at the point
+    pub y0: Vec<f64>,
+}
+
+/// The diagram linearized at an operating point between its analysis points (an input
+/// perturbation added to a signal, `to = from + u`; an output measured, `from`; a loop opened,
+/// `to = u` fed with the signal's value there, `from` measured: its loop transfer L = -∂from/∂u,
+/// its margins) and the inputs and outputs asked for. First with every loop closed: the point
+/// (searched for its steady state, if asked) and its signals' values; then, a loop asked for, with
+/// the loops opened there, fed with those values.
+pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], ask: &LinAsk) -> Result<LinOut, String> {
+    let dead_in = |k: usize| format!("lin__dead{}", k + 1);
+    let all = MoLib::for_dir(dir, libs);
+    let scope0 = scope_of(&write(items)?);
+    let signals_of = forceable(items, &all, &scope0);
+    let open = open_inputs(items, &all, &scope0);
+    // (the analysis points: in and loop an input each; out and loop their signal measured)
+    let (mut points, mut loops, mut outs): (Vec<(usize, &'static str, String, String)>, Vec<usize>, Vec<(String, String)>) = (vec![], vec![], vec![]);
+    for (k, it) in items.iter().enumerate() {
+        let Item::Conn { a, b, ap, .. } = it else { continue };
+        if ap.is_empty() {
+            continue;
+        }
+        let (_, from, to, boolean) = signals_of.iter().find(|s| s.0 == k).ok_or_else(|| format!("the analysis point on {a} – {b}: no Real signal from an output to an input there"))?;
+        if *boolean {
+            return Err(format!("the analysis point on {a} – {b}: a Boolean signal is not linearized"));
+        }
+        match ap.as_str() {
+            "in" => points.push((k, "in", from.clone(), to.clone())),
+            "loop" => {
+                loops.push(points.len());
+                points.push((k, "loop", from.clone(), to.clone()));
+                outs.push((format!("{from} (L)"), from.clone()));
+            }
+            "out" => outs.push((from.clone(), from.clone())),
+            _ => {} // (a kind it does not know: none)
+        }
+    }
+    outs.extend(ask.outputs.iter().map(|o| (o.clone(), o.clone())));
+    if points.is_empty() && ask.inputs.is_empty() {
+        return Err("no input to linearize from: an analysis point on a signal (u or L), or an open input added".into());
+    }
+    if outs.is_empty() {
+        return Err("no output to linearize to: an analysis point on a signal (y or L), or a variable added".into());
+    }
+    let u_of = |k: usize| format!("lin__u{}", k + 1);
+    // (an input asked for: an open one of a part, `v101.Position`, driven by an input of its own;
+    // else the diagram's own input, as it is)
+    if let Some((i, p, ..)) = open.iter().find(|(i, p, boolean, _)| *boolean && ask.inputs.contains(&format!("{i}.{p}"))) {
+        return Err(format!("{i}.{p}: a Boolean input is not linearized"));
+    }
+    let opens: Vec<(String, String)> = ask.inputs.iter().enumerate().filter(|(_, n)| open.iter().any(|(i, p, ..)| format!("{i}.{p}") == **n)).map(|(k, n)| (n.clone(), format!("lin__open{}", k + 1))).collect();
+    let at = |n: &str| ask.op.as_ref().and_then(|s| s.values.iter().find(|v| v.0 == n)).map(|v| v.1);
+    let preset = |n: &str| open.iter().find(|(i, p, ..)| format!("{i}.{p}") == n).and_then(|o| o.3.parse::<f64>().ok());
+    let t = ask.op.as_ref().map_or_else(|| experiment3(&write(items).unwrap_or_default()).0, |s| s.t);
+    let states: Vec<(String, f64)> = ask.op.as_ref().map(|s| s.values.clone()).unwrap_or_default();
+    // (the diagram's own inputs, its coupling signals: as they were, else their start)
+    let sigs = signals(items)?;
+    let own_inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), at(&s.0.name).unwrap_or(s.1))).collect();
+    // (with dead times to cut: the library's switch for it set in this compile's text)
+    let compile = |plan: &LinPlan| -> Result<_, String> {
+        let p = prepare_with(items, dir, libs, false, plan)?;
+        let (src, model) = p.compiled_whole();
+        let src = if plan.cuts.is_empty() { src } else { src.replacen("constant Boolean CutDeadTimes = false", "constant Boolean CutDeadTimes = true", 1) };
+        let roots = roots_of(&p.root, libs);
+        rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map(|c| c.dae).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))
+    };
+    let opts = |inputs: &[(String, f64)]| rumoca_sim::SimOptions { t_start: t, t_end: t + 1.0, initial_inputs: inputs.to_vec(), solver_mode: rumoca_sim::SimSolverMode::RkLike, ..Default::default() };
+    // (rumoca lists every valid name after an unknown one: hundreds; the Variables tree has them)
+    let err = |e: rumoca_sim::SimulationDiagnosticError| { let e = e.to_string(); e.split("; valid names").next().unwrap_or(&e).to_string() };
+    // the loops closed: every point an input perturbation, 0
+    let mut closed = LinPlan { points: points.iter().enumerate().map(|(k, (i, _, f, to))| (*i, "in", f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: vec![] };
+    let mut u0: Vec<(String, f64)> = own_inputs.clone();
+    u0.extend(points.iter().enumerate().map(|(k, _)| (u_of(k), 0.0)));
+    u0.extend(opens.iter().map(|(n, u)| (u.clone(), at(n).or_else(|| preset(n)).unwrap_or(0.0))));
+    let mut dae = compile(&closed)?;
+    // (its dead times, wherever they stand, in a part of a part too: each cut open. A dead time
+    // passes no small change on at once, a model linearized through one has no way from its input
+    // to its output. What leaves it is an input of the linearization, what enters it an output,
+    // its T read beside them; the linear analysis closes it again, as it is and as a Padé
+    // approximant: linear::Cut. Found by the name every DeadTime has for what enters it.)
+    let dead: Vec<String> = rumoca_sim::SimulationSession::new(&dae, opts(&u0)).map(|s| s.variable_names().iter().filter_map(|n| n.strip_suffix(".lin__z").map(str::to_string)).collect()).unwrap_or_default();
+    if !dead.is_empty() {
+        closed.cuts = dead.iter().enumerate().map(|(k, d)| (d.clone(), dead_in(k))).collect();
+        // (what leaves a dead time at the point: as the run had it there, its Y; else what enters
+        // it, found below)
+        u0.extend(dead.iter().enumerate().map(|(k, d)| (dead_in(k), at(&format!("{d}.Y")).unwrap_or(0.0))));
+        dae = compile(&closed)?;
+    }
+    let mut states = states;
+    let from = match &ask.op {
+        Some(s) => format!("t = {} s", num((s.t * 1000.0).round() / 1000.0)),
+        None => "its start".to_string(),
+    };
+    let mut label = from.clone();
+    let input_names = |plan: &LinPlan| -> Vec<String> {
+        plan.points.iter().map(|p| p.4.clone()).chain(ask.inputs.iter().map(|n| opens.iter().find(|o| o.0 == *n).map_or(n.clone(), |o| o.1.clone()))).chain((0..dead.len()).map(dead_in)).collect()
+    };
+    // (the outputs: the ones asked for, then what enters each dead time)
+    let out_names: Vec<String> = outs.iter().map(|o| o.1.clone()).chain(dead.iter().map(|d| format!("{d}.lin__z"))).collect();
+    let no = outs.len();
+    let req = |states: &[(String, f64)], inputs: &[(String, f64)], names: Vec<String>, outputs: &[String]| rumoca_sim::LinearizationRequest { t, states: states.to_vec(), lenient_states: true, inputs: inputs.to_vec(), input_names: names, output_names: outputs.to_vec() };
+    // (the point: its outputs' values, and each analysis point's signal's, what its input adds to,
+    // and each dead time's T: measured too, then taken off)
+    let with_signals: Vec<String> = out_names.iter().cloned().chain(points.iter().map(|p| p.2.clone())).chain(dead.iter().map(|d| format!("{d}.T"))).collect();
+    // (at rest, a dead time passes on what enters it: the point is found again with that, until
+    // it stays; from a run's state without a steady state searched, its own Y stays)
+    let mut point;
+    let mut rounds = 0;
+    loop {
+        if ask.trim {
+            let tr = rumoca_sim::trim_dae(&dae, &opts(&u0), &rumoca_sim::TrimRequest { t, states: states.clone(), lenient_states: true, inputs: u0.clone(), fixed_states: vec![] }).map_err(err)?;
+            label = format!("steady state from {from} (|dx/dt| ≤ {})", num(tr.residual));
+            states = tr.states;
+        }
+        point = rumoca_sim::linearize_dae(&dae, &opts(&u0), &req(&states, &u0, input_names(&closed), &with_signals)).map_err(err)?;
+        rounds += 1;
+        let mut moved = false;
+        for (k, d) in dead.iter().enumerate() {
+            let enters = point.output_values.get(no + k).copied().unwrap_or(0.0);
+            if ask.trim || at(&format!("{d}.Y")).is_none() {
+                if let Some(w) = u0.iter_mut().find(|v| v.0 == dead_in(k)) {
+                    moved |= (w.1 - enters).abs() > 1e-9 * (1.0 + enters.abs());
+                    w.1 = enters;
+                }
+            }
+        }
+        if !moved || rounds >= 5 {
+            break;
+        }
+    }
+    let mut signal_values = point.output_values.split_off(out_names.len());
+    // (each dead time's T, in s: none below 0)
+    let delays: Vec<(String, f64)> = dead.iter().cloned().zip(signal_values.split_off(points.len()).into_iter().map(|t| if t.is_finite() { t.max(0.0) } else { 0.0 })).collect();
+    point.c.truncate(out_names.len());
+    point.d.truncate(out_names.len());
+    point.outputs.truncate(out_names.len());
+    let (y0, u0_at): (Vec<f64>, Vec<f64>) = (point.output_values[..no].to_vec(), signal_values.into_iter().chain(point.input_values.iter().skip(points.len()).take(ask.inputs.len()).copied()).collect());
+    // (a loop asked for: opened there, fed with its signal's value at the point)
+    let lin = if loops.is_empty() {
+        point.clone()
+    } else {
+        let opened = LinPlan { points: points.iter().enumerate().map(|(k, (i, kind, f, to))| (*i, *kind, f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: closed.cuts.clone() };
+        let mut u1 = u0.clone();
+        for &k in &loops {
+            let y = outs.iter().position(|o| o.1 == points[k].2).map(|j| point.output_values[j]).unwrap_or(0.0);
+            if let Some(v) = u1.iter_mut().find(|v| v.0 == u_of(k)) {
+                v.1 = y;
+            }
+        }
+        let dae = compile(&opened)?;
+        rumoca_sim::linearize_dae(&dae, &opts(&u1), &req(&states, &u1, input_names(&opened), &out_names)).map_err(err)?
+    };
+    // (what the inputs are: an analysis point's connection, an open input by its name)
+    let in_labels: Vec<String> = points.iter().map(|(_, kind, f, to)| if *kind == "loop" { format!("{f} → {to} (L)") } else { format!("{f} → {to}") }).chain(ask.inputs.iter().cloned()).collect();
+    // (as linearized, its dead times open: their inputs and outputs after its own)
+    let plant = crate::linear::Lin { a: lin.a.clone(), b: lin.b.clone(), c: lin.c.clone(), d: lin.d.clone(), states: lin.states.clone(), inputs: in_labels.into_iter().chain(dead.iter().cloned()).collect(), outputs: outs.iter().map(|o| o.0.clone()).chain(dead.iter().cloned()).collect() };
+    let loop_pairs: Vec<(usize, usize, f64)> = loops.iter().filter_map(|&k| outs.iter().position(|o| o.0 == format!("{} (L)", points[k].2)).map(|o| (k, o, -1.0))).collect();
+    // (closed again over its dead times: the model shown, and its analysis with them as they are)
+    let (l, analysis) = crate::linear::Cut { plant: &plant, delays: &delays }.analyze(&loop_pairs);
+    let (dx, dx_state) = point.state_derivatives.iter().zip(&point.states).fold((0.0f64, String::new()), |b, (d, n)| if d.abs() > b.0 { (d.abs(), n.clone()) } else { b });
+    let unset = if ask.op.is_some() && !ask.trim { point.states.iter().filter(|s| !point.states_set.contains(s)).cloned().collect() } else { vec![] };
+    Ok(LinOut { label, t, lin: l, analysis, dx, dx_state, unset, u0: u0_at, y0 })
+}

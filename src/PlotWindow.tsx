@@ -1,0 +1,38 @@
+// A document's plot in a window of its own (Real time: the diagram gets the room). The document
+// sends it its run and traces (`plot:state`); the runs' ticks come to it from the core as to the
+// document, and it fetches the traces' values itself, as the document does.
+import { useEffect } from "react";
+import { emitTo } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { initializeTheme } from "./lib/theme";
+import { refetchTraces, useS } from "./store";
+import type { PlotState } from "./store";
+import { Waveform } from "./Waveform";
+
+export function PlotWindow({ parent }: { parent: string }) {
+  useEffect(() => {
+    initializeTheme();
+    const me = getCurrentWindow().label;
+    // (sent to this window: not another document's plot window's)
+    const un = getCurrentWebviewWindow().listen<PlotState>("plot:state", ({ payload: p }) => {
+      const s = useS.getState();
+      // (the same traces of the same run: their values as fetched here, not anew)
+      const same = s.sim?.run?.id === p.sim?.run?.id && s.traces.map((t) => t.expr).join("\n") === p.traces.map((t) => t.expr).join("\n");
+      useS.setState({ sim: p.sim, mo: p.mo, ...(!same && { traces: p.traces.map((t) => ({ ...t, data: undefined })) }) });
+      if (!same) void refetchTraces();
+    });
+    // (the document's state asked for; closed, the document shows its plot again)
+    void un.then(() => emitTo(parent, "plot:hello", me));
+    const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));
+    return () => {
+      void un.then((f) => f());
+      void closing.then((f) => f());
+    };
+  }, [parent]);
+  return (
+    <div className="flex h-screen flex-col bg-surface-panel text-text">
+      <Waveform />
+    </div>
+  );
+}

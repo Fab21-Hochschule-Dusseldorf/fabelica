@@ -1,0 +1,56 @@
+[
+  {"theme": "Tanks and levels", "page": "tanks-and-levels.md", "examples": [
+    {"name": "TankWithPlc", "title": "Tank with pump and heater"},
+    {"name": "TankTransfer", "title": "Transfer between two tanks"},
+    {"name": "LevelControl", "title": "Level control loop"},
+    {"name": "LevelControlFeedforward", "title": "Level control with feedforward"},
+    {"name": "LevelMPC", "title": "Model predictive level control"},
+    {"name": "LevelLinearMPC", "title": "Linear model predictive level control"},
+    {"name": "LevelMPCPlant", "title": "A tank for a controller on a PLC"},
+    {"name": "ApcTank", "title": "A tank for an APC"},
+    {"name": "IdentTankTwin", "title": "A tank to measure"},
+    {"name": "IdentTank", "title": "A tank whose parameters are estimated"},
+    {"name": "LevelFlowRig", "title": "A laboratory rig for flow and level"},
+    {"name": "FlowControlWithOverride", "title": "Flow control, level override"}
+  ]},
+  {"theme": "Flow and pressure", "page": "flow-and-pressure.md", "examples": [
+    {"name": "PressureReducingStation", "title": "Pressure reducing station"},
+    {"name": "BuildingWaterSupply", "title": "Building water supply"},
+    {"name": "CoolingWaterLoop", "title": "Cooling water pump and filter"},
+    {"name": "FlowMeasuringRun", "title": "Flow measuring run"},
+    {"name": "RatioControl", "title": "Ratio control of two streams"}
+  ]},
+  {"theme": "Heat and temperature", "page": "heat-and-temperature.md", "examples": [
+    {"name": "ProductCooler", "title": "Product cooler"},
+    {"name": "OilCooler", "title": "Oil cooler with sand separator"},
+    {"name": "TemperedWaterStation", "title": "Tempered water station"},
+    {"name": "SplitRangeTemperature", "title": "Split-range temperature control"},
+    {"name": "TwoPointTemperature", "title": "Two-point control with dead time"}
+  ]},
+  {"theme": "Heat losses and buildings", "page": "heat-losses-and-buildings.md", "examples": [
+    {"name": "HotWaterStorage", "title": "Hot water storage overnight"},
+    {"name": "RoomHeating", "title": "Room heating by a heating curve"},
+    {"name": "DistrictHeatingLine", "title": "District heating line"},
+    {"name": "HybridHeating", "title": "Hybrid heating of a house"}
+  ]},
+  {"theme": "Steam, gas and refrigeration", "page": "steam-gas-and-refrigeration.md", "examples": [
+    {"name": "SteamBoiler", "title": "Steam boiler"},
+    {"name": "GasTurbine", "title": "Gas turbine set"},
+    {"name": "HeatPump", "title": "Heat pump with R134a"},
+    {"name": "AirSourceHeatPump", "title": "Air-to-water heat pump with R410A"}
+  ]},
+  {"theme": "Mixtures and reactions", "page": "mixtures-and-reactions.md", "examples": [
+    {"name": "SemiBatchReactor", "title": "Semi-batch reactor"},
+    {"name": "DistillationColumn", "title": "Distillation column"}
+  ]},
+  {"theme": "Sequences and interlocks", "page": "sequences-and-interlocks.md", "examples": [
+    {"name": "PumpDryRunProtection", "title": "Pump dry-run protection"},
+    {"name": "HeaterTrip2oo3", "title": "Two-out-of-three heater trip"},
+    {"name": "BatchSequence", "title": "Batch by a step chain"},
+    {"name": "FiltrationStation", "title": "Filtration station with backwash"}
+  ]},
+  {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [
+    {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},
+    {"name": "LevelControlNoisy", "title": "Noisy level, filtered"}
+  ]}
+]

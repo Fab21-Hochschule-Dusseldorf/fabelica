@@ -1,0 +1,620 @@
+// The side panels of a Modelica diagram: the library and the model's components (left), the
+// properties of what is selected (right: parameters, inputs, outputs), and in Real time the
+// faceplates open over the diagram.
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useShallow } from "zustand/react/shallow";
+import type { Item, MoShape, SymbolDef } from "./types";
+import { addTrace, closeFaceplate, commit, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
+import { defOf, editMo, instPins, modifiers, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods } from "./geom";
+import { siFixed } from "./spice";
+import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
+import { cn } from "@/lib/utils";
+import { defaultBounds, isDelay, parseEstimate, setMark, toNumber } from "./estimate";
+import { Hand } from "lucide-react";
+
+/** The media a net element offers (Modelica.Media's; any other package can be written in the Text
+ *  view): Modelica.Fluid's components and the Nomosim library's compute with each of these in rumoca. */
+const MEDIA: [string, string][] = [
+  ["Modelica.Media.Water.ConstantPropertyLiquidWater", "Water, constant properties"],
+  ["Modelica.Media.Water.StandardWater", "Water and steam (IF97)"],
+  ["Nomosim.Media.LiquidMixture", "Liquid mixture of A, B, C, D, I (Nomosim: reactors, columns)"],
+  ["Nomosim.Media.ThermalOil", "Thermal oil, constant properties (Nomosim)"],
+  ["Nomosim.Media.R134a", "Refrigerant R134a, simplified (Nomosim: refrigeration cycles)"],
+  ["Modelica.Media.Air.SimpleAir", "Air (ideal gas, constant properties)"],
+  ["Modelica.Media.Air.DryAirNasa", "Dry air (ideal gas)"],
+  ["Modelica.Media.IdealGases.SingleGases.N2", "Nitrogen"],
+  ["Modelica.Media.IdealGases.SingleGases.O2", "Oxygen"],
+  ["Modelica.Media.IdealGases.SingleGases.CO2", "Carbon dioxide"],
+  ["Modelica.Media.Incompressible.Examples.Glycol47", "Glycol 47 % (tables)"],
+];
+const mediumName = (q: string) => MEDIA.find(([m]) => m === q)?.[1] ?? q;
+
+const HEAD = "px-2 pt-2 pb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
+const INPUT = "h-6 w-full min-w-0 rounded-control border border-border-control bg-surface-panel px-1.5 font-mono text-xs text-text";
+
+import { useMoClasses } from "./moClasses";
+export { useMoClasses };
+
+/** A run's latest values of a component's variables (`inst`; "": the model's own), while it
+ *  goes twice a second; none without a Modelica run. */
+function useMoValues(inst: string | null) {
+  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), live = useS(moRunning);
+  const [vals, setVals] = useState<[string, number][]>([]);
+  useEffect(() => {
+    if (run == null || inst == null) return setVals([]);
+    let on = true;
+    const get = () => void invoke<[string, number][]>("mo_values", { run, inst }).then((v) => on && setVals(v), () => {});
+    get();
+    const t = live ? setInterval(get, 500) : undefined;
+    return () => {
+      on = false;
+      clearInterval(t);
+    };
+  }, [run, inst, live]);
+  return vals;
+}
+
+/** A tree's row: open/closed (▸ ▾) where it has more below, its depth's indent. */
+function TreeRow({ depth, open, onToggle, onClick, title, active, drag, children }: { depth: number; open?: boolean; onToggle?: () => void; onClick?: () => void; title?: string; active?: boolean; /** a class: dragged onto the diagram, placed there */ drag?: string; children: React.ReactNode }) {
+  return (
+    <div role="treeitem" aria-expanded={open} aria-selected={active} title={title} style={{ paddingLeft: 6 + depth * 12 }}
+      draggable={!!drag} onDragStart={drag ? (e) => (e.dataTransfer.setData(CLASS_DRAG, drag), (e.dataTransfer.effectAllowed = "copy")) : undefined}
+      className={cn("flex items-center gap-1 py-0.5 pr-2 text-xs", active ? "bg-selection/15 text-text-strong" : "text-text hover:bg-surface-hover")}>
+      <button type="button" tabIndex={-1} aria-label={open ? "Close" : "Open"} onClick={onToggle} className={cn("w-3 shrink-0 text-2xs text-text-tertiary", !onToggle && "invisible")}>{open ? "▾" : "▸"}</button>
+      <button type="button" onClick={onClick ?? onToggle} className="flex min-w-0 flex-1 items-baseline gap-1.5 truncate text-left">{children}</button>
+    </div>
+  );
+}
+
+/** A package tree of class names: packages by their dots, classes the leaves. */
+export interface Pkg { name: string; full: string; pkgs: Map<string, Pkg>; classes: [string, string, string][] }
+export function packageTree(classes: [string, string, string][]): Pkg {
+  const root: Pkg = { name: "", full: "", pkgs: new Map(), classes: [] };
+  const at = (parent: Pkg, name: string) => {
+    let p = parent.pkgs.get(name);
+    if (!p) parent.pkgs.set(name, (p = { name, full: parent.full ? `${parent.full}.${name}` : name, pkgs: new Map(), classes: [] }));
+    return p;
+  };
+  for (const c of classes) {
+    // (the folder's own models and its SPICE blocks: packages of their own at the top)
+    if (c[2] === "spice") at(root, "SPICE blocks (this folder)").classes.push(c);
+    else if (!c[0].includes(".")) at(root, "This folder").classes.push(c);
+    else c[0].split(".").slice(0, -1).reduce(at, root).classes.push(c);
+  }
+  return root;
+}
+/** The top packages in their order: the folder's, the Nomosim library, the library folders', the MSL last. */
+export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Nomosim" ? 2 : n === "Modelica" ? 9 : 5);
+
+/** The classes a diagram can place, as a tree of packages: a click places one. */
+function LibraryTree() {
+  const libraries = useS((s) => s.libraries);
+  const [q, setQ] = useState("");
+  const [shut, setShut] = useState<Record<string, boolean>>({});
+  const hits = useMoClasses(q);
+  const tree = useMemo(() => packageTree(hits), [hits]);
+  const searching = !!q.trim();
+  // (open at first: the folder's and the Nomosim library's all through, a library folder's top; the MSL's
+  // thousands closed until opened; all that a search finds, open)
+  const isOpen = (p: Pkg, depth: number, top: string) => searching || (shut[p.full] ?? (top !== "Modelica" && (rank(top) < 5 || depth === 0)));
+  const rows: React.ReactNode[] = [];
+  const walk = (p: Pkg, depth: number, top = "") => {
+    const pkgs = [...p.pkgs.values()].sort((a, b) => (depth === 0 ? rank(a.name) - rank(b.name) : 0) || a.name.localeCompare(b.name));
+    for (const k of pkgs) {
+      const o = isOpen(k, depth, top || k.name);
+      rows.push(
+        <TreeRow key={`p:${k.full}`} depth={depth} open={o} onToggle={() => setShut({ ...shut, [k.full]: !o })} title={k.full}>
+          <span className="font-medium text-text-secondary">{k.name === "Modelica" ? "Modelica (MSL)" : k.name}</span>
+        </TreeRow>,
+      );
+      if (o) walk(k, depth + 1, top || k.name);
+    }
+    for (const [name, desc] of [...p.classes].sort((a, b) => a[0].localeCompare(b[0]))) {
+      rows.push(
+        <TreeRow key={`c:${name}`} depth={depth} drag={name} onClick={() => void placeMo(name)} title={`${name}${desc ? `: ${desc}` : ""} · click to place, or drag it onto the diagram`}>
+          <span className="truncate">{name.split(".").pop()}</span>
+        </TreeRow>,
+      );
+    }
+  };
+  walk(tree, 0);
+  return (
+    <>
+      <div className="px-2 pb-1"><input aria-label="Search the library" placeholder="Search …" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} spellCheck={false} className={INPUT} /></div>
+      <div role="tree" aria-label="Library" className="min-h-0 flex-1 overflow-y-auto pb-2">
+        {rows.length ? rows : <div className="px-2 py-1 text-xs text-text-tertiary">nothing found</div>}
+      </div>
+      <div className="border-t border-border px-2 py-1.5 text-2xs text-text-secondary">
+        <button type="button" title="The libraries this diagram's classes come from: the project's, yours for every project, those of GitHub; their versions"
+          onClick={() => useS.setState({ dialog: { k: "mo-libraries" } })} className="text-text-secondary hover:text-text-strong">
+          Libraries…{libraries.length ? ` (${libraries.length} of this project)` : ""}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** What a component's connector is connected to (`v101.port_b` → `tank.ports[1]`). */
+function partners(items: Item[], ref: string) {
+  return items.flatMap((x) => (x.t === "conn" ? (x.a === ref ? [x.b] : x.b === ref ? [x.a] : []) : []));
+}
+const ARROW = { in: "→", out: "←" } as const;
+
+/** A variable's name in its segments: at its dots, not those in a subscript (`vessel.ports[1].p`). */
+const segments = (n: string) => n.match(/(?:[^.[\]]|\[[^\]]*\])+/g) ?? [n];
+type VarNode = { name: string; full: string; leaf: boolean; kids: VarNode[] };
+/** A part's variables as a tree by their names: its own first, then its parts' (`inlet`, `vessel`). */
+function varTree(inst: string, names: string[]): VarNode[] {
+  const root: VarNode = { name: inst, full: inst, leaf: false, kids: [] };
+  for (const n of names) {
+    let node = root, full = inst;
+    // (inst "": the model's own variables, not a part's)
+    for (const s of segments(inst ? n.slice(inst.length + 1) : n)) {
+      full = full ? `${full}.${s}` : s;
+      let kid = node.kids.find((k) => k.name === s);
+      if (!kid) node.kids.push((kid = { name: s, full, leaf: false, kids: [] }));
+      node = kid;
+    }
+    node.leaf = true;
+  }
+  const order = (ns: VarNode[]): VarNode[] => [...ns.filter((k) => !k.kids.length), ...ns.filter((k) => k.kids.length)].map((k) => ({ ...k, kids: order(k.kids) }));
+  return order(root.kids);
+}
+
+/** A variable of the tree: ticked, plotted; its value now, its unit; forced by hand in a run. */
+function VarRow({ node, depth, values }: { node: VarNode; depth: number; values: Map<string, number> }) {
+  const [open, setOpen] = useState(false);
+  const plotted = useS((s) => s.traces.some((t) => t.expr === node.full));
+  const unit = useS((s) => s.sim?.units?.[node.full] ?? "");
+  const force = useS((s) => s.sim?.forces?.find((f) => f[0] === node.full));
+  const forced = useS((s) => s.forced[node.full]);
+  const v = values.get(node.full);
+  return (
+    <>
+      {node.leaf ? (
+        <div style={{ paddingLeft: 6 + depth * 12 }} className={cn("flex items-center gap-1.5 py-0.5 pr-2 text-xs", forced != null && "bg-status-warning-soft")}>
+          <span className="w-3 shrink-0" />
+          <input type="checkbox" aria-label={`Plot ${node.full}`} checked={plotted} onChange={(e) => (e.target.checked ? void addTrace(node.full, node.full, unit) : removeTrace(node.full))} />
+          <span className={cn("min-w-0 flex-1 truncate font-mono", plotted ? "text-text-strong" : "text-text-secondary")} title={node.full}>{node.name}</span>
+          {v != null && <span className={cn("shrink-0 font-mono text-2xs tabular-nums", forced != null ? "text-status-warning" : "text-text")}>{shown(forced ?? v, unit)}{unit && unit !== "\u200b" ? ` ${unit}` : ""}</span>}
+          {force && <Manual conn={node.full} boolean={force[1]} live={v} />}
+        </div>
+      ) : (
+        <TreeRow depth={depth} open={open} onToggle={() => setOpen(!open)} title={node.full}>
+          <span className="font-mono text-text-secondary">{node.name}</span>
+        </TreeRow>
+      )}
+      {open && node.kids.map((k) => <VarRow key={k.full} node={k} depth={depth + 1} values={values} />)}
+    </>
+  );
+}
+
+/** A part of the model tree, open: its parameters (as set, else its class's), then its variables
+ *  after a run (a tree), before one its connectors and what they are connected to. */
+function PartRows({ inst, it, def, items, vectors }: { inst: string; it: Extract<Item, { t: "sym" }>; def: SymbolDef | undefined; items: Item[]; vectors: string[] | undefined }) {
+  const live = useMoValues(inst), values = useMemo(() => new Map(live), [live]);
+  const { vals } = splitMods(def?.params ?? [], it.attrs.Modifiers ?? "");
+  const tree = useMemo(() => (vectors ? varTree(inst, vectors.filter((n) => n.startsWith(`${inst}.`))) : []), [vectors, inst]);
+  return (
+    <>
+      {(def?.params ?? []).map(([n, dflt, desc]) => (
+        <div key={`p:${n}`} style={{ paddingLeft: 18 }} title={desc} className="flex items-baseline gap-1.5 truncate py-0.5 pr-2 text-xs">
+          <span className="w-3 shrink-0 text-2xs text-text-tertiary">P</span>
+          <span className="font-mono text-text-secondary">{n}</span>
+          <span className={cn("min-w-0 flex-1 truncate text-right font-mono text-2xs", vals[n] ? "text-text-strong" : "text-text-tertiary")}>{vals[n] || dflt || "—"}</span>
+        </div>
+      ))}
+      {vectors
+        ? tree.map((k) => <VarRow key={k.full} node={k} depth={1} values={values} />)
+        : instPins(it, def).map((p) => {
+            const ref = p.name ? `${inst}.${p.name}` : inst, to = partners(items, ref);
+            return (
+              <div key={ref} style={{ paddingLeft: 18 }} className="flex items-baseline gap-1.5 truncate py-0.5 pr-2 text-xs text-text-secondary" title={to.length ? `connected to ${to.join(", ")}` : "not connected"}>
+                <span className="w-3 text-text-tertiary">{p.dir ? ARROW[p.dir] : "◆"}</span>
+                <span className="font-mono">{p.name || inst}</span>
+                <span className="truncate text-2xs text-text-tertiary">{to.length ? to.join(", ") : "—"}</span>
+              </div>
+            );
+          })}
+    </>
+  );
+}
+
+/** The model's own variables (of no part: `x` of `der(x) = …`), after a run. */
+function OwnRows({ names }: { names: string[] }) {
+  const live = useMoValues(""), values = useMemo(() => new Map(live), [live]);
+  const tree = useMemo(() => varTree("", names), [names]);
+  return <>{tree.map((k) => <VarRow key={k.full} node={k} depth={0} values={values} />)}</>;
+}
+
+/** The model's components: a click selects one; open, its parameters
+ *  and, after a run, its variables as a tree (ticked: plotted; forced by hand while it runs);
+ *  then the model's own variables. */
+function ModelTree() {
+  const { items, lib, sel, vectors } = useS(useShallow((s) => ({ items: s.items, lib: s.lib, sel: s.sel, vectors: s.sim?.run && s.mo ? s.sim.run.vectors : undefined })));
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const parts = useMemo(() => items.flatMap((it, i) => (it.t === "sym" ? [{ i, it }] : [])).sort((a, b) => (a.it.attrs.InstName ?? "").localeCompare(b.it.attrs.InstName ?? "")), [items]);
+  // (a variable of no part: the model's own, declared in its text; one of a part not placed, in
+  // the Variables panel)
+  const own = useMemo(() => (vectors ?? []).filter((n) => !n.includes(".") && !parts.some(({ it }) => ((i) => n === i || n.startsWith(`${i}.`) || n.startsWith(`${i}[`))(it.attrs.InstName ?? ""))), [vectors, parts]);
+  return (
+    <div role="tree" aria-label="Model" className="min-h-0 flex-1 overflow-y-auto pb-2">
+      {parts.map(({ i, it }) => {
+        const inst = it.attrs.InstName ?? "", def = defOf(lib, it), o = !!opened[inst];
+        return (
+          <div key={inst}>
+            <TreeRow depth={0} open={o} onToggle={() => setOpened({ ...opened, [inst]: !o })} onClick={() => useS.setState({ sel: [i] })} active={sel.length === 1 && sel[0] === i} title={`${inst}: ${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`}>
+              <span className="font-mono">{inst}</span><span className="truncate text-2xs text-text-tertiary">{it.sym.split(".").pop()}</span>
+            </TreeRow>
+            {o && <PartRows inst={inst} it={it} def={def} items={items} vectors={vectors} />}
+          </div>
+        );
+      })}
+      {own.length > 0 && <div className="px-2 pt-2 pb-0.5 text-2xs text-text-tertiary">the model's own</div>}
+      {own.length > 0 && <OwnRows names={own} />}
+      {!vectors && <div className="px-2 pt-2 text-2xs text-text-tertiary">Run the model (⌘↵): its variables here, ticked to plot.</div>}
+    </div>
+  );
+}
+
+export function MoBrowser() {
+  const design = useS((s) => s.moMode === "design");
+  const [tab, setTab] = useState<"library" | "model">("library");
+  const shown = design ? tab : "model";
+  return (
+    <aside aria-label="Browser" className={cn("flex shrink-0 flex-col border-r border-border bg-surface-panel", design ? "w-[230px]" : "w-[300px]")}>
+      <div className="flex gap-1 px-2 pt-2 pb-1">
+        {(design ? (["library", "model"] as const) : (["model"] as const)).map((k) => (
+          <button key={k} type="button" aria-pressed={shown === k} onClick={() => setTab(k)}
+            className={cn("rounded-control px-2 py-0.5 text-2xs font-medium tracking-wide uppercase", shown === k ? "bg-surface-hover text-text-strong" : "text-text-tertiary hover:text-text-strong")}>
+            {k === "library" ? "Library" : design ? "Model" : "Model · variables"}
+          </button>
+        ))}
+      </div>
+      {shown === "library" ? <LibraryTree /> : <ModelTree />}
+    </aside>
+  );
+}
+
+function Row({ label, hint, children }: { label: React.ReactNode; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block px-2 py-1">
+      <span className="flex items-baseline justify-between gap-2 font-mono text-xs text-text-strong">{label}</span>
+      {children}
+      {hint && <span className="mt-0.5 block text-2xs leading-snug text-text-tertiary">{hint}</span>}
+    </label>
+  );
+}
+
+/** A field that takes its edit on Enter or when left (Escape: as it was). */
+function Field({ value, placeholder, onDone, label, disabled }: { value: string; placeholder?: string; onDone: (v: string) => void; label: string; disabled?: boolean }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <input aria-label={label} disabled={disabled} className={cn(INPUT, disabled && "opacity-60")} value={v} placeholder={placeholder} spellCheck={false} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onDone(v)}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setV(value); }} />
+  );
+}
+
+/** A signal's hand control (manual mode): forced to a value typed or ticked here while the
+ *  run goes; released, the model's or the PLC's again. Nothing where it cannot be forced (in no
+ *  signal connection, no run going). */
+export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean; live: number | undefined }) {
+  const forced = useS((s) => s.forced[conn]);
+  const can = useS((s) => !!s.mo && !s.mo.done && s.mo.id === s.sim?.run?.id && forceTargets(s, conn).length > 0);
+  if (!can) return null;
+  const on = forced != null;
+  const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      <button type="button" aria-pressed={on} aria-label={`${on ? "Release" : "Force"} ${conn} by hand`} title={on ? "By hand: click for automatic again" : "Force by hand (manual mode)"}
+        onClick={() => moForce(conn, on ? null : boolean ? (live ? 1 : 0) : (live ?? 0))}
+        className={cn("inline-flex h-4 w-4 items-center justify-center rounded-control", on ? "bg-status-warning text-surface-panel" : "text-text-tertiary hover:bg-surface-hover hover:text-text-strong")}>
+        <Hand className="h-3 w-3" />
+      </button>
+      {on && (boolean
+        ? <input type="checkbox" aria-label={`${conn} by hand`} checked={forced > 0.5} onChange={(e) => moForce(conn, e.target.checked ? 1 : 0)} />
+        : <input aria-label={`${conn} by hand`} key={conn} defaultValue={forced != null ? String(forced) : ""} spellCheck={false}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") typed(e.currentTarget); }} onBlur={(e) => typed(e.currentTarget)}
+            className="h-4 w-14 rounded-control border border-status-warning-border bg-surface-input px-1 text-right font-mono text-2xs text-text" />)}
+    </span>
+  );
+}
+
+/** A value as the panels show it: four significant digits, kept (its width does not jump as it
+ *  changes); a binary one (its unit says so) as 0 or 1. */
+const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
+
+/** The properties of the selected component: its name, parameters, inputs (connected,
+ *  or a value of their own), outputs and ports; in a run its latest values. Nothing selected: the
+ *  model's experiment. */
+export function MoInspector() {
+  const { items, sel, lib, units } = useS(useShallow((s) => ({ items: s.items, sel: s.sel, lib: s.lib, units: s.sim?.units })));
+  const idx = sel.length === 1 ? sel[0] : -1, it = items[idx];
+  const [exp, setExp] = useState<[number, number, string] | null>(null);
+  const [note, setNote] = useState("");
+  // (the experiment is in the model's text, not its parts: asked again when that changes)
+  const text = useMemo(() => items.flatMap((x) => (x.t === "raw" ? [x.line] : [])).join("\u0000"), [items]);
+  const part = it?.t === "sym";
+  useEffect(() => {
+    if (part) return;
+    let on = true;
+    void invoke<[number, number, string]>("mo_experiment", { items: useS.getState().items }).then((e) => on && setExp(e)).catch(() => on && setExp(null));
+    return () => void (on = false);
+  }, [text, part]);
+  useEffect(() => setNote(""), [idx]);
+  const values = useMoValues(part ? it.attrs.InstName ?? "" : null);
+  const shell = (title: string, sub: string, body: React.ReactNode, actions?: React.ReactNode) => (
+    <aside aria-label="Properties" className="flex w-[260px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface-panel pb-2">
+      <div className={HEAD}>Properties</div>
+      <div className="px-2 pb-1"><div className="truncate font-mono text-sm font-medium text-text-strong">{title}</div><div className="text-2xs leading-snug text-text-secondary">{sub}</div>{actions}</div>
+      {body}
+      {note && <div className="px-2 py-1 text-2xs text-status-danger">{note}</div>}
+    </aside>
+  );
+  if (it?.t === "conn") return shell("Connection", `${it.a} – ${it.b}`, null);
+  if (it?.t !== "sym") {
+    // (StopTime alone: the Interval as the model has it, none: 500 steps of the new StopTime)
+    // (the diagram as it is when set; edited meanwhile: not overwritten with the one before)
+    const set = (stop: number, interval: number | null) => {
+      const at = useS.getState().items;
+      void invoke<Item[]>("mo_set_experiment", { items: at, stop, interval }).then((next) => (useS.getState().items === at ? (setNote(""), commit(next, [])) : setNote("the diagram changed meanwhile: set it again")), (e) => setNote(String(e)));
+    };
+    return shell("Model", sel.length > 1 ? `${sel.length} items selected` : "Select a component for its properties. The experiment is what Simulate runs.", exp && (<>
+      <Row label="StopTime" hint="simulated seconds a run in Simulate goes"><Field label="StopTime" value={String(exp[0])} onDone={(v) => set(Number(v.replace(",", ".")), null)} /></Row>
+      <Row label="Interval" hint="seconds per step: what a run records and its pace in Real time, a SPICE block's step (the OPC UA client polls every 100 ms)"><Field label="Interval" value={String(exp[1])} onDone={(v) => set(exp[0], Number(v.replace(",", ".")))} /></Row>
+      <Row label="Solver" hint="explicit: the fastest, for most plants; implicit (BDF): a stiff model, one that crawls or stops otherwise (a fast controller, a heating loop)">
+        <select aria-label="Solver" value={exp[2]} className={INPUT} onChange={(e) => {
+          const at = useS.getState().items;
+          void invoke<Item[]>("mo_set_solver", { items: at, solver: e.target.value }).then((next) => (useS.getState().items === at ? (setNote(""), commit(next, [])) : setNote("the diagram changed meanwhile: set it again")), (er) => setNote(String(er)));
+        }}>
+          <option value="rk">explicit (fast)</option>
+          <option value="bdf">implicit BDF (stiff models)</option>
+          <option value="auto">automatic</option>
+        </select>
+      </Row>
+    </>));
+  }
+  const inst = it.attrs.InstName ?? "", def = defOf(lib, it);
+  const pins = instPins(it, def).filter((p) => p.name), inputs = pins.filter((p) => p.dir === "in"), outputs = pins.filter((p) => p.dir === "out"), ports = pins.filter((p) => !p.dir);
+  // (an input not connected takes a value of its own, a modifier `u = 0.5`;
+  // not a vector's element, `u[1] = …` is no modifier)
+  const params: [string, string, string][] = [...(def?.params ?? []), ...inputs.filter((p) => !p.el).map((p): [string, string, string] => [p.name, "", "input"])];
+  const { vals, rest } = splitMods(params, it.attrs.Modifiers ?? "");
+  const marks = parseEstimate(it.attrs.Estimate);
+  const now = new Map(values);
+  // (its fluid ports' media: the packages of its class they are redeclared to, `Medium`)
+  // (its class's: a vector connector of no elements, nPorts = 0, still has its medium)
+  const media = [...new Set((def?.pins ?? []).flatMap((p) => (p.domain === "fluid" && p.medium ? [p.medium] : [])))];
+  // (as the component dialog edits it: a new name renames the connections and text naming it)
+  const write = (name: string, v: Record<string, string>, r: string) => {
+    const out = editMo(items, it, name, params, v, r);
+    if (typeof out === "string") return setNote(out);
+    setNote("");
+    if (out !== items) commit(out, [idx]);
+  };
+  const setMods = (v: Record<string, string>, r: string) => write(inst, v, r);
+  const live = (n: string) => (values.length ? <span className="font-normal tabular-nums text-selection">{shown(now.get(`${inst}.${n}`), units?.[`${inst}.${n}`])}{units?.[`${inst}.${n}`] ? ` ${units[`${inst}.${n}`]}` : ""}</span> : null);
+  const pinRow = (p: SymbolDef["pins"][number]) => {
+    const to = partners(items, `${inst}.${p.name}`);
+    return (
+      <div key={p.name} className="flex items-baseline gap-1.5 px-2 py-0.5 text-xs">
+        <span className="font-mono text-text-strong">{p.name}</span>
+        <span className="min-w-0 flex-1 truncate text-2xs text-text-tertiary" title={to.join(", ")}>{to.length ? `${p.dir === "in" ? "from" : "to"} ${to.join(", ")}` : "not connected"}</span>
+        {live(p.name)}
+      </div>
+    );
+  };
+  const others = values.filter(([n]) => !pins.some((p) => n === `${inst}.${p.name}` || n.startsWith(`${inst}.${p.name}.`)));
+  return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
+    <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
+    {!!def?.params?.length && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
+    {(def?.params ?? []).map(([n, dflt, desc]) => {
+      // (≈: estimated from measured data, between its bounds, in the Identification tab)
+      const mark = marks.get(n), v = toNumber(vals[n] || dflt), delay = isDelay(it.sym, n);
+      const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
+      return (
+        <Fragment key={n}>
+          <Row label={<>{n}{live(n)}</>} hint={desc}>
+            <span className="flex items-center gap-1">
+              <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
+              <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}
+                title={mark ? "estimated from measured data (Identification tab): click to hold it" : Number.isFinite(v) ? "estimate it from measured data (Identification tab)" : "a number first: it is where the estimate starts"}
+                onClick={(e) => { e.preventDefault(); mark_(mark ? null : defaultBounds(v, delay)); }}
+                className={cn("h-6 w-6 shrink-0 rounded-control font-mono text-sm disabled:opacity-40", mark ? "bg-selection/25 text-text-strong" : "text-text-tertiary hover:bg-surface-hover hover:text-text-strong")}>≈</button>
+            </span>
+          </Row>
+          {mark && (
+            <div className="flex items-center gap-1 px-2 pb-1.5 text-2xs text-text-tertiary">
+              <span className="shrink-0">{delay ? "a dead time, between" : "estimated between"}</span>
+              <Field label={`${n}: least estimate`} value={Number.isFinite(mark.min) ? String(mark.min) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) >= mark.max) && mark_({ ...mark, min: toNumber(x) })} />
+              <span className="shrink-0">and</span>
+              <Field label={`${n}: largest estimate`} value={Number.isFinite(mark.max) ? String(mark.max) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) <= mark.min) && mark_({ ...mark, max: toNumber(x) })} />
+            </div>
+          )}
+        </Fragment>
+      );
+    })}
+    {!!media.length && <div className={cn(HEAD, "pt-3")}>Medium</div>}
+    {media.map((p) => {
+      const now = redeclaredTo(it.attrs.Modifiers ?? "", p);
+      return it.sym === NET ? (
+        <Row key={p} label={p} hint="the medium of every component connected to this net element (written into them)">
+          <select aria-label="Medium of the net" className={INPUT} value={now ?? NET_MEDIUM}
+            onChange={(e) => commit(items.map((x, i) => (i === idx && x.t === "sym" ? { ...x, attrs: { ...x.attrs, Modifiers: redeclare(x.attrs.Modifiers ?? "", p, e.target.value) } } : x)), [idx])}>
+            {[...MEDIA, ...(now && !MEDIA.some(([m]) => m === now) ? [[now, now] as [string, string]] : [])].map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+          </select>
+        </Row>
+      ) : (
+        <Row key={p} label={p} hint={now ? "set by its net's net element (or by hand in the Text view)" : "its class's: place a NetMedium (Nomosim.Process.Net) in its net to set it"}>
+          <span className="font-mono text-xs text-text-strong" title={now}>{now ? mediumName(now) : "default"}</span>
+        </Row>
+      );
+    })}
+    {!!inputs.length && <div className={cn(HEAD, "pt-3")}>Inputs</div>}
+    {inputs.map((p) => {
+      const to = partners(items, `${inst}.${p.name}`);
+      return to.length || p.el ? pinRow(p) : (
+        <Row key={p.name} label={<>{p.name}{live(p.name)}</>} hint={`not connected: its value here, as a preset (none: ${p.start || (p.domain === "bool" ? "false" : "0")}); in Real time by hand in its faceplate`}>
+          <Field label={`Input ${p.name}`} value={vals[p.name] ?? ""} placeholder={`${p.start || (p.domain === "bool" ? "false" : "0")} (or connect it)`} onDone={(v) => setMods({ ...vals, [p.name]: v }, rest)} />
+        </Row>
+      );
+    })}
+    {!!outputs.length && <div className={cn(HEAD, "pt-3")}>Outputs</div>}
+    {outputs.map(pinRow)}
+    {!!ports.length && <div className={cn(HEAD, "pt-3")}>Ports</div>}
+    {ports.map(pinRow)}
+    {!!others.length && <div className={cn(HEAD, "pt-3")}>Values</div>}
+    {others.map(([n, v]) => (
+      <div key={n} className="flex items-baseline justify-between gap-2 px-2 py-0.5 font-mono text-xs"><span className="truncate text-text-secondary">{n.slice(inst.length + 1)}</span><span className="tabular-nums text-selection">{shown(v, units?.[n])}{units?.[n] ? ` ${units[n]}` : ""}</span></div>
+    ))}
+    <Row label="Other modifiers" hint="as Modelica writes them: start = 1, min = 0"><Field label="Other modifiers" value={rest} onDone={(v) => setMods(vals, v)} /></Row>
+  </>), (
+    <button type="button" onClick={() => void openClass(it.sym)} className="mt-1 text-2xs text-text-secondary underline-offset-2 hover:text-text-strong hover:underline" title="Its class's model in a window of its own (a diagram of the folder to edit; a library's as text)">Open class ↗</button>
+  ));
+}
+
+/** A faceplate's size: fixed (its values scroll), so its place is worked out before it is drawn. */
+const PLATE: [number, number] = [230, 200];
+
+/** A component's faceplate over the diagram: its live values while the run goes; it stays
+ *  open, moved by its head, until closed. Not placed yet: not shown. */
+function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | undefined; onMove: (p: [number, number]) => void }) {
+  const { it, def, units } = useS(useShallow((s) => {
+    const it = s.items.find((x): x is Extract<Item, { t: "sym" }> => x.t === "sym" && x.attrs.InstName === inst);
+    return { it, def: it ? defOf(s.lib, it) : undefined, units: s.sim?.units };
+  }));
+  const values = useMoValues(inst), forced = useS((s) => s.forced), forces = useS((s) => s.sim?.forces);
+  const drag = useRef<{ x: number; y: number; at: [number, number] } | null>(null);
+  if (!it || !at) return null;
+  const mine = (n: string) => (n === inst ? inst : n.slice(inst.length + 1));
+  const dir = new Map((def?.pins ?? []).map((p) => [p.name, p.dir]));
+  // (its signal connectors, Real and Boolean: forced by hand here)
+  const signal = new Map((def?.pins ?? []).filter((p) => p.dir && (p.domain === "real" || p.domain === "bool")).map((p) => [p.name, p.domain === "bool"]));
+  return (
+    <div role="dialog" aria-label={`Faceplate ${inst}`} style={{ left: at[0], top: at[1], width: PLATE[0], height: PLATE[1] }}
+      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-float border border-border bg-surface-panel/95 text-xs shadow-float backdrop-blur">
+      <div className="flex cursor-move items-center gap-2 border-b border-border bg-surface-panel-head px-2 py-1"
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, at }; }}
+        onPointerMove={(e) => { const d = drag.current; if (d) onMove([d.at[0] + e.clientX - d.x, d.at[1] + e.clientY - d.y]); }}
+        onPointerUp={() => (drag.current = null)}>
+        <span className="font-mono font-medium text-text-strong">{inst}</span>
+        <span className="min-w-0 flex-1 truncate text-2xs text-text-tertiary">{it.sym.split(".").pop()}</span>
+        <button type="button" aria-label={`Close the faceplate of ${inst}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => closeFaceplate(inst)} className="px-1 text-text-tertiary hover:text-text-strong">×</button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {values.map(([n, v]) => {
+          // (forced by hand: a signal connector, or a value the part's class binds, `tank.level`)
+          const d = dir.get(mine(n).split(".")[0]), boolean = signal.get(mine(n)) ?? forces?.find((x) => x[0] === n)?.[1], f = forced[n];
+          return (
+            <div key={n} className={cn("flex items-center gap-2 px-2 py-0.5 font-mono", f != null && "bg-status-warning-soft")}>
+              <span className="w-3 text-text-tertiary">{d ? ARROW[d] : ""}</span>
+              <span className="min-w-0 flex-1 truncate text-text-secondary" title={n}>{mine(n)}</span>
+              <span className={cn("tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? `by hand; the model: ${shown(v, units?.[n])}` : undefined}>{shown(f ?? v, units?.[n])}</span>
+              {units?.[n] && <span className="text-2xs text-text-tertiary">{units[n]}</span>}
+              {boolean != null && <Manual conn={n} boolean={boolean} live={v} />}
+            </div>
+          );
+        })}
+        {!values.length && <div className="px-2 py-1 text-text-tertiary">No values: run the diagram.</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Real time: the faceplates open over the diagram (a click on a component opens its own). A new
+ *  one is placed by z3 (layout.rs): near its component, apart from the faceplates there and the
+ *  diagram's components where there is room, on the canvas; those there stay where they are. */
+export function Faceplates() {
+  const faceplates = useS((s) => s.faceplates);
+  const [at, setAt] = useState<Record<string, [number, number]>>({});
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const todo = faceplates.filter((f) => !at[f]), el = ref.current;
+    if (!todo.length || !el) return;
+    const area: [number, number] = [el.clientWidth, el.clientHeight], parts = componentsOnScreen();
+    const r = (b: number[]) => b.map(Math.round);
+    const fixed = faceplates.filter((f) => at[f]).map((f) => r([at[f][0], at[f][1], at[f][0] + PLATE[0], at[f][1] + PLATE[1]]));
+    const boxes = todo.map((f) => [PLATE, r(parts.get(f) ?? [area[0] / 2, area[1] / 2, area[0] / 2, area[1] / 2])]);
+    let on = true;
+    // (no room for all apart: cascaded from the top left, as before)
+    void invoke<[number, number][] | null>("layout_boxes", { layout: { area: r(area), boxes, fixed, avoid: [...parts.values()].map(r), gap: 8 } }).catch(() => null)
+      .then((pos) => on && setAt((a) => ({ ...a, ...Object.fromEntries(todo.map((f, k) => [f, pos?.[k] ?? [16 + 24 * k, 16 + 24 * k]])) })));
+    return () => void (on = false);
+  }, [faceplates, at]);
+  // (closed: its place forgotten, opened again it is placed anew)
+  useEffect(() => setAt((a) => (Object.keys(a).every((f) => faceplates.includes(f)) ? a : Object.fromEntries(Object.entries(a).filter(([f]) => faceplates.includes(f))))), [faceplates]);
+  return (
+    <div ref={ref} className="pointer-events-none absolute inset-0 z-10">
+      {faceplates.map((f) => <Faceplate key={f} inst={f} at={at[f]} onMove={(p) => setAt((a) => ({ ...a, [f]: p }))} />)}
+    </div>
+  );
+}
+
+/** A graphic's attribute as written in it (`lineColor`): its value's text; none: not given. */
+const attrOf = (src: string, key: string) =>
+  modifiers(src.slice(src.indexOf("(") + 1, src.lastIndexOf(")"))).map((m) => /^\s*(\w+)\s*=\s*([\s\S]*)$/.exec(m)).find((m) => m?.[1] === key)?.[2].trim();
+/** A Modelica color `{r, g, b}` as an HTML one, and back. */
+const hexOf = (v?: string) => ((c) => (c?.length === 3 ? `#${c.map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, "0")).join("")}` : undefined))(v?.match(/-?\d+/g)?.map(Number));
+const rgbOf = (h: string) => `{${[1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)).join(", ")}}`;
+const LINE_PATTERNS = ["Solid", "Dash", "Dot", "DashDot", "DashDotDot", "None"];
+const FILL_PATTERNS = ["None", "Solid", "Horizontal", "Vertical", "Cross", "Forward", "Backward", "CrossDiag", "HorizontalCylinder", "VerticalCylinder", "Sphere"];
+const ARROWS = ["None", "Open", "Filled", "Half"];
+
+/** The Icon view's Properties: the selected graphic's line, fill and text as Modelica has them
+ *  (lineColor, fillPattern, textString …), changed here and written into the graphic. */
+export function IconInspector() {
+  const { items, sel } = useS(useShallow((s) => ({ items: s.items, sel: s.sel })));
+  const i = sel.length === 1 ? sel[0] : -1, it = items[i];
+  const shell = (title: string, body: React.ReactNode) => (
+    <aside aria-label="Properties" className="flex w-[260px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface-panel pb-2">
+      <div className={HEAD}>Properties</div>
+      <div className="px-2 pb-1 font-mono text-sm font-medium text-text-strong">{title}</div>
+      {body}
+    </aside>
+  );
+  if (it?.t !== "draw" || !it.src) return shell("Icon", <div className="px-2 text-2xs leading-snug text-text-secondary">Select a graphic for its line, fill and text. The toolbar draws lines, rectangles, ellipses, polygons and texts; a selected graphic's points are dragged by their squares.</div>);
+  const src = it.src, get = (k: string) => attrOf(src, k);
+  // (written into the graphic; changed meanwhile, by a drag or an undo: not over that)
+  const set = (key: string, value: string | null) => void invoke<[string, MoShape] | null>("mo_graphic", { src, key, value }).then((r) => {
+    const now = useS.getState().items;
+    if (r && now[i] === it) commit(now.map((x, k) => (k === i ? { ...it, src: r[0], mo: r[1] } : x)), [i]);
+  });
+  const color = (key: string, label: string, fallback?: string) => (
+    <Row label={label}><input type="color" aria-label={label} value={hexOf(get(key) ?? (fallback && get(fallback))) ?? "#000000"} onChange={(e) => set(key, rgbOf(e.target.value))} className="h-6 w-full cursor-pointer rounded-control border border-border-control bg-surface-panel" /></Row>
+  );
+  const pick = (key: string, label: string, prefix: string, options: string[], none = options[0]) => (
+    <Row label={label}>
+      <select aria-label={label} value={get(key)?.replace(`${prefix}.`, "") ?? none} onChange={(e) => set(key, e.target.value === none ? null : `${prefix}.${e.target.value}`)} className={INPUT}>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </Row>
+  );
+  const number = (key: string, label: string, hint?: string) => <Row label={label} hint={hint}><Field label={label} value={get(key) ?? ""} placeholder="default" onDone={(v) => set(key, v.trim() ? v.trim().replace(",", ".") : null)} /></Row>;
+  const kind = it.kind;
+  if (kind === "LINE") {
+    const arrows = (get("arrow")?.match(/Arrow\.(\w+)/g) ?? []).map((a) => a.slice(6));
+    const arrow = (k: 0 | 1, label: string) => (
+      <Row label={label}>
+        <select aria-label={label} value={arrows[k] ?? "None"} onChange={(e) => { const a = [arrows[0] ?? "None", arrows[1] ?? "None"]; a[k] = e.target.value; set("arrow", a.every((x) => x === "None") ? null : `{Arrow.${a[0]}, Arrow.${a[1]}}`); }} className={INPUT}>
+          {ARROWS.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </Row>
+    );
+    return shell("Line", <>{color("color", "Color")}{number("thickness", "Thickness", "in mm (0.25: the default)")}{pick("pattern", "Pattern", "LinePattern", LINE_PATTERNS)}{arrow(0, "Arrow at the start")}{arrow(1, "Arrow at the end")}
+      <Row label="Smooth"><input type="checkbox" aria-label="Smooth" checked={get("smooth") === "Smooth.Bezier"} onChange={(e) => set("smooth", e.target.checked ? "Smooth.Bezier" : null)} /></Row></>);
+  }
+  if (kind === "TEXT") {
+    const text = get("textString")?.replace(/^"|"$/g, "").replace(/\\"/g, '"') ?? "";
+    return shell("Text", <>
+      <Row label="Text" hint="%name: the component's name where it is placed"><Field label="Text" value={text} onDone={(v) => set("textString", JSON.stringify(v))} /></Row>
+      {color("textColor", "Color", "lineColor")}{number("fontSize", "Font size", "0 or empty: fitted to its box")}
+    </>);
+  }
+  return shell(kind === "RECTANGLE" ? "Rectangle" : kind === "CIRCLE" ? "Ellipse" : "Polygon", <>
+    {color("lineColor", "Line color")}{pick("pattern", "Line pattern", "LinePattern", LINE_PATTERNS)}{number("lineThickness", "Line thickness", "in mm (0.25: the default)")}
+    {pick("fillPattern", "Fill", "FillPattern", FILL_PATTERNS)}{color("fillColor", "Fill color")}
+    {kind === "RECTANGLE" && number("radius", "Corner radius")}
+  </>);
+}

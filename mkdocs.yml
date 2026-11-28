@@ -1,0 +1,153 @@
+site_name: nomosim
+site_url: https://fab21-hochschule-dusseldorf.github.io/nomosim/
+site_description: >-
+  Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps,
+  drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis;
+  and circuit simulation with ngspice.
+# (no repo_url: Material would fetch the repository's stars and forks from api.github.com in every
+# visitor's browser; the pages link to GitHub instead)
+
+# Plain .html files instead of directory URLs: the site also reads from file:// (a browser does not
+# resolve a directory link to its index.html there), and works unchanged behind any web server.
+use_directory_urls: false
+
+theme:
+  name: material
+  # No Google Fonts: Material loads Roboto from fonts.googleapis.com by default, which sends every
+  # visitor's IP address to Google before anything is shown. `false` uses the system fonts and
+  # makes no third-party request (scripts/check-docs.py checks the built site for any).
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: deep orange
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: deep orange
+      toggle: { icon: material/weather-sunny, name: Light mode }
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+
+# offline: search works from file:// too (the app opens its bundled copy of the site from disk);
+# privacy: the shim that takes (iframe-worker, from unpkg) is fetched once at build and served by the site
+plugins:
+  - search
+  - offline
+  - privacy
+
+# the tutorials' videos, from build/videos/ into the site (not in git)
+hooks:
+  - scripts/docs_hooks.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.keys
+
+# the screenshot scenes drive the app (scripts/docs-shots.sh); they are no pages
+exclude_docs: |
+  /scenes/
+
+nav:
+  - Home: index.md
+  - Install: install.md
+  - Tutorials:
+      - Overview: tutorial/index.md
+      - Process simulation:
+          - Your first process simulation: tutorial/process-first.md
+          - Build a tank system: tutorial/process-build.md
+          - Analyze a level control loop: tutorial/level-loop.md
+          - Control a level with a model predictive controller: tutorial/mpc.md
+      - Circuit simulation:
+          - Your first circuit: tutorial/first-circuit.md
+          - Frequency response: tutorial/frequency-response.md
+          - Sweeps and measurements: tutorial/sweeps.md
+          - Your own block: tutorial/blocks.md
+  - Examples:
+      - Overview: examples/index.md
+      - Tanks and levels: examples/tanks-and-levels.md
+      - Flow and pressure: examples/flow-and-pressure.md
+      - Heat and temperature: examples/heat-and-temperature.md
+      - Heat losses and buildings: examples/heat-losses-and-buildings.md
+      - Steam, gas and refrigeration: examples/steam-gas-and-refrigeration.md
+      - Mixtures and reactions: examples/mixtures-and-reactions.md
+      - Sequences and interlocks: examples/sequences-and-interlocks.md
+      - Measurement chains: examples/measurement-chains.md
+  - How-to guides:
+      - Overview: how-to/index.md
+      - Process simulation:
+          - Place components: how-to/place-components.md
+          - Connect parts and set the medium: how-to/connect-and-media.md
+          - Set parameters and inputs: how-to/parameters-and-inputs.md
+          - Run, pace and take snapshots: how-to/run-and-snapshots.md
+          - Operate a plant by hand: how-to/operate-by-hand.md
+          - Couple to a PLC over OPC UA: how-to/opc-ua.md
+          - Couple to a PLC over PROFINET: how-to/profinet.md
+          - Build a control loop: how-to/controllers.md
+          - Build interlocks and sequences: how-to/interlocks-and-sequences.md
+          - Export a controller as code: how-to/export-code.md
+          - Use a model predictive controller: how-to/model-predictive-control.md
+          - Test an exported controller on a PLC: how-to/plc-in-the-loop.md
+          - Run an APC beside a PLC: how-to/advanced-process-control.md
+          - Build a measurement chain: how-to/measurement-chains.md
+          - Model heat losses, walls, radiators and rooms: how-to/heat-and-buildings.md
+          - Use check valves, pressure reducers and filters: how-to/fittings.md
+          - Analyze a loop linearly: how-to/linear-analysis.md
+          - Estimate a diagram's parameters from measured data: how-to/estimate-parameters.md
+          - Simulate mixtures and reactions: how-to/mixtures-and-reactions.md
+          - Use a circuit in a process diagram: how-to/spice-in-modelica.md
+          - Use Modelica libraries: how-to/modelica-libraries.md
+          - Draw a diagram's icon: how-to/draw-an-icon.md
+      - Circuit simulation:
+          - Open schematics, symbols and netlists: how-to/open-files.md
+          - Use model libraries: how-to/model-libraries.md
+          - Draw and edit symbols: how-to/symbols.md
+          - Choose an analysis: how-to/analyses.md
+          - Plot and measure: how-to/plot-and-measure.md
+          - Find poles and zeros: how-to/poles-and-zeros.md
+          - Use a transfer function as a source: how-to/laplace.md
+      - Everywhere:
+          - Work with several windows: how-to/windows.md
+          - Keep a version history: how-to/version-history.md
+          - Recover unsaved work: how-to/recover-work.md
+          - Export diagrams, plots and results: how-to/export.md
+          - Let an AI assistant use nomosim: how-to/ai-assistant.md
+  - Reference:
+      - Overview: reference/index.md
+      - The Nomosim library: reference/library.md
+      - Diagram files and annotations: reference/diagram-files.md
+      - Modes, views and panels: reference/modes-and-panels.md
+      - OPC UA coupling: reference/opc-ua.md
+      - Linear analysis: reference/linear-analysis.md
+      - Keys and menus: reference/keys-and-menus.md
+      - Analyses and directives: reference/analyses-and-directives.md
+      - The plot window: reference/plot-window.md
+      - Parts and symbols: reference/parts.md
+      - Files and folders: reference/files.md
+      - Command line and MCP: reference/command-line.md
+  - Explanation:
+      - Overview: explanation/index.md
+      - How a diagram runs: explanation/how-a-diagram-runs.md
+      - The Nomosim library, an overview: explanation/library.md
+      - Linearization: explanation/linearization.md
+      - Advanced process control: explanation/advanced-process-control.md
+      - rumoca, the Modelica engine: explanation/rumoca.md
+      - How a circuit simulation runs: explanation/how-it-works.md
+      - Hierarchy: explanation/hierarchy.md
+      - One ngspice, many windows: explanation/windows-and-engine.md
+      - Compatibility: explanation/compatibility.md
+  - Project:
+      - How this documentation is made: documentation.md
+  - Rechtliches:
+      - Impressum: legal/impressum.md
+      - Datenschutz: legal/datenschutz.md

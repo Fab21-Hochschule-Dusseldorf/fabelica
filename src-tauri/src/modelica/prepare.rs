@@ -1,0 +1,686 @@
+//! A diagram made ready to compile: its coupling signals, what is wrong with it before a run (lint),
+//! its open inputs given values, the switches that force a signal by hand, and the text rumoca gets
+//! (Prepared), with the source roots it compiles with.
+
+use super::*;
+
+/// The diagram's coupling signals and the inputs' start values (0 without one).
+// ponytail: a connector by its class's name (…Input, …Output), as the canvas has it
+/// An input's start that is no plain number (`273.15 + 60`): worked out, numbers and arithmetic;
+/// one naming a parameter is refused (as 0 it would start the plant elsewhere than the model says).
+pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
+    let none = Record { id: 0, time: vec![0.0], names: vec![], cols: vec![], inputs: vec![] };
+    items.iter().filter_map(|it| match it {
+        Item::Sym { sym, attrs, .. } if sym.ends_with("Input") || sym.ends_with("Output") => {
+            let name = attrs.get("InstName")?.clone();
+            let mods = attrs.get("Modifiers").map_or("", |m| m.as_str());
+            let start = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim()).find_map(|m| m.strip_prefix("start")?.trim_start().strip_prefix('=').map(str::trim));
+            let value = match start.filter(|_| sym.ends_with("Input")) { // (an output's: not needed)
+                None | Some("false") => Ok(0.0),
+                Some("true") => Ok(1.0),
+                Some(e) => {
+                    let mut c = Calc { src: e, t: lex(e), i: 0, rec: &none, from: 0 };
+                    match c.sum() {
+                        Ok(Val::Num(x)) if c.i == c.t.len() => Ok(x),
+                        _ => Err(format!("input {name}: its start `{e}` is no number nomosim can work out: write it as one")),
+                    }
+                }
+            };
+            let last = sym.rsplit('.').next().unwrap_or(sym);
+            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer") }, v)))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// The most steps a run records, and the most values (steps × variables: 800 MB).
+// ponytail: every variable of every step in memory; a ring or a file when runs last days
+pub(super) const MAX_SAMPLES: usize = 2_000_000;
+pub(super) const MAX_VALUES: usize = 100_000_000;
+
+/// Start a run of the diagram's model with rumoca on a thread of its own; returns once the model
+/// is compiled and its first values are there. It steps by the experiment's Interval to its
+/// StopTime (`endless`: until stopped), paced (`pace` simulated seconds per second; 0: unpaced),
+/// and reports through `tick` (at most every 50 ms, and at its end). A run before it is stopped.
+// ponytail: the bundled library and this file only (no other files of the folder, no MSL)
+///
+/// `from`: the state it starts from, at that state's time (None: the model's start values, at 0).
+///
+/// `dir`: the diagram's folder: a component whose class is a SPICE schematic there (`spice_blocks`)
+/// is run by ngspice, step by step with the model (its inputs from the model at the step's start,
+/// its outputs to the model for the step).
+/// `libs`: the project's library folders (rumoca's source roots beside the MSL).
+/// What a run of a diagram compiles: its source (the `within` clause blanked, its SPICE blocks'
+/// signals added), the classes it needs before it (its SPICE blocks', the folder's models it
+/// places), and what of the folder does not parse.
+pub(super) struct Prepared {
+    pub(super) name: String,
+    pub(super) src: String,
+    pub(super) stubs: String,
+    pub(super) used: Vec<(String, String)>,
+    pub(super) placed: Vec<(String, SpiceBlock)>,
+    pub(super) root: Option<std::path::PathBuf>,
+    pub(super) broken: Vec<String>,
+    /// where text was added to the diagram's for its SPICE blocks, how much (the earlier first)
+    added: Vec<(usize, usize)>,
+    /// a copy of a library's class: `name` is the library's, compiled without the text
+    pub(super) library: bool,
+    /// the bundled Nomosim library, compiled before the rest (none: a library folder has its own)
+    pub(super) prefix: &'static str,
+    /// the signals that can be forced by hand while it runs: where each goes to, Boolean
+    pub(super) forces: Vec<(String, bool)>,
+}
+
+impl Prepared {
+    /// What is compiled (the bundled library, the classes the diagram needs, the diagram), and
+    /// the model in it that is run. A library class's copy: a model extending the library's class
+    /// (rumoca builds a model of the text it compiles only), its variables named as the class's.
+    /// What a check and a run compile, and the model's name in it: the stubs and the diagram; the
+    /// Nomosim library comes as a source root ([roots_with_library]).
+    pub(super) fn compiled(&self) -> (String, String) {
+        match self.library {
+            true => (format!("{}\nmodel NomosimRun\n  extends {};\nend NomosimRun;\n", self.stubs, self.name), "NomosimRun".into()),
+            false => (format!("{}\n{}", self.stubs, self.src), self.name.clone()),
+        }
+    }
+
+    /// The same with the Nomosim library's text before it ([roots_of]): for a compile that
+    /// changes the library's text (a linearization's cut dead times).
+    pub(super) fn compiled_whole(&self) -> (String, String) {
+        let (all, model) = self.compiled();
+        (format!("{}\n{all}", self.prefix), model)
+    }
+}
+
+/// The diagram's signal connections that can be forced by hand while it runs (manual
+/// mode): each with a Real or Boolean output (a component's, the diagram's input) at one end and
+/// an input (a component's, the diagram's output) at the other: (its index, where the signal comes
+/// from, where it goes, Boolean).
+pub(super) fn forceable(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(usize, String, String, bool)> {
+    // (an end: where a signal comes from or goes to, Boolean or Real; a connector by its class's
+    // name, …Input, …Output, as the canvas has it)
+    let end = |end: &str| -> Option<(bool, bool)> {
+        let (inst, port) = end.split_once('.').map_or((end, None), |(i, p)| (i, Some(p)));
+        let sym = items.iter().find_map(|it| match it {
+            Item::Sym { sym, attrs, .. } if attrs.get("InstName").map(String::as_str) == Some(inst) => Some(sym.as_str()),
+            _ => None,
+        })?;
+        let ty = match port {
+            None => lib.resolve(scope, sym)?,
+            Some(p) => lib.members(scope, sym).into_iter().find(|m| m.0 == p)?.1,
+        };
+        let last = ty.rsplit('.').next()?;
+        let boolean = last.starts_with("Boolean");
+        if !(boolean || last.starts_with("Real")) || !(last.ends_with("Input") || last.ends_with("Output")) {
+            return None;
+        }
+        Some((if port.is_some() { last.ends_with("Output") } else { last.ends_with("Input") }, boolean))
+    };
+    items.iter().enumerate().filter_map(|(k, it)| {
+        let Item::Conn { a, b, .. } = it else { return None };
+        match (end(a)?, end(b)?) {
+            ((true, x), (false, y)) if x == y => Some((k, a.clone(), b.clone(), x)),
+            ((false, x), (true, y)) if x == y => Some((k, b.clone(), a.clone(), x)),
+            _ => None,
+        }
+    }).collect()
+}
+
+/// The connections' ends, without subscripts (`tank.ports` of `tank.ports[2]`).
+fn wired(items: &[Item]) -> std::collections::HashSet<String> {
+    items.iter().flat_map(|it| match it {
+        Item::Conn { a, b, .. } => vec![a.split('[').next().unwrap_or(a).to_string(), b.split('[').next().unwrap_or(b).to_string()],
+        _ => vec![],
+    }).collect()
+}
+
+/// What nomosim finds wrong in a diagram before rumoca compiles it, in its own words and at the part
+/// (`pin`: its connector, if one is meant): an error stops a run, a warning is shown.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub inst: String,
+    pub pin: String,
+    pub error: bool,
+    pub message: String,
+}
+
+impl MoLib {
+    /// Class `q`'s replaceable package `p`, its own or inherited: what it is (its default) and what
+    /// constrains it (`replaceable package Medium = … constrainedby …`).
+    fn package_of(&self, q: &str, p: &str, depth: usize) -> Option<(String, Option<String>)> {
+        let c = self.find(q).filter(|_| depth < 12)?;
+        if let Some(pc) = c.classes.get(p) {
+            let default = pc.extends.first().and_then(|e| self.resolve(q, &e.base_name.to_string()))?;
+            return Some((default, pc.constrainedby.as_ref().and_then(|n| self.resolve(q, &n.to_string()))));
+        }
+        c.extends.iter().find_map(|e| self.resolve(q, &e.base_name.to_string()).and_then(|b| self.package_of(&b, p, depth + 1)))
+    }
+
+    /// Whether medium package `q` is a mixture: it extends Modelica.Media's PartialMixtureMedium.
+    fn is_mixture(&self, q: &str, depth: usize) -> bool {
+        self.is_a(q, ".PartialMixtureMedium", depth)
+    }
+
+    /// Whether medium package `q` boils and condenses: it extends Modelica.Media's PartialTwoPhaseMedium.
+    fn is_two_phase(&self, q: &str, depth: usize) -> bool {
+        self.is_a(q, ".PartialTwoPhaseMedium", depth)
+    }
+
+    /// Whether class `q` is, or extends, the class whose name ends in `base`.
+    fn is_a(&self, q: &str, base: &str, depth: usize) -> bool {
+        q.ends_with(base) || self.find(q).filter(|_| depth < 16).is_some_and(|c| c.extends.iter().any(|e| self.resolve(q, &e.base_name.to_string()).is_some_and(|b| self.is_a(&b, base, depth + 1))))
+    }
+}
+
+/// A diagram's problems rumoca would report in its own terms, or not at all, found before it runs:
+/// a fluid net whose parts have different media (Modelica.Fluid connects one medium; a NetMedium in
+/// the net gives it one), a part that needs a mixture (a reactor, a column) in a net of a pure
+/// medium, one that needs a two-phase medium (an evaporator) in a net of water; and, as warnings, fluid ports connected to nothing (nothing flows there).
+pub fn lint(items: &[Item], lib: &MoLib, scope: &str) -> Vec<Finding> {
+    let wired = wired(items);
+    // (each part's fluid ports: its connector, its medium package's name; its medium and what
+    // constrains it, as its own modifiers or its class say)
+    let mut ports: Vec<(String, String, String)> = vec![]; // (part, connector, its package's name)
+    let mut media: std::collections::HashMap<(String, String), (String, Option<String>)> = Default::default();
+    for it in items {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Some(inst) = attrs.get("InstName").filter(|n| !n.is_empty()) else { continue };
+        let (Some(q), Some(def)) = (lib.resolve(scope, sym), lib.symbol_in(scope, sym)) else { continue };
+        let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).collect();
+        for pin in def.pins.iter().filter(|p| p.domain == "fluid" && !p.medium.is_empty()) {
+            ports.push((inst.clone(), pin.name.clone(), pin.medium.clone()));
+            let key = (inst.clone(), pin.medium.clone());
+            if media.contains_key(&key) {
+                continue;
+            }
+            let Some((default, constraint)) = lib.package_of(&q, &pin.medium, 0) else { continue };
+            let own = own_mod(&mods, &pin.medium).and_then(|k| mod_parts(&mods[k]).2).map(|v| v.trim_end_matches("()").to_string());
+            let medium = own.and_then(|m| lib.resolve(scope, &m)).unwrap_or(default);
+            media.insert(key, (medium, constraint));
+        }
+    }
+    // (its nets: the ports' packages joined by connections)
+    let key = |r: &str| -> Option<(String, String)> {
+        let (inst, rest) = r.split_once('.')?;
+        let name = rest.split('[').next().unwrap_or(rest);
+        ports.iter().find(|(i, n, _)| i == inst && n == name).map(|(i, _, m)| (i.clone(), m.clone()))
+    };
+    let mut up: std::collections::HashMap<(String, String), (String, String)> = Default::default();
+    fn root(up: &std::collections::HashMap<(String, String), (String, String)>, k: &(String, String)) -> (String, String) {
+        let mut k = k.clone();
+        while let Some(u) = up.get(&k).filter(|u| **u != k) {
+            k = u.clone();
+        }
+        k
+    }
+    for it in items {
+        if let Item::Conn { a, b, .. } = it {
+            if let (Some(ka), Some(kb)) = (key(a), key(b)) {
+                let (ra, rb) = (root(&up, &ka), root(&up, &kb));
+                if ra != rb {
+                    up.insert(ra, rb);
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    let mut nets: std::collections::BTreeMap<(String, String), Vec<(String, String)>> = Default::default();
+    for (k, (medium, _)) in &media {
+        nets.entry(root(&up, k)).or_default().push((k.0.clone(), medium.clone()));
+    }
+    let short = |m: &str| m.rsplit('.').next().unwrap_or(m).to_string();
+    for parts in nets.values_mut() {
+        parts.sort();
+        // (the medium most of its parts have: the net's; the others differ)
+        let mut count: std::collections::BTreeMap<&str, usize> = Default::default();
+        for (_, m) in parts.iter() {
+            *count.entry(m.as_str()).or_default() += 1;
+        }
+        let Some((net, _)) = count.iter().max_by_key(|(m, n)| (**n, std::cmp::Reverse(**m))).map(|(m, n)| (m.to_string(), *n)) else { continue };
+        if count.len() > 1 {
+            for (inst, m) in parts.iter().filter(|(_, m)| *m != net) {
+                out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} has the medium {} but its fluid net has {}: one net, one medium (place a NetMedium in the net to set it)", short(m), short(&net)) });
+            }
+        }
+    }
+    for ((inst, _), (medium, constraint)) in &media {
+        if constraint.as_deref().is_some_and(|c| lib.is_mixture(c, 0)) && !lib.is_mixture(medium, 0) {
+            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a mixture (its components: Nomosim.Media.LiquidMixture), its net has the pure medium {}", short(medium)) });
+        }
+        if constraint.as_deref().is_some_and(|c| lib.is_two_phase(c, 0)) && !lib.is_two_phase(medium, 0) {
+            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a medium that boils and condenses (water and steam: Modelica.Media.Water.StandardWater; a refrigerant: Nomosim.Media.R134a), its net has {}", short(medium)) });
+        }
+    }
+    // (a connection from an Integer connector to a Real one: rumoca's type mismatch, said here in
+    // the diagram's terms)
+    let domain = |r: &str| -> Option<&'static str> {
+        let (inst, pin) = r.split_once('.').map_or((r, None), |(i, p)| (i, Some(p.split('[').next().unwrap_or(p))));
+        let Some(Item::Sym { sym, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { return None };
+        match pin {
+            Some(pin) => lib.symbol_in(scope, sym)?.pins.iter().find(|p| p.name == pin).map(|p| match p.domain.as_str() { "int" => "int", "real" => "real", _ => "" }),
+            None => lib.resolve(scope, sym).and_then(|q| lib.is_connector(&q).map(|c| lib.domain(&q, c))),
+        }
+    };
+    for it in items {
+        if let Item::Conn { a, b, .. } = it {
+            for (i, r) in [(a, b), (b, a)] {
+                if domain(i) == Some("int") && domain(r) == Some("real") {
+                    let (inst, pin) = i.split_once('.').unwrap_or((i, ""));
+                    out.push(Finding { inst: inst.to_string(), pin: pin.to_string(), error: true, message: format!("{i} is an Integer, {r} a Real: put a Modelica.Blocks.Math.IntegerToReal between them") });
+                }
+            }
+        }
+    }
+    for (inst, name, _) in &ports {
+        if !wired.contains(&format!("{inst}.{name}")) {
+            out.push(Finding { inst: inst.clone(), pin: name.clone(), error: false, message: format!("{inst}.{name} is connected to nothing: nothing flows there") });
+        }
+    }
+    out.sort_by(|a, b| (!a.error, &a.inst, &a.pin).cmp(&(!b.error, &b.inst, &b.pin)));
+    out.dedup();
+    out
+}
+
+/// A part's own modifier of `n` (`y = 0.5`, `final y = 0.5`): its index among `mods`.
+pub(super) fn own_mod(mods: &[String], n: &str) -> Option<usize> {
+    mods.iter().position(|m| matches!(mod_parts(m), (name, _, Some(_)) if name == n))
+}
+
+/// The start a part gives its member `p` itself (`Position(start = 20)`: 20).
+pub(super) fn own_start(mods: &[String], p: &str) -> Option<String> {
+    let (_, head, _) = mods.iter().map(|m| mod_parts(m)).find(|(n, ..)| *n == p)?;
+    let inner = head.split_once('(').map_or("", |(_, r)| r.trim_end().strip_suffix(')').unwrap_or(r));
+    top_level(inner).into_iter().find_map(|(a, b)| match mod_parts(&inner[a..b]) {
+        ("start", _, v) => v.map(str::to_string),
+        _ => None,
+    })
+}
+
+/// A modifier's name, what comes before its value, and the value it binds, if one: `level = 0.5`,
+/// `final level = 0.5` and `level(start = 0) = 0.5` bind level to 0.5, `level(start = 0)` binds it
+/// to none.
+pub(super) fn mod_parts(m: &str) -> (&str, &str, Option<&str>) {
+    // (by its tokens: a bracket or `=` in a string, `unit = ")"`, is none)
+    let mut depth = 0;
+    let eq = lex(m).into_iter().find(|t| {
+        match &m[t.s..t.e] {
+            "(" | "{" | "[" => depth += 1,
+            ")" | "}" | "]" => depth -= 1,
+            "=" => return depth == 0,
+            _ => {}
+        }
+        false
+    });
+    let head = &m[..eq.as_ref().map_or(m.len(), |t| t.s)];
+    (head.split('(').next().and_then(|l| l.split_whitespace().last()).unwrap_or(""), head.trim(), eq.map(|t| m[t.e..].trim()))
+}
+
+/// A diagram's findings (see [`lint`]), for the parts it marks.
+pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Finding> {
+    let Ok(text) = write(items) else { return vec![] };
+    let all = MoLib::for_dir(dir, libs);
+    let mut found = lint(items, &all, &scope_of(&text));
+    // (its `uses` against the libraries loaded: another version, a library not there; a package
+    // of the diagram's own folder is there)
+    found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
+    found
+}
+
+/// The diagram's open inputs: a part's input its icon shows (not a vector's, not one
+/// switched off), connected to nothing, given no value (`v101(y = 0.5)`), not set by the model's
+/// equations (`f.in_ = …`): (part, input, Boolean, its preset). A run and a check take its
+/// preset for it: the start value the part gives it (`Position(start = 20)`), else its class, else 0
+/// or false.
+pub(super) fn open_inputs(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(String, String, bool, String)> {
+    let wired = wired(items);
+    // (its comments and strings not)
+    let text = items.iter().filter_map(|it| match it { Item::Raw { line } => Some(line.as_str()), _ => None }).collect::<Vec<_>>().join("\n");
+    let toks: Vec<&str> = lex(&text).iter().filter(|t| t.k != Kind::Str).map(|t| &text[t.s..t.e]).collect();
+    // (set: the left side of an equation, `f.in_ = …`; read, `seen = pump.on`, it is still open)
+    // (`:=` is two tokens)
+    let named = |inst: &str, p: &str| (0..toks.len().saturating_sub(3)).any(|k| toks[k..k + 3] == [inst, ".", p] && (toks[k + 3] == "=" || (toks[k + 3] == ":" && toks.get(k + 4) == Some(&"="))) && (k == 0 || matches!(toks[k - 1], ";" | "equation" | "algorithm" | "then" | "else" | "loop")));
+    let mut out = vec![];
+    for it in items {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Some(inst) = attrs.get("InstName").filter(|n| !n.is_empty()) else { continue };
+        let Some(q) = lib.resolve(scope, sym) else { continue };
+        let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).collect();
+        let mut shown = None; // (its icon's connectors: worked out once one is needed)
+        for (p, ty, ..) in lib.members(scope, sym) {
+            let last = ty.rsplit('.').next().unwrap_or("");
+            if !(last.starts_with("Real") || last.starts_with("Boolean")) || !last.ends_with("Input") || wired.contains(&format!("{inst}.{p}")) || own_mod(&mods, &p).is_some() || named(inst, &p) {
+                continue;
+            }
+            // (a conditional one, `u if use_u`: there as the part's own `use_u = …` says, else as its
+            // icon shows it, by the class's defaults; one they do not decide, `if a or b`: not taken
+            // to be there, an equation for it may name none)
+            let cond = lib.condition_of(&q, &p, 0);
+            let set = cond.as_deref().and_then(|c| {
+                let c = c.trim();
+                let (not, flag) = c.strip_prefix("not ").map_or((false, c), |r| (true, r.trim()));
+                own_mod(&mods, flag).and_then(|k| mod_parts(&mods[k]).2).and_then(|v| match v {
+                    "true" => Some(!not),
+                    "false" => Some(not),
+                    _ => None,
+                })
+            });
+            if set.is_none() && cond.as_deref().is_some_and(|c| lib.condition(&q, c).is_none()) {
+                continue;
+            }
+            let there = set.unwrap_or_else(|| shown.get_or_insert_with(|| lib.symbol_in("", &q).map(|d| d.pins).unwrap_or_default()).iter().any(|x: &Pin| x.name == p && x.dir == "in" && x.dim.is_empty()));
+            if there {
+                let boolean = last.starts_with("Boolean");
+                let preset = own_start(&mods, &p).or_else(|| lib.start_of(&q, &p, 0)).unwrap_or_else(|| if boolean { "false" } else { "0" }.to_string());
+                out.push((inst.clone(), p, boolean, preset));
+            }
+        }
+    }
+    out
+}
+
+/// What a run forces by hand besides the signal connections (manual mode for a part's
+/// values): the values a part's class binds (`tank.level`, `Real level = vessel.level`), through a
+/// class extending the part's with each binding switched (`level = if force__level then
+/// forceval__level else vessel.level`: the part's protected names are seen there, not from the
+/// diagram), the part placed as one; and an input not connected, given a value (`v101(y =
+/// 0.5)`) or not (the default, 0 or false: a run needs no source for it), switched where it
+/// is given. `kept`: the diagram's items so; (the classes, the run's inputs, the forced values by
+/// their full names).
+fn forceable_values(kept: &mut [Item], items: &[Item], lib: &MoLib, scope: &str) -> (String, Vec<String>, Vec<(String, bool)>) {
+    let wired = wired(items);
+    let open = open_inputs(items, lib, scope);
+    // (made: each forceable copy's name, the class it copies)
+    let (mut classes, mut decls, mut forces, mut made) = (String::new(), vec![], vec![], std::collections::HashMap::<String, String>::new());
+    // (a class's bound values, looked up once however many of it are placed)
+    let mut bound: std::collections::HashMap<String, Vec<(String, String, bool)>> = Default::default();
+    let mut switch = |name: &str, boolean: bool, decls: &mut Vec<String>| -> (String, String) {
+        let (f, v) = force_inputs(name);
+        decls.push(format!("input Boolean {f}(start = false);"));
+        decls.push(format!("input Real {v}(start = 0);"));
+        forces.push((name.to_string(), boolean));
+        (f, if boolean { format!("{v} > 0.5") } else { v })
+    };
+    for it in kept.iter_mut() {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Some(inst) = attrs.get("InstName").cloned().filter(|n| !n.is_empty()) else { continue };
+        let Some(q) = lib.resolve(scope, sym) else { continue };
+        let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).collect();
+        // (an input not connected: its value switched, the one given, else the default)
+        for (p, ty, ..) in lib.members(scope, sym) {
+            let last = ty.rsplit('.').next().unwrap_or("");
+            if !(last.starts_with("Real") || last.starts_with("Boolean")) || !last.ends_with("Input") || wired.contains(&format!("{inst}.{p}")) {
+                continue;
+            }
+            let boolean = last.starts_with("Boolean");
+            // (a value it gives itself switched with its own modifiers kept, `Position(start = 20) = 80`; an
+            // open input with modifiers of its own, `Position(start = 20)`, switched in them, not given
+            // twice, its own start the value while not forced)
+            let k = mods.iter().position(|m| mod_parts(m).0 == p);
+            let (head, value) = match k.map(|k| mod_parts(&mods[k])) {
+                Some((_, head, Some(v))) => (head.to_string(), v.to_string()),
+                own => match open.iter().find(|o| o.0 == inst && o.1 == p) {
+                    Some(o) => (own.map_or(p.clone(), |(_, h, _)| h.to_string()), o.3.clone()),
+                    None => continue,
+                },
+            };
+            let (f, v) = switch(&format!("{inst}.{p}"), boolean, &mut decls);
+            let m = format!("{head} = if {f} then {v} else ({value})");
+            match k {
+                Some(k) => mods[k] = m,
+                None => mods.push(m),
+            }
+        }
+        // (the values its class binds: its forceable copy switches them all, one copy for every part of
+        // the class; a value a part sets itself is its own as given, the copy's switch off)
+        let values = bound.entry(q.clone()).or_insert_with(|| lib.bound_values(&q)).clone();
+        if !values.is_empty() {
+            // (its name taken by another class's copy, A_B.C's beside A.B_C's: an underscore more)
+            let mut class = format!("nomosim_forced_{}", q.replace('.', "_"));
+            while made.get(&class).is_some_and(|o| *o != q) {
+                class.push('_');
+            }
+            if made.insert(class.clone(), q.clone()).is_none() {
+                let switched: Vec<String> = values.iter().map(|(n, b, boolean)| format!("{n} = if force__{n} then {} else {b}", if *boolean { format!("forceval__{n} > 0.5") } else { format!("forceval__{n}") })).collect();
+                let inputs: String = values.iter().map(|(n, ..)| format!("  input Boolean force__{n};\n  input Real forceval__{n};\n")).collect();
+                classes += &format!("model {class} \"{q}, its values forceable by hand\"\n  extends {q}({});\n{inputs}end {class};\n", switched.join(", "));
+            }
+            for (n, _, boolean) in &values {
+                if own_mod(&mods, n).is_some() {
+                    mods.push(format!("force__{n} = false"));
+                    mods.push(format!("forceval__{n} = 0"));
+                    continue;
+                }
+                let (f, v) = switch(&format!("{inst}.{n}"), *boolean, &mut decls);
+                let v = v.trim_end_matches(" > 0.5").to_string();
+                mods.push(format!("force__{n} = {f}"));
+                mods.push(format!("forceval__{n} = {v}"));
+            }
+            *sym = class;
+        }
+        let joined = mods.join(", ");
+        if joined != given.trim() {
+            attrs.insert("Modifiers".into(), joined);
+        }
+    }
+    (classes, decls, forces)
+}
+
+/// The inputs of a run that force signal `to` (a connector, `pump.on`; the diagram's output): its
+/// switch, its value.
+pub fn force_inputs(to: &str) -> (String, String) {
+    let n = to.replace('.', "__");
+    (format!("force__{n}"), format!("forceval__{n}"))
+}
+
+/// What a linearization changes in the model it runs (`linearization`): its analysis points'
+/// connections as equations with an input of its own (`to = from + u`, a loop opened: `to = u`),
+/// the open inputs it varies driven by an input of its own (`v1.Position = u`).
+#[derive(Default)]
+pub(super) struct LinPlan {
+    /// (the connection's item, "in" or "loop", from, to, its input)
+    pub(super) points: Vec<(usize, &'static str, String, String, String)>,
+    /// (the open input, `v1.Position`, its input)
+    pub(super) opens: Vec<(String, String)>,
+    /// (a dead time cut open, wherever it stands, `pump.dead`: what leaves it, `pump.dead.lin__w`,
+    /// given by an input of its own)
+    pub(super) cuts: Vec<(String, String)>,
+}
+
+pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {
+    prepare_with(items, dir, libs, force, &LinPlan::default())
+}
+
+pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool, plan: &LinPlan) -> Result<Prepared, String> {
+    // (its signal connections forceable by hand: an equation of their own, not a connect)
+    let all = MoLib::for_dir(dir, libs);
+    let lib = force.then_some(&all);
+    let scope0 = scope_of(&write(items)?);
+    // (what nomosim can say in its own words before rumoca says it in its own: it stops here)
+    let errors: Vec<String> = lint(items, &all, &scope0).into_iter().filter(|f| f.error).map(|f| f.message).collect();
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    // (a check: an open input 0 or false, as a run takes it, by an equation of its own)
+    let open = if force { vec![] } else { open_inputs(items, &all, &scope0) };
+    let forces = lib.map_or(vec![], |lib| forceable(items, lib, &scope0));
+    let mut kept: Vec<Item> = items.iter().enumerate().filter(|(k, _)| !forces.iter().any(|f| f.0 == *k) && !plan.points.iter().any(|p| p.0 == *k)).map(|(_, it)| it.clone()).collect();
+    let (forced_classes, value_decls, value_forces) = match lib {
+        Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
+        None => (String::new(), vec![], vec![]),
+    };
+    // (a byte order mark of its file: not in the middle of what is compiled)
+    let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
+    let mut name = model_name(&src).ok_or("no model in this file")?;
+    // a diagram of a package (`within P.Q;`): run as a model of its own, beside the package's
+    // root folder as a source root (its classes by their full names)
+    // ponytail: a class of its package by a short name is not found; that needs it compiled as P.Q.Name
+    let mut root = None;
+    let scope = scope_of(&src);
+    let t = lex(&src);
+    if t.first().is_some_and(|t| &src[t.s..t.e] == "within") {
+        if let Some(semi) = t.iter().position(|t| &src[t.s..t.e] == ";") {
+            let depth = t[1..semi].iter().filter(|t| t.k == Kind::Ident).count();
+            root = dir.filter(|d| depth > 0 && d.join("package.mo").is_file()).and_then(|d| d.ancestors().nth(depth)).map(|d| d.to_path_buf());
+            src.replace_range(..t[semi].e, &" ".repeat(t[semi].e));
+        }
+    }
+    // (a copy of a library's class, `within` its package in no folder of it, as Open class makes
+    // one: the library's class runs, by its full name)
+    let library = root.is_none() && scope != name && MoLib::for_dir(None, libs).find(&scope).is_some();
+    if library {
+        name = scope;
+    }
+    // the diagram's SPICE blocks: for each, model variables of its own at the top level, which
+    // the co-simulation reads (the block's inputs) and sets (its outputs)
+    let known = spice_blocks(dir);
+    let placed: Vec<(String, SpiceBlock)> = items.iter().filter_map(|it| match it {
+        Item::Sym { sym, attrs, .. } => known.iter().find(|b| b.class == *sym).map(|b| (attrs.get("InstName").cloned().unwrap_or_default(), b.clone())),
+        _ => None,
+    }).collect();
+    // (each block's class once: two blocks of one schematic are two instances of it)
+    let mut stubs = if library { String::new() } else { forced_classes };
+    for (k, (_, b)) in placed.iter().enumerate() {
+        if !placed[..k].iter().any(|(_, o)| o.class == b.class) {
+            stubs += &b.stub();
+        }
+    }
+    // the folder's other models a diagram places (a hierarchy of diagrams; and what they place):
+    // each one whole, only those it uses, only those that parse (a broken file of the folder
+    // stops no other diagram)
+    // ponytail: files without a `within` clause; a package of the folder is a library folder
+    let mut folder: Vec<(String, String, String)> = vec![]; // (file, model, text)
+    for path in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo"))) {
+        if let Ok(text) = std::fs::read(&path).map(|b| decode(&b)) {
+            let text = text.trim_start_matches('\u{feff}');
+            let t = lex(text);
+            let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+            // (`within;`, of no package, as some tools write it: taken without it; another package's
+            // file is a library folder's)
+            let body = if tx(0) != "within" { Some(text) } else if tx(1) == ";" { Some(&text[t[1].e..]) } else { None };
+            if let Some((m, body)) = body.and_then(|b| model_name(b).filter(|m| *m != name).map(|m| (m, b))) {
+                folder.push((path.to_string_lossy().into_owned(), m, body.to_string()));
+            }
+        }
+    }
+    // (by its own name: `Nomosim.Process.Pumps.Pump` is no use of the folder's Pump)
+    let uses = |text: &str, m: &str| {
+        let t = lex(text);
+        (0..t.len()).any(|k| t[k].k == Kind::Ident && &text[t[k].s..t[k].e] == m && (k == 0 || &text[t[k - 1].s..t[k - 1].e] != "."))
+    };
+    // (one that does not parse is left out: a name that only looks like its use, `T` of
+    // `feed(T = …)`, stops nothing; its error is said if the model then lacks the class)
+    let (mut used, mut broken): (Vec<(String, String)>, Vec<String>) = (vec![], vec![]);
+    loop {
+        let found: Vec<usize> = (0..folder.len()).filter(|&k| uses(&src, &folder[k].1) || used.iter().any(|u| uses(&u.1, &folder[k].1))).collect();
+        if found.is_empty() {
+            break;
+        }
+        for k in found.into_iter().rev() {
+            let (file, m, text) = folder.remove(k);
+            match check(&text) {
+                Some(e) => broken.push(format!("{m} ({file}) does not parse: {e}")),
+                None => used.push((file, text)),
+            }
+        }
+    }
+    // ponytail: SPICE blocks run at a diagram's top level only; in a model it places, said
+    if let Some((b, u)) = known.iter().find_map(|b| used.iter().find(|u| uses(&u.1, &b.class)).map(|u| (b, u))) {
+        return Err(format!("{} places the SPICE block {}: SPICE blocks run at the top level of the diagram that is run only", u.0, b.class));
+    }
+    used.iter().for_each(|u| stubs += &format!("{}\n", u.1));
+    let (mut decls, mut eqs) = (vec![], vec![]);
+    // (a forced signal: `to = if force__to then forceval__to else from`, both inputs of the run;
+    // not for a library class's copy, which runs as the library has it)
+    let forces: Vec<(String, String, bool)> = forces.into_iter().filter(|_| !library).map(|(_, from, to, b)| (from, to, b)).collect();
+    if !library {
+        decls.extend(value_decls);
+        // (an open input a linearization varies: driven by an input of its own, at its preset)
+        for (inst, p, _, preset) in &open {
+            match plan.opens.iter().find(|o| o.0 == format!("{inst}.{p}")) {
+                Some((_, u)) => {
+                    decls.push(format!("input Real {u}(start = {preset});"));
+                    eqs.push(format!("{inst}.{p} = {u};"));
+                }
+                None => eqs.push(format!("{inst}.{p} = {preset};")),
+            }
+        }
+        for (dead, u) in &plan.cuts {
+            decls.push(format!("input Real {u}(start = 0);"));
+            eqs.push(format!("{dead}.lin__w = {u};"));
+        }
+    }
+    for (from, to, boolean) in &forces {
+        let (f, v) = force_inputs(to);
+        decls.push(format!("input Boolean {f}(start = false);"));
+        decls.push(format!("input Real {v}(start = 0);"));
+        eqs.push(format!("{to} = if {f} then {} else {from};", if *boolean { format!("{v} > 0.5") } else { v.clone() }));
+    }
+    // (a linearization's analysis points: an input perturbation added, a loop opened)
+    for (_, kind, from, to, u) in &plan.points {
+        decls.push(format!("input Real {u}(start = 0);"));
+        eqs.push(if *kind == "loop" { format!("{to} = {u};") } else { format!("{to} = {from} + {u};") });
+    }
+    for (inst, b) in &placed {
+        for p in &b.ins {
+            decls.push(format!("output Real spice__{inst}__{p};"));
+            eqs.push(format!("spice__{inst}__{p} = {inst}.{};", port_name(p)));
+        }
+        for p in &b.outs {
+            decls.push(format!("input Real spice__{inst}__{p};"));
+            eqs.push(format!("{inst}.{p}_spice = spice__{inst}__{p};"));
+        }
+    }
+    let added = insert(&mut src, &decls, &eqs)?;
+    let prefix = if nomosim_lib_in(libs).is_some() { "" } else { NOMOSIM_LIB };
+    let forces = forces.into_iter().map(|(_, to, b)| (to, b)).chain(value_forces.into_iter().filter(|_| !library)).collect();
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, prefix, forces })
+}
+
+/// A byte of a diagram's source as run back where it is in the diagram's text: past the text
+/// added for its SPICE blocks (`added`), in that text: where it went in.
+fn unshift(o: usize, added: &[(usize, usize)]) -> usize {
+    let mut shift = 0;
+    for &(at, n) in added {
+        if o >= at + shift + n {
+            shift += n;
+        } else if o >= at + shift {
+            return at;
+        } else {
+            break;
+        }
+    }
+    o - shift
+}
+
+/// A place rumoca names, in a diagram's text: where it is in `text` (`lead`: its byte order mark);
+/// in another class's text (a library's, the SPICE blocks' stubs): none.
+pub(super) fn placer(p: &Prepared, lead: usize) -> impl Fn(&rumoca_core::Label) -> Option<(usize, usize)> + '_ {
+    let base = p.stubs.len() + 1;
+    let diagram = rumoca_core::SourceId::from_source_name("diagram.mo");
+    move |l| (!p.library && l.span.source == diagram && (base..=base + p.src.len()).contains(&l.span.start.0)).then(|| (unshift(l.span.start.0 - base, &p.added) + lead, unshift(l.span.end.0.saturating_sub(base), &p.added) + lead))
+}
+
+/// The source roots a diagram's model compiles with: the library folders' packages ([loaded_roots]), its package's root
+/// (`Prepared::root`), MSL. Every compile of a diagram asks here.
+pub(super) fn roots_of(root: &Option<std::path::PathBuf>, libs: &[std::path::PathBuf]) -> Vec<String> {
+    loaded_roots(libs).iter().chain(root).chain(std::iter::once(&msl_dir().to_path_buf())).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+/// [roots_of] with the bundled Nomosim library as a root ([nomosim_root]; not where a library
+/// folder has a copy of it, which is a root already): for [Prepared::compiled].
+pub(super) fn roots_with_library(root: &Option<std::path::PathBuf>, libs: &[std::path::PathBuf]) -> Vec<String> {
+    let bundled = nomosim_lib_in(libs).is_none().then(nomosim_root);
+    loaded_roots(libs).iter().chain(root).chain(&bundled).chain(std::iter::once(&msl_dir().to_path_buf())).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+/// What the compiler said, a place in the bundled library named by the library's file alone
+/// (`Nomosim/package.mo:12:3`), not by the cache folder it is kept in.
+pub(super) fn said(message: &str) -> String {
+    match message.contains("package.mo") {
+        true => message.replace(&format!("{}{}", nomosim_root().display(), std::path::MAIN_SEPARATOR), ""),
+        false => message.to_string(),
+    }
+}

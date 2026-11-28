@@ -1,0 +1,46 @@
+# How-to guides
+
+Recipes for particular tasks. They assume you know the basics from the [tutorials](../tutorial/index.md).
+
+**Process simulation**
+
+- [Place components](place-components.md)
+- [Connect parts and set the medium](connect-and-media.md)
+- [Set parameters and inputs](parameters-and-inputs.md)
+- [Run, pace and take snapshots](run-and-snapshots.md)
+- [Operate a plant by hand](operate-by-hand.md)
+- [Couple to a PLC over OPC UA](opc-ua.md)
+- [Couple to a PLC over PROFINET](profinet.md)
+- [Build a control loop](controllers.md)
+- [Build interlocks and sequences](interlocks-and-sequences.md)
+- [Export a controller as code](export-code.md)
+- [Use a model predictive controller](model-predictive-control.md)
+- [Test an exported controller on a PLC](plc-in-the-loop.md)
+- [Run an APC beside a PLC](advanced-process-control.md)
+- [Build a measurement chain](measurement-chains.md)
+- [Model heat losses, walls, radiators and rooms](heat-and-buildings.md)
+- [Use check valves, pressure reducers and filters](fittings.md)
+- [Analyze a loop linearly](linear-analysis.md)
+- [Estimate a diagram's parameters from measured data](estimate-parameters.md)
+- [Simulate mixtures and reactions](mixtures-and-reactions.md)
+- [Use a circuit in a process diagram](spice-in-modelica.md)
+- [Use Modelica libraries](modelica-libraries.md)
+- [Draw a diagram's icon](draw-an-icon.md)
+
+**Circuit simulation**
+
+- [Open schematics, symbols and netlists](open-files.md)
+- [Use model libraries](model-libraries.md)
+- [Draw and edit symbols](symbols.md)
+- [Choose an analysis](analyses.md)
+- [Plot and measure](plot-and-measure.md)
+- [Find poles and zeros](poles-and-zeros.md)
+- [Use a transfer function as a source](laplace.md)
+
+**Everywhere**
+
+- [Work with several windows](windows.md)
+- [Keep a version history](version-history.md)
+- [Recover unsaved work](recover-work.md)
+- [Export diagrams, plots and results](export.md)
+- [Let an AI assistant use nomosim](ai-assistant.md)

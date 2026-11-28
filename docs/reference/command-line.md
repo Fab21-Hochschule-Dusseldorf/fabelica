@@ -1,0 +1,50 @@
+# Command line and MCP
+
+## Starting nomosim
+
+```sh
+nomosim [file] [--run]
+nomosim --mcp
+nomosim --mo-run model.mo [--lib DIR]… [--at T,T…|--every DT|--samples N] [EXPR…|--signals] [--digest]
+nomosim --mo-lin model.mo [--lib DIR]… [--in NAME]… [--out NAME]… [--trim] [--from-run] [--full]
+nomosim --mo-export model.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]…
+nomosim --apc plant.apc
+nomosim -V | --version
+nomosim -h | --help
+```
+
+| Argument | Does |
+|---|---|
+| `file` | opens a Modelica diagram (`.mo`), an `.asc`, `.asy` or netlist file at start |
+| `--run` | runs the file's analysis once it is open |
+| `--mcp` | starts the MCP server on standard input and output instead of the app |
+| `--mo-run` | runs a Modelica diagram's experiment without a window and prints, as JSON, each expression's value (a variable, or arithmetic over them as in a plot: `tank.T - 273.15`) at the times `--at` lists, every `--every` seconds, in the middle of each of `--samples` equal parts of the run, or at its end. `--signals` in place of expressions: the diagram's own variables, its connectors at the boundary (a model without any: its first 30 by name). `--digest` adds every other variable as its mean over those times. A run that stops before its end (an assertion, a solver that cannot go on) prints what it has with `error` and exits with 1 |
+| `--mo-lin` | linearizes a Modelica diagram without a window between its analysis points, the open inputs `--in` names and the variables `--out` names; at its start, where its run ends (`--from-run`), or at the steady state searched from there (`--trim`). Prints the operating point, A, B, C, D, the modes and each channel's steady gain and margins as JSON; `--full` adds the curves |
+| `--mo-export` | exports a Modelica diagram as code run once a cycle, without a window ([Export a controller as code](../how-to/export-code.md)): `--to c` as C, `--to st` as IEC 61131-3 Structured Text, `--to plcopen` as a PLCopen XML project of that Structured Text with an example program and notes, run every `--cycle` seconds (0.1 by default), into the folder `--into` (the diagram's by default; files of the same name there are replaced). Prints the files written as JSON |
+| `--apc` | runs an APC application beside its PLC until stopped ([Run an APC beside a PLC](../how-to/advanced-process-control.md)): a line a cycle on stderr |
+| `--lib DIR` | a library folder for the diagram, as the project's (a `Nomosim` library in it replaces the one nomosim brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `nomosim.json`, not your list for every project |
+| `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON |
+| `--version` (`-V`), `--help` (`-h`) | print the version or a short usage and exit, without a window |
+
+On macOS the program is `nomosim.app/Contents/MacOS/nomosim`.
+
+## Environment
+
+| Variable | Does |
+|---|---|
+| `NGSPICE_LIB` | the ngspice shared library to load, instead of the one next to the program or the system's |
+| `NOMOSIM_LIBRARIES` | the folder Modelica libraries from GitHub are installed in and looked for, instead of the user's own ([Files](files.md#where-nomosim-keeps-its-things)) |
+
+## MCP tools
+
+The MCP server offers these tools to an AI assistant (see [Let an AI assistant use nomosim](../how-to/ai-assistant.md)). Each takes a schematic as `path` (an `.asc` or a netlist; absolute, or relative to where nomosim was started) or as `asc` text.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `simulate` | `path` or `asc`; `traces`: ngspice expressions; `points`: samples per trace (default 200, at most 5000) | the analysis and its scale, all vector names, operating-point values, `.meas` results, warnings, the log, and the traces asked for |
+| `netlist` | `path` or `asc` | the netlist with warnings, each item's nets, each part's current expression and pin names |
+| `read_schematic` | `path` or `asc` | parts (instance, symbol, value, pin nets), net labels, directives |
+| `write_schematic` | `path`, `asc`, `overwrite` | writes the file; an existing one only with `overwrite` |
+| `library_search` | `query`, `kind` (a model type or `SUBCKT`), `limit` | matching models and subcircuits |
+| `library_get` | `name` | the part's kind, pins, library and symbol; the `.model` text only of nomosim's built-in models (a model library's text stays on the computer: in the netlist a comment line stands in its place, and for a circuit using one, or a file it includes, `simulate` passes on neither ngspice's log nor the warnings about the deck) |
+| `examples` | | the example schematics as `.asc` text |

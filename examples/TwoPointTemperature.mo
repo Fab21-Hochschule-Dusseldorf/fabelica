@@ -1,0 +1,35 @@
+model TwoPointTemperature "Temperature control by a two-point controller: tank T705, flowed through, with an electric heater of 20 kW switched on below 39 and off above 41 degC; the temperature is measured down the outlet line, 41.6 s later (10 m of DN 25, 4.9 l, at 0.118 l/s: the dead time), so it swings wider than the controller's band"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-110, 84}, extent = {{-4, -4}, {4, 4}})));
+  Nomosim.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed at 3 bar, 20 degC" annotation(Placement(transformation(origin = {-110, 30}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Process.Valves.Valve v705(Kvs = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Feed valve" annotation(Placement(transformation(origin = {-80, 30}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 1, NumberOfPorts = 2, PortHeights = {0.75, 0}, LevelStart = 46.1, TemperatureStart = 40, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Tank of 0.2 m2: the feed above the level, the outlet at its bottom" annotation(Placement(transformation(origin = {-30, 21}, extent = {{-20, -20}, {20, 20}})));
+  Nomosim.Process.Vessels.ElectricJacket heater "Its electric heater" annotation(Placement(transformation(origin = {-26, -15}, extent = {{10, -10}, {-10, 10}})));
+  Nomosim.Process.Fittings.Nozzle outlet(Kvs = 2, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet: what flows in runs off under the level's head" annotation(Placement(transformation(origin = {-20, -40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Process.Measurements.MeasuringPoint tm705(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The measuring point, down the outlet line" annotation(Placement(transformation(origin = {20, -40}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Process.Measurements.TemperatureIndicator tt705 "The temperature there in degC" annotation(Placement(transformation(origin = {20, -22}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {70, -40}, extent = {{10, -10}, {-10, 10}})));
+  Nomosim.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {50, -28}, extent = {{-6, -6}, {6, 6}})));
+  Nomosim.Automation.Control.DeadTime line705(T = 41.6) "The outlet line's run time: what the measuring point sees left the tank 41.6 s before" annotation(Placement(transformation(origin = {-60, 80}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Automation.Control.TwoPointController tc705(Hysteresis = 2) "Two-point controller: on below 39, off above 41 degC" annotation(Placement(transformation(origin = {-20, 84}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Math.BooleanToReal power(realTrue = 20, realFalse = 0) "The heater's power while on: 20 kW" annotation(Placement(transformation(origin = {12, 88}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Interfaces.RealInput TC705_SP(start = 40, min = 20, max = 60) "Temperature set point in degC" annotation(Placement(transformation(origin = {-40, 94}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Nomosim.Interfaces.RealInput V705_Y(start = 30, min = 0, max = 100) "Feed valve position in %" annotation(Placement(transformation(origin = {-80, 48}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Nomosim.Interfaces.RealOutput TT705_PV "Temperature down the line in degC" annotation(Placement(transformation(origin = {31, -8}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+equation
+  connect(feed.A, v705.A) annotation(Line(points = {{-100, 30}, {-90, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v705.B, tank.N[1]) annotation(Line(points = {{-70, 30}, {-48, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.N[2], outlet.A) annotation(Line(points = {{-48, 3}, {-48, -40}, {-30, -40}}, color = {168, 123, 0}, thickness = 1));
+  connect(outlet.B, tm705.A) annotation(Line(points = {{-10, -40}, {10, -40}}, color = {168, 123, 0}, thickness = 1));
+  connect(tm705.B, sink.A) annotation(Line(points = {{30, -40}, {60, -40}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{50, -34}, {50, -40}, {60, -40}}, color = {168, 123, 0}, thickness = 1));
+  connect(tm705.Measure, tt705.Measure) annotation(Line(points = {{20, -36}, {20, -32}}, color = {37, 99, 235}));
+  connect(tt705.PV, line705.U) annotation(Line(points = {{31, -18}, {38, -18}, {38, 106}, {-80, 106}, {-80, 80}, {-71, 80}}, color = {37, 99, 235}));
+  connect(tt705.PV, TT705_PV) annotation(Line(points = {{31, -18}, {31, -8}}, color = {37, 99, 235}));
+  connect(line705.Y, tc705.PV) annotation(Line(points = {{-49, 80}, {-31, 80}}, color = {37, 99, 235}));
+  connect(TC705_SP, tc705.SP) annotation(Line(points = {{-40, 94}, {-40, 88}, {-31, 88}}, color = {37, 99, 235}));
+  connect(tc705.On, power.u) annotation(Line(points = {{-9, 88}, {0, 88}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(power.y, heater.Q_In) annotation(Line(points = {{23, 88}, {26, 88}, {26, 50}, {0, 50}, {0, -15}, {-15, -15}}, color = {37, 99, 235}));
+  connect(heater.Q, tank.Q) annotation(Line(points = {{-30, -5}, {-30, -1}}, color = {37, 99, 235}));
+  connect(V705_Y, v705.Position) annotation(Line(points = {{-80, 48}, {-80, 38}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 3600, Interval = 0.5));
+end TwoPointTemperature;

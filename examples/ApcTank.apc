@@ -1,0 +1,10 @@
+{
+  "model": "ApcTank.mo",
+  "cycle": 2,
+  "horizon": 60,
+  "mvs": [{"name": "V201_POS", "node": "ns=2;s=V201_POS", "min": 0, "max": 100}],
+  "cvs": [{"name": "LT201_PV", "node": "ns=2;s=LT201_PV", "setpoint": 1.5, "max": 1.75}],
+  "dvs": [{"name": "V202_POS", "node": "ns=2;s=V202_POS"}],
+  "plc": {"endpoint": "opc.tcp://localhost:4840/"},
+  "server": 4850
+}

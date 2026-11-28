@@ -1,0 +1,158 @@
+//! SPICE blocks: a schematic of the diagram's folder as a block in a Modelica diagram, its port labels
+//! the block's inputs and outputs; its stub for the compiler and its deck for ngspice's co-simulation.
+
+use super::*;
+
+/// A SPICE schematic of the project's folder as a component of a diagram: its port labels are
+/// signal connectors (In: a voltage the model sets on that net; Out: that net's voltage), and
+/// ngspice runs it beside the model, step by step (a co-simulation).
+#[derive(Clone, Debug)]
+pub struct SpiceBlock {
+    pub class: String,
+    pub path: std::path::PathBuf,
+    pub ins: Vec<String>,
+    pub outs: Vec<String>,
+}
+
+
+/// A port label as a connector's name: a word of Modelica's own (`in`, LTspice's usual input)
+/// with a `_` (`in_`).
+pub(super) fn port_name(p: &str) -> String {
+    if KEYWORDS.contains(&p) { format!("{p}_") } else { p.to_string() }
+}
+
+impl SpiceBlock {
+    /// The Modelica class that stands for it: its connectors, and for each output an input the
+    /// co-simulation feeds (`<out>_spice`).
+    pub(super) fn stub(&self) -> String {
+        let y = |k: usize, n: usize| 20 * (n as i32 - 1) - 40 * k as i32;
+        let mut s = format!("model {} \"SPICE block {}.asc\"\n", self.class, self.class);
+        let mut texts = String::new();
+        for (k, p) in self.ins.iter().enumerate() {
+            let y = y(k, self.ins.len());
+            s += &format!("  Nomosim.Interfaces.RealInput {} annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", port_name(p), y - 10, y + 10);
+            texts += &format!(", Text(extent = {{{{-95, {}}}, {{-5, {}}}}}, textString = \"{p}\", horizontalAlignment = TextAlignment.Left)", y + 12, y - 12);
+        }
+        for (k, p) in self.outs.iter().enumerate() {
+            let y = y(k, self.outs.len());
+            s += &format!("  Nomosim.Interfaces.RealOutput {} annotation(Placement(transformation(extent = {{{{100, {}}}, {{120, {}}}}})));\n  Nomosim.Interfaces.RealInput {p}_spice \"from ngspice\";\n", port_name(p), y - 10, y + 10);
+            texts += &format!(", Text(extent = {{{{5, {}}}, {{95, {}}}}}, textString = \"{p}\", horizontalAlignment = TextAlignment.Right)", y + 12, y - 12);
+        }
+        s += "equation\n";
+        for p in &self.outs {
+            s += &format!("  {} = {p}_spice;\n", port_name(p));
+        }
+        s + &format!("  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{138, 90, 43}}, fillColor = {{251, 246, 239}}, fillPattern = FillPattern.Solid, lineThickness = 0.5), Text(extent = {{{{-150, 150}}, {{150, 110}}}}, textString = \"%name\"), Text(extent = {{{{-90, -60}}, {{90, -95}}}}, textString = \"SPICE\", textColor = {{138, 90, 43}}){texts}}}));\nend {};\n", self.class)
+    }
+
+    /// The deck ngspice steps: the schematic's netlist with a source per input and a transient
+    /// to `horizon` (its own `.tran`'s step, else `dt`/50).
+    /// The schematic as a subcircuit of its ports (`blk_<class>`), and the step its own `.tran`
+    /// asks for. What is no circuit (analyses, measurements, options, control blocks) is left out.
+    fn subckt(&self) -> Result<(String, Option<f64>), String> {
+        let dir = self.path.parent();
+        let bytes = std::fs::read(&self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        let items = crate::schematic::load(&self.path.to_string_lossy(), &bytes).0;
+        let mut lib = crate::schematic::Library::builtin();
+        lib.set_dir(dir, true);
+        let nl = crate::schematic::netlist(&items, &mut lib);
+        let text = nl.prepared(dir, &mut vec![]).text().to_string();
+        let first = |l: &str| l.trim().to_lowercase().split_whitespace().next().unwrap_or("").to_string();
+        // (the step the schematic's own `.tran` gives, as written: `.tran Tstep Tstop [Tstart [dTmax]]`,
+        // the largest step if given; LTspice's `.tran Tstop` gives none, not the netlister's Tstop/1000)
+        let tran = items.iter().find_map(|it| match it {
+            Item::Text { text, directive: true, .. } => text.lines().find(|l| first(l) == ".tran").map(|l| l.split_whitespace().skip(1).filter_map(crate::schematic::spice_num).collect::<Vec<f64>>()),
+            _ => None,
+        });
+        let own = tran.and_then(|a| if a.len() >= 4 { Some(a[3]) } else if a.len() >= 2 { Some(a[0]) } else { None }).filter(|s| *s > 0.0);
+        const NOT: [&str; 22] = [".tran", ".ac", ".dc", ".op", ".noise", ".tf", ".pz", ".sens", ".disto", ".pss", ".end", ".meas", ".measure", ".save", ".options", ".option", ".opt", ".ic", ".nodeset", ".temp", ".step", ".four"];
+        let (mut body, mut control) = (vec![], false);
+        for l in text.lines().skip(1) {
+            match first(l).as_str() {
+                ".control" => control = true,
+                ".endc" => control = false,
+                f if control || NOT.contains(&f) || f == ".print" || f == ".plot" => {}
+                _ => body.push(l.to_string()),
+            }
+        }
+        let ports: Vec<String> = self.ins.iter().chain(&self.outs).map(|p| crate::schematic::net_name(p)).collect();
+        Ok((format!(".subckt blk_{} {}\n{}\n.ends blk_{}", self.class.to_lowercase(), ports.join(" "), body.join("\n"), self.class.to_lowercase()), own))
+    }
+}
+
+/// The deck ngspice steps for a diagram's SPICE blocks: each block's schematic as a subcircuit
+/// (once per class), an instance of it per block with its ports on nets `<inst>__<port>`, a
+/// source on each input net, a transient to `horizon` (the finest of the blocks' own `.tran`
+/// steps, else `dt`/50).
+pub(super) fn cosim_deck(placed: &[(String, SpiceBlock)], dt: f64, horizon: f64) -> Result<String, String> {
+    let (mut deck, mut done, mut step) = (vec!["* nomosim co-simulation".to_string()], vec![], dt / 50.0);
+    for (_, b) in placed {
+        if !done.contains(&b.class) {
+            let (sub, own) = b.subckt()?;
+            deck.push(sub);
+            step = own.filter(|s| *s > 0.0 && *s <= dt).map_or(step, |s| step.min(s));
+            done.push(b.class.clone());
+        }
+    }
+    for (inst, b) in placed {
+        let nets: Vec<String> = b.ins.iter().chain(&b.outs).map(|p| format!("{inst}__{p}")).collect();
+        deck.push(format!("Xcosim_{inst} {} blk_{}", nets.join(" "), b.class.to_lowercase()));
+        deck.extend(b.ins.iter().map(|p| format!("Vcosim_{inst}__{p} {inst}__{p} 0 dc 0")));
+    }
+    // (ngspice refuses a transient of more than about 1e9 steps)
+    let horizon = horizon.min(step * 5e8);
+    deck.push(format!(".tran {step:e} {horizon:e} 0 {step:e}"));
+    deck.push(".end".into());
+    Ok(deck.join("\n"))
+}
+
+/// The SPICE blocks a diagram in `dir` can place: its schematics that have port labels and a
+/// name a Modelica class can have.
+pub fn spice_blocks(dir: Option<&std::path::Path>) -> Vec<SpiceBlock> {
+    let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
+    let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc"))).filter_map(|p| spice_block(&p)).collect();
+    out.sort_by(|a, b| a.class.cmp(&b.class));
+    out
+}
+
+/// Whether a schematic is a SPICE block (has port labels In/Out), as diagrams of its folder place it.
+pub fn is_spice_block(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc")) && spice_block(path).is_some()
+}
+
+/// A schematic as a SPICE block, if it is one; kept while its modification time stays (a folder
+/// of many schematics is not read again at every request).
+// ponytail: every block ever asked for stays in memory, as parsed() keeps its files
+fn spice_block(path: &std::path::Path) -> Option<SpiceBlock> {
+    type Blocks = std::collections::HashMap<std::path::PathBuf, (std::time::SystemTime, Option<SpiceBlock>)>;
+    static BLOCKS: std::sync::OnceLock<Mutex<Blocks>> = std::sync::OnceLock::new();
+    let cache = BLOCKS.get_or_init(Default::default);
+    let when = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    if let Some((t, b)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if *t == when {
+            return b.clone();
+        }
+    }
+    let b = read_block(path);
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (when, b.clone()));
+    b
+}
+
+fn read_block(path: &std::path::Path) -> Option<SpiceBlock> {
+    let class = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let items = crate::schematic::load(&path.to_string_lossy(), &bytes).0;
+    let port = |want: &str| items.iter().filter_map(|it| match it {
+        Item::Flag { name, extra, .. } if extra.iter().any(|l| l.split_whitespace().nth(3).is_some_and(|k| k.eq_ignore_ascii_case(want)) && l.starts_with("IOPIN")) => Some(name.trim().to_string()),
+        _ => None,
+    }).filter(|n| n.chars().next().is_some_and(|c| c.is_alphabetic()) && n.chars().all(|c| c.is_alphanumeric() || c == '_')).collect::<Vec<_>>();
+    let (mut ins, mut outs) = (port("In"), port("Out"));
+    // (a port label placed twice is one port)
+    let mut seen = std::collections::HashSet::new();
+    ins.retain(|p| seen.insert(p.clone()));
+    outs.retain(|p| seen.insert(p.clone()));
+    (!ins.is_empty() || !outs.is_empty()).then(|| SpiceBlock { class, path: path.to_path_buf(), ins, outs })
+}

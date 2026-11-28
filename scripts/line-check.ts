@@ -1,0 +1,51 @@
+// Self-check of the right-angled connections of src/geom.ts (squareLine, moveSegment, tidyLine, connShape):
+// node scripts/line-check.ts (pnpm check runs it)
+import { autoPlace, autoRoute, connShape, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
+import assert from "node:assert/strict";
+const h = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "h" as const, domain: "" });
+const v = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "v" as const, domain: "" });
+// routing: two along x across halfway (on the grid), two along y, one of each
+assert.deepEqual(squareLine(h(0, 0), h(100, 48)), [[0, 0], [48, 0], [48, 48], [100, 48]]);
+assert.deepEqual(squareLine(v(0, 0), v(64, 100)), [[0, 0], [0, 48], [64, 48], [64, 100]]);
+assert.deepEqual(squareLine(h(0, 0), v(64, 100)), [[0, 0], [64, 0], [64, 100]]);
+assert.deepEqual(squareLine(h(0, 0), h(100, 0)), [[0, 0], [100, 0]]);
+// tidy: repeats and corners that are none
+assert.deepEqual(tidyLine([[0, 0], [0, 0], [10, 0], [20, 0], [20, 5]]), [[0, 0], [20, 0], [20, 5]]);
+// a middle segment moved: its neighbours follow
+assert.deepEqual(moveSegment([[0, 0], [48, 0], [48, 48], [100, 48]], 1, [80, 10]), [[0, 0], [80, 0], [80, 48], [100, 48]]);
+// an end segment: a corner left at its connector
+assert.deepEqual(moveSegment([[0, 0], [48, 0], [48, 48], [100, 48]], 0, [20, -32]), [[0, 0], [0, -32], [48, -32], [48, 48], [100, 48]]);
+// a straight one: a detour, both connectors kept
+assert.deepEqual(moveSegment([[0, 0], [100, 0]], 0, [50, 32]), [[0, 0], [0, 32], [100, 32], [100, 0]]);
+// a slanted one stays
+assert.deepEqual(moveSegment([[0, 0], [100, 50]], 0, [50, 32]), [[0, 0], [100, 50]]);
+// a part moved: a right-angled line stays so
+const at = (pins: Record<string, ReturnType<typeof h>>) => (r: string) => pins[r] ?? null;
+const c = { t: "conn" as const, a: "x.a", b: "y.b", p: [0, 0, 48, 0, 48, 48, 100, 48] };
+assert.deepEqual(connShape(c, at({ "x.a": h(0, 16), "y.b": h(100, 48) })).pts, [[0, 16], [48, 16], [48, 48], [100, 48]]);
+assert.deepEqual(connShape(c, at({ "x.a": h(0, 0), "y.b": h(120, 64) })).pts, [[0, 0], [48, 0], [48, 64], [120, 64]]);
+// a straight one: a corner now; a slanted one: its ends follow, as before
+assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 0] }, at({ "x.a": h(0, 0), "y.b": h(100, 48) })).pts, [[0, 0], [48, 0], [48, 48], [100, 48]]);
+assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 50] }, at({ "x.a": h(0, 8), "y.b": h(100, 48) })).pts, [[0, 8], [100, 48]]);
+console.log("line-check: ok");
+
+// autoRoute: a line from p1's B to p2's A goes round p3, in its way, never through it
+import type { Item, SymbolDef } from "../src/types.ts";
+const part: SymbolDef = { name: "part", prefix: "", value: "", spice_line: "", desc: "", pins: [{ x: -80, y: 0, name: "A", domain: "fluid" }, { x: 80, y: 0, name: "B", domain: "fluid" }], shapes: [], windows: {}, mo: [{ k: "rect", p: [-80, -40, 80, 40], w: 1 }] } as unknown as SymbolDef;
+const lib = { part };
+const sym = (n: string, x: number, y: number): Item => ({ t: "sym", sym: "part", x, y, rot: "R0", attrs: { InstName: n } });
+const diagram: Item[] = [sym("p1", 0, 0), sym("p2", 800, 0), sym("p3", 400, 0), { t: "conn", a: "p1.B", b: "p2.A", p: [] }];
+const routed = autoRoute(diagram, lib);
+const line = (routed[3] as Extract<Item, { t: "conn" }>).p, [bx0, by0, bx1, by1] = symBox(diagram[2] as Extract<Item, { t: "sym" }>, part);
+assert.deepEqual([line.slice(0, 2), line.slice(-2)], [[80, 0], [720, 0]], "from connector to connector");
+for (let k = 2; k < line.length; k += 2) {
+  const [x0, y0, x1, y1] = [line[k - 2], line[k - 1], line[k], line[k + 1]];
+  assert.ok(x0 === x1 || y0 === y1, "right-angled");
+  const inside = Math.max(x0, x1) > bx0 && Math.min(x0, x1) < bx1 && Math.max(y0, y1) > by0 && Math.min(y0, y1) < by1;
+  assert.ok(!inside, `not through p3: ${line}`);
+}
+// autoPlace: two parts on top of each other moved apart
+const apart = autoPlace([sym("p1", 0, 0), sym("p2", 16, 0), { t: "conn", a: "p1.B", b: "p2.A", p: [] }], lib);
+const [b1, b2] = [apart[0], apart[1]].map((it) => symBox(it as Extract<Item, { t: "sym" }>, part));
+assert.ok(b2[0] - b1[2] >= 48 || b1[0] - b2[2] >= 48 || b2[1] - b1[3] >= 48 || b1[1] - b2[3] >= 48, "apart, with room for lines");
+console.log("line-check: autoRoute, autoPlace ok");

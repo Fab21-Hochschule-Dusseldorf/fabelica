@@ -1,0 +1,5254 @@
+package Nomosim "Library for virtual commissioning in five fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+  package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
+    connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}));
+    connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    connector BooleanInput = input Boolean "Binary signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid)}));
+    connector BooleanOutput = output Boolean "Binary signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    connector IntegerOutput = output Integer "Integer signal out (a step's number)" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {14, 116, 144}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    connector MeasureOut "A measuring point's values: level in m, pressure in bar, temperature in degC, mass flow in kg/s"
+      output Real L(unit = "m") "Level";
+      output Real p(unit = "bar") "Pressure";
+      output Real T(unit = "degC") "Temperature";
+      output Real F(unit = "kg/s") "Mass flow";
+      output Real D(unit = "kg/m3") "Density";
+      output Real H(unit = "m") "Height of its vessel (a pipe's: 0)";
+      annotation(Icon(graphics = {Ellipse(extent = {{-100, 100}, {100, -100}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    end MeasureOut;
+    connector MeasureIn "A measuring point's values, read"
+      input Real L(unit = "m") "Level";
+      input Real p(unit = "bar") "Pressure";
+      input Real T(unit = "degC") "Temperature";
+      input Real F(unit = "kg/s") "Mass flow";
+      input Real D(unit = "kg/m3") "Density";
+      input Real H(unit = "m") "Height of its vessel (a pipe's: 0)";
+      annotation(Icon(graphics = {Ellipse(extent = {{-100, 100}, {100, -100}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}));
+    end MeasureIn;
+  end Interfaces;
+
+  package Media "Media of the library's nets beside the MSL's: a liquid mixture, a thermal oil, refrigerants (R134a, R410A)"
+    package LiquidMixture "Liquid mixture of the components A, B, C, D and I (inert), for the reactor and the column: one density and one heat capacity for all (LiquidDensity, CpLiquid); its mass fractions X in the order A, B, C, D, I"
+      extends Modelica.Media.Interfaces.PartialMixtureMedium(mediumName = "LiquidMixture", substanceNames = {"A", "B", "C", "D", "I"}, singleState = true, reducedX = false, fixedX = false,
+        reference_X = {0, 0, 0, 0, 1}, ThermoStates = Modelica.Media.Interfaces.Choices.IndependentVariables.pTX,
+        Temperature(min = 200, max = 600, start = 293.15, nominal = 300), AbsolutePressure(start = 1e5, nominal = 1e5));
+      constant Real LiquidDensity(unit = "kg/m3") = 997.337 "Density of the liquid";
+      constant Real CpLiquid(unit = "J/(kg.K)") = 4180 "Specific heat capacity of the liquid (4.18 kJ/(kg.K))";
+      constant Real T0(unit = "K") = 273.15 "Where its enthalpy is 0";
+      redeclare record extends ThermodynamicState "Pressure, temperature, mass fractions"
+        AbsolutePressure p;
+        Temperature T;
+        MassFraction X[nX];
+      end ThermodynamicState;
+      redeclare model extends BaseProperties(final standardOrderComponents = true, p(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default), T(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default), Xi(each stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default)) "(its states p, T, Xi, as the MSL asks of a medium: else the start values of a volume are lost)"
+      equation
+        d = LiquidDensity;
+        h = CpLiquid*(T - T0);
+        u = h;
+        R_s = 0;
+        MM = 0.018;
+        state.p = p;
+        state.T = T;
+        state.X = X;
+      end BaseProperties;
+      redeclare function extends setState_pTX
+      algorithm
+        state := ThermodynamicState(p = p, T = T, X = X);
+      end setState_pTX;
+      redeclare function extends setState_phX
+      algorithm
+        state := ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = X);
+      end setState_phX;
+      redeclare function extends setState_psX
+      algorithm
+        state := ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = X);
+      end setState_psX;
+      redeclare function extends setState_dTX
+      algorithm
+        state := ThermodynamicState(p = 1e5, T = T, X = X);
+      end setState_dTX;
+      redeclare function extends density
+      algorithm
+        d := LiquidDensity;
+      end density;
+      redeclare function extends temperature
+      algorithm
+        T := state.T;
+      end temperature;
+      redeclare function extends pressure
+      algorithm
+        p := state.p;
+      end pressure;
+      redeclare function extends specificEnthalpy
+      algorithm
+        h := CpLiquid*(state.T - T0);
+      end specificEnthalpy;
+      redeclare function extends specificInternalEnergy
+      algorithm
+        u := CpLiquid*(state.T - T0);
+      end specificInternalEnergy;
+      redeclare function extends specificHeatCapacityCp
+      algorithm
+        cp := CpLiquid;
+      end specificHeatCapacityCp;
+      redeclare function extends specificHeatCapacityCv
+      algorithm
+        cv := CpLiquid;
+      end specificHeatCapacityCv;
+      redeclare function extends dynamicViscosity
+      algorithm
+        eta := 1e-3;
+      end dynamicViscosity;
+      redeclare function extends thermalConductivity
+      algorithm
+        lambda := 0.6;
+      end thermalConductivity;
+    end LiquidMixture;
+    package ThermalOil "Thermal oil, incompressible, of constant properties (a mineral heat transfer oil near 50 degC)"
+      constant Real CpOil(unit = "J/(kg.K)") = 2200 "Specific heat capacity";
+      constant Real DensityOil(unit = "kg/m3") = 870 "Density";
+      constant Real ViscosityOil(unit = "Pa.s") = 0.02 "Dynamic viscosity";
+      final constant Modelica.Media.Interfaces.Types.Basic.FluidConstants[1] oilConstants(each chemicalFormula = "", each structureFormula = "", each casRegistryNumber = "", each iupacName = "thermal oil", each molarMass = 0.3);
+      extends Modelica.Media.Interfaces.PartialSimpleMedium(mediumName = "ThermalOil", cp_const = CpOil, cv_const = CpOil, d_const = DensityOil, eta_const = ViscosityOil, lambda_const = 0.13, a_const = 1400, T_min = 253.15, T_max = 593.15, T0 = 273.15, MM_const = 0.3, fluidConstants = oilConstants);
+    end ThermalOil;
+    package R134a "R134a (1,1,1,2-tetrafluoroethane), simplified for refrigeration cycles: saturation after Antoine, saturated liquid and vapour cubic in the saturation temperature, the superheated vapour's temperature, entropy and density over its enthalpy above the dew line and ln p; fitted to the reference equation of state (Tillner-Roth and Baehr, CoolProp) from -25 to 65 degC (0.9 to 19 bar) and up to 80 kJ/kg above the dew line, within 0.3 % in pressure and 0.15 kJ/kg in enthalpy; its viscosity fitted to the reference correlation (Huber, Laesecke and Perkins, as CoolProp has it): at saturation within 0.3 %, the superheated vapour's within 1 %, the liquid's subcooled by up to 30 K at up to 18 bar (the saturated liquid's at its temperature) within 2 %, some 3 % beyond (scripts/r134a_fit.py --check); the liquid's enthalpy that of the saturated liquid at its temperature; IIR reference (h' = 200 kJ/kg, s' = 1 kJ/(kg.K) at 0 degC); states p and h"
+      extends Modelica.Media.Interfaces.PartialTwoPhaseMedium(mediumName = "R134a", substanceNames = {"R134a"}, singleState = false, onePhase = false, smoothModel = true,
+        ThermoStates = Modelica.Media.Interfaces.Choices.IndependentVariables.ph, fluidConstants = r134aConstants, h_default = 4e5,
+        SpecificEnthalpy(start = 4e5, nominal = 4e5), AbsolutePressure(start = 3e5, nominal = 1e6), Temperature(start = 273.15, nominal = 300), Density(start = 10, nominal = 100));
+      constant Modelica.Media.Interfaces.Types.TwoPhase.FluidConstants[1] r134aConstants(each chemicalFormula = "CF3CH2F", each structureFormula = "1,1,1,2-tetrafluoroethane", each iupacName = "tetrafluoroethane", each casRegistryNumber = "811-97-2",
+        each molarMass = 0.102032, each criticalMolarVolume = 0.102032/511.9, each criticalTemperature = 374.21, each criticalPressure = 4.0593e6, each triplePointTemperature = 169.85, each triplePointPressure = 389.56,
+        each meltingPoint = 172.15, each normalBoilingPoint = 247.076, each acentricFactor = 0.32684, each dipoleMoment = 1.99, each hasCriticalData = true);
+      constant Real compressibility(unit = "1/Pa") = 3e-9 "Of the liquid (its density otherwise that of the saturated liquid at its temperature)";
+      redeclare record extends ThermodynamicState "Pressure and specific enthalpy"
+        AbsolutePressure p "Pressure";
+        SpecificEnthalpy h "Specific enthalpy";
+      end ThermodynamicState;
+      redeclare model extends BaseProperties(p(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default), h(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default)) "(what Modelica.Fluid's sources and volumes ask of a medium: a net of R134a may end in a PressureBoundary or FlowBoundary)"
+      equation
+        T = T_ph(p, h);
+        d = d_ph(p, h);
+        u = h - p/d;
+        MM = 0.102032;
+        R_s = Modelica.Constants.R/MM;
+        state.p = p;
+        state.h = h;
+        // (state.phase, which nothing here reads, is left unset: with `state.phase = 0` rumoca does not
+        // come back from a model with a pipe on this medium, checked 2026-11-18)
+        sat.psat = p;
+        sat.Tsat = tsat(p);
+      end BaseProperties;
+      function tsat "Saturation temperature in K at p in Pa (Antoine)"
+        input Real p;
+        output Real T;
+      algorithm
+        T := 2185.31575/(9.97386757 - log(max(p, 1e3)/1e5)) - (-27.6251174);
+      end tsat;
+      function hl "Saturated liquid's specific enthalpy in J/kg"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(200.018337 + t*(1.34086569 + t*(0.00128238397 + t*(1.11704464e-05))));
+      end hl;
+      function hv "Saturated vapour's specific enthalpy in J/kg"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(398.575699 + t*(0.587241314 + t*(-0.000985278445 + t*(-1.67918677e-05))));
+      end hv;
+      function sl "Saturated liquid's specific entropy in J/(kg.K)"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(1.0000382 + t*(0.0048836721 + t*(-4.58892028e-06 + t*(3.8305409e-08))));
+      end sl;
+      function sv "Saturated vapour's specific entropy in J/(kg.K)"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(1.72704001 + t*(-0.000552381251 + t*(6.70984051e-06 + t*(-7.23619307e-08))));
+      end sv;
+      function dl "Saturated liquid's density in kg/m3"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := (1294.60225 + t*(-3.27913549 + t*(-0.00652168369 + t*(-9.93871401e-05))));
+      end dl;
+      function dv "Saturated vapour's density in kg/m3"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := exp(2.66927314 + t*(0.0349646477 + t*(-0.000124476072 + t*(7.00754418e-07))));
+      end dv;
+      function mul "Saturated liquid's dynamic viscosity in Pa.s"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := exp(-8.23028578 + t*(-0.0127759326 + t*(1.94558267e-05 + t*(-3.31116693e-07))));
+      end mul;
+      function muv "Saturated vapour's dynamic viscosity in Pa.s"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e-6*(10.7334672 + t*(0.035772303 + t*(5.8809522e-06 + t*(3.17051721e-06))));
+      end muv;
+      function vT "Superheated vapour: T - Tsat in K"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, -0.693147181), 3.40119738);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(1.2855285 + L*(-0.177065579 + L*(0.0449985337 + L*(-0.0181655879))) + X*(-0.00132980762 + L*(0.00184870456 + L*(-0.000819523833 + L*(0.000234385257))) + X*(8.53851913e-07 + L*(-9.63026746e-06 + L*(5.20396187e-06 + L*(-1.32070563e-06)))))) + (dh - X)*(1.2855285 + L*(-0.177065579 + L*(0.0449985337 + L*(-0.0181655879))) + 2*X*(-0.00132980762 + L*(0.00184870456 + L*(-0.000819523833 + L*(0.000234385257)))) + 3*X^2*(8.53851913e-07 + L*(-9.63026746e-06 + L*(5.20396187e-06 + L*(-1.32070563e-06)))));
+      end vT;
+      function vTdh "Its derivative by dh"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, -0.693147181), 3.40119738);
+        Real X = min(dh, 100);
+      algorithm
+        y := 1.2855285 + L*(-0.177065579 + L*(0.0449985337 + L*(-0.0181655879))) + 2*X*(-0.00132980762 + L*(0.00184870456 + L*(-0.000819523833 + L*(0.000234385257)))) + 3*X^2*(8.53851913e-07 + L*(-9.63026746e-06 + L*(5.20396187e-06 + L*(-1.32070563e-06))));
+      end vTdh;
+      function vs "Superheated vapour: s - s'' in kJ/(kg.K)"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, -0.693147181), 3.40119738);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(0.00401875014 + L*(-0.000273853351 + L*(-6.83172296e-05 + L*(1.40588432e-05))) + X*(-9.14009577e-06 + L*(4.87600655e-07 + L*(1.35150167e-06 + L*(-3.06270217e-07))) + X*(1.95063165e-08 + L*(4.73173734e-09 + L*(-9.82520233e-09 + L*(2.24535857e-09)))))) + (dh - X)*(0.00401875014 + L*(-0.000273853351 + L*(-6.83172296e-05 + L*(1.40588432e-05))) + 2*X*(-9.14009577e-06 + L*(4.87600655e-07 + L*(1.35150167e-06 + L*(-3.06270217e-07)))) + 3*X^2*(1.95063165e-08 + L*(4.73173734e-09 + L*(-9.82520233e-09 + L*(2.24535857e-09)))));
+      end vs;
+      function vd "Superheated vapour: ln(d/d'')"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, -0.693147181), 3.40119738);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(-0.00547950343 + L*(-0.00154091563 + L*(0.00157306528 + L*(-0.000455758419))) + X*(1.49865043e-05 + L*(3.79425006e-05 + L*(-3.24095939e-05 + L*(8.10119846e-06))) + X*(-4.84872003e-09 + L*(-2.6863892e-07 + L*(2.21719644e-07 + L*(-5.28656024e-08)))))) + (dh - X)*(-0.00547950343 + L*(-0.00154091563 + L*(0.00157306528 + L*(-0.000455758419))) + 2*X*(1.49865043e-05 + L*(3.79425006e-05 + L*(-3.24095939e-05 + L*(8.10119846e-06)))) + 3*X^2*(-4.84872003e-09 + L*(-2.6863892e-07 + L*(2.21719644e-07 + L*(-5.28656024e-08)))));
+      end vd;
+      function vh "Superheated vapour: h - h'' in kJ/kg at s - s'' = ds"
+        input Real ds;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, -0.693147181), 3.40119738);
+        Real X = min(ds, 100);
+      algorithm
+        y := X*(248.67928 + L*(15.5368633 + L*(7.08978222 + L*(-0.778761604))) + X*(150.405258 + L*(22.7613592 + L*(-17.375174 + L*(2.77657899))) + X*(40.3249406 + L*(-0.793483048 + L*(2.54843809 + L*(0.412236674)))))) + (ds - X)*(248.67928 + L*(15.5368633 + L*(7.08978222 + L*(-0.778761604))) + 2*X*(150.405258 + L*(22.7613592 + L*(-17.375174 + L*(2.77657899)))) + 3*X^2*(40.3249406 + L*(-0.793483048 + L*(2.54843809 + L*(0.412236674)))));
+      end vh;
+      function tl "The liquid's temperature in degC at its specific enthalpy h (the saturated liquid's at it; Newton, 3 steps)"
+        input Real h;
+        output Real t;
+      algorithm
+        t := (h/1e3 - 200.018337)/1.34086569;
+        for k in 1:3 loop
+          t := t - (hl(t) - h)/(1e3*(1.34086569 + t*(0.00256476794 + t*3.35113393e-05)));
+        end for;
+      end tl;
+      function T_ph "Temperature in K"
+        input Real p;
+        input Real h;
+        output Real T;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hv_ = hv(ts);
+      algorithm
+        T := 273.15 + (if h < hl(ts) then tl(h) elseif h <= hv_ then ts else ts + vT((h - hv_)/1e3, log(p/1e5)));
+      end T_ph;
+      function d_ph "Density in kg/m3"
+        input Real p;
+        input Real h;
+        output Real d;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hl_ = hl(ts);
+        Real hv_ = hv(ts);
+        Real t;
+      algorithm
+        if h < hl_ then
+          t := tl(h);
+          d := dl(t)*(1 + compressibility*(p - 1e5*exp(9.97386757 - 2185.31575/(t + 273.15 + (-27.6251174)))));
+        elseif h <= hv_ then
+          d := 1/((h - hl_)/(hv_ - hl_)/dv(ts) + (hv_ - h)/(hv_ - hl_)/dl(ts));
+        else
+          d := dv(ts)*exp(vd((h - hv_)/1e3, log(p/1e5)));
+        end if;
+      end d_ph;
+      function s_ph "Specific entropy in J/(kg.K)"
+        input Real p;
+        input Real h;
+        output Real s;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hl_ = hl(ts);
+        Real hv_ = hv(ts);
+      algorithm
+        s := if h < hl_ then sl(tl(h)) elseif h <= hv_ then sl(ts) + (h - hl_)/(hv_ - hl_)*(sv(ts) - sl(ts)) else sv(ts) + 1e3*vs((h - hv_)/1e3, log(p/1e5));
+      end s_ph;
+      function h_ps "Specific enthalpy in J/kg at p and s (below the bubble line: along the saturation temperature)"
+        input Real p;
+        input Real s;
+        output Real h;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real sl_ = sl(ts);
+        Real sv_ = sv(ts);
+      algorithm
+        h := if s > sv_ then hv(ts) + 1e3*vh((s - sv_)/1e3, log(p/1e5)) elseif s >= sl_ then hl(ts) + (s - sl_)/(sv_ - sl_)*(hv(ts) - hl(ts)) else hl(ts) + (ts + 273.15)*(s - sl_);
+      end h_ps;
+      function h_pT "Specific enthalpy in J/kg at p and T: liquid at and below the saturation temperature, vapour above (Newton, 6 steps)"
+        input Real p;
+        input Real T;
+        output Real h;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real L = log(p/1e5);
+        Real dh = T - 273.15 - ts;
+      algorithm
+        if dh <= 0 then
+          h := hl(T - 273.15);
+        else
+          for k in 1:6 loop
+            dh := dh - (vT(dh, L) - (T - 273.15 - ts))/vTdh(dh, L);
+          end for;
+          h := hv(ts) + 1e3*dh;
+        end if;
+      end h_pT;
+      redeclare function extends setState_phX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h);
+      end setState_phX;
+      redeclare function extends setState_pTX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h_pT(p, T));
+      end setState_pTX;
+      redeclare function extends setState_psX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h_ps(p, s));
+      end setState_psX;
+      redeclare function extends pressure
+      algorithm
+        p := state.p;
+      end pressure;
+      redeclare function extends specificEnthalpy
+      algorithm
+        h := state.h;
+      end specificEnthalpy;
+      redeclare function extends temperature
+      algorithm
+        T := T_ph(state.p, state.h);
+      end temperature;
+      redeclare function extends density
+      algorithm
+        d := d_ph(state.p, state.h);
+      end density;
+      redeclare function extends specificEntropy
+      algorithm
+        s := s_ph(state.p, state.h);
+      end specificEntropy;
+      redeclare function extends specificInternalEnergy
+      algorithm
+        u := state.h - state.p/d_ph(state.p, state.h);
+      end specificInternalEnergy;
+      redeclare function extends isentropicEnthalpy
+      algorithm
+        h_is := h_ps(p_downstream, s_ph(refState.p, refState.h));
+      end isentropicEnthalpy;
+      redeclare function extends density_derp_h "(central differences)"
+      algorithm
+        ddph := (d_ph(1.0001*state.p, state.h) - d_ph(0.9999*state.p, state.h))/(2e-4*state.p);
+      end density_derp_h;
+      redeclare function extends density_derh_p "(central differences)"
+      algorithm
+        ddhp := (d_ph(state.p, state.h + 10) - d_ph(state.p, state.h - 10))/20;
+      end density_derh_p;
+      redeclare function extends dynamicViscosity "(the liquid's: the saturated liquid's at its temperature; the vapour's: the saturated vapour's at its pressure and 0.04 uPa.s more for each K above it; wet vapour by its quality, after McAdams)"
+      protected
+        Real ts "Saturation temperature in degC";
+        Real hl_;
+        Real hv_;
+        Real x "Quality";
+      algorithm
+        // (set here, not where they are declared: rumoca reads `state` there as the partial medium's)
+        ts := tsat(state.p) - 273.15;
+        hl_ := hl(ts);
+        hv_ := hv(ts);
+        x := min(max((state.h - hl_)/(hv_ - hl_), 0), 1);
+        // (within their fits' range: a solver's trial far outside it would find any viscosity)
+        eta := 1/(x/(muv(min(max(ts, -40), 80)) + 4.06932453e-08*min(max(T_ph(state.p, state.h) - 273.15 - ts, 0), 150)) + (1 - x)/mul(min(max(if state.h < hl_ then tl(state.h) else ts, -40), 80)));
+      end dynamicViscosity;
+      redeclare function extends specificHeatCapacityCp "(central differences; wet vapour, whose temperature its heat does not change: 1e6 J/(kg.K))"
+      algorithm
+        cp := 1000/max(T_ph(state.p, state.h + 500) - T_ph(state.p, state.h - 500), 1e-3);
+      end specificHeatCapacityCp;
+      redeclare function extends saturationTemperature
+      algorithm
+        T := tsat(p);
+      end saturationTemperature;
+      redeclare function extends saturationPressure
+      algorithm
+        p := 1e5*exp(9.97386757 - 2185.31575/(T + (-27.6251174)));
+      end saturationPressure;
+      redeclare function extends bubbleEnthalpy
+      algorithm
+        hl := Nomosim.Media.R134a.hl(sat.Tsat - 273.15);
+      end bubbleEnthalpy;
+      redeclare function extends dewEnthalpy
+      algorithm
+        hv := Nomosim.Media.R134a.hv(sat.Tsat - 273.15);
+      end dewEnthalpy;
+      redeclare function extends bubbleEntropy
+      algorithm
+        sl := Nomosim.Media.R134a.sl(sat.Tsat - 273.15);
+      end bubbleEntropy;
+      redeclare function extends dewEntropy
+      algorithm
+        sv := Nomosim.Media.R134a.sv(sat.Tsat - 273.15);
+      end dewEntropy;
+      redeclare function extends bubbleDensity
+      algorithm
+        dl := Nomosim.Media.R134a.dl(sat.Tsat - 273.15);
+      end bubbleDensity;
+      redeclare function extends dewDensity
+      algorithm
+        dv := Nomosim.Media.R134a.dv(sat.Tsat - 273.15);
+      end dewDensity;
+    end R134a;
+    package R410A "R410A (difluoromethane and pentafluoroethane, 50/50 % by mass) as a pure fluid, its glide being 0.1 K: simplified for heat pumps and air conditioning as R134a is (saturation after Antoine, saturated liquid and vapour cubic in the saturation temperature, the superheated vapour over its enthalpy above the dew line and ln p); fitted to the pseudo-pure equation of state (Lemmon, as CoolProp has it) from -30 to 60 degC (2.7 to 38 bar) and up to 80 kJ/kg above the dew line, within 0.5 % in pressure and 0.3 kJ/kg in enthalpy; its viscosity at saturation within 2.2 %, the superheated vapour's and the subcooled liquid's within 15 % (near the critical point, 71 degC; scripts/r134a_fit.py R410A --check); IIR reference (h' = 200 kJ/kg, s' = 1 kJ/(kg.K) at 0 degC); states p and h"
+      extends Modelica.Media.Interfaces.PartialTwoPhaseMedium(mediumName = "R410A", substanceNames = {"R410A"}, singleState = false, onePhase = false, smoothModel = true,
+        ThermoStates = Modelica.Media.Interfaces.Choices.IndependentVariables.ph, fluidConstants = r410aConstants, h_default = 4e5,
+        SpecificEnthalpy(start = 4e5, nominal = 4e5), AbsolutePressure(start = 8e5, nominal = 2e6), Temperature(start = 273.15, nominal = 300), Density(start = 30, nominal = 100));
+      constant Modelica.Media.Interfaces.Types.TwoPhase.FluidConstants[1] r410aConstants(each chemicalFormula = "CH2F2 + CHF2CF3", each structureFormula = "difluoromethane and pentafluoroethane, 50/50 % by mass", each iupacName = "R410A", each casRegistryNumber = "75-10-5 + 354-33-6",
+        each molarMass = 0.0725854, each criticalMolarVolume = 0.0725854/459.03, each criticalTemperature = 344.494, each criticalPressure = 4.9012e6, each triplePointTemperature = 200, each triplePointPressure = 29160,
+        each meltingPoint = 200, each normalBoilingPoint = 221.708, each acentricFactor = 0.296, each dipoleMoment = 0, each hasCriticalData = true);
+      constant Real compressibility(unit = "1/Pa") = 3e-9 "Of the liquid (its density otherwise that of the saturated liquid at its temperature)";
+      redeclare record extends ThermodynamicState "Pressure and specific enthalpy"
+        AbsolutePressure p "Pressure";
+        SpecificEnthalpy h "Specific enthalpy";
+      end ThermodynamicState;
+      redeclare model extends BaseProperties(p(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default), h(stateSelect = if preferredMediumStates then StateSelect.prefer else StateSelect.default)) "(what Modelica.Fluid's sources and volumes ask of a medium: a net of R410A may end in a PressureBoundary or FlowBoundary)"
+      equation
+        T = T_ph(p, h);
+        d = d_ph(p, h);
+        u = h - p/d;
+        MM = 0.0725854;
+        R_s = Modelica.Constants.R/MM;
+        state.p = p;
+        state.h = h;
+        // (state.phase, which nothing here reads, is left unset: with `state.phase = 0` rumoca does not
+        // come back from a model with a pipe on this medium, checked 2026-11-18)
+        sat.psat = p;
+        sat.Tsat = tsat(p);
+      end BaseProperties;
+      function tsat "Saturation temperature in K at p in Pa (Antoine)"
+        input Real p;
+        output Real T;
+      algorithm
+        T := 2268.0395/(10.5930258 - log(max(p, 1e3)/1e5)) - (-6.76725542);
+      end tsat;
+      function hl "Saturated liquid's specific enthalpy in J/kg"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(200.045375 + t*(1.50138904 + t*(0.00226378521 + t*(4.31956971e-05))));
+      end hl;
+      function hv "Saturated vapour's specific enthalpy in J/kg"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(421.318409 + t*(0.331912674 + t*(-0.00313033415 + t*(-6.90120862e-05))));
+      end hv;
+      function sl "Saturated liquid's specific entropy in J/(kg.K)"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(1.00012533 + t*(0.00543555763 + t*(-2.73130903e-06 + t*(1.27554597e-07))));
+      end sl;
+      function sv "Saturated vapour's specific entropy in J/(kg.K)"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e3*(1.81037745 + t*(-0.00186630594 + t*(4.4589932e-06 + t*(-2.25219265e-07))));
+      end sv;
+      function dl "Saturated liquid's density in kg/m3"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := (1169.57982 + t*(-3.85420548 + t*(-0.0126041302 + t*(-0.000326132394))));
+      end dl;
+      function dv "Saturated vapour's density in kg/m3"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := exp(3.42108763 + t*(0.0320116116 + t*(-8.64358637e-05 + t*(1.19352984e-06))));
+      end dv;
+      function mul "Saturated liquid's dynamic viscosity in Pa.s"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := exp(-8.71183565 + t*(-0.0124025304 + t*(-1.10310546e-05 + t*(-3.00126901e-07))));
+      end mul;
+      function muv "Saturated vapour's dynamic viscosity in Pa.s"
+        input Real t "Saturation temperature in degC";
+        output Real y;
+      algorithm
+        y := 1e-6*(12.0527359 + t*(0.0515892525 + t*(0.000120613669 + t*(1.51994377e-05))));
+      end muv;
+      function vT "Superheated vapour: T - Tsat in K"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, 0.955511445), 3.68887945);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(1.95317623 + L*(-1.19935979 + L*(0.506644575 + L*(-0.0835029961))) + X*(-0.0122901713 + L*(0.0201308707 + L*(-0.00875212756 + L*(0.00125860392))) + X*(7.55173692e-05 + L*(-0.000130516119 + L*(5.7397517e-05 + L*(-7.93745131e-06)))))) + (dh - X)*(1.95317623 + L*(-1.19935979 + L*(0.506644575 + L*(-0.0835029961))) + 2*X*(-0.0122901713 + L*(0.0201308707 + L*(-0.00875212756 + L*(0.00125860392)))) + 3*X^2*(7.55173692e-05 + L*(-0.000130516119 + L*(5.7397517e-05 + L*(-7.93745131e-06)))));
+      end vT;
+      function vTdh "Its derivative by dh"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, 0.955511445), 3.68887945);
+        Real X = min(dh, 100);
+      algorithm
+        y := 1.95317623 + L*(-1.19935979 + L*(0.506644575 + L*(-0.0835029961))) + 2*X*(-0.0122901713 + L*(0.0201308707 + L*(-0.00875212756 + L*(0.00125860392)))) + 3*X^2*(7.55173692e-05 + L*(-0.000130516119 + L*(5.7397517e-05 + L*(-7.93745131e-06))));
+      end vTdh;
+      function vs "Superheated vapour: s - s'' in kJ/(kg.K)"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, 0.955511445), 3.68887945);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(0.00449452673 + L*(-0.000373102922 + L*(-3.62148094e-05 + L*(7.66992117e-06))) + X*(-1.42180992e-05 + L*(6.02931738e-06 + L*(-1.08359212e-06 + L*(9.39793837e-08))) + X*(4.348272e-08 + L*(-3.1608673e-08 + L*(6.56547082e-09 + L*(-3.87217624e-10)))))) + (dh - X)*(0.00449452673 + L*(-0.000373102922 + L*(-3.62148094e-05 + L*(7.66992117e-06))) + 2*X*(-1.42180992e-05 + L*(6.02931738e-06 + L*(-1.08359212e-06 + L*(9.39793837e-08)))) + 3*X^2*(4.348272e-08 + L*(-3.1608673e-08 + L*(6.56547082e-09 + L*(-3.87217624e-10)))));
+      end vs;
+      function vd "Superheated vapour: ln(d/d'')"
+        input Real dh;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, 0.955511445), 3.68887945);
+        Real X = min(dh, 100);
+      algorithm
+        y := X*(0.00142562424 + L*(-0.0120248923 + L*(0.0060997091 + L*(-0.00100712135))) + X*(-0.000133740363 + L*(0.000230300889 + L*(-0.000109064677 + L*(1.64838033e-05))) + X*(1.03522226e-06 + L*(-1.57291483e-06 + L*(7.31328046e-07 + L*(-1.07502213e-07)))))) + (dh - X)*(0.00142562424 + L*(-0.0120248923 + L*(0.0060997091 + L*(-0.00100712135))) + 2*X*(-0.000133740363 + L*(0.000230300889 + L*(-0.000109064677 + L*(1.64838033e-05)))) + 3*X^2*(1.03522226e-06 + L*(-1.57291483e-06 + L*(7.31328046e-07 + L*(-1.07502213e-07)))));
+      end vd;
+      function vh "Superheated vapour: h - h'' in kJ/kg at s - s'' = ds"
+        input Real ds;
+        input Real Lp "ln(p/bar)";
+        output Real y;
+      protected
+        Real L = min(max(Lp, 0.955511445), 3.68887945);
+        Real X = min(ds, 100);
+      algorithm
+        y := X*(220.265305 + L*(21.2077587 + L*(2.74368599 + L*(-0.0514783444))) + X*(292.68708 + L*(-240.421834 + L*(105.16861 + L*(-15.6732064))) + X*(-409.416315 + L*(742.209125 + L*(-326.304416 + L*(45.720482)))))) + (ds - X)*(220.265305 + L*(21.2077587 + L*(2.74368599 + L*(-0.0514783444))) + 2*X*(292.68708 + L*(-240.421834 + L*(105.16861 + L*(-15.6732064)))) + 3*X^2*(-409.416315 + L*(742.209125 + L*(-326.304416 + L*(45.720482)))));
+      end vh;
+      function tl "The liquid's temperature in degC at its specific enthalpy h (the saturated liquid's at it; Newton, 3 steps)"
+        input Real h;
+        output Real t;
+      algorithm
+        t := (h/1e3 - 200.045375)/1.50138904;
+        for k in 1:3 loop
+          t := t - (hl(t) - h)/(1e3*(1.50138904 + t*(0.00452757042 + t*0.000129587091)));
+        end for;
+      end tl;
+      function T_ph "Temperature in K"
+        input Real p;
+        input Real h;
+        output Real T;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hv_ = hv(ts);
+      algorithm
+        T := 273.15 + (if h < hl(ts) then tl(h) elseif h <= hv_ then ts else ts + vT((h - hv_)/1e3, log(p/1e5)));
+      end T_ph;
+      function d_ph "Density in kg/m3"
+        input Real p;
+        input Real h;
+        output Real d;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hl_ = hl(ts);
+        Real hv_ = hv(ts);
+        Real t;
+      algorithm
+        if h < hl_ then
+          t := tl(h);
+          d := dl(t)*(1 + compressibility*(p - 1e5*exp(10.5930258 - 2268.0395/(t + 273.15 + (-6.76725542)))));
+        elseif h <= hv_ then
+          d := 1/((h - hl_)/(hv_ - hl_)/dv(ts) + (hv_ - h)/(hv_ - hl_)/dl(ts));
+        else
+          d := dv(ts)*exp(vd((h - hv_)/1e3, log(p/1e5)));
+        end if;
+      end d_ph;
+      function s_ph "Specific entropy in J/(kg.K)"
+        input Real p;
+        input Real h;
+        output Real s;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real hl_ = hl(ts);
+        Real hv_ = hv(ts);
+      algorithm
+        s := if h < hl_ then sl(tl(h)) elseif h <= hv_ then sl(ts) + (h - hl_)/(hv_ - hl_)*(sv(ts) - sl(ts)) else sv(ts) + 1e3*vs((h - hv_)/1e3, log(p/1e5));
+      end s_ph;
+      function h_ps "Specific enthalpy in J/kg at p and s (below the bubble line: along the saturation temperature)"
+        input Real p;
+        input Real s;
+        output Real h;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real sl_ = sl(ts);
+        Real sv_ = sv(ts);
+      algorithm
+        h := if s > sv_ then hv(ts) + 1e3*vh((s - sv_)/1e3, log(p/1e5)) elseif s >= sl_ then hl(ts) + (s - sl_)/(sv_ - sl_)*(hv(ts) - hl(ts)) else hl(ts) + (ts + 273.15)*(s - sl_);
+      end h_ps;
+      function h_pT "Specific enthalpy in J/kg at p and T: liquid at and below the saturation temperature, vapour above (Newton, 6 steps)"
+        input Real p;
+        input Real T;
+        output Real h;
+      protected
+        Real ts = tsat(p) - 273.15;
+        Real L = log(p/1e5);
+        Real dh = T - 273.15 - ts;
+      algorithm
+        if dh <= 0 then
+          h := hl(T - 273.15);
+        else
+          for k in 1:6 loop
+            dh := dh - (vT(dh, L) - (T - 273.15 - ts))/vTdh(dh, L);
+          end for;
+          h := hv(ts) + 1e3*dh;
+        end if;
+      end h_pT;
+      redeclare function extends setState_phX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h);
+      end setState_phX;
+      redeclare function extends setState_pTX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h_pT(p, T));
+      end setState_pTX;
+      redeclare function extends setState_psX
+      algorithm
+        state := ThermodynamicState(phase = phase, p = p, h = h_ps(p, s));
+      end setState_psX;
+      redeclare function extends pressure
+      algorithm
+        p := state.p;
+      end pressure;
+      redeclare function extends specificEnthalpy
+      algorithm
+        h := state.h;
+      end specificEnthalpy;
+      redeclare function extends temperature
+      algorithm
+        T := T_ph(state.p, state.h);
+      end temperature;
+      redeclare function extends density
+      algorithm
+        d := d_ph(state.p, state.h);
+      end density;
+      redeclare function extends specificEntropy
+      algorithm
+        s := s_ph(state.p, state.h);
+      end specificEntropy;
+      redeclare function extends specificInternalEnergy
+      algorithm
+        u := state.h - state.p/d_ph(state.p, state.h);
+      end specificInternalEnergy;
+      redeclare function extends isentropicEnthalpy
+      algorithm
+        h_is := h_ps(p_downstream, s_ph(refState.p, refState.h));
+      end isentropicEnthalpy;
+      redeclare function extends density_derp_h "(central differences)"
+      algorithm
+        ddph := (d_ph(1.0001*state.p, state.h) - d_ph(0.9999*state.p, state.h))/(2e-4*state.p);
+      end density_derp_h;
+      redeclare function extends density_derh_p "(central differences)"
+      algorithm
+        ddhp := (d_ph(state.p, state.h + 10) - d_ph(state.p, state.h - 10))/20;
+      end density_derh_p;
+      redeclare function extends dynamicViscosity "(the liquid's: the saturated liquid's at its temperature; the vapour's: the saturated vapour's at its pressure and 0.04 uPa.s more for each K above it; wet vapour by its quality, after McAdams)"
+      protected
+        Real ts "Saturation temperature in degC";
+        Real hl_;
+        Real hv_;
+        Real x "Quality";
+      algorithm
+        // (set here, not where they are declared: rumoca reads `state` there as the partial medium's)
+        ts := tsat(state.p) - 273.15;
+        hl_ := hl(ts);
+        hv_ := hv(ts);
+        x := min(max((state.h - hl_)/(hv_ - hl_), 0), 1);
+        // (within their fits' range: a solver's trial far outside it would find any viscosity)
+        eta := 1/(x/(muv(min(max(ts, -30), 60)) + 4.03081377e-08*min(max(T_ph(state.p, state.h) - 273.15 - ts, 0), 150)) + (1 - x)/mul(min(max(if state.h < hl_ then tl(state.h) else ts, -30), 60)));
+      end dynamicViscosity;
+      redeclare function extends specificHeatCapacityCp "(central differences; wet vapour, whose temperature its heat does not change: 1e6 J/(kg.K))"
+      algorithm
+        cp := 1000/max(T_ph(state.p, state.h + 500) - T_ph(state.p, state.h - 500), 1e-3);
+      end specificHeatCapacityCp;
+      redeclare function extends saturationTemperature
+      algorithm
+        T := tsat(p);
+      end saturationTemperature;
+      redeclare function extends saturationPressure
+      algorithm
+        p := 1e5*exp(10.5930258 - 2268.0395/(T + (-6.76725542)));
+      end saturationPressure;
+      redeclare function extends bubbleEnthalpy
+      algorithm
+        hl := Nomosim.Media.R410A.hl(sat.Tsat - 273.15);
+      end bubbleEnthalpy;
+      redeclare function extends dewEnthalpy
+      algorithm
+        hv := Nomosim.Media.R410A.hv(sat.Tsat - 273.15);
+      end dewEnthalpy;
+      redeclare function extends bubbleEntropy
+      algorithm
+        sl := Nomosim.Media.R410A.sl(sat.Tsat - 273.15);
+      end bubbleEntropy;
+      redeclare function extends dewEntropy
+      algorithm
+        sv := Nomosim.Media.R410A.sv(sat.Tsat - 273.15);
+      end dewEntropy;
+      redeclare function extends bubbleDensity
+      algorithm
+        dl := Nomosim.Media.R410A.dl(sat.Tsat - 273.15);
+      end bubbleDensity;
+      redeclare function extends dewDensity
+      algorithm
+        dv := Nomosim.Media.R410A.dv(sat.Tsat - 273.15);
+      end dewDensity;
+    end R410A;
+  end Media;
+
+  package Internal "What the components are made of"
+    constant Boolean CutDeadTimes = false "nomosim sets it for a linearization's compile: every DeadTime is cut open there (it gives what leaves one, lin__w, and reads what enters it, lin__z)";
+    model KvResistance "A flow coefficient Kv in m3/h between two ports (VDI/VDE 2173): m_flow = Kv/3600*sqrt(rho*dp/100), regularized below 100 Pa; rho upstream"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
+      input Real Kv(unit = "m3/h") "Flow coefficient";
+    protected
+      Real d = Modelica.Fluid.Utilities.regStep(dp, Medium.density(state_a), Medium.density(state_b), 100) "Density upstream (smooth through 0, as Modelica.Fluid's valves)";
+    equation
+      m_flow = Kv/3600*sqrt(d/100)*Modelica.Fluid.Utilities.regRoot(dp, 100);
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      port_b.h_outflow = inStream(port_a.h_outflow);
+    end KvResistance;
+
+    function columnSplit "A column's steady split of each component between its vapour up and its liquid down: c = V*y + L*x, y = Sv*x/sigma with sigma = sum(Sv*x); sigma by bisection (h(sigma) = sum(Sv*c/(L*sigma + V*Sv)) - 1 falls), then Newton"
+      input Real c[5] "Each component in";
+      input Real Sv[5] "Each component's separation factor";
+      input Real V "Vapour up";
+      input Real L "Liquid down, above 0";
+      output Real y[5] "The vapour's composition";
+      output Real x[5] "The liquid's composition";
+    protected
+      Real lo = 0;
+      Real hi = 2*max(Sv) + 1 "sigma lies between the smallest and the largest Sv";
+      Real s = 0;
+      Real h;
+      Real dh;
+    algorithm
+      // ponytail: 50 halvings (sigma to 1e-15 of hi), unrolled; a few Newton steps for its derivatives
+      for k in 1:50 loop
+        s := (lo + hi)/2;
+        h := sum(Sv[i]*c[i]/(L*s + V*Sv[i]) for i in 1:5) - 1;
+        if h > 0 then
+          lo := s;
+        else
+          hi := s;
+        end if;
+      end for;
+      for k in 1:2 loop
+        h := sum(Sv[i]*c[i]/(L*s + V*Sv[i]) for i in 1:5) - 1;
+        dh := -sum(L*Sv[i]*c[i]/(L*s + V*Sv[i])^2 for i in 1:5);
+        s := if dh < -1e-300 then s - h/dh else s;
+      end for;
+      y := {Sv[i]*c[i]/(L*s + V*Sv[i]) for i in 1:5};
+      x := {c[i]*s/(L*s + V*Sv[i]) for i in 1:5};
+    end columnSplit;
+
+    function lim "x held between lo and hi; at a limit itself, or a solver's rounding past it (a drive settled at 100.00002 %), its slope from inside: a valve fully open can only close, a drive at full speed only slow down, as a linearization there should see it (min and max would give it none)"
+      input Real x;
+      input Real lo;
+      input Real hi;
+      output Real y;
+    protected
+      Real tol = 1e-4*(hi - lo) "Past a limit by less: still inside (y as far past it, harmless)";
+    algorithm
+      y := if x > hi + tol then hi elseif x < lo - tol then lo else x;
+    end lim;
+
+    function ramp "x held between 0 and 1, its corners rounded inside: 0 up to x = 0, 1 from x = 1, (x - 0.02)/0.96 from 0.04 to 0.96, a parabola between (once differentiable, without events: a function's relations make none). A self-acting valve's opening from what it feels: shut where it is to be shut, and it neither jumps nor chatters"
+      input Real x;
+      output Real y;
+    algorithm
+      y := if x <= 0 then 0 elseif x < 0.04 then x^2/0.0768 elseif x < 0.96 then (x - 0.02)/0.96 elseif x < 1 then 1 - (1 - x)^2/0.0768 else 1;
+    end ramp;
+
+    function segment "The segment of the rising points x that u lies in, x[i] to x[i + 1]: before the first point the first, after the last the last"
+      input Real x[:];
+      input Real u;
+      output Integer i;
+    algorithm
+      i := 1;
+      for k in 2:size(x, 1) - 1 loop
+        if u >= x[k] then
+          i := k;
+        end if;
+      end for;
+    end segment;
+
+    function shifted "A dead time's buffer one cycle on: u first, the oldest dropped; restart: all u"
+      input Real b[:] "The buffer, newest first";
+      input Real u "The newest";
+      input Boolean restart "Fill it with u";
+      output Real y[size(b, 1)];
+    algorithm
+      y[1] := u;
+      for i in 2:size(b, 1) loop
+        y[i] := if restart then u else b[i - 1];
+      end for;
+    end shifted;
+
+    function last "An array's last element"
+      input Real b[:];
+      output Real y;
+    algorithm
+      y := b[size(b, 1)];
+    end last;
+
+    function stepAfter "A step chain's step after a cycle: k the step now (0: idle), t its transitions; a start enters step 1 from idle, a reset goes back to idle, the last step's transition to idle (done)"
+      input Integer k;
+      input Boolean t[:];
+      input Boolean go "A start";
+      input Boolean reset;
+      output Integer next;
+    algorithm
+      next := k;
+      if reset then
+        next := 0;
+      elseif go and k == 0 then
+        next := 1;
+      elseif k > 0 and k <= size(t, 1) then
+        if t[k] then
+          next := if k == size(t, 1) then 0 else k + 1;
+        end if;
+      end if;
+    end stepAfter;
+
+    function oneHot "n flags, the k-th set (none for k outside 1..n)"
+      input Integer k;
+      input Integer n;
+      output Boolean y[n];
+    algorithm
+      for i in 1:n loop
+        y[i] := i == k;
+      end for;
+    end oneHot;
+
+    function rising "Whether a table's points rise (two alike: a step)"
+      input Real x[:];
+      output Boolean ok;
+    algorithm
+      ok := true;
+      for i in 1:size(x, 1) - 1 loop
+        ok := ok and x[i + 1] >= x[i];
+      end for;
+    end rising;
+    function interpolate "A table's value at u: y over the rising points x; between two points linear, the point before (steps) or the nearer point; beyond the ends the end's value, or the end segment's line on"
+      input Real x[:] "Points, rising";
+      input Real y[:] "The value at each";
+      input Real u;
+      input Automation.Control.TableInterpolation interpolation;
+      input Automation.Control.TableExtrapolation extrapolation;
+      output Real v;
+    protected
+      Integer i "Its segment's start";
+      Integer j "and end (a single point: the same)";
+      Real w "Where u lies in it: 0 at its start, 1 at its end";
+    algorithm
+      i := segment(x, u);
+      j := min(i + 1, size(x, 1));
+      w := if x[j] - x[i] > 1e-12 then (u - x[i])/(x[j] - x[i]) elseif u >= x[i] then 1.0 else 0.0; // (a doubled point, a step: its value before it, its next value from it on)
+      if w < 0 or w > 1 then
+        w := if extrapolation == Automation.Control.TableExtrapolation.Linear then w else min(1.0, max(0.0, w));
+        v := y[i] + w*(y[j] - y[i]);
+      elseif interpolation == Automation.Control.TableInterpolation.Linear then
+        v := y[i] + w*(y[j] - y[i]);
+      elseif interpolation == Automation.Control.TableInterpolation.Previous then
+        v := if w >= 1 then y[j] else y[i];
+      else
+        v := if w >= 0.5 then y[j] else y[i];
+      end if;
+    end interpolate;
+
+    function interpolate2 "A table's value at (u1, u2): bilinear in its cell of the rising points x1 (its rows) and x2 (its columns); beyond its edges the edge's value, or the edge cell's surface on"
+      input Real x1[:] "Points of its rows, rising";
+      input Real x2[:] "Points of its columns, rising";
+      input Real table[:, :] "The value at each pair";
+      input Real u1;
+      input Real u2;
+      input Automation.Control.TableExtrapolation extrapolation;
+      output Real v;
+    protected
+      Integer i1;
+      Integer j1;
+      Integer i2;
+      Integer j2;
+      Real w1;
+      Real w2;
+    algorithm
+      i1 := segment(x1, u1);
+      j1 := min(i1 + 1, size(x1, 1));
+      i2 := segment(x2, u2);
+      j2 := min(i2 + 1, size(x2, 1));
+      w1 := if x1[j1] - x1[i1] > 1e-12 then (u1 - x1[i1])/(x1[j1] - x1[i1]) elseif u1 >= x1[i1] then 1.0 else 0.0;
+      w2 := if x2[j2] - x2[i2] > 1e-12 then (u2 - x2[i2])/(x2[j2] - x2[i2]) elseif u2 >= x2[i2] then 1.0 else 0.0;
+      if extrapolation == Automation.Control.TableExtrapolation.Hold then
+        w1 := min(1.0, max(0.0, w1));
+        w2 := min(1.0, max(0.0, w2));
+      end if;
+      v := (1 - w1)*((1 - w2)*table[i1, i2] + w2*table[i1, j2]) + w1*((1 - w2)*table[j1, i2] + w2*table[j1, j2]);
+    end interpolate2;
+
+    function kv "A valve's flow coefficient: Kvs by its characteristic at the position, Kv0 at least"
+      input Process.Valves.ValveCharacteristic c;
+      input Real position "0..100 %";
+      input Real Kvs;
+      input Real Kv0;
+      input Real polygon[:, 2] "Points (position %, Kv % of Kvs): with Polygon";
+      output Real Kv;
+    protected
+      Real x = lim(position/100, 0, 1);
+      Real y "Polygon: its Kv at x, linear between its points, its ends' beyond them";
+    algorithm
+      y := interpolate(polygon[:, 1], polygon[:, 2], position, Automation.Control.TableInterpolation.Linear, Automation.Control.TableExtrapolation.Hold)/100;
+      Kv := max(Kv0, Kvs*(if c == Process.Valves.ValveCharacteristic.Linear then x elseif c == Process.Valves.ValveCharacteristic.Quadratic then x*x elseif c == Process.Valves.ValveCharacteristic.Polygon then max(0, y) elseif x > 0.02 then 50^(x - 1) else x/0.02*50^(0.02 - 1)));
+    end kv;
+
+    partial model PartialReactingVessel
+    "Modelica.Fluid's PartialLumpedVessel (MSL 4.1.0, BSD-3-Clause, copied by scripts/library.py) with a source in its substance balances: a reaction's (mXi_source)"
+      extends Modelica.Fluid.Interfaces.PartialLumpedVolume;
+
+      // Port definitions
+      parameter Integer nPorts=0 "Number of ports"
+        annotation(Evaluate=true, Dialog(connectorSizing=true, tab="General",group="Ports"));
+      Modelica.Fluid.Vessels.BaseClasses.VesselFluidPorts_b ports[nPorts](redeclare each package Medium = Medium)
+      "Fluid inlets and outlets"
+        annotation (Placement(transformation(extent={{-40,-10},{40,10}},
+          origin={0,-100})));
+
+      // Port properties
+      parameter Boolean use_portsData=true
+      "= false to neglect pressure loss and kinetic energy"
+        annotation(Evaluate=true, Dialog(tab="General",group="Ports"));
+      parameter Modelica.Fluid.Vessels.BaseClasses.VesselPortsData[if use_portsData then nPorts else 0]
+      portsData "Data of inlet/outlet ports"
+        annotation(Dialog(tab="General",group="Ports",enable= use_portsData));
+
+      parameter Medium.MassFlowRate m_flow_nominal = if system.use_eps_Re then system.m_flow_nominal else 1e2*system.m_flow_small
+      "Nominal value for mass flow rates in ports"
+        annotation(Dialog(tab="Advanced", group="Port properties"));
+      parameter Modelica.Units.SI.MassFlowRate m_flow_small(min=0) = if system.use_eps_Re then system.eps_m_flow*m_flow_nominal else system.m_flow_small
+      "Regularization range at zero mass flow rate"
+        annotation(Dialog(tab="Advanced", group="Port properties"));
+      parameter Boolean use_Re = system.use_eps_Re
+      "= true, if turbulent region is defined by Re, otherwise by m_flow_small"
+        annotation(Dialog(tab="Advanced", group="Port properties"), Evaluate=true);
+
+      Medium.EnthalpyFlowRate ports_H_flow[nPorts];
+      Medium.MassFlowRate ports_mXi_flow[nPorts,Medium.nXi];
+      input Medium.MassFlowRate[Medium.nXi] mXi_source "Substance sources: a reaction's";
+      Medium.MassFlowRate[Medium.nXi] sum_ports_mXi_flow
+      "Substance mass flows through ports";
+      Medium.ExtraPropertyFlowRate ports_mC_flow[nPorts,Medium.nC];
+      Medium.ExtraPropertyFlowRate[Medium.nC] sum_ports_mC_flow
+      "Trace substance mass flows through ports";
+
+      // Heat transfer through boundary
+      parameter Boolean use_HeatTransfer = false
+      "= true to use the HeatTransfer model"
+          annotation (Dialog(tab="Assumptions", group="Heat transfer"));
+      replaceable model HeatTransfer =
+          Modelica.Fluid.Vessels.BaseClasses.HeatTransfer.IdealHeatTransfer
+        constrainedby
+      Modelica.Fluid.Vessels.BaseClasses.HeatTransfer.PartialVesselHeatTransfer
+      "Wall heat transfer"
+          annotation (Dialog(tab="Assumptions", group="Heat transfer",enable=use_HeatTransfer),choicesAllMatching=true);
+      HeatTransfer heatTransfer(
+        redeclare package Medium = Medium,
+        final n=1,
+        final states = {medium.state},
+        final use_k = use_HeatTransfer)
+          annotation (Placement(transformation(
+            extent={{-10,-10},{30,30}},
+            rotation=90,
+            origin={-50,-10})));
+      Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a heatPort if use_HeatTransfer
+        annotation (Placement(transformation(extent={{-110,-10},{-90,10}})));
+
+      // Conservation of kinetic energy
+      Medium.Density[nPorts] portInDensities
+      "Densities of the fluid at the device boundary";
+      Modelica.Units.SI.Velocity[nPorts] portVelocities
+      "Velocities of fluid flow at device boundary";
+      Modelica.Units.SI.EnergyFlowRate[nPorts] ports_E_flow
+      "Flow of kinetic and potential energy at device boundary";
+
+      // Note: should use fluidLevel_start - portsData.height
+      Real[nPorts] s(each start = fluidLevel_max)
+      "Curve parameters for port flows vs. port pressures; for further details see, Modelica Tutorial: Ideal switching devices";
+      Real[nPorts] ports_penetration
+      "Penetration of port with fluid, depending on fluid level and port diameter";
+
+      // treatment of pressure losses at ports
+      Modelica.Units.SI.Area[nPorts] portAreas = {Modelica.Constants.pi/4*portsData_diameter[i]^2 for i in 1:nPorts};
+      Medium.AbsolutePressure[nPorts] vessel_ps_static
+      "Static pressures inside the vessel at the height of the corresponding ports, zero flow velocity";
+
+      // determination of turbulent region
+      constant Modelica.Units.SI.ReynoldsNumber Re_turbulent = 100 "cf. suddenExpansion";
+      Modelica.Units.SI.MassFlowRate[nPorts] m_flow_turbulent;
+
+  protected
+      input Modelica.Units.SI.Height fluidLevel = 0
+      "Level of fluid in the vessel for treating heights of ports";
+      parameter Modelica.Units.SI.Height fluidLevel_max = 1
+      "Maximum level of fluid in the vessel";
+      parameter Modelica.Units.SI.Area vesselArea = Modelica.Constants.inf
+      "Area of the vessel used to relate to cross flow area of ports";
+
+      // Treatment of use_portsData=false to neglect portsData and to not require its specification either in this case.
+      // Remove portsData conditionally if use_portsData=false. Simplify their use in model equations by always
+      // providing portsData_diameter and portsData_height, independent of the use_portsData setting.
+      // Note: this moreover serves as work-around if a tool does not support a zero sized portsData record.
+      Modelica.Blocks.Interfaces.RealInput[nPorts]
+      portsData_diameter_internal = portsData.diameter if use_portsData and nPorts > 0;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_height_internal = portsData.height if use_portsData and nPorts > 0;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_zeta_in_internal = portsData.zeta_in if use_portsData and nPorts > 0;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_zeta_out_internal = portsData.zeta_out if use_portsData and nPorts > 0;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_diameter;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_height;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_zeta_in;
+      Modelica.Blocks.Interfaces.RealInput[nPorts] portsData_zeta_out;
+      Modelica.Blocks.Interfaces.BooleanInput[nPorts] regularFlow(each start=true);
+      Modelica.Blocks.Interfaces.BooleanInput[nPorts] inFlow(each start=false);
+
+    equation
+      mb_flow = sum(ports.m_flow);
+      mbXi_flow = sum_ports_mXi_flow + mXi_source;
+      mbC_flow  = sum_ports_mC_flow;
+      Hb_flow = sum(ports_H_flow) + sum(ports_E_flow);
+      Qb_flow = heatTransfer.Q_flows[1];
+
+      // Only one connection allowed to a port to avoid unwanted ideal mixing
+      for i in 1:nPorts loop
+        assert(cardinality(ports[i]) <= 1,"
+each ports[i] of volume can at most be connected to one component.
+If two or more connections are present, ideal mixing takes
+place with these connections, which is usually not the intention
+of the modeller. Increase nPorts to add an additional port.
+");
+      end for;
+      // Check for correct solution
+      assert(fluidLevel <= fluidLevel_max, "Vessel is overflowing (fluidLevel > fluidLevel_max = " + String(fluidLevel) + ")");
+
+      // Boundary conditions
+
+      // treatment of conditional portsData
+      connect(portsData_diameter, portsData_diameter_internal);
+      connect(portsData_height, portsData_height_internal);
+      connect(portsData_zeta_in, portsData_zeta_in_internal);
+      connect(portsData_zeta_out, portsData_zeta_out_internal);
+      if not use_portsData then
+        portsData_diameter = zeros(nPorts);
+        portsData_height = zeros(nPorts);
+        portsData_zeta_in = zeros(nPorts);
+        portsData_zeta_out = zeros(nPorts);
+      end if;
+
+      // actual definition of port variables
+      for i in 1:nPorts loop
+        portInDensities[i] = Medium.density(Medium.setState_phX(vessel_ps_static[i], inStream(ports[i].h_outflow), inStream(ports[i].Xi_outflow)));
+        if use_portsData then
+          // dp = 0.5*zeta*d*v*|v|
+          // Note: assume vessel_ps_static for portVelocities to avoid algebraic loops for ports.p
+          portVelocities[i] = smooth(0, ports[i].m_flow/portAreas[i]/Medium.density(Medium.setState_phX(vessel_ps_static[i], actualStream(ports[i].h_outflow), actualStream(ports[i].Xi_outflow))));
+          // Note: the penetration should not go too close to zero as this would prevent a vessel from running empty
+          ports_penetration[i] = Modelica.Fluid.Utilities.regStep(fluidLevel - portsData_height[i] - 0.1*portsData_diameter[i], 1, 1e-3, 0.1*portsData_diameter[i]);
+          m_flow_turbulent[i]=if not use_Re then m_flow_small else
+            max(m_flow_small, (Modelica.Constants.pi/8)*portsData_diameter[i]
+                               *(Medium.dynamicViscosity(Medium.setState_phX(vessel_ps_static[i], inStream(ports[i].h_outflow), inStream(ports[i].Xi_outflow)))
+                                 + Medium.dynamicViscosity(medium.state))*Re_turbulent);
+        else
+          // an infinite port diameter is assumed
+          portVelocities[i] = 0;
+          ports_penetration[i] = 1;
+          m_flow_turbulent[i] = Modelica.Constants.inf;
+        end if;
+
+        // fluid flow through ports
+        regularFlow[i] = fluidLevel >= portsData_height[i];
+        if portsData_height[i] >= fluidLevel_max then
+          inFlow[i] = not regularFlow[i];
+        else
+          inFlow[i] = not regularFlow[i] and s[i] > 0;
+        end if;
+        if regularFlow[i] then
+          // regular operation: fluidLevel is above ports[i]
+          // Note: >= covers default values of zero as well
+          if use_portsData then
+            /* Without regularization
+               ports[i].p = vessel_ps_static[i] + 0.5*ports[i].m_flow^2/portAreas[i]^2
+                            * noEvent(if ports[i].m_flow>0 then zeta_in[i]/portInDensities[i] else -zeta_out[i]/medium.d);
+            */
+
+            ports[i].p = vessel_ps_static[i] + (0.5/portAreas[i]^2*Modelica.Fluid.Utilities.regSquare2(ports[i].m_flow, m_flow_turbulent[i],
+                              (portsData_zeta_in[i] - 1 + portAreas[i]^2/vesselArea^2)/portInDensities[i]*ports_penetration[i],
+                              (portsData_zeta_out[i] + 1 - portAreas[i]^2/vesselArea^2)/medium.d/ports_penetration[i]));
+            /*
+              // alternative formulation m_flow=f(dp); not allowing the ideal portsData_zeta_in[i]=1 though
+              ports[i].m_flow = smooth(2, portAreas[i]*Modelica.Fluid.Utilities.regRoot2(ports[i].p - vessel_ps_static[i], dp_small,
+                                     2*portInDensities[i]/portsData_zeta_in[i],
+                                     2*medium.d/portsData_zeta_out[i]));
+            */
+          else
+            ports[i].p = vessel_ps_static[i];
+          end if;
+          s[i] = fluidLevel - portsData_height[i];
+
+        elseif inFlow[i] then
+          // ports[i] is above fluidLevel and has inflow
+          ports[i].p = vessel_ps_static[i];
+          s[i] = ports[i].m_flow;
+
+        else
+          // ports[i] is above fluidLevel, preventing outflow
+          ports[i].m_flow = 0;
+          s[i] = (ports[i].p - vessel_ps_static[i] - system.dp_small)/Medium.p_default*(portsData_height[i] - fluidLevel);
+        end if;
+
+        ports[i].h_outflow  = medium.h;
+        ports[i].Xi_outflow = medium.Xi;
+        ports[i].C_outflow  = C;
+
+        ports_H_flow[i] = ports[i].m_flow * actualStream(ports[i].h_outflow)
+        "Enthalpy flow";
+        ports_E_flow[i] = ports[i].m_flow*(0.5*portVelocities[i]*portVelocities[i] + system.g*portsData_height[i])
+        "Flow of kinetic and potential energy";
+        ports_mXi_flow[i,:] = ports[i].m_flow * actualStream(ports[i].Xi_outflow)
+        "Component mass flow";
+        ports_mC_flow[i,:]  = ports[i].m_flow * actualStream(ports[i].C_outflow)
+        "Trace substance mass flow";
+      end for;
+
+      for i in 1:Medium.nXi loop
+        sum_ports_mXi_flow[i] = sum(ports_mXi_flow[:,i]);
+      end for;
+
+      for i in 1:Medium.nC loop
+        sum_ports_mC_flow[i]  = sum(ports_mC_flow[:,i]);
+      end for;
+
+      connect(heatPort, heatTransfer.heatPorts[1]) annotation (Line(
+          points={{-100,0},{-87,0},{-87,0},{-74,0}}, color={191,0,0}));
+    end PartialReactingVessel;
+
+    model Vessel "Modelica.Fluid's OpenTank, standing or lying (a horizontal cylinder: its level from its volume), open to the ambient or closed over a gas cushion (a fixed amount of gas, isothermal: p*V constant)"
+      import Modelica.Constants.pi;
+      parameter Boolean horizontal = false "Lying: a horizontal cylinder";
+      parameter Boolean closed = false "Closed: a gas cushion above the liquid";
+      parameter Modelica.Units.SI.Volume V_total "Its volume";
+      parameter Modelica.Units.SI.Length len "Its height (standing) or length (lying)";
+      parameter Modelica.Units.SI.AbsolutePressure p_ambient "Ambient pressure (open)";
+      parameter Modelica.Units.SI.AbsolutePressure p_gas_start = p_ambient "The cushion's pressure at the start (closed)";
+      parameter Modelica.Units.SI.Height level_start "Its level at the start";
+      final parameter Modelica.Units.SI.Length R = sqrt(V_total/(pi*len)) "Lying: its radius";
+      final parameter Modelica.Units.SI.Height height = if horizontal then 2*R else len "Its inner height";
+      Modelica.Units.SI.Height level(stateSelect = StateSelect.never, start = max(level_start, Modelica.Constants.eps)) "Level (from its volume: a lying one's solved for)";
+      Modelica.Units.SI.Volume V(stateSelect = StateSelect.prefer, start = V_start) "Volume of the liquid";
+      Modelica.Units.SI.AbsolutePressure p_gas "Pressure above the liquid: the cushion's, or the ambient";
+      extends PartialReactingVessel(final fluidVolume = V, final fluidLevel = level, final fluidLevel_max = height, final vesselArea = if horizontal then 2*R*len else V_total/len, heatTransfer(surfaceAreas = {if horizontal then 2*R*len else V_total/len + 2*sqrt(V_total/len*pi)*level}), final initialize_p = false, final p_start = p_gas_start);
+    protected
+      parameter Real l0 = max(level_start, Modelica.Constants.eps);
+      parameter Modelica.Units.SI.Volume V_start = if horizontal then len*(R^2*acos(1 - l0/R) - (R - l0)*sqrt(2*R*l0 - l0^2)) else V_total/len*l0;
+      parameter Real pV = p_gas_start*(V_total - V_start) "Closed: its cushion's p*V";
+    equation
+      V = if horizontal then len*(R^2*acos(1 - level/R) - (R - level)*sqrt(2*R*level - level^2)) else V_total/len*level;
+      p_gas = if closed then pV/max(V_total - V, 1e-3*V_total) else p_ambient;
+      medium.p = p_gas;
+      if Medium.singleState or energyDynamics == Modelica.Fluid.Types.Dynamics.SteadyState then
+        Wb_flow = 0;
+      else
+        Wb_flow = -p_gas*der(V);
+      end if;
+      for i in 1:nPorts loop
+        vessel_ps_static[i] = max(0, level - portsData_height[i])*system.g*medium.d + p_gas;
+      end for;
+    end Vessel;
+
+    model CompressorCurve "A compressor's curve between two ports: the pump's (n^2*dp0 - k*m_flow^2, against the flow k0); the gas leaves at T_in*(p_b/p_a)^((kappa - 1)/kappa), polytropic"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Air.DryAirNasa);
+      input Real n "Speed 0..1";
+      parameter Real dp0 "Pressure rise at zero flow and full speed in Pa";
+      input Real k "Fall of the pressure rise with the flow squared in Pa/(kg/s)^2";
+      input Real k0 "Against the flow in Pa/(kg/s)^2";
+      parameter Real kappa = 1.4 "Polytropic exponent";
+      Real T_out(unit = "K") = Medium.temperature(state_a)*(max(port_b.p, 100)/max(port_a.p, 100))^((kappa - 1)/kappa) "Temperature it leaves at";
+      Medium.ThermodynamicState state_out "Where it leaves (rumoca: a state of its own, not a call in a call)";
+    equation
+      -dp = n^2*dp0 - noEvent(if m_flow >= 0 then k else k0)*m_flow*abs(m_flow);
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      state_out = Medium.setState_pTX(port_b.p, T_out, Medium.reference_X) "(ponytail: a mixture's composition its reference one here)";
+      port_b.h_outflow = Medium.specificEnthalpy(state_out);
+    end CompressorCurve;
+
+    model TurbineCurve "A turbine between two ports: m_flow = C*sqrt(d_in*dp), its gas expanded polytropic, both from its operating point; against the flow kv0"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Air.DryAirNasa);
+      parameter Real m_op "kg/h";
+      parameter Real P_op "kW";
+      parameter Real p_in_op "bar";
+      parameter Real p_out_op "bar";
+      parameter Real T_in_op "degC";
+      parameter Real eta "%";
+      parameter Real kv0 "m3/h";
+      // (its operating point's values, an ideal gas's from its inlet's: rumoca works out no
+      // medium's function of constants; its cp at the inlet's temperature)
+      Real d_op = Medium.density(state_a)*p_in_op*1e5/max(port_a.p, 1)*Medium.temperature(state_a)/(T_in_op + 273.15) "Density at the operating point's inlet";
+      Real e0 = 1 - P_op*1000/(m_op/3600*Medium.specificHeatCapacityCp(state_a)*(T_in_op + 273.15)) "1 - (T_out/T_in) at the operating point";
+      Real e = noEvent(if e0 > 0 and e0 < 1 then log(max(e0, 1e-9))/log(p_out_op/p_in_op) else 0.4/1.4) "(n - 1)/n of its expansion (isentropic, air's, where the operating point says none)";
+      Real C = m_op/3600/sqrt(d_op*(p_in_op - p_out_op)*1e5) "m_flow = C*sqrt(d_in*dp)";
+      Medium.ThermodynamicState state_poly "Where a polytropic expansion ends (rumoca: a state of its own, not a call in a call)";
+      Real h_poly = Medium.specificEnthalpy(state_poly);
+      Real h_out = inStream(port_a.h_outflow) - eta/100*max(0, inStream(port_a.h_outflow) - h_poly) "Where it ends, its power taken";
+      Real P = max(0, m_flow)*(inStream(port_a.h_outflow) - h_out)/1000 "Its power in kW";
+      Medium.ThermodynamicState state_out "Where it leaves (rumoca: a state of its own, not a call in a call)";
+      Real T_out = Medium.temperature(state_out) "Temperature it leaves at";
+    equation
+      m_flow = noEvent(if dp >= 0 then C*sqrt(Medium.density(state_a)) else kv0/3600*sqrt(1000/1e5))*Modelica.Fluid.Utilities.regRoot(dp, 100);
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      port_b.h_outflow = h_out;
+      state_out = Medium.setState_phX(port_b.p, h_out, Medium.reference_X);
+      state_poly = Medium.setState_pTX(port_b.p, Medium.temperature(state_a)*(max(port_b.p, 100)/max(port_a.p, 100))^e, Medium.reference_X);
+    end TurbineCurve;
+
+    model PumpCurve "A pump's curve between two ports: pressure rise n^2*dp0 - k*m_flow^2; against the flow k0 (a Kv0 at 1000 kg/m3)"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
+      input Real n "Speed 0..1";
+      parameter Real dp0 "Pressure rise at zero flow and full speed in Pa";
+      parameter Real k "Fall of the pressure rise with the flow squared in Pa/(kg/s)^2";
+      parameter Real k0 "Against the flow in Pa/(kg/s)^2";
+    equation
+      -dp = n^2*dp0 - noEvent(if m_flow >= 0 then k else k0)*m_flow*abs(m_flow);
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      port_b.h_outflow = inStream(port_a.h_outflow);
+    end PumpCurve;
+
+    model DisplacementCurve "A positive displacement pump between two ports: the mass flow n*m0, less its slip, the pressure rise over r"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
+      input Real n "Speed -1..1";
+      parameter Real m0 "Mass flow at full speed against no pressure in kg/s";
+      parameter Real r "Slip: pressure rise per mass flow it takes, in Pa/(kg/s)";
+    equation
+      m_flow = n*m0 + dp/r;
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      port_b.h_outflow = inStream(port_a.h_outflow);
+    end DisplacementCurve;
+
+    model DryOutlet "A tank's port: fluid in freely, out only as far as open says (0..1)"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
+      parameter Real k = 0.1 "Mass flow per pressure difference, fully open, in kg/(s.Pa)";
+      input Real open "How far out: 0..1";
+    equation
+      // (a: outside, b: the vessel; dp > 0 is fluid going in)
+      m_flow = k*dp*noEvent(if dp > 0 then 1 else open);
+      port_a.h_outflow = inStream(port_b.h_outflow);
+      port_b.h_outflow = inStream(port_a.h_outflow);
+    end DryOutlet;
+    model HeatExchangerChannel "One side of a discretized heat exchanger: N ideally mixed cells in a row from port_a to port_b, each a share V/N of its holdup, upwind either way; the flow by a flow coefficient Kv (as KvResistance); heat Q_flow[i] into cell i, as its exchange with the other side reckons it from Tm[i], the mean of what flows in and out (second order along the plate)"
+      extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
+      parameter Integer N(min = 1) = 20 "Number of cells";
+      parameter Modelica.Units.SI.Volume V "Its holdup";
+      parameter Modelica.Units.SI.Temperature T_start "Temperature at the start";
+      input Real Kv(unit = "m3/h") "Flow coefficient";
+      input Modelica.Units.SI.HeatFlowRate Q_flow[N] "Heat into each cell";
+      input Real G(unit = "W/K") "A cell's heat conductance to the other side";
+      Modelica.Units.SI.SpecificEnthalpy h[N](each start = h_start) "Specific enthalpy of each cell, what leaves it (the states, free: a snapshot restores them)";
+      Modelica.Units.SI.Temperature Tn[N + 1] "Temperatures from port_a to port_b: what comes in at port_a, then what leaves each cell";
+      Modelica.Units.SI.Temperature Tm[N] "Mean temperature of each cell: of what flows in and what flows out";
+      Real inflow = (m_flow*cp)^2/sqrt((m_flow*cp)^4 + G^4 + 1e-12) "How much of what flows in counts in a cell's mean temperature: 1 where its heat capacity flow is well above G (second order along the plate), falling with the square of m_flow cp/G where it is not, 0 at a standstill. The outlets of a cell and of the one beside it then never cross, in counter or parallel flow (with the plain mean a cell's does from G = 2 m_flow cp on: 8 degC from water of 80 against 20 degC), and what stands before an inlet does not come in; for a slow flow, what flows in counts from the side it comes from only (blended within a tenth of the flow whose m_flow cp is G)";
+    protected
+      parameter Modelica.Units.SI.SpecificEnthalpy h_start = Medium.specificEnthalpy_pTX(Medium.p_default, T_start, Medium.X_default);
+      parameter Modelica.Units.SI.Mass m = V/N*Medium.density_pTX(Medium.p_default, T_start, Medium.X_default) "Mass in a cell";
+      Real d = Modelica.Fluid.Utilities.regStep(dp, Medium.density(state_a), Medium.density(state_b), 100) "Density upstream";
+      Modelica.Units.SI.SpecificHeatCapacity cp = Medium.specificHeatCapacityCp(state_a) "Its heat capacity (steam's is half of water's)";
+      Modelica.Units.SI.SpecificEnthalpy ha[N] "What flows into each cell from the port_a side";
+      Modelica.Units.SI.SpecificEnthalpy hb[N] "What flows into each cell from the port_b side";
+    equation
+      m_flow = Kv/3600*sqrt(d/100)*Modelica.Fluid.Utilities.regRoot(dp, 100);
+      port_a.h_outflow = h[1];
+      port_b.h_outflow = h[N];
+      ha[1] = inStream(port_a.h_outflow);
+      hb[N] = inStream(port_b.h_outflow);
+      for i in 2:N loop
+        ha[i] = h[i - 1];
+        hb[i - 1] = h[i];
+      end for;
+      Tn[1] = Medium.temperature_phX(port_a.p, ha[1], Medium.X_default);
+      for i in 1:N loop
+        Tn[i + 1] = Medium.temperature_phX(port_a.p, h[i], Medium.X_default);
+        Tm[i] = Medium.temperature_phX(port_a.p, h[i] + inflow*(Modelica.Fluid.Utilities.regStep(m_flow, ha[i], hb[i], 0.1*max(G, 1e-3)/cp) - h[i])/2, Medium.X_default);
+        m*der(h[i]) = noEvent(max(m_flow, 0))*(ha[i] - h[i]) + noEvent(max(-m_flow, 0))*(hb[i] - h[i]) + Q_flow[i];
+      end for;
+    end HeatExchangerChannel;
+    function upwind "An enthalpy flow through a face: m_flow times the enthalpy upstream, ha (side a) for m_flow > 0, hb against it; smooth within m_small"
+      input Real m_flow;
+      input Real ha;
+      input Real hb;
+      input Real m_small = 1e-5;
+      output Real H;
+    algorithm
+      H := m_flow*(ha + hb)/2 + sqrt(m_flow^2 + m_small^2)*(ha - hb)/2;
+    end upwind;
+    function radiatorExcess "A radiator's reference excess dTr: Cells cells in a row, each giving Qn/Cells*(x/dTr)^n (x its excess over the room), give Qn at 75/65/20 degC at their nominal flow, Qn over 10 K. Back from the return (x = 45 K) to the supply, x[i - 1] = x[i] + 10/Cells*(x[i]/dTr)^n has to reach 55 K: dTr by bisection"
+      input Integer Cells "Number of cells";
+      input Real n "Radiator exponent";
+      output Real dTr "The reference excess in K";
+    protected
+      Real lo = 30;
+      Real hi = 80;
+      Real x;
+    algorithm
+      for k in 1:60 loop
+        dTr := (lo + hi)/2;
+        x := 45;
+        for i in 1:Cells loop
+          x := x + 10/Cells*(x/dTr)^n;
+        end for;
+        if x > 55 then
+          lo := dTr;
+        else
+          hi := dTr;
+        end if;
+      end for;
+    end radiatorExcess;
+  end Internal;
+
+  package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"
+    package Net "Net parametrization and the net's boundaries"
+      model NetMedium "Net parametrization: the medium of its fluid net; nomosim writes it into every component of the net"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+      equation
+        // (no flow: like Modelica.Fluid's absolute sensors)
+        A.m_flow = 0;
+        A.h_outflow = Medium.h_default;
+        A.Xi_outflow = Medium.X_default[1:Medium.nXi];
+        A.C_outflow = zeros(Medium.nC);
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -45}}, color = {63, 63, 70}), Rectangle(extent = {{-80, 45}, {80, -45}}, radius = 20, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 30}, {70, -30}}, textString = "Net", textColor = {63, 63, 70}), Line(points = {{0, -45}, {0, -100}}, color = {63, 63, 70}), Text(extent = {{-150, 79}, {150, 49}}, textString = "%name")}));
+      end NetMedium;
+
+      model PressureBoundary "Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Pressure(unit = "bar") = 1.0 "Pressure p, absolute (a source feeds only what is below it; an open tank is at its AmbientPressure)";
+        parameter Real Temperature(unit = "degC") = 20.0 "Temperature T of what flows out";
+        parameter Real X[Medium.nX](each unit = "kg/kg") = Medium.reference_X "Mass fractions of what flows out: a mixture's components (LiquidMixture: A, B, C, D, I)";
+        Modelica.Fluid.Interfaces.FluidPort_b A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = -A.m_flow "Mass flow into the net";
+      protected
+        Modelica.Fluid.Sources.Boundary_pT node(redeclare package Medium = Medium, p = Pressure*1e5, T = Temperature + 273.15, X = X, nPorts = 1);
+      equation
+        // (the MSL's source checks this by a call, checkBoundary, which rumoca leaves out without a word)
+        // (a fraction a rounding below 0 is a 0: the media take it so)
+        assert(min(X) > -1e-9 and abs(sum(X) - 1) < 1e-6, "PressureBoundary: its mass fractions X must not be negative and must sum to 1; their least is " + String(min(X)) + ", their sum " + String(sum(X)));
+        connect(node.ports[1], A);
+        annotation(Icon(graphics = {Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = DynamicSelect({{-80, 25}, {20, 25}, {20, 50}, {80, 0}, {20, -50}, {20, -25}, {-80, -25}, {-80, 25}}, if m_flow >= 0 then {{-80, 25}, {20, 25}, {20, 50}, {80, 0}, {20, -50}, {20, -25}, {-80, -25}, {-80, 25}} else {{80, 25}, {-20, 25}, {-20, 50}, {-80, 0}, {-20, -50}, {-20, -25}, {80, -25}, {80, 25}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-150, 84}, {150, 54}}, textString = "%name")}));
+      end PressureBoundary;
+
+      model FlowBoundary "Boundary of the net at a given mass flow and specific enthalpy: flow into the net, A to the net positive"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Enthalpy(unit = "kJ/kg") = 100.0 "Specific enthalpy h of what flows in";
+        Interfaces.RealInput MassFlow(unit = "kg/s", start = 0) "Mass flow into the net in kg/s" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      protected
+        Modelica.Fluid.Sources.MassFlowSource_h node(redeclare package Medium = Medium, use_m_flow_in = true, h = Enthalpy*1e3, nPorts = 1);
+      equation
+        connect(MassFlow, node.m_flow_in);
+        connect(node.ports[1], A);
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 25}, {20, 25}, {20, 50}, {80, 0}, {20, -50}, {20, -25}, {-80, -25}, {-80, 25}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-70, 18}, {15, -18}}, textString = "F"), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-100, -55}, {100, -90}}, textString = DynamicSelect("", String(MassFlow, format = ".2f") + " kg/s"), textColor = {37, 99, 235}), Text(extent = {{-150, 84}, {150, 54}}, textString = "%name")}));
+      end FlowBoundary;
+    end Net;
+
+    package Fittings "Pipes, junctions, orifices, filters"
+      model Pipe "Pipe: pressure drop from length, diameter, wall roughness and elbows, the medium's own viscosity (Modelica.Fluid StaticPipe)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Diameter(unit = "mm") = 200 "Inner diameter";
+        parameter Real Length(unit = "m") = 1.0 "Length";
+        parameter Real Roughness(unit = "mm") = 0.05 "Wall roughness";
+        parameter Integer Elbows = 0 "Number of 90 degree elbows";
+        parameter Real BendRatio = 5.0 "Ratio of an elbow's bend radius to the diameter";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        // ponytail: an elbow as its arc's length of straight pipe; its own bend loss not
+        Modelica.Fluid.Pipes.StaticPipe pipe(redeclare package Medium = Medium, length = Length + Elbows*Modelica.Constants.pi/2*BendRatio*Diameter/1000, diameter = Diameter/1000, roughness = Roughness/1000);
+      equation
+        connect(A, pipe.port_a);
+        connect(pipe.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {-100, 0}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {100, 0}}, color = {168, 123, 0}, thickness = 0.45), Line(points = {{-100, 12}, {-100, -12}}, color = {63, 63, 70}), Line(points = {{100, 12}, {100, -12}}, color = {63, 63, 70}), Text(extent = {{-100, -15}, {100, -50}}, textString = DynamicSelect("", String(m_flow, format = ".2f") + " kg/s"), textColor = {37, 99, 235}), Text(extent = {{-150, 46}, {150, 16}}, textString = "%name")}));
+      end Pipe;
+
+      model LongPipe "Long pipe that holds its liquid (not a gas or steam: its mass is taken at TemperatureStart and the medium's default pressure): a change of temperature at its inlet reaches its outlet after the transport time, the liquid's mass over the mass flow, and the liquid loses UAPerMetre*Length*(T - TAmbient) to the surroundings on its way; its pressure loss a Pipe's. Its water in Cells ideally mixed cells in a row, upwind either way: a sharp change at the inlet arrives spread over 2.6/sqrt(Cells) of the transport time (10 to 90 %), its middle on time; the temperatures along it in TP"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Length(unit = "m") = 100 "Length";
+        parameter Real Diameter(unit = "mm") = 100 "Inner diameter";
+        parameter Real Roughness(unit = "mm") = 0.05 "Wall roughness";
+        parameter Real UAPerMetre(unit = "W/(m.K)") = 0.36 "Heat loss coefficient per metre to the surroundings, in W/(m.K): an insulation's 2*pi*lambda/ln(Do/D), lambda its conductivity, Do its outer diameter (50 mm of mineral wool, 0.04 W/(m.K), on a pipe of 100 mm: 0.36 W/(m.K)); 0: none";
+        parameter Integer Cells = 50 "Number of cells along it: a change at the inlet arrives spread over 2.6/sqrt(Cells) of the transport time, 10 to 90 % (50: 0.36 of it, 100: 0.26); more cells cost more, steeply from some 100 on";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature of its water at the start";
+        parameter Real TransportTimeMax(unit = "s") = 86400 "Largest TransportTime: what it gives without flow (a day)";
+        final parameter Real Volume(unit = "m3") = Modelica.Constants.pi/4*(Diameter/1000)^2*Length "Its water content";
+        Interfaces.RealInput TAmbient(unit = "degC", start = 20) "Temperature of the surroundings in degC (the soil, the air): a signal, or, open, its value in the properties" annotation(Placement(transformation(origin = {60, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.RealOutput Loss(unit = "kW") "Heat lost to the surroundings in kW" annotation(Placement(transformation(origin = {-50, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealOutput TransportTime(unit = "s") "Transport time in s at the present flow, its water's mass over the mass flow: what a change at its inlet would take to reach its outlet while the flow stays as it is (the water already in it arrives on its own schedule); at most TransportTimeMax" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealOutput T(unit = "degC") "Temperature in degC of the water leaving it: at B, the flow reversed at A" annotation(Placement(transformation(origin = {50, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real TP[Cells + 1](each unit = "degC") = {noEvent(if m_flow >= 0 then (if k == 1 then TInA else water.Tn[k]) elseif k <= Cells then water.Tn[k + 1] else TInB) - 273.15 for k in 1:Cells + 1} "Temperatures along it, TP[k] at (k - 1)/Cells of its length from A: at the inlet what flows in (at rest the water in its first cell), then each cell's water where it leaves the cell (either way)";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real dP(unit = "bar") = (A.p - B.p)/1e5 "Pressure loss";
+      protected
+        parameter Real Holdup(unit = "kg") = Volume*Medium.density_pTX(Medium.p_default, TemperatureStart + 273.15, Medium.X_default) "Mass of its water";
+        Real TInA(unit = "K") = water.Tn[2] + water.inflow*(water.Tn[1] - water.Tn[2]) "At A what flows in, as the cells weigh it: without flow the first cell's water, not what stands outside";
+        Real TInB(unit = "K") = water.Tn[Cells + 1] + water.inflow*(Medium.temperature_phX(B.p, inStream(B.h_outflow), Medium.X_default) - water.Tn[Cells + 1]) "At B, the flow reversed, what flows in; without flow the last cell's water";
+        Pipe friction(redeclare package Medium = Medium, Length = Length, Diameter = Diameter, Roughness = Roughness) "Its pressure loss";
+        // (the cells' own flow coefficient so large that their pressure loss is nil beside the pipe's)
+        Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = Cells, V = Volume, T_start = TemperatureStart + 273.15, Kv = 1e5, G = UAPerMetre*Length/Cells);
+      equation
+        connect(A, friction.A);
+        connect(friction.B, water.port_a);
+        connect(water.port_b, B);
+        assert(Holdup > 300*Volume, getInstanceName() + ": a LongPipe holds a liquid; its medium's density at TemperatureStart is " + String(Holdup/Volume) + " kg/m3, a gas's or steam's");
+        water.Q_flow = {-water.G*(water.Tm[i] - TAmbient - 273.15) for i in 1:Cells};
+        T = noEvent(if m_flow >= 0 then TP[Cells + 1] else TP[1]);
+        TransportTime = Holdup/max(abs(m_flow), Holdup/TransportTimeMax);
+        Loss = -sum(water.Q_flow)/1000;
+        annotation(Icon(graphics = {Line(points = {{60, 90}, {60, 26}}, color = {37, 99, 235}), Line(points = {{-50, -90}, {-50, -26}}, color = {37, 99, 235}), Line(points = {{0, -90}, {0, -26}}, color = {37, 99, 235}), Line(points = {{50, -90}, {50, -26}}, color = {37, 99, 235}), Rectangle(extent = {{-90, 26}, {90, -26}}, lineColor = {63, 63, 70}, fillColor = {253, 230, 138}, fillPattern = FillPattern.Solid), Line(points = {{-90, 12}, {-78, 26}}, color = {63, 63, 70}), Line(points = {{-78, 12}, {-66, 26}}, color = {63, 63, 70}), Line(points = {{-66, 12}, {-54, 26}}, color = {63, 63, 70}), Line(points = {{-54, 12}, {-42, 26}}, color = {63, 63, 70}), Line(points = {{-42, 12}, {-30, 26}}, color = {63, 63, 70}), Line(points = {{-30, 12}, {-18, 26}}, color = {63, 63, 70}), Line(points = {{-18, 12}, {-6, 26}}, color = {63, 63, 70}), Line(points = {{-6, 12}, {6, 26}}, color = {63, 63, 70}), Line(points = {{6, 12}, {18, 26}}, color = {63, 63, 70}), Line(points = {{18, 12}, {30, 26}}, color = {63, 63, 70}), Line(points = {{30, 12}, {42, 26}}, color = {63, 63, 70}), Line(points = {{42, 12}, {54, 26}}, color = {63, 63, 70}), Line(points = {{54, 12}, {66, 26}}, color = {63, 63, 70}), Line(points = {{66, 12}, {78, 26}}, color = {63, 63, 70}), Line(points = {{78, 12}, {90, 26}}, color = {63, 63, 70}), Line(points = {{-90, -26}, {-78, -12}}, color = {63, 63, 70}), Line(points = {{-78, -26}, {-66, -12}}, color = {63, 63, 70}), Line(points = {{-66, -26}, {-54, -12}}, color = {63, 63, 70}), Line(points = {{-54, -26}, {-42, -12}}, color = {63, 63, 70}), Line(points = {{-42, -26}, {-30, -12}}, color = {63, 63, 70}), Line(points = {{-30, -26}, {-18, -12}}, color = {63, 63, 70}), Line(points = {{-18, -26}, {-6, -12}}, color = {63, 63, 70}), Line(points = {{-6, -26}, {6, -12}}, color = {63, 63, 70}), Line(points = {{6, -26}, {18, -12}}, color = {63, 63, 70}), Line(points = {{18, -26}, {30, -12}}, color = {63, 63, 70}), Line(points = {{30, -26}, {42, -12}}, color = {63, 63, 70}), Line(points = {{42, -26}, {54, -12}}, color = {63, 63, 70}), Line(points = {{54, -26}, {66, -12}}, color = {63, 63, 70}), Line(points = {{66, -26}, {78, -12}}, color = {63, 63, 70}), Line(points = {{78, -26}, {90, -12}}, color = {63, 63, 70}), Rectangle(extent = {{-90, 12}, {90, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {100, 0}}, color = {168, 123, 0}, thickness = 0.45), Text(extent = {{-100, 60}, {30, 32}}, textString = DynamicSelect("", if TransportTime < TransportTimeMax then "τ = " + String(TransportTime, format = ".0f") + " s" else "no flow"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+      end LongPipe;
+
+      model Joint "Junction of three branches: ideally mixed, no volume"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_a B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_a C(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+      equation
+        connect(A, B);
+        connect(A, C);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-10, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {10, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -10}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {100, 0}}, color = {168, 123, 0}, thickness = 0.45), Line(points = {{0, 0}, {0, -100}}, color = {168, 123, 0}, thickness = 0.45), Ellipse(extent = {{-10, 10}, {10, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 44}, {150, 14}}, textString = "%name")}));
+      end Joint;
+
+      model Orifice "Orifice plate: pressure drop of a sharp-edged orifice in a pipe"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real PipeDiameter(unit = "mm") = 200 "Diameter of the pipe";
+        parameter Real OrificeDiameter(unit = "mm") = 40 "Diameter of the orifice";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      protected
+        // (the loss of a thin sharp-edged orifice, contraction 0.61, at the pipe's velocity: zeta;
+        // as a flow coefficient, Kv = 36000 A sqrt(2/zeta) with the pipe's area A)
+        parameter Real beta2 = (OrificeDiameter/PipeDiameter)^2;
+        parameter Real zeta = (1/(0.61*beta2) - 1)^2;
+        Internal.KvResistance orifice(redeclare package Medium = Medium, Kv = 36000*Modelica.Constants.pi/4*(PipeDiameter/1000)^2*sqrt(2/zeta));
+      equation
+        connect(A, orifice.port_a);
+        connect(orifice.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-6, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {6, 0}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {100, 0}}, color = {168, 123, 0}, thickness = 0.45), Line(points = {{-6, 50}, {-6, -50}}, color = {63, 63, 70}, thickness = 0.35), Line(points = {{6, 50}, {6, -50}}, color = {63, 63, 70}, thickness = 0.35), Text(extent = {{-150, 84}, {150, 54}}, textString = "%name")}));
+      end Orifice;
+
+      model Nozzle "Nozzle: the pressure drop of a vessel's or apparatus' connection piece, by its Kvs"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kvs);
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {80, 15}, {80, -15}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-150, 74}, {150, 44}}, textString = "%name")}));
+      end Nozzle;
+
+      model Filter "Filter: a pressure loss that grows with the dirt it collects. Clean, its Kvs; the dirt closes the share Clogging of its free area, and a flow coefficient goes with the free area, Kv = Kv0 + (Kvs - Kv0)*(1 - Clogging): at the same flow its pressure loss is the clean one over (1 - Clogging)^2, and fully clogged it still passes Kv0. Each m3 passed from A to B closes the share CloggingRate of the area still free (dirt lands at random, and only what lands on free area closes some), so after V m3 from clean Clogging = 1 - e^(-CloggingRate*V) and its pressure loss is e^(2*CloggingRate*V) times the clean one: slow at first, steep towards the end. Only flow from A to B brings dirt, its volume at the density of what comes in at A; backwards it does not clog. Backwash knocks its dirt off: the share Backwash of it each second (the cake knocked off by water and compressed air pushed through it backwards, at the rate their flow makes), so that its dirt falls as e^(-Backwash*t) while it lasts. dP for a differential pressure switch; a rising edge of Clean (a new element) makes it clean within a second"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 20.0 "Flow coefficient kVS, clean";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, fully clogged";
+        parameter Real CloggingStart = 0.0 "Clogging at the start, 0..1: a dirty filter to start with (0.5: four times the clean pressure loss)";
+        Interfaces.RealInput CloggingRate(unit = "1/m3", start = 0.01) "Share of the free area each m3 passed from A to B closes, in 1/m3 (0.01: 1 - e^-1 = 63 % clogged after 100 m3): a signal (dirtier water, a trainer's task), or, open, its value in the properties" annotation(Placement(transformation(origin = {-40, 70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealInput Backwash(unit = "1/s", start = 0) "Share of its dirt knocked off each second, in 1/s (0.1: e^-1 = 37 % left after 10 s): a backwash's, from the flow of what is pushed through it backwards (compressed air and water), or, open, its value in the properties" annotation(Placement(transformation(origin = {0, 70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanInput Clean "Rising edge: clean again within a second (Clogging 0), a new element or a backwash done at once" annotation(Placement(transformation(origin = {40, 70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.RealOutput dP(unit = "bar") "Pressure difference A to B in bar, for a differential pressure switch" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real Clogging = 1 - exp(-dirt) "Share of its free area closed by dirt, 0..1";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Real dirt(start = -log(1 - min(CloggingStart, 0.999999))) "The dirt it holds, as -ln of the free share it leaves: CloggingRate more for each m3 passed from A to B (a state, free: a snapshot restores it)";
+        Medium.ThermodynamicState inflow "What comes in at A";
+        Real rho(unit = "kg/m3") = Medium.density(inflow) "Its density: the volume passed from the mass";
+        discrete Real cleanedAt(unit = "s", start = -1e10, fixed = true) "When Clean last rose (none yet: long before the start)";
+        discrete Real begun(unit = "s", start = 0) "When this run began: a run from a snapshot at the snapshot's time";
+        Boolean cleaning = time < cleanedAt + 1 "Being cleaned: within a second of Clean's rise";
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*exp(-dirt));
+      equation
+        inflow = Medium.setState_phX(A.p, inStream(A.h_outflow), inStream(A.Xi_outflow));
+        // (cleaned within its second, with a time constant of 0.05 s: e^-20 of the dirt is left; rumoca:
+        // a reinit of the state beside a tank stops the run at its start, and a discrete value is not
+        // restored from a snapshot)
+        der(dirt) = if cleaning then -dirt/0.05 else CloggingRate*noEvent(max(m_flow, 0))/rho - max(Backwash, 0)*dirt;
+        when initial() then
+          begun = time;
+        end when;
+        // (a Clean of 1 as a run begins is no rise: a run from a snapshot taken after a cleaning,
+        // its Clean still 1, would clean it again)
+        when Clean then
+          cleanedAt = if time > begun then time else pre(cleanedAt);
+        end when;
+        dP = (A.p - B.p)/1e5;
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-40, 60}, {-40, 50}}, color = {37, 99, 235}), Line(points = {{0, 60}, {0, 50}}, color = {37, 99, 235}), Line(points = {{40, 60}, {40, 50}}, color = {124, 58, 237}), Line(points = {{-90, 0}, {-70, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {70, 0}}, color = {63, 63, 70}), Line(points = {{0, -60}, {0, -50}}, color = {37, 99, 235}), Rectangle(extent = {{-70, 50}, {70, -50}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-70, 0}}, color = {63, 63, 70}), Line(points = {{70, 0}, {100, 0}}, color = {63, 63, 70}), Rectangle(extent = DynamicSelect({{-6, 48}, {0, -48}}, {{-6 - 60*Clogging, 48}, {0, -48}}), lineColor = {180, 83, 9}, fillColor = {180, 83, 9}, fillPattern = FillPattern.Solid), Line(points = {{0, 50}, {0, -50}}, color = {63, 63, 70}, thickness = 0.5, pattern = LinePattern.Dash), Text(extent = {{14, -54}, {100, -84}}, textString = DynamicSelect("", String(dP, format = ".2f") + " bar"), textColor = {37, 99, 235}), Text(extent = {{-150, 114}, {150, 84}}, textString = "%name")}));
+      end Filter;
+    end Fittings;
+
+    package Valves "Valves; their drives: Automation.Drives"
+      type ValveCharacteristic = enumeration(Linear "Linear", Quadratic "Quadratic", EqualPercentage "Equal percentage (rangeability 50)", Polygon "Polygon (CharacteristicPoints)") "Valve characteristic";
+
+      model Valve "Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter ValveCharacteristic Characteristic = ValveCharacteristic.Linear "Valve characteristic: opening against position";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed (its leakage)";
+        parameter Real CharacteristicPoints[:, 2] = [0, 0; 100, 100] "Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon";
+        Interfaces.RealInput Position(unit = "%", start = 0) "Valve position 0..100 % (from its drive's Y)" annotation(Placement(transformation(origin = {0, 80}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, Position, Kvs, Kv0, CharacteristicPoints));
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 70}, {0, 0}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 70}}, color = {63, 63, 70}), Text(extent = {{-100, -45}, {100, -78}}, textString = DynamicSelect("", String(Position, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, -82}, {150, -112}}, textString = "%name")}));
+      end Valve;
+
+      model ControlValve "Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter ValveCharacteristic Characteristic = ValveCharacteristic.Linear "Valve characteristic: opening against position";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed (its leakage)";
+        parameter Real CharacteristicPoints[:, 2] = [0, 0; 100, 100] "Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon";
+        Interfaces.RealInput Position(unit = "%", start = 0) "Valve position 0..100 % (from its drive's Y)" annotation(Placement(transformation(origin = {0, 80}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, Position, Kvs, Kv0, CharacteristicPoints));
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 70}, {0, 65}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 40}}, color = {63, 63, 70}), Polygon(points = {{30, 40}, {27.7, 49.6}, {21.2, 57.7}, {11.5, 63.1}, {0, 65}, {-11.5, 63.1}, {-21.2, 57.7}, {-27.7, 49.6}, {-30, 40}, {30, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-100, -45}, {100, -78}}, textString = DynamicSelect("", String(Position, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, -82}, {150, -112}}, textString = "%name")}));
+      end ControlValve;
+
+      model AngleValve "Angle valve: flow by its Kvs, characteristic and position; Kv0 when closed; B below"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter ValveCharacteristic Characteristic = ValveCharacteristic.Linear "Valve characteristic: opening against position";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed (its leakage)";
+        parameter Real CharacteristicPoints[:, 2] = [0, 0; 100, 100] "Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon";
+        Interfaces.RealInput Position(unit = "%", start = 0) "Valve position 0..100 % (from its drive's Y)" annotation(Placement(transformation(origin = {0, 80}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, Position, Kvs, Kv0, CharacteristicPoints));
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 70}, {0, 0}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-40, -80}, {0, 0}, {40, -80}, {-40, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{0, -80}, {0, -100}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 70}}, color = {63, 63, 70}), Text(extent = {{0, 50}, {100, 15}}, textString = DynamicSelect("", String(Position, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+      end AngleValve;
+
+      model StopValve "Check valve: open for flow from A to B, closed against it (Kv0)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, against the flow";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Modelica.Fluid.Utilities.regStep(A.p - B.p, 1, 0, 100));
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-150, 74}, {150, 44}}, textString = "%name")}));
+      end StopValve;
+
+      model SafetyValve "Safety valve: opens as the pressure difference A to B passes OpeningPressure, within OpeningTime; closes below it by Blowdown"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter ValveCharacteristic Characteristic = ValveCharacteristic.Linear "Valve characteristic: opening against position";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed (its leakage)";
+        parameter Real CharacteristicPoints[:, 2] = [0, 0; 100, 100] "Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon";
+        parameter Real OpeningPressure(unit = "bar") = 10.0 "Opening pressure difference A to B";
+        parameter Real OpeningTime(unit = "s") = 0.0 "Time to open fully (0: at once)";
+        parameter Real Blowdown(unit = "bar") = 1.0 "It closes again this far below the opening pressure";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+        Real Position(unit = "%", start = 0) "Valve position 0..100 %";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        discrete Boolean opening(start = false, fixed = true) "Open, or opening";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, Position, Kvs, Kv0, CharacteristicPoints));
+      equation
+        // (a latch on its last value: above the opening pressure open, below it less the hysteresis
+        // closed; above already at the start: open)
+        opening = if A.p - B.p > OpeningPressure*1e5 then true elseif A.p - B.p < (OpeningPressure - Blowdown)*1e5 then false else pre(opening);
+        der(Position) = if opening and Position < 100 then 100/max(OpeningTime, 0.01) elseif not opening and Position > 0 then -100/max(OpeningTime, 0.01) else 0;
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-40, -80}, {0, 0}, {40, -80}, {-40, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{0, -80}, {0, -100}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 20}, {-15, 30}, {15, 45}, {-15, 60}, {15, 75}, {0, 85}}, color = {63, 63, 70}), Text(extent = {{-150, 119}, {150, 89}}, textString = "%name")}));
+      end SafetyValve;
+
+      model ThreeWayValve "Three-way valve: AB to A open by Position, AB to B by 100 % less it"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter ValveCharacteristic Characteristic = ValveCharacteristic.Linear "Valve characteristic: opening against position";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed (its leakage)";
+        parameter Real CharacteristicPoints[:, 2] = [0, 0; 100, 100] "Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon";
+        Interfaces.RealInput Position(unit = "%", start = 0) "Position 0..100 %: the way AB to A (from its drive's Y)" annotation(Placement(transformation(origin = {0, 80}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a AB(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+      protected
+        Internal.KvResistance toA(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, Position, Kvs, Kv0, CharacteristicPoints));
+        Internal.KvResistance toB(redeclare package Medium = Medium, Kv = Internal.kv(Characteristic, 100 - Position, Kvs, Kv0, CharacteristicPoints));
+      equation
+        connect(AB, toA.port_a);
+        connect(toA.port_b, A);
+        connect(AB, toB.port_a);
+        connect(toB.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 70}, {0, 0}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-40, -80}, {0, 0}, {40, -80}, {-40, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Position < 99 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{0, -80}, {0, -100}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 70}}, color = {63, 63, 70}), Text(extent = {{10, 60}, {100, 25}}, textString = DynamicSelect("", String(Position, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 124}, {150, 94}}, textString = "%name")}));
+      end ThreeWayValve;
+
+      model CheckValve "Check valve with a spring: lets flow from A to B only, once the pressure difference A to B passes OpeningPressure; above it, it opens in proportion over OpeningBand to its Kvs, and below it and against the flow it is closed (Kv0). Its opening follows the pressure difference smoothly, without events, so it does not chatter. Behind a pump, an OpeningPressure above the static head holds what gravity would push through the pump while it stands. IsOpen: its disc lifted (on above 5 %, off below 1 %)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, closed and against the flow (its leakage)";
+        parameter Real OpeningPressure(unit = "bar") = 0.05 "Opening (cracking) pressure difference A to B: its spring; above a pump, more than the static head it is to hold";
+        parameter Real OpeningBand(unit = "bar") = 0.05 "It opens fully this far above OpeningPressure (its spring's travel; 0.001 bar at least)";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.BooleanOutput IsOpen "Its disc lifted: on as it opens past 5 %, off once it is below 1 % again" annotation(Placement(transformation(origin = {50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput m_flow(unit = "kg/s") "Mass flow from A to B in kg/s" annotation(Placement(transformation(origin = {-50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Real Opening(unit = "%") = 100*Nomosim.Internal.ramp((A.p - B.p - OpeningPressure*1e5)/max(OpeningBand*1e5, 100)) "Opening 0..100 %: shut up to OpeningPressure and against the flow, fully open OpeningBand above it";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
+      equation
+        IsOpen = if Opening > 5 then true elseif Opening < 1 then false else pre(IsOpen);
+        m_flow = A.m_flow;
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{50, 90}, {50, 25}}, color = {124, 58, 237}), Line(points = {{-50, 90}, {-50, 25}}, color = {37, 99, 235}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsOpen then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 22}, {-15, 31}, {15, 45}, {-15, 59}, {15, 73}, {0, 82}}, color = {63, 63, 70}), Text(extent = {{-100, -45}, {100, -78}}, textString = DynamicSelect("", String(m_flow, format = ".2f") + " kg/s"), textColor = {37, 99, 235}), Text(extent = {{-150, -82}, {150, -112}}, textString = "%name")}));
+      end CheckValve;
+
+      model PressureReducer "Pressure reducing valve, self-acting: holds the pressure at its outlet B (absolute) at SetPressure by its own opening, a spring against the outlet's pressure; no drive, no signal needed. Closed at SetPressure and above, fully open at SetPressure - ProportionalBand and below, in proportion between: the more is drawn, the further the outlet falls below SetPressure, within the band; its Kvs limits what it passes. SetPressure: a signal, or, open, its value in the properties; PressureOut: its gauge. Closed, it leaks Kv0: with nothing drawn behind it, the outlet rises towards the inlet's pressure as far as that leak outweighs what is drawn"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS, fully open";
+        parameter Real Kv0(unit = "m3/h") = 0.00000001 "Flow coefficient kV0, closed (its leakage): less than what its consumers leak, closed, or the outlet creeps up";
+        parameter Real ProportionalBand(unit = "bar") = 0.5 "Fully open this far below SetPressure (0.001 bar at least): the outlet's fall from no flow to its full opening";
+        Interfaces.RealInput SetPressure(unit = "bar", start = 3) "Outlet pressure it holds, absolute, in bar: a signal, or, open, its value in the properties" annotation(Placement(transformation(origin = {0, 80}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.RealOutput PressureOut(unit = "bar") "Outlet pressure in bar, absolute: its gauge" annotation(Placement(transformation(origin = {60, 80}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Real Opening(unit = "%") = 100*Nomosim.Internal.ramp((SetPressure*1e5 - B.p)/max(ProportionalBand*1e5, 100)) "Opening 0..100 %: closed at SetPressure, fully open ProportionalBand below it";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
+      equation
+        PressureOut = B.p/1e5;
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{60, 70}, {60, 44}}, color = {37, 99, 235}), Polygon(points = {{-80, 40}, {0, 0}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Opening > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{80, 40}, {0, 0}, {80, -40}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Opening > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {0, 36}}, color = {63, 63, 70}), Ellipse(extent = {{-32, 52}, {32, 36}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 52}, {0, 55}, {-9, 58}, {9, 62}, {-9, 66}, {0, 69}}, color = {63, 63, 70}), Line(points = {{32, 44}, {90, 44}, {90, 0}}, color = {63, 63, 70}), Text(extent = {{-100, -45}, {100, -78}}, textString = DynamicSelect("", String(PressureOut, format = ".2f") + " bar"), textColor = {37, 99, 235}), Text(extent = {{-150, -82}, {150, -112}}, textString = "%name")}));
+      end PressureReducer;
+    end Valves;
+
+    package Pumps "Pumps, compressors and turbines; their drives: Automation.Drives"
+      model Pump "Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real ShutoffPressure(unit = "bar") = 5.0 "Pressure rise at zero flow (the shut-off head), the whole of it: larger than NominalPressure, or the pressure rise would grow with the flow";
+        parameter Real NominalPressure(unit = "bar") = 4.0 "Pressure rise at NominalMassFlow";
+        parameter Real NominalMassFlow(unit = "kg/s") = 1.0 "Mass flow at the nominal point";
+        parameter Real Kv0(unit = "m3/h") = 0.001 "Flow coefficient against the flow (a check valve)";
+        Interfaces.RealInput Speed(unit = "%", start = 0) "Speed 0..100 % (from its drive's Y, above it)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
+      protected
+        Internal.PumpCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/NominalMassFlow^2, k0 = 100/1000*(3600/Kv0)^2);
+      equation
+        assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the pump's pressure rise grows with its flow, and against a head it has no steady flow");
+        connect(A, curve.port_a);
+        connect(curve.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 80}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{0, 80}, {80, 0}, {0, -80}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-100, -85}, {100, -113}}, textString = DynamicSelect("", String(Speed, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, -117}, {150, -147}}, textString = "%name")}));
+      end Pump;
+
+      model DisplacementPump "Positive displacement pump (gear, piston, diaphragm, hose): its flow follows its speed, forwards (A to B) and with a negative Speed backwards; the pressure it works against takes its share (its slip), at StallPressure all of full speed's flow. A metering pump, a laboratory rig's gear pump"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real NominalMassFlow(unit = "kg/s") = 1.0 "Mass flow at Speed 100 %, against no pressure";
+        parameter Real StallPressure(unit = "bar") = 10.0 "Pressure rise that takes all of the flow at Speed 100 %: its slip grows with the pressure, linearly; above 0";
+        Interfaces.RealInput Speed(unit = "%", start = 0) "Speed -100..100 %: forwards above 0, backwards below" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
+      protected
+        Internal.DisplacementCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, -1, 1), m0 = NominalMassFlow, r = StallPressure*1e5/NominalMassFlow);
+      equation
+        assert(StallPressure > 0 and NominalMassFlow > 0, "DisplacementPump: its NominalMassFlow and its StallPressure must be above 0");
+        connect(A, curve.port_a);
+        connect(curve.port_b, B);
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 80}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Ellipse(extent = {{-56, 28}, {0, -28}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{0, 28}, {56, -28}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-100, -85}, {100, -113}}, textString = DynamicSelect("", String(Speed, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, -117}, {150, -147}}, textString = "%name")}));
+      end DisplacementPump;
+
+      model Compressor "Compressor: pressure rise quadratic in the volume flow at normal conditions, through ShutoffPressure and NominalPressure at NominalVolumeFlow, scaled by the speed squared; the gas compressed polytropic (PolytropicExponent); against the flow a check valve (Kv0)"
+        replaceable package Medium = Modelica.Media.Air.DryAirNasa constrainedby Modelica.Media.Interfaces.PartialMedium "Medium: a gas (set by the net's NetMedium)";
+        parameter Real ShutoffPressure(unit = "bar") = 5.0 "Pressure rise at zero flow (the shut-off head), the whole of it: larger than NominalPressure, or the pressure rise would grow with the flow";
+        parameter Real NominalPressure(unit = "bar") = 4.0 "Pressure rise at NominalVolumeFlow";
+        parameter Real NominalVolumeFlow(unit = "m3/s") = 1.0 "Volume flow at the nominal point, at normal conditions (0 degC, 1.01325 bar)";
+        parameter Real Kv0(unit = "m3/h") = 0.001 "Flow coefficient against the flow (a check valve)";
+        parameter Real PolytropicExponent = 1.4 "Polytropic exponent of its compression";
+        Interfaces.RealInput Speed(unit = "%", start = 0) "Speed 0..100 % (from its drive's Y, above it)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.RealOutput P(unit = "kW") "Shaft power in kW: its mass flow times the enthalpy it adds" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
+        Real T_out(unit = "degC") = compression.T_out - 273.15 "Temperature at its outlet";
+      protected
+        // (an ideal gas's, from its inlet's, A's: rumoca works out no medium's function of constants; not
+        // compression's state_a, which is protected there)
+        Medium.ThermodynamicState inlet = Medium.setState_phX(A.p, inStream(A.h_outflow), inStream(A.Xi_outflow)) "Its inlet's state";
+        Real d_N = Medium.density(inlet)*101325/max(A.p, 1)*Medium.temperature(inlet)/273.15 "Its gas's density at normal conditions (0 degC, 1.01325 bar)";
+        Internal.CompressorCurve compression(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/(NominalVolumeFlow*d_N)^2, k0 = 100/d_N*(3600/max(Kv0, 1e-9))^2, kappa = PolytropicExponent);
+      equation
+        assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the compressor's pressure rise grows with its flow, and against a head it has no steady flow");
+        connect(A, compression.port_a);
+        connect(compression.port_b, B);
+        P = max(0, m_flow)*(B.h_outflow - inStream(A.h_outflow))/1000;
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 80}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {37, 99, 235}), Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-43.8, 67.9}, {68.9, 39.4}}, color = {63, 63, 70}), Line(points = {{-43.8, -67.9}, {68.9, -39.4}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{15, -82}, {150, -112}}, textString = DynamicSelect("", String(Speed, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+      end Compressor;
+
+      model Turbine "Turbine: a gas expanded from In to Out, polytropic; its flow coefficient and polytropic exponent from its operating point (OP_...); its power P in kW, times its Efficiency; against the flow a check valve (Kv0)"
+        replaceable package Medium = Modelica.Media.Air.DryAirNasa constrainedby Modelica.Media.Interfaces.PartialMedium "Medium: a gas (set by the net's NetMedium)";
+        parameter Real DesignGasFlow(unit = "kg/h") = 5000 "Gas flow at the operating point";
+        parameter Real DesignPower(unit = "kW") = 200 "Power at the operating point";
+        parameter Real DesignInletPressure(unit = "bar") = 15 "Pressure at its inlet at the operating point";
+        parameter Real DesignOutletPressure(unit = "bar") = 5 "Pressure at its outlet at the operating point";
+        parameter Real DesignInletTemperature(unit = "degC") = 400 "Temperature at its inlet at the operating point";
+        parameter Real Efficiency(unit = "%") = 100 "Efficiency";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient against the flow (a check valve)";
+        Modelica.Fluid.Interfaces.FluidPort_a In(redeclare package Medium = Medium) "Inlet" annotation(Placement(transformation(extent = {{-60, 90}, {-40, 110}})));
+        Modelica.Fluid.Interfaces.FluidPort_b Out(redeclare package Medium = Medium) "Outlet" annotation(Placement(transformation(extent = {{40, -110}, {60, -90}})));
+        Interfaces.RealOutput P(unit = "kW") "Power in kW (its shaft)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Real m_flow(unit = "kg/s") = In.m_flow "Mass flow from In to Out";
+        Real dP(unit = "bar") = (In.p - Out.p)/1e5 "Pressure difference over it";
+        Real T_out(unit = "degC") = expansion.T_out - 273.15 "Temperature at its outlet";
+      protected
+        Internal.TurbineCurve expansion(redeclare package Medium = Medium, m_op = DesignGasFlow, P_op = DesignPower, p_in_op = DesignInletPressure, p_out_op = DesignOutletPressure, T_in_op = DesignInletTemperature, eta = Efficiency, kv0 = Kv0) "(its parameters named otherwise: rumoca reads DesignGasFlow = DesignGasFlow as the expansion's own)";
+      equation
+        connect(In, expansion.port_a);
+        connect(expansion.port_b, Out);
+        P = expansion.P;
+        annotation(Icon(graphics = {Line(points = {{-50, 90}, {-50, 25}}, color = {63, 63, 70}), Line(points = {{50, -90}, {50, -75}}, color = {63, 63, 70}), Line(points = {{100, 0}, {50, 0}}, color = {37, 99, 235}), Polygon(points = {{-50, 25}, {50, 75}, {50, -75}, {-50, -25}, {-50, 25}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if P > 0.1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-50, 100}, {-50, 25}}, color = {63, 63, 70}), Line(points = {{50, -75}, {50, -100}}, color = {63, 63, 70}), Line(points = {{50, 0}, {100, 0}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-100, -85}, {40, -113}}, textString = DynamicSelect("", String(P, format = ".0f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+      end Turbine;
+
+      model Shaft "Shaft of a machine set: what drives it (a turbine's P at Drive), what it drives (a compressor's P at Driven, a generator's Load) and its inertia set its speed, Inertia*w*dw/dt = Drive - Driven - Load (braked to a stop, it stays at rest); Speed in % of NominalSpeed to a compressor's or a pump's Speed"
+        parameter Real Inertia(unit = "kg.m2") = 10 "Moment of inertia of all on the shaft (rotors, coupling, generator)";
+        parameter Real NominalSpeed(unit = "1/min") = 3000 "Speed at 100 %";
+        parameter Real SpeedStart(unit = "%") = 100 "Speed at the start";
+        Interfaces.RealInput Drive(unit = "kW", start = 0) "Power driving it in kW (a turbine's P)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput Driven(unit = "kW", start = 0) "Power a machine on it takes in kW (a compressor's P)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealInput Load(unit = "kW", start = 0) "Power taken off in kW (a generator's load): a signal, or, open, its value in the properties" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Speed(unit = "%") "Speed in % of NominalSpeed" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Real n(unit = "1/min") = w*30/Modelica.Constants.pi "Speed";
+        Real Surplus(unit = "kW") = Drive - Driven - Load "Power left to speed it up (negative: it slows down)";
+      protected
+        parameter Real w_nom = NominalSpeed*Modelica.Constants.pi/30 "Speed at 100 % in rad/s";
+        Real w(start = SpeedStart/100*w_nom, fixed = true) "Angular speed in rad/s";
+      equation
+        // (power is torque times speed; below 1 % of its speed taken as at 1 %: a shaft at rest has no torque from no power;
+        // braked to a stop, it stays there until what drives it exceeds its load: it does not turn backwards)
+        Inertia*der(w) = if w > 0 or Surplus > 0 then Surplus*1000/max(w, 0.01*w_nom) else 0;
+        Speed = w/w_nom*100;
+        annotation(Icon(graphics = {Line(points = {{-100, 40}, {-60, 40}}, color = {37, 99, 235}), Line(points = {{-100, -40}, {-60, -40}}, color = {37, 99, 235}), Line(points = {{0, -100}, {0, -70}}, color = {37, 99, 235}), Rectangle(extent = {{-100, 8}, {100, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-20, 70}, {20, -70}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Speed > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-60, 40}, {-100, 40}}, color = {63, 63, 70}), Line(points = {{-60, -40}, {-100, -40}}, color = {63, 63, 70}), Line(points = {{-60, 40}, {-60, 8}}, color = {63, 63, 70}), Line(points = {{-60, -40}, {-60, -8}}, color = {63, 63, 70}), Line(points = {{0, -70}, {0, -100}}, color = {63, 63, 70}), Text(extent = {{30, -40}, {150, -70}}, textString = DynamicSelect("", String(n, format = ".0f") + " 1/min"), textColor = {37, 99, 235}), Text(extent = {{-150, 104}, {150, 74}}, textString = "%name")}));
+      end Shaft;
+    end Pumps;
+
+    package Vessels "Tanks and drums, and what a tank carries: jackets and an agitator"
+      type TankPosition = enumeration(Vertically "Standing", Horizontally "Lying") "A tank's position";
+
+      model StorageTank "Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Volume(unit = "m3") = 1.0 "Volume V";
+        parameter Real ShellLength(unit = "m") = 1.0 "Height (standing) or length (lying)";
+        parameter TankPosition Position = TankPosition.Vertically "Standing (Vertically) or lying (Horizontally: a horizontal cylinder)";
+        parameter Boolean Closed = false "Closed: a gas cushion above the liquid, compressed as it fills";
+        parameter Real PressureStart(unit = "bar") = 1.0 "Closed: the gas cushion's pressure at the start";
+        parameter Integer NumberOfPorts = 1 "Number of ports N";
+        parameter Integer NumberOfMeasuringPoints = 1 "Number of measuring points M";
+        parameter Real PortHeights[NumberOfPorts](each unit = "m") = {(i - 1)*Height/NumberOfPorts for i in 1:NumberOfPorts} "Height of each port over the bottom";
+        parameter Real MeasuringPointHeights[NumberOfMeasuringPoints](each unit = "m") = zeros(NumberOfMeasuringPoints) "Height of each measuring point over the bottom";
+        parameter Real AmbientPressure(unit = "bar") = 1.0 "Ambient pressure";
+        parameter Real LevelStart(unit = "%") = 3.0 "Initial level, of its inner height";
+        parameter Real XStart[Medium.nX](each unit = "kg/kg") = Medium.reference_X "Initial mass fractions: a mixture's components (LiquidMixture: A, B, C, D, I)";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature";
+        parameter Real FreeboardPercent(unit = "%") = 5 "Part of the volume it does not fill: above, it spills";
+        parameter Real HeelPercent(unit = "%") = 0.5 "Part of the volume that stays when it runs empty: no outflow below";
+        parameter Real PortDiameter(unit = "mm") = 0 "Inner diameter of its ports, their loss the velocity head; 0: sized for its volume in 3 min at 2.5 m/s (a small tank emptied faster wants wider ones)";
+        final parameter Real Height(unit = "m") = if Position == TankPosition.Horizontally then 2*sqrt(Volume/(3.14159265358979*ShellLength)) else ShellLength "Its inner height: a lying one's diameter";
+        Real level(unit = "m") = vessel.level "Level L";
+        Real p_gas(unit = "bar") = vessel.p_gas/1e5 "Pressure above the liquid: the gas cushion's (closed), the ambient (open)";
+        Real X[Medium.nX](each unit = "kg/kg") = vessel.medium.X "Mass fractions of its liquid (a mixture's components)";
+        Real V_liquid(unit = "m3") = vessel.V "Volume of its liquid";
+        Real mXi_source[Medium.nXi](each unit = "kg/s") = zeros(Medium.nXi) "Substance sources within (a reactor's reaction)";
+        Real Q_inner(unit = "kW") = 0 "Heat from within (a reactor's reaction) in kW";
+        Real T(unit = "degC") = vessel.medium.T - 273.15 "Temperature T";
+        Real overflow(unit = "kg/s") = spill.m_flow "Mass flow it spills";
+        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height"));
+        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height"));
+        Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow into the liquid in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      protected
+        parameter Real dPort = if PortDiameter > 0 then PortDiameter/1000 else sqrt(4*Volume/(180*2.5*Modelica.Constants.pi)) "Its ports' diameter: PortDiameter, or its volume in 3 min at 2.5 m/s";
+        parameter Real heights[NumberOfPorts + 1] = cat(1, PortHeights, {(1 - FreeboardPercent/100)*Height}) "The ports' and the spill's (rumoca: not in the record's modifier)";
+        parameter Real diameters[NumberOfPorts + 1] = cat(1, fill(dPort, NumberOfPorts), {0.5*sqrt(Volume/ShellLength)}) "The ports'; the spill's wide, half the tank's width: what overflows, out";
+        parameter Real level_min = max(1e-3, HeelPercent/100*Height);
+        Internal.Vessel vessel(redeclare package Medium = Medium, horizontal = Position == TankPosition.Horizontally, closed = Closed, V_total = Volume, len = ShellLength, level_start = LevelStart/100*Height, T_start = TemperatureStart + 273.15, X_start = XStart, mXi_source = mXi_source, p_ambient = AmbientPressure*1e5, p_gas_start = PressureStart*1e5, nPorts = NumberOfPorts + 1, use_portsData = true, portsData(diameter = diameters, height = heights), use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+        Internal.DryOutlet dry[NumberOfPorts](redeclare each package Medium = Medium) "Let out only while the tank is not empty";
+        Modelica.Fluid.Valves.ValveLinear spill(redeclare package Medium = Medium, m_flow_nominal = 100, dp_nominal = 1e3) "Opens as the level passes the top";
+        Modelica.Fluid.Sources.Boundary_pT ambient(redeclare package Medium = Medium, p = AmbientPressure*1e5, T = system.T_ambient, nPorts = 1) "Where it spills to";
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow heating;
+        outer Modelica.Fluid.System system;
+      equation
+        for i in 1:NumberOfPorts loop
+          connect(N[i], dry[i].port_a);
+          connect(dry[i].port_b, vessel.ports[i]);
+          dry[i].open = max(1e-9, min(1, (level - level_min)/level_min));
+        end for;
+        for i in 1:NumberOfMeasuringPoints loop
+          M[i].L = level;
+          M[i].p = p_gas + max(0, level - MeasuringPointHeights[i])*Medium.density(vessel.medium.state)*system.g/1e5;
+          M[i].T = T;
+          M[i].F = 0;
+          M[i].D = Medium.density(vessel.medium.state);
+          M[i].H = Height;
+        end for;
+        heating.Q_flow = (Q + Q_inner)*1000;
+        connect(heating.port, vessel.heatPort);
+        connect(vessel.ports[NumberOfPorts + 1], spill.port_a);
+        connect(spill.port_b, ambient.ports[1]);
+        // (a crack open below the top, 1e-6: closed, its port above the level leaves the block over
+        // its pressure and flow singular, no Jacobian there for a steady state's search or a
+        // linearization; it lets nothing through, the port above the level only takes in. A closed
+        // tank's crack 1e-9: the same for its gas cushion, and below the ambient it draws in some
+        // mg/s at most)
+        spill.opening = if Closed then 1e-9 else max(1e-6, min(1, (level - heights[NumberOfPorts + 1])/(0.01*Height)));
+        annotation(Icon(graphics = {Line(points = {{0, -100}, {0, -90}}, color = {37, 99, 235}), Rectangle(extent = DynamicSelect({{-80, -90}, {80, -30}}, {{-80, -90}, {80, -90 + 180*min(1, max(0, level/Height))}}), lineColor = {147, 197, 253}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid, visible = DynamicSelect(true, Position == TankPosition.Vertically)), Line(points = {{-80, 100}, {-80, -90}, {80, -90}, {80, 100}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(true, Position == TankPosition.Vertically)), Line(points = {{-80, 100}, {80, 100}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(false, Closed and Position == TankPosition.Vertically)), Rectangle(extent = DynamicSelect({{-75, -55}, {75, 0}}, {{-75, -55}, {75, -55 + 110*min(1, max(0, level/Height))}}), lineColor = {147, 197, 253}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Position == TankPosition.Horizontally)), Line(points = {{-75, 55}, {75, 55}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(false, Position == TankPosition.Horizontally)), Line(points = {{-75, -55}, {75, -55}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(false, Position == TankPosition.Horizontally)), Line(points = {{-75, 55}, {-80.2, 53.1}, {-85, 47.6}, {-89.1, 38.9}, {-92.3, 27.5}, {-94.3, 14.2}, {-95, 0}, {-94.3, -14.2}, {-92.3, -27.5}, {-89.1, -38.9}, {-85, -47.6}, {-80.2, -53.1}, {-75, -55}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(false, Position == TankPosition.Horizontally)), Line(points = {{75, -55}, {80.2, -53.1}, {85, -47.6}, {89.1, -38.9}, {92.3, -27.5}, {94.3, -14.2}, {95, 0}, {94.3, 14.2}, {92.3, 27.5}, {89.1, 38.9}, {85, 47.6}, {80.2, 53.1}, {75, 55}}, color = {63, 63, 70}, thickness = 0.3, visible = DynamicSelect(false, Position == TankPosition.Horizontally)), Text(extent = {{-80, 20}, {80, -20}}, textString = DynamicSelect("", String(100*level/Height, format = ".0f") + " %"), textColor = {30, 64, 175}), Text(extent = {{-80, 92}, {80, 62}}, textString = DynamicSelect("", String(p_gas, format = ".2f") + " bar"), textColor = {30, 64, 175}, visible = DynamicSelect(false, Closed)), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
+      end StorageTank;
+
+      model SteamDrum "Boiler drum for water and steam: closed, water and steam in equilibrium, level and pressure from mass and energy; N[1] the feed water at its bottom, N[2] the steam at its top; heat Q in kW (Modelica.Fluid DrumBoiler's evaporator)"
+        replaceable package Medium = Modelica.Media.Water.StandardWater constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Two-phase medium (set by the net's NetMedium)";
+        parameter Real Volume(unit = "m3") = 1.0 "Volume V";
+        parameter Real ShellLength(unit = "m") = 1.0 "Height";
+        parameter Real LevelStart(unit = "%") = 50 "Initial level, of the volume";
+        parameter Real PressureStart(unit = "bar") = 1.0 "Initial pressure";
+        parameter Real PortHeights[2](each unit = "m") = {0, ShellLength} "Height of its ports: the feed water at the bottom, the steam at the top";
+        parameter Real m_D = 300*Volume "Mass of the drum metal in kg";
+        parameter Real cp_D = 500 "Specific heat capacity of the drum metal in J/(kg.K)";
+        Real p(unit = "bar") = evaporator.p/1e5 "Pressure";
+        Real T(unit = "degC") = evaporator.T - 273.15 "Temperature (boiling)";
+        Real level(unit = "m") = evaporator.V_l/Volume*ShellLength "Level";
+        Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/ShellLength"));
+        Interfaces.MeasureOut M "Measuring point" annotation(Placement(transformation(extent = {{80, -10}, {100, 10}})));
+        Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      protected
+        Modelica.Fluid.Examples.DrumBoiler.BaseClasses.EquilibriumDrumBoiler evaporator(redeclare package Medium = Medium, m_D = m_D, cp_D = cp_D, V_t = Volume, V_l_start = LevelStart/100*Volume, p_start = PressureStart*1e5, energyDynamics = Modelica.Fluid.Types.Dynamics.FixedInitial, massDynamics = Modelica.Fluid.Types.Dynamics.FixedInitial) "(fixed initial values, as in Modelica.Fluid's DrumBoiler: free ones start from no water)";
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow heating;
+      equation
+        connect(N[1], evaporator.port_a);
+        connect(evaporator.port_b, N[2]);
+        heating.Q_flow = Q*1000;
+        connect(heating.port, evaporator.heatPort);
+        M.L = level;
+        M.p = p;
+        M.T = T;
+        M.F = 0;
+        M.D = evaporator.rho_l;
+        M.H = ShellLength;
+        annotation(Icon(graphics = {Line(points = {{0, -100}, {0, -80}}, color = {37, 99, 235}), Rectangle(extent = DynamicSelect({{-80, -80}, {80, -10}}, {{-80, -80}, {80, -80 + 140*min(1, max(0, level/ShellLength))}}), lineColor = {147, 197, 253}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 60}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Polygon(points = {{25, 60}, {23.1, 67.7}, {17.7, 74.1}, {9.6, 78.5}, {0, 80}, {-9.6, 78.5}, {-17.7, 74.1}, {-23.1, 67.7}, {-25, 60}, {25, 60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 80}, {0, 95}}, color = {63, 63, 70}), Text(extent = {{-80, 45}, {80, 15}}, textString = DynamicSelect("", String(p, format = ".1f") + " bar"), textColor = {30, 64, 175}), Text(extent = {{-150, 129}, {150, 99}}, textString = "%name")}));
+      end SteamDrum;
+
+      model HeatingJacket "Heating jacket of a tank: its medium through it from A to B (Kvs), a mixed volume; the heat flow k times Area times its temperature over the tank's (from the tank's measuring point M) to the tank (Q in kW, to its Q), the less the lower its level (LevelDependence); Q_In further heat into its medium (negative: a loss to the ambient)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS of its passage";
+        parameter Real LevelDependence(unit = "%") = 0 "How much the heat flow falls with the tank's level: 100 % none with the tank empty";
+        parameter Real Volume(unit = "m3") = 0.1 "Its volume";
+        parameter Real Area(unit = "m2") = 10 "Heat transfer area";
+        parameter Real k(unit = "kW/(m2.K)") = 1 "Heat transfer coefficient";
+        parameter Real TemperatureStart(unit = "degC") = 20 "Temperature at the start";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -50}, {-90, -30}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, 30}, {110, 50}})));
+        Interfaces.MeasureIn M "The tank's measuring point (at its bottom)" annotation(Placement(transformation(origin = {-40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealOutput Q(unit = "kW") "Heat flow to the tank in kW (to its Q)" annotation(Placement(transformation(origin = {40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealInput Q_In(unit = "kW", start = 0) "Further heat into its medium in kW, besides the tank's (negative: a loss to the ambient)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Real T(unit = "degC") = jacket.medium.T - 273.15 "Its temperature";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      protected
+        Internal.KvResistance inlet(redeclare package Medium = Medium, Kv = Kvs);
+        Modelica.Fluid.Vessels.ClosedVolume jacket(redeclare package Medium = Medium, V = Volume, nPorts = 2, use_portsData = false, use_HeatTransfer = true, T_start = TemperatureStart + 273.15, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow out;
+      equation
+        connect(A, inlet.port_a);
+        connect(inlet.port_b, jacket.ports[1]);
+        connect(jacket.ports[2], B);
+        Q = k*Area*(1 - LevelDependence/100*(1 - min(1, max(0, M.L/max(M.H, 1e-9)))))*(T - M.T);
+        out.Q_flow = (Q_In - Q)*1000;
+        connect(out.port, jacket.heatPort);
+        annotation(Icon(graphics = {Line(points = {{-90, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{90, 40}, {80, 40}}, color = {63, 63, 70}), Line(points = {{-40, 90}, {-40, -40}}, color = {37, 99, 235}), Line(points = {{40, 90}, {40, -40}}, color = {37, 99, 235}), Line(points = {{-100, 20}, {-80, 20}}, color = {37, 99, 235}), Line(points = {{-80, 60}, {-80, -60}, {80, -60}, {80, 60}}, color = {63, 63, 70}), Line(points = {{-60, 60}, {-60, -40}, {60, -40}, {60, 60}}, color = {63, 63, 70}), Rectangle(extent = {{-80, -40}, {-60, 60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.1 then {252, 165, 165} elseif Q < -0.1 then {147, 197, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{60, -40}, {80, 60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.1 then {252, 165, 165} elseif Q < -0.1 then {147, 197, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, -60}, {80, -40}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.1 then {252, 165, 165} elseif Q < -0.1 then {147, 197, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{80, 40}, {100, 40}}, color = {63, 63, 70}), Text(extent = {{-60, 20}, {60, -20}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+      end HeatingJacket;
+
+      model ElectricJacket "Electric heating jacket of a tank: the heating power Q_In in kW to the tank (Q, to its Q)"
+        Interfaces.RealInput Q_In(unit = "kW", start = 0) "Heating power in kW" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Q(unit = "kW") "Heat flow to the tank in kW (to its Q)" annotation(Placement(transformation(origin = {40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      equation
+        Q = Q_In;
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{40, 90}, {40, -40}}, color = {37, 99, 235}), Line(points = {{-80, 60}, {-80, -60}, {80, -60}, {80, 60}}, color = {63, 63, 70}), Line(points = {{-60, 60}, {-60, -40}, {60, -40}, {60, 60}}, color = {63, 63, 70}), Line(points = {{-70, 50}, {-62, 40}, {-78, 25}, {-62, 10}, {-78, -5}, {-62, -20}, {-70, -30}}, color = DynamicSelect({63, 63, 70}, if Q > 0.1 then {220, 38, 38} else {63, 63, 70})), Line(points = {{70, 50}, {62, 40}, {78, 25}, {62, 10}, {78, -5}, {62, -20}, {70, -30}}, color = DynamicSelect({63, 63, 70}, if Q > 0.1 then {220, 38, 38} else {63, 63, 70})), Text(extent = {{-60, 20}, {60, -20}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+      end ElectricJacket;
+
+      model Agitator "Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway"
+        Interfaces.RealInput Speed(unit = "%", start = 0) "Speed 0..100 % (from its drive's Y, above it)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      equation
+        annotation(Icon(graphics = {Ellipse(extent = {{-20, 90}, {20, 50}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-20, 85}, {20, 55}}, textString = "M"), Line(points = {{0, 50}, {0, -60}}, color = {63, 63, 70}), Polygon(points = {{-60, -52}, {-5, -52}, {-5, -72}, {-60, -60}, {-60, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{60, -52}, {5, -52}, {5, -72}, {60, -60}, {60, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, -76}, {150, -106}}, textString = "%name")}));
+      end Agitator;
+    end Vessels;
+
+    package Measurements "Measuring points and indicators"
+      model MeasuringPoint "Measuring point in a pipe: its Measure the mass flow (absolute, kg/s), the pressure at A (bar) and the temperature (degC)"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.MeasureOut Measure "The flow, pressure and temperature" annotation(Placement(transformation(origin = {0, 40}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      protected
+        // ponytail: a mixture's composition its medium's reference one here
+        Real h = noEvent(if A.m_flow >= 0 then inStream(A.h_outflow) else inStream(B.h_outflow)) "Specific enthalpy of what passes";
+      equation
+        A.m_flow + B.m_flow = 0;
+        A.p = B.p;
+        A.h_outflow = inStream(B.h_outflow);
+        B.h_outflow = inStream(A.h_outflow);
+        A.Xi_outflow = inStream(B.Xi_outflow);
+        B.Xi_outflow = inStream(A.Xi_outflow);
+        A.C_outflow = inStream(B.C_outflow);
+        B.C_outflow = inStream(A.C_outflow);
+        Measure.F = abs(A.m_flow);
+        Measure.p = A.p/1e5;
+        Measure.T = Medium.temperature(Medium.setState_phX(A.p, h, Medium.reference_X)) - 273.15;
+        Measure.L = 0;
+        Measure.D = Medium.density(Medium.setState_phX(A.p, h, Medium.reference_X));
+        Measure.H = 0;
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-12, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {12, 0}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {100, 0}}, color = {168, 123, 0}, thickness = 0.45), Line(points = {{0, 12}, {0, 30}}, color = {63, 63, 70}), Ellipse(extent = {{-12, 12}, {12, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, -16}, {150, -46}}, textString = "%name")}));
+      end MeasuringPoint;
+
+      type LevelUnit = enumeration(m "m", mm "mm", ft "ft", inch "in", percent "%") "Unit of a level indicator";
+
+      type PressureUnit = enumeration(bar "bar", mbar "mbar", Pa "Pa", kPa "kPa", MPa "MPa", psi "psi", atm "atm", Torr "Torr", mmHg "mmHg", inHg "inHg", inWC "inWC", mWS "mWS") "Unit of a pressure indicator";
+
+      type TemperatureUnit = enumeration(degC "°C", degF "°F", K "K") "Unit of a temperature indicator";
+
+      type FlowUnit = enumeration(kg_s "kg/s", kg_min "kg/min", kg_h "kg/h", kg_d "kg/d", g_s "g/s", g_min "g/min", g_h "g/h", g_d "g/d", t_s "t/s", t_min "t/min", t_h "t/h", t_d "t/d", lb_s "lb/s", lb_min "lb/min", lb_h "lb/h", lb_d "lb/d", m3_s "m³/s", m3_min "m³/min", m3_h "m³/h", m3_d "m³/d", l_s "l/s", l_min "l/min", l_h "l/h", l_d "l/d", ml_s "ml/s", ml_min "ml/min", ml_h "ml/h", ml_d "ml/d") "Unit of a flow indicator";
+
+      model LevelIndicator "Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below"
+        parameter String FunctionCode = "LI" "Its PCE task (DIN EN 62424)";
+        parameter LevelUnit Unit = LevelUnit.m "Unit of PV and the switching values";
+        parameter Boolean UseUpperLimit = false "Switch above UpperLimit";
+        parameter Real UpperLimit = 0.0 "Upper switching value, in Unit";
+        parameter Boolean UseLowerLimit = false "Switch below LowerLimit";
+        parameter Real LowerLimit = 0.0 "Lower switching value, in Unit";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV "Level in Unit" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Above "Above UpperLimit" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Below "Below LowerLimit" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        PV = if Unit == LevelUnit.m then (Measure.L) else if Unit == LevelUnit.mm then (Measure.L*1000) else if Unit == LevelUnit.ft then (Measure.L/0.3048) else if Unit == LevelUnit.inch then (Measure.L/0.0254) else if Unit == LevelUnit.percent then (100*Measure.L/max(Measure.H, 1e-9)) else Measure.L;
+        // (a side switched off without its relation: an indicator that only shows makes no events)
+        Above = if UseUpperLimit then PV > UpperLimit else false;
+        Below = if UseLowerLimit then PV < LowerLimit else false;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Line(points = {{100, 0}, {55, 0}}, color = {124, 58, 237}), Line(points = {{100, -40}, {37.6, -40}}, color = {124, 58, 237}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "LI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, significantDigits = 4) + " " + (if Unit == LevelUnit.m then "m" else if Unit == LevelUnit.mm then "mm" else if Unit == LevelUnit.ft then "ft" else if Unit == LevelUnit.inch then "in" else if Unit == LevelUnit.percent then "%" else "")), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end LevelIndicator;
+
+      model PressureIndicator "Pressure indicator: the pressure of its measuring point (Measure) as PV in its unit Unit, switches above and below"
+        parameter String FunctionCode = "PI" "Its PCE task (DIN EN 62424)";
+        parameter PressureUnit Unit = PressureUnit.bar "Unit of PV and the switching values";
+        parameter Boolean UseUpperLimit = false "Switch above UpperLimit";
+        parameter Real UpperLimit = 0.0 "Upper switching value, in Unit";
+        parameter Boolean UseLowerLimit = false "Switch below LowerLimit";
+        parameter Real LowerLimit = 0.0 "Lower switching value, in Unit";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV "Pressure in Unit" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Above "Above UpperLimit" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Below "Below LowerLimit" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        PV = if Unit == PressureUnit.bar then (Measure.p) else if Unit == PressureUnit.mbar then (Measure.p*1000) else if Unit == PressureUnit.Pa then (Measure.p*1e5) else if Unit == PressureUnit.kPa then (Measure.p*100) else if Unit == PressureUnit.MPa then (Measure.p/10) else if Unit == PressureUnit.psi then (Measure.p*14.5037738) else if Unit == PressureUnit.atm then (Measure.p/1.01325) else if Unit == PressureUnit.Torr then (Measure.p*750.061683) else if Unit == PressureUnit.mmHg then (Measure.p*750.061683) else if Unit == PressureUnit.inHg then (Measure.p*29.5299831) else if Unit == PressureUnit.inWC then (Measure.p*401.865) else if Unit == PressureUnit.mWS then (Measure.p*10.1971621) else Measure.p;
+        // (a side switched off without its relation: an indicator that only shows makes no events)
+        Above = if UseUpperLimit then PV > UpperLimit else false;
+        Below = if UseLowerLimit then PV < LowerLimit else false;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Line(points = {{100, 0}, {55, 0}}, color = {124, 58, 237}), Line(points = {{100, -40}, {37.6, -40}}, color = {124, 58, 237}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "PI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, significantDigits = 4) + " " + (if Unit == PressureUnit.bar then "bar" else if Unit == PressureUnit.mbar then "mbar" else if Unit == PressureUnit.Pa then "Pa" else if Unit == PressureUnit.kPa then "kPa" else if Unit == PressureUnit.MPa then "MPa" else if Unit == PressureUnit.psi then "psi" else if Unit == PressureUnit.atm then "atm" else if Unit == PressureUnit.Torr then "Torr" else if Unit == PressureUnit.mmHg then "mmHg" else if Unit == PressureUnit.inHg then "inHg" else if Unit == PressureUnit.inWC then "inWC" else if Unit == PressureUnit.mWS then "mWS" else "")), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end PressureIndicator;
+
+      model TemperatureIndicator "Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below"
+        parameter String FunctionCode = "TI" "Its PCE task (DIN EN 62424)";
+        parameter TemperatureUnit Unit = TemperatureUnit.degC "Unit of PV and the switching values";
+        parameter Boolean UseUpperLimit = false "Switch above UpperLimit";
+        parameter Real UpperLimit = 0.0 "Upper switching value, in Unit";
+        parameter Boolean UseLowerLimit = false "Switch below LowerLimit";
+        parameter Real LowerLimit = 0.0 "Lower switching value, in Unit";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV "Temperature in Unit" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Above "Above UpperLimit" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Below "Below LowerLimit" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        PV = if Unit == TemperatureUnit.degC then (Measure.T) else if Unit == TemperatureUnit.degF then (Measure.T*1.8 + 32) else if Unit == TemperatureUnit.K then (Measure.T + 273.15) else Measure.T;
+        // (a side switched off without its relation: an indicator that only shows makes no events)
+        Above = if UseUpperLimit then PV > UpperLimit else false;
+        Below = if UseLowerLimit then PV < LowerLimit else false;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Line(points = {{100, 0}, {55, 0}}, color = {124, 58, 237}), Line(points = {{100, -40}, {37.6, -40}}, color = {124, 58, 237}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "TI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, significantDigits = 4) + " " + (if Unit == TemperatureUnit.degC then "°C" else if Unit == TemperatureUnit.degF then "°F" else if Unit == TemperatureUnit.K then "K" else "")), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end TemperatureIndicator;
+
+      model FlowIndicator "Flow indicator: the flow of its measuring point (Measure) as PV in its unit Unit, switches above and below"
+        parameter String FunctionCode = "FI" "Its PCE task (DIN EN 62424)";
+        parameter FlowUnit Unit = FlowUnit.kg_s "Unit of PV and the switching values";
+        parameter Boolean UseUpperLimit = false "Switch above UpperLimit";
+        parameter Real UpperLimit = 0.0 "Upper switching value, in Unit";
+        parameter Boolean UseLowerLimit = false "Switch below LowerLimit";
+        parameter Real LowerLimit = 0.0 "Lower switching value, in Unit";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV "Flow in Unit" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Above "Above UpperLimit" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Below "Below LowerLimit" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        PV = if Unit == FlowUnit.kg_s then (Measure.F*1) else if Unit == FlowUnit.kg_min then (Measure.F*1*60) else if Unit == FlowUnit.kg_h then (Measure.F*1*3600) else if Unit == FlowUnit.kg_d then (Measure.F*1*86400) else if Unit == FlowUnit.g_s then (Measure.F*1000) else if Unit == FlowUnit.g_min then (Measure.F*1000*60) else if Unit == FlowUnit.g_h then (Measure.F*1000*3600) else if Unit == FlowUnit.g_d then (Measure.F*1000*86400) else if Unit == FlowUnit.t_s then (Measure.F*0.001) else if Unit == FlowUnit.t_min then (Measure.F*0.001*60) else if Unit == FlowUnit.t_h then (Measure.F*0.001*3600) else if Unit == FlowUnit.t_d then (Measure.F*0.001*86400) else if Unit == FlowUnit.lb_s then (Measure.F*2.20462262) else if Unit == FlowUnit.lb_min then (Measure.F*2.20462262*60) else if Unit == FlowUnit.lb_h then (Measure.F*2.20462262*3600) else if Unit == FlowUnit.lb_d then (Measure.F*2.20462262*86400) else if Unit == FlowUnit.m3_s then (Measure.F*1/max(Measure.D, 1e-9)) else if Unit == FlowUnit.m3_min then (Measure.F*1/max(Measure.D, 1e-9)*60) else if Unit == FlowUnit.m3_h then (Measure.F*1/max(Measure.D, 1e-9)*3600) else if Unit == FlowUnit.m3_d then (Measure.F*1/max(Measure.D, 1e-9)*86400) else if Unit == FlowUnit.l_s then (Measure.F*1000/max(Measure.D, 1e-9)) else if Unit == FlowUnit.l_min then (Measure.F*1000/max(Measure.D, 1e-9)*60) else if Unit == FlowUnit.l_h then (Measure.F*1000/max(Measure.D, 1e-9)*3600) else if Unit == FlowUnit.l_d then (Measure.F*1000/max(Measure.D, 1e-9)*86400) else if Unit == FlowUnit.ml_s then (Measure.F*1e6/max(Measure.D, 1e-9)) else if Unit == FlowUnit.ml_min then (Measure.F*1e6/max(Measure.D, 1e-9)*60) else if Unit == FlowUnit.ml_h then (Measure.F*1e6/max(Measure.D, 1e-9)*3600) else if Unit == FlowUnit.ml_d then (Measure.F*1e6/max(Measure.D, 1e-9)*86400) else Measure.F;
+        // (a side switched off without its relation: an indicator that only shows makes no events)
+        Above = if UseUpperLimit then PV > UpperLimit else false;
+        Below = if UseLowerLimit then PV < LowerLimit else false;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Line(points = {{100, 0}, {55, 0}}, color = {124, 58, 237}), Line(points = {{100, -40}, {37.6, -40}}, color = {124, 58, 237}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "FI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, significantDigits = 4) + " " + (if Unit == FlowUnit.kg_s then "kg/s" else if Unit == FlowUnit.kg_min then "kg/min" else if Unit == FlowUnit.kg_h then "kg/h" else if Unit == FlowUnit.kg_d then "kg/d" else if Unit == FlowUnit.g_s then "g/s" else if Unit == FlowUnit.g_min then "g/min" else if Unit == FlowUnit.g_h then "g/h" else if Unit == FlowUnit.g_d then "g/d" else if Unit == FlowUnit.t_s then "t/s" else if Unit == FlowUnit.t_min then "t/min" else if Unit == FlowUnit.t_h then "t/h" else if Unit == FlowUnit.t_d then "t/d" else if Unit == FlowUnit.lb_s then "lb/s" else if Unit == FlowUnit.lb_min then "lb/min" else if Unit == FlowUnit.lb_h then "lb/h" else if Unit == FlowUnit.lb_d then "lb/d" else if Unit == FlowUnit.m3_s then "m³/s" else if Unit == FlowUnit.m3_min then "m³/min" else if Unit == FlowUnit.m3_h then "m³/h" else if Unit == FlowUnit.m3_d then "m³/d" else if Unit == FlowUnit.l_s then "l/s" else if Unit == FlowUnit.l_min then "l/min" else if Unit == FlowUnit.l_h then "l/h" else if Unit == FlowUnit.l_d then "l/d" else if Unit == FlowUnit.ml_s then "ml/s" else if Unit == FlowUnit.ml_min then "ml/min" else if Unit == FlowUnit.ml_h then "ml/h" else if Unit == FlowUnit.ml_d then "ml/d" else "")), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end FlowIndicator;
+    end Measurements;
+
+    package HeatExchangers "Heat exchangers and heaters"
+      type FlowArrangement = enumeration(CounterFlow "Counter flow", ParallelFlow "Parallel flow") "How a heat exchanger's two sides run along each other";
+
+      model PlateHeatExchanger "Plate heat exchanger, discretized (HeatExchanger along its plate): product side P1 to P2, service side S1 to S2, each N ideally mixed cells; product cell i and the service cell beside it pass K times Area/N times the difference of their mean temperatures (of what flows in and out); counter or parallel flow; the temperature profile along the plate in TP and TS"
+        replaceable package Medium_1 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the product side (set by its net)";
+        replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side (set by its net)";
+        parameter Real Area(unit = "m2") = 10 "Exchange area";
+        parameter Real K(unit = "W/(m2.K)") = 500 "Heat transfer coefficient";
+        parameter FlowArrangement Arrangement = FlowArrangement.CounterFlow "Counter flow: S1, the service side's inlet, beside P2, the product side's outlet; parallel flow: beside P1";
+        parameter Integer N = 20 "Number of cells per side along the plate (enough: K*Area/N well below a side's m_flow*cp)";
+        parameter Real ProductKvs(unit = "m3/h") = 100 "Flow coefficient of the product side";
+        parameter Real ServiceKvs(unit = "m3/h") = 100 "Flow coefficient of the service side";
+        parameter Real ProductVolume(unit = "m3") = 0.01 "Holdup of the product side";
+        parameter Real ServiceVolume(unit = "m3") = 0.01 "Holdup of the service side";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature of both sides";
+        Real TP[N + 1](each unit = "degC") = {sideP.Tn[k] - 273.15 for k in 1:N + 1} "Temperatures of the product side along the plate, TP[k] at (k - 1)/N of it: TP[1] at P1, TP[N + 1] at P2";
+        Real TS[N + 1](each unit = "degC") = {(if Arrangement == FlowArrangement.CounterFlow then sideS.Tn[N + 2 - k] else sideS.Tn[k]) - 273.15 for k in 1:N + 1} "Temperatures of the service side along the plate, each beside TP's";
+        Real Q(unit = "kW") = sum(sideP.Q_flow)/1000 "Heat flow from the service side to the product side";
+        Modelica.Fluid.Interfaces.FluidPort_a P1(redeclare package Medium = Medium_1) "Product in" annotation(Placement(transformation(extent = {{-110, 30}, {-90, 50}})));
+        Modelica.Fluid.Interfaces.FluidPort_b P2(redeclare package Medium = Medium_1) "Product out" annotation(Placement(transformation(extent = {{90, 30}, {110, 50}})));
+        Modelica.Fluid.Interfaces.FluidPort_a S1(redeclare package Medium = Medium_2) "Service in" annotation(Placement(transformation(extent = {{90, -50}, {110, -30}})));
+        Modelica.Fluid.Interfaces.FluidPort_b S2(redeclare package Medium = Medium_2) "Service out" annotation(Placement(transformation(extent = {{-110, -50}, {-90, -30}})));
+      protected
+        Internal.HeatExchangerChannel sideP(redeclare package Medium = Medium_1, N = N, V = ProductVolume, T_start = TemperatureStart + 273.15, Kv = ProductKvs, G = K*Area/N);
+        Internal.HeatExchangerChannel sideS(redeclare package Medium = Medium_2, N = N, V = ServiceVolume, T_start = TemperatureStart + 273.15, Kv = ServiceKvs, G = K*Area/N);
+      equation
+        connect(P1, sideP.port_a);
+        connect(sideP.port_b, P2);
+        connect(S1, sideS.port_a);
+        connect(sideS.port_b, S2);
+        sideP.Q_flow = {K*Area/N*((if Arrangement == FlowArrangement.CounterFlow then sideS.Tm[N + 1 - i] else sideS.Tm[i]) - sideP.Tm[i]) for i in 1:N};
+        sideS.Q_flow = {-(if Arrangement == FlowArrangement.CounterFlow then sideP.Q_flow[N + 1 - i] else sideP.Q_flow[i]) for i in 1:N};
+        annotation(Icon(graphics = {Line(points = {{-90, 40}, {-80, 40}}, color = {63, 63, 70}), Line(points = {{90, 40}, {80, 40}}, color = {63, 63, 70}), Line(points = {{90, -40}, {80, -40}}, color = {63, 63, 70}), Line(points = {{-90, -40}, {-80, -40}}, color = {63, 63, 70}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-48, 52}, {-48, -52}}, color = {63, 63, 70}), Line(points = {{-24, 52}, {-24, -52}}, color = {63, 63, 70}), Line(points = {{0, 52}, {0, -52}}, color = {63, 63, 70}), Line(points = {{24, 52}, {24, -52}}, color = {63, 63, 70}), Line(points = {{48, 52}, {48, -52}}, color = {63, 63, 70}), Line(points = {{-100, 40}, {-80, 40}}, color = {63, 63, 70}), Line(points = {{80, 40}, {100, 40}}, color = {63, 63, 70}), Line(points = {{-100, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{80, -40}, {100, -40}}, color = {63, 63, 70}), Line(points = {{-80, 40}, {80, 40}}, color = {63, 63, 70}), Polygon(points = {{58, 48}, {74, 40}, {58, 32}, {58, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {80, -40}}, color = {63, 63, 70}), Polygon(points = {{-58, -32}, {-74, -40}, {-58, -48}, {-58, -32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid, visible = DynamicSelect(true, Arrangement == FlowArrangement.CounterFlow)), Polygon(points = {{58, -32}, {74, -40}, {58, -48}, {58, -32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Arrangement == FlowArrangement.ParallelFlow)), Text(extent = {{-100, -70}, {100, -105}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PlateHeatExchanger;
+
+      model HeatExchanger "Heat exchanger: product side P1 to P2, service side S1 to S2, heat flow K times Area times their temperature difference; two ideally mixed volumes"
+        replaceable package Medium_1 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the product side (set by its net)";
+        replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side (set by its net)";
+        parameter Real Area(unit = "m2") = 10 "Exchange area";
+        parameter Real K(unit = "W/(m2.K)") = 500 "Heat transfer coefficient";
+        parameter Real ProductKvs(unit = "m3/h") = 100 "Flow coefficient of the product side";
+        parameter Real ServiceKvs(unit = "m3/h") = 100 "Flow coefficient of the service side";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature of both sides";
+        Real TP(unit = "degC") = sideP.medium.T - 273.15 "Temperature of the product side";
+        Real TS(unit = "degC") = sideS.medium.T - 273.15 "Temperature of the service side";
+        Real Q(unit = "kW") = wall.Q_flow/1000 "Heat flow from the service side to the product side";
+        Modelica.Fluid.Interfaces.FluidPort_a P1(redeclare package Medium = Medium_1) "Product in" annotation(Placement(transformation(extent = {{-110, 30}, {-90, 50}})));
+        Modelica.Fluid.Interfaces.FluidPort_b P2(redeclare package Medium = Medium_1) "Product out" annotation(Placement(transformation(extent = {{90, 30}, {110, 50}})));
+        Modelica.Fluid.Interfaces.FluidPort_a S1(redeclare package Medium = Medium_2) "Service in" annotation(Placement(transformation(extent = {{90, -50}, {110, -30}})));
+        Modelica.Fluid.Interfaces.FluidPort_b S2(redeclare package Medium = Medium_2) "Service out" annotation(Placement(transformation(extent = {{-110, -50}, {-90, -30}})));
+      protected
+        Internal.KvResistance inP(redeclare package Medium = Medium_1, Kv = ProductKvs);
+        Internal.KvResistance inS(redeclare package Medium = Medium_2, Kv = ServiceKvs);
+        Modelica.Fluid.Vessels.ClosedVolume sideP(redeclare package Medium = Medium_1, V = 0.01, T_start = TemperatureStart + 273.15, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+        Modelica.Fluid.Vessels.ClosedVolume sideS(redeclare package Medium = Medium_2, V = 0.01, T_start = TemperatureStart + 273.15, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+        Modelica.Thermal.HeatTransfer.Components.ThermalConductor wall(G = K*Area);
+      equation
+        connect(P1, inP.port_a);
+        connect(inP.port_b, sideP.ports[1]);
+        connect(sideP.ports[2], P2);
+        connect(S1, inS.port_a);
+        connect(inS.port_b, sideS.ports[1]);
+        connect(sideS.ports[2], S2);
+        connect(sideS.heatPort, wall.port_a);
+        connect(wall.port_b, sideP.heatPort);
+        annotation(Icon(graphics = {Line(points = {{-90, 40}, {-63.3, 40}}, color = {63, 63, 70}), Line(points = {{90, 40}, {63.3, 40}}, color = {63, 63, 70}), Line(points = {{90, -40}, {63.3, -40}}, color = {63, 63, 70}), Line(points = {{-90, -40}, {-63.3, -40}}, color = {63, 63, 70}), Ellipse(extent = {{-75, 75}, {75, -75}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 40}, {-55, 40}, {-35, -35}, {-10, 40}, {15, -35}, {40, 40}, {55, 40}, {100, 40}}, color = {63, 63, 70}), Line(points = {{-100, -40}, {-66, -40}}, color = {63, 63, 70}), Line(points = {{66, -40}, {100, -40}}, color = {63, 63, 70}), Text(extent = {{-100, -80}, {100, -115}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 109}, {150, 79}}, textString = "%name")}));
+      end HeatExchanger;
+
+      model ElectricHeater "Electric heater in a line: its power Power in kW all into the medium (negative: cooling); an ideally mixed volume"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Volume(unit = "m3") = 0.1 "Volume";
+        parameter Real Kvs(unit = "m3/h") = 360 "Flow coefficient: from a pressure loss dp (Pa) at a mass flow m_flow (kg/s) and a density rho (kg/m3), 3600*m_flow/sqrt(rho*dp/100)";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature";
+        parameter Real PressureStart(unit = "bar") = 1.01325 "Initial pressure: in a gas line its line's (a liquid's follows at once)";
+        Interfaces.RealInput Power(unit = "kW", start = 0) "Electric power in kW" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Real T(unit = "degC") = volume.medium.T - 273.15 "Temperature in it and at its outlet";
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real dP(unit = "bar") = (A.p - B.p)/1e5 "Pressure loss";
+      protected
+        Internal.KvResistance inlet(redeclare package Medium = Medium, Kv = Kvs);
+        Modelica.Fluid.Vessels.ClosedVolume volume(redeclare package Medium = Medium, V = Volume, T_start = TemperatureStart + 273.15, p_start = PressureStart*1e5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow heating;
+      equation
+        connect(A, inlet.port_a);
+        connect(inlet.port_b, volume.ports[1]);
+        connect(volume.ports[2], B);
+        heating.Q_flow = Power*1000;
+        connect(heating.port, volume.heatPort);
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 50}}, color = {37, 99, 235}), Rectangle(extent = {{-90, 50}, {90, -50}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-70, 0}, {-50, 35}, {-20, -35}, {10, 35}, {40, -35}, {70, 0}}, color = DynamicSelect({220, 38, 38}, if Power > 0.001 then {220, 38, 38} else {148, 163, 184})), Line(points = {{-100, 0}, {-90, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{-100, -60}, {100, -95}}, textString = DynamicSelect("", String(Power, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -99}, {150, -129}}, textString = "%name")}));
+      end ElectricHeater;
+    end HeatExchangers;
+
+    package Combustion "Burners"
+      model Burner "Burner: its fuel through it from A to B (Kvs); lit by Ignition while fuel flows, its heat Q = mass flow times HeatingValue (kW), to a tank's or heat exchanger's Q; no fuel: the flame goes out"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real HeatingValue(unit = "MJ/kg") = 10.0 "Heating value of its fuel (natural gas 53, fuel oil 45)";
+        parameter Real Kvs(unit = "m3/h") = 0.1 "Flow coefficient kVS";
+        parameter Real Kv0(unit = "m3/h") = 0.000001 "Flow coefficient kV0, its leakage";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -70}, {-90, -50}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -70}, {110, -50}})));
+        Interfaces.BooleanInput Ignition "Ignition: lights it while fuel flows" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
+        Interfaces.RealOutput Q(unit = "kW") "Heat flow in kW" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Boolean burning(start = false) "Its flame burns";
+        Real m_flow(unit = "kg/s") = A.m_flow "Fuel mass flow from A to B";
+      protected
+        Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = max(Kv0, Kvs));
+      equation
+        connect(A, resistance.port_a);
+        connect(resistance.port_b, B);
+        burning = if m_flow <= 1e-6 then false elseif Ignition then true else pre(burning) "(a latch: lit by Ignition, out without fuel)";
+        Q = if burning then m_flow*HeatingValue*1000 else 0;
+        annotation(Icon(graphics = {Line(points = {{-90, -60}, {0, -60}}, color = {63, 63, 70}), Line(points = {{90, -60}, {0, -60}}, color = {63, 63, 70}), Line(points = {{-100, 30}, {-18.8, 30}}, color = {124, 58, 237}), Line(points = {{0, 90}, {0, 25}}, color = {37, 99, 235}), Line(points = {{-100, -60}, {100, -60}}, color = {168, 123, 0}, thickness = 0.45), Polygon(points = {{-30, -40}, {30, -40}, {0, -60}, {-30, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{0, -35}, {-30, 0}, {-15, 40}, {0, 25}, {10, 70}, {30, 10}, {0, -35}}, lineColor = {234, 88, 12}, fillColor = DynamicSelect({255, 255, 255}, if burning then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{40, 40}, {100, 10}}, textString = DynamicSelect("", String(Q, format = ".0f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -74}, {150, -104}}, textString = "%name")}));
+      end Burner;
+    end Combustion;
+
+    package Separators "Separators"
+      model Separator "Separator: its main stream between A and B (Kvs); out of C the part RateA (from A) or RateB (from B) of what enters, in %, at its temperature and composition; nothing into C"
+        replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+        parameter Real Kvs(unit = "m3/h") = 10.0 "Flow coefficient kVS of its main stream";
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b C(redeclare package Medium = Medium) "What it separates" annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+        Interfaces.RealInput RateA(unit = "%", start = 0) "Part separated of what enters at A, 0..100 %" annotation(Placement(transformation(origin = {-50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.RealInput RateB(unit = "%", start = 0) "Part separated of what enters at B, 0..100 %" annotation(Placement(transformation(origin = {50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow in at A";
+        Real m_flow_C(unit = "kg/s") = -C.m_flow "Mass flow out of C";
+        // (a medium's own composition where it has a fixed one, else the mass fractions it carries,
+        // the last of them the rest where the medium leaves it out, none below 0, summing to 1, as
+        // the source checks them)
+        Real X_C[Medium.nX](each unit = "kg/kg") = if Medium.fixedX then Medium.reference_X else noEvent(if sum(x) > 1e-9 then x/sum(x) else Medium.reference_X) "Composition of what leaves at C: as it enters";
+      protected
+        Internal.KvResistance main(redeclare package Medium = Medium, Kv = Kvs);
+        Modelica.Fluid.Sources.MassFlowSource_h out(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_h_in = true, use_X_in = true) "What leaves at C: as it enters";
+        Modelica.Fluid.Sensors.MassFlowRate inA(redeclare package Medium = Medium);
+        Modelica.Fluid.Sources.MassFlowSource_h taken(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_h_in = true) "Taken from the main stream";
+        Medium.MassFraction xi[Medium.nXi] = noEvent(if inA.m_flow >= 0 then inStream(A.Xi_outflow) else inStream(B.Xi_outflow)) "Composition of what enters";
+        Real x[Medium.nX] = cat(1, {max(0, xi[i]) for i in 1:Medium.nXi}, fill(max(0, 1 - sum(xi)), Medium.nX - Medium.nXi)) "All its mass fractions, none below 0";
+      equation
+        connect(A, inA.port_a);
+        connect(inA.port_b, main.port_a);
+        connect(main.port_b, B);
+        connect(taken.ports[1], main.port_a);
+        connect(out.ports[1], C);
+        // (what C gets is taken out of the stream where it enters)
+        out.m_flow_in = Nomosim.Internal.lim(RateA/100, 0, 1)*max(0, inA.m_flow) + Nomosim.Internal.lim(RateB/100, 0, 1)*max(0, -main.m_flow);
+        taken.m_flow_in = -out.m_flow_in;
+        out.h_in = noEvent(if inA.m_flow >= 0 then inStream(A.h_outflow) else inStream(B.h_outflow));
+        taken.h_in = out.h_in;
+        out.X_in = X_C;
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Line(points = {{-50, 90}, {-50, 50}}, color = {37, 99, 235}), Line(points = {{50, 90}, {50, 50}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 50}, {80, -50}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{-40, 50}, {-10, -20}}, color = {63, 63, 70}), Line(points = {{40, 50}, {10, -20}}, color = {63, 63, 70}), Polygon(points = {{-20, -50}, {20, -50}, {0, -80}, {-20, -50}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, -80}, {0, -100}}, color = {63, 63, 70}), Text(extent = {{-80, -55}, {-20, -85}}, textString = DynamicSelect("", String(m_flow_C, format = ".2f") + " kg/s"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+      end Separator;
+
+      model Column "Distillation column, shortcut: the feed F (LiquidMixture: A, B, C, D, I) split into distillate D and bottoms B, each component by its boiling point: A the light key (BoilingPointLight), B the heavy key (BoilingPointHeavy), C, D and I at theirs (BoilingPointsOther) between or beyond them; the keys' separation factor from the operating point (DesignDistillateFraction, DesignBottomsFraction) after Fenske, sharper with more reflux, each other component's the keys' to the power of where its boiling point lies; its boil-up from the reboiler's duty (steam HeatingIn to HeatingOut), condensed (cooling water CoolingIn to CoolingOut) into the reflux vessel as far as its condenser can: a component boiling below its cooling water + MinTemperatureDifference is not, nor what its area cannot take; that leaves at I and, where I takes nothing, stays in the reflux vessel; reflux by its pump (RefluxSpeed) and valve (RefluxPosition); temperatures from the composition and the boiling points"
+        replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium of the column: a mixture, A its light boiler (set by the net's NetMedium)";
+        replaceable package Medium_CW = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Cooling water of its condenser (set by its net)";
+        replaceable package Medium_ST = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Heating medium of its reboiler (set by its net; constant-property water by default: hot water up to 130 degC)";
+        parameter Real Diameter(unit = "m") = 2 "Diameter of the column";
+        parameter Integer Trays = 10 "Number of trays";
+        parameter Integer FeedTray = 5 "Feed tray";
+        parameter Real CondenserArea(unit = "m2") = 300 "Area of its condenser";
+        parameter Real CondenserK(unit = "W/(m2.K)") = 1000 "Heat transfer coefficient of its condenser";
+        parameter Real RefluxZeroFlowHead(unit = "bar") = 5 "Reflux pump: pressure rise at zero flow";
+        parameter Real RefluxNominalPressure(unit = "bar") = 4 "Reflux pump: pressure rise at its nominal flow";
+        parameter Real RefluxNominalMassflow(unit = "kg/s") = 5 "Reflux pump: nominal flow";
+        parameter Real RefluxVesselDiameter(unit = "m") = 1 "Diameter of the reflux vessel";
+        parameter Real RefluxVesselVolume(unit = "m3") = 1 "Volume of the reflux vessel";
+        parameter Real DesignFeed(unit = "kg/s") = 6 "Feed at the operating point";
+        parameter Real DesignFeedFraction(unit = "kg/kg") = 0.4 "Feed's light boiler at the operating point";
+        parameter Real DesignDistillateFraction(unit = "kg/kg") = 0.9 "Distillate's light boiler at the operating point";
+        parameter Real DesignBottomsFraction(unit = "kg/kg") = 0.1 "Bottoms' light boiler at the operating point";
+        parameter Real DesignReflux(unit = "kg/s") = 4.5 "Reflux at the operating point";
+        parameter Real DesignBoilup(unit = "kg/s") = 6.75 "Boil-up at the operating point";
+        parameter Real DesignReboilerDuty(unit = "kW") = 14100 "Reboiler duty at the operating point";
+        parameter Real ReboilerArea(unit = "m2") = 400 "Area of its reboiler";
+        parameter Real ReboilerK(unit = "W/(m2.K)") = 1000 "Heat transfer coefficient of its reboiler";
+        parameter Integer NumberOfMeasuringPoints = 1 "Number of measuring points at the column";
+        parameter Integer MeasuringPointTrays[NumberOfMeasuringPoints] = fill(Trays, NumberOfMeasuringPoints) "Tray of each measuring point (1 the top)";
+        parameter Real TrayLevel(unit = "mm") = 50 "Liquid level on a tray";
+        parameter Real VaporizationHeatLight(unit = "kJ/kg") = 1100 "Heat of vaporization of the light boiler";
+        parameter Real VaporizationHeatHeavy(unit = "kJ/kg") = 2200 "Heat of vaporization of the heavy boiler";
+        parameter Real BoilingPointLight(unit = "degC") = 65 "Boiling point of the light boiler at the column's pressure";
+        parameter Real BoilingPointHeavy(unit = "degC") = 100 "Boiling point of the heavy boiler at the column's pressure";
+        parameter Real BoilingPointsOther[3](each unit = "degC") = {BoilingPointHeavy, BoilingPointHeavy, BoilingPointHeavy} "Boiling points of C, D and I at the column's pressure (by default the heavy boiler's: they go with it)";
+        parameter Real VaporizationHeatsOther[3](each unit = "kJ/kg") = {VaporizationHeatHeavy, VaporizationHeatHeavy, VaporizationHeatHeavy} "Heats of vaporization of C, D and I";
+        parameter Real MaxSplit = 0.9999 "Sharpest split of the keys: at most MaxSplit of the light key at the top with 1 - MaxSplit in the sump";
+        parameter Real RefluxVesselLevelStart(unit = "%") = 50 "Initial level of the reflux vessel";
+        parameter Real SumpLevelStart(unit = "%") = 50 "Initial level of the column's sump";
+        parameter Real MinTemperatureDifference(unit = "K") = 5 "Smallest temperature difference in its condenser: a component boiling below the cooling water + MinTemperatureDifference is not condensed";
+        parameter Real CoolingKvs(unit = "m3/h") = 100 "Flow coefficient of the condenser's cooling water";
+        parameter Real RefluxKvs(unit = "m3/h") = 20 "Flow coefficient of the reflux valve";
+        parameter Real HeatingKvs(unit = "m3/h") = 100 "Flow coefficient of the reboiler's heating side";
+        parameter Real TopPressure(unit = "bar") = 1.0 "Pressure of the column";
+        Modelica.Fluid.Interfaces.FluidPort_a F(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b D(redeclare package Medium = Medium) "Distillate" annotation(Placement(transformation(extent = {{90, 50}, {110, 70}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Bottoms" annotation(Placement(transformation(extent = {{90, -110}, {110, -90}})));
+        Modelica.Fluid.Interfaces.FluidPort_b I(redeclare package Medium = Medium) "Not condensed at its top" annotation(Placement(transformation(extent = {{10, 110}, {30, 130}})));
+        Modelica.Fluid.Interfaces.FluidPort_a CoolingIn(redeclare package Medium = Medium_CW) "Cooling water in" annotation(Placement(transformation(extent = {{50, 110}, {70, 130}})));
+        Modelica.Fluid.Interfaces.FluidPort_b CoolingOut(redeclare package Medium = Medium_CW) "Cooling water out" annotation(Placement(transformation(extent = {{90, 110}, {110, 130}})));
+        Modelica.Fluid.Interfaces.FluidPort_a HeatingIn(redeclare package Medium = Medium_ST) "Heating medium in" annotation(Placement(transformation(extent = {{-70, -130}, {-50, -110}})));
+        Modelica.Fluid.Interfaces.FluidPort_b HeatingOut(redeclare package Medium = Medium_ST) "Heating medium out" annotation(Placement(transformation(extent = {{-30, -130}, {-10, -110}})));
+        Interfaces.RealInput RefluxSpeed(unit = "%", start = 100) "Speed of the reflux pump 0..100 %" annotation(Placement(transformation(extent = {{-120, 70}, {-100, 90}})));
+        Interfaces.RealInput RefluxPosition(unit = "%", start = 100) "Position of the reflux valve 0..100 %" annotation(Placement(transformation(extent = {{-120, 40}, {-100, 60}})));
+        Interfaces.MeasureOut RefluxVessel "The reflux vessel's level, pressure, temperature" annotation(Placement(transformation(extent = {{90, 80}, {110, 100}})));
+        Interfaces.MeasureOut RefluxFlow "The reflux's flow" annotation(Placement(transformation(extent = {{90, 20}, {110, 40}})));
+        Interfaces.MeasureOut Bottom "The sump's level, pressure, temperature" annotation(Placement(transformation(extent = {{90, -80}, {110, -60}})));
+        Interfaces.MeasureOut Measurement[NumberOfMeasuringPoints] "Pressure and temperature on its trays (MeasuringPointTrays)" annotation(Placement(transformation(extent = {{90, -50}, {110, 10}})));
+        Real m_flow_F(unit = "kg/s") = F.m_flow "Feed";
+        Real R(unit = "kg/s") = reflux.ports[1].m_flow "Reflux";
+        Real V(unit = "kg/s") = DesignBoilup*Q_Reb/DesignReboilerDuty "Boil-up, from the reboiler's duty";
+        Real Q_Reb(unit = "kW") = ReboilerK*ReboilerArea*max(0, Medium_ST.temperature(steam.medium.state) - 273.15 - sump.T)/1000 "Reboiler duty";
+        Real T_CW(unit = "degC") = Medium_CW.temperature(cooling.medium.state) - 273.15 "Cooling water in its condenser";
+        Real kappa[Medium.nX] "Each component: 1 condensable, 0 not (boiling below T_CW + MinTemperatureDifference), a ramp over MinTemperatureDifference";
+        Real m_flow_condensable(unit = "kg/s") = V*sum(Y .* kappa) "What its condenser could condense";
+        Real hV_cond(unit = "kJ/kg") = sum(Y .* kappa .* hV)/max(1e-9, sum(Y .* kappa)) "Heat of vaporization of that";
+        Real Q_CondMax(unit = "kW") = CondenserK*CondenserArea*max(0, T_top - T_CW)/1000 "What its condenser's area takes";
+        Real m_flow_condensed(unit = "kg/s") = min(m_flow_condensable, Q_CondMax/max(1e-9, hV_cond)) "Condensed into the reflux vessel";
+        Real m_flow_gas(unit = "kg/s") = V - m_flow_condensed "Not condensed: out at I";
+        Real m_flow_I(unit = "kg/s") = -I.m_flow "Out at I";
+        Real Q_Cond(unit = "kW") = m_flow_condensed*hV_cond "Condenser duty";
+        Boolean CondenserOverloaded = m_flow_condensed < m_flow_condensable - 1e-6 "More to condense than its area takes";
+        Real Y[Medium.nX](each unit = "kg/kg") "Composition of the vapour at its top";
+        Real X_L[Medium.nX](each unit = "kg/kg") "Composition of the liquid down to its sump";
+        Real y(unit = "kg/kg") = Y[1] "Light boiler in the vapour at its top";
+        Real x_L(unit = "kg/kg") = X_L[1] "Light boiler in the liquid down to its sump";
+        Real T_top(unit = "degC") = sum(Y .* TS) "Temperature at its top";
+        Real T_down(unit = "degC") = sum(X_L .* TS) "Temperature of the liquid down";
+        Real xD(unit = "kg/kg") = refluxVessel.X[1] "Distillate's light boiler";
+        Real xB(unit = "kg/kg") = sump.X[1] "Bottoms' light boiler";
+        Real X_D[Medium.nX](each unit = "kg/kg") = refluxVessel.X "Distillate's composition";
+        Real X_B[Medium.nX](each unit = "kg/kg") = sump.X "Bottoms' composition";
+      protected
+        parameter Real DesignSeparationFactor = DesignDistillateFraction/(1 - DesignDistillateFraction)*(1 - DesignBottomsFraction)/DesignBottomsFraction "Separation factor at the operating point";
+        parameter Real RefluxVesselHeight = 4*RefluxVesselVolume/(Modelica.Constants.pi*RefluxVesselDiameter^2) "Height of the reflux vessel";
+        // ponytail: LiquidMixture's five components (A, B, C, D, I) spelled out
+        parameter Real TS[Medium.nX] = {BoilingPointLight, BoilingPointHeavy, BoilingPointsOther[1], BoilingPointsOther[2], BoilingPointsOther[3]} "Boiling points";
+        parameter Real hV[Medium.nX] = {VaporizationHeatLight, VaporizationHeatHeavy, VaporizationHeatsOther[1], VaporizationHeatsOther[2], VaporizationHeatsOther[3]} "Heats of vaporization";
+        parameter Real theta[Medium.nX] = (fill(BoilingPointHeavy, Medium.nX) - TS)/(BoilingPointHeavy - BoilingPointLight) "Where each boiling point lies: 1 the light key's, 0 the heavy key's";
+        Real S = min((MaxSplit/(1 - MaxSplit))^2, DesignSeparationFactor^(0.3 + 0.7*min(1.5, max(0, R)/DesignReflux))) "The keys' separation factor now: sharper with more reflux";
+        Real Sv[Medium.nX] = {S^theta[1], S^theta[2], S^theta[3], S^theta[4], S^theta[5]} "Each component's separation factor against the heavy key";
+        Real L = max(1e-6, m_flow_F + max(0, R)) "Liquid down (constant molar overflow)";
+        Real XF[Medium.nX] = noEvent(if F.m_flow > 0 then inStream(F.Xi_outflow) else {DesignFeedFraction, 1 - DesignFeedFraction, 0, 0, 0}) "Feed's composition";
+        Real cIn[Medium.nX] = max(0, m_flow_F)*XF + max(0, R)*refluxVessel.X + V*sump.X "Each component into the column";
+        Medium.MassFraction Xtop[Medium.nX] = (Y .* kappa + 1e-9*Y)/(sum(Y .* kappa) + 1e-9) "Condensate's composition";
+        Medium.MassFraction Xgas[Medium.nX] = (V*Y - m_flow_condensed*Xtop + 1e-9*Y)/(m_flow_gas + 1e-9) "Composition of what is not condensed";
+        Medium.MassFraction Xdown[Medium.nX] = X_L/max(1e-9, sum(X_L)) "Liquid down's composition";
+        Modelica.Fluid.Sources.Boundary_pT feed(redeclare package Medium = Medium, p = TopPressure*1e5, T = 293.15, nPorts = 1) "The column takes the feed at its pressure";
+        Modelica.Fluid.Sources.Boundary_pT reflux(redeclare package Medium = Medium, p = TopPressure*1e5, T = 293.15, nPorts = 1) "The column takes the reflux at its top";
+        Vessels.StorageTank refluxVessel(redeclare package Medium = Medium, Volume = RefluxVesselVolume, ShellLength = RefluxVesselHeight, NumberOfPorts = 4, PortHeights = {0, 0, 0, 0}, AmbientPressure = TopPressure, LevelStart = RefluxVesselLevelStart, TemperatureStart = DesignDistillateFraction*BoilingPointLight + (1 - DesignDistillateFraction)*BoilingPointHeavy, XStart = {DesignDistillateFraction, 1 - DesignDistillateFraction, 0, 0, 0}, Q = 0) "Its reflux vessel";
+        Vessels.StorageTank sump(redeclare package Medium = Medium, Volume = Modelica.Constants.pi/4*Diameter^2*2, ShellLength = 2, NumberOfPorts = 3, PortHeights = {0, 0, 0}, AmbientPressure = TopPressure, LevelStart = SumpLevelStart, TemperatureStart = DesignBottomsFraction*BoilingPointLight + (1 - DesignBottomsFraction)*BoilingPointHeavy, XStart = {DesignBottomsFraction, 1 - DesignBottomsFraction, 0, 0, 0}, Q = 0) "Its sump";
+        Modelica.Fluid.Sources.MassFlowSource_T condensate(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_T_in = true, use_X_in = true) "Its condensed boil-up";
+        Modelica.Fluid.Sources.MassFlowSource_T gas(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_T_in = true, use_X_in = true) "What is not condensed: out at I, else back into the reflux vessel";
+        Internal.KvResistance toI(redeclare package Medium = Medium, Kv = 1000) "Its line to I (MSL's sources take one connection)";
+        Internal.KvResistance back(redeclare package Medium = Medium, Kv = 1e-6 + 100*Modelica.Fluid.Utilities.regStep(back.dp, 1, 0, 100)) "A check valve: what I does not take into the reflux vessel";
+        Modelica.Fluid.Sources.MassFlowSource_T down(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_T_in = true, use_X_in = true) "Its liquid down";
+        Modelica.Fluid.Sources.MassFlowSource_T boilUp(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true) "What its reboiler evaporates";
+        Internal.PumpCurve pump(redeclare package Medium = Medium, n = Nomosim.Internal.lim(RefluxSpeed/100, 0, 1), dp0 = RefluxZeroFlowHead*1e5, k = (RefluxZeroFlowHead - RefluxNominalPressure)*1e5/RefluxNominalMassflow^2, k0 = 1e12) "Its reflux pump";
+        Internal.KvResistance valve(redeclare package Medium = Medium, Kv = max(1e-6, RefluxKvs*Nomosim.Internal.lim(RefluxPosition/100, 0, 1))) "Its reflux valve";
+        Internal.KvResistance cwIn(redeclare package Medium = Medium_CW, Kv = CoolingKvs);
+        Modelica.Fluid.Vessels.ClosedVolume cooling(redeclare package Medium = Medium_CW, V = 0.5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial) "Its condenser's cooling side";
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow toCooling;
+        Internal.KvResistance stIn(redeclare package Medium = Medium_ST, Kv = HeatingKvs);
+        Modelica.Fluid.Vessels.ClosedVolume steam(redeclare package Medium = Medium_ST, V = 0.5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, T_start = 373.15, p_start = 3e5, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial) "Its reboiler's heating side";
+        Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow fromSteam;
+      equation
+        // (the column: each component in = in its vapour up + in its liquid down; its vapour as its liquid by its Sv, normalized)
+        (Y, X_L) = Internal.columnSplit(cIn, Sv, V, L);
+        connect(F, feed.ports[1]);
+        connect(refluxVessel.N[1], D);
+        connect(refluxVessel.N[2], pump.port_a);
+        connect(pump.port_b, valve.port_a);
+        connect(valve.port_b, reflux.ports[1]);
+        connect(condensate.ports[1], refluxVessel.N[3]);
+        condensate.m_flow_in = m_flow_condensed;
+        condensate.T_in = T_top + 273.15;
+        condensate.X_in = abs(Xtop)/sum(abs(Xtop));
+        for i in 1:Medium.nX loop
+          kappa[i] = min(1, max(0, (TS[i] - T_CW - MinTemperatureDifference)/max(1e-6, MinTemperatureDifference)));
+        end for;
+        gas.m_flow_in = m_flow_gas;
+        gas.T_in = T_top + 273.15;
+        gas.X_in = abs(Xgas)/sum(abs(Xgas));
+        connect(gas.ports[1], toI.port_a);
+        connect(toI.port_b, I);
+        connect(toI.port_b, back.port_a);
+        connect(back.port_b, refluxVessel.N[4]);
+        connect(sump.N[1], B);
+        connect(down.ports[1], sump.N[2]);
+        down.m_flow_in = L;
+        down.T_in = T_down + 273.15;
+        down.X_in = abs(Xdown)/sum(abs(Xdown));
+        connect(boilUp.ports[1], sump.N[3]);
+        boilUp.m_flow_in = -V;
+        connect(CoolingIn, cwIn.port_a);
+        connect(cwIn.port_b, cooling.ports[1]);
+        connect(cooling.ports[2], CoolingOut);
+        toCooling.Q_flow = Q_Cond*1000;
+        connect(toCooling.port, cooling.heatPort);
+        connect(HeatingIn, stIn.port_a);
+        connect(stIn.port_b, steam.ports[1]);
+        connect(steam.ports[2], HeatingOut);
+        fromSteam.Q_flow = -Q_Reb*1000;
+        connect(fromSteam.port, steam.heatPort);
+        connect(refluxVessel.M[1], RefluxVessel);
+        connect(sump.M[1], Bottom);
+        RefluxFlow.L = 0;
+        RefluxFlow.p = TopPressure;
+        RefluxFlow.T = refluxVessel.T;
+        RefluxFlow.F = abs(R);
+        RefluxFlow.D = Medium.density(Medium.setState_pTX(TopPressure*1e5, refluxVessel.T + 273.15, refluxVessel.X));
+        RefluxFlow.H = 0;
+        for i in 1:NumberOfMeasuringPoints loop
+          Measurement[i].L = TrayLevel/1000;
+          Measurement[i].p = TopPressure;
+          Measurement[i].T = T_top + (T_down - T_top)*(MeasuringPointTrays[i] - 1)/max(1, Trays - 1);
+          Measurement[i].F = 0;
+          Measurement[i].D = Medium.density(Medium.setState_pTX(TopPressure*1e5, Measurement[i].T + 273.15, Xdown));
+          Measurement[i].H = 0;
+        end for;
+        annotation(Icon(graphics = {Line(points = {{-90, 0}, {-40, 0}}, color = {63, 63, 70}), Line(points = {{90, 60}, {40, 60}}, color = {63, 63, 70}), Line(points = {{90, -100}, {40, -100}}, color = {63, 63, 70}), Line(points = {{20, 110}, {20, 100}}, color = {63, 63, 70}), Line(points = {{60, 110}, {60, 100}}, color = {63, 63, 70}), Line(points = {{90, 120}, {60, 120}}, color = {63, 63, 70}), Line(points = {{-60, -110}, {-60, -90}}, color = {63, 63, 70}), Line(points = {{-20, -110}, {-20, -100}}, color = {63, 63, 70}), Line(points = {{-100, 80}, {-40, 80}}, color = {37, 99, 235}), Line(points = {{-100, 50}, {-40, 50}}, color = {37, 99, 235}), Line(points = {{90, 90}, {40, 90}}, color = {37, 99, 235}), Line(points = {{90, 30}, {40, 30}}, color = {37, 99, 235}), Line(points = {{90, -70}, {40, -70}}, color = {37, 99, 235}), Line(points = {{90, -20}, {40, -20}}, color = {37, 99, 235}), Rectangle(extent = {{-40, 100}, {40, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{40, 100}, {37, 105.7}, {28.3, 110.6}, {15.3, 113.9}, {0, 115}, {-15.3, 113.9}, {-28.3, 110.6}, {-37, 105.7}, {-40, 100}, {40, 100}}, color = {63, 63, 70}), Line(points = {{-40, 70}, {25, 70}}, color = {63, 63, 70}), Line(points = {{-25, 45}, {40, 45}}, color = {63, 63, 70}), Line(points = {{-40, 20}, {25, 20}}, color = {63, 63, 70}), Line(points = {{-25, -5}, {40, -5}}, color = {63, 63, 70}), Line(points = {{-40, -30}, {25, -30}}, color = {63, 63, 70}), Line(points = {{-25, -55}, {40, -55}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-40, 0}}, color = {63, 63, 70}), Line(points = {{40, 60}, {100, 60}}, color = {63, 63, 70}), Line(points = {{40, -100}, {100, -100}}, color = {63, 63, 70}), Line(points = {{60, 120}, {60, 100}, {100, 100}, {100, 120}}, color = {63, 63, 70}), Line(points = {{0, 115}, {0, 120}, {10, 120}}, color = {63, 63, 70}), Line(points = {{-60, -120}, {-60, -90}, {-20, -90}, {-20, -120}}, color = {63, 63, 70}), Text(extent = {{-40, -60}, {40, -90}}, textString = DynamicSelect("", String(xD, format = ".2f")), textColor = {37, 99, 235}), Text(extent = {{-150, 164}, {150, 134}}, textString = "%name")}));
+      end Column;
+    end Separators;
+
+    package Reactors "Reactors"
+      type ReactionScheme = enumeration(AB_C "A + B > C", AB_2C "A + B > 2C", A2B_C "A + 2B > C", A2B_2C "A + 2B > 2C", AB_CD "A + B > C + D", AB_C2D "A + B > C + 2D", A2B_CD "A + 2B > C + D", A2B_C2D "A + 2B > C + 2D") "A reactor's reaction scheme";
+
+      model StirredTankReactor "Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Nomosim.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant*xA*xB*exp(-ActivationEnergy/(R*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW"
+        replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium: a mixture of A, B, C, D, I (set by the net's NetMedium)";
+        parameter Real Volume(unit = "m3") = 1.0 "Volume of the tank";
+        parameter Real Height(unit = "m") = 1.0 "Height of the reactor";
+        parameter Real RateConstant(unit = "kg/(m3.s)") = 30 "Reaction constant of the reaction";
+        parameter Real RateConstantBack(unit = "kg/(m3.s)") = 0 "Reaction constant of the back reaction (0: none)";
+        parameter ReactionScheme Reaction = ReactionScheme.AB_C "Reaction scheme";
+        parameter Integer NumberOfPorts = 2 "Number of ports N";
+        parameter Real PortHeights[NumberOfPorts](each unit = "m") = zeros(NumberOfPorts) "Height of each port over the bottom";
+        parameter Integer NumberOfMeasuringPoints = 1 "Number of measuring points M";
+        parameter Real MeasuringPointHeights[NumberOfMeasuringPoints](each unit = "m") = zeros(NumberOfMeasuringPoints) "Height of each measuring point over the bottom";
+        parameter Real ActivationEnergy(unit = "kJ/kg") = 30.0 "Activation energy of the reaction";
+        parameter Real ActivationEnergyBack(unit = "kJ/kg") = 30.0 "Activation energy of the back reaction";
+        parameter Real ReactionEnthalpy(unit = "kJ/kg") = 0 "Reaction enthalpy per kg of A converted (negative: exothermic)";
+        parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature";
+        parameter Real PressureStart(unit = "bar") = 1.0 "Initial pressure of its gas cushion";
+        parameter Real LevelStart(unit = "%") = 20.0 "Initial level";
+        parameter Real xA_Start(unit = "kg/kg") = 0.0 "Initial mass fraction of A";
+        parameter Real xB_Start(unit = "kg/kg") = 0.0 "Initial mass fraction of B";
+        parameter Real xC_Start(unit = "kg/kg") = 0.0 "Initial mass fraction of C";
+        parameter Real xD_Start(unit = "kg/kg") = 0.0 "Initial mass fraction of D";
+        parameter Real xI_Start(unit = "kg/kg") = 1.0 "Initial mass fraction of I (inert)";
+        parameter Real FreeboardPercent(unit = "%") = 5.0 "Part of the volume it does not fill";
+        parameter Real HeelPercent(unit = "%") = 0.5 "Part of the volume that stays when it runs empty";
+        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/Height"));
+        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "MeasuringPointHeights/Height"));
+        Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow into the liquid in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealInput CatalystActivity(unit = "%", start = 100) "Activity of the catalyst 0..100 %" annotation(Placement(transformation(origin = {-50, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real level(unit = "m") = tank.level "Level";
+        Real T(unit = "degC") = tank.T "Temperature";
+        Real p_gas(unit = "bar") = tank.p_gas "Pressure of its gas cushion";
+        Real xA(unit = "kg/kg") = tank.X[1] "Mass fraction of A";
+        Real xB(unit = "kg/kg") = tank.X[2] "Mass fraction of B";
+        Real xC(unit = "kg/kg") = tank.X[3] "Mass fraction of C";
+        Real xD(unit = "kg/kg") = tank.X[4] "Mass fraction of D";
+        Real xI(unit = "kg/kg") = tank.X[5] "Mass fraction of I";
+        Real r(unit = "kg/(m3.s)") = RateConstant*xA*xB*exp(-ActivationEnergy/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) - RateConstantBack*xC*(if d > 0 then xD else 1)*exp(-ActivationEnergyBack/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) "Reaction rate: A converted per volume (the temperature in degC)";
+        Real Q_reaction(unit = "kW") = -ReactionEnthalpy*r*tank.V_liquid "Heat of its reaction";
+      protected
+        constant Real R = 8.314 "Gas constant of the rate";
+        parameter Real a = if Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 1 "B per A";
+        parameter Real c = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C then 2 else 1 "C per A";
+        parameter Real d = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD then 1 elseif Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_C2D or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 0 "D per A";
+        // (reactants of one molar mass, products of another: per kg of A, a kg of B; (1 + a)/(c + d) kg per mol share of C and D)
+        Vessels.StorageTank tank(redeclare package Medium = Medium, Volume = Volume, ShellLength = Height, Closed = true, PressureStart = PressureStart, NumberOfPorts = NumberOfPorts, PortHeights = PortHeights, NumberOfMeasuringPoints = NumberOfMeasuringPoints, MeasuringPointHeights = MeasuringPointHeights, LevelStart = LevelStart, TemperatureStart = TemperatureStart, XStart = {xA_Start, xB_Start, xC_Start, xD_Start, xI_Start}, FreeboardPercent = FreeboardPercent, HeelPercent = HeelPercent,
+          mXi_source = {-1, -a, c*(1 + a)/(c + d), d*(1 + a)/(c + d), 0}*r*tank.V_liquid, Q_inner = Q_reaction) "Its vessel";
+      equation
+        for i in 1:NumberOfPorts loop
+          connect(N[i], tank.N[i]);
+        end for;
+        for i in 1:NumberOfMeasuringPoints loop
+          connect(tank.M[i], M[i]);
+        end for;
+        connect(Q, tank.Q);
+        annotation(Icon(graphics = {Line(points = {{0, -100}, {0, -80}}, color = {37, 99, 235}), Line(points = {{-50, 100}, {-50, 89.1}}, color = {37, 99, 235}), Rectangle(extent = DynamicSelect({{-80, -80}, {80, -40}}, {{-80, -80}, {80, -80 + 150*min(1, max(0, level/Height))}}), lineColor = {147, 197, 253}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Line(points = {{-80, 70}, {-80, -80}, {80, -80}, {80, 70}}, color = {63, 63, 70}, thickness = 0.3), Line(points = {{80, 70}, {73.9, 79.6}, {56.6, 87.7}, {30.6, 93.1}, {0, 95}, {-30.6, 93.1}, {-56.6, 87.7}, {-73.9, 79.6}, {-80, 70}, {80, 70}}, color = {63, 63, 70}, thickness = 0.3), Line(points = {{0, 95}, {0, -50}}, color = {63, 63, 70}), Polygon(points = {{-45, -42}, {-3, -42}, {-3, -58}, {-45, -50}, {-45, -42}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{45, -42}, {3, -42}, {3, -58}, {45, -50}, {45, -42}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-78, 40}, {-6, 14}}, textString = DynamicSelect("", String(T, format = ".1f") + " °C"), textColor = {30, 64, 175}), Text(extent = {{-150, 154}, {150, 124}}, textString = "%name")}));
+      end StirredTankReactor;
+    end Reactors;
+
+    package Refrigeration "Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Nomosim.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve)"
+      model Evaporator "Evaporator of a refrigeration cycle: the refrigerant from P1 (below) to P2 (above) boils and is superheated by the service side (water, brine) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K boiling, KSinglePhase superheated) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it takes up"
+        replaceable package Medium_1 = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
+        replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side: water, brine (set by its net)";
+        parameter Integer Nodes = 20 "Cells of each side";
+        parameter Real Area(unit = "m2") = 1 "Exchange area";
+        parameter Real K(unit = "W/(m2.K)") = 720 "Heat transfer coefficient where the refrigerant boils or condenses";
+        parameter Real KSinglePhase(unit = "W/(m2.K)") = 215 "Heat transfer coefficient where it is vapour or liquid";
+        parameter Real VolumeP(unit = "l") = 2 "Volume of the refrigerant side";
+        parameter Real VolumeS(unit = "l") = 5 "Volume of the service side";
+        parameter Real ServiceKvs(unit = "m3/h") = 10 "Flow coefficient of the service side";
+        parameter Real PressureStart(unit = "bar") = 2.9 "Initial pressure of the refrigerant";
+        parameter Real EnthalpyStart(unit = "kJ/kg") = 330 "Initial specific enthalpy of the refrigerant, all cells: with the pressure, its charge";
+        parameter Real TemperatureStart(unit = "degC") = 12 "Initial temperature of the service side";
+        Modelica.Fluid.Interfaces.FluidPort_a P1(redeclare package Medium = Medium_1) "Refrigerant in" annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+        Modelica.Fluid.Interfaces.FluidPort_b P2(redeclare package Medium = Medium_1) "Refrigerant out" annotation(Placement(transformation(extent = {{-10, 90}, {10, 110}})));
+        Modelica.Fluid.Interfaces.FluidPort_a S1(redeclare package Medium = Medium_2) "Service side in" annotation(Placement(transformation(extent = {{-70, 40}, {-50, 60}})));
+        Modelica.Fluid.Interfaces.FluidPort_b S2(redeclare package Medium = Medium_2) "Service side out" annotation(Placement(transformation(extent = {{-70, -60}, {-50, -40}})));
+        Interfaces.RealOutput Q(unit = "kW") "Heat flow taken up in kW" annotation(Placement(transformation(extent = {{50, -10}, {70, 10}})));
+        Real p(unit = "bar") = pr/1e5 "Pressure of the refrigerant";
+        Real TSat(unit = "degC") = Medium_1.saturationTemperature(pr) - 273.15 "Its saturation temperature";
+        Real T[Nodes](each unit = "degC") "Temperature of the refrigerant, each cell from P1";
+        Real x[Nodes] "Its vapour quality, each cell: below 0 liquid, above 1 vapour";
+        Real TS[Nodes](each unit = "degC") "Temperature of the service side, each cell from S1";
+        Real Superheat(unit = "K") = T[Nodes] - TSat "Superheat at its outlet";
+        Real M(unit = "kg") = VolumeP/1000/Nodes*sum(d) "Refrigerant in it";
+        Real m_flow(unit = "kg/s") = P1.m_flow "Refrigerant flow in at P1";
+        Real m_flowS(unit = "kg/s") = mS "Flow of the service side, S1 to S2";
+      protected
+        parameter Real Vc = VolumeP/1000/Nodes "Volume of a refrigerant cell";
+        parameter Real Vs = VolumeS/1000/Nodes "Volume of a service cell";
+        parameter Real hS0 = Medium_2.specificEnthalpy_pTX(1e5, TemperatureStart + 273.15, Medium_2.reference_X);
+        Real pr(start = PressureStart*1e5, stateSelect = StateSelect.prefer) "Pressure of the refrigerant in Pa (one for all cells: no pressure drop)";
+        Real h[Nodes](each start = EnthalpyStart*1e3, each stateSelect = StateSelect.prefer) "Specific enthalpy of the refrigerant, each cell";
+        Medium_1.ThermodynamicState state[Nodes];
+        Medium_1.SaturationProperties sat;
+        Real hl = Medium_1.bubbleEnthalpy(sat) "Specific enthalpy of the saturated liquid";
+        Real hv = Medium_1.dewEnthalpy(sat) "Of the saturated vapour";
+        Real d[Nodes] "Density of each cell";
+        Real ddp[Nodes] "Its derivative by the pressure";
+        Real ddh[Nodes] "Its derivative by the enthalpy";
+        Real m[Nodes + 1] "Mass flow through each face, from P1";
+        Real H[Nodes + 1] "Enthalpy flow through each face";
+        Real Qc[Nodes] "Heat flow into each refrigerant cell";
+        Real hS[Nodes](each start = hS0, each stateSelect = StateSelect.prefer) "Specific enthalpy of the service side, each cell";
+        Medium_2.ThermodynamicState stateS[Nodes];
+        Real dS = Medium_2.density(stateS[1]) "(ponytail: the service side incompressible, its density that of its first cell)";
+        Real mS;
+        Real HS[Nodes + 1];
+      equation
+        sat = Medium_1.setSat_p(pr);
+        P1.p = pr;
+        P2.p = pr;
+        P1.m_flow = m[1];
+        P2.m_flow = -m[Nodes + 1];
+        P1.h_outflow = h[1];
+        P2.h_outflow = h[Nodes];
+        P1.Xi_outflow = inStream(P2.Xi_outflow);
+        P1.C_outflow = inStream(P2.C_outflow);
+        P2.Xi_outflow = inStream(P1.Xi_outflow);
+        P2.C_outflow = inStream(P1.C_outflow);
+        S1.Xi_outflow = inStream(S2.Xi_outflow);
+        S1.C_outflow = inStream(S2.C_outflow);
+        S2.Xi_outflow = inStream(S1.Xi_outflow);
+        S2.C_outflow = inStream(S1.C_outflow);
+        H[1] = Internal.upwind(m[1], inStream(P1.h_outflow), h[1]);
+        H[Nodes + 1] = Internal.upwind(m[Nodes + 1], h[Nodes], inStream(P2.h_outflow));
+        HS[1] = Internal.upwind(mS, inStream(S1.h_outflow), hS[1]);
+        HS[Nodes + 1] = Internal.upwind(mS, hS[Nodes], inStream(S2.h_outflow));
+        for i in 1:Nodes - 1 loop
+          H[i + 1] = Internal.upwind(m[i + 1], h[i], h[i + 1]);
+          HS[i + 1] = Internal.upwind(mS, hS[i], hS[i + 1]);
+        end for;
+        for i in 1:Nodes loop
+          state[i] = Medium_1.setState_phX(pr, h[i]);
+          d[i] = Medium_1.density(state[i]);
+          ddp[i] = Medium_1.density_derp_h(state[i]);
+          ddh[i] = Medium_1.density_derh_p(state[i]);
+          T[i] = Medium_1.temperature(state[i]) - 273.15;
+          stateS[i] = Medium_2.setState_phX(S1.p, hS[i], Medium_2.reference_X);
+          TS[i] = Medium_2.temperature(stateS[i]) - 273.15;
+          x[i] = (h[i] - hl)/(hv - hl);
+          Qc[i] = Area/Nodes*Modelica.Fluid.Utilities.regStep(x[i] - 1, KSinglePhase, Modelica.Fluid.Utilities.regStep(x[i], K, KSinglePhase, 0.1), 0.1)*(TS[Nodes + 1 - i] - T[i]);
+          // mass and energy of a refrigerant cell (U = M*h - V*p), of a service cell
+          Vc*(ddp[i]*der(pr) + ddh[i]*der(h[i])) = m[i] - m[i + 1];
+          Vc*(d[i]*der(h[i]) - der(pr)) = H[i] - H[i + 1] - h[i]*(m[i] - m[i + 1]) + Qc[i];
+          Vs*dS*der(hS[i]) = HS[i] - HS[i + 1] - Qc[Nodes + 1 - i];
+        end for;
+        mS = ServiceKvs/3600*sqrt(dS/100)*Modelica.Fluid.Utilities.regRoot(S1.p - S2.p, 100);
+        S1.m_flow = mS;
+        S2.m_flow = -mS;
+        S1.h_outflow = hS[1];
+        S2.h_outflow = hS[Nodes];
+        Q = sum(Qc)/1000;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Line(points = {{0, 90}, {0, 80}}, color = {63, 63, 70}), Rectangle(extent = {{-50, 80}, {50, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, 60}, {50, 60}}, color = {63, 63, 70}), Line(points = {{-50, -60}, {50, -60}}, color = {63, 63, 70}), Line(points = {{0, -60}, {0, 60}}, color = {63, 63, 70}), Line(points = {{-15, -40}, {15, -40}}, color = {63, 63, 70}), Line(points = {{-15, -20}, {15, -20}}, color = {63, 63, 70}), Line(points = {{-15, 0}, {15, 0}}, color = {63, 63, 70}), Line(points = {{-15, 20}, {15, 20}}, color = {63, 63, 70}), Line(points = {{-15, 40}, {15, 40}}, color = {63, 63, 70}), Text(extent = {{10, 125}, {150, 95}}, textString = DynamicSelect("", String(Q, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 159}, {150, 129}}, textString = "%name")}));
+      end Evaporator;
+
+      model Condenser "Condenser of a refrigeration cycle: the refrigerant from P1 (above) to P2 (below) is cooled, condensed and subcooled by the service side (heating water) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K condensing, KSinglePhase superheated or subcooled) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it gives off"
+        replaceable package Medium_1 = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
+        replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side: water, brine (set by its net)";
+        parameter Integer Nodes = 20 "Cells of each side";
+        parameter Real Area(unit = "m2") = 1 "Exchange area";
+        parameter Real K(unit = "W/(m2.K)") = 740 "Heat transfer coefficient where the refrigerant boils or condenses";
+        parameter Real KSinglePhase(unit = "W/(m2.K)") = 220 "Heat transfer coefficient where it is vapour or liquid";
+        parameter Real VolumeP(unit = "l") = 2 "Volume of the refrigerant side";
+        parameter Real VolumeS(unit = "l") = 5 "Volume of the service side";
+        parameter Real ServiceKvs(unit = "m3/h") = 10 "Flow coefficient of the service side";
+        parameter Real PressureStart(unit = "bar") = 11.6 "Initial pressure of the refrigerant";
+        parameter Real EnthalpyStart(unit = "kJ/kg") = 273.6 "Initial specific enthalpy of the refrigerant, all cells: with the pressure, its charge";
+        parameter Real TemperatureStart(unit = "degC") = 30 "Initial temperature of the service side";
+        Modelica.Fluid.Interfaces.FluidPort_a P1(redeclare package Medium = Medium_1) "Refrigerant in" annotation(Placement(transformation(extent = {{-10, 90}, {10, 110}})));
+        Modelica.Fluid.Interfaces.FluidPort_b P2(redeclare package Medium = Medium_1) "Refrigerant out" annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+        Modelica.Fluid.Interfaces.FluidPort_a S1(redeclare package Medium = Medium_2) "Service side in" annotation(Placement(transformation(extent = {{50, -60}, {70, -40}})));
+        Modelica.Fluid.Interfaces.FluidPort_b S2(redeclare package Medium = Medium_2) "Service side out" annotation(Placement(transformation(extent = {{50, 40}, {70, 60}})));
+        Interfaces.RealOutput Q(unit = "kW") "Heat flow given off in kW" annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}}, rotation = 180)));
+        Real p(unit = "bar") = pr/1e5 "Pressure of the refrigerant";
+        Real TSat(unit = "degC") = Medium_1.saturationTemperature(pr) - 273.15 "Its saturation temperature";
+        Real T[Nodes](each unit = "degC") "Temperature of the refrigerant, each cell from P1";
+        Real x[Nodes] "Its vapour quality, each cell: below 0 liquid, above 1 vapour";
+        Real TS[Nodes](each unit = "degC") "Temperature of the service side, each cell from S1";
+        Real Subcooling(unit = "K") = TSat - T[Nodes] "Subcooling at its outlet";
+        Real M(unit = "kg") = VolumeP/1000/Nodes*sum(d) "Refrigerant in it";
+        Real m_flow(unit = "kg/s") = P1.m_flow "Refrigerant flow in at P1";
+        Real m_flowS(unit = "kg/s") = mS "Flow of the service side, S1 to S2";
+      protected
+        parameter Real Vc = VolumeP/1000/Nodes "Volume of a refrigerant cell";
+        parameter Real Vs = VolumeS/1000/Nodes "Volume of a service cell";
+        parameter Real hS0 = Medium_2.specificEnthalpy_pTX(1e5, TemperatureStart + 273.15, Medium_2.reference_X);
+        Real pr(start = PressureStart*1e5, stateSelect = StateSelect.prefer) "Pressure of the refrigerant in Pa (one for all cells: no pressure drop)";
+        Real h[Nodes](each start = EnthalpyStart*1e3, each stateSelect = StateSelect.prefer) "Specific enthalpy of the refrigerant, each cell";
+        Medium_1.ThermodynamicState state[Nodes];
+        Medium_1.SaturationProperties sat;
+        Real hl = Medium_1.bubbleEnthalpy(sat) "Specific enthalpy of the saturated liquid";
+        Real hv = Medium_1.dewEnthalpy(sat) "Of the saturated vapour";
+        Real d[Nodes] "Density of each cell";
+        Real ddp[Nodes] "Its derivative by the pressure";
+        Real ddh[Nodes] "Its derivative by the enthalpy";
+        Real m[Nodes + 1] "Mass flow through each face, from P1";
+        Real H[Nodes + 1] "Enthalpy flow through each face";
+        Real Qc[Nodes] "Heat flow into each refrigerant cell";
+        Real hS[Nodes](each start = hS0, each stateSelect = StateSelect.prefer) "Specific enthalpy of the service side, each cell";
+        Medium_2.ThermodynamicState stateS[Nodes];
+        Real dS = Medium_2.density(stateS[1]) "(ponytail: the service side incompressible, its density that of its first cell)";
+        Real mS;
+        Real HS[Nodes + 1];
+      equation
+        sat = Medium_1.setSat_p(pr);
+        P1.p = pr;
+        P2.p = pr;
+        P1.m_flow = m[1];
+        P2.m_flow = -m[Nodes + 1];
+        P1.h_outflow = h[1];
+        P2.h_outflow = h[Nodes];
+        P1.Xi_outflow = inStream(P2.Xi_outflow);
+        P1.C_outflow = inStream(P2.C_outflow);
+        P2.Xi_outflow = inStream(P1.Xi_outflow);
+        P2.C_outflow = inStream(P1.C_outflow);
+        S1.Xi_outflow = inStream(S2.Xi_outflow);
+        S1.C_outflow = inStream(S2.C_outflow);
+        S2.Xi_outflow = inStream(S1.Xi_outflow);
+        S2.C_outflow = inStream(S1.C_outflow);
+        H[1] = Internal.upwind(m[1], inStream(P1.h_outflow), h[1]);
+        H[Nodes + 1] = Internal.upwind(m[Nodes + 1], h[Nodes], inStream(P2.h_outflow));
+        HS[1] = Internal.upwind(mS, inStream(S1.h_outflow), hS[1]);
+        HS[Nodes + 1] = Internal.upwind(mS, hS[Nodes], inStream(S2.h_outflow));
+        for i in 1:Nodes - 1 loop
+          H[i + 1] = Internal.upwind(m[i + 1], h[i], h[i + 1]);
+          HS[i + 1] = Internal.upwind(mS, hS[i], hS[i + 1]);
+        end for;
+        for i in 1:Nodes loop
+          state[i] = Medium_1.setState_phX(pr, h[i]);
+          d[i] = Medium_1.density(state[i]);
+          ddp[i] = Medium_1.density_derp_h(state[i]);
+          ddh[i] = Medium_1.density_derh_p(state[i]);
+          T[i] = Medium_1.temperature(state[i]) - 273.15;
+          stateS[i] = Medium_2.setState_phX(S1.p, hS[i], Medium_2.reference_X);
+          TS[i] = Medium_2.temperature(stateS[i]) - 273.15;
+          x[i] = (h[i] - hl)/(hv - hl);
+          Qc[i] = Area/Nodes*Modelica.Fluid.Utilities.regStep(x[i] - 1, KSinglePhase, Modelica.Fluid.Utilities.regStep(x[i], K, KSinglePhase, 0.1), 0.1)*(TS[Nodes + 1 - i] - T[i]);
+          // mass and energy of a refrigerant cell (U = M*h - V*p), of a service cell
+          Vc*(ddp[i]*der(pr) + ddh[i]*der(h[i])) = m[i] - m[i + 1];
+          Vc*(d[i]*der(h[i]) - der(pr)) = H[i] - H[i + 1] - h[i]*(m[i] - m[i + 1]) + Qc[i];
+          Vs*dS*der(hS[i]) = HS[i] - HS[i + 1] - Qc[Nodes + 1 - i];
+        end for;
+        mS = ServiceKvs/3600*sqrt(dS/100)*Modelica.Fluid.Utilities.regRoot(S1.p - S2.p, 100);
+        S1.m_flow = mS;
+        S2.m_flow = -mS;
+        S1.h_outflow = hS[1];
+        S2.h_outflow = hS[Nodes];
+        Q = -sum(Qc)/1000;
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 80}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {63, 63, 70}), Rectangle(extent = {{-50, 80}, {50, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, 80}, {50, -80}}, color = {63, 63, 70}), Line(points = {{-50, -80}, {50, 80}}, color = {63, 63, 70}), Line(points = {{-30, 80}, {-30, -80}}, color = {63, 63, 70}), Line(points = {{-10, 80}, {-10, -80}}, color = {63, 63, 70}), Line(points = {{10, 80}, {10, -80}}, color = {63, 63, 70}), Line(points = {{30, 80}, {30, -80}}, color = {63, 63, 70}), Text(extent = {{10, 125}, {150, 95}}, textString = DynamicSelect("", String(Q, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 159}, {150, 129}}, textString = "%name")}));
+      end Condenser;
+
+      model Compressor "Refrigerant compressor, of displacement type (reciprocating, scroll): it takes in at A its swept volume flow (NominalVolumeFlow at Speed 100 %) times its volumetric efficiency (from its clearance volume and the pressure ratio) at the density at A, and compresses it to the pressure at B with its isentropic efficiency (Efficiency); P its shaft power"
+        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by the net's NetMedium)";
+        parameter Real NominalVolumeFlow(unit = "m3/h") = 10 "Swept volume flow at 100 % speed";
+        parameter Real Efficiency(unit = "%") = 80 "Isentropic efficiency";
+        parameter Real Clearance(unit = "%") = 4 "Clearance volume, in % of the swept volume (re-expanding polytropic, n = 1.1)";
+        Interfaces.RealInput Speed(unit = "%", start = 100) "Speed 0..100 %" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) "Suction" annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+        Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Discharge" annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+        Interfaces.RealOutput P(unit = "kW") "Shaft power in kW" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+        Real h_in(unit = "kJ/kg") = inStream(A.h_outflow)/1000 "Specific enthalpy taken in";
+        Real h_is(unit = "kJ/kg") "Specific enthalpy at the pressure at B, isentropic";
+        Real h_out(unit = "kJ/kg") = B.h_outflow/1000 "Specific enthalpy at its outlet";
+        Real T_in(unit = "degC") = Medium.temperature(inlet) - 273.15 "Temperature taken in";
+        Real T_out(unit = "degC") = Medium.temperature(outlet) - 273.15 "Temperature at its outlet";
+        Real VolumetricEfficiency(unit = "1") = max(0, 1 - Clearance/100*((max(B.p, A.p)/max(A.p, 1e3))^(1/1.1) - 1)) "Of its swept volume, what it takes in";
+      protected
+        Medium.ThermodynamicState inlet;
+        Medium.ThermodynamicState outlet;
+      equation
+        inlet = Medium.setState_phX(A.p, inStream(A.h_outflow));
+        outlet = Medium.setState_phX(B.p, B.h_outflow);
+        A.m_flow + B.m_flow = 0;
+        A.m_flow = Nomosim.Internal.lim(Speed/100, 0, 1)*NominalVolumeFlow/3600*VolumetricEfficiency*Medium.density(inlet);
+        h_is*1000 = Medium.isentropicEnthalpy(B.p, inlet);
+        B.h_outflow = inStream(A.h_outflow) + noEvent(max(h_is*1000 - inStream(A.h_outflow), 0))/max(Efficiency/100, 0.01); // (no work back from a lower pressure at B: it is no turbine)
+        A.h_outflow = inStream(B.h_outflow);
+        A.Xi_outflow = inStream(B.Xi_outflow);
+        A.C_outflow = inStream(B.C_outflow);
+        B.Xi_outflow = inStream(A.Xi_outflow);
+        B.C_outflow = inStream(A.C_outflow);
+        P = m_flow*(h_out - h_in);
+        annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 80}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{0, -90}, {0, -80}}, color = {37, 99, 235}), Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if abs(Speed) > 1 then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-43.8, 67.9}, {68.9, 39.4}}, color = {63, 63, 70}), Line(points = {{-43.8, -67.9}, {68.9, -39.4}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Text(extent = {{15, -82}, {150, -112}}, textString = DynamicSelect("", String(P, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+      end Compressor;
+
+      model SuperheatIndicator "Superheat indicator of a refrigerant (TDI): its temperature above the saturation temperature at its pressure (negative: subcooled), from its measuring point's (Measure) temperature and pressure; PV in K"
+        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
+        parameter String FunctionCode = "TDI" "Its PCE task (DIN EN 62424)";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV(unit = "K") "Superheat in K" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Real TSat(unit = "degC") = Medium.saturationTemperature(Measure.p*1e5) - 273.15 "Saturation temperature at its pressure";
+      equation
+        PV = Measure.T - TSat;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "TDI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, format = ".1f") + " K"), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end SuperheatIndicator;
+
+      model SubcoolingIndicator "Subcooling indicator of a refrigerant (TDI): its temperature below the saturation temperature at its pressure (negative: superheated), from its measuring point's (Measure) temperature and pressure; PV in K"
+        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
+        parameter String FunctionCode = "TDI" "Its PCE task (DIN EN 62424)";
+        Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput PV(unit = "K") "Subcooling in K" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Real TSat(unit = "degC") = Medium.saturationTemperature(Measure.p*1e5) - 273.15 "Saturation temperature at its pressure";
+      equation
+        PV = TSat - Measure.T;
+        annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -55}}, color = {37, 99, 235}), Line(points = {{100, 40}, {37.6, 40}}, color = {37, 99, 235}), Ellipse(extent = {{-55, 55}, {55, -55}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 0}, {55, 0}}, color = {63, 63, 70}), Text(extent = {{-45, 42}, {45, 10}}, textString = "TDI"), Text(extent = {{-50, -8}, {50, -30}}, textString = DynamicSelect("", String(PV, format = ".1f") + " K"), textColor = {37, 99, 235}), Text(extent = {{-150, 89}, {150, 59}}, textString = "%name")}));
+      end SubcoolingIndicator;
+    end Refrigeration;
+  end Process;
+
+  package Thermal "Heat losses, a vessel's wall, radiators, rooms, buffer tanks, a heat pump, a combined heat and power unit, a water-heated stove and a combustion chamber: heat flows in kW as signals, to a part's Q; temperatures from a measuring point or an input"
+    model HeatLoss "Heat loss to the surroundings of a vessel, its wall or a line: Q = Q_In - UA*(T - TAmbient) in kW, T from its measuring point M; the loss takes Q below Q_In while T is above TAmbient. Q to a tank's Q, a WallCapacity's Q_In or an ElectricHeater's Power (a line's: a LongPipe loses its own); Q_In passes a jacket's or a heater's heat on, so that both reach one Q. TAmbient from a signal, or, open, its value in the properties"
+      parameter Real UA(unit = "W/K") = 5.0 "Heat transfer coefficient times area to the surroundings, in W/K: an insulation's conductivity times its area over its thickness (50 mm of mineral wool, 0.04 W/(m.K), on 4 m2: 3.2 W/K)";
+      Interfaces.MeasureIn M "Measuring point of what loses the heat: a tank's, a wall's (MW), a line's" annotation(Placement(transformation(origin = {-40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Q(unit = "kW") "Heat flow in kW, Q_In less the loss (to a tank's Q, a wall's Q_In)" annotation(Placement(transformation(origin = {40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      Interfaces.RealInput Q_In(unit = "kW", start = 0) "Heat passed on to Q in kW: a jacket's, a heater's" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealInput TAmbient(unit = "degC", start = 20) "Temperature of the surroundings in degC: a signal, or, open, its value in the properties" annotation(Placement(transformation(origin = {110, 0}, extent = {{-10, -10}, {10, 10}}, rotation = 180)));
+      Real Loss(unit = "kW") = UA/1000*(M.T - TAmbient) "The loss in kW, positive while warmer than the surroundings";
+    equation
+      Q = Q_In - Loss;
+      annotation(Icon(graphics = {Line(points = {{-40, 90}, {-40, 48}}, color = {37, 99, 235}), Line(points = {{40, 90}, {40, 48}}, color = {37, 99, 235}), Line(points = {{-100, 0}, {-50, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {50, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 48}, {80, 40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 40}, {80, 12}}, lineColor = {63, 63, 70}, fillColor = {253, 230, 138}, fillPattern = FillPattern.Solid), Line(points = {{-80, 12}, {-70, 40}, {-60, 12}, {-50, 40}, {-40, 12}, {-30, 40}, {-20, 12}, {-10, 40}, {0, 12}, {10, 40}, {20, 12}, {30, 40}, {40, 12}, {50, 40}, {60, 12}, {70, 40}, {80, 12}}, color = {63, 63, 70}), Line(points = {{-50, 6}, {-50, -28}}, color = {220, 38, 38}, thickness = 0.5), Polygon(points = {{-50, -40}, {-57, -26}, {-43, -26}, {-50, -40}}, lineColor = {220, 38, 38}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Line(points = {{0, 6}, {0, -28}}, color = {220, 38, 38}, thickness = 0.5), Polygon(points = {{0, -40}, {-7, -26}, {7, -26}, {0, -40}}, lineColor = {220, 38, 38}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Line(points = {{50, 6}, {50, -28}}, color = {220, 38, 38}, thickness = 0.5), Polygon(points = {{50, -40}, {43, -26}, {57, -26}, {50, -40}}, lineColor = {220, 38, 38}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Text(extent = {{-100, -45}, {100, -75}}, textString = DynamicSelect("", String(Loss, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -79}, {150, -109}}, textString = "%name")}));
+    end HeatLoss;
+
+    model WallCapacity "Heat capacity of a vessel's wall between a jacket and the contents: the wall takes Q_In (a jacket's heat, a HeatLoss's) and gives UA_inner*(T - T contents) to the contents (Q, to the tank's Q), so the heat reaches them later: Mass*cp*dT/dt = Q_In - Q. It starts at TemperatureStart: set it as the tank's. MW is the contents' measuring point (M) with the wall's temperature, for a jacket's or a HeatLoss's M"
+      parameter Real Mass(unit = "kg") = 200 "Mass of the wall (with a jacket: of the wall between it and the contents)";
+      parameter Real cp(unit = "kJ/(kg.K)") = 0.5 "Specific heat capacity of the wall (steel 0.5, glass 0.8)";
+      parameter Real UA_inner(unit = "W/K") = 1000 "Heat transfer coefficient times area from the wall to the contents, in W/K";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature at the start: as the tank's (its TemperatureStart)";
+      Interfaces.MeasureIn M "The contents' measuring point (the tank's)" annotation(Placement(transformation(origin = {-40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.MeasureOut MW "The contents' measuring point with the wall's temperature: for a jacket's or a HeatLoss's M" annotation(Placement(transformation(origin = {-40, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Q(unit = "kW") "Heat flow to the contents in kW (to the tank's Q)" annotation(Placement(transformation(origin = {40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      Interfaces.RealInput Q_In(unit = "kW", start = 0) "Heat into the wall in kW: a jacket's Q, a HeatLoss's (negative: a loss)" annotation(Placement(transformation(origin = {40, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      Real T(unit = "degC", start = TemperatureStart) "The wall's temperature";
+    equation
+      // (its state T started from its start value, not fixed: a snapshot's value restores it)
+      Mass*cp*der(T) = Q_In - Q;
+      Q = UA_inner/1000*(T - M.T);
+      MW.T = T;
+      MW.L = M.L;
+      MW.p = M.p;
+      MW.F = M.F;
+      MW.D = M.D;
+      MW.H = M.H;
+      annotation(Icon(graphics = {Line(points = {{-40, 90}, {-40, 22}}, color = {37, 99, 235}), Line(points = {{-40, -90}, {-40, -22}}, color = {37, 99, 235}), Line(points = {{40, 90}, {40, 22}}, color = {37, 99, 235}), Line(points = {{40, -90}, {40, -22}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 22}, {80, -22}}, lineColor = {63, 63, 70}, fillColor = {228, 228, 231}, fillPattern = FillPattern.Solid), Line(points = {{-80, -22}, {-60, 22}}, color = {63, 63, 70}), Line(points = {{-60, -22}, {-40, 22}}, color = {63, 63, 70}), Line(points = {{-40, -22}, {-20, 22}}, color = {63, 63, 70}), Line(points = {{-20, -22}, {0, 22}}, color = {63, 63, 70}), Line(points = {{0, -22}, {20, 22}}, color = {63, 63, 70}), Line(points = {{20, -22}, {40, 22}}, color = {63, 63, 70}), Line(points = {{40, -22}, {60, 22}}, color = {63, 63, 70}), Line(points = {{60, -22}, {80, 22}}, color = {63, 63, 70}), Line(points = {{0, -80}, {0, -36}}, color = {220, 38, 38}, thickness = 0.5), Polygon(points = {{0, -24}, {-7, -38}, {7, -38}, {0, -24}}, lineColor = {220, 38, 38}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Line(points = {{0, 26}, {0, 60}}, color = {220, 38, 38}, thickness = 0.5), Polygon(points = {{0, 72}, {-7, 58}, {7, 58}, {0, 72}}, lineColor = {220, 38, 38}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Text(extent = {{8, 62}, {100, 32}}, textString = DynamicSelect("", String(T, format = ".1f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+    end WallCapacity;
+
+    model Radiator "Radiator in a water line, A to B (Kvs): its water in Cells ideally mixed cells in a row, upwind either way; each gives the room Qn/Cells*(dT/dTr)^n, EN 442's law on its own excess dT over the room (TRoom; below it, it takes heat from the room). dTr such that it gives Qn at 75/65/20 degC at its nominal flow, Qn over 10 K (as Cells grows, 49.8 K, EN 442's logarithmic mean); Q in kW to a room's Q. Its heat follows its water, with the flow either way or none"
+      replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+      parameter Real Qn(unit = "kW") = 2.0 "Nominal heat output, at 75/65/20 degC (supply, return, room: EN 442)";
+      parameter Real n = 1.3 "Radiator exponent (EN 442): panel radiators 1.25 to 1.35, convectors up to 1.5";
+      parameter Integer Cells = 4 "Number of cells along it (3 to 5)";
+      parameter Real Volume(unit = "m3") = 0.01 "Its water content";
+      parameter Real Kvs(unit = "m3/h") = 2.0 "Flow coefficient";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature of its water at the start";
+      Interfaces.RealInput TRoom(unit = "degC", start = 20) "Temperature of the room in degC (a Room's T)" annotation(Placement(transformation(origin = {40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      Interfaces.RealOutput Q(unit = "kW") "Heat flow to the room in kW (to its Q)" annotation(Placement(transformation(origin = {-40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      Real TCells[Cells](each unit = "degC") = {water.Tn[i + 1] - 273.15 for i in 1:Cells} "Temperatures of its cells, from A to B";
+      Real T(unit = "degC") = noEvent(if m_flow >= 0 then TCells[Cells] else TCells[1]) "Temperature of the water leaving it: the return's";
+      Real TSupply(unit = "degC") = water.Tn[1] - 273.15 "Temperature of what flows in at A";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+    protected
+      parameter Real dTr(unit = "K") = Internal.radiatorExcess(Cells, n) "A cell's reference excess: Cells cells give Qn at 75/65/20 degC";
+      Real Qc[Cells](each unit = "kW") "Each cell's heat to the room (its slope 0 at the room's temperature: n above 1)";
+      Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = Cells, V = Volume, T_start = TemperatureStart + 273.15, Kv = Kvs, G = 0, Q_flow = -1000*Qc);
+    equation
+      connect(A, water.port_a);
+      connect(water.port_b, B);
+      // (the number of cells is Cells, not N: rumoca applies a modifier of n, the exponent, to an N
+      // as well)
+      for i in 1:Cells loop
+        Qc[i] = Qn/Cells*noEvent(if TCells[i] >= TRoom then ((TCells[i] - TRoom)/dTr)^n else -((TRoom - TCells[i])/dTr)^n);
+      end for;
+      Q = sum(Qc);
+      annotation(Icon(graphics = {Line(points = {{40, 90}, {40, 45}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-74, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {74, 0}}, color = {63, 63, 70}), Line(points = {{-40, 90}, {-40, 45}}, color = {37, 99, 235}), Rectangle(extent = {{-74, 45}, {-58, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-52, 45}, {-36, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 45}, {-14, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-8, 45}, {8, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{14, 45}, {30, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{36, 45}, {52, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{58, 45}, {74, -45}}, radius = 6, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.01 then {252, 165, 165} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-74, 0}}, color = {63, 63, 70}), Line(points = {{74, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{-66, 38}, {66, 38}}, color = {63, 63, 70}), Line(points = {{-66, -38}, {66, -38}}, color = {63, 63, 70}), Text(extent = {{-100, -52}, {100, -85}}, textString = DynamicSelect("", String(Q, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, -89}, {150, -119}}, textString = "%name")}));
+    end Radiator;
+
+    model Room "Room or building zone, lumped: one temperature T, C*dT/dt = Q + QGains - UA*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA"
+      parameter Real C(unit = "kJ/K") = 2000 "Heat capacity: the air's, the furniture's, the walls' inner layers (some 50 to 100 kJ/K a m2 of floor)";
+      parameter Real UA(unit = "W/K") = 150 "Loss coefficient to the outside, transmission and ventilation, in W/K";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature at the start";
+      Interfaces.RealInput Q(unit = "kW", start = 0) "Heating in kW: a radiator's Q" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+      Interfaces.RealInput QGains(unit = "kW", start = 0) "Internal gains in kW: people, devices, the sun" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+      Interfaces.RealInput TOutside(unit = "degC", start = 0) "Outside temperature in degC" annotation(Placement(transformation(origin = {0, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput T(unit = "degC", start = TemperatureStart) "Its temperature in degC" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.MeasureOut M "Its measuring point: its temperature" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+    equation
+      // (its state T started from its start value, not fixed: a snapshot's value restores it)
+      C*der(T) = Q + QGains - UA/1000*(T - TOutside);
+      M.T = T;
+      M.L = 0;
+      M.p = 1.01325;
+      M.F = 0;
+      M.D = 1.2;
+      M.H = 0;
+      annotation(Icon(graphics = {Line(points = {{-100, 40}, {-57.3, 40}}, color = {37, 99, 235}), Line(points = {{-100, -40}, {-70, -40}}, color = {37, 99, 235}), Line(points = {{0, 100}, {0, 85}}, color = {37, 99, 235}), Line(points = {{100, 40}, {57.3, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {70, -40}}, color = {37, 99, 235}), Polygon(points = {{-70, -80}, {-70, 30}, {0, 85}, {70, 30}, {70, -80}, {-70, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-15, -80}, {15, -35}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-60, 18}, {60, -22}}, textString = DynamicSelect("", String(T, format = ".1f") + " °C"), textColor = {30, 64, 175}), Text(extent = {{-150, -84}, {150, -114}}, textString = "%name")}));
+    end Room;
+
+    model BufferTank "Buffer tank, stratified: its water in Cells ideally mixed layers from A (bottom) to B (top), upwind either way: what is charged at B pushes the coldest water out at A, what is drawn at B leaves from the top (plug flow); a layer warmer than the one above it passes heat to it through MixingConductance (buoyancy); each layer loses UA/Cells to TAmbient; Heater (an electric heating rod, kW) heats the layer at HeaterHeight. TTop and TBottom out, every layer's temperature in T"
+      replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+      parameter Real Volume(unit = "m3") = 0.5 "Its water content";
+      parameter Integer Cells = 10 "Number of layers (10 to 20)";
+      parameter Real UA(unit = "W/K") = 2.5 "Loss coefficient to the surroundings, all of it, in W/K (500 l under 100 mm of insulation: some 2 to 3 W/K)";
+      parameter Real MixingConductance(unit = "W/K") = 500 "Buoyancy: heat conductance from a layer to the one above it while it is the warmer, in W/K";
+      parameter Real HeaterHeight(unit = "%") = 50 "Height of the heating rod, in % of the tank's from the bottom: its layer";
+      parameter Real Kvs(unit = "m3/h") = 50 "Flow coefficient of its connections (large: hardly a pressure loss)";
+      parameter Real TemperatureStart(unit = "degC") = 40.0 "Temperature of its water at the start";
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) "Bottom" annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Top" annotation(Placement(transformation(extent = {{-10, 90}, {10, 110}})));
+      Interfaces.RealInput Heater(unit = "kW", start = 0) "Electric heating rod in kW" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealInput TAmbient(unit = "degC", start = 20) "Temperature of the surroundings in degC" annotation(Placement(transformation(origin = {110, 0}, extent = {{-10, -10}, {10, 10}}, rotation = 180)));
+      Interfaces.RealOutput TTop(unit = "degC") "Temperature of the top layer in degC" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+      Interfaces.RealOutput TBottom(unit = "degC") "Temperature of the bottom layer in degC" annotation(Placement(transformation(extent = {{100, -70}, {120, -50}})));
+      Real T[Cells](each unit = "degC") = {water.Tn[i + 1] - 273.15 for i in 1:Cells} "Temperatures of its layers, from the bottom (A) to the top (B)";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A (bottom) to B (top)";
+      Real Energy(unit = "kWh") = sum(T)/Cells*Volume*4.18*1000/3600 "Heat held above 0 degC, in kWh (water's 4.18 kJ/(kg.K))";
+    protected
+      Real Qw[Cells](each unit = "W") "Heat into each layer";
+      Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = Cells, V = Volume, T_start = TemperatureStart + 273.15, Kv = Kvs, G = 0, Q_flow = Qw);
+    equation
+      connect(A, water.port_a);
+      connect(water.port_b, B);
+      for i in 1:Cells loop
+        Qw[i] = -UA/Cells*(T[i] - TAmbient) + (if max(0, min(HeaterHeight, 99.9))/100*Cells >= i - 1 and max(0, min(HeaterHeight, 99.9))/100*Cells < i then 1000*Heater else 0)
+          + (if i > 1 then MixingConductance*noEvent(max(T[i - 1] - T[i], 0)) else 0) - (if i < Cells then MixingConductance*noEvent(max(T[i] - T[i + 1], 0)) else 0);
+      end for;
+      TTop = T[Cells];
+      TBottom = T[1];
+      annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -85}}, color = {63, 63, 70}), Line(points = {{0, 90}, {0, 85}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-45, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {45, 0}}, color = {37, 99, 235}), Line(points = {{100, 60}, {45, 60}}, color = {37, 99, 235}), Line(points = {{100, -60}, {45, -60}}, color = {37, 99, 235}), Rectangle(extent = {{-45, 85}, {45, -85}}, radius = 25, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-43, 83}, {43, 0}}, radius = 23, lineColor = {252, 165, 165}, fillColor = {252, 165, 165}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-43, 0}, {43, -83}}, radius = 23, lineColor = {191, 219, 254}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-43, 20}, {43, -20}}, lineColor = {252, 165, 165}, fillColor = {191, 219, 254}, fillPattern = FillPattern.HorizontalCylinder), Text(extent = {{-42, 62}, {42, 34}}, textString = DynamicSelect("", String(TTop, format = ".0f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-42, -34}, {42, -62}}, textString = DynamicSelect("", String(TBottom, format = ".0f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-150, 144}, {150, 114}}, textString = "%name")}));
+    end BufferTank;
+
+    model CombinedHeatPower "Combined heat and power unit (an engine and its generator), phenomenological: while Run it burns fuel at Load (MinLoad to 100 %) of FuelPower, rising slowly from a start (RampTime: the cold engine spared) and falling at once; ElectricPower and ThermalPower at full load, in proportion to the fuel below it, the rest the exhaust's and the casing's. The heat warms the engine (EngineCapacity); its cooling thermostat (ThermostatTemperature, open over 10 K above it) passes it through the plate heat exchanger (UA) to the heating water in its line, A (return) to B (supply), Volume of it. It stops (Running 0) while its return is above MaxReturnTemperature or the engine above MaxEngineTemperature, until both are 5 K below; stopped, the hot engine still warms the water flowing through"
+      replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+      parameter Real ElectricPower(unit = "kW") = 5.0 "Electric power at full load";
+      parameter Real ThermalPower(unit = "kW") = 9.5 "Heat to the heating water at full load";
+      parameter Real FuelPower(unit = "kW") = 17.0 "The fuel's heat (lower heating value) at full load";
+      parameter Real FuelHeatingValue(unit = "kWh/l") = 10.0 "Lower heating value of the fuel, for FuelFlow (heating oil some 10 kWh/l)";
+      parameter Real MinLoad(unit = "%") = 50 "Lowest load it modulates down to";
+      parameter Real RampTime(unit = "s") = 600 "Time from a start to full load (95 %)";
+      parameter Real EngineCapacity(unit = "kJ/K") = 100 "Heat capacity of the engine and its cooling water (an engine of 150 kg with 10 l of coolant: some 100 kJ/K)";
+      parameter Real ThermostatTemperature(unit = "degC") = 80 "Cooling thermostat: starts to open, fully open 10 K above";
+      parameter Real UA(unit = "kW/K") = 1.0 "Plate heat exchanger from the engine's cooling water to the heating water, in kW/K";
+      parameter Real LossUA(unit = "W/K") = 10 "The engine's loss to its room (TAmbient 20 degC) while it is hot";
+      parameter Real MaxReturnTemperature(unit = "degC") = 60 "Highest return: above it the unit stops";
+      parameter Real MaxEngineTemperature(unit = "degC") = 98 "Highest engine temperature: above it the unit stops";
+      parameter Real Volume(unit = "m3") = 0.005 "Its heating water";
+      parameter Real Kvs(unit = "m3/h") = 4.0 "Flow coefficient of its heating water line";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature of the engine and its water at the start";
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) "Return" annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Supply" annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      Interfaces.BooleanInput Run "Run: start and keep running (while not stopped by its own protection)" annotation(Placement(transformation(origin = {-60, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput Load(unit = "%", start = 100) "Load in % (held between MinLoad and 100 %)" annotation(Placement(transformation(origin = {0, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.BooleanOutput Running "Running: Run and not stopped by its protection" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+      Interfaces.RealOutput P(unit = "kW") "Electric power in kW" annotation(Placement(transformation(origin = {-60, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Q(unit = "kW") "Heat to the heating water in kW" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Fuel(unit = "kW") "The fuel's heat in kW" annotation(Placement(transformation(origin = {60, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Real TEngine(unit = "degC", start = TemperatureStart) "Temperature of the engine and its cooling water";
+      Real Rate(start = 0) "Its load as it runs, 0..1 of full load";
+      Real FuelFlow(unit = "l/h") = Fuel/FuelHeatingValue "Fuel in l/h";
+      Real TReturn(unit = "degC") = water.Tn[1] - 273.15 "Temperature of what flows in at A";
+      Real T(unit = "degC") = water.Tn[3] - 273.15 "Temperature at its outlet B: the supply's";
+      Real Opening = Nomosim.Internal.lim((TEngine - ThermostatTemperature)/10, 0, 1) "The thermostat's opening, 0..1";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+    protected
+      Real target "Load it goes to, 0..1";
+      Modelica.Blocks.Logical.Hysteresis protection(uLow = -5, uHigh = 0, pre_y_start = false) "Its protection: on above a limit, off 5 K below both";
+      Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = 2, V = Volume, T_start = TemperatureStart + 273.15, Kv = Kvs, G = 0, Q_flow = {500*Q, 500*Q});
+    equation
+      connect(A, water.port_a);
+      connect(water.port_b, B);
+      protection.u = max(TReturn - MaxReturnTemperature, TEngine - MaxEngineTemperature);
+      Running = Run and not protection.y;
+      target = if Running then Nomosim.Internal.lim(Load, MinLoad, 100)/100 else 0;
+      // (up as a first order lag reaching 95 % in RampTime; down within seconds: the fuel is cut)
+      der(Rate) = (target - Rate)/noEvent(if target > Rate then max(RampTime/3, 0.01) else 2);
+      Fuel = FuelPower*Rate;
+      P = ElectricPower*Rate;
+      // (its loss at a running temperature, 5 K above the thermostat, made good: ThermalPower reaches the water)
+      EngineCapacity*der(TEngine) = (ThermalPower + LossUA/1000*(ThermostatTemperature - 15))*Rate - Q - LossUA/1000*(TEngine - 20);
+      Q = UA*Opening*(TEngine - (water.Tn[2] + water.Tn[3])/2 + 273.15);
+      annotation(Icon(graphics = {Line(points = {{-60, 100}, {-60, 70}}, color = {124, 58, 237}), Line(points = {{0, 100}, {0, 70}}, color = {37, 99, 235}), Line(points = {{100, 60}, {90, 60}}, color = {124, 58, 237}), Line(points = {{-60, -90}, {-60, -70}}, color = {37, 99, 235}), Line(points = {{0, -90}, {0, -70}}, color = {37, 99, 235}), Line(points = {{60, -90}, {60, -70}}, color = {37, 99, 235}), Rectangle(extent = {{-90, 70}, {90, -70}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-75, 45}, {10, -45}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Running then {253, 230, 138} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-60, 45}, {-60, 55}}, color = {63, 63, 70}), Line(points = {{-40, 45}, {-40, 55}}, color = {63, 63, 70}), Line(points = {{-20, 45}, {-20, 55}}, color = {63, 63, 70}), Line(points = {{-5, 45}, {-5, 55}}, color = {63, 63, 70}), Ellipse(extent = {{20, 35}, {80, -35}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{25, 25}, {75, -25}}, textString = "G"), Line(points = {{10, 0}, {20, 0}}, color = {63, 63, 70}), Text(extent = {{-88, -48}, {88, -68}}, textString = DynamicSelect("", String(P, format = ".1f") + " kWel  " + String(Q, format = ".1f") + " kWth"), textColor = {37, 99, 235}), Text(extent = {{-150, 154}, {150, 124}}, textString = "%name")}));
+    end CombinedHeatPower;
+
+    model WoodStove "Water-heated log stove, phenomenological: while Fire burns it gives NominalPower times Power (%: its air) to its body, the fire rising within TIgnition and dying down within TBurnout once Fire goes off (the embers); the body (BodyCapacity, its steel and fire bricks) gives the room UARoom*(TBody - TRoom) and the water jacket UAWater*(TBody - its water), which flows from A (return) to B (supply), Volume of it. Both coefficients such that at nominal power the body is at BodyTemperature and the water at 60 degC gets WaterPower: without flow the jacket's water heats up (above 100 degC the safety valve's business: not modelled)"
+      replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+      parameter Real NominalPower(unit = "kW") = 10.0 "Its nominal heat output, room and water together";
+      parameter Real WaterPower(unit = "kW") = 6.0 "Its water jacket's share at nominal power, the water at 60 degC";
+      parameter Real BodyTemperature(unit = "degC") = 250 "Temperature of its body at nominal power";
+      parameter Real BodyCapacity(unit = "kJ/K") = 130 "Heat capacity of its body: steel and fire bricks (120 kg of steel, 80 kg of bricks: some 130 kJ/K)";
+      parameter Real TIgnition(unit = "s") = 600 "Time for the fire to get going (63 %)";
+      parameter Real TBurnout(unit = "s") = 1800 "Time for it to die down once Fire is off (63 %): the embers";
+      parameter Real Volume(unit = "m3") = 0.01 "Water in its jacket";
+      parameter Real Kvs(unit = "m3/h") = 3.0 "Flow coefficient of its water jacket";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Temperature of its body and water at the start";
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) "Return" annotation(Placement(transformation(extent = {{-110, -50}, {-90, -30}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Supply" annotation(Placement(transformation(extent = {{90, -50}, {110, -30}})));
+      Interfaces.BooleanInput Fire "Fire: lit and fed with wood" annotation(Placement(transformation(origin = {-60, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput Power(unit = "%", start = 100) "Burning rate in % of nominal (its air)" annotation(Placement(transformation(origin = {0, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput TRoom(unit = "degC", start = 20) "Temperature of the room in degC (a Room's T)" annotation(Placement(transformation(origin = {60, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput QRoom(unit = "kW") "Heat to the room in kW (to a Room's QGains)" annotation(Placement(transformation(origin = {-40, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput QWater(unit = "kW") "Heat to the water in kW" annotation(Placement(transformation(origin = {40, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput TWater(unit = "degC") "Temperature of the water in its jacket, at its outlet, in degC: for its pump's thermostat (it reads the stove's water also while nothing flows)" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Real TBody(unit = "degC", start = TemperatureStart) "Temperature of its body";
+      Real Firepower(unit = "kW", start = 0) "Heat of the fire into its body";
+      Real T(unit = "degC") = water.Tn[3] - 273.15 "Temperature at its outlet B: the supply's";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+    protected
+      parameter Real UAWater(unit = "kW/K") = WaterPower/max(BodyTemperature - 60, 1) "Body to water";
+      parameter Real UARoom(unit = "kW/K") = (NominalPower - WaterPower)/max(BodyTemperature - 20, 1) "Body to room";
+      Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = 2, V = Volume, T_start = TemperatureStart + 273.15, Kv = Kvs, G = 0, Q_flow = {500*QWater, 500*QWater});
+    equation
+      connect(A, water.port_a);
+      connect(water.port_b, B);
+      der(Firepower) = (if Fire then NominalPower*Nomosim.Internal.lim(Power, 0, 100)/100 - Firepower else -Firepower)/max(if Fire then TIgnition else TBurnout, 0.01);
+      BodyCapacity*der(TBody) = Firepower - QRoom - QWater;
+      TWater = T;
+      QRoom = UARoom*(TBody - TRoom);
+      QWater = UAWater*(TBody - (water.Tn[2] + water.Tn[3])/2 + 273.15);
+      annotation(Icon(graphics = {Line(points = {{-90, -40}, {-70, -40}}, color = {63, 63, 70}), Line(points = {{90, -40}, {70, -40}}, color = {63, 63, 70}), Line(points = {{-60, 100}, {-60, 90}}, color = {124, 58, 237}), Line(points = {{0, 100}, {0, 90}}, color = {37, 99, 235}), Line(points = {{60, 100}, {60, 90}}, color = {37, 99, 235}), Line(points = {{-40, -90}, {-40, -80}}, color = {37, 99, 235}), Line(points = {{40, -90}, {40, -80}}, color = {37, 99, 235}), Line(points = {{100, 40}, {70, 40}}, color = {37, 99, 235}), Rectangle(extent = {{-70, 90}, {70, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 70}, {50, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Firepower > 0.5 then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-20, -5}, {-25, 15}, {-10, 35}, {-5, 20}, {5, 45}, {15, 25}, {25, 10}, {20, -5}, {-20, -5}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Firepower > 0.5 then {253, 230, 138} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, -30}, {70, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Line(points = {{-100, -40}, {-70, -40}}, color = {63, 63, 70}), Line(points = {{70, -40}, {100, -40}}, color = {63, 63, 70}), Text(extent = {{-70, -55}, {70, -78}}, textString = DynamicSelect("", String(T, format = ".0f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-150, 154}, {150, 124}}, textString = "%name")}));
+    end WoodStove;
+
+    model HeatPump "Air-to-water heat pump, phenomenological: while Run its heat to the water and its electric power follow its map, the datasheet's points over the air's temperature (rows, TAirPoints) and the supply's (columns, TSupplyPoints: its outlet's), bilinear between them and on along the edge cells beyond; the heat rises within TStart after a start (the refrigerant cycle) and stops at once. It stops (Running 0) while its supply is above MaxSupplyTemperature or the air below MinAirTemperature, until 5 K inside. The water flows from A (return) to B (supply), Volume of it in its condenser; defrosting as the datasheet's points hold it (EN 14511 includes it)"
+      replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
+      parameter Real TAirPoints[:](each unit = "degC") = {-7, 2, 10} "The map's air temperatures, rising";
+      parameter Real TSupplyPoints[:](each unit = "degC") = {35, 50} "The map's supply temperatures, rising";
+      parameter Real HeatMap[size(TAirPoints, 1), size(TSupplyPoints, 1)](each unit = "kW") = [8.87, 7.79; 11.2, 9.84; 15.41, 13.54] "Heat to the water at each air (row) and supply (column) temperature";
+      parameter Real PowerMap[size(TAirPoints, 1), size(TSupplyPoints, 1)](each unit = "kW") = [2.96, 3.79; 3.05, 3.91; 3.06, 3.92] "Electric power at each air (row) and supply (column) temperature";
+      parameter Real TStart(unit = "s") = 60 "Time constant of the heat after a start (the refrigerant cycle getting going)";
+      parameter Real MaxSupplyTemperature(unit = "degC") = 60 "Highest supply: above it it stops";
+      parameter Real MinAirTemperature(unit = "degC") = -15 "Lowest air temperature: below it it stops";
+      parameter Real Volume(unit = "m3") = 0.002 "Its heating water (in its condenser)";
+      parameter Real Kvs(unit = "m3/h") = 6.0 "Flow coefficient of its heating water side";
+      parameter Real TemperatureStart(unit = "degC") = 30.0 "Temperature of its water at the start";
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) "Return" annotation(Placement(transformation(extent = {{-110, -50}, {-90, -30}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) "Supply" annotation(Placement(transformation(extent = {{90, -50}, {110, -30}})));
+      Interfaces.BooleanInput Run "Run: its compressor on (while not stopped by its own protection)" annotation(Placement(transformation(origin = {-60, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealInput TAir(unit = "degC", start = 2) "Temperature of the air it takes its heat from, in degC" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+      Interfaces.BooleanOutput Running "Running: Run and not stopped by its protection" annotation(Placement(transformation(extent = {{100, 50}, {120, 70}})));
+      Interfaces.RealOutput Q(unit = "kW") "Heat to the water in kW" annotation(Placement(transformation(origin = {-20, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput P(unit = "kW") "Electric power in kW" annotation(Placement(transformation(origin = {40, -100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Real Rate(start = 0) "Its output as it runs, 0..1";
+      Real T(unit = "degC") = water.Tn[3] - 273.15 "Temperature at its outlet B: the supply's";
+      Real TReturn(unit = "degC") = water.Tn[1] - 273.15 "Temperature of what flows in at A";
+      Real COP = Q/max(P, 0.01) "Coefficient of performance: its heat over its electric power";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+    protected
+      Modelica.Blocks.Logical.Hysteresis protection(uLow = -5, uHigh = 0, pre_y_start = false) "Its protection: on beyond a limit, off 5 K inside both";
+      Internal.HeatExchangerChannel water(redeclare package Medium = Medium, N = 2, V = Volume, T_start = TemperatureStart + 273.15, Kv = Kvs, G = 0, Q_flow = {500*Q, 500*Q});
+    equation
+      connect(A, water.port_a);
+      connect(water.port_b, B);
+      protection.u = max(T - MaxSupplyTemperature, MinAirTemperature - TAir);
+      Running = Run and not protection.y;
+      der(Rate) = ((if Running then 1 else 0) - Rate)/noEvent(if Running then max(TStart, 0.01) else 2);
+      Q = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, HeatMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
+      P = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
+      annotation(Icon(graphics = {Line(points = {{-90, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{90, -40}, {80, -40}}, color = {63, 63, 70}), Line(points = {{-60, 100}, {-60, 80}}, color = {124, 58, 237}), Line(points = {{-100, 40}, {-80, 40}}, color = {37, 99, 235}), Line(points = {{100, 60}, {80, 60}}, color = {124, 58, 237}), Line(points = {{-20, -90}, {-20, -80}}, color = {37, 99, 235}), Line(points = {{40, -90}, {40, -80}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-65, 65}, {5, -5}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Running then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-50, 52}, {-38, 56}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-8, 8}, {-4, 20}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-52, 8}, {-40, 4}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-8, 52}, {-20, 56}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, -30}, {80, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Line(points = {{-100, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{80, -40}, {100, -40}}, color = {63, 63, 70}), Text(extent = {{10, 60}, {78, 30}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{10, 25}, {78, -5}}, textString = DynamicSelect("", "COP " + String(COP, format = ".2f")), textColor = {37, 99, 235}), Text(extent = {{-150, 154}, {150, 124}}, textString = "%name")}));
+    end HeatPump;
+
+    model CombustionChamber "Combustion chamber in a gas line, A to B (Kvs): the gas (the net's medium: air, a flue gas) takes the fuel's heat Q in kW, a Burner's; an ideally mixed volume, its temperature the outlet's. The fuel's own mass is left out (a few % of the air's); PressureStart the line's"
+      replaceable package Medium = Modelica.Media.Air.DryAirNasa constrainedby Modelica.Media.Interfaces.PartialMedium "Medium: a gas (set by the net's NetMedium)";
+      parameter Real Volume(unit = "m3") = 0.1 "Volume";
+      parameter Real Kvs(unit = "m3/h") = 100 "Flow coefficient: from a pressure loss dp (Pa) at a mass flow m_flow (kg/s) and a density rho (kg/m3), 3600*m_flow/sqrt(rho*dp/100)";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Initial temperature";
+      parameter Real PressureStart(unit = "bar") = 1.01325 "Initial pressure: in a gas line its line's (a liquid's follows at once)";
+      Interfaces.RealInput Q(unit = "kW", start = 0) "Heat of the fuel in kW: a Burner's Q" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+      Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+      Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+      Real T(unit = "degC") = volume.medium.T - 273.15 "Temperature in it and at its outlet";
+      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
+      Real dP(unit = "bar") = (A.p - B.p)/1e5 "Pressure loss";
+    protected
+      Internal.KvResistance inlet(redeclare package Medium = Medium, Kv = Kvs);
+      Modelica.Fluid.Vessels.ClosedVolume volume(redeclare package Medium = Medium, V = Volume, T_start = TemperatureStart + 273.15, p_start = PressureStart*1e5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial);
+      Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow heating;
+    equation
+      connect(A, inlet.port_a);
+      connect(inlet.port_b, volume.ports[1]);
+      connect(volume.ports[2], B);
+      heating.Q_flow = Q*1000;
+      connect(heating.port, volume.heatPort);
+      annotation(Icon(graphics = {Line(points = {{0, -90}, {0, -40}}, color = {37, 99, 235}), Line(points = {{-90, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{90, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{-100, 0}, {-80, 0}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Polygon(points = {{-80, 40}, {40, 40}, {80, 18}, {80, -18}, {40, -40}, {-80, -40}, {-80, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-55, 0}, {-50, 14}, {-36, 24}, {-16, 22}, {0, 13}, {16, 17}, {55, 0}, {16, -17}, {0, -13}, {-16, -22}, {-36, -24}, {-50, -14}, {-55, 0}}, lineColor = {234, 88, 12}, fillColor = DynamicSelect({255, 255, 255}, if Q > 0.1 then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{0, -40}, {0, -90}}, color = {63, 63, 70}), Text(extent = {{-100, 82}, {100, 50}}, textString = DynamicSelect("", String(T, format = ".0f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-150, 116}, {150, 86}}, textString = "%name")}));
+    end CombustionChamber;
+  end Thermal;
+
+  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive)"
+    package Drives "Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed"
+      type InitialValue = enumeration(Closed "Closed", Open "Open") "A valve drive's position at the start";
+
+      model ValveDrive "Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose"
+        parameter Real HighLimit(unit = "%") = 95 "Pre-limit switch Hi";
+        parameter Real LowLimit(unit = "%") = 5 "Pre-limit switch Lo";
+        parameter InitialValue InitialPosition = InitialValue.Closed "Position at the start";
+        Interfaces.BooleanInput Open "1: open, 0: close" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.RealInput TOpen(unit = "s", start = 10) "Time to open fully" annotation(Placement(transformation(extent = {{-120, -32}, {-100, -12}})));
+        Interfaces.RealInput TClose(unit = "s", start = 10) "Time to close fully" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.RealOutput Y(unit = "%", start = if InitialPosition == InitialValue.Open then 100 else 0) "Position 0..100 % (to the valve's Position, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsOpen "Limit switch: fully open" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput Hi "Pre-limit switch: open, at HighLimit" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput Lo "Pre-limit switch: closed, at LowLimit" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Interfaces.BooleanOutput IsClosed "Limit switch: fully closed" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+      equation
+        der(Y) = if Open and Y < 100 then 100/max(TOpen, 0.01) elseif not Open and Y > 0 then -100/max(TClose, 0.01) else 0;
+        IsOpen = Y >= 99.999;
+        IsClosed = Y <= 0.001;
+        Hi = Y >= HighLimit;
+        Lo = Y <= LowLimit;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-55, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -22}, {-65, -22}, {-65, -24}}, color = {63, 63, 70}), Polygon(points = {{-65, -13}, {-70, -24}, {-60, -24}, {-65, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end ValveDrive;
+
+      model ValveDriveOpenClose "Valve drive with open and close commands: Open opens, Close closes; both or neither: it stays"
+        parameter Real HighLimit(unit = "%") = 95 "Pre-limit switch Hi";
+        parameter Real LowLimit(unit = "%") = 5 "Pre-limit switch Lo";
+        parameter InitialValue InitialPosition = InitialValue.Closed "Position at the start";
+        Interfaces.BooleanInput Open "Open" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.BooleanInput Close "Close" annotation(Placement(transformation(extent = {{-120, 12}, {-100, 32}})));
+        Interfaces.RealInput TOpen(unit = "s", start = 10) "Time to open fully" annotation(Placement(transformation(extent = {{-120, -32}, {-100, -12}})));
+        Interfaces.RealInput TClose(unit = "s", start = 10) "Time to close fully" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.RealOutput Y(unit = "%", start = if InitialPosition == InitialValue.Open then 100 else 0) "Position 0..100 % (to the valve's Position, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsOpen "Limit switch: fully open" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput Hi "Pre-limit switch: open, at HighLimit" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput Lo "Pre-limit switch: closed, at LowLimit" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Interfaces.BooleanOutput IsClosed "Limit switch: fully closed" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+      equation
+        der(Y) = if Open and not Close and Y < 100 then 100/max(TOpen, 0.01) elseif Close and not Open and Y > 0 then -100/max(TClose, 0.01) else 0;
+        IsOpen = Y >= 99.999;
+        IsClosed = Y <= 0.001;
+        Hi = Y >= HighLimit;
+        Lo = Y <= LowLimit;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-55, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -22}, {-65, -22}, {-65, -24}}, color = {63, 63, 70}), Polygon(points = {{-65, -13}, {-70, -24}, {-60, -24}, {-65, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end ValveDriveOpenClose;
+
+      model ValveDrivePulse "Valve drive with open, close and stop pulses: a rising edge of Open opens, of Close closes, of Stop stops it where it is"
+        parameter Real HighLimit(unit = "%") = 95 "Pre-limit switch Hi";
+        parameter Real LowLimit(unit = "%") = 5 "Pre-limit switch Lo";
+        parameter InitialValue InitialPosition = InitialValue.Closed "Position at the start";
+        Interfaces.BooleanInput Open "Open (rising edge)" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.BooleanInput Close "Close (rising edge)" annotation(Placement(transformation(extent = {{-120, 12}, {-100, 32}})));
+        Interfaces.BooleanInput Stop "Stop (rising edge)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput TOpen(unit = "s", start = 10) "Time to open fully" annotation(Placement(transformation(extent = {{-120, -32}, {-100, -12}})));
+        Interfaces.RealInput TClose(unit = "s", start = 10) "Time to close fully" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.RealOutput Y(unit = "%", start = if InitialPosition == InitialValue.Open then 100 else 0) "Position 0..100 % (to the valve's Position, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsOpen "Limit switch: fully open" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput Hi "Pre-limit switch: open, at HighLimit" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput Lo "Pre-limit switch: closed, at LowLimit" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Interfaces.BooleanOutput IsClosed "Limit switch: fully closed" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+        Integer dir(start = 0, fixed = true) "Moving: 1 opening, -1 closing, 0 still";
+      equation
+        when edge(Open) then
+          dir = 1;
+        elsewhen edge(Close) then
+          dir = -1;
+        elsewhen edge(Stop) then
+          dir = 0;
+        end when;
+        der(Y) = if dir > 0 and Y < 100 then 100/max(TOpen, 0.01) elseif dir < 0 and Y > 0 then -100/max(TClose, 0.01) else 0;
+        IsOpen = Y >= 99.999;
+        IsClosed = Y <= 0.001;
+        Hi = Y >= HighLimit;
+        Lo = Y <= LowLimit;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-55, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -22}, {-65, -22}, {-65, -24}}, color = {63, 63, 70}), Polygon(points = {{-65, -13}, {-70, -24}, {-60, -24}, {-65, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end ValveDrivePulse;
+
+      model ValvePositioner "Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow"
+        parameter Real HighLimit(unit = "%") = 95 "Pre-limit switch Hi";
+        parameter Real LowLimit(unit = "%") = 5 "Pre-limit switch Lo";
+        parameter InitialValue InitialPosition = InitialValue.Closed "Position at the start";
+        Interfaces.RealInput Value(unit = "%", start = 0) "Position set point 0..100 %" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.RealInput TOpen(unit = "s", start = 10) "Time to open fully" annotation(Placement(transformation(extent = {{-120, -32}, {-100, -12}})));
+        Interfaces.RealInput TClose(unit = "s", start = 10) "Time to close fully" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.RealOutput Y(unit = "%", start = if InitialPosition == InitialValue.Open then 100 else 0) "Position 0..100 % (to the valve's Position, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsOpen "Limit switch: fully open" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput Hi "Pre-limit switch: open, at HighLimit" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput Lo "Pre-limit switch: closed, at LowLimit" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Interfaces.BooleanOutput IsClosed "Limit switch: fully closed" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+      equation
+        der(Y) = max(-100/max(TClose, 0.01), min(100/max(TOpen, 0.01), (Nomosim.Internal.lim(Value, 0, 100) - Y)/0.1));
+        IsOpen = Y >= 99.999;
+        IsClosed = Y <= 0.001;
+        Hi = Y >= HighLimit;
+        Lo = Y <= LowLimit;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-55, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -22}, {-65, -22}, {-65, -24}}, color = {63, 63, 70}), Polygon(points = {{-65, -13}, {-70, -24}, {-60, -24}, {-65, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end ValvePositioner;
+
+      model PumpDrive "Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen"
+        Interfaces.BooleanInput Run "1: run, 0: stop" annotation(Placement(transformation(extent = {{-117, 38}, {-103, 52}})));
+        Interfaces.BooleanInput Dir "Direction: 0 forwards, 1 backwards (switched only while it stands)" annotation(Placement(transformation(extent = {{-117, 23}, {-103, 37}})));
+        Interfaces.BooleanInput Speed(start = true) "1: full speed, 0: low speed LowSpeed" annotation(Placement(transformation(extent = {{-117, 8}, {-103, 22}})));
+        Interfaces.RealInput LowSpeed(unit = "%", start = 50) "Low speed 0..100 %" annotation(Placement(transformation(extent = {{-117, -7}, {-103, 7}})));
+        Interfaces.RealInput TUp(unit = "s", start = 1) "Run-up time, standstill to full speed" annotation(Placement(transformation(extent = {{-117, -37}, {-103, -23}})));
+        Interfaces.RealInput TDown(unit = "s", start = 1) "Run-down time, full speed to standstill" annotation(Placement(transformation(extent = {{-117, -52}, {-103, -38}})));
+        Interfaces.RealOutput Y(unit = "%", start = 0) "Speed -100..100 %, negative backwards (to the pump's Speed, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsRunning "Running feedback: at the speed chosen" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput IsReverse "Direction feedback: 1 backwards" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput AtFullSpeed "Speed feedback: at full speed" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Boolean back(start = false) "Turning backwards: Dir as it was when it last stood";
+      protected
+        Real target(unit = "%") = (if back then -1 else 1)*(if Run then (if Speed then 100 else Nomosim.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
+        parameter Real still = 0.1 "Standing: its speed below this, in %";
+      equation
+        back = if abs(Y) < still then Dir else pre(back) "(a latch: its direction changes while it stands)";
+        // (away from standstill within TUp, towards it within TDown; still at its target)
+        der(Y) = if Y < target - 1e-3 then (if Y >= 0 then 100/max(TUp, 0.01) else 100/max(TDown, 0.01)) elseif Y > target + 1e-3 then (if Y > 0 then -100/max(TDown, 0.01) else -100/max(TUp, 0.01)) else 0;
+        IsRunning = Run and abs(Y - target) < 0.01;
+        AtFullSpeed = abs(Y) >= 99.99;
+        IsReverse = back;
+        annotation(Icon(graphics = {Line(points = {{-103, 45}, {-100, 45}}, color = {124, 58, 237}), Line(points = {{-103, 30}, {-100, 30}}, color = {124, 58, 237}), Line(points = {{-103, 15}, {-100, 15}}, color = {124, 58, 237}), Line(points = {{-103, 0}, {-100, 0}}, color = {37, 99, 235}), Line(points = {{-103, -30}, {-100, -30}}, color = {37, 99, 235}), Line(points = {{-103, -45}, {-100, -45}}, color = {37, 99, 235}), Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-65, 13}, {-52, 13}, {-42, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -30}, {-70, -30}, {-70, -24}}, color = {63, 63, 70}), Polygon(points = {{-70, -13}, {-75, -24}, {-65, -24}, {-70, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PumpDrive;
+
+      model PumpDrivePulse "Pump drive with start and stop pulses: a rising edge of Start runs it, of Stop stops it; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen"
+        Interfaces.BooleanInput Start "Start (rising edge)" annotation(Placement(transformation(extent = {{-117, 38}, {-103, 52}})));
+        Interfaces.BooleanInput Stop "Stop (rising edge)" annotation(Placement(transformation(extent = {{-117, 23}, {-103, 37}})));
+        Interfaces.BooleanInput Dir "Direction: 0 forwards, 1 backwards (switched only while it stands)" annotation(Placement(transformation(extent = {{-117, 8}, {-103, 22}})));
+        Interfaces.BooleanInput Speed(start = true) "1: full speed, 0: low speed LowSpeed" annotation(Placement(transformation(extent = {{-117, -7}, {-103, 7}})));
+        Interfaces.RealInput LowSpeed(unit = "%", start = 50) "Low speed 0..100 %" annotation(Placement(transformation(extent = {{-117, -22}, {-103, -8}})));
+        Interfaces.RealInput TUp(unit = "s", start = 1) "Run-up time, standstill to full speed" annotation(Placement(transformation(extent = {{-117, -37}, {-103, -23}})));
+        Interfaces.RealInput TDown(unit = "s", start = 1) "Run-down time, full speed to standstill" annotation(Placement(transformation(extent = {{-117, -52}, {-103, -38}})));
+        Interfaces.RealOutput Y(unit = "%", start = 0) "Speed -100..100 %, negative backwards (to the pump's Speed, below it)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        Interfaces.BooleanOutput IsRunning "Running feedback: at the speed chosen" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanOutput IsReverse "Direction feedback: 1 backwards" annotation(Placement(transformation(extent = {{100, 12}, {120, 32}})));
+        Interfaces.BooleanOutput AtFullSpeed "Speed feedback: at full speed" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
+        Boolean on(start = false, fixed = true) "Running, or running up";
+        Boolean back(start = false) "Turning backwards: Dir as it was when it last stood";
+      protected
+        Real target(unit = "%") = (if back then -1 else 1)*(if on then (if Speed then 100 else Nomosim.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
+        parameter Real still = 0.1 "Standing: its speed below this, in %";
+      equation
+        when edge(Start) then
+          on = true;
+        elsewhen edge(Stop) then
+          on = false;
+        end when;
+        back = if abs(Y) < still then Dir else pre(back) "(a latch: its direction changes while it stands)";
+        // (away from standstill within TUp, towards it within TDown; still at its target)
+        der(Y) = if Y < target - 1e-3 then (if Y >= 0 then 100/max(TUp, 0.01) else 100/max(TDown, 0.01)) elseif Y > target + 1e-3 then (if Y > 0 then -100/max(TDown, 0.01) else -100/max(TUp, 0.01)) else 0;
+        IsRunning = on and abs(Y - target) < 0.01;
+        AtFullSpeed = abs(Y) >= 99.99;
+        IsReverse = back;
+        annotation(Icon(graphics = {Line(points = {{-103, 45}, {-100, 45}}, color = {124, 58, 237}), Line(points = {{-103, 30}, {-100, 30}}, color = {124, 58, 237}), Line(points = {{-103, 15}, {-100, 15}}, color = {124, 58, 237}), Line(points = {{-103, 0}, {-100, 0}}, color = {124, 58, 237}), Line(points = {{-103, -15}, {-100, -15}}, color = {37, 99, 235}), Line(points = {{-103, -30}, {-100, -30}}, color = {37, 99, 235}), Line(points = {{-103, -45}, {-100, -45}}, color = {37, 99, 235}), Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {-80, 46}}, color = {63, 63, 70}), Polygon(points = {{-80, 54}, {-84, 44}, {-76, 44}, {-80, 54}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -10}, {28, -10}}, color = {63, 63, 70}), Polygon(points = {{36, -10}, {26, -6}, {26, -14}, {36, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-75, -10}, {-65, 13}, {-52, 13}, {-42, 38}, {-15, 38}, {5, -10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-100, -30}, {-70, -30}, {-70, -24}}, color = {63, 63, 70}), Polygon(points = {{-70, -13}, {-75, -24}, {-65, -24}, {-70, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, -45}, {-5, -45}, {-5, -24}}, color = {63, 63, 70}), Polygon(points = {{-5, -13}, {-10, -24}, {0, -24}, {-5, -13}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{40, 30}, {98, 4}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PumpDrivePulse;
+    end Drives;
+
+    package Control "Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit"
+      type Selection = enumeration(Min "The smaller input", Max "The larger input") "What a Selector lets through";
+
+      type TableInterpolation = enumeration(Linear "Linear between two points", Previous "The point before: steps", Nearest "The nearer point") "A table's value between its points";
+
+      type TableExtrapolation = enumeration(Hold "The end's value", Linear "The end segment's line on") "A table's value beyond its ends";
+
+      model PIDController "PID controller: Y = Kp*(e + integral of e/Tn + Tv*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic"
+        parameter Real Kp = 1.0 "Gain: % of output per unit of PV";
+        parameter Real Tn(unit = "s") = 10.0 "Integral time (0: no integral part, a P or PD controller)";
+        parameter Real Tv(unit = "s") = 0.0 "Derivative time (0: no derivative part); it acts on PV, so a step of SP does not kick";
+        parameter Real FilterRatio = 10.0 "Derivative filter: a lag of Tv/FilterRatio on the derivative part";
+        parameter Boolean DirectActing = false "false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve)";
+        parameter Real YMin(unit = "%") = 0.0 "Lower limit of Y";
+        parameter Real YMax(unit = "%") = 100.0 "Upper limit of Y";
+        parameter Real YStart(unit = "%") = 0.0 "The integral part at the start; without one (Tn = 0) the output's bias";
+        Interfaces.RealInput SP "Set point, in the unit of PV" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Process value" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput FF(unit = "%", start = 0) "Feedforward, added to the output, in % of it" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanInput Manual "1: manual, Y follows YManual; 0: automatic" annotation(Placement(transformation(origin = {-60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealInput YManual(unit = "%", start = 0) "Output in manual" annotation(Placement(transformation(origin = {-20, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Hold(start = false) "1: Y holds what it was as Hold came (from the start: YStart), the integral part stands; released, Y goes on from there, bumpless (a measurement's Fault). Manual beats Hold" annotation(Placement(transformation(origin = {20, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Y(unit = "%") "Output YMin..YMax (to a positioner's Value, a valve's Position, a pump's Speed)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Real e = (if DirectActing then -1 else 1)*(SP - PV) "Deviation, as it acts on the output";
+        Real P(unit = "%") = Kp*e "Proportional part";
+        Real I(unit = "%") = integral + offset "Integral part; in manual it follows, while held it stands, so that the change back is bumpless";
+        Real D(unit = "%") "Derivative part";
+      protected
+        parameter Real TTrack(unit = "s") = 0.1 "In manual the integral part follows the manual output within this time";
+        parameter Real Kaw(unit = "1/s") = if Tn > 0 then 1/Tn else 0 "At a limit the integral part is led back at this rate";
+        parameter Real Ki(unit = "1/s") = if Tn > 0 then Kp/Tn else 0 "Gain of the integral part";
+        parameter Real TFilter(unit = "s") = if Tv > 0 then max(Tv/max(FilterRatio, 1e-6), 1e-3) else 1 "Lag of the derivative part (without one: any, not a stiff one)";
+        parameter Real pv0(fixed = false) "PV at the start";
+        Real x(start = 0) "PV's change since, as the derivative part's lag has it";
+        Real v(unit = "%") = P + I + D + FF "The output before its limits";
+        Real limited(unit = "%") = max(YMin, min(YMax, v)) "The output within its limits";
+        Real hand(unit = "%") = max(YMin, min(YMax, YManual)) "The manual output within the limits";
+        Boolean holding = Hold and not Manual "Held: Hold, and not in manual";
+        Real integral(unit = "%", start = YStart) "The integral part, less its offset";
+        discrete Real offset(unit = "%", start = 0) "What a release of the hold set the integral part by";
+        discrete Real held(unit = "%", start = 0) "The output held";
+      equation
+        // (the derivative part: of PV as it acts, through a lag of Tv/FilterRatio; of PV less what
+        // it is at the start, so that it starts at 0 (rumoca: an initial equation x = PV fails beside a plant;
+        // OpenModelica: an equation pv0 = PV in a when-equation fails where PV hangs on Y algebraically))
+        der(x) = (-(if DirectActing then -1 else 1)*(PV - pv0) - x)/TFilter;
+        D = Kp*Tv*(-(if DirectActing then -1 else 1)*(PV - pv0) - x)/TFilter;
+        // (the integral part: in manual it follows what makes the automatic output YManual. Past a
+        // limit it is led back within its own time Tn (back-calculation, smooth: stopping it there by
+        // a switch chatters where the proportional part falls while it rises): it then rests where
+        // the output less the proportional part is the limit, so Y stays at the limit while the
+        // deviation keeps its sign, however it shrinks, and leaves it as it turns. Without an integral
+        // time it is a bias, and stays what it is)
+        der(integral) = if Manual then (hand - v)/TTrack elseif holding then 0 else Ki*e + Kaw*(limited - v);
+        // (held: the output as the hold came, its value before that instant; from the start YStart. At
+        // the release the integral part is set, by its offset, so that the output goes on from the
+        // held value with PV as it is then, whatever PV did meanwhile (rumoca: a reinit of the
+        // integral beside a plant fails its initialization, even one that never comes))
+        when {initial() and holding, edge(holding)} then
+          held = if initial() then max(YMin, min(YMax, YStart)) else pre(Y);
+        end when;
+        when pre(holding) and not holding then
+          offset = held - pre(P) - pre(D) - pre(FF) - pre(integral);
+        end when;
+        Y = if Manual then hand elseif holding then held else limited;
+      initial equation
+        pv0 = PV;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-8, -40}}, color = {63, 63, 70}), Polygon(points = {{0, -40}, {-10, -36}, {-10, -44}, {0, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-68, -40}, {-68, -12}, {-14, 34}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{8, 50}, {96, 12}}, textString = DynamicSelect("PID", if Tn > 0 and Tv > 0 then "PID" elseif Tn > 0 then "PI" elseif Tv > 0 then "PD" else "P"), visible = DynamicSelect(true, true)), Text(extent = {{8, 6}, {96, -22}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{8, -26}, {96, -52}}, textString = DynamicSelect("", if Manual then "manual" elseif Hold then "hold" else ""), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PIDController;
+
+      model TwoPointController "Two-point controller: On as PV falls below SP - Hysteresis/2, off as it rises above SP + Hysteresis/2, between them as it was (heating); with DirectActing on above, off below (cooling)"
+        parameter Real Hysteresis = 1.0 "Width of the band around SP in which it stays as it is, in the unit of PV";
+        parameter Boolean DirectActing = false "false: on while PV is low (heating); true: on while PV is high (cooling)";
+        Interfaces.RealInput SP "Set point, in the unit of PV" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Process value" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput On "On" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y(unit = "%") "100 % while On, else 0" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      protected
+        Modelica.Blocks.Logical.OnOffController onOff(bandwidth = Hysteresis, pre_y_start = false);
+      equation
+        onOff.reference = (if DirectActing then -1 else 1)*SP;
+        onOff.u = (if DirectActing then -1 else 1)*PV;
+        On = onOff.y;
+        Y = if On then 100 else 0;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if On then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-75, 28}, {20, 28}, {20, -28}, {75, -28}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-20, 28}, {-20, -28}, {20, -28}}, color = {63, 63, 70}, thickness = 0.5), Polygon(points = {{20, 5}, {15, 15}, {25, 15}, {20, 5}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-20, -5}, {-25, -15}, {-15, -15}, {-20, -5}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end TwoPointController;
+
+      model SplitRange "Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above)"
+        parameter Real Split(unit = "%") = 50.0 "Where the one range ends and the other begins";
+        parameter Real DeadBand(unit = "%") = 0.0 "Around Split neither output moves; negative: the ranges overlap by it";
+        Interfaces.RealInput U(unit = "%") "Input 0..100 % (a controller's Y)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y1(unit = "%") "Output of the lower range: 100 % at U = 0, 0 from Split - DeadBand/2" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y2(unit = "%") "Output of the upper range: 0 up to Split + DeadBand/2, 100 % at U = 100" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+        Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, -35}, {75, -35}}, color = {63, 63, 70}), Line(points = {{-75, 35}, {-5, -35}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{5, -35}, {75, 35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-45, 55}, {45, 30}}, textString = DynamicSelect("", String(Y1, format = ".0f") + " | " + String(Y2, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SplitRange;
+
+      model Selector "Selector: the smaller (Select Min) or the larger (Max) of its two inputs goes through, for an override control; U2Selected tells which"
+        parameter Selection Select = Selection.Min "Min: the smaller input goes through; Max: the larger";
+        Interfaces.RealInput U1 "First input" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput U2 "Second input" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y "The input selected" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput U2Selected "1: U2 is through, 0: U1" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        Real ahead = if Select == Selection.Min then U1 - U2 else U2 - U1 "U2 before U1, by this much";
+      equation
+        Y = U1 - (if Select == Selection.Min then 1 else -1)*max(ahead, 0);
+        // (a latch: equal inputs, or within a rounding of each other, leave it as it was)
+        U2Selected = if ahead > 1e-6 then true elseif ahead < -1e-6 then false else pre(U2Selected);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 40}, {-45, 40}}, color = {63, 63, 70}), Line(points = {{-100, -40}, {-45, -40}}, color = {63, 63, 70}), Ellipse(extent = {{-49, 44}, {-41, 36}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-49, -36}, {-41, -44}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{6, 4}, {14, -4}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{10, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-45, 40}, {10, 0}}, if U2Selected then {{-45, -40}, {10, 0}} else {{-45, 40}, {10, 0}}), color = {63, 63, 70}, thickness = 0.5), Text(extent = {{20, 52}, {96, 18}}, textString = DynamicSelect("MIN", if Select == Selection.Min then "MIN" else "MAX"), visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Selector;
+
+      model RatioStation "Ratio station: Y = Ratio*U + Bias, a flow's set point from another flow; its Ratio set here or connected"
+        parameter Real Bias = 0.0 "Added to the output";
+        Interfaces.RealInput U "Input (the flow that leads)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput Ratio(start = 1) "Ratio of Y to U" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Y "Ratio*U + Bias (the set point of the flow that follows)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      equation
+        Y = Ratio*U + Bias;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-8, -40}}, color = {63, 63, 70}), Polygon(points = {{0, -40}, {-10, -36}, {-10, -44}, {0, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-14, 34}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-80, -40}, {-14, -8}}, color = {63, 63, 70}), Text(extent = {{8, 50}, {96, 12}}, textString = DynamicSelect("", "× " + String(Ratio, significantDigits = 3)), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{8, 6}, {96, -22}}, textString = DynamicSelect("", String(Y, significantDigits = 4)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end RatioStation;
+
+      model LeadLag "Lead-lag: K*(1 + TLead*s)/(1 + TLag*s), for a dynamic feedforward; a step of U jumps to K*TLead/TLag of it and settles at K. At rest at the start"
+        parameter Real K = 1.0 "Gain";
+        parameter Real TLead(unit = "s") = 10.0 "Lead time (0: a lag alone)";
+        parameter Real TLag(unit = "s") = 5.0 "Lag time, above 0";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "Output" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      protected
+        discrete Real u0(start = 0) "U at the start";
+        Modelica.Blocks.Continuous.FirstOrder lag(k = 1, T = max(TLag, 1e-6), initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0);
+      equation
+        // (the lag carries U's change since the start, from 0: rumoca: a lag started at rest by
+        // der(y) = 0 behind a plant's state takes that state's start value away)
+        when initial() then
+          u0 = U;
+        end when;
+        lag.u = U - u0;
+        Y = K*(u0 + lag.y + TLead*(U - u0 - lag.y)/max(TLag, 1e-6));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {22, -40}}, color = {63, 63, 70}), Polygon(points = {{30, -40}, {20, -36}, {20, -44}, {30, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-65, -40}, {-65, 36}, {-58, 20}, {-48, 8}, {-34, 0}, {-14, -4}, {16, -5}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-65, -5}, {16, -5}}, color = {161, 161, 170}), Text(extent = {{34, 30}, {96, 4}}, textString = "1+T s"), Line(points = {{38, 0}, {92, 0}}, color = {63, 63, 70}), Text(extent = {{34, -4}, {96, -30}}, textString = "1+T s"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LeadLag;
+
+      model DeadTime "Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start"
+        parameter Real T(unit = "s") = 1.0 "Dead time";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input, T earlier" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Real lin__w "What leaves it (as it runs: its delayed input; a linearization cuts the dead time open here and gives it)";
+        Real lin__z = U "What enters it (a linearization reads it)";
+      protected
+        Modelica.Blocks.Nonlinear.FixedDelay delayed(delayTime = max(T, 1e-6)) "(none, T = 0: a microsecond, the delay asks for one above 0)";
+      equation
+        delayed.u = U;
+        // (a dead time passes no small change on at once: a linearization has it cut open,
+        // Internal.CutDeadTimes set for its compile, gives lin__w and reads lin__z, and closes it again
+        // in its analysis)
+        if Nomosim.Internal.CutDeadTimes then
+          Y = lin__w;
+        else
+          lin__w = delayed.y;
+          Y = delayed.y;
+        end if;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {72, -40}}, color = {63, 63, 70}), Polygon(points = {{80, -40}, {70, -36}, {70, -44}, {80, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-55, -40}, {-55, 25}, {60, 25}}, color = {161, 161, 170}), Line(points = {{-80, -40}, {5, -40}, {5, 25}, {60, 25}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-50, -10}, {0, -10}}, color = {63, 63, 70}), Polygon(points = {{0, -10}, {-9, -6}, {-9, -14}, {0, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{10, 15}, {96, -15}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DeadTime;
+
+      model SetpointRamp "Set point ramp: Y follows U, rising at most by RateUp and falling at most by RateDown a second; at the start at U, or at YStart and from there to U"
+        parameter Real RateUp(unit = "1/s") = 1.0 "Fastest rise of Y, in units of U a second";
+        parameter Real RateDown(unit = "1/s") = 1.0 "Fastest fall of Y, in units of U a second";
+        parameter Boolean StartAtInput = true "true: Y starts at U; false: at YStart, and runs to U from there";
+        parameter Real YStart = 0.0 "Y at the start, with StartAtInput false";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input, its rate of change limited" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      protected
+        discrete Real u0(start = 0) "U at the start (with StartAtInput false: 0)";
+        Modelica.Blocks.Nonlinear.SlewRateLimiter limiter(Rising = max(RateUp, 1e-9), Falling = -max(RateDown, 1e-9), Td = 0.01, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = if StartAtInput then 0 else YStart);
+      equation
+        // (the limiter carries U's change since the start, from 0 (with StartAtInput false: U, from
+        // YStart): rumoca: a limiter started at rest by der(y) = 0 behind a plant's state takes that
+        // state's start value away)
+        when initial() then
+          u0 = if StartAtInput then U else 0;
+        end when;
+        limiter.u = U - u0;
+        Y = u0 + limiter.y;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -35}, {-60, -35}, {-60, 35}, {30, 35}, {30, -35}, {80, -35}}, color = {161, 161, 170}), Line(points = {{-80, -35}, {-60, -35}, {-15, 35}, {30, 35}, {75, -35}, {80, -35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-40, 20}, {40, -8}}, textString = DynamicSelect("", String(Y, significantDigits = 4)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SetpointRamp;
+
+      model LookupTable1D "Characteristic curve: Y from U by a table, the values Table over the rising points X; between two points linear, in steps or the nearer point's (Interpolation), beyond the ends the end's value or the end segment's line on (Extrapolation)"
+        parameter Real X[:] = {0, 50, 100} "Points of U, rising";
+        parameter Real Table[size(X, 1)] = {0, 50, 100} "Y at each point";
+        parameter TableInterpolation Interpolation = TableInterpolation.Linear "Between two points: linear, the point before (steps) or the nearer point";
+        parameter TableExtrapolation Extrapolation = TableExtrapolation.Hold "Beyond the ends: the end's value, or the end segment's line on";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The table's value at U" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      equation
+        assert(Nomosim.Internal.rising(X), "LookupTable1D: its points X must rise (a point twice is a step)");
+        Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LookupTable1D;
+
+      model LookupTable2D "Characteristic map: Y from U1 and U2 by a table, the values Table over the rising points X1 (its rows) and X2 (its columns), bilinear in between; beyond the edges the edge's value or the edge cell's surface on (Extrapolation)"
+        parameter Real X1[:] = {0, 100} "Points of U1, rising: the table's rows";
+        parameter Real X2[:] = {0, 100} "Points of U2, rising: the table's columns";
+        parameter Real Table[size(X1, 1), size(X2, 1)] = [0, 50; 50, 100] "Y at each pair of points";
+        parameter TableExtrapolation Extrapolation = TableExtrapolation.Hold "Beyond the edges: the edge's value, or the edge cell's surface on";
+        Interfaces.RealInput U1 "First input: along the table's rows" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput U2 "Second input: along the table's columns" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y "The table's value at U1 and U2" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      equation
+        assert(Nomosim.Internal.rising(X1) and Nomosim.Internal.rising(X2), "LookupTable2D: its points X1 and X2 must rise");
+        Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {70, 0}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, 1] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Line(points = DynamicSelect({{-70, -20}, {70, 20}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, integer((size(X2, 1) + 1)/2)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Line(points = DynamicSelect({{-70, 0}, {70, 40}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, size(X2, 1)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LookupTable2D;
+    end Control;
+
+    package Logic "Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out"
+      model LimitSwitch "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run"
+        parameter Real UpperLimit = 90.0 "Above switches on above it, in the unit of U";
+        parameter Real LowerLimit = 10.0 "Below switches on below it, in the unit of U";
+        parameter Real Hysteresis = 1.0 "An output switches back once U is this far inside its limit, in the unit of U; above 0 (a switch without one chatters)";
+        parameter Boolean UseUpperLimit = true "Switch Above at UpperLimit (false: Above stays 0); set before a run";
+        parameter Boolean UseLowerLimit = true "Switch Below at LowerLimit (false: Below stays 0); set before a run";
+        Interfaces.RealInput U "The signal watched" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Above "1 above UpperLimit, until U is below UpperLimit - Hysteresis" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Below "1 below LowerLimit, until U is above LowerLimit + Hysteresis" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        assert(Hysteresis > 0, "LimitSwitch: its Hysteresis must be above 0 (a switch without one chatters)");
+        // (latches on their last values: within the hysteresis as they were; a side switched off
+        // without its relations, so it makes no events)
+        Above = if UseUpperLimit then (if U > UpperLimit then true elseif U < UpperLimit - Hysteresis then false else pre(Above)) else false;
+        Below = if UseLowerLimit then (if U < LowerLimit then true elseif U > LowerLimit + Hysteresis then false else pre(Below)) else false;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 0}, {-79.6, 10.9}, {-74.2, 21}, {-68.8, 29.7}, {-63.3, 36.4}, {-57.9, 40.6}, {-52.5, 42}, {-47.1, 40.6}, {-41.7, 36.4}, {-36.2, 29.7}, {-30.8, 21}, {-25.4, 10.9}, {-20, 0}, {-14.6, -10.9}, {-9.2, -21}, {-3.8, -29.7}, {1.7, -36.4}, {7.1, -40.6}, {12.5, -42}, {17.9, -40.6}, {23.3, -36.4}, {28.8, -29.7}, {34.2, -21}, {39.6, -10.9}, {45, 0}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-90, 25}, {50, 25}}, color = {63, 63, 70}, pattern = LinePattern.Dash, visible = DynamicSelect(true, UseUpperLimit)), Line(points = {{-90, -25}, {50, -25}}, color = {63, 63, 70}, pattern = LinePattern.Dash, visible = DynamicSelect(true, UseLowerLimit)), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Above then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Below then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LimitSwitch;
+
+      model Latch "Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState"
+        parameter Boolean ResetPriority = true "Set and Reset at once: true, Reset wins (Q 0); false, Set wins (Q 1)";
+        parameter Boolean InitialState = false "Q at the start, until Set or Reset";
+        Interfaces.BooleanInput Set "1: Q becomes 1" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.BooleanInput Reset "1: Q becomes 0" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Q(start = InitialState, fixed = true) "The state held" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      equation
+        Q = if ResetPriority then (if Reset then false elseif Set then true else pre(Q)) else (if Set then true elseif Reset then false else pre(Q));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-92, 56}, {-30, 24}}, textString = DynamicSelect("S", if ResetPriority then "S" else "S1"), visible = DynamicSelect(true, true)), Text(extent = {{-92, -24}, {-30, -56}}, textString = DynamicSelect("R1", if ResetPriority then "R1" else "R"), visible = DynamicSelect(true, true)), Text(extent = {{40, 16}, {92, -16}}, textString = "Q"), Rectangle(extent = {{-18, 18}, {18, -18}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Q then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Latch;
+
+      model OnDelay "On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows"
+        parameter Real T(unit = "s") = 5.0 "Delay time";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Y "The input, delayed" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealOutput Remaining(unit = "s") "Time left until Y follows U, in s (0 while it does)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        discrete Real rose(unit = "s", start = 0, fixed = true) "When U last rose (1 from the start: the start)";
+      equation
+        when U then
+          rose = time;
+        end when;
+        Y = U and time >= rose + T;
+        Remaining = if U and not Y then max(0, rose + T - time) else 0;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {10, 40}, {10, 10}, {40, 10}}, color = {161, 161, 170}, thickness = 0.5), Line(points = {{-85, -45}, {-40, -45}, {-40, -15}, {10, -15}, {10, -45}, {40, -45}}, color = {124, 58, 237}, thickness = 0.5), Text(extent = {{42, 48}, {98, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end OnDelay;
+
+      model OffDelay "Off delay: Y follows U's rise at once, its fall once U has stayed 0 for T (a fan or a stirrer running on); a gap shorter than T passes nothing. Remaining: the time left until Y follows"
+        parameter Real T(unit = "s") = 5.0 "Delay time";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Y "The input, delayed" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealOutput Remaining(unit = "s") "Time left until Y follows U, in s (0 while it does)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        discrete Real fell(unit = "s", start = -1e10, fixed = true) "When U last fell (0 from the start: long before it)";
+      equation
+        when not U then
+          fell = time;
+        end when;
+        Y = U or time < fell + T;
+        Remaining = if Y and not U then max(0, fell + T - time) else 0;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {-10, 40}, {-10, 10}, {40, 10}}, color = {161, 161, 170}, thickness = 0.5), Line(points = {{-85, -45}, {-70, -45}, {-70, -15}, {20, -15}, {20, -45}, {40, -45}}, color = {124, 58, 237}, thickness = 0.5), Text(extent = {{42, 48}, {98, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end OffDelay;
+
+      model Voter2oo3 "Two-out-of-three voter: Y while at least two of the channels U1, U2, U3 are 1 (one channel alone, failed or spurious, neither trips nor stops a trip); Discrepancy while they do not all agree"
+        Interfaces.BooleanInput U1 "First channel" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.BooleanInput U2 "Second channel" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanInput U3 "Third channel" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Y "1 while two or three of the channels are 1" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Discrepancy "1 while the channels do not all agree" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      equation
+        Y = U1 and U2 or U1 and U3 or U2 and U3;
+        Discrepancy = (U1 or U2 or U3) and not (U1 and U2 and U3);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 50}, {-70, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 10}, {-70, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -30}, {-70, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-70, 40}, {-28, 12}}, color = {63, 63, 70}), Line(points = {{-70, 0}, {-28, 0}}, color = {63, 63, 70}), Line(points = {{-70, -40}, {-28, -12}}, color = {63, 63, 70}), Text(extent = {{-28, 20}, {54, -20}}, textString = "2oo3"), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Discrepancy then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "≠"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Voter2oo3;
+
+      model EdgeDetector "Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall"
+        parameter Real Width(unit = "s") = 1.0 "Length of a pulse: long enough for a pulse drive to see it and for a solver step";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Rising "1 for Width from each rise of U" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Falling "1 for Width from each fall of U" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      protected
+        discrete Real rose(unit = "s", start = -1e10, fixed = true) "When U last rose (none yet: long before the start)";
+        discrete Real fell(unit = "s", start = -1e10, fixed = true) "When U last fell (none yet: long before the start)";
+      equation
+        // (a U of 1 at the start: a rise, whatever its value before it)
+        when {initial() and U, U} then
+          rose = time;
+        end when;
+        when not U then
+          fell = time;
+        end when;
+        Rising = time < rose + Width;
+        Falling = time < fell + Width;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -30}, {-45, -30}, {-45, 30}, {25, 30}, {25, -30}, {50, -30}}, color = {63, 63, 70}, thickness = 0.5), Polygon(points = {{-45, 14}, {-52, -4}, {-38, -4}, {-45, 14}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid), Polygon(points = {{25, -14}, {18, 4}, {32, 4}, {25, -14}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Rising then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Falling then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end EdgeDetector;
+
+      model StepChain "Step chain: a sequence of N steps. Start's rising edge enters step 1 from idle (or done); step i + 1 is entered when step i is active and Transition[i] holds, and from the last step, its transition holding, the chain is done; Reset goes back to idle (step 0) and holds it there. A Start of 1 at the start starts it there. Active and Done follow the chain one event iteration later, so a transition may read its own step (a step's time: an OnDelay on its Active). A step whose transition already holds as it is entered is passed in the same instant: its Active is 1 for that instant's event iteration alone, never in a recorded value, but what reacts to its edges (an EdgeDetector, a Latch) sees a rise and a fall"
+        parameter Integer N = 5 "Number of steps";
+        Interfaces.BooleanInput Start "Rising edge (or 1 at the start): from idle or done to step 1" annotation(Placement(transformation(extent = {{-120, 70}, {-100, 90}})));
+        Interfaces.BooleanInput Reset "1: back to idle (step 0), and held there" annotation(Placement(transformation(extent = {{-120, -90}, {-100, -70}})));
+        Interfaces.BooleanInput Transition[N] "Transition[i]: on from step i to step i + 1 (from the last: done)" annotation(Placement(transformation(extent = {{-120, 60}, {-100, -60}})));
+        Interfaces.IntegerOutput Step(start = 0) "The active step 1..N; 0: idle" annotation(Placement(transformation(extent = {{100, 70}, {120, 90}})));
+        Interfaces.BooleanOutput Active[N](each start = false) "Active[i]: step i is active" annotation(Placement(transformation(extent = {{100, 60}, {120, -60}})));
+        Interfaces.BooleanOutput Done(start = false) "1 once the last step's transition has held, until the next start or Reset" annotation(Placement(transformation(extent = {{100, -90}, {120, -70}})));
+      protected
+        Boolean go = initial() and Start or edge(Start) "A start: Start's rise, or Start 1 at the start";
+        Boolean next[N](each start = false, each fixed = true) "Each step's state as this event iteration leaves it: Active one iteration later, so that a transition may read its own step";
+        Boolean nextDone(start = false, fixed = true) "Done, as this event iteration leaves it";
+        Boolean idle = sum(if pre(next[i]) then 1 else 0 for i in 1:N) == 0 "No step active";
+      equation
+        // (each step a latch on its last value: entered when the step before it is active and its
+        // transition holds, left when its own holds; in one instant through as many as hold)
+        next[1] = not Reset and (idle and go or pre(next[1]) and not Transition[1]);
+        for i in 2:N loop
+          next[i] = not Reset and (pre(next[i - 1]) and Transition[i - 1] or pre(next[i]) and not Transition[i]);
+        end for;
+        nextDone = not Reset and (pre(next[N]) and Transition[N] or pre(nextDone) and not go);
+        Active = pre(next);
+        Done = pre(nextDone);
+        Step = sum(if Active[i] then i else 0 for i in 1:N);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 58}, {0, -58}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-15, 36}, {15, 36}}, {{-15, 60 - 120*1/N}, {15, 60 - 120*1/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 1)), Line(points = DynamicSelect({{-15, 12}, {15, 12}}, {{-15, 60 - 120*2/N}, {15, 60 - 120*2/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 2)), Line(points = DynamicSelect({{-15, -12}, {15, -12}}, {{-15, 60 - 120*3/N}, {15, 60 - 120*3/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 3)), Line(points = DynamicSelect({{-15, -36}, {15, -36}}, {{-15, 60 - 120*4/N}, {15, 60 - 120*4/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 4)), Line(points = DynamicSelect({{-15, -60}, {15, -60}}, {{-15, 60 - 120*5/N}, {15, 60 - 120*5/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 5)), Line(points = DynamicSelect({{-15, -84}, {15, -84}}, {{-15, 60 - 120*6/N}, {15, 60 - 120*6/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 6)), Line(points = DynamicSelect({{-15, -108}, {15, -108}}, {{-15, 60 - 120*7/N}, {15, 60 - 120*7/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 7)), Line(points = DynamicSelect({{-15, -132}, {15, -132}}, {{-15, 60 - 120*8/N}, {15, 60 - 120*8/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 8)), Line(points = DynamicSelect({{-15, -156}, {15, -156}}, {{-15, 60 - 120*9/N}, {15, 60 - 120*9/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 9)), Rectangle(extent = DynamicSelect({{-40, 56.4}, {40, 39.6}}, {{-40, 60 - 120*(1 - 0.5)/N + 42/N}, {40, 60 - 120*(1 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 1)), Rectangle(extent = DynamicSelect({{-40, 32.4}, {40, 15.6}}, {{-40, 60 - 120*(2 - 0.5)/N + 42/N}, {40, 60 - 120*(2 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 2)), Rectangle(extent = DynamicSelect({{-40, 8.4}, {40, -8.4}}, {{-40, 60 - 120*(3 - 0.5)/N + 42/N}, {40, 60 - 120*(3 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 3)), Rectangle(extent = DynamicSelect({{-40, -15.6}, {40, -32.4}}, {{-40, 60 - 120*(4 - 0.5)/N + 42/N}, {40, 60 - 120*(4 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 4 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 4)), Rectangle(extent = DynamicSelect({{-40, -39.6}, {40, -56.4}}, {{-40, 60 - 120*(5 - 0.5)/N + 42/N}, {40, 60 - 120*(5 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 5 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 5)), Rectangle(extent = DynamicSelect({{-40, -63.6}, {40, -80.4}}, {{-40, 60 - 120*(6 - 0.5)/N + 42/N}, {40, 60 - 120*(6 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 6 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 6)), Rectangle(extent = DynamicSelect({{-40, -87.6}, {40, -104.4}}, {{-40, 60 - 120*(7 - 0.5)/N + 42/N}, {40, 60 - 120*(7 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 7 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 7)), Rectangle(extent = DynamicSelect({{-40, -111.6}, {40, -128.4}}, {{-40, 60 - 120*(8 - 0.5)/N + 42/N}, {40, 60 - 120*(8 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 8 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 8)), Rectangle(extent = DynamicSelect({{-40, -135.6}, {40, -152.4}}, {{-40, 60 - 120*(9 - 0.5)/N + 42/N}, {40, 60 - 120*(9 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 9 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 9)), Rectangle(extent = DynamicSelect({{-40, -159.6}, {40, -176.4}}, {{-40, 60 - 120*(10 - 0.5)/N + 42/N}, {40, 60 - 120*(10 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 10 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 10)), Text(extent = {{-90, -66}, {90, -94}}, textString = DynamicSelect("", if Done then "done" elseif Step > 0 then "step " + String(Step) else "idle"), textColor = {37, 99, 235}), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
+      end StepChain;
+    end Logic;
+
+    package Instrumentation "The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller"
+      type LagOrder = enumeration(First "One lag, T1", Second "Two lags in series, T1 and T2 (a sensor in a thermowell)") "A sensor's order";
+
+      type ValueOnFault = enumeration(Hold "Its last good value", Low "RangeLow", High "RangeHigh") "What a transmitter's Y is while its current is faulty";
+
+      model SensorLag "Sensor lag: Y follows U through one lag of T1 (Order First) or through two in series, T1 and T2 (Second: a sensor in a thermowell, the well's lag and the sensor's own); a step of U is 63 % through after T1 (First). At rest at the start: Y starts at U"
+        parameter LagOrder Order = LagOrder.First "First: one lag, T1; Second: two in series, T1 and T2 (set before a run)";
+        parameter Real T1(unit = "s") = 10.0 "Time constant of the first lag (in a thermowell, the well's), above 0";
+        parameter Real T2(unit = "s") = 2.0 "Time constant of the second lag (the sensor's own), above 0; with Order Second";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input, lagged" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      protected
+        discrete Real u0(start = 0) "U at the start";
+        Modelica.Blocks.Continuous.FirstOrder lag1(k = 1, T = max(T1, 1e-6), initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0);
+        Modelica.Blocks.Continuous.FirstOrder lag2(k = 1, T = if Order == LagOrder.Second then max(T2, 1e-6) else 1, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0) "(with Order First: any, not a stiff one)";
+      equation
+        assert(T1 > 0 and (Order == LagOrder.First or T2 > 0), "SensorLag: its time constants must be above 0");
+        // (the lags carry U's change since the start, from 0: rumoca: a lag started at rest by
+        // der(y) = 0 behind a plant's state takes that state's start value away)
+        when initial() then
+          u0 = U;
+        end when;
+        lag1.u = U - u0;
+        lag2.u = lag1.y;
+        Y = u0 + (if Order == LagOrder.Second then lag2.y else lag1.y);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {72, -40}}, color = {63, 63, 70}), Polygon(points = {{80, -40}, {70, -36}, {70, -44}, {80, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-60, -40}, {-60, 28}, {70, 28}}, color = {161, 161, 170}), Line(points = {{-60, -40}, {-49.2, -13.6}, {-38.3, 2.6}, {-27.5, 12.5}, {-16.7, 18.5}, {-5.8, 22.2}, {5, 24.5}, {15.8, 25.8}, {26.7, 26.7}, {37.5, 27.2}, {48.3, 27.5}, {59.2, 27.7}, {70, 27.8}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, Order == LagOrder.First)), Line(points = {{-60, -40}, {-49.2, -26.2}, {-38.3, -6.2}, {-27.5, 8.5}, {-16.7, 17.5}, {-5.8, 22.6}, {5, 25.3}, {15.8, 26.6}, {26.7, 27.3}, {37.5, 27.7}, {48.3, 27.8}, {59.2, 27.9}, {70, 28}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, Order == LagOrder.Second)), Text(extent = {{-30, 0}, {70, -26}}, textString = DynamicSelect("", if Order == LagOrder.Second then String(T1, significantDigits = 3) + " + " + String(T2, significantDigits = 3) + " s" else String(T1, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SensorLag;
+
+      model Transmitter "Transmitter: the measured value U as a 4-20 mA signal, and back as the PLC reads it. Current: 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA beyond the range (NE 43's measuring signal); 0 mA while WireBreak, 22 mA while ShortCircuit. Y: the value the PLC works out from the current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43's failure signals); while it lasts Y is its last good value (a fault from the start: RangeLow, none was read), RangeLow or RangeHigh (FaultValue)"
+        parameter Real RangeLow = 0.0 "U at 4 mA, in its unit";
+        parameter Real RangeHigh = 100.0 "U at 20 mA, in its unit, above RangeLow";
+        parameter ValueOnFault FaultValue = ValueOnFault.Hold "Y during a fault: Hold, its last good value (a fault from the start: RangeLow, none was read); Low, RangeLow; High, RangeHigh (set before a run)";
+        Interfaces.RealInput U "The measured value, in its unit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanInput WireBreak(start = false) "1: the loop's wire broken, no current" annotation(Placement(transformation(origin = {-40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput ShortCircuit(start = false) "1: the loop shorted, 22 mA" annotation(Placement(transformation(origin = {40, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Current(unit = "mA") "The loop's current in mA" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y "What the PLC reads, in the unit of U, within RangeLow and RangeHigh" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput Fault "1 while the current is below 3.6 mA or above 21 mA (NE 43)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      protected
+        discrete Real held(start = 0) "Its last good value";
+      equation
+        assert(RangeHigh > RangeLow, "Transmitter: its RangeHigh must be above its RangeLow");
+        Current = if WireBreak then 0 elseif ShortCircuit then 22 else min(max(4 + 16*(U - RangeLow)/(RangeHigh - RangeLow), 3.8), 20.5);
+        // (the sound current stays within 3.8 and 20.5 mA: below 3.6 or above 21 mA by these alone)
+        Fault = WireBreak or ShortCircuit;
+        // (the last good value: what the PLC read before the fault came, U just before it and within
+        // the range (U may change at the fault's own instant: that value was never read); with a
+        // fault from the start none was read: RangeLow)
+        when {initial(), Fault} then
+          held = if initial() then RangeLow else min(max(pre(U), RangeLow), RangeHigh);
+        end when;
+        Y = if not Fault then min(max(RangeLow + (Current - 4)/16*(RangeHigh - RangeLow), RangeLow), RangeHigh) elseif FaultValue == ValueOnFault.Low then RangeLow elseif FaultValue == ValueOnFault.High then RangeHigh else held;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 56}, {90, 30}}, textString = "4-20 mA"), Text(extent = {{-90, 22}, {56, -6}}, textString = DynamicSelect("", String(Current, format = ".1f") + " mA"), textColor = {37, 99, 235}), Rectangle(extent = {{-85, -30}, {45, -48}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-85, -30}, {-14, -48}}, {{-85, -30}, {-85 + 130*min(max(Current, 0), 22)/22, -48}}), lineColor = {37, 99, 235}, fillColor = {147, 197, 253}, fillPattern = FillPattern.Solid), Line(points = {{-61.4, -26}, {-61.4, -52}}, color = {63, 63, 70}), Line(points = {{33.2, -26}, {33.2, -52}}, color = {63, 63, 70}), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Fault then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "!"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Transmitter;
+
+      model Noise "Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each"
+        parameter Real Sigma = 1.0 "Standard deviation of the noise, in the unit of U";
+        parameter Real Tc(unit = "s") = 1.0 "Correlation time: the lag the white noise passes, above 0 (its band up to 1/(2 pi Tc) Hz)";
+        parameter Integer Seed = 1 "Seed of the random numbers: the same, the same noise";
+        parameter Real Ts(unit = "s") = Tc "A new random number every Ts, an event each, above 0: any Ts gives Sigma; one well below Tc gives a smoother noise for more events";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input and the noise" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      protected
+        parameter Real White = Sigma/sqrt(1 - Tc/Ts*(1 - exp(-Ts/Tc))) "The white noise's deviation that gives Sigma behind the lag (over a period Ts on the average: (1 - Tc/Ts*(1 - exp(-Ts/Tc))) times its square)";
+        parameter Integer state0[Modelica.Math.Random.Generators.Xorshift128plus.nState] = Modelica.Math.Random.Generators.Xorshift128plus.initialState(Seed, 0) "The generator's state at the start, from the seed";
+        Integer state[Modelica.Math.Random.Generators.Xorshift128plus.nState](start = state0, each fixed = true) "The generator's state";
+        discrete Real r(start = 0.5, fixed = true) "The random number drawn, uniform in (0, 1]";
+        discrete Real w(start = 0, fixed = true) "The white noise drawn, held";
+        discrete Real x(start = 0, fixed = true) "The lag's output at the last draw";
+        discrete Real drawn(unit = "s", start = 0, fixed = true) "When the last random number was drawn";
+      equation
+        assert(Tc > 0 and Ts > 0, "Noise: its Tc and its Ts must be above 0");
+        // (a random number every Ts, by the MSL's xorshift128+, made normal by the MSL's quantile;
+        // the lag's output worked out exactly from the last draw on)
+        when sample(0, Ts) then
+          (r, state) = Modelica.Math.Random.Generators.Xorshift128plus.random(pre(state));
+          x = pre(x)*exp(-(time - pre(drawn))/Tc) + pre(w)*(1 - exp(-(time - pre(drawn))/Tc));
+          w = White*Modelica.Math.Distributions.Normal.quantile(r, 0, 1);
+          drawn = time;
+        end when;
+        Y = U + x*exp(-(time - drawn)/Tc) + w*(1 - exp(-(time - drawn)/Tc));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -12}, {85, -12}}, color = {161, 161, 170}), Line(points = {{-85, -12}, {-75.6, 2}, {-66.1, -18}, {-56.7, 10}, {-47.2, -30}, {-37.8, -8}, {-28.3, -36}, {-18.9, -2}, {-9.4, 8}, {0, -16}, {9.4, -34}, {18.9, 4}, {28.3, -22}, {37.8, 12}, {47.2, -26}, {56.7, -10}, {66.1, -32}, {75.6, 0}, {85, -12}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-90, 56}, {90, 30}}, textString = DynamicSelect("", "σ " + String(Sigma, significantDigits = 3) + ", " + String(Tc, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Noise;
+
+      model Quantizer "Quantizer: an analog input's resolution and its cycle. Every SamplePeriod U is read, within RangeLow and RangeHigh in steps of (RangeHigh - RangeLow)/(2^Bits - 1) (the codes 0 to 2^Bits - 1, the range's ends among them): Y the nearest step, beyond the range its end, held until the next reading"
+        parameter Real RangeLow = 0.0 "U at the code 0, in its unit";
+        parameter Real RangeHigh = 100.0 "U at the highest code, in its unit, above RangeLow";
+        parameter Integer Bits = 12 "Resolution in bits, 1 to 30";
+        parameter Real SamplePeriod(unit = "s") = 0.1 "How often U is read (the PLC's cycle), above 0: an event each";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input in steps, as last read" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      protected
+        parameter Real Step = (RangeHigh - RangeLow)/(2^Bits - 1) "One step: the least significant bit, in the unit of U";
+      equation
+        assert(RangeHigh > RangeLow and Bits >= 1 and Bits <= 30 and SamplePeriod > 0, "Quantizer: its RangeHigh must be above its RangeLow, its Bits 1 to 30, its SamplePeriod above 0");
+        // (read in a cycle, as a PLC does: read at every crossing of a step, a loop around it
+        // would switch back and forth without end)
+        when sample(0, SamplePeriod) then
+          Y = RangeLow + Step*floor((min(max(U, RangeLow), RangeHigh) - RangeLow)/Step + 0.5);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-70, -40}, {70, 40}}, color = {161, 161, 170}), Line(points = {{-70, -40}, {-60, -40}, {-60, -28.6}, {-40, -28.6}, {-40, -17.1}, {-20, -17.1}, {-20, -5.7}, {0, -5.7}, {0, 5.7}, {20, 5.7}, {20, 17.1}, {40, 17.1}, {40, 28.6}, {60, 28.6}, {60, 40}, {70, 40}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-74, 56}, {20, 30}}, textString = DynamicSelect("", String(Bits) + " bit"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Quantizer;
+    end Instrumentation;
+
+    package Sampled "The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What nomosim exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these"
+      model PIDController "PID controller: Y = Kp*(e + integral of e/Tn + Tv*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic. Sampled every Ts, as a PLC task runs it"
+        parameter Real Kp = 1.0 "Gain: % of output per unit of PV";
+        parameter Real Tn(unit = "s") = 10.0 "Integral time (0: no integral part, a P or PD controller)";
+        parameter Real Tv(unit = "s") = 0.0 "Derivative time (0: no derivative part); it acts on PV, so a step of SP does not kick";
+        parameter Real FilterRatio = 10.0 "Derivative filter: a lag of Tv/FilterRatio on the derivative part";
+        parameter Boolean DirectActing = false "false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve)";
+        parameter Real YMin(unit = "%") = 0.0 "Lower limit of Y";
+        parameter Real YMax(unit = "%") = 100.0 "Upper limit of Y";
+        parameter Real YStart(unit = "%") = 0.0 "The integral part at the start; without one (Tn = 0) the output's bias";
+        Interfaces.RealInput SP "Set point, in the unit of PV" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Process value" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput FF(unit = "%", start = 0) "Feedforward, added to the output, in % of it" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanInput Manual "1: manual, Y follows YManual; 0: automatic" annotation(Placement(transformation(origin = {-60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealInput YManual(unit = "%", start = 0) "Output in manual" annotation(Placement(transformation(origin = {-20, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Hold(start = false) "1: Y holds what it was as Hold came (from the start: YStart), the integral part stands; released, Y goes on from there, bumpless (a measurement's Fault). Manual beats Hold" annotation(Placement(transformation(origin = {20, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Y(unit = "%") "Output YMin..YMax (to a positioner's Value, a valve's Position, a pump's Speed)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        discrete Real e(start = 0) "Deviation, as it acts on the output";
+        discrete Real P(unit = "%", start = 0) "Proportional part";
+        discrete Real I(unit = "%", start = 0) "Integral part; in manual it follows, while held it stands, so that the change back is bumpless";
+        discrete Real D(unit = "%", start = 0) "Derivative part";
+      protected
+        parameter Real Kaw(unit = "1/s") = if Tn > 0 then 1/Tn else 0.0 "At a limit the integral part is led back at this rate";
+        parameter Real Ki(unit = "1/s") = if Tn > 0 then Kp/Tn else 0.0 "Gain of the integral part";
+        parameter Real TFilter(unit = "s") = if Tv > 0 then max(Tv/max(FilterRatio, 1e-6), 1e-3) else 1.0 "Lag of the derivative part";
+        parameter Real sgn = if DirectActing then -1.0 else 1.0 "-1: direct acting";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Boolean holding(start = false) "Held: Hold, and not in manual";
+        discrete Real x(start = 0) "PV as it acts, through the derivative part's lag";
+        discrete Real v(unit = "%", start = 0) "The output before its limits";
+        discrete Real limited(unit = "%", start = 0) "The output within its limits";
+        discrete Real hand(unit = "%", start = 0) "The manual output within the limits";
+        discrete Real held(unit = "%", start = 0) "The output held";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          e = sgn*(SP - PV);
+          P = Kp*e;
+          // (the derivative part: of PV as it acts, through a lag of TFilter, implicit so that any Ts is stable;
+          // from the first cycle on, so that it starts at 0)
+          x = if pre(first) then -sgn*PV else pre(x) + Ts/(TFilter + Ts)*(-sgn*PV - pre(x));
+          D = if pre(first) then 0.0 else Kp*Tv*(x - pre(x))/Ts;
+          hand = max(YMin, min(YMax, YManual));
+          holding = Hold and not Manual;
+          held = if pre(first) then max(YMin, min(YMax, YStart)) elseif holding and not pre(holding) then pre(Y) else pre(held);
+          // (the integral part: YStart at first; in manual what makes the output YManual; held, it stands, and
+          // released, it goes on from the held output; past a limit led back within Tn (back-calculation))
+          I = if pre(first) then YStart elseif Manual then hand - P - D - FF elseif holding then pre(I) elseif pre(holding) then held - P - D - FF
+              else pre(I) + Ts*(Ki*e + Kaw*(pre(limited) - pre(v)));
+          v = P + I + D + FF;
+          limited = max(YMin, min(YMax, v));
+          Y = if Manual then hand elseif holding then held else limited;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-8, -40}}, color = {63, 63, 70}), Polygon(points = {{0, -40}, {-10, -36}, {-10, -44}, {0, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-68, -40}, {-68, -12}, {-14, 34}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{8, 50}, {96, 12}}, textString = DynamicSelect("PID", if Tn > 0 and Tv > 0 then "PID" elseif Tn > 0 then "PI" elseif Tv > 0 then "PD" else "P"), visible = DynamicSelect(true, true)), Text(extent = {{8, 6}, {96, -22}}, textString = DynamicSelect("", String(Y, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{8, -26}, {96, -52}}, textString = DynamicSelect("", if Manual then "manual" elseif Hold then "hold" else ""), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PIDController;
+
+      model TwoPointController "Two-point controller: On as PV falls below SP - Hysteresis/2, off as it rises above SP + Hysteresis/2, between them as it was (heating); with DirectActing on above, off below (cooling). Sampled every Ts, as a PLC task runs it"
+        parameter Real Hysteresis = 1.0 "Width of the band around SP in which it stays as it is, in the unit of PV";
+        parameter Boolean DirectActing = false "false: on while PV is low (heating); true: on while PV is high (cooling)";
+        Interfaces.RealInput SP "Set point, in the unit of PV" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Process value" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput On "On" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y(unit = "%") "100 % while On, else 0" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        parameter Real sgn = if DirectActing then -1.0 else 1.0 "-1: direct acting";
+      equation
+        when sample(0, Ts) then
+          On = sgn*PV < sgn*SP - Hysteresis/2 or pre(On) and sgn*PV < sgn*SP + Hysteresis/2;
+          Y = if On then 100.0 else 0.0;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if On then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-75, 28}, {20, 28}, {20, -28}, {75, -28}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-20, 28}, {-20, -28}, {20, -28}}, color = {63, 63, 70}, thickness = 0.5), Polygon(points = {{20, 5}, {15, 15}, {25, 15}, {20, 5}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-20, -5}, {-25, -15}, {-15, -15}, {-20, -5}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end TwoPointController;
+
+      model SplitRange "Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above). Sampled every Ts, as a PLC task runs it"
+        parameter Real Split(unit = "%") = 50.0 "Where the one range ends and the other begins";
+        parameter Real DeadBand(unit = "%") = 0.0 "Around Split neither output moves; negative: the ranges overlap by it";
+        Interfaces.RealInput U(unit = "%") "Input 0..100 % (a controller's Y)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y1(unit = "%") "Output of the lower range: 100 % at U = 0, 0 from Split - DeadBand/2" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.RealOutput Y2(unit = "%") "Output of the upper range: 0 up to Split + DeadBand/2, 100 % at U = 100" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+          Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, -35}, {75, -35}}, color = {63, 63, 70}), Line(points = {{-75, 35}, {-5, -35}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{5, -35}, {75, 35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-45, 55}, {45, 30}}, textString = DynamicSelect("", String(Y1, format = ".0f") + " | " + String(Y2, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SplitRange;
+
+      model Selector "Selector: the smaller (Select Min) or the larger (Max) of its two inputs goes through, for an override control; U2Selected tells which. Sampled every Ts, as a PLC task runs it"
+        parameter Control.Selection Select = Control.Selection.Min "Min: the smaller input goes through; Max: the larger";
+        Interfaces.RealInput U1 "First input" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput U2 "Second input" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y "The input selected" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanOutput U2Selected "1: U2 is through, 0: U1" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        discrete Real ahead(start = 0) "U2 before U1, by this much";
+      equation
+        when sample(0, Ts) then
+          ahead = if Select == Control.Selection.Min then U1 - U2 else U2 - U1;
+          Y = U1 - (if Select == Control.Selection.Min then 1.0 else -1.0)*max(ahead, 0.0);
+          // (equal inputs, or within a rounding of each other, leave it as it was)
+          U2Selected = if ahead > 1e-6 then true elseif ahead < -1e-6 then false else pre(U2Selected);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 40}, {-45, 40}}, color = {63, 63, 70}), Line(points = {{-100, -40}, {-45, -40}}, color = {63, 63, 70}), Ellipse(extent = {{-49, 44}, {-41, 36}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-49, -36}, {-41, -44}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{6, 4}, {14, -4}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{10, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-45, 40}, {10, 0}}, if U2Selected then {{-45, -40}, {10, 0}} else {{-45, 40}, {10, 0}}), color = {63, 63, 70}, thickness = 0.5), Text(extent = {{20, 52}, {96, 18}}, textString = DynamicSelect("MIN", if Select == Selection.Min then "MIN" else "MAX"), visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Selector;
+
+      model RatioStation "Ratio station: Y = Ratio*U + Bias, a flow's set point from another flow; its Ratio set here or connected. Sampled every Ts, as a PLC task runs it"
+        parameter Real Bias = 0.0 "Added to the output";
+        Interfaces.RealInput U "Input (the flow that leads)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput Ratio(start = 1) "Ratio of Y to U" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Y "Ratio*U + Bias (the set point of the flow that follows)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Y = Ratio*U + Bias;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-8, -40}}, color = {63, 63, 70}), Polygon(points = {{0, -40}, {-10, -36}, {-10, -44}, {0, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-14, 34}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-80, -40}, {-14, -8}}, color = {63, 63, 70}), Text(extent = {{8, 50}, {96, 12}}, textString = DynamicSelect("", "× " + String(Ratio, significantDigits = 3)), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{8, 6}, {96, -22}}, textString = DynamicSelect("", String(Y, significantDigits = 4)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end RatioStation;
+
+      model LeadLag "Lead-lag: K*(1 + TLead*s)/(1 + TLag*s), for a dynamic feedforward; a step of U jumps to K*TLead/TLag of it and settles at K. At rest at the start. Sampled every Ts, as a PLC task runs it"
+        parameter Real K = 1.0 "Gain";
+        parameter Real TLead(unit = "s") = 10.0 "Lead time (0: a lag alone)";
+        parameter Real TLag(unit = "s") = 5.0 "Lag time, above 0";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "Output" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Real L(start = 0) "U through the lag";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          // (U through the lag, implicit: stable at any Ts; at rest at the start)
+          L = if pre(first) then U else pre(L) + Ts/(max(TLag, 1e-6) + Ts)*(U - pre(L));
+          Y = K*(L + TLead*(U - L)/max(TLag, 1e-6));
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {22, -40}}, color = {63, 63, 70}), Polygon(points = {{30, -40}, {20, -36}, {20, -44}, {30, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-65, -40}, {-65, 36}, {-58, 20}, {-48, 8}, {-34, 0}, {-14, -4}, {16, -5}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-65, -5}, {16, -5}}, color = {161, 161, 170}), Text(extent = {{34, 30}, {96, 4}}, textString = "1+T s"), Line(points = {{38, 0}, {92, 0}}, color = {63, 63, 70}), Text(extent = {{34, -4}, {96, -30}}, textString = "1+T s"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LeadLag;
+
+      model DeadTime "Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start. Sampled every Ts, as a PLC task runs it"
+        parameter Real T(unit = "s") = 1.0 "Dead time";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input, T earlier" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        parameter Integer N = max(1, integer(T/Ts + 0.5)) "Its buffer: T in cycles (set before a run)";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Real buffer[N](each start = 0) "U of the last N cycles, newest first";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          buffer = Nomosim.Internal.shifted(pre(buffer), U, pre(first));
+          Y = if T < Ts/2 then U elseif pre(first) then U else Nomosim.Internal.last(pre(buffer));
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {72, -40}}, color = {63, 63, 70}), Polygon(points = {{80, -40}, {70, -36}, {70, -44}, {80, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-55, -40}, {-55, 25}, {60, 25}}, color = {161, 161, 170}), Line(points = {{-80, -40}, {5, -40}, {5, 25}, {60, 25}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-50, -10}, {0, -10}}, color = {63, 63, 70}), Polygon(points = {{0, -10}, {-9, -6}, {-9, -14}, {0, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{10, 15}, {96, -15}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DeadTime;
+
+      model SetpointRamp "Set point ramp: Y follows U, rising at most by RateUp and falling at most by RateDown a second; at the start at U, or at YStart and from there to U. Sampled every Ts, as a PLC task runs it"
+        parameter Real RateUp(unit = "1/s") = 1.0 "Fastest rise of Y, in units of U a second";
+        parameter Real RateDown(unit = "1/s") = 1.0 "Fastest fall of Y, in units of U a second";
+        parameter Boolean StartAtInput = true "true: Y starts at U; false: at YStart, and runs to U from there";
+        parameter Real YStart = 0.0 "Y at the start, with StartAtInput false";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The input, its rate of change limited" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        discrete Boolean first(start = true) "Its first cycle";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          Y = if pre(first) then (if StartAtInput then U else YStart) else pre(Y) + max(-RateDown*Ts, min(RateUp*Ts, U - pre(Y)));
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -35}, {-60, -35}, {-60, 35}, {30, 35}, {30, -35}, {80, -35}}, color = {161, 161, 170}), Line(points = {{-80, -35}, {-60, -35}, {-15, 35}, {30, 35}, {75, -35}, {80, -35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-40, 20}, {40, -8}}, textString = DynamicSelect("", String(Y, significantDigits = 4)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end SetpointRamp;
+
+      model LookupTable1D "Characteristic curve: Y from U by a table, the values Table over the rising points X; between two points linear, in steps or the nearer point's (Interpolation), beyond the ends the end's value or the end segment's line on (Extrapolation). Sampled every Ts, as a PLC task runs it"
+        parameter Real X[:] = {0, 50, 100} "Points of U, rising";
+        parameter Real Table[size(X, 1)] = {0, 50, 100} "Y at each point";
+        parameter Control.TableInterpolation Interpolation = Control.TableInterpolation.Linear "Between two points: linear, the point before (steps) or the nearer point";
+        parameter Control.TableExtrapolation Extrapolation = Control.TableExtrapolation.Hold "Beyond the ends: the end's value, or the end segment's line on";
+        Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput Y "The table's value at U" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LookupTable1D;
+
+      model LookupTable2D "Characteristic map: Y from U1 and U2 by a table, the values Table over the rising points X1 (its rows) and X2 (its columns), bilinear in between; beyond the edges the edge's value or the edge cell's surface on (Extrapolation). Sampled every Ts, as a PLC task runs it"
+        parameter Real X1[:] = {0, 100} "Points of U1, rising: the table's rows";
+        parameter Real X2[:] = {0, 100} "Points of U2, rising: the table's columns";
+        parameter Real Table[size(X1, 1), size(X2, 1)] = [0, 50; 50, 100] "Y at each pair of points";
+        parameter Control.TableExtrapolation Extrapolation = Control.TableExtrapolation.Hold "Beyond the edges: the edge's value, or the edge cell's surface on";
+        Interfaces.RealInput U1 "First input: along the table's rows" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput U2 "Second input: along the table's columns" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y "The table's value at U1 and U2" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {70, 0}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, 1] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Line(points = DynamicSelect({{-70, -20}, {70, 20}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, integer((size(X2, 1) + 1)/2)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Line(points = DynamicSelect({{-70, 0}, {70, 40}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, size(X2, 1)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LookupTable2D;
+
+      model LimitSwitch "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run. Sampled every Ts, as a PLC task runs it"
+        parameter Real UpperLimit = 90.0 "Above switches on above it, in the unit of U";
+        parameter Real LowerLimit = 10.0 "Below switches on below it, in the unit of U";
+        parameter Real Hysteresis = 1.0 "An output switches back once U is this far inside its limit, in the unit of U; above 0 (a switch without one chatters)";
+        parameter Boolean UseUpperLimit = true "Switch Above at UpperLimit (false: Above stays 0); set before a run";
+        parameter Boolean UseLowerLimit = true "Switch Below at LowerLimit (false: Below stays 0); set before a run";
+        Interfaces.RealInput U "The signal watched" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Above "1 above UpperLimit, until U is below UpperLimit - Hysteresis" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Below "1 below LowerLimit, until U is above LowerLimit + Hysteresis" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Above = if UseUpperLimit then (if U > UpperLimit then true elseif U < UpperLimit - Hysteresis then false else pre(Above)) else false;
+          Below = if UseLowerLimit then (if U < LowerLimit then true elseif U > LowerLimit + Hysteresis then false else pre(Below)) else false;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 0}, {-79.6, 10.9}, {-74.2, 21}, {-68.8, 29.7}, {-63.3, 36.4}, {-57.9, 40.6}, {-52.5, 42}, {-47.1, 40.6}, {-41.7, 36.4}, {-36.2, 29.7}, {-30.8, 21}, {-25.4, 10.9}, {-20, 0}, {-14.6, -10.9}, {-9.2, -21}, {-3.8, -29.7}, {1.7, -36.4}, {7.1, -40.6}, {12.5, -42}, {17.9, -40.6}, {23.3, -36.4}, {28.8, -29.7}, {34.2, -21}, {39.6, -10.9}, {45, 0}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-90, 25}, {50, 25}}, color = {63, 63, 70}, pattern = LinePattern.Dash, visible = DynamicSelect(true, UseUpperLimit)), Line(points = {{-90, -25}, {50, -25}}, color = {63, 63, 70}, pattern = LinePattern.Dash, visible = DynamicSelect(true, UseLowerLimit)), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Above then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Below then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LimitSwitch;
+
+      model Latch "Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState. Sampled every Ts, as a PLC task runs it"
+        parameter Boolean ResetPriority = true "Set and Reset at once: true, Reset wins (Q 0); false, Set wins (Q 1)";
+        parameter Boolean InitialState = false "Q at the start, until Set or Reset";
+        Interfaces.BooleanInput Set "1: Q becomes 1" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.BooleanInput Reset "1: Q becomes 0" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Q(start = InitialState, fixed = true) "The state held" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Q = if ResetPriority then (if Reset then false elseif Set then true else pre(Q)) else (if Set then true elseif Reset then false else pre(Q));
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-92, 56}, {-30, 24}}, textString = DynamicSelect("S", if ResetPriority then "S" else "S1"), visible = DynamicSelect(true, true)), Text(extent = {{-92, -24}, {-30, -56}}, textString = DynamicSelect("R1", if ResetPriority then "R1" else "R"), visible = DynamicSelect(true, true)), Text(extent = {{40, 16}, {92, -16}}, textString = "Q"), Rectangle(extent = {{-18, 18}, {18, -18}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Q then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Latch;
+
+      model OnDelay "On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows. Sampled every Ts, as a PLC task runs it"
+        parameter Real T(unit = "s") = 5.0 "Delay time";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Y "The input, delayed" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealOutput Remaining(unit = "s") "Time left until Y follows U, in s (0 while it does)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        parameter Integer NT = max(0, integer(ceil(T/Ts - 1e-6))) "Its delay, in cycles";
+        discrete Integer n(start = 0) "Cycles U has been 1, this one the first";
+      equation
+        when sample(0, Ts) then
+          n = if not U then 0 elseif pre(n) > NT then NT + 1 else pre(n) + 1;
+          Y = U and n > NT;
+          Remaining = if U and not Y then (NT - n + 1)*Ts else 0.0;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {10, 40}, {10, 10}, {40, 10}}, color = {161, 161, 170}, thickness = 0.5), Line(points = {{-85, -45}, {-40, -45}, {-40, -15}, {10, -15}, {10, -45}, {40, -45}}, color = {124, 58, 237}, thickness = 0.5), Text(extent = {{42, 48}, {98, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end OnDelay;
+
+      model OffDelay "Off delay: Y follows U's rise at once, its fall once U has stayed 0 for T (a fan or a stirrer running on); a gap shorter than T passes nothing. Remaining: the time left until Y follows. Sampled every Ts, as a PLC task runs it"
+        parameter Real T(unit = "s") = 5.0 "Delay time";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Y "The input, delayed" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealOutput Remaining(unit = "s") "Time left until Y follows U, in s (0 while it does)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        parameter Integer NT = max(0, integer(ceil(T/Ts - 1e-6))) "Its delay, in cycles";
+        discrete Integer m(start = NT + 1) "Cycles U has been 0, this one the first (from the start: long since)";
+      equation
+        when sample(0, Ts) then
+          m = if U then 0 elseif pre(m) > NT then NT + 1 else pre(m) + 1;
+          Y = U or m <= NT;
+          Remaining = if Y and not U then (NT - m + 1)*Ts else 0.0;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {-10, 40}, {-10, 10}, {40, 10}}, color = {161, 161, 170}, thickness = 0.5), Line(points = {{-85, -45}, {-70, -45}, {-70, -15}, {20, -15}, {20, -45}, {40, -45}}, color = {124, 58, 237}, thickness = 0.5), Text(extent = {{42, 48}, {98, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end OffDelay;
+
+      model Voter2oo3 "Two-out-of-three voter: Y while at least two of the channels U1, U2, U3 are 1 (one channel alone, failed or spurious, neither trips nor stops a trip); Discrepancy while they do not all agree. Sampled every Ts, as a PLC task runs it"
+        Interfaces.BooleanInput U1 "First channel" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.BooleanInput U2 "Second channel" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanInput U3 "Third channel" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Y "1 while two or three of the channels are 1" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Discrepancy "1 while the channels do not all agree" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      equation
+        when sample(0, Ts) then
+          Y = U1 and U2 or U1 and U3 or U2 and U3;
+          Discrepancy = (U1 or U2 or U3) and not (U1 and U2 and U3);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 50}, {-70, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, 10}, {-70, -10}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -30}, {-70, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if U3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-70, 40}, {-28, 12}}, color = {63, 63, 70}), Line(points = {{-70, 0}, {-28, 0}}, color = {63, 63, 70}), Line(points = {{-70, -40}, {-28, -12}}, color = {63, 63, 70}), Text(extent = {{-28, 20}, {54, -20}}, textString = "2oo3"), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Y then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Discrepancy then {251, 146, 60} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{62, -30}, {88, -50}}, textString = "≠"), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Voter2oo3;
+
+      model EdgeDetector "Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall. Sampled every Ts, as a PLC task runs it"
+        parameter Real Width(unit = "s") = 1.0 "Length of a pulse: long enough for a pulse drive to see it and for a solver step";
+        Interfaces.BooleanInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Rising "1 for Width from each rise of U" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Falling "1 for Width from each fall of U" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        parameter Integer NW = max(1, integer(ceil(Width/Ts - 1e-6))) "A pulse, in cycles";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Boolean u(start = false) "U as this cycle saw it";
+        discrete Integer r(start = 0) "Cycles left of the rising pulse";
+        discrete Integer f(start = 0) "Cycles left of the falling pulse";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          u = U;
+          // (a U of 1 in the first cycle: a rise, as in a PLC's first cycle)
+          r = if U and (pre(first) or not pre(u)) then NW elseif pre(r) > 0 then pre(r) - 1 else 0;
+          f = if not U and not pre(first) and pre(u) then NW elseif pre(f) > 0 then pre(f) - 1 else 0;
+          Rising = r > 0;
+          Falling = f > 0;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -30}, {-45, -30}, {-45, 30}, {25, 30}, {25, -30}, {50, -30}}, color = {63, 63, 70}, thickness = 0.5), Polygon(points = {{-45, 14}, {-52, -4}, {-38, -4}, {-45, 14}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid), Polygon(points = {{25, -14}, {18, 4}, {32, 4}, {25, -14}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, 50}, {88, 30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Rising then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -30}, {88, -50}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect({255, 255, 255}, if Falling then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end EdgeDetector;
+
+      model StepChain "Step chain: a sequence of N steps. Start's rising edge enters step 1 from idle (or done); step i + 1 is entered when step i is active and Transition[i] holds, and from the last step, its transition holding, the chain is done; Reset goes back to idle (step 0) and holds it there. A Start of 1 at the start starts it there. Active and Done follow the chain one event iteration later, so a transition may read its own step (a step's time: an OnDelay on its Active). A step whose transition already holds as it is entered is passed in the same instant: its Active is 1 for that instant's event iteration alone, never in a recorded value, but what reacts to its edges (an EdgeDetector, a Latch) sees a rise and a fall. Sampled every Ts, as a PLC task runs it"
+        parameter Integer N = 5 "Number of steps";
+        Interfaces.BooleanInput Start "Rising edge (or 1 at the start): from idle or done to step 1" annotation(Placement(transformation(extent = {{-120, 70}, {-100, 90}})));
+        Interfaces.BooleanInput Reset "1: back to idle (step 0), and held there" annotation(Placement(transformation(extent = {{-120, -90}, {-100, -70}})));
+        Interfaces.BooleanInput Transition[N] "Transition[i]: on from step i to step i + 1 (from the last: done)" annotation(Placement(transformation(extent = {{-120, 60}, {-100, -60}})));
+        Interfaces.IntegerOutput Step(start = 0) "The active step 1..N; 0: idle" annotation(Placement(transformation(extent = {{100, 70}, {120, 90}})));
+        Interfaces.BooleanOutput Active[N](each start = false) "Active[i]: step i is active" annotation(Placement(transformation(extent = {{100, 60}, {120, -60}})));
+        Interfaces.BooleanOutput Done(start = false) "1 once the last step's transition has held, until the next start or Reset" annotation(Placement(transformation(extent = {{100, -90}, {120, -70}})));
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+      protected
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Boolean started(start = false) "Start as this cycle saw it";
+        discrete Boolean done(start = false) "Done, as this cycle leaves it";
+        discrete Integer k(start = 0) "The step this cycle leaves active (0: idle)";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          started = Start;
+          k = Nomosim.Internal.stepAfter(pre(k), Transition, Start and (pre(first) or not pre(started)), Reset);
+          done = not Reset and (pre(k) == N and k == 0 or pre(done) and not (Start and not pre(started)));
+          Step = pre(k);
+          Done = pre(done);
+          Active = Nomosim.Internal.oneHot(pre(k), N);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 58}, {0, -58}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-15, 36}, {15, 36}}, {{-15, 60 - 120*1/N}, {15, 60 - 120*1/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 1)), Line(points = DynamicSelect({{-15, 12}, {15, 12}}, {{-15, 60 - 120*2/N}, {15, 60 - 120*2/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 2)), Line(points = DynamicSelect({{-15, -12}, {15, -12}}, {{-15, 60 - 120*3/N}, {15, 60 - 120*3/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 3)), Line(points = DynamicSelect({{-15, -36}, {15, -36}}, {{-15, 60 - 120*4/N}, {15, 60 - 120*4/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 4)), Line(points = DynamicSelect({{-15, -60}, {15, -60}}, {{-15, 60 - 120*5/N}, {15, 60 - 120*5/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 5)), Line(points = DynamicSelect({{-15, -84}, {15, -84}}, {{-15, 60 - 120*6/N}, {15, 60 - 120*6/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 6)), Line(points = DynamicSelect({{-15, -108}, {15, -108}}, {{-15, 60 - 120*7/N}, {15, 60 - 120*7/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 7)), Line(points = DynamicSelect({{-15, -132}, {15, -132}}, {{-15, 60 - 120*8/N}, {15, 60 - 120*8/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 8)), Line(points = DynamicSelect({{-15, -156}, {15, -156}}, {{-15, 60 - 120*9/N}, {15, 60 - 120*9/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 9)), Rectangle(extent = DynamicSelect({{-40, 56.4}, {40, 39.6}}, {{-40, 60 - 120*(1 - 0.5)/N + 42/N}, {40, 60 - 120*(1 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 1)), Rectangle(extent = DynamicSelect({{-40, 32.4}, {40, 15.6}}, {{-40, 60 - 120*(2 - 0.5)/N + 42/N}, {40, 60 - 120*(2 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 2)), Rectangle(extent = DynamicSelect({{-40, 8.4}, {40, -8.4}}, {{-40, 60 - 120*(3 - 0.5)/N + 42/N}, {40, 60 - 120*(3 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 3)), Rectangle(extent = DynamicSelect({{-40, -15.6}, {40, -32.4}}, {{-40, 60 - 120*(4 - 0.5)/N + 42/N}, {40, 60 - 120*(4 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 4 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 4)), Rectangle(extent = DynamicSelect({{-40, -39.6}, {40, -56.4}}, {{-40, 60 - 120*(5 - 0.5)/N + 42/N}, {40, 60 - 120*(5 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 5 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 5)), Rectangle(extent = DynamicSelect({{-40, -63.6}, {40, -80.4}}, {{-40, 60 - 120*(6 - 0.5)/N + 42/N}, {40, 60 - 120*(6 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 6 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 6)), Rectangle(extent = DynamicSelect({{-40, -87.6}, {40, -104.4}}, {{-40, 60 - 120*(7 - 0.5)/N + 42/N}, {40, 60 - 120*(7 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 7 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 7)), Rectangle(extent = DynamicSelect({{-40, -111.6}, {40, -128.4}}, {{-40, 60 - 120*(8 - 0.5)/N + 42/N}, {40, 60 - 120*(8 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 8 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 8)), Rectangle(extent = DynamicSelect({{-40, -135.6}, {40, -152.4}}, {{-40, 60 - 120*(9 - 0.5)/N + 42/N}, {40, 60 - 120*(9 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 9 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 9)), Rectangle(extent = DynamicSelect({{-40, -159.6}, {40, -176.4}}, {{-40, 60 - 120*(10 - 0.5)/N + 42/N}, {40, 60 - 120*(10 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 10 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 10)), Text(extent = {{-90, -66}, {90, -94}}, textString = DynamicSelect("", if Done then "done" elseif Step > 0 then "step " + String(Step) else "idle"), textColor = {37, 99, 235}), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
+      end StepChain;
+    end Sampled;
+
+    package Predictive "Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+      partial function Derivative "A predictive controller's model: dx[i]/dt, the derivative of the state's i-th element, from the state x, the manipulated variable u, the disturbance d (as the controller estimates it) and the parameters p (a number, not an array: as OpenModelica calls a function argument)"
+        input Real x[:] "State";
+        input Real u "Manipulated variable";
+        input Real d "Disturbance, as estimated";
+        input Real p[:] "Parameters";
+        input Integer i "The state's element whose derivative";
+        output Real dxi "dx[i]/dt";
+      end Derivative;
+
+      partial function Output "A predictive controller's model: the controlled variable from the state x and the parameters p"
+        input Real x[:] "State";
+        input Real p[:] "Parameters";
+        output Real y "Controlled variable";
+      end Output;
+
+      function TankLevel "Model of a tank's level x[1] in m: feed p[2] m3/h at u = 100 %, outflow p[3] m3/h at a level of 1 m (with the root of the level), cross section p[1] m2; the disturbance d a flow in m3/s besides"
+        extends Derivative;
+      algorithm
+        dxi := (p[2]/3600.0*u/100.0 - p[3]/3600.0*sqrt(max(x[1], 0.0)) + d)/p[1];
+      end TankLevel;
+
+      function FirstOrderLag "Model of a first-order lag: x[1] towards p[1]*u in p[2] s, the disturbance d added to its input"
+        extends Derivative;
+      algorithm
+        dxi := (p[1]*(u + d) - x[1])/max(p[2], 1e-6);
+      end FirstOrderLag;
+
+      function FirstState "The controlled variable: the first state"
+        extends Output;
+      algorithm
+        y := x[1];
+      end FirstState;
+
+      function rk4 "The state after dt: a Runge-Kutta step of the model f"
+        input Real x[:];
+        input Real u;
+        input Real d;
+        input Real p[:];
+        input Real dt;
+        input Derivative f;
+        output Real next[size(x, 1)];
+      protected
+        Real k1[size(x, 1)];
+        Real k2[size(x, 1)];
+        Real k3[size(x, 1)];
+        Real k4[size(x, 1)];
+        Real xs[size(x, 1)] "Where a slope is taken";
+      algorithm
+        for i in 1:size(x, 1) loop
+          k1[i] := f(x, u, d, p, i);
+        end for;
+        xs := x + dt/2.0*k1;
+        for i in 1:size(x, 1) loop
+          k2[i] := f(xs, u, d, p, i);
+        end for;
+        xs := x + dt/2.0*k2;
+        for i in 1:size(x, 1) loop
+          k3[i] := f(xs, u, d, p, i);
+        end for;
+        xs := x + dt*k3;
+        for i in 1:size(x, 1) loop
+          k4[i] := f(xs, u, d, p, i);
+        end for;
+        next := x + dt/6.0*(k1 + 2.0*k2 + 2.0*k3 + k4);
+      end rk4;
+
+      function cost "The cost of a plan of moves u from the state x0: at each prediction step the controlled variable's deviation from r (its weight w) and its passing yMin or yMax, each move's change"
+        input Real x0[:];
+        input Real u[:] "The plan: its moves, each held for size(w, 1) prediction steps";
+        input Real uPrev "The move before";
+        input Real r "Set point";
+        input Real d;
+        input Real p[:];
+        input Real w[:] "A move's prediction steps' weights";
+        input Real dt "A prediction step";
+        input Real uSpan;
+        input Real yMin;
+        input Real yMax;
+        input Real wMove;
+        input Real wLimit;
+        input Derivative f;
+        input Output g;
+        output Real J;
+      protected
+        Real x[size(x0, 1)];
+        Real y;
+        Real over;
+        Real move;
+        Real before;
+      algorithm
+        // (each index a loop's own: nothing that can fault, as C code taken back on a fault needs)
+        x := x0;
+        J := 0.0;
+        before := uPrev;
+        for k in 1:size(u, 1) loop
+          move := (u[k] - before)/uSpan;
+          J := J + wMove*move*move;
+          before := u[k];
+          for j in 1:size(w, 1) loop
+            x := rk4(x, u[k], d, p, dt, f);
+            y := g(x, p);
+            over := max(0.0, y - yMax) + max(0.0, yMin - y);
+            J := J + w[j]*(y - r)*(y - r) + wLimit*over*over;
+          end for;
+        end for;
+      end cost;
+
+      function plan "The plan of least cost, each move between uMin and uMax: coordinate descent from uStart, three sweeps; a move's range on a grid of nine points, then a golden section search in the cells beside the best (where it stood, or a grid point); never worse than where it stood"
+        input Real x0[:];
+        input Real uStart[:] "Where it starts: last cycle's plan, one on";
+        input Real uPrev;
+        input Real r;
+        input Real d;
+        input Real p[:];
+        input Real w[:];
+        input Real dt;
+        input Real uMin;
+        input Real uMax;
+        input Real yMin;
+        input Real yMax;
+        input Real wMove;
+        input Real wLimit;
+        input Derivative f;
+        input Output g;
+        output Real u[size(uStart, 1)];
+      protected
+        Real lo;
+        Real hi;
+        Real a;
+        Real b;
+        Real fa;
+        Real fb;
+        Real ua[size(uStart, 1)];
+        Real ub[size(uStart, 1)];
+        Real span;
+        Real best;
+        Real fbest;
+      algorithm
+        span := max(uMax - uMin, 1e-9);
+        for k in 1:size(u, 1) loop
+          u[k] := min(uMax, max(uMin, uStart[k]));
+        end for;
+        for sweep in 1:3 loop
+          for m in 1:size(u, 1) loop
+            for j in 1:size(u, 1) loop
+              ua[j] := u[j];
+              ub[j] := u[j];
+            end for;
+            // (the best so far: where it stands, then the grid's points; its cost not finite, a NaN
+            // or overflowed, the largest number, which any finite one betters)
+            best := u[m];
+            fa := cost(x0, ua, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+            fbest := if fa <= 1.7976931348623157e308 then fa else 1.7976931348623157e308;
+            for i in 0:8 loop
+              ua[m] := uMin + i*(uMax - uMin)/8.0;
+              fa := cost(x0, ua, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+              if fa < fbest then
+                best := ua[m];
+                fbest := fa;
+              end if;
+            end for;
+            lo := max(uMin, best - (uMax - uMin)/8.0);
+            hi := min(uMax, best + (uMax - uMin)/8.0);
+            a := hi - 0.6180339887*(hi - lo);
+            b := lo + 0.6180339887*(hi - lo);
+            ua[m] := a;
+            ub[m] := b;
+            fa := cost(x0, ua, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+            fb := cost(x0, ub, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+            for k in 1:16 loop
+              if fa < fb then
+                hi := b;
+                b := a;
+                fb := fa;
+                a := hi - 0.6180339887*(hi - lo);
+                ua[m] := a;
+                fa := cost(x0, ua, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+              else
+                lo := a;
+                a := b;
+                fa := fb;
+                b := lo + 0.6180339887*(hi - lo);
+                ub[m] := b;
+                fb := cost(x0, ub, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+              end if;
+            end for;
+            ua[m] := (lo + hi)/2.0;
+            fa := cost(x0, ua, uPrev, r, d, p, w, dt, span, yMin, yMax, wMove, wLimit, f, g);
+            u[m] := if fa < fbest then ua[m] else best;
+          end for;
+        end for;
+      end plan;
+
+      function observed "The state as the measurement corrects the prediction: x + L*e, e the measurement less the prediction"
+        input Real x[:];
+        input Real L[size(x, 1)];
+        input Real e;
+        output Real corrected[size(x, 1)];
+      algorithm
+        corrected := x + L*e;
+      end observed;
+
+      function shiftedPlan "Last cycle's plan one move on: where this cycle's search starts"
+        input Real u[:];
+        output Real next[size(u, 1)];
+      algorithm
+        for k in 1:size(u, 1) - 1 loop
+          next[k] := u[k + 1];
+        end for;
+        next[size(u, 1)] := u[size(u, 1)];
+      end shiftedPlan;
+
+      function firstMove "A plan's first move"
+        input Real u[:];
+        output Real y;
+      algorithm
+        y := u[1];
+      end firstMove;
+
+      function linearStep "The step of a linear model x' = A x + B v over a time t, v held: Phi = exp(A t) and Gam, its integral times B; by scaling and squaring (a Taylor series of order 12 of A h, h = t/2^s, then s doublings), exact for any t, however fast the model's modes"
+        input Real A[:, :];
+        input Real B[size(A, 1)];
+        input Real t;
+        output Real Phi[size(A, 1), size(A, 1)];
+        output Real Gam[size(A, 1)];
+      protected
+        Real h;
+        Real nrm;
+        Real row;
+        Real s "The doublings (a Real: no Integer to overflow)";
+        Real P[size(A, 1), size(A, 1)] "The sum of (A h)^k/(k + 1)!";
+        Real T[size(A, 1), size(A, 1)];
+        Real g[size(A, 1)];
+      algorithm
+        // (h = t/2^s: the norm of A h at most 0.5)
+        nrm := 0.0;
+        for i in 1:size(A, 1) loop
+          row := 0.0;
+          for j in 1:size(A, 1) loop
+            row := row + abs(A[i, j]);
+          end for;
+          nrm := max(nrm, row*abs(t));
+        end for;
+        h := t;
+        s := 0.0;
+        for k in 1:60 loop
+          if nrm > 0.5 then
+            nrm := nrm/2.0;
+            h := h/2.0;
+            s := s + 1.0;
+          end if;
+        end for;
+        // (P by Horner's scheme: I + A h/2 (I + A h/3 (... (I + A h/13))))
+        for i in 1:size(A, 1) loop
+          for j in 1:size(A, 1) loop
+            P[i, j] := if i == j then 1.0 else 0.0;
+          end for;
+        end for;
+        for k in 1:12 loop
+          for i in 1:size(A, 1) loop
+            for j in 1:size(A, 1) loop
+              T[i, j] := 0.0;
+              for l in 1:size(A, 1) loop
+                T[i, j] := T[i, j] + A[i, l]*P[l, j];
+              end for;
+            end for;
+          end for;
+          for i in 1:size(A, 1) loop
+            for j in 1:size(A, 1) loop
+              P[i, j] := (if i == j then 1.0 else 0.0) + h*T[i, j]/(14.0 - k);
+            end for;
+          end for;
+        end for;
+        // (Phi = I + A h P, Gam = h P B)
+        for i in 1:size(A, 1) loop
+          g[i] := 0.0;
+          for j in 1:size(A, 1) loop
+            T[i, j] := 0.0;
+            for l in 1:size(A, 1) loop
+              T[i, j] := T[i, j] + A[i, l]*P[l, j];
+            end for;
+            g[i] := g[i] + P[i, j]*B[j];
+          end for;
+        end for;
+        for i in 1:size(A, 1) loop
+          Gam[i] := h*g[i];
+          for j in 1:size(A, 1) loop
+            Phi[i, j] := (if i == j then 1.0 else 0.0) + h*T[i, j];
+          end for;
+        end for;
+        // (s doublings: Gam(2 h) = Gam(h) + Phi(h) Gam(h), Phi(2 h) = Phi(h)^2)
+        for k in 1:60 loop
+          if k <= s then
+            for i in 1:size(A, 1) loop
+              g[i] := Gam[i];
+              for j in 1:size(A, 1) loop
+                g[i] := g[i] + Phi[i, j]*Gam[j];
+                T[i, j] := 0.0;
+                for l in 1:size(A, 1) loop
+                  T[i, j] := T[i, j] + Phi[i, l]*Phi[l, j];
+                end for;
+              end for;
+            end for;
+            for i in 1:size(A, 1) loop
+              Gam[i] := g[i];
+              for j in 1:size(A, 1) loop
+                Phi[i, j] := T[i, j];
+              end for;
+            end for;
+          end if;
+        end for;
+      end linearStep;
+
+      function stepState "A linear model's state step over a time t: exp(A t)"
+        input Real A[:, :];
+        input Real t;
+        output Real Phi[size(A, 1), size(A, 1)];
+      protected
+        Real Gam[size(A, 1)];
+      algorithm
+        (Phi, Gam) := linearStep(A, fill(0.0, size(A, 1)), t);
+      end stepState;
+
+      function stepInput "A linear model's input step over a time t, the input held: the integral of exp(A s) over 0..t, times B"
+        input Real A[:, :];
+        input Real B[size(A, 1)];
+        input Real t;
+        output Real Gam[size(A, 1)];
+      protected
+        Real Phi[size(A, 1), size(A, 1)];
+      algorithm
+        (Phi, Gam) := linearStep(A, B, t);
+      end stepInput;
+
+      function linearNext "A linear model's state a step on: Phi x + Gam v + f"
+        input Real x[:];
+        input Real Phi[size(x, 1), size(x, 1)];
+        input Real Gam[size(x, 1)];
+        input Real v "The input, as its deviation from the operating point";
+        input Real f[size(x, 1)] "The drift's step";
+        output Real next[size(x, 1)];
+      algorithm
+        for i in 1:size(x, 1) loop
+          next[i] := Gam[i]*v + f[i];
+          for j in 1:size(x, 1) loop
+            next[i] := next[i] + Phi[i, j]*x[j];
+          end for;
+        end for;
+      end linearNext;
+
+      function linearOutput "A linear model's output: y0 + C x + D v"
+        input Real x[:];
+        input Real C[size(x, 1)];
+        input Real D;
+        input Real v "The input, as its deviation from the operating point";
+        input Real y0;
+        output Real y;
+      algorithm
+        y := y0 + D*v;
+        for i in 1:size(x, 1) loop
+          y := y + C[i]*x[i];
+        end for;
+      end linearOutput;
+
+      function stepResponses "A linear model's controlled variable at each prediction step [move k, its step j] for a unit of move m alone (held over its part of the horizon, 0 elsewhere): G[k, j, m]"
+        input Real Phi[:, :];
+        input Real Gam[size(Phi, 1)];
+        input Real C[size(Phi, 1)];
+        input Real D;
+        input Real u[:] "A plan (its size: the moves)";
+        input Real w[:] "A move's steps' weights (their number: the steps)";
+        output Real G[size(u, 1), size(w, 1), size(u, 1)];
+      protected
+        Real x[size(Phi, 1)];
+        Real xn[size(Phi, 1)];
+        Real v;
+      algorithm
+        for m in 1:size(u, 1) loop
+          for i in 1:size(Phi, 1) loop
+            x[i] := 0.0;
+          end for;
+          for k in 1:size(u, 1) loop
+            v := if k == m then 1.0 else 0.0;
+            for j in 1:size(w, 1) loop
+              for i in 1:size(Phi, 1) loop
+                xn[i] := Gam[i]*v;
+                for l in 1:size(Phi, 1) loop
+                  xn[i] := xn[i] + Phi[i, l]*x[l];
+                end for;
+              end for;
+              G[k, j, m] := D*v;
+              for i in 1:size(Phi, 1) loop
+                x[i] := xn[i];
+                G[k, j, m] := G[k, j, m] + C[i]*x[i];
+              end for;
+            end for;
+          end for;
+        end for;
+      end stepResponses;
+
+      function freeResponse "A linear model's controlled variable with no move from the state x on, at each prediction step [move, step]: y0 + C z, z stepped by Phi z + f"
+        input Real x[:];
+        input Real Phi[size(x, 1), size(x, 1)];
+        input Real f[size(x, 1)] "The drift's step";
+        input Real C[size(x, 1)];
+        input Real y0;
+        input Real u[:] "A plan (its size: the moves)";
+        input Real w[:] "A move's steps' weights (their number: the steps)";
+        output Real yf[size(u, 1), size(w, 1)];
+      protected
+        Real z[size(x, 1)];
+        Real zn[size(x, 1)];
+      algorithm
+        for i in 1:size(x, 1) loop
+          z[i] := x[i];
+        end for;
+        for k in 1:size(u, 1) loop
+          for j in 1:size(w, 1) loop
+            for i in 1:size(x, 1) loop
+              zn[i] := f[i];
+              for l in 1:size(x, 1) loop
+                zn[i] := zn[i] + Phi[i, l]*z[l];
+              end for;
+            end for;
+            yf[k, j] := y0;
+            for i in 1:size(x, 1) loop
+              z[i] := zn[i];
+              yf[k, j] := yf[k, j] + C[i]*z[i];
+            end for;
+          end for;
+        end for;
+      end freeResponse;
+
+      function restartedIf "The state, or 0 (its operating point) where its model changed"
+        input Real x[:];
+        input Boolean restart;
+        output Real y[size(x, 1)];
+      algorithm
+        for i in 1:size(x, 1) loop
+          y[i] := if restart then 0.0 else x[i];
+        end for;
+      end restartedIf;
+
+      function startedIf "The observer's covariance, or at the start its first: the states unknown (1e4 times the measurement's variance, through C: a float carries that), the disturbance 0"
+        input Real M[:, :];
+        input Boolean start;
+        input Real C[:];
+        output Real M0[size(M, 1), size(M, 2)];
+      protected
+        Real cc;
+      algorithm
+        cc := 1e-30;
+        for i in 1:size(C, 1) loop
+          cc := cc + C[i]*C[i];
+        end for;
+        for i in 1:size(M, 1) loop
+          for j in 1:size(M, 2) loop
+            M0[i, j] := if not start then M[i, j] elseif i == j and i <= size(C, 1) then 1e4/cc else 0.0;
+          end for;
+        end for;
+      end startedIf;
+
+      function disturbanceDrift "The variance by which the observer lets the disturbance drift in a cycle, the measurement's 1: (k/g)^2, g what a unit of the manipulated variable held over the horizon does to the controlled one (G's last step, all moves)"
+        input Real G[:, :, :] "Each move's step response";
+        input Real k "The disturbance gain";
+        output Real q;
+      protected
+        Real g;
+      algorithm
+        g := 0.0;
+        for m in 1:size(G, 3) loop
+          g := g + G[size(G, 1), size(G, 2), m];
+        end for;
+        q := if abs(g) > 1e-30 then (k/g)*(k/g) else 0.0;
+      end disturbanceDrift;
+
+      function observerGain "A Kalman filter's gain for the state and, last, the disturbance (an input beside the manipulated variable): K = M h'/(h M h' + 1), h = [C, D], M their covariance before the measurement, the measurement's variance 1"
+        input Real M[:, :];
+        input Real C[:];
+        input Real D;
+        output Real K[size(M, 1)];
+      protected
+        Real s;
+      algorithm
+        s := 1.0;
+        for i in 1:size(M, 1) loop
+          K[i] := M[i, size(M, 1)]*D;
+          for j in 1:size(C, 1) loop
+            K[i] := K[i] + M[i, j]*C[j];
+          end for;
+        end for;
+        for i in 1:size(C, 1) loop
+          s := s + C[i]*K[i];
+        end for;
+        s := s + D*K[size(M, 1)];
+        for i in 1:size(M, 1) loop
+          K[i] := K[i]/s;
+        end for;
+      end observerGain;
+
+      function covarianceNext "The observer's covariance a cycle on: Aa (M - K h M) Aa' + Q, Aa = [Phi, Gam; 0, 1] (the disturbance an input that stays), Q the disturbance's drift q alone"
+        input Real M[:, :];
+        input Real K[size(M, 1)];
+        input Real Phi[:, :];
+        input Real Gam[size(Phi, 1)];
+        input Real C[size(Phi, 1)];
+        input Real D;
+        input Real q;
+        output Real next[size(M, 1), size(M, 2)];
+      protected
+        Real hm[size(M, 1)];
+        Real P[size(M, 1), size(M, 2)];
+        Real T[size(M, 1), size(M, 2)];
+      algorithm
+        // (P = M - K h M, the covariance after the measurement)
+        for j in 1:size(M, 1) loop
+          hm[j] := D*M[size(M, 1), j];
+          for i in 1:size(Phi, 1) loop
+            hm[j] := hm[j] + C[i]*M[i, j];
+          end for;
+        end for;
+        for i in 1:size(M, 1) loop
+          for j in 1:size(M, 1) loop
+            P[i, j] := M[i, j] - K[i]*hm[j];
+          end for;
+        end for;
+        // (T = Aa P)
+        for j in 1:size(M, 1) loop
+          for i in 1:size(Phi, 1) loop
+            T[i, j] := Gam[i]*P[size(M, 1), j];
+            for l in 1:size(Phi, 1) loop
+              T[i, j] := T[i, j] + Phi[i, l]*P[l, j];
+            end for;
+          end for;
+          T[size(M, 1), j] := P[size(M, 1), j];
+        end for;
+        // (next = T Aa' + Q)
+        for i in 1:size(M, 1) loop
+          for j in 1:size(Phi, 1) loop
+            next[i, j] := T[i, size(M, 1)]*Gam[j];
+            for l in 1:size(Phi, 1) loop
+              next[i, j] := next[i, j] + T[i, l]*Phi[j, l];
+            end for;
+          end for;
+          next[i, size(M, 1)] := T[i, size(M, 1)];
+        end for;
+        next[size(M, 1), size(M, 1)] := next[size(M, 1), size(M, 1)] + q;
+        // (kept symmetric against rounding)
+        for i in 1:size(M, 1) loop
+          for j in 1:i loop
+            next[i, j] := (next[i, j] + next[j, i])/2.0;
+            next[j, i] := next[i, j];
+          end for;
+        end for;
+      end covarianceNext;
+
+      function correctedBy "The state as the measurement corrects it: x + K e, K's first elements the state's"
+        input Real x[:];
+        input Real K[:];
+        input Real e;
+        output Real corrected[size(x, 1)];
+      algorithm
+        for i in 1:size(x, 1) loop
+          corrected[i] := x[i] + K[i]*e;
+        end for;
+      end correctedBy;
+
+      function lastOf "A vector's last element (the observer's gain: the disturbance's)"
+        input Real u[:];
+        output Real y;
+      algorithm
+        y := u[size(u, 1)];
+      end lastOf;
+
+      function driftWith "The drift's step with a disturbance beside the manipulated variable: f + Gam d"
+        input Real f[:];
+        input Real Gam[size(f, 1)];
+        input Real d;
+        output Real fd[size(f, 1)];
+      algorithm
+        for i in 1:size(f, 1) loop
+          fd[i] := f[i] + Gam[i]*d;
+        end for;
+      end driftWith;
+
+      function linearPlan "The plan of least cost of a linear model's prediction yf + G v: coordinate descent, 20 sweeps; along a move the cost a quadratic (piecewise, where the prediction passes a limit), its least by a Newton step kept within vMin..vMax, halved where the cost would rise"
+        input Real yf[:, :] "The prediction with no move [move, step]";
+        input Real G[size(yf, 1), size(yf, 2), size(yf, 1)] "Each move's step response";
+        input Real vStart[size(yf, 1)] "Where it starts";
+        input Real vPrev "The move sent last";
+        input Real r "Set point";
+        input Real w[size(yf, 2)] "A move's steps' weights";
+        input Real vMin;
+        input Real vMax;
+        input Real yMin;
+        input Real yMax;
+        input Real wMove;
+        input Real wLimit;
+        input Real span "The manipulated variable's range: a move's unit";
+        output Real v[size(yf, 1)];
+      protected
+        Real y[size(yf, 1), size(yf, 2)];
+        Real c;
+        Real a;
+        Real b;
+        Boolean after;
+        Real g;
+        Real h;
+        Real dv;
+        Real over;
+        Real yt;
+        Real J0;
+        Real J1;
+      algorithm
+        c := wMove/(span*span);
+        for k in 1:size(v, 1) loop
+          v[k] := min(vMax, max(vMin, vStart[k]));
+        end for;
+        for k in 1:size(yf, 1) loop
+          for j in 1:size(yf, 2) loop
+            y[k, j] := yf[k, j];
+            for m in 1:size(v, 1) loop
+              y[k, j] := y[k, j] + G[k, j, m]*v[m];
+            end for;
+          end for;
+        end for;
+        for sweep in 1:20 loop
+          for m in 1:size(v, 1) loop
+            // (the moves beside it: before the first, the one sent last)
+            a := vPrev;
+            b := 0.0;
+            after := m < size(v, 1);
+            for q in 1:size(v, 1) loop
+              if q == m - 1 then
+                a := v[q];
+              end if;
+              if q == m + 1 then
+                b := v[q];
+              end if;
+            end for;
+            g := 2.0*c*(v[m] - a) - (if after then 2.0*c*(b - v[m]) else 0.0);
+            h := 2.0*c + (if after then 2.0*c else 0.0);
+            J0 := c*(v[m] - a)*(v[m] - a) + (if after then c*(b - v[m])*(b - v[m]) else 0.0);
+            for k in 1:size(yf, 1) loop
+              for j in 1:size(yf, 2) loop
+                over := if y[k, j] > yMax then y[k, j] - yMax elseif y[k, j] < yMin then y[k, j] - yMin else 0.0;
+                g := g + 2.0*w[j]*(y[k, j] - r)*G[k, j, m] + 2.0*wLimit*over*G[k, j, m];
+                h := h + 2.0*(w[j] + (if y[k, j] > yMax or y[k, j] < yMin then wLimit else 0.0))*G[k, j, m]*G[k, j, m];
+                J0 := J0 + w[j]*(y[k, j] - r)*(y[k, j] - r) + wLimit*over*over;
+              end for;
+            end for;
+            dv := if h > 0.0 then min(vMax, max(vMin, v[m] - g/h)) - v[m] else 0.0;
+            // (halved while the cost would rise: past a limit's kink)
+            J1 := J0;
+            for trial in 1:10 loop
+              J1 := c*(v[m] + dv - a)*(v[m] + dv - a) + (if after then c*(b - v[m] - dv)*(b - v[m] - dv) else 0.0);
+              for k in 1:size(yf, 1) loop
+                for j in 1:size(yf, 2) loop
+                  yt := y[k, j] + G[k, j, m]*dv;
+                  over := if yt > yMax then yt - yMax elseif yt < yMin then yt - yMin else 0.0;
+                  J1 := J1 + w[j]*(yt - r)*(yt - r) + wLimit*over*over;
+                end for;
+              end for;
+              if J1 > J0 then
+                dv := dv/2.0;
+              end if;
+            end for;
+            dv := if J1 > J0 then 0.0 else dv;
+            v[m] := v[m] + dv;
+            for k in 1:size(yf, 1) loop
+              for j in 1:size(yf, 2) loop
+                y[k, j] := y[k, j] + G[k, j, m]*dv;
+              end for;
+            end for;
+          end for;
+        end for;
+      end linearPlan;
+
+      model MPC "Model predictive controller: each cycle the plan of Moves moves of its manipulated variable over the horizon whose predicted controlled variable (its model: derivative, controlled) stays nearest the set point, within YMin..YMax, with little movement; the first move out. An observer corrects the model's state by the measurement and estimates an unmeasured disturbance, so that it holds the set point without offset"
+        replaceable function derivative = TankLevel constrainedby Derivative "The model: dx/dt from the state x, the manipulated variable u, the disturbance d, the parameters ModelParameters (a function of your own: extends Derivative)";
+        replaceable function controlled = FirstState constrainedby Output "The model's controlled variable from its state (a function of your own: extends Output)";
+        parameter Integer States = 1 "Number of the model's states";
+        parameter Real ModelParameters[:] = {1, 28.35, 3.13} "The model's parameters p (TankLevel: cross section in m2, feed at 100 % in m3/h, outflow at 1 m in m3/h)";
+        parameter Real XStart[States] = fill(0.0, States) "The model's state at the start (corrected by the first measurement)";
+        parameter Real Ts(unit = "s") = 2 "Cycle time" annotation(Evaluate = true);
+        parameter Real Horizon(unit = "s") = 60 "How far it looks ahead";
+        parameter Integer Moves = 3 "Moves of the manipulated variable over the horizon, each held for its part (1: one move held throughout)";
+        parameter Integer StepsPerMove = 10 "Prediction steps of a move (each a Runge-Kutta step): the horizon in Moves*StepsPerMove steps";
+        parameter Real UMin = 0 "Lower limit of the manipulated variable";
+        parameter Real UMax = 100 "Upper limit of the manipulated variable";
+        parameter Real YMin = -1e10 "Lower limit of the controlled variable (soft: passing it costs LimitWeight)";
+        parameter Real YMax = 1e10 "Upper limit of the controlled variable (soft)";
+        parameter Real MoveWeight = 0.5 "Weight of a move, in parts of the range UMax - UMin, against the controlled variable's deviation: more, calmer and slower";
+        parameter Real LimitWeight = 1000 "Weight of passing a limit of the controlled variable";
+        parameter Real StateGain[States] = {if i == 1 then 1.0 else 0.0 for i in 1:States} "Observer: how much of the measurement's error corrects each state (1, a measured state: the measurement itself); by default the first state alone, the others as the model has them";
+        parameter Real DisturbanceGain = 0.15 "Observer: how much of the measurement's error a cycle adds to the disturbance d, in d's unit per the controlled variable's (0: none; offset-free control needs some)";
+        Interfaces.RealInput SP "Set point of the controlled variable" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Controlled variable, measured" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y(start = 0) "Manipulated variable UMin..UMax: the first move of the plan" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        discrete Real Disturbance(start = 0) "The disturbance d, as estimated";
+        discrete Real Predicted(start = 0) "The controlled variable it predicts for the next cycle";
+      protected
+        parameter Real weights[StepsPerMove] = fill(1.0, StepsPerMove) "A move's prediction steps' weights";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Real x[States](each start = 0) "The model's state, as the measurement corrects it";
+        discrete Real predicted[States](each start = 0) "The state it predicted for this cycle";
+        discrete Real moves[Moves](each start = 0) "The plan";
+        discrete Real e(start = 0) "The measurement less the prediction";
+      equation
+        assert(UMax >= UMin, "MPC: its UMax must not be below its UMin");
+        when sample(0, Ts) then
+          first = false;
+          // (the observer: the prediction corrected by the measurement; the disturbance as it accumulates)
+          e = PV - controlled(if pre(first) then XStart else pre(predicted), ModelParameters);
+          x = observed(if pre(first) then XStart else pre(predicted), StateGain, e);
+          Disturbance = if pre(first) then 0.0 else pre(Disturbance) + DisturbanceGain*e;
+          // (the plan of least cost from last cycle's, one move on; its first move out)
+          moves = plan(x, shiftedPlan(pre(moves)), pre(Y), SP, Disturbance, ModelParameters, weights, Horizon/(Moves*StepsPerMove), UMin, UMax, YMin, YMax, MoveWeight, LimitWeight, function derivative(), function controlled());
+          Y = firstMove(moves);
+          predicted = rk4(x, Y, Disturbance, ModelParameters, Ts, function derivative());
+          Predicted = controlled(predicted, ModelParameters);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -40}, {85, -40}}, color = {63, 63, 70}), Line(points = {{-10, -45}, {-10, 45}}, color = {161, 161, 170}), Line(points = {{-85, -25}, {-60, -20}, {-35, -5}, {-10, 10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-10, 10}, {20, 22}, {50, 26}, {85, 27}}, color = {37, 99, 235}, thickness = 0.5, pattern = LinePattern.Dash), Line(points = {{-85, 28}, {85, 28}}, color = {63, 63, 70}, pattern = LinePattern.Dot), Text(extent = {{-80, 55}, {-20, 35}}, textString = "MPC"), Text(extent = {{15, 0}, {95, -30}}, textString = DynamicSelect("", String(Y, format = ".0f")), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end MPC;
+
+      model LinearMPC "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: nomosim's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)"
+        parameter Integer States = 1 "Number of the model's states";
+        parameter Real A[States, States] = -0.1*identity(States) "The model: x' = A x + B (u - U0)";
+        parameter Real B[States] = fill(0.1, States) "The model's input vector";
+        parameter Real C[States] = {if i == 1 then 1.0 else 0.0 for i in 1:States} "The model's output: y = Y0 + C x + D (u - U0)";
+        parameter Real D = 0 "The model's feedthrough";
+        parameter Real F[States] = fill(0.0, States) "The model's drift at its operating point: dx/dt there (0 at a steady state)";
+        parameter Integer ModelVersion = 0 "Its model's version: when it changes (an APC gave it a new model), the model's state starts again at its new operating point, and the observer with it (its disturbance at 0)";
+        parameter Real U0 = 0 "The manipulated variable at the model's operating point";
+        parameter Real Y0 = 0 "The controlled variable at the model's operating point";
+        parameter Real Ts(unit = "s") = 2 "Cycle time" annotation(Evaluate = true);
+        parameter Real Horizon(unit = "s") = 60 "How far it looks ahead";
+        parameter Integer Moves = 3 "Moves of the manipulated variable over the horizon, each held for its part (1: one move held throughout)";
+        parameter Integer StepsPerMove = 10 "Prediction steps of a move: the horizon in Moves*StepsPerMove steps (exact steps of the model: as many as the cost's resolution needs)";
+        parameter Real UMin = 0 "Lower limit of the manipulated variable";
+        parameter Real UMax = 100 "Upper limit of the manipulated variable";
+        parameter Real YMin = -1e10 "Lower limit of the controlled variable (soft: passing it costs LimitWeight)";
+        parameter Real YMax = 1e10 "Upper limit of the controlled variable (soft)";
+        parameter Real MoveWeight = 0.5 "Weight of a move, in parts of the range UMax - UMin, against the controlled variable's deviation: more, calmer and slower";
+        parameter Real LimitWeight = 1000 "Weight of passing a limit of the controlled variable";
+        parameter Real StateGain[States] = fill(0.0, States) "No longer used (the observer works its gains out by itself): kept so that a diagram that sets it still runs; to go with a later version";
+        parameter Real DisturbanceGain = 1 "Observer: how fast a lasting difference between the measurement and the model becomes a disturbance beside the manipulated variable, which the plan then makes up for (more: faster, and more of the measurement's noise in the manipulated variable; 0: none, the difference an offset of the controlled variable alone, as DMC has it)";
+        Interfaces.RealInput SP "Set point of the controlled variable" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput PV "Controlled variable, measured" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y(start = 0) "Manipulated variable UMin..UMax: the first move of the plan" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        discrete Real Disturbance(start = 0) "The disturbance as estimated: what acts on the plant beside the manipulated variable, in its unit";
+        discrete Real Offset(start = 0) "The measurement less the model: the controlled variable's offset";
+        discrete Real Predicted(start = 0) "The controlled variable it predicts for the next cycle";
+      protected
+        parameter Real weights[StepsPerMove] = fill(1.0, StepsPerMove) "A move's prediction steps' weights";
+        discrete Real Phi[States, States](each start = 0) "The model's state step over a prediction step";
+        discrete Real Gam[States](each start = 0) "Its input step";
+        discrete Real PhiTs[States, States](each start = 0) "The model's state step over a cycle";
+        discrete Real GamTs[States](each start = 0) "Its input step";
+        discrete Real GamF[States](each start = 0) "The drift's step over a prediction step";
+        discrete Real GamFTs[States](each start = 0) "The drift's step over a cycle";
+        discrete Integer version(start = 0) "The model's version last cycle";
+        discrete Real G[Moves, StepsPerMove, Moves](each start = 0) "Each move's step response";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Real vSent(start = 0) "The move sent last, as its deviation from U0";
+        discrete Real xp[States](each start = 0) "The model's state a cycle on, before the measurement";
+        discrete Real x[States](each start = 0) "The model's state, as the measurement corrects it";
+        discrete Real v[Moves](each start = 0) "The plan, as deviations from U0";
+        discrete Real e(start = 0) "The measurement less the model";
+        discrete Real M[States + 1, States + 1](each start = 0) "The observer's covariance of the state and the disturbance, before the measurement";
+        discrete Real K[States + 1](each start = 0) "The observer's gain: the state's, then the disturbance's";
+        discrete Real dWas(start = 0) "The disturbance the cycle starts from: last cycle's, 0 with a new model";
+      equation
+        assert(UMax >= UMin, "LinearMPC: its UMax must not be below its UMin");
+        when sample(0, Ts) then
+          first = false;
+          // (the model discretized: each cycle, as its matrices may change while it runs)
+          Phi = stepState(A, Horizon/(Moves*StepsPerMove));
+          Gam = stepInput(A, B, Horizon/(Moves*StepsPerMove));
+          PhiTs = stepState(A, Ts);
+          GamTs = stepInput(A, B, Ts);
+          GamF = stepInput(A, F, Horizon/(Moves*StepsPerMove));
+          GamFTs = stepInput(A, F, Ts);
+          version = ModelVersion;
+          G = stepResponses(Phi, Gam, C, D, pre(v), weights);
+          // (the model a cycle on with the move sent and the disturbance; the measurement less it corrects the
+          // state and the disturbance by a Kalman filter's gain, at the start the state alone: the model
+          // starts where the measurement is; what is left an offset)
+          vSent = if pre(first) then 0.0 else pre(Y) - U0;
+          // (a new model: the observer starts anew with it, as at the first cycle: the disturbance it
+          // estimated was the old model's, its covariance the old model's too)
+          dWas = if ModelVersion <> pre(version) then 0.0 else pre(Disturbance);
+          xp = linearNext(restartedIf(pre(x), ModelVersion <> pre(version)), PhiTs, GamTs, vSent + dWas, GamFTs);
+          e = PV - linearOutput(xp, C, D, vSent + dWas, Y0);
+          K = observerGain(startedIf(pre(M), pre(first) or ModelVersion <> pre(version), C), C, D);
+          x = correctedBy(xp, K, e);
+          Disturbance = dWas + lastOf(K)*e;
+          M = covarianceNext(startedIf(pre(M), pre(first) or ModelVersion <> pre(version), C), K, PhiTs, GamTs, C, D, disturbanceDrift(G, DisturbanceGain));
+          Offset = PV - linearOutput(x, C, D, vSent + Disturbance, Y0);
+          // (the plan of least cost from last cycle's, one move on: the free response, the disturbance in it, and the moves' step responses)
+          v = linearPlan(freeResponse(x, Phi, driftWith(GamF, Gam, Disturbance), C, Y0 + Offset + D*Disturbance, pre(v), weights), G, shiftedPlan(pre(v)), vSent, SP, weights, UMin - U0, UMax - U0, YMin, YMax, MoveWeight, LimitWeight, max(UMax - UMin, 1e-9));
+          Y = U0 + firstMove(v);
+          Predicted = linearOutput(linearNext(x, PhiTs, GamTs, Y - U0 + Disturbance, GamFTs), C, D, Y - U0 + Disturbance, Y0) + Offset;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -40}, {85, -40}}, color = {63, 63, 70}), Line(points = {{-10, -45}, {-10, 45}}, color = {161, 161, 170}), Line(points = {{-85, -25}, {-60, -20}, {-35, -5}, {-10, 10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-10, 10}, {20, 22}, {50, 26}, {85, 27}}, color = {37, 99, 235}, thickness = 0.5, pattern = LinePattern.Dash), Line(points = {{-85, 28}, {85, 28}}, color = {63, 63, 70}, pattern = LinePattern.Dot), Text(extent = {{-80, 55}, {-20, 35}}, textString = "LMPC"), Text(extent = {{15, 0}, {95, -30}}, textString = DynamicSelect("", String(Y, format = ".0f")), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end LinearMPC;
+    end Predictive;
+  end Automation;
+
+  package Previews "The component library's short experiments, one per part (Previews.<its class>): not parts to place"
+    model Valve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 2e5, T = 293.15, nPorts = 3);
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp pos(height = 100, duration = 10) "Its position";
+      Process.Valves.Valve lin(Characteristic = Process.Valves.ValveCharacteristic.Linear);
+      Process.Valves.Valve quad(Characteristic = Process.Valves.ValveCharacteristic.Quadratic);
+      Process.Valves.Valve eq(Characteristic = Process.Valves.ValveCharacteristic.EqualPercentage);
+    equation
+      connect(a.ports[1], lin.A);
+      connect(lin.B, b.ports[1]);
+      connect(pos.y, lin.Position);
+      connect(a.ports[2], quad.A);
+      connect(quad.B, b.ports[2]);
+      connect(pos.y, quad.Position);
+      connect(a.ports[3], eq.A);
+      connect(eq.B, b.ports[3]);
+      connect(pos.y, eq.Position);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+    end Valve;
+
+    model ControlValve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 2e5, T = 293.15, nPorts = 3);
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp pos(height = 100, duration = 10) "Its position";
+      Process.Valves.ControlValve lin(Characteristic = Process.Valves.ValveCharacteristic.Linear);
+      Process.Valves.ControlValve quad(Characteristic = Process.Valves.ValveCharacteristic.Quadratic);
+      Process.Valves.ControlValve eq(Characteristic = Process.Valves.ValveCharacteristic.EqualPercentage);
+    equation
+      connect(a.ports[1], lin.A);
+      connect(lin.B, b.ports[1]);
+      connect(pos.y, lin.Position);
+      connect(a.ports[2], quad.A);
+      connect(quad.B, b.ports[2]);
+      connect(pos.y, quad.Position);
+      connect(a.ports[3], eq.A);
+      connect(eq.B, b.ports[3]);
+      connect(pos.y, eq.Position);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+    end ControlValve;
+
+    model AngleValve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 2e5, T = 293.15, nPorts = 3);
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp pos(height = 100, duration = 10) "Its position";
+      Process.Valves.AngleValve lin(Characteristic = Process.Valves.ValveCharacteristic.Linear);
+      Process.Valves.AngleValve quad(Characteristic = Process.Valves.ValveCharacteristic.Quadratic);
+      Process.Valves.AngleValve eq(Characteristic = Process.Valves.ValveCharacteristic.EqualPercentage);
+    equation
+      connect(a.ports[1], lin.A);
+      connect(lin.B, b.ports[1]);
+      connect(pos.y, lin.Position);
+      connect(a.ports[2], quad.A);
+      connect(quad.B, b.ports[2]);
+      connect(pos.y, quad.Position);
+      connect(a.ports[3], eq.A);
+      connect(eq.B, b.ports[3]);
+      connect(pos.y, eq.Position);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+    end AngleValve;
+
+    model Pump "Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp back(height = 600000, duration = 10, offset = 1e5) "Its outlet's pressure";
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 3);
+      Process.Pumps.Pump p100(Speed = 100);
+      Process.Pumps.Pump p75(Speed = 75);
+      Process.Pumps.Pump p50(Speed = 50);
+    equation
+      connect(back.y, b.p_in);
+      connect(a.ports[1], p100.A);
+      connect(p100.B, b.ports[1]);
+      connect(a.ports[2], p75.A);
+      connect(p75.B, b.ports[2]);
+      connect(a.ports[3], p50.A);
+      connect(p50.B, b.ports[3]);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Pump curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
+    end Pump;
+
+    model DisplacementPump "Mass flow over the pressure it works against, at Speed 100, 50 and -50 % (StallPressure 10 bar)"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp back(height = 600000, duration = 10, offset = 1e5) "Its outlet's pressure";
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 3);
+      Process.Pumps.DisplacementPump p100(Speed = 100);
+      Process.Pumps.DisplacementPump p50(Speed = 50);
+      Process.Pumps.DisplacementPump back50(Speed = -50);
+    equation
+      connect(back.y, b.p_in);
+      connect(a.ports[1], p100.A);
+      connect(p100.B, b.ports[1]);
+      connect(a.ports[2], p50.A);
+      connect(p50.B, b.ports[2]);
+      connect(a.ports[3], back50.A);
+      connect(back50.B, b.ports[3]);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Displacement pump", x = "Pressure rise in bar", y = "Mass flow in kg/s", curves = {"100 %: (back.y - 1e5)/1e5, p100.m_flow", "50 %: (back.y - 1e5)/1e5, p50.m_flow", "-50 %: (back.y - 1e5)/1e5, back50.m_flow"})));
+    end DisplacementPump;
+
+    model Compressor "Compressor curve: pressure rise over mass flow of air at Speed 100, 75, 50 %"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Air.DryAirNasa, p = 1e5, T = 293.15, nPorts = 3);
+      Modelica.Blocks.Sources.Ramp back(height = 600000, duration = 10, offset = 1e5) "Its outlet's pressure";
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Air.DryAirNasa, use_p_in = true, T = 293.15, nPorts = 3);
+      Process.Pumps.Compressor p100(Speed = 100, redeclare package Medium = Modelica.Media.Air.DryAirNasa);
+      Process.Pumps.Compressor p75(Speed = 75, redeclare package Medium = Modelica.Media.Air.DryAirNasa);
+      Process.Pumps.Compressor p50(Speed = 50, redeclare package Medium = Modelica.Media.Air.DryAirNasa);
+    equation
+      connect(back.y, b.p_in);
+      connect(a.ports[1], p100.A);
+      connect(p100.B, b.ports[1]);
+      connect(a.ports[2], p75.A);
+      connect(p75.B, b.ports[2]);
+      connect(a.ports[3], p50.A);
+      connect(p50.B, b.ports[3]);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Compressor curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
+    end Compressor;
+
+    model Orifice "Pressure drop over mass flow, for orifices of 40 and 60 mm in a 200 mm pipe"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 2);
+      Modelica.Blocks.Sources.Ramp back(height = 100000, duration = 10, offset = 1e5) "Its outlet's pressure";
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 2);
+      Process.Fittings.Orifice o40(OrificeDiameter = 40);
+      Process.Fittings.Orifice o60(OrificeDiameter = 60);
+    equation
+      connect(back.y, b.p_in);
+      connect(a.ports[1], o40.A);
+      connect(o40.B, b.ports[1]);
+      connect(a.ports[2], o60.A);
+      connect(o60.B, b.ports[2]);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Orifice", x = "Mass flow in kg/s", y = "Pressure drop in bar", curves = {"40 mm: -o40.A.m_flow, (back.y - 1e5)/1e5", "60 mm: -o60.A.m_flow, (back.y - 1e5)/1e5"})));
+    end Orifice;
+
+    model StorageTank "Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20"
+      inner Modelica.Fluid.System system;
+      Process.Vessels.StorageTank standing(Volume = 1, ShellLength = 1, LevelStart = 90, PortHeights = {0}, Q = 0);
+      Process.Vessels.StorageTank lying(Volume = 1, ShellLength = 1.5, Position = Process.Vessels.TankPosition.Horizontally, LevelStart = 90, PortHeights = {0}, Q = 0);
+      Process.Valves.Valve vs(Kvs = 20, Position = 100);
+      Process.Valves.Valve vl(Kvs = 20, Position = 100);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 2);
+    equation
+      connect(standing.N[1], vs.A);
+      connect(vs.B, out.ports[1]);
+      connect(lying.N[1], vl.A);
+      connect(vl.B, out.ports[2]);
+      annotation(experiment(StopTime = 900, Interval = 5), __nomosim(preview(title = "Draining", x = "Time in s", y = "Level in m", curves = {"standing: time, standing.level", "lying: time, lying.level"})));
+    end StorageTank;
+
+    model StirredTankReactor "A batch: A and B (half each) react to C at 50 degC"
+      inner Modelica.Fluid.System system;
+      Process.Reactors.StirredTankReactor r(LevelStart = 50, TemperatureStart = 50, xA_Start = 0.5, xB_Start = 0.5, xI_Start = 0, PortHeights = {0, 0}, Q = 0, CatalystActivity = 100);
+    equation
+      annotation(experiment(StopTime = 300, Interval = 1), __nomosim(preview(title = "Batch reaction", x = "Time in s", y = "Mass fraction", curves = {"A: time, r.xA", "B: time, r.xB", "C: time, r.xC"})));
+    end StirredTankReactor;
+
+    model PumpDrive "A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s"
+      inner Modelica.Fluid.System system;
+      Automation.Drives.PumpDrive d(Run = time > 1 and time < 12, Speed = time < 7, LowSpeed = 40, Dir = false, TUp = 2, TDown = 2);
+    equation
+      annotation(experiment(StopTime = 16, Interval = 0.05), __nomosim(preview(title = "Speed", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
+    end PumpDrive;
+
+    model ValveDrive "A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close"
+      inner Modelica.Fluid.System system;
+      Automation.Drives.ValveDrive d(Open = time > 1 and time < 12, TOpen = 5, TClose = 8);
+    equation
+      annotation(experiment(StopTime = 22, Interval = 0.05), __nomosim(preview(title = "Position", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
+    end ValveDrive;
+
+    model PIDController "A set point step to 50 on a lag of 10 s: a P controller (Kp 2) settles a third below, a PI controller (Tn 10 s) reaches it"
+      inner Modelica.Fluid.System system;
+      Real sp = if time > 1 then 50 else 0 "Set point";
+      Real pvP(start = 0, fixed = true) "The lag behind the P controller";
+      Real pvPI(start = 0, fixed = true) "The lag behind the PI controller";
+      Automation.Control.PIDController p(Kp = 2, Tn = 0, SP = sp, PV = pvP, FF = 0, Manual = false, YManual = 0, Hold = false);
+      Automation.Control.PIDController pi(Kp = 2, Tn = 10, SP = sp, PV = pvPI, FF = 0, Manual = false, YManual = 0, Hold = false);
+    equation
+      10*der(pvP) = p.Y - pvP;
+      10*der(pvPI) = pi.Y - pvPI;
+      annotation(experiment(StopTime = 60, Interval = 0.1), __nomosim(preview(title = "Set point step", x = "Time in s", y = "PV", curves = {"SP: time, sp", "P: time, pvP", "PI: time, pvPI"})));
+    end PIDController;
+
+    model TwoPointController "PV rising through the band around SP = 5 (Hysteresis 2) and falling back: off above 6, on again below 4"
+      inner Modelica.Fluid.System system;
+      Real pv = 10 - abs(time - 10) "PV: up to 10, down again";
+      Automation.Control.TwoPointController c(SP = 5, PV = pv, Hysteresis = 2);
+    equation
+      annotation(experiment(StopTime = 20, Interval = 0.02), __nomosim(preview(title = "Switching points", x = "PV", y = "Y in %", curves = {"Y: pv, c.Y"})));
+    end TwoPointController;
+
+    model SplitRange "Both outputs over the input, with a dead band of 20 %"
+      inner Modelica.Fluid.System system;
+      Automation.Control.SplitRange s(U = 10*time, DeadBand = 20);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Split range", x = "U in %", y = "Y1, Y2 in %", curves = {"Y1: s.U, s.Y1", "Y2: s.U, s.Y2"})));
+    end SplitRange;
+
+    model Selector "The smaller of a constant and a falling signal: the second takes over as it passes the first"
+      inner Modelica.Fluid.System system;
+      Automation.Control.Selector s(U1 = 50, U2 = 100 - 10*time);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Selector (Min)", x = "Time in s", y = "U1, U2, Y", curves = {"U1: time, s.U1", "U2: time, s.U2", "Y: time, s.Y"})));
+    end Selector;
+
+    model RatioStation "The output over the input for the ratios 0.5 and 2"
+      inner Modelica.Fluid.System system;
+      Automation.Control.RatioStation half(U = time, Ratio = 0.5);
+      Automation.Control.RatioStation twice(U = time, Ratio = 2);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.1), __nomosim(preview(title = "Ratio", x = "U", y = "Y", curves = {"0.5: half.U, half.Y", "2: twice.U, twice.Y"})));
+    end RatioStation;
+
+    model LeadLag "A step through a lead (TLead 10 s, TLag 5 s: it jumps to twice the step) and through a lag (TLead 0)"
+      inner Modelica.Fluid.System system;
+      Real u = if time > 1 then 1 else 0 "The step";
+      Automation.Control.LeadLag lead(U = u, TLead = 10, TLag = 5);
+      Automation.Control.LeadLag lag(U = u, TLead = 0, TLag = 5);
+    equation
+      annotation(experiment(StopTime = 30, Interval = 0.05), __nomosim(preview(title = "Step response", x = "Time in s", y = "Y", curves = {"U: time, u", "lead: time, lead.Y", "lag: time, lag.Y"})));
+    end LeadLag;
+
+    model DeadTime "A step and a ramp, 3 s later"
+      inner Modelica.Fluid.System system;
+      Real u = if time > 1 then 1 + 0.2*(time - 1) else 0 "The input";
+      Automation.Control.DeadTime d(U = u, T = 3);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Dead time 3 s", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, d.Y"})));
+    end DeadTime;
+
+    model SetpointRamp "A set point stepping up by 10 and back: followed at 2 a second up, 0.5 a second down"
+      inner Modelica.Fluid.System system;
+      Real u = if time > 1 and time < 11 then 10 else 0 "The set point";
+      Automation.Control.SetpointRamp r(U = u, RateUp = 2, RateDown = 0.5);
+    equation
+      annotation(experiment(StopTime = 35, Interval = 0.05), __nomosim(preview(title = "Set point ramp", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, r.Y"})));
+    end SetpointRamp;
+
+    model LookupTable1D "A table of four points, read linearly, in steps and by the nearer point; beyond its ends the linear one goes on, the others hold"
+      inner Modelica.Fluid.System system;
+      Real u = -20 + 14*time "The input: from before its first point to past its last";
+      Automation.Control.LookupTable1D lin(U = u, X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}, Interpolation = Automation.Control.TableInterpolation.Linear, Extrapolation = Automation.Control.TableExtrapolation.Linear);
+      Automation.Control.LookupTable1D steps(U = u, X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}, Interpolation = Automation.Control.TableInterpolation.Previous, Extrapolation = Automation.Control.TableExtrapolation.Hold);
+      Automation.Control.LookupTable1D near(U = u, X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}, Interpolation = Automation.Control.TableInterpolation.Nearest, Extrapolation = Automation.Control.TableExtrapolation.Hold);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Characteristic curve", x = "U", y = "Y", curves = {"linear: u, lin.Y", "steps: u, steps.Y", "nearest: u, near.Y"})));
+    end LookupTable1D;
+
+    model LookupTable2D "A map of three by three points over its first input, for the second at 0, 50 and 100"
+      inner Modelica.Fluid.System system;
+      Real u = 10*time "The first input";
+      Automation.Control.LookupTable2D m0(U1 = u, U2 = 0, X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]);
+      Automation.Control.LookupTable2D m50(U1 = u, U2 = 50, X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]);
+      Automation.Control.LookupTable2D m100(U1 = u, U2 = 100, X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Characteristic map", x = "U1", y = "Y", curves = {"U2 = 0: u, m0.Y", "U2 = 50: u, m50.Y", "U2 = 100: u, m100.Y"})));
+    end LookupTable2D;
+
+    model LimitSwitch "U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5)"
+      inner Modelica.Fluid.System system;
+      Real u = 100 - 10*abs(time - 10) "U: up and down";
+      Automation.Logic.LimitSwitch s(U = u, UpperLimit = 80, LowerLimit = 20, Hysteresis = 5);
+    equation
+      annotation(experiment(StopTime = 20, Interval = 0.02), __nomosim(preview(title = "Switching points", x = "U", y = "Above, Below", curves = {"Above: u, s.Above", "Below: u, s.Below"})));
+    end LimitSwitch;
+
+    model Latch "Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.Latch r(Set = time > 1 and time < 4 or time > 6 and time < 8, Reset = time > 3 and time < 5 or time > 7 and time < 9);
+      Automation.Logic.Latch s(Set = time > 1 and time < 4 or time > 6 and time < 8, Reset = time > 3 and time < 5 or time > 7 and time < 9, ResetPriority = false);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Latch", x = "Time in s", y = "Signals", curves = {"Set: time, 6 + r.Set", "Reset: time, 4 + r.Reset", "Q, Reset wins: time, 2 + r.Q", "Q, Set wins: time, s.Q"})));
+    end Latch;
+
+    model OnDelay "A pulse shorter than T (2 s) passes nothing; a longer one passes, its rise 2 s late"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.OnDelay d(U = time > 1 and time < 2 or time > 4 and time < 9, T = 2);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "On delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
+    end OnDelay;
+
+    model OffDelay "A gap shorter than T (2 s) passes nothing; the fall after it 2 s late"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.OffDelay d(U = time > 1 and time < 4 or time > 5 and time < 6, T = 2);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Off delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
+    end OffDelay;
+
+    model Voter2oo3 "Three channels one after the other: Y from the second to the second last; Discrepancy while they disagree"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.Voter2oo3 v(U1 = time > 1 and time < 9, U2 = time > 3 and time < 7, U3 = time > 5);
+    equation
+      annotation(experiment(StopTime = 12, Interval = 0.02), __nomosim(preview(title = "Two out of three", x = "Time in s", y = "Signals", curves = {"U1: time, 8 + v.U1", "U2: time, 6 + v.U2", "U3: time, 4 + v.U3", "Y: time, 2 + v.Y", "Discrepancy: time, v.Discrepancy"})));
+    end Voter2oo3;
+
+    model EdgeDetector "Pulses of 1 s at U's rise and at its fall"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.EdgeDetector e(U = time > 2 and time < 6);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Edges", x = "Time in s", y = "Signals", curves = {"U: time, 4 + e.U", "Rising: time, 2 + e.Rising", "Falling: time, e.Falling"})));
+    end EdgeDetector;
+
+    model StepChain "Three steps: started at 1 s, on at 3 s and 5 s, done at 8 s"
+      inner Modelica.Fluid.System system;
+      Automation.Logic.StepChain c(N = 3, Start = time > 1 and time < 1.5, Reset = false, Transition = {time > 3, time > 5, time > 8});
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Step chain", x = "Time in s", y = "Step", curves = {"Step: time, c.Step", "Done: time, c.Done"})));
+    end StepChain;
+
+    model SensorLag "A step through one lag of 10 s, and through two of 10 s and 5 s (a sensor in a thermowell): the second starts slowly"
+      inner Modelica.Fluid.System system;
+      Real u = if time > 1 then 1 else 0 "The step";
+      Automation.Instrumentation.SensorLag one(U = u, T1 = 10);
+      Automation.Instrumentation.SensorLag two(U = u, Order = Automation.Instrumentation.LagOrder.Second, T1 = 10, T2 = 5);
+    equation
+      annotation(experiment(StopTime = 60, Interval = 0.1), __nomosim(preview(title = "Step response", x = "Time in s", y = "U, Y", curves = {"U: time, u", "first order: time, one.Y", "second order: time, two.Y"})));
+    end SensorLag;
+
+    model Transmitter "A measured value rising past both ends of its range 0..20, a wire break from 14 s to 17 s: the current held within 3.8 and 20.5 mA beyond the range, 0 mA in the break, Y holding its last good value"
+      inner Modelica.Fluid.System system;
+      Automation.Instrumentation.Transmitter t(U = time - 2, RangeLow = 0, RangeHigh = 20, WireBreak = time > 14 and time < 17, ShortCircuit = false);
+    equation
+      annotation(experiment(StopTime = 24, Interval = 0.02), __nomosim(preview(title = "4-20 mA, a wire break", x = "Time in s", y = "Current in mA, Y", curves = {"U: time, t.U", "Current: time, t.Current", "Y: time, t.Y"})));
+    end Transmitter;
+
+    model Noise "Noise of a standard deviation of 1 and a correlation time of 1 s, by two seeds"
+      inner Modelica.Fluid.System system;
+      Automation.Instrumentation.Noise a(U = 0, Seed = 1);
+      Automation.Instrumentation.Noise b(U = 0, Seed = 2);
+    equation
+      annotation(experiment(StopTime = 30, Interval = 0.05), __nomosim(preview(title = "Noise", x = "Time in s", y = "Y", curves = {"Seed 1: time, a.Y", "Seed 2: time, b.Y"})));
+    end Noise;
+
+    model Quantizer "The input from 0 to 100 through 3 bits: 8 steps, 100/7 apart"
+      inner Modelica.Fluid.System system;
+      Automation.Instrumentation.Quantizer q(U = 10*time, Bits = 3);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "3 bits", x = "U", y = "Y", curves = {"U: q.U, q.U", "Y: q.U, q.Y"})));
+    end Quantizer;
+
+    model LongPipe "A step of 60 K at the inlet of 100 m of DN 100 at 2 kg/s: its 0.79 m3 of water take 391 s through it; the step arrives then, spread the less, the more cells it is in"
+      inner Modelica.Fluid.System system;
+      Modelica.Blocks.Sources.Step step(height = 60, offset = 293.15, startTime = 60) "The inlet temperature, 20 to 80 degC";
+      Modelica.Fluid.Sources.MassFlowSource_T s10(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_T_in = true, m_flow = 2, nPorts = 1);
+      Modelica.Fluid.Sources.MassFlowSource_T s50(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_T_in = true, m_flow = 2, nPorts = 1);
+      Modelica.Fluid.Sources.MassFlowSource_T s100(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_T_in = true, m_flow = 2, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 3);
+      Process.Fittings.LongPipe c10(Cells = 10, TAmbient = 20);
+      Process.Fittings.LongPipe c50(Cells = 50, TAmbient = 20);
+      Process.Fittings.LongPipe c100(Cells = 100, TAmbient = 20);
+    equation
+      connect(step.y, s10.T_in);
+      connect(s10.ports[1], c10.A);
+      connect(c10.B, out.ports[1]);
+      connect(step.y, s50.T_in);
+      connect(s50.ports[1], c50.A);
+      connect(c50.B, out.ports[2]);
+      connect(step.y, s100.T_in);
+      connect(s100.ports[1], c100.A);
+      connect(c100.B, out.ports[3]);
+      annotation(experiment(StopTime = 900, Interval = 2), __nomosim(preview(title = "A step through it", x = "Time in s", y = "Temperature in °C", curves = {"inlet: time, c50.TP[1]", "10 cells: time, c10.T", "50 cells: time, c50.T", "100 cells: time, c100.T"})));
+    end LongPipe;
+
+    model CheckValve "Flow over the pressure difference A to B, for the opening pressures 0.05 and 0.2 bar: closed against the flow and up to it, opening over its band of 0.05 bar, then by its Kvs"
+      inner Modelica.Fluid.System system;
+      Modelica.Blocks.Sources.Ramp pa(height = 0.8e5, duration = 10, offset = 0.8e5) "Its inlet's pressure: -0.2 to 0.6 bar over its outlet's";
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 2);
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 2);
+      Process.Valves.CheckValve c05;
+      Process.Valves.CheckValve c20(OpeningPressure = 0.2);
+    equation
+      connect(pa.y, a.p_in);
+      connect(a.ports[1], c05.A);
+      connect(c05.B, b.ports[1]);
+      connect(a.ports[2], c20.A);
+      connect(c20.B, b.ports[2]);
+      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "Check valve", x = "Δp in bar", y = "Mass flow in kg/s", curves = {"0.05 bar: (pa.y - 1e5)/1e5, c05.m_flow", "0.2 bar: (pa.y - 1e5)/1e5, c20.m_flow"})));
+    end CheckValve;
+
+    model PressureReducer "Outlet pressure over the flow drawn, from 6 bar, SetPressure 3 bar, ProportionalBand 0.5 bar: within the band while it can, below it once fully open (its Kvs, 10, then limits the flow)"
+      inner Modelica.Fluid.System system;
+      Modelica.Blocks.Sources.Ramp draw(height = -6, duration = 10, offset = -0.1) "What is drawn behind it, 0.1 to 6.1 kg/s";
+      Modelica.Fluid.Sources.Boundary_pT a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 6e5, T = 293.15, nPorts = 1);
+      Modelica.Fluid.Sources.MassFlowSource_T b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_m_flow_in = true, T = 293.15, nPorts = 1);
+      Process.Valves.PressureReducer r(SetPressure = 3);
+    equation
+      connect(draw.y, b.m_flow_in);
+      connect(a.ports[1], r.A);
+      connect(r.B, b.ports[1]);
+      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "Pressure reducer", x = "Mass flow in kg/s", y = "Outlet pressure in bar", curves = {"outlet: r.m_flow, r.PressureOut", "SetPressure: r.m_flow, r.SetPressure"})));
+    end PressureReducer;
+
+    model Filter "2 kg/s of water through a filter of Kvs 20 clogging by 1 per m3: its pressure loss e^(2V) times the clean one after V m3; cleaned at 400 s"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.MassFlowSource_T a(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 2, T = 293.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 1);
+      Process.Fittings.Filter f(CloggingRate = 1, Backwash = 0, Clean = time > 400);
+    equation
+      connect(a.ports[1], f.A);
+      connect(f.B, b.ports[1]);
+      annotation(experiment(StopTime = 600, Interval = 1), __nomosim(preview(title = "Clogging and cleaning", x = "Time in s", y = "dP in bar, Clogging", curves = {"dP: time, f.dP", "Clogging: time, f.Clogging"})));
+    end Filter;
+
+    model Shaft "A shaft of 10 kg.m2 at 3000 1/min driven by 100 kW: its load dropped from 100 to 50 kW at 2 s, it speeds up (w^2 grows by 2*50 kW/J each second: 118.5 % at 6 s); the load raised to 120 kW, it slows down (111.5 % at 10 s)"
+      inner Modelica.Fluid.System system;
+      Process.Pumps.Shaft s(Drive = 100, Driven = 0, Load = if time < 2 then 100 else if time < 6 then 50 else 120);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Speed under a changing load", x = "Time in s", y = "Speed in %, Surplus in kW", curves = {"Speed: time, s.Speed", "Surplus: time, s.Surplus"})));
+    end Shaft;
+
+    model HeatLoss "Two tanks of 90 l at 80 degC cooling to 20 degC through UA 20 and 50 W/K: exponentially, the time constant m*cp/UA 5.2 h and 2.1 h"
+      inner Modelica.Fluid.System system;
+      Real hours = time/3600 "Time in h";
+      Process.Vessels.StorageTank a(Volume = 0.1, ShellLength = 1, LevelStart = 90, TemperatureStart = 80, PortHeights = {0});
+      Process.Vessels.StorageTank b(Volume = 0.1, ShellLength = 1, LevelStart = 90, TemperatureStart = 80, PortHeights = {0});
+      Thermal.HeatLoss la(UA = 20, TAmbient = 20, Q_In = 0);
+      Thermal.HeatLoss lb(UA = 50, TAmbient = 20, Q_In = 0);
+    equation
+      connect(a.M[1], la.M);
+      connect(la.Q, a.Q);
+      connect(b.M[1], lb.M);
+      connect(lb.Q, b.Q);
+      annotation(experiment(StopTime = 86400, Interval = 300), __nomosim(preview(title = "Cooling", x = "Time in h", y = "Temperature in °C", curves = {"UA 20 W/K: hours, a.T", "UA 50 W/K: hours, b.T"})));
+    end HeatLoss;
+
+    model WallCapacity "A jacket's 10 kW for 10 min into a wall of 200 kg of steel, through it into 100 kg of water: the wall warms first, the water later, and on after the heat is off"
+      inner Modelica.Fluid.System system;
+      Process.Vessels.StorageTank t(Volume = 0.2, ShellLength = 2, LevelStart = 50, TemperatureStart = 20, PortHeights = {0});
+      Thermal.WallCapacity w(Mass = 200, cp = 0.5, UA_inner = 500, Q_In = if time > 60 and time < 660 then 10 else 0);
+    equation
+      connect(t.M[1], w.M);
+      connect(w.Q, t.Q);
+      annotation(experiment(StopTime = 1500, Interval = 2), __nomosim(preview(title = "Heating through a wall", x = "Time in s", y = "Temperature in °C", curves = {"wall: time, w.T", "contents: time, t.T"})));
+    end WallCapacity;
+
+    model Radiator "Heat output over the supply temperature at its nominal flow (Qn 2 kW at 75/65/20 degC), the room at 20 degC, for the exponents 1.3 and 1.0: Qn both at 75 degC"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.MassFlowSource_T s13(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_T_in = true, m_flow = 0.0478, nPorts = 1);
+      Modelica.Fluid.Sources.MassFlowSource_T s10(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_T_in = true, m_flow = 0.0478, nPorts = 1);
+      Modelica.Blocks.Sources.Ramp ts(height = 60, duration = 7200, offset = 303.15) "The supply temperature, 30 to 90 degC";
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 2);
+      Thermal.Radiator r13(TRoom = 20, Volume = 0.005, TemperatureStart = 25);
+      Thermal.Radiator r10(n = 1, TRoom = 20, Volume = 0.005, TemperatureStart = 25);
+    equation
+      connect(ts.y, s13.T_in);
+      connect(ts.y, s10.T_in);
+      connect(s13.ports[1], r13.A);
+      connect(r13.B, out.ports[1]);
+      connect(s10.ports[1], r10.A);
+      connect(r10.B, out.ports[2]);
+      annotation(experiment(StopTime = 7200, Interval = 20), __nomosim(preview(title = "Heat output", x = "Supply in °C", y = "Q in kW", curves = {"n 1.3: r13.TSupply, r13.Q", "n 1.0: r10.TSupply, r10.Q"})));
+    end Radiator;
+
+    model Room "A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h"
+      inner Modelica.Fluid.System system;
+      Real hours = time/3600 "Time in h";
+      Thermal.Room r(C = 2000, UA = 100, TemperatureStart = 0, Q = if time < 43200 then 2 else 0, QGains = 0, TOutside = 0);
+    equation
+      annotation(experiment(StopTime = 172800, Interval = 600), __nomosim(preview(title = "Heating and cooling", x = "Time in h", y = "Temperature in °C", curves = {"room: hours, r.T"})));
+    end Room;
+
+    model BufferTank "Charging 500 l at 40 degC from the top with water of 70 degC, 0.1 kg/s (12.5 kW): the warm layer grows downwards, the bottom stays cold until the front reaches it"
+      inner Modelica.Fluid.System system;
+      Real hours = time/3600 "Time in h";
+      Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 0.1, T = 343.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 1);
+      Thermal.BufferTank t(TemperatureStart = 40, Heater = 0, TAmbient = 20);
+    equation
+      connect(src.ports[1], t.B);
+      connect(t.A, out.ports[1]);
+      annotation(experiment(StopTime = 7200, Interval = 60), __nomosim(preview(title = "Charging from the top", x = "Time in h", y = "Temperature in °C", curves = {"top: hours, t.TTop", "middle: hours, t.T[5]", "bottom: hours, t.TBottom"})));
+    end BufferTank;
+
+    model CombinedHeatPower "A start with its return at 50 degC, 0.15 kg/s: the load rises over 10 min, the engine warms to its thermostat first, then its heat reaches the water; stopped after 1 h, the fuel is cut at once"
+      inner Modelica.Fluid.System system;
+      Real minutes = time/60 "Time in min";
+      Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 0.15, T = 323.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 1);
+      Thermal.CombinedHeatPower c(Run = time > 60 and time < 3660, Load = 100);
+    equation
+      connect(src.ports[1], c.A);
+      connect(c.B, out.ports[1]);
+      annotation(experiment(StopTime = 4800, Interval = 10), __nomosim(preview(title = "Start and stop", x = "Time in min", y = "Power in kW", curves = {"electric: minutes, c.P", "heat to the water: minutes, c.Q", "fuel: minutes, c.Fuel"})));
+    end CombinedHeatPower;
+
+    model WoodStove "Three hours of fire, its water jacket at 60 degC (0.2 kg/s): the body warms over an hour, the water gets its 6 kW and the room its 4 kW; then the embers"
+      inner Modelica.Fluid.System system;
+      Real hours = time/3600 "Time in h";
+      Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 0.2, T = 333.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 1);
+      Thermal.WoodStove s(Fire = time < 10800, Power = 100, TRoom = 20);
+    equation
+      connect(src.ports[1], s.A);
+      connect(s.B, out.ports[1]);
+      annotation(experiment(StopTime = 18000, Interval = 60), __nomosim(preview(title = "A fire and its embers", x = "Time in h", y = "Power in kW", curves = {"fire: hours, s.Firepower", "to the water: hours, s.QWater", "to the room: hours, s.QRoom"})));
+    end WoodStove;
+
+    model HeatPump "Its heat and power over the air's temperature, -10 to 15 degC, the heating water in at 30 degC, 0.54 kg/s (some 35 degC out): its map, the datasheet's 11.2 kW at 3.05 kW at A2/W35"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 0.54, T = 303.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, p = 1e5, T = 293.15, nPorts = 1);
+      Thermal.HeatPump hp(Run = true, TAir = -10 + time/100);
+    equation
+      connect(src.ports[1], hp.A);
+      connect(hp.B, out.ports[1]);
+      annotation(experiment(StopTime = 2500, Interval = 5), __nomosim(preview(title = "Over the air's temperature", x = "Air temperature in °C", y = "Power in kW", curves = {"heat: hp.TAir, hp.Q", "electric: hp.TAir, hp.P"})));
+    end HeatPump;
+
+    model CombustionChamber "Air of 1 kg/s at 20 degC through it, the burner's heat rising to 1000 kW: its outlet temperature"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.MassFlowSource_T air(redeclare package Medium = Modelica.Media.Air.DryAirNasa, m_flow = 1, T = 293.15, nPorts = 1);
+      Modelica.Fluid.Sources.Boundary_pT out(redeclare package Medium = Modelica.Media.Air.DryAirNasa, p = 1e5, T = 293.15, nPorts = 1);
+      Thermal.CombustionChamber cc(Kvs = 1000, Q = 100*time);
+    equation
+      connect(air.ports[1], cc.A);
+      connect(cc.B, out.ports[1]);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
+    end CombustionChamber;
+  end Previews;
+  annotation(version = "0.2.11", uses(Modelica(version = "4.1.0")));
+end Nomosim;

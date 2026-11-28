@@ -1,0 +1,131 @@
+# Export a controller as code
+
+A diagram can be exported as code that runs on a controller of its own: as **C** for a microcontroller, or as **IEC 61131-3 Structured Text** for a PLC, as text or as a **PLCopen XML** file a PLC's project imports. The diagram may be built of Nomosim's blocks, of the Modelica Standard Library's (Modelica.Blocks) or of your own models and equations. The code runs once a cycle.
+
+## What is exported
+
+A diagram exports as one block of code:
+
+- **its connectors** (Nomosim.Interfaces: RealInput, BooleanInput, RealOutput …) become the code's inputs and outputs;
+- **Nomosim's control and logic blocks** (Automation.Control, Automation.Logic) become their sampled twins of Automation.Sampled, at the cycle time you give, also inside the models of the folder the diagram places;
+- **everything else that changes continuously** is discretized: each state takes one Euler step a cycle, and events and time are seen once a cycle (see below);
+- **its open inputs** take the values their properties give them, as in a run;
+- **parameters** become inputs with their values as defaults (in C, members of the state).
+
+Nomosim's fluid and heat parts (Process, Thermal) are not exported: export says which one is in the way. A diagram that holds both the plant and its controller is split first. Select the controller's blocks, right-click and choose **Create subsystem**: the controller becomes a model of its own, its connections to the plant its connectors. Open that model and export it.
+
+## How a continuous model is discretized
+
+What has no sampled twin, a block of the MSL or a model of your own, nomosim discretizes at the cycle time Ts, as Modelica discretizes a clocked partition with `solverMethod = "ExplicitEuler"`:
+
+| In the model | In the code, each cycle |
+|---|---|
+| a state `x` with `der(x) = f` | `x` steps on by `Ts·f`, `f` taken from the values at the cycle's start |
+| `when c then … end when` | its equations take effect in the cycle in which `c` became true |
+| `edge(b)`, `change(v)`, `pre(v)` | against the value of the cycle before |
+| `time` | 0 in the first cycle, then Ts more each cycle |
+| `initial()` | true in the first cycle |
+| `delay(u, T)`, T fixed by parameters | the value of T/Ts cycles before |
+| an initial equation `x = x0`, `pre(y) = y0`, `x = u` | the start, or the value in the first cycle |
+
+A state's Euler step is stable while Ts is short against its time constants: below a lag's T, and well below for accuracy. Choose the cycle accordingly, or a sampled twin, whose lags are stable at any Ts.
+
+What cannot be exported, and is said so:
+
+- **equations solved together**, an algebraic loop: the code computes each variable in turn;
+- **external C functions**, as the MSL's tables (CombiTable) and its random noise use;
+- a steady-state start (`der(x) = 0` initially, `initType = SteadyState` on a state): set `initType` to `NoInit`, `InitialState` or `InitialOutput`;
+- a delay of a time that changes; `terminal()`;
+- `mod`, `rem` and `div` (rumoca's GALEC has none yet): write `x - floor(x/y)*y`;
+- a sampled block whose Ts is not the cycle or a whole multiple of it: the code's cycle is its fastest block's.
+
+## The sampled blocks
+
+A PLC runs its program once a cycle: it reads its inputs, computes, and writes its outputs, which then hold until the next cycle. The package **Nomosim.Automation.Sampled** holds the controllers and logic blocks made that way, each with the parameters and connectors of its continuous twin and a cycle time **Ts**:
+
+- integrals and lags take one step a cycle (an integral by Euler, a lag implicitly, stable at any Ts);
+- times are counted in cycles (an on delay of 2 s at 0.1 s: 20 cycles);
+- a dead time keeps the last T/Ts inputs;
+- a step chain goes at most one step a cycle, and its Active and Step outputs give the state the last cycle left, so that a transition may read its own step.
+
+On export, nomosim swaps each continuous block for its twin. To see how the controller behaves as the PLC will run it, place the sampled blocks in the diagram itself and run it: at a short cycle they follow their twins closely, at the PLC's cycle you see what the sampling does.
+
+## Export
+
+1. Open the diagram, with connectors for what goes in and out.
+2. Choose **File > Export Code as C…**, **Export Code as Structured Text…** or **Export Code as PLCopen XML…**.
+3. Enter the **cycle time**: the period the code will be called at.
+4. Choose the folder. nomosim writes the files and lists them; files of the same name there are replaced.
+
+Without a window: `nomosim --mo-export Model.mo --to st --cycle 0.1` (`--to c`, `--to plcopen`) ([Command line](../reference/command-line.md)).
+
+!!! warning "No warranty"
+    The exported code is generated from a model and provided as it is, without warranty of any kind. It is not verified or certified, and not made for safety functions. Review and test it before it controls anything; whoever uses it is responsible for that use. Every exported file says so at its head.
+
+## Whose the code is
+
+nomosim is under the AGPL; the code it exports is not. An additional permission to the license, the *code export exception* (`EXPORT-EXCEPTION.md` beside the license, and under About), lets you use the exported code and pass it on under terms of your choice, as source or compiled, in a product too: what it holds of the Nomosim library, translated, and of nomosim's own helper code puts no conditions on it. Two parts keep their makers' terms, both permissive: the code of rumoca's C target with its helper files `rumoca_galec_kernels` (Apache-2.0), and what is translated from the Modelica Standard Library's classes (BSD-3-Clause). The model itself is yours.
+
+## The C code
+
+C99 for a microcontroller: no dynamic memory, no library beyond `<math.h>`, written for the MISRA C profile (not certified). It comes from rumoca's embedded-C target:
+
+- `Model.h`, `Model.c`: a struct `ModelState` holding the inputs, outputs, parameters and states, and the functions `Model_startup`, `Model_recalibrate` and `Model_dostep`;
+- `rumoca_galec_kernels.h`, `.c`: helpers shared by every exported block.
+
+```c
+static ModelState s;
+Model_startup(&s);                 /* once */
+for (;;) {                         /* every Ts */
+    s.LT_PV = read_level();
+    Model_dostep(&s);
+    write_valve(s.V_Y);
+    if (s.rumoca_galec_error_signal_status) { /* this cycle failed: its outputs are not to be trusted */ }
+}
+```
+
+After a parameter changes, call `Model_recalibrate`. Reals are `float`: a microcontroller's single-precision FPU computes them directly.
+
+## The Structured Text
+
+One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named after it so that two exported blocks go into one PLC project. Reals are LREAL.
+
+- **Call it once a cycle of its cycle time**: from a cyclic task of that period.
+- **Its parameters** are inputs with their defaults. Set them in the call or before it; changed while it runs, what depends on them follows. A sampled block's Ts is not among them: it is the cycle, fixed in the code.
+- **Error** is 1 for a cycle that failed (a NaN, an index out of range, a number beyond DINT's range). Its outputs are not to be trusted, and the next call starts from the state before it.
+- A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
+
+Paste it into a POU of your PLC's programming environment, or import it where the environment takes Structured Text files.
+
+## The PLCopen XML
+
+The same function block and functions as a PLCopen XML project (TC6 2.01), the exchange format a PLC's development environment imports whole: `Model.xml`, each unit with its interface as XML and its body as Structured Text. Where the plain text asks for every unit to be made and pasted by hand, one import brings them all.
+
+Beside the block, the file holds an example of its wiring, the program `Model_Example`:
+
+```
+ctl(SP := SP_lo + INT_TO_LREAL(SP_raw)/FullScale*(SP_hi - SP_lo),
+    PV := PV_lo + INT_TO_LREAL(PV_raw)/FullScale*(PV_hi - PV_lo));
+IF NOT ctl.Error THEN
+    Y_raw := LREAL_TO_INT(MAX(0.0, MIN(FullScale, (ctl.Y - Y_lo)/(Y_hi - Y_lo)*FullScale)));
+END_IF;
+```
+
+- Each Real input and output of the block is an analog channel's count there (`_raw`), scaled to its range `_lo` … `_hi`; Booleans and Integers go as they are.
+- The outputs are held where a call failed (Error).
+
+**`Model_notes.txt`**, written with it, lists what stays to do by hand:
+
+1. import the file into the PLC's project;
+2. the task: a cyclic task of the export's cycle that calls the program (a task belongs to the PLC's configuration, the file holds none);
+3. the channels: the program's variables mapped to the PLC's inputs and outputs, each listed with what it is;
+4. the ranges: each analog value's `_lo` and `_hi`, and `FullScale`, the module's count at the end of its range;
+5. parameters, faults and restart: what to decide for the plant.
+
+The device configuration is not in the file: the PLC, its fieldbus, the modules and their addresses.
+
+[Test an exported controller on a PLC](plc-in-the-loop.md) goes through it with a model predictive controller: exported, run on a PLC, holding a tank in nomosim through the PLC's analog channels.
+
+## How it is made
+
+nomosim translates the diagram with rumoca into eFMI's **GALEC** algorithm code: a block with its methods Startup, Recalibrate and DoStep, no recursion, no dynamic memory, every loop bounded. The C is rumoca's own from it; the Structured Text is nomosim's, and the PLCopen XML is that Structured Text unit by unit. nomosim's tests compile the C, drive it and the diagram's run with the same inputs and compare their outputs cycle by cycle: of Nomosim's sampled blocks, and of a controller of the MSL's continuous blocks, discretized.

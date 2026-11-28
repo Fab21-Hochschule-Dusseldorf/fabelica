@@ -1,0 +1,85 @@
+# Examples
+
+nomosim comes with 36 example plants, each a small Modelica diagram of the [Nomosim library](../explanation/library.md) that runs as it opens. Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones nomosim's own tests check, worked out by hand, so a plot that shows them is right.
+
+**Open one in the app** from the start page: a new window (++cmd+n++) lists them by theme. It opens as an unsaved diagram; its first save asks where. Every example has its inputs at the edge of the diagram, with start values, so it runs as it is; in **Real time** you change them in the **Signals** tab, as a PLC would (see [Operate a plant by hand](../how-to/operate-by-hand.md)), and in **Design** you change a part's parameters in its properties.
+
+**Download one** from its entry: a `.mo` file that nomosim opens as it is. It is plain Modelica: another tool reads it with the Modelica Standard Library 4.1.0 and the Nomosim library, which nomosim's source has in `src-tauri/modelica/Nomosim/package.mo`.
+
+## Tanks and levels
+
+Tanks filled, pumped and drained, their levels switched and controlled.
+
+- [**Tank with pump and heater**](tanks-and-levels.md#tankwithplc) (`TankWithPlc`): a tank with its valves, pump and heater on a PLC's signals; the tutorials' plant.
+- [**Transfer between two tanks**](tanks-and-levels.md#tanktransfer) (`TankTransfer`): an on/off valve, level switches, a pump and a check valve that holds while it stands.
+- [**Level control loop**](tanks-and-levels.md#levelcontrol) (`LevelControl`): a PI controller on a tank's feed valve, analyzed linearly in a tutorial.
+- [**Level control with feedforward**](tanks-and-levels.md#levelcontrolfeedforward) (`LevelControlFeedforward`): a set point ramp and a feedforward from a characteristic map that carries the valve.
+- [**Model predictive level control**](tanks-and-levels.md#levelmpc) (`LevelMPC`): a model predictive controller beside a PI controller; it keeps the level below its limit.
+- [**Linear model predictive level control**](tanks-and-levels.md#levellinearmpc) (`LevelLinearMPC`): a LinearMPC, its model the linear analysis's, beside the nonlinear MPC.
+- [**A tank for a controller on a PLC**](tanks-and-levels.md#levelmpcplant) (`LevelMPCPlant`): LevelMPC's tank with 4-20 mA signals, its MPC exported to a PLC.
+- [**A tank for an APC**](tanks-and-levels.md#apctank) (`ApcTank`): a tank without a controller and an APC file beside it: an APC process holds its level.
+- [**A tank to measure**](tanks-and-levels.md#identtanktwin) (`IdentTankTwin`): the plant for IdentTank, its feed valve stepped, its level measured late and with noise.
+- [**A tank whose parameters are estimated**](tanks-and-levels.md#identtank) (`IdentTank`): its valves' Kvs and its measurement's dead time marked to estimate, fitted to the twin's run.
+- [**A laboratory rig for flow and level**](tanks-and-levels.md#levelflowrig) (`LevelFlowRig`): a gear pump with a dead zone, hysteresis and a measured curve fills a measuring tank; its drive fitted to a step test measured on such a rig.
+- [**Flow control, level override**](tanks-and-levels.md#flowcontrolwithoverride) (`FlowControlWithOverride`): a level controller takes the valve over from a flow controller at the lowest level.
+
+## Flow and pressure
+
+Valves and fittings in water lines.
+
+- [**Pressure reducing station**](flow-and-pressure.md#pressurereducingstation) (`PressureReducingStation`): a control valve from 10 bar and a safety valve that opens when it opens too far.
+- [**Building water supply**](flow-and-pressure.md#buildingwatersupply) (`BuildingWaterSupply`): a self-acting pressure reducer, its pressure the lower the more is drawn.
+- [**Cooling water pump and filter**](flow-and-pressure.md#coolingwaterloop) (`CoolingWaterLoop`): a filter that clogs, its alarm and backwash, a check valve behind the pump.
+- [**Flow measuring run**](flow-and-pressure.md#flowmeasuringrun) (`FlowMeasuringRun`): an orifice's differential pressure against the flow, and a tank that measures it too.
+- [**Ratio control of two streams**](flow-and-pressure.md#ratiocontrol) (`RatioControl`): one stream follows another, its valve's characteristic made linear.
+
+## Heat and temperature
+
+Water heated, cooled and mixed.
+
+- [**Product cooler**](heat-and-temperature.md#productcooler) (`ProductCooler`): a heat exchanger between two nets, its cooling water set by a valve.
+- [**Oil cooler with sand separator**](heat-and-temperature.md#oilcooler) (`OilCooler`): a plate heat exchanger on thermal oil, worked out by its transfer units.
+- [**Tempered water station**](heat-and-temperature.md#temperedwaterstation) (`TemperedWaterStation`): a three-way mixing valve, a trim heater and a line to the consumer.
+- [**Split-range temperature control**](heat-and-temperature.md#splitrangetemperature) (`SplitRangeTemperature`): one controller on a hot and a cold water valve.
+- [**Two-point control with dead time**](heat-and-temperature.md#twopointtemperature) (`TwoPointTemperature`): a switching controller that swings wider than its band.
+
+## Heat losses and buildings
+
+Heat that leaves, and heat that takes its time.
+
+- [**Hot water storage overnight**](heat-losses-and-buildings.md#hotwaterstorage) (`HotWaterStorage`): a tank losing its heat through its wall and insulation.
+- [**Room heating by a heating curve**](heat-losses-and-buildings.md#roomheating) (`RoomHeating`): a radiator in a mixing loop, its flow temperature from the outside temperature.
+- [**District heating line**](heat-losses-and-buildings.md#districtheatingline) (`DistrictHeatingLine`): a loop across 300 m of line, measured at the consumer or at the plant.
+- [**Hybrid heating of a house**](heat-losses-and-buildings.md#hybridheating) (`HybridHeating`): a CHP unit, an air-to-water heat pump and a log stove on four buffer tanks, the house on its heating curve.
+
+## Steam, gas and refrigeration
+
+Media that change their phase, or are gases.
+
+- [**Steam boiler**](steam-gas-and-refrigeration.md#steamboiler) (`SteamBoiler`): water and steam after IF97, a burner, and no controllers yet.
+- [**Gas turbine set**](steam-gas-and-refrigeration.md#gasturbine) (`GasTurbine`): compressor, combustion chamber and turbine on air and methane.
+- [**Heat pump with R134a**](steam-gas-and-refrigeration.md#heatpump) (`HeatPump`): a refrigeration cycle, its superheat set by the expansion valve.
+- [**Air-to-water heat pump with R410A**](steam-gas-and-refrigeration.md#airsourceheatpump) (`AirSourceHeatPump`): moist outdoor air as the source, laid out after a nameplate, its superheat controlled.
+
+## Mixtures and reactions
+
+The liquid mixture of A, B, C, D and I.
+
+- [**Semi-batch reactor**](mixtures-and-reactions.md#semibatchreactor) (`SemiBatchReactor`): A dosed into B, reacting to C, heated, then drained, by pulses.
+- [**Distillation column**](mixtures-and-reactions.md#distillationcolumn) (`DistillationColumn`): a feed of A and B split into distillate and bottoms.
+
+## Sequences and interlocks
+
+Protection and sequences beside the plant.
+
+- [**Pump dry-run protection**](sequences-and-interlocks.md#pumpdryrunprotection) (`PumpDryRunProtection`): a low level trips the pump and holds it off until acknowledged.
+- [**Two-out-of-three heater trip**](sequences-and-interlocks.md#heatertrip2oo3) (`HeaterTrip2oo3`): three temperature switches voted, a discrepancy reported.
+- [**Batch by a step chain**](sequences-and-interlocks.md#batchsequence) (`BatchSequence`): fill, heat, hold and drain as a sequence of steps.
+- [**Filtration station with backwash**](sequences-and-interlocks.md#filtrationstation) (`FiltrationStation`): a training plant's filter, its cake knocked off by compressed air under a pressure controller, run by two step chains.
+
+## Measurement chains
+
+Between a measured value and its controller.
+
+- [**Thermowell and 4-20 mA loop**](measurement-chains.md#temperaturetransmitter) (`TemperatureTransmitter`): a sensor's lag, a transmitter's faults, a controller that holds.
+- [**Noisy level, filtered**](measurement-chains.md#levelcontrolnoisy) (`LevelControlNoisy`): noise on a level, and a filter in the PLC.

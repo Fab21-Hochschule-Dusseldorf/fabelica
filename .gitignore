@@ -1,0 +1,17 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+.DS_Store
+src-tauri/ngspice
+src-tauri/manual
+*.tsbuildinfo
+site
+build
+.venv
+__pycache__
+.cache
+
+# (keys for the docs videos' speech and the like: never committed)
+*.key
+*.credential

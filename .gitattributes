@@ -1,0 +1,3 @@
+# Text in LF on every platform: the tests read the examples, the manual and mkdocs.yml as written (a
+# Windows checkout in CRLF failed them)
+* text=auto eol=lf

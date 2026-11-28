@@ -1,0 +1,852 @@
+//! IEC 61131-3 Structured Text from rumoca's GALEC algorithm code (eFMI): its block a
+//! FUNCTION_BLOCK, called once a cycle of its period; its functions FUNCTIONs. The block's
+//! Startup runs at its first call (without its parameters' defaults: those are its inputs'
+//! initial values, so that what the PLC program sets stays), Recalibrate at every later one (its
+//! dependent parameters follow a parameter set online), then DoStep. An error signal (a NaN, an
+//! index out of range) sets its output Error and ends the call.
+//!
+//! The algorithm code comes as rumoca's template context, serialized (`algorithm_code`).
+
+use serde_json::Value as V;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+type R<T> = Result<T, String>;
+
+/// IEC 61131-3's keywords, its elementary types and the standard functions a name must not be
+/// (compared case-insensitively, as ST does).
+const RESERVED: &[&str] = &[
+    "ACTION", "AND", "ANY", "ARRAY", "AT", "BY", "CASE", "CLASS", "CONFIGURATION", "CONSTANT", "CONTINUE", "DO", "ELSE", "ELSIF",
+    "END_ACTION", "END_CASE", "END_CLASS", "END_CONFIGURATION", "END_FOR", "END_FUNCTION", "END_FUNCTION_BLOCK", "END_IF",
+    "END_INTERFACE", "END_METHOD", "END_PROGRAM", "END_REPEAT", "END_RESOURCE", "END_STEP", "END_STRUCT", "END_TRANSITION",
+    "END_TYPE", "END_VAR", "END_WHILE", "EN", "ENO", "EXIT", "EXTENDS", "F_EDGE", "FALSE", "FINAL", "FOR", "FROM", "FUNCTION",
+    "FUNCTION_BLOCK", "IF", "IMPLEMENTS", "INITIAL_STEP", "INTERFACE", "INTERVAL", "METHOD", "MOD", "NON_RETAIN", "NOT", "NULL",
+    "OF", "ON", "OR", "OVERLAP", "OVERRIDE", "PRIORITY", "PRIVATE", "PROGRAM", "PROTECTED", "PUBLIC", "R_EDGE", "READ_ONLY",
+    "READ_WRITE", "REF", "REF_TO", "REPEAT", "RESOURCE", "RETAIN", "RETURN", "SINGLE", "STEP", "STRUCT", "SUPER", "TASK",
+    "THEN", "THIS", "TO", "TRANSITION", "TRUE", "TYPE", "UNTIL", "USING", "VAR", "VAR_ACCESS", "VAR_CONFIG", "VAR_EXTERNAL",
+    "VAR_GLOBAL", "VAR_IN_OUT", "VAR_INPUT", "VAR_OUTPUT", "VAR_TEMP", "WHILE", "WITH", "XOR", "BOOL", "BYTE", "WORD",
+    "DWORD", "LWORD", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL", "TIME", "DATE",
+    "TOD", "DT", "STRING", "WSTRING", "CHAR", "WCHAR", "ABS", "SQRT", "LN", "LOG", "EXP", "EXPT", "SIN", "COS", "TAN", "ASIN",
+    "ACOS", "ATAN", "MIN", "MAX", "LIMIT", "SEL", "MUX", "TRUNC", "MOVE",
+    // (CODESYS's set and reset assignments, S= and R=: a name R or S is read as one)
+    "R", "S",
+];
+
+/// The name of a GALEC declaration or reference (`ident` or `quoted`, with or without its span).
+fn galec_name(n: &V) -> R<String> {
+    let v = &n["value"];
+    v.as_str().or_else(|| v[0].as_str()).map(str::to_string).ok_or_else(|| format!("a name without its text: {n}"))
+}
+
+/// One scope's names: each GALEC name a unique ST identifier.
+#[derive(Default, Clone)]
+struct Names {
+    used: HashSet<String>,
+    map: HashMap<String, String>,
+}
+
+impl Names {
+    fn with(taken: &[&str]) -> Self {
+        let mut n = Names::default();
+        n.used.extend(RESERVED.iter().map(|k| k.to_ascii_lowercase()));
+        n.used.extend(taken.iter().map(|k| k.to_ascii_lowercase()));
+        n
+    }
+
+    /// A free identifier like `want` (as `ident`): a keyword's or a taken one's (case aside)
+    /// numbered on.
+    fn fresh(&mut self, want: &str) -> String {
+        let s = ident(want);
+        let mut out = s.clone();
+        let mut k = 1;
+        while self.used.contains(&out.to_ascii_lowercase()) {
+            k += 1;
+            out = format!("{s}{k}");
+        }
+        self.used.insert(out.to_ascii_lowercase());
+        out
+    }
+
+    fn add(&mut self, galec: &str) -> String {
+        if let Some(n) = self.map.get(galec) {
+            return n.clone();
+        }
+        let n = self.fresh(galec);
+        self.map.insert(galec.to_string(), n.clone());
+        n
+    }
+
+    fn get(&self, galec: &str) -> R<String> {
+        self.map.get(galec).cloned().ok_or_else(|| format!("`{galec}` is used but not declared"))
+    }
+}
+
+/// `want` as an ST identifier: letters, digits and single underscores, not a digit first.
+fn ident(want: &str) -> String {
+    let mut s = String::new();
+    for c in want.chars() {
+        let c = if c.is_ascii_alphanumeric() { c } else { '_' };
+        if !(c == '_' && (s.is_empty() || s.ends_with('_'))) {
+            s.push(c);
+        }
+    }
+    let mut s = s.trim_end_matches('_').to_string();
+    if s.is_empty() || s.starts_with(|c: char| c.is_ascii_digit()) {
+        s.insert(0, 'v');
+    }
+    s
+}
+
+fn scalar_type(kind: &str) -> R<&'static str> {
+    match kind {
+        "real" => Ok("LREAL"),
+        "integer" => Ok("DINT"),
+        "boolean" => Ok("BOOL"),
+        k => Err(format!("a value of type {k}")),
+    }
+}
+
+/// A declaration's ST type: its scalar's, an ARRAY of its fixed extents.
+fn decl_type(decl: &V) -> R<String> {
+    if decl["ty"]["kind"] != "primitive" {
+        return Err(format!("a declaration of kind {}: records are not exported", decl["ty"]["kind"]));
+    }
+    let t = scalar_type(decl["ty"]["value"]["kind"].as_str().unwrap_or(""))?;
+    let dims = decl["dimensions"].as_array().cloned().unwrap_or_default();
+    if dims.is_empty() {
+        return Ok(t.to_string());
+    }
+    let mut ext = vec![];
+    for d in dims {
+        match (d["kind"].as_str(), d["value"]["kind"].as_str(), d["value"]["value"].as_i64()) {
+            (Some("expr"), Some("integer"), Some(n)) => ext.push(format!("1..{n}")),
+            _ => return Err(format!("an array of a size not fixed in its code: {d}")),
+        }
+    }
+    Ok(format!("ARRAY[{}] OF {t}", ext.join(", ")))
+}
+
+/// A type by its scalar and extents (a hoisted value's).
+fn value_type(e: &V) -> R<String> {
+    let t = scalar_type(e["scalar"]["kind"].as_str().unwrap_or(""))?;
+    let ext: Vec<i64> = e["extents"].as_array().map(|a| a.iter().filter_map(V::as_i64).collect()).unwrap_or_default();
+    Ok(if ext.is_empty() { t.to_string() } else { format!("ARRAY[{}] OF {t}", ext.iter().map(|n| format!("1..{n}")).collect::<Vec<_>>().join(", ")) })
+}
+
+/// A real literal as ST writes one: always with its point (`1.0`, `1.0E-6`).
+fn real(v: f64) -> R<String> {
+    if !v.is_finite() {
+        return Err(format!("the value {v}"));
+    }
+    let s = format!("{v:?}");
+    let (m, e) = s.split_once('e').map_or((s.as_str(), None), |(m, e)| (m, Some(e)));
+    let m = if m.contains('.') { m.to_string() } else { format!("{m}.0") };
+    Ok(match e {
+        Some(e) => format!("{m}E{e}"),
+        None => m,
+    })
+}
+
+fn is_literal(e: &V) -> bool {
+    match e["kind"].as_str() {
+        Some("bool" | "integer" | "real") => true,
+        Some("array") => e["value"].as_array().is_some_and(|a| a.iter().all(is_literal)),
+        _ => false,
+    }
+}
+
+/// A literal's text: an array's as an initial value (`[1.0, 2.0]`; a matrix's flat, its last
+/// index fastest, as ST initializes one).
+fn literal(e: &V, to_real: bool) -> R<String> {
+    match e["kind"].as_str() {
+        Some("bool") => Ok(if e["value"].as_bool() == Some(true) { "TRUE" } else { "FALSE" }.into()),
+        Some("integer") => {
+            let n = e["value"].as_i64().ok_or("an integer without its value")?;
+            if to_real { real(n as f64) } else { Ok(n.to_string()) }
+        }
+        Some("real") => real(e["value"].as_f64().ok_or("a real without its value")?),
+        Some("array") => {
+            let mut a = vec![];
+            for x in e["value"].as_array().unwrap() {
+                let t = literal(x, to_real)?;
+                a.push(if x["kind"] == "array" { t[1..t.len() - 1].to_string() } else { t });
+            }
+            Ok(format!("[{}]", a.join(", ")))
+        }
+        k => Err(format!("a literal of kind {k:?}")),
+    }
+}
+
+/// A function of the code: its ST name, inputs, outputs (each its GALEC name), error signals.
+struct Func {
+    st: String,
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+    signals: bool,
+    names: Names,
+}
+
+/// What prints a scope (the block's methods, or a function): its names, the temporaries it
+/// declares, the helpers it calls.
+struct Printer<'a> {
+    names: Names,
+    funcs: &'a HashMap<String, Func>,
+    helpers: &'a mut BTreeMap<&'static str, String>,
+    prefix: &'a str,
+    temps: Vec<(String, String)>,
+    /// whether the scope has its Error (the block; a function of error signals)
+    error: bool,
+}
+
+/// A helper's start: x's nearest whole number in $F (LINT: no overflow below 2^52, where every
+/// LREAL is whole; a NaN to the ELSE).
+const WHOLE: &str = "IF ABS(x) < 4.5E15 THEN\n    $F := LINT_TO_LREAL(LREAL_TO_LINT(x));\n    ";
+
+fn indent(depth: usize) -> String {
+    "    ".repeat(depth)
+}
+
+impl Printer<'_> {
+    fn temp(&mut self, hint: &str, ty: String) -> String {
+        let n = self.names.fresh(hint);
+        self.temps.push((n.clone(), ty));
+        n
+    }
+
+    fn reference(&mut self, r: &V, pre: &mut Vec<String>, depth: usize) -> R<String> {
+        let part = match r["kind"].as_str() {
+            Some("local") => &r["value"],
+            Some("state") => {
+                let parts = r["value"].as_array().ok_or("a reference without its parts")?;
+                if parts.len() != 1 {
+                    return Err("a reference into a record: records are not exported".into());
+                }
+                &parts[0]
+            }
+            k => return Err(format!("a reference of kind {k:?}")),
+        };
+        let mut s = self.names.get(&galec_name(&part["name"])?)?;
+        if let Some(subs) = part["subscripts"].as_array().filter(|a| !a.is_empty()) {
+            let subs = subs.iter().map(|e| self.expr(e, pre, depth)).collect::<R<Vec<_>>>()?;
+            s += &format!("[{}]", subs.join(", "));
+        }
+        Ok(s)
+    }
+
+    /// An expression as a Real where one is wanted (an Integer converted).
+    fn as_real(&mut self, e: &V, pre: &mut Vec<String>, depth: usize) -> R<String> {
+        // (an Integer's literal as a Real's: 0.0, not DINT_TO_LREAL(0))
+        if e["kind"] == "integer" {
+            return literal(e, true).map(|s| if s.starts_with('-') { format!("({s})") } else { s });
+        }
+        let s = self.expr(e, pre, depth)?;
+        Ok(if e["scalar"]["kind"] == "integer" { format!("DINT_TO_LREAL({s})") } else { s })
+    }
+
+    /// An expression; what ST has no expression for (a conditional, an array's literal) is
+    /// worked out before it, in `pre`, into a temporary.
+    fn expr(&mut self, e: &V, pre: &mut Vec<String>, depth: usize) -> R<String> {
+        let v = &e["value"];
+        match e["kind"].as_str() {
+            Some("bool" | "integer" | "real") => {
+                let s = literal(e, false)?;
+                Ok(if s.starts_with('-') { format!("({s})") } else { s })
+            }
+            Some("ref") => self.reference(v, pre, depth),
+            Some("paren") => Ok(format!("({})", self.expr(v, pre, depth)?)),
+            Some("neg") => Ok(format!("(-{})", self.reference(v, pre, depth)?)),
+            Some("not") => Ok(format!("NOT ({})", self.expr(v, pre, depth)?)),
+            Some("size") => {
+                let dim = v["dimension"]["value"].as_i64().ok_or("size() of a dimension not fixed")? as usize;
+                v["array"]["extents"].get(dim - 1).and_then(V::as_i64).map(|n| n.to_string()).ok_or_else(|| format!("size() of an array of no fixed size: {e}"))
+            }
+            Some("binary") => {
+                let op = v["op"]["kind"].as_str().unwrap_or("");
+                let (l, r) = (&v["lhs"], &v["rhs"]);
+                // (a Real to an Integer power, real(n) or n: its exponent a DINT, as EXPT of a
+                // negative base and an LREAL exponent is undefined on many runtimes)
+                if op == "pow" && e["scalar"]["kind"] == "real" {
+                    let n = &r["value"]["arguments"][0];
+                    let int = if r["kind"] == "call" && galec_name(&r["value"]["function"]).is_ok_and(|f| f == "real") && n["scalar"]["kind"] == "integer" { Some(n) } else { Some(r).filter(|r| r["scalar"]["kind"] == "integer") };
+                    if let Some(n) = int {
+                        return Ok(format!("EXPT({}, {})", self.as_real(l, pre, depth)?, self.expr(n, pre, depth)?));
+                    }
+                }
+                let mixed = l["scalar"]["kind"] != r["scalar"]["kind"] && (l["scalar"]["kind"] == "real" || r["scalar"]["kind"] == "real");
+                let (a, b) = if e["scalar"]["kind"] == "real" || mixed {
+                    (self.as_real(l, pre, depth)?, self.as_real(r, pre, depth)?)
+                } else {
+                    (self.expr(l, pre, depth)?, self.expr(r, pre, depth)?)
+                };
+                let o = match op {
+                    "pow" => return Ok(format!("EXPT({a}, {b})")),
+                    "mul" => "*",
+                    "div" => "/",
+                    "add" => "+",
+                    "sub" => "-",
+                    "lt" => "<",
+                    "gt" => ">",
+                    "le" => "<=",
+                    "ge" => ">=",
+                    "eq" => "=",
+                    "ne" => "<>",
+                    "and" => "AND",
+                    "or" => "OR",
+                    o => return Err(format!("the operator {o}")),
+                };
+                Ok(format!("({a} {o} {b})"))
+            }
+            Some("call") => self.builtin(v, pre, depth),
+            Some("if") => {
+                let branches: Vec<(V, V)> = v["branches"].as_array().ok_or("a conditional without branches")?.iter().map(|b| (b[0].clone(), b[1].clone())).collect();
+                self.select(e, &branches, &v["else_value"], pre, depth)
+            }
+            Some("bounded_selection") => {
+                let g = &v["galec"];
+                let branches: Vec<(V, V)> = g["branches"].as_array().ok_or("a selection without branches")?.iter().map(|b| (b[0].clone(), b[1].clone())).collect();
+                self.select(e, &branches, &g["else_value"], pre, depth)
+            }
+            Some("array") => {
+                let t = self.temp("arr", value_type(e)?);
+                self.fill(&t, e, pre, depth)?;
+                Ok(t)
+            }
+            k => Err(format!("an expression of kind {k:?}")),
+        }
+    }
+
+    /// A conditional's value into a temporary, by IF … ELSIF … ELSE.
+    fn select(&mut self, e: &V, branches: &[(V, V)], other: &V, pre: &mut Vec<String>, depth: usize) -> R<String> {
+        let t = self.temp("sel", value_type(e)?);
+        let real = e["scalar"]["kind"] == "real";
+        let mut text = String::new();
+        let mut closes = 0;
+        for (k, (c, x)) in branches.iter().enumerate() {
+            let mut cpre = vec![];
+            let cond = self.expr(c, &mut cpre, depth + closes)?;
+            // (a later condition worked out first: in the ELSE, a nested IF)
+            if k > 0 && !cpre.is_empty() {
+                text += &format!("{}ELSE\n", indent(depth + closes));
+                closes += 1;
+            }
+            text += &cpre.concat();
+            text += &format!("{}{} {cond} THEN\n", indent(depth + closes), if k == 0 || !cpre.is_empty() { "IF" } else { "ELSIF" });
+            let mut bpre = vec![];
+            let val = if real { self.as_real(x, &mut bpre, depth + closes + 1)? } else { self.expr(x, &mut bpre, depth + closes + 1)? };
+            text += &bpre.concat();
+            text += &format!("{}{t} := {val};\n", indent(depth + closes + 1));
+        }
+        let mut opre = vec![];
+        let val = if real { self.as_real(other, &mut opre, depth + closes + 1)? } else { self.expr(other, &mut opre, depth + closes + 1)? };
+        text += &format!("{}ELSE\n", indent(depth + closes));
+        text += &opre.concat();
+        text += &format!("{}{t} := {val};\n", indent(depth + closes + 1));
+        for k in (0..=closes).rev() {
+            text += &format!("{}END_IF;\n", indent(depth + k));
+        }
+        pre.push(text);
+        Ok(t)
+    }
+
+    /// An array's literal into `target`, element by element.
+    fn fill(&mut self, target: &str, e: &V, pre: &mut Vec<String>, depth: usize) -> R<()> {
+        self.fill_at(target, "", e, e["scalar"]["kind"] == "real", pre, depth)
+    }
+
+    /// An array literal's elements, each by all its subscripts (`at`: the outer ones; a row's
+    /// elements one by one, as ST assigns no part of an array).
+    fn fill_at(&mut self, target: &str, at: &str, e: &V, real: bool, pre: &mut Vec<String>, depth: usize) -> R<()> {
+        let items = e["value"].as_array().ok_or("an array without its elements")?;
+        for (k, x) in items.iter().enumerate() {
+            let at = format!("{at}{}{}", if at.is_empty() { "" } else { ", " }, k + 1);
+            if x["kind"] == "array" {
+                self.fill_at(target, &at, x, real, pre, depth)?;
+            } else {
+                let v = if real { self.as_real(x, pre, depth)? } else { self.expr(x, pre, depth)? };
+                pre.push(format!("{}{target}[{at}] := {v};\n", indent(depth)));
+            }
+        }
+        Ok(())
+    }
+
+    fn helper(&mut self, name: &'static str, text: impl FnOnce(&str) -> String) -> String {
+        let st = format!("{}_{name}", self.prefix);
+        if !self.helpers.contains_key(name) {
+            self.helpers.insert(name, text(&st));
+        }
+        st
+    }
+
+    /// A GALEC builtin's call.
+    fn builtin(&mut self, call: &V, pre: &mut Vec<String>, depth: usize) -> R<String> {
+        let f = galec_name(&call["function"])?;
+        let args = call["arguments"].as_array().cloned().unwrap_or_default();
+        if self.funcs.contains_key(&f) {
+            return Err(format!("the function {f} called inside an expression"));
+        }
+        let mut a = vec![];
+        for x in &args {
+            a.push(if matches!(f.as_str(), "real" | "imin" | "imax") { self.expr(x, pre, depth)? } else { self.as_real(x, pre, depth)? });
+        }
+        let one = |name: &str, a: &[String]| format!("{name}({})", a.join(", "));
+        let unary = |body: &str| { let body = body.to_string(); move |st: &str| format!("FUNCTION {st} : LREAL\nVAR_INPUT\n    x : LREAL;\nEND_VAR\n{}\nEND_FUNCTION\n", body.replace("$F", st)) };
+        Ok(match (f.as_str(), a.len()) {
+            ("real", 1) if args[0]["kind"] == "integer" => literal(&args[0], true)?,
+            ("real", 1) => format!("DINT_TO_LREAL({})", a[0]),
+            // (a NaN or a value out of DINT's range: GALEC's error signal, where the scope has one)
+            ("integer", 1) if self.error => {
+                let x = self.temp("r", "LREAL".into());
+                let ind = indent(depth);
+                pre.push(format!("{ind}{x} := {};\n{ind}IF NOT ({x} > -2147483649.0 AND {x} < 2147483648.0) THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", a[0]));
+                format!("TRUNC({x})")
+            }
+            ("integer", 1) => format!("TRUNC({})", a[0]),
+            ("min" | "imin", 2) => one("MIN", &a),
+            ("max" | "imax", 2) => one("MAX", &a),
+            ("absolute", 1) => one("ABS", &a),
+            ("sqrt", 1) => one("SQRT", &a),
+            ("exp", 1) => one("EXP", &a),
+            ("ln", 1) => one("LN", &a),
+            ("lg", 1) => one("LOG", &a),
+            ("sin" | "cos" | "tan" | "asin" | "acos" | "atan", 1) => one(&f.to_ascii_uppercase(), &a),
+            ("pi", 0) => "3.141592653589793".into(),
+            ("euler", 0) => "2.718281828459045".into(),
+            ("isNaN", 1) => format!("({0} <> {0})", a[0]),
+            ("roundDown", 1) => {
+                let h = self.helper("floor", unary(&format!("{WHOLE}IF $F > x THEN\n        $F := $F - 1.0;\n    END_IF;\nELSE\n    $F := x;\nEND_IF;")));
+                one(&h, &a)
+            }
+            ("roundUp", 1) => {
+                let h = self.helper("ceil", unary(&format!("{WHOLE}IF $F < x THEN\n        $F := $F + 1.0;\n    END_IF;\nELSE\n    $F := x;\nEND_IF;")));
+                one(&h, &a)
+            }
+            ("sign", 1) => {
+                let h = self.helper("sign", unary("IF x > 0.0 THEN\n    $F := 1.0;\nELSIF x < 0.0 THEN\n    $F := -1.0;\nELSE\n    $F := 0.0;\nEND_IF;"));
+                one(&h, &a)
+            }
+            ("fractional", 1) => {
+                let h = self.helper("fractional", unary(&format!("{WHOLE}IF x >= 0.0 AND $F > x THEN\n        $F := $F - 1.0;\n    ELSIF x < 0.0 AND $F < x THEN\n        $F := $F + 1.0;\n    END_IF;\n    $F := x - $F;\nELSE\n    $F := x - x;\nEND_IF;")));
+                one(&h, &a)
+            }
+            (f, n) => return Err(format!("the builtin {f} with {n} arguments has no Structured Text here")),
+        })
+    }
+
+    /// A statement list at `depth`, in a scope whose error signal is `error` (none: Error is not
+    /// set there).
+    fn stmts(&mut self, list: &V, depth: usize) -> R<String> {
+        let mut out = String::new();
+        for w in list.as_array().into_iter().flatten() {
+            out += &self.stmt(&w["node"], depth)?;
+        }
+        Ok(out)
+    }
+
+    fn stmt(&mut self, s: &V, depth: usize) -> R<String> {
+        let v = &s["value"];
+        let ind = indent(depth);
+        let mut pre = vec![];
+        let text = match s["kind"].as_str() {
+            Some("assignment") => {
+                let target = self.reference(&v["target"], &mut pre, depth)?;
+                let x = &v["value"];
+                if x["kind"] == "array" {
+                    self.fill(&target, x, &mut pre, depth)?;
+                    String::new()
+                } else {
+                    let val = if v["target"]["scalar"]["kind"] == "real" { self.as_real(x, &mut pre, depth)? } else { self.expr(x, &mut pre, depth)? };
+                    format!("{ind}{target} := {val};\n")
+                }
+            }
+            Some("multi_assignment" | "call") => {
+                let call = if s["kind"] == "call" { v } else { &v["call"] };
+                let f = galec_name(&call["function"])?;
+                let funcs = self.funcs;
+                let Func { st, inputs, outputs, signals, names } = funcs.get(&f).ok_or_else(|| format!("the builtin {f} with more than one result has no Structured Text here"))?;
+                let args = call["arguments"].as_array().cloned().unwrap_or_default();
+                let targets = if s["kind"] == "call" { vec![] } else { v["targets"].as_array().cloned().unwrap_or_default() };
+                if args.len() != inputs.len() || targets.len() > outputs.len() {
+                    return Err(format!("a call of {f} with {} arguments and {} results", args.len(), targets.len()));
+                }
+                let mut binds = vec![];
+                for (x, p) in args.iter().zip(inputs) {
+                    let val = self.expr(x, &mut pre, depth)?;
+                    binds.push(format!("{} := {val}", names.get(p)?));
+                }
+                for (t, p) in targets.iter().zip(outputs) {
+                    let r = self.reference(t, &mut pre, depth)?;
+                    binds.push(format!("{} => {r}", names.get(p)?));
+                }
+                if *signals {
+                    let failed = self.temp("failed", "BOOL".into());
+                    binds.push(format!("Error => {failed}"));
+                    format!("{ind}{st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", binds.join(", "))
+                } else {
+                    format!("{ind}{st}({});\n", binds.join(", "))
+                }
+            }
+            // (an IF TRUE alone: its body)
+            Some("if") if v["else_body"].is_null() && v["branches"].as_array().is_some_and(|b| b.len() == 1 && b[0]["condition"]["kind"] == "expression" && b[0]["condition"]["value"]["kind"] == "bool" && b[0]["condition"]["value"]["value"] == true) => {
+                self.stmts(&v["branches"][0]["body"], depth)?
+            }
+            Some("if") => {
+                let mut text = String::new();
+                let mut closes = 0;
+                for (k, b) in v["branches"].as_array().into_iter().flatten().enumerate() {
+                    if b["condition"]["kind"] != "expression" {
+                        return Err(format!("a condition of kind {}", b["condition"]["kind"]));
+                    }
+                    let mut cpre = vec![];
+                    let d = depth + closes;
+                    let cond = self.expr(&b["condition"]["value"], &mut cpre, d)?;
+                    if k > 0 && !cpre.is_empty() {
+                        text += &format!("{}ELSE\n", indent(d));
+                        closes += 1;
+                    }
+                    let d = depth + closes;
+                    text += &cpre.concat();
+                    let kw = if k == 0 || !cpre.is_empty() { "IF" } else { "ELSIF" };
+                    text += &format!("{}{kw} {cond} THEN\n", indent(d));
+                    // (a branch without a statement: the empty one, as ST asks for one)
+                    let body = self.stmts(&b["body"], d + 1)?;
+                    text += &if body.is_empty() { format!("{};\n", indent(d + 1)) } else { body };
+                }
+                if v["else_body"].as_array().is_some_and(|b| !b.is_empty()) {
+                    text += &format!("{}ELSE\n", indent(depth + closes));
+                    text += &self.stmts(&v["else_body"], depth + closes + 1)?;
+                }
+                for k in (0..=closes).rev() {
+                    text += &format!("{}END_IF;\n", indent(depth + k));
+                }
+                text
+            }
+            Some("for") => {
+                // (its iterator a name of its own, for its body: never an input's or a state's of
+                // that name, nor another loop's)
+                let a = self.expr(&v["start"], &mut pre, depth)?;
+                let b = self.expr(&v["stop"], &mut pre, depth)?;
+                let by = if v["step"].is_null() { String::new() } else { format!(" BY {}", self.expr(&v["step"], &mut pre, depth)?) };
+                let g = if v["iterator"].is_null() { None } else { Some(galec_name(&v["iterator"])?) };
+                let it = self.temp(g.as_deref().unwrap_or("i"), "DINT".into());
+                let was = g.as_ref().map(|g| (g.clone(), self.names.map.insert(g.clone(), it.clone())));
+                let body = self.stmts(&v["body"], depth + 1);
+                if let Some((g, was)) = was {
+                    match was {
+                        Some(w) => self.names.map.insert(g, w),
+                        None => self.names.map.remove(&g),
+                    };
+                }
+                format!("{ind}FOR {it} := {a} TO {b}{by} DO\n{}{ind}END_FOR;\n", body?)
+            }
+            Some("signal") => format!("{ind}Error := TRUE;\n{ind}RETURN;\n"),
+            k => return Err(format!("a statement of kind {k:?}")),
+        };
+        Ok(pre.concat() + &text)
+    }
+}
+
+/// A function block's taking back of a failed call: its state kept at each call (`keep`), put back
+/// at the next after a failure (`restore`), a NaN in its Reals a failure (`nan`).
+#[derive(Default)]
+struct Rollback {
+    keep: String,
+    restore_lines: String,
+    restore: String,
+    nan_terms: Vec<String>,
+    nan: String,
+}
+
+impl Rollback {
+    fn finish(&mut self) {
+        if !self.restore_lines.is_empty() {
+            self.restore = format!("(* the last call failed: back to the state before it *)\nIF Error THEN\n{}END_IF;\n", self.restore_lines);
+        }
+        for chunk in self.nan_terms.chunks(8) {
+            self.nan += &format!("IF {} THEN\n    Error := TRUE;\nEND_IF;\n", chunk.join(" OR "));
+        }
+    }
+}
+
+/// What every exported file says of itself (its lines a comment's, indented as the headers are):
+/// the export's dialog and the manual say the same.
+pub const NO_WARRANTY: &str = "No warranty: this code is generated from a model and provided as it is, without warranty of\n   any kind. It is not verified or certified, and not made for safety functions. Review and test it\n   before it controls anything; whoever uses it is responsible for that use.";
+
+/// And whose it is: nomosim's license leaves it free (EXPORT-EXCEPTION.md).
+pub const FREE_TO_USE: &str = "Terms: nomosim's license (the AGPL) puts no conditions on this code: use it and pass it on under\n   terms of your choice (nomosim's code export exception). What comes from others in it keeps their\n   terms: rumoca's embedded C code and its rumoca_galec_kernels files (Apache-2.0), and what is\n   translated from classes of the Modelica Standard Library (BSD-3-Clause).";
+
+/// The period a GALEC algorithm code is to be called at, its base clock's: what its Startup sets
+/// the clock's period variable to.
+pub fn base_period(ac: &V) -> Option<f64> {
+    let block = &ac["package"]["block"];
+    let all: Vec<&V> = block["interface"].as_array()?.iter().chain(block["protected"].as_array()?.iter()).collect();
+    // (its ordinal counts the interface, then the protected variables, from 1)
+    let name = galec_name(&all.get((ac["package"]["clock_variable_ordinal"].as_u64()? as usize).checked_sub(1)?)?["decl"]["name"]).ok()?;
+    block["startup"]["statements"].as_array()?.iter().map(|w| &w["node"]).find_map(|s| {
+        let t = &s["value"]["target"];
+        (s["kind"] == "assignment" && t["kind"] == "state" && galec_name(&t["value"][0]["name"]).ok()? == name).then(|| s["value"]["value"]["value"].as_f64()).flatten()
+    })
+}
+
+/// The ST of a GALEC algorithm code (rumoca's template context `algorithm_code`): its block as a
+/// FUNCTION_BLOCK `name`, called every `cycle` seconds; `about` its comment.
+pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String> {
+    let block = &ac["package"]["block"];
+    if block["compartments"].as_array().is_some_and(|a| !a.is_empty()) {
+        return Err("its code has records: they are not exported".into());
+    }
+    let mut global = Names::with(&[]);
+    let fb = global.fresh(name);
+    // (the helpers' names, `{fb}_floor` …: no function of the code's takes one)
+    for h in ["floor", "ceil", "sign", "fractional"] {
+        global.used.insert(format!("{fb}_{h}").to_ascii_lowercase());
+    }
+    let mut helpers: BTreeMap<&'static str, String> = BTreeMap::new();
+    // the functions: each its own scope; their names the block's prefix, so that two exports go
+    // into one PLC project
+    let mut funcs: HashMap<String, Func> = HashMap::new();
+    let defs: Vec<V> = block["protected_functions"].as_array().into_iter().chain(block["public_functions"].as_array()).flatten().cloned().collect();
+    for f in &defs {
+        let g = galec_name(&f["name"])?;
+        let short = g.rsplit('.').next().unwrap_or(&g).to_string();
+        let st = global.fresh(&format!("{fb}_{short}"));
+        let mut names = Names::with(&[&st, "Error"]);
+        let (mut inputs, mut outputs) = (vec![], vec![]);
+        for p in f["parameters"].as_array().into_iter().flatten() {
+            let n = galec_name(&p["decl"]["name"])?;
+            names.add(&n);
+            if p["direction"]["kind"] == "output" { outputs.push(n) } else { inputs.push(n) }
+        }
+        for l in f["locals"].as_array().into_iter().flatten() {
+            names.add(&galec_name(&l["name"])?);
+        }
+        let signals = f["signals"].as_array().is_some_and(|a| !a.is_empty());
+        funcs.insert(g, Func { st, inputs, outputs, signals, names });
+    }
+    let mut out_funcs = String::new();
+    for f in &defs {
+        let g = galec_name(&f["name"])?;
+        let fu = &funcs[&g];
+        let (st, names, signals) = (fu.st.clone(), fu.names.clone(), fu.signals);
+        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals };
+        let body = p.stmts(&f["statements"], 0)?;
+        let mut text = format!("FUNCTION {st} : BOOL\nVAR_INPUT\n");
+        let (mut outs, mut ins) = (String::new(), String::new());
+        for q in f["parameters"].as_array().into_iter().flatten() {
+            let line = format!("    {} : {};\n", p.names.get(&galec_name(&q["decl"]["name"])?)?, decl_type(&q["decl"])?);
+            if q["direction"]["kind"] == "output" { outs += &line } else { ins += &line }
+        }
+        if signals {
+            outs += "    Error : BOOL;\n";
+        }
+        text += &ins;
+        text += &format!("END_VAR\nVAR_OUTPUT\n{outs}END_VAR\n");
+        let locals: Vec<String> = f["locals"].as_array().into_iter().flatten().map(|l| Ok(format!("    {} : {};\n", p.names.get(&galec_name(&l["name"])?)?, decl_type(l)?))).collect::<R<_>>()?;
+        if !locals.is_empty() || !p.temps.is_empty() {
+            text += "VAR\n";
+            text += &locals.concat();
+            text += &p.temps.iter().map(|(n, t)| format!("    {n} : {t};\n")).collect::<String>();
+            text += "END_VAR\n";
+        }
+        if signals {
+            text += "Error := FALSE;\n";
+        }
+        text += &format!("{body}{st} := TRUE;\nEND_FUNCTION\n\n");
+        out_funcs += &text;
+    }
+    // the block's scope: its interface, its protected state, its methods' locals
+    let taken: Vec<&str> = funcs.values().map(|f| f.st.as_str()).chain(std::iter::once(fb.as_str())).collect();
+    let mut names = Names::with(&taken);
+    names.used.insert("error".into());
+    let initialized = names.fresh("Initialized");
+    let iface = block["interface"].as_array().cloned().unwrap_or_default();
+    for e in &iface {
+        names.add(&galec_name(&e["decl"]["name"])?);
+    }
+    let protected = block["protected"].as_array().cloned().unwrap_or_default();
+    for e in &protected {
+        names.add(&galec_name(&e["decl"]["name"])?);
+    }
+    let methods = [&block["startup"], &block["recalibrate"], &block["do_step"]];
+    let mut locals: Vec<(String, String)> = vec![];
+    for m in methods {
+        for l in m["locals"].as_array().into_iter().flatten() {
+            let g = galec_name(&l["name"])?;
+            let t = decl_type(l)?;
+            match locals.iter().find(|(n, _)| *n == g) {
+                Some((_, was)) if *was != t => return Err(format!("the local {g} of two types")),
+                Some(_) => {}
+                None => {
+                    names.add(&g);
+                    locals.push((g, t));
+                }
+            }
+        }
+    }
+    // a parameter's default: its literal in Startup, which then leaves it to the PLC program
+    let params: HashSet<String> = iface.iter().filter(|e| !matches!(e["kind"]["kind"].as_str(), Some("input" | "output"))).filter_map(|e| galec_name(&e["decl"]["name"]).ok()).collect();
+    let mut defaults: HashMap<String, V> = HashMap::new();
+    let mut startup = block["startup"]["statements"].as_array().cloned().unwrap_or_default();
+    startup.retain(|w| {
+        let s = &w["node"];
+        let t = &s["value"]["target"];
+        let target = (s["kind"] == "assignment" && t["kind"] == "state").then(|| t["value"][0]["name"].clone()).and_then(|n| galec_name(&n).ok());
+        match target.filter(|n| params.contains(n) && is_literal(&s["value"]["value"]) && t["value"][0]["subscripts"].as_array().is_none_or(Vec::is_empty)) {
+            Some(n) => {
+                defaults.insert(n, s["value"]["value"].clone());
+                false
+            }
+            None => true,
+        }
+    });
+    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true };
+    let start = p.stmts(&V::Array(startup), 1)?;
+    let recal = p.stmts(&block["recalibrate"]["statements"], 1)?;
+    let step = p.stmts(&block["do_step"]["statements"], 0)?;
+    let decl = |e: &V, p: &Printer, init: Option<&V>| -> R<String> {
+        let n = p.names.get(&galec_name(&e["decl"]["name"])?)?;
+        let t = decl_type(&e["decl"])?;
+        let real = t.ends_with("LREAL");
+        let init = match init.filter(|v| is_literal(v)) {
+            Some(v) => format!(" := {}", literal(v, real)?),
+            None => String::new(),
+        };
+        Ok(format!("    {n} : {t}{init};\n"))
+    };
+    let (mut inputs, mut outputs, mut pars) = (String::new(), String::new(), String::new());
+    for e in &iface {
+        match e["kind"]["kind"].as_str() {
+            Some("input") => inputs += &decl(e, &p, Some(&e["start"]))?,
+            Some("output") => outputs += &decl(e, &p, Some(&e["start"]))?,
+            _ => {
+                let g = galec_name(&e["decl"]["name"])?;
+                pars += &decl(e, &p, defaults.get(&g).or(Some(&e["start"])))?;
+            }
+        }
+    }
+    let mut vars = String::new();
+    for e in &protected {
+        vars += &decl(e, &p, None)?;
+    }
+    // a failed call (an error signal, a NaN): Error, and the next call starts from the state
+    // before it, as GALEC's methods are taken back on a fault (the C's at once)
+    // ponytail: every protected array copied each call (a DeadTime of 6000 cycles: 48 kB a copy);
+    // only what DoStep sets, if a PLC's cycle budget asks for it
+    let mut rollback = Rollback::default();
+    // (Initialized too: a failed first call's Startup runs again)
+    let b = p.names.fresh(&format!("before_{initialized}"));
+    vars += &format!("    {b} : BOOL;\n");
+    rollback.restore_lines += &format!("    {initialized} := {b};\n");
+    rollback.keep += &format!("{b} := {initialized};\n");
+    let mut ks: Vec<String> = vec![];
+    for e in protected.iter().chain(iface.iter().filter(|e| e["kind"]["kind"] == "output")) {
+        let n = p.names.get(&galec_name(&e["decl"]["name"])?)?;
+        let t = decl_type(&e["decl"])?;
+        let b = p.names.fresh(&format!("before_{n}"));
+        vars += &format!("    {b} : {t};\n");
+        rollback.restore_lines += &format!("    {n} := {b};\n");
+        rollback.keep += &format!("{b} := {n};\n");
+        // (a NaN in a Real: x <> x; an array's element by element, a loop a dimension)
+        if t == "LREAL" {
+            rollback.nan_terms.push(format!("({n} <> {n})"));
+        } else if let Some(ext) = t.strip_prefix("ARRAY[").and_then(|r| r.strip_suffix("] OF LREAL")) {
+            let ns: Vec<&str> = ext.split(", ").filter_map(|d| d.strip_prefix("1..")).collect();
+            while ks.len() < ns.len() {
+                ks.push(p.temp("k", "DINT".into()));
+            }
+            let at = format!("{n}[{}]", ks[..ns.len()].join(", "));
+            let ind = indent(ns.len());
+            let mut s = format!("{ind}IF {at} <> {at} THEN\n{ind}    Error := TRUE;\n{ind}END_IF;\n");
+            for (j, (k, m)) in ks.iter().zip(&ns).enumerate().rev() {
+                s = format!("{0}FOR {k} := 1 TO {m} DO\n{s}{0}END_FOR;\n", indent(j));
+            }
+            rollback.nan += &s;
+        }
+    }
+    rollback.finish();
+    let temps: String = locals.iter().map(|(g, t)| Ok(format!("    {} : {t};\n", p.names.get(g)?))).collect::<R<Vec<_>>>()?.concat()
+        + &p.temps.iter().map(|(n, t)| format!("    {n} : {t};\n")).collect::<String>();
+    // (an input's, output's or parameter's name ST takes otherwise: said)
+    let renamed: Vec<String> = iface.iter().filter_map(|e| galec_name(&e["decl"]["name"]).ok()).filter_map(|g| {
+        let n = p.names.get(&g).ok()?;
+        (n != ident(&g)).then(|| format!("{g} is {n}"))
+    }).collect();
+    let mut text = String::new();
+    text += &format!("(* {about}\n   Generated by nomosim from rumoca's GALEC algorithm code (eFMI). Call {fb} once a cycle of {} s (Ts):\n   a cyclic task of that period. Its parameters are inputs with their defaults: set them in the call\n   or before it; changed while it runs, what depends on them follows. Error: this call failed (an\n   error signal: an index out of range; a NaN): its outputs are not to be trusted, and the next call\n   starts from the state before it.{}\n\n   {NO_WARRANTY}\n\n   {FREE_TO_USE} *)\n\n", real(cycle)?,
+        if renamed.is_empty() { String::new() } else { format!("\n   Named otherwise here (a keyword of ST's, or a name taken): {}.", renamed.join(", ")) });
+    for h in helpers.values() {
+        text += h;
+        text += "\n";
+    }
+    text += &out_funcs;
+    text += &format!("FUNCTION_BLOCK {fb}\nVAR_INPUT\n{inputs}");
+    if !pars.is_empty() {
+        text += &format!("    (* parameters *)\n{pars}");
+    }
+    text += &format!("END_VAR\nVAR_OUTPUT\n{outputs}    Error : BOOL;\nEND_VAR\nVAR\n{vars}    {initialized} : BOOL;\nEND_VAR\n");
+    if !temps.is_empty() {
+        text += &format!("VAR_TEMP\n{temps}END_VAR\n");
+    }
+    // (Recalibrate after the first call: where it has statements, as ST takes no empty branch)
+    let recal = if recal.is_empty() { String::new() } else { format!("ELSE\n{recal}") };
+    text += &format!("{}Error := FALSE;\n{}IF NOT {initialized} THEN\n{start}    {initialized} := TRUE;\n{recal}END_IF;\n{step}{}END_FUNCTION_BLOCK\n", rollback.restore, rollback.keep, rollback.nan);
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_st_identifiers() {
+        let mut n = Names::with(&[]);
+        assert_eq!(n.add("previous(x)"), "previous_x");
+        assert_eq!(n.add("rumoca.tmp.clocked0.shift.y.call43.result1"), "rumoca_tmp_clocked0_shift_y_call43_result1");
+        assert_eq!(n.add("On"), "On2", "a keyword");
+        assert_eq!(n.add("y"), "y");
+        assert_eq!(n.add("Y"), "Y2", "case aside, taken");
+        assert_eq!(n.add("__x"), "x");
+        assert_eq!(n.add("1st"), "v1st");
+        assert_eq!(n.add("y"), "y", "the same name again: the same identifier");
+    }
+
+    /// A function's loop over i beside its input i: the loop's own name (one i, the input, would
+    /// be declared twice and overwritten).
+    #[test]
+    fn a_loop_has_its_own_iterator() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let int = |n: &str| serde_json::json!({ "dimensions": [], "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "integer" } } });
+        let iref = |n: &str| serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": [], "value": { "kind": "local", "value": { "name": name(n), "subscripts": [] } } });
+        let lit = |v: i64| serde_json::json!({ "kind": "integer", "scalar": { "kind": "integer" }, "extents": [], "value": v });
+        let assign = |t: &str, e: serde_json::Value| serde_json::json!({ "node": { "kind": "assignment", "value": { "target": { "kind": "local", "scalar": { "kind": "integer" }, "value": { "name": name(t), "subscripts": [] } }, "value": e } } });
+        let f = serde_json::json!({
+            "name": name("count"), "kind": { "kind": "stateless" }, "signals": [], "locals": [],
+            "parameters": [{ "decl": int("i"), "direction": { "kind": "input" } }, { "decl": int("y"), "direction": { "kind": "output" } }],
+            "statements": [assign("y", iref("i")), { "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(3), "step": null,
+                "body": [assign("y", serde_json::json!({ "kind": "binary", "scalar": { "kind": "integer" }, "extents": [], "value": { "op": { "kind": "add" }, "lhs": iref("y"), "rhs": iref("i") } }))] } } }],
+        });
+        let ac = serde_json::json!({ "package": { "block": {
+            "name": name("B"), "interface": [], "protected": [], "compartments": [], "protected_functions": [f], "public_functions": [],
+            "startup": { "locals": [], "statements": [] }, "recalibrate": { "locals": [], "statements": [] }, "do_step": { "locals": [], "statements": [] },
+        } } });
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        let func = &st[st.find("FUNCTION B_count").unwrap()..st.find("END_FUNCTION\n").unwrap()];
+        assert!(func.contains("    i : DINT;\n") && func.contains("    i2 : DINT;\n") && func.contains("FOR i2 := 1 TO 3 DO\n    y := (y + i2);") && func.contains("y := i;"), "{func}");
+    }
+
+    #[test]
+    fn reals_have_their_point() {
+        assert_eq!(real(1.0).unwrap(), "1.0");
+        assert_eq!(real(0.1).unwrap(), "0.1");
+        assert_eq!(real(1e-6).unwrap(), "1.0E-6");
+        assert_eq!(real(-2.5e10).unwrap(), "-25000000000.0");
+        assert_eq!(real(1.5e300).unwrap(), "1.5E300");
+        assert!(real(f64::NAN).is_err());
+    }
+
+    /// A matrix's initial value flat, as ST takes one.
+    #[test]
+    fn a_matrix_literal_is_flat() {
+        let r = |v: f64| serde_json::json!({ "kind": "real", "value": v });
+        let m = serde_json::json!({ "kind": "array", "value": [{ "kind": "array", "value": [r(0.0), r(50.0)] }, { "kind": "array", "value": [r(50.0), r(100.0)] }] });
+        assert_eq!(literal(&m, true).unwrap(), "[0.0, 50.0, 50.0, 100.0]");
+    }
+}

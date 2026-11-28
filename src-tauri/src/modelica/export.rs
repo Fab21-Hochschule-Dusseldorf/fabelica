@@ -1,0 +1,228 @@
+//! The code export: a diagram's controllers and logic as C, as Structured Text or as PLCopen XML,
+//! by rumoca's GALEC algorithm code (st.rs and plcopen.rs print the latter two).
+
+use super::*;
+
+/// What a diagram's code is exported as (`export_code`): "c" or "st".
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeTarget {
+    /// C99 for a microcontroller (rumoca's embedded-c-galec: a state struct, startup and dostep,
+    /// no malloc, MISRA-minded; its Reals floats)
+    C,
+    /// IEC 61131-3 Structured Text: a FUNCTION_BLOCK, its Reals LREALs (st.rs)
+    St,
+    /// The same Structured Text as a PLCopen XML project, with an example program that calls the
+    /// block, and notes on what stays to do by hand (plcopen.rs)
+    Plcopen,
+}
+
+impl std::str::FromStr for CodeTarget {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "c" => Ok(CodeTarget::C),
+            "st" => Ok(CodeTarget::St),
+            "plcopen" => Ok(CodeTarget::Plcopen),
+            t => Err(format!("no code export as {t}: c, st or plcopen")),
+        }
+    }
+}
+
+/// A rumoca error in words: a list of diagnostics (a GALEC projection's refusal) each its message.
+/// What rumoca said, each diagnostic with where it is (`place`: its source's name, text and the
+/// byte it starts at); and its words alone, without the code quoted.
+fn rumoca_said(e: &(dyn std::error::Error + Send + Sync + 'static), otherwise: String, place: &dyn Fn(&str, &str, usize) -> String) -> (String, String) {
+    match e.downcast_ref::<rumoca::CompilerError>() {
+        Some(rumoca::CompilerError::SourceDiagnosticsError { summary, diagnostics, source_map }) => {
+            let at = |d: &rumoca_core::Diagnostic| d.labels.iter().find(|l| l.primary).or(d.labels.first()).and_then(|l| {
+                let (name, text) = source_map.get_source(l.span.source)?;
+                Some(place(name, text, l.span.start.0.min(text.len())))
+            });
+            let words = format!("{summary}: {}", diagnostics.iter().map(|d| d.message.trim()).collect::<Vec<_>>().join("; "));
+            (format!("{summary}: {}", diagnostics.iter().map(|d| format!("{}{}", d.message.trim(), at(d).unwrap_or_default())).collect::<Vec<_>>().join("; ")), words)
+        }
+        _ => (otherwise.clone(), otherwise),
+    }
+}
+
+/// `text` with Nomosim's control and logic blocks (by their full names) as their sampled twins,
+/// where `twin` says there is one (an import of one by its full name too).
+/// ponytail: a package's import (`import Nomosim.Automation.Control;`, `.*`) not followed: its
+/// blocks discretized; resolve the folder's component types if users write those
+fn twins_in(text: &str, twin: impl Fn(&str) -> bool) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((k, n)) = ["Nomosim.Automation.Control.", "Nomosim.Automation.Logic."].iter().filter_map(|p| rest.find(p).map(|k| (k, p.len()))).min() {
+        let cls: String = rest[k + n..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        out += &rest[..k];
+        out += if twin(&cls) { "Nomosim.Automation.Sampled." } else { &rest[k..k + n] };
+        rest = &rest[k + n..];
+    }
+    out + rest
+}
+
+/// What GALEC refuses, with what to do about it (by its words, `words`; all it said after).
+fn export_hint(e: &str, words: &str) -> String {
+    let hint = if words.contains("residual") {
+        "equations that must be solved together (an algebraic loop): the code computes each variable in turn. Break the loop, a signal through a sampled block (Automation.Sampled), or a part of the plant left out"
+    } else if words.contains("external") {
+        "an external C function: the code calls none"
+    } else if words.contains("random") {
+        "random numbers: the code draws none"
+    } else if words.contains("incommensurate") || words.contains("multiple of base period") || words.contains("clock-lattice") {
+        "a sampled block's Ts not a whole multiple of the cycle: set it to one"
+    } else if words.contains("periodic clock") || words.contains("NoPeriodicClock") {
+        "nothing that runs at a cycle: a diagram without state, an event or a sampled block"
+    } else {
+        return e.to_string();
+    };
+    format!("{hint}.\n({e})")
+}
+
+/// A target directory of rumoca's that renders the GALEC algorithm code as JSON, for st.rs.
+const GALEC_JSON_TARGET: &str = r#"version = 1
+ir = "algorithm-code"
+name = "nomosim-galec-json"
+description = "The GALEC algorithm code as JSON (nomosim's Structured Text)"
+execution_mode = "compiled"
+deployment_class = "cpu"
+readiness_level = 0
+
+[integer]
+minimum = -2147483648
+maximum = 2147483647
+
+[capabilities]
+continuous_states = false
+residual_equations = false
+external_functions = false
+external_tables = false
+random = false
+initialization = false
+events = true
+runtime_events = false
+clocks = true
+dynamic_ranges = false
+dynamic_derivative_subscripts = false
+forward_ad = false
+reverse_ad = false
+dynamic_control_flow = false
+host_callbacks = false
+
+[[files]]
+path = "{{ model_name }}.json"
+template = "model.json.jinja"
+"#;
+
+/// A diagram as code that a PLC or a microcontroller runs every `cycle` seconds, written into the
+/// folder `out` (the files written): its own connectors the code's inputs and outputs, its open
+/// inputs as their properties give them; Nomosim's control and logic blocks as their sampled twins
+/// (Nomosim.Automation.Sampled, Ts the cycle), whatever else continuous discretized by rumoca (its
+/// states one explicit Euler step a cycle, its events and time seen at the cycles); through
+/// rumoca's GALEC algorithm code (eFMI). Nomosim's fluid and heat parts are refused, said, and
+/// what GALEC refuses is said with what to do.
+// ponytail: the diagram's own Nomosim blocks swapped; in a model it places they are discretized
+pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], target: CodeTarget, cycle: f64, out: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
+    if !(cycle > 0.0 && cycle.is_finite()) {
+        return Err(format!("a cycle time of {cycle} s: it must be above 0"));
+    }
+    let mut items = load(text);
+    let lib = MoLib::for_dir(dir, libs);
+    let scope = scope_of(&write(&items)?);
+    for it in items.iter_mut() {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let inst = attrs.get("InstName").cloned().unwrap_or_default();
+        let Some(q) = lib.resolve(&scope, sym) else { continue };
+        let Some(rest) = q.strip_prefix("Nomosim.") else { continue };
+        let group: Vec<&str> = rest.split('.').collect();
+        match group.as_slice() {
+            ["Automation", "Control" | "Logic", cls] => {
+                let twin = format!("Nomosim.Automation.Sampled.{cls}");
+                if lib.find(&twin).is_none() {
+                    return Err(format!("{inst}: {q} has no sampled twin to export"));
+                }
+                *sym = twin;
+                let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+                let ts = format!("Ts = {}", num(cycle));
+                attrs.insert("Modifiers".into(), if mods.trim().is_empty() { ts } else { format!("{mods}, {ts}") });
+            }
+            // (a fluid's or heat's plant: Modelica.Fluid's and Media's equations solved together)
+            ["Process" | "Thermal" | "Media", ..] => return Err(format!("{inst}: {q} is a part of the plant (fluids, heat): it is not exported as code; export the controller (Create subsystem)")),
+            _ => {}
+        }
+    }
+    let p = prepare(&items, dir, libs, false)?;
+    if p.library {
+        return Err(format!("{} is a class of the Nomosim library: place it in a diagram of your own and export that", p.name));
+    }
+    // (the folder's models the diagram places: their Nomosim control and logic blocks the twins
+    // too, a twin's Ts the cycle by its default; a library folder's own Nomosim: its default)
+    let twin_ts = "= 0.1 \"Cycle time: the period of the PLC task it runs in\"";
+    let prefix = p.prefix.replace(twin_ts, &twin_ts.replace("0.1", &num(cycle)));
+    let stubs = twins_in(&p.stubs, |c| lib.find(&format!("Nomosim.Automation.Sampled.{c}")).is_some());
+    let (src, model) = (format!("{prefix}\n{stubs}\n{}", p.src), p.name.clone());
+    let roots = roots_of(&p.root, libs);
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str_discretized(&src, "diagram.mo", cycle).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
+    // (a place in the diagram: its line there; in the library: its code)
+    let base = prefix.len() + 1 + stubs.len() + 1;
+    let place = |name: &str, text: &str, start: usize| {
+        let code = |t: &str, o: usize| t[o..].lines().next().unwrap_or("").trim().chars().take(80).collect::<String>();
+        match name.ends_with("diagram.mo") {
+            true if (base..=base + p.src.len()).contains(&start) => format!(" (at line {} of the diagram: {})", p.src[..start - base].matches('\n').count() + 1, code(&p.src, start - base)),
+            true if start < prefix.len() => format!(" (in the Nomosim library: {})", code(text, start)),
+            _ => format!(" (at {}:{}: {})", std::path::Path::new(name).file_name().map_or(name.into(), |f| f.to_string_lossy()), text[..start].matches('\n').count() + 1, code(text, start)),
+        }
+    };
+    let render = |target: &str| rumoca::render_target_files(&c, &model, target, None).map_err(|e| {
+        let r: &(dyn std::error::Error + Send + Sync + 'static) = e.as_ref();
+        let (said, words) = rumoca_said(r, format!("{e:#}"), &place);
+        export_hint(&said, &words)
+    });
+    let name = model.rsplit('.').next().unwrap_or(&model).to_string();
+    // the algorithm code (a target folder of its own, as exports may run at once; removed after)
+    static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tdir = std::env::temp_dir().join(format!("nomosim-galec-json-{}-{}", std::process::id(), EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let json = (|| {
+        std::fs::create_dir_all(&tdir).map_err(|e| format!("{}: {e}", tdir.display()))?;
+        std::fs::write(tdir.join("target.toml"), GALEC_JSON_TARGET).map_err(|e| e.to_string())?;
+        std::fs::write(tdir.join("model.json.jinja"), "{{ algorithm_code | tojson }}").map_err(|e| e.to_string())?;
+        render(&tdir.to_string_lossy())
+    })();
+    _ = std::fs::remove_dir_all(&tdir);
+    let ac: serde_json::Value = serde_json::from_str(&json?.first().ok_or("rumoca rendered no algorithm code")?.content).map_err(|e| e.to_string())?;
+    // (its base period the cycle it is called at: else a sampled block of its own Ts runs slower
+    // than the cycle, nothing at it, or faster)
+    let base = crate::st::base_period(&ac).ok_or("the code's period is not in its algorithm code")?;
+    if (base - cycle).abs() > 1e-9 * cycle.max(1.0) {
+        let why = if base > cycle { "nothing in it runs at the cycle, its fastest sampled block (Ts) is slower" } else { "a sampled block in it (its Ts) runs faster than the cycle" };
+        return Err(format!("the code runs every {} s, not every {} s: {why}. Export it with a cycle of {} s, or set that block's Ts", num(base), num(cycle), num(base)));
+    }
+    let files: Vec<(String, String)> = match target {
+        CodeTarget::C => render("embedded-c-galec")?.into_iter().map(|f| {
+            // (the notice at the head of the code, not of the formatter's settings written with it)
+            let code = f.path.ends_with(".c") || f.path.ends_with(".h");
+            (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })
+        }).collect(),
+        CodeTarget::St | CodeTarget::Plcopen => {
+            let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
+            let st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            if target == CodeTarget::St {
+                vec![(format!("{name}.st"), st)]
+            } else {
+                let (xml, notes) = crate::plcopen::project(&st, &name, cycle, &about)?;
+                vec![(format!("{name}.xml"), xml), (format!("{name}_notes.txt"), notes)]
+            }
+        }
+    };
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let mut written = vec![];
+    for (path, content) in files {
+        let to = out.join(&path);
+        if let Some(d) = to.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        std::fs::write(&to, content).map_err(|e| format!("{}: {e}", to.display()))?;
+        written.push(to);
+    }
+    Ok(written)
+}

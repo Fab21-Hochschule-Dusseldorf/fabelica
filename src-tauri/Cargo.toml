@@ -1,0 +1,103 @@
+[package]
+name = "nomosim"
+version = "0.2.11"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.8"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+# OPC UA: the couplings of a running model (server and client)
+async-opcua = { version = "0.19", default-features = false, features = ["server", "client"] }
+tokio = { version = "1", features = ["net", "time"] }
+# the PROFINET coupling: a pn-device-sim's HTTP API (in the tree already: the updater's)
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# a library of GitHub's: its archive unpacked (both in the tree already: the updater's)
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+# (its stations read and written at once; in the tree already)
+futures = "0.3"
+# (its TLS, the updater's, wants a provider installed even for plain HTTP: the updater's ring)
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# overlap-free placement of what is drawn over the diagram (faceplates): z3, built in (no library beside the app)
+z3 = { version = "0.23", features = ["bundled"] }
+# Modelica: the parser for library classes (symbols), the compiler and the simulator; pinned,
+# rumoca is not on crates.io past 0.7 (no default features: no transports, gamepads, viewers)
+rumoca = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4", default-features = false }
+# the linear analysis's eigenvalues, zeros, responses (rumoca uses it already)
+faer = "0.24"
+rumoca-sim = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4", default-features = false, features = ["native-solvers"] }
+rumoca-phase-parse = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+# (the library cache: the MSL's classes from the bundle the compiler loads them from too)
+rumoca-compile = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+rumoca-ir-ast = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+rumoca-tool-fmt = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+
+# rumoca with nomosim's fixes (MSL media, volumes' initialization, diagnostics, linearization and
+# trim, the corrected Diffsol): the branch `nomosim` of our fork (upstream main and its commits);
+# to work on it locally, a path to a clone of it instead
+[patch."https://github.com/CogniPilot/rumoca"]
+rumoca = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-compile = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-core = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-eval-ast = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-eval-dae = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-eval-flat = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-eval-solve = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-exec-cranelift = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-exec-wasm = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-ir-ast = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-ir-dae = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-ir-flat = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-ir-galec = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-ir-solve = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-autodiff = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-codegen = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-dae = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-flatten = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-galec = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-instantiate = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-parse = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-resolve = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-solve = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-structural = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-phase-typecheck = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-sim = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-solver = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-solver-diffsol = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-solver-rk45 = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-solver-velimplicit = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-tool-build-info = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-tool-fmt = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+rumoca-tool-lint = { git = "https://github.com/mprotogerakis/rumoca", branch = "nomosim" }
+
+# dev builds' documentation screenshots: the window's number for screencapture
+# Windows' own heap halves the Modelica compiler's speed (a first compile 6.3 s against 3.2 s, measured)
+[target.'cfg(windows)'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+# dev builds: the dependencies optimized (rumoca steps a plant in real time only then)
+[profile.dev.package."*"]
+opt-level = 2
+# (and without their debug assertions: rumoca's solver asserts in a debug build on a model a
+# release build runs, which stopped the docs scenes, played in dev builds only)
+debug-assertions = false
+
+# unstripped: for macOS 13.3, Xcode 27's strip leaves a binary's LINKEDIT mis-aligned ("mis-aligned
+# LINKEDIT string pool"): proc macros then do not load, and dyld_info refuses the app
+[profile.release]
+strip = false
+[profile.release.build-override]
+strip = false

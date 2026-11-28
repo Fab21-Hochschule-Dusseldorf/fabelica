@@ -1,0 +1,881 @@
+//! A diagram's run: the one run under way (LIVE) and the latest run's record (RUN), its start on a thread
+//! of its own with rumoca's session and ngspice's stepper, its watchdog, what steers it (stop, inputs,
+//! pace, pause), and its results read by id: values, snapshots, and traces with their arithmetic.
+
+use super::*;
+
+
+/// A run's recorded results: its id (ngspice's counter), the time axis, each variable's values.
+pub(super) struct Record {
+    pub(super) id: u64,
+    pub(super) time: Vec<f64>,
+    pub(super) names: Vec<String>,
+    pub(super) cols: Vec<Vec<f64>>,
+    /// the inputs set during the run: a value set takes effect at the step's start, the sample
+    /// before the one that first shows it
+    pub(super) inputs: Vec<String>,
+}
+/// The runs' results (while one runs: so far), each with whose it is: the latest of each owner, read
+/// by its id.
+static RUN: Mutex<Vec<(u64, Record)>> = Mutex::new(Vec::new());
+
+/// Whose a run is. The app's runs are all the app's (0): a start there ends the run before it, in
+/// whatever window, and takes its results' place, as one run at a time is what its couplings and
+/// ngspice allow. A run to its end (the command line's, a preview's, a test's) is its thread's:
+/// it takes the place of that thread's run before, and goes when the thread does; other threads'
+/// runs go on beside it.
+const APP: u64 = 0;
+struct Mine(u64);
+impl Drop for Mine {
+    fn drop(&mut self) {
+        end_runs_of(self.0);
+    }
+}
+thread_local! {
+    static MINE: Mine = {
+        static OWNERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Mine(OWNERS.fetch_add(1, Ordering::SeqCst))
+    };
+}
+pub(super) fn this_thread() -> u64 {
+    MINE.with(|m| m.0)
+}
+
+/// A run under way: what the app sets while its thread steps the model. (LIVE: the runs under way,
+/// each with whose it is, one of each owner.)
+pub struct Live {
+    id: u64,
+    stop: AtomicBool,
+    paused: AtomicBool,
+    done: AtomicBool,
+    /// simulated seconds per second (0: as fast as it computes)
+    pace: Mutex<f64>,
+    /// inputs to set before the next step
+    pending: Mutex<Vec<(String, f64)>>,
+    /// while a step computes: when it began on the wall clock, the simulated time it began at, and
+    /// its SPICE blocks' co-simulation while their step is under way
+    stepping: Mutex<Option<(std::time::Instant, f64, Option<u64>)>>,
+    /// given up: a step that did not come back (its thread is left to it, and says nothing more)
+    abandoned: AtomicBool,
+    /// its SPICE blocks are being loaded, before its first step: watched as a step is
+    loading: AtomicBool,
+}
+static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
+
+/// A run counts as over when this goes: at the end of its thread whatever ended it, a panic in its
+/// last report too; a run the watchdog gave up, at the end of the watchdog's report. A stop waits for that (`stop_one`), and the next start for the stop.
+struct Over {
+    live: Arc<Live>,
+    /// the watchdog's: it says the end of a run it gave up, and that run is over only then
+    watchdog: bool,
+}
+impl Drop for Over {
+    fn drop(&mut self) {
+        // (a run the watchdog gave up is over when the watchdog has said so, not when its thread,
+        // its step come back after all, ends meanwhile)
+        if self.watchdog || !self.live.abandoned.load(Ordering::SeqCst) {
+            self.live.done.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// A step that has not come back after this many seconds of the wall clock (its pacing's waits not
+/// counted) ends the run, said in its log: rumoca's solver stuck at one simulated time (equations
+/// it cannot solve there, steps without end) would otherwise hang it silently. A stop asked for
+/// gives up on such a step after a second.
+pub(super) const STALL: f64 = 30.0;
+/// The run's first step has longer: the model's code is made ready in it and its first events are
+/// settled, seconds for a large plant, and many times that on a machine that is busy or slow. Given
+/// up after 30 s it was "stuck" where it was only waited for (a plant of 455 variables, beside
+/// other work on all cores).
+const STALL_FIRST: f64 = 300.0;
+
+/// A model whose compiling and first solve have not come back after this many seconds is given up,
+/// said: a start waits for them, and a compiler that never returns (a model it cannot get through)
+/// would hold the start, and the window's Run with it, for good. Generous: a large model's first
+/// compile, its libraries not yet parsed, takes minutes on a slow machine.
+const COMPILING: f64 = 900.0;
+#[cfg(test)]
+thread_local! {
+    /// (a test's own limit, in seconds)
+    pub(super) static COMPILING_HERE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+fn compiling_limit() -> f64 {
+    #[cfg(test)]
+    if let Some(s) = COMPILING_HERE.with(|c| c.get()) {
+        return s;
+    }
+    COMPILING
+}
+
+/// A coupling signal: a top-level connector of the model; Boolean, Integer (a step's number) or
+/// else Real.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Signal {
+    pub name: String,
+    pub input: bool,
+    pub boolean: bool,
+    pub integer: bool,
+}
+
+/// What a run reports while it goes: its time, the signals' values (in the order of `Started::signals`).
+#[derive(Serialize, Clone, Debug)]
+pub struct Tick {
+    pub id: u64,
+    pub t: f64,
+    pub values: Vec<f64>,
+    pub done: bool,
+    /// why it ended, if not at its stop time or by a stop
+    pub error: Option<String>,
+    /// steps that took longer than their paced time
+    pub overruns: u64,
+}
+
+/// A model's state at a time: every variable's value (its inputs' too). A run starts from one.
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
+pub struct Snapshot {
+    pub t: f64,
+    pub values: Vec<(String, f64)>,
+}
+
+/// Run `id`'s state as last recorded (while it runs: now), if it is the latest run.
+pub fn snapshot(id: u64) -> Option<Snapshot> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let rec = record(&run, id)?;
+    let t = *rec.time.last()?;
+    Some(Snapshot { t, values: rec.names.iter().zip(&rec.cols).filter_map(|(n, c)| c.last().filter(|v| v.is_finite()).map(|v| (n.clone(), *v))).collect() })
+}
+
+pub struct Started {
+    /// the units of the model's variables, where its classes declare them
+    pub units: std::collections::HashMap<String, String>,
+    pub id: u64,
+    pub names: Vec<String>,
+    pub signals: Vec<Signal>,
+    pub log: Vec<String>,
+    /// the signals that can be forced by hand: where each goes to (a connector), Boolean
+    pub forces: Vec<(String, bool)>,
+}
+
+pub fn start(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static) -> Result<Started, String> {
+    start_telling(items, dir, libs, pace, endless, from, tick, Arc::new(|_| {}))
+}
+
+/// What a start does before its run steps, told as it begins each: "read" (the diagram, its
+/// classes and units), "compile" (rumoca: the libraries read too, the first time), "build" (the
+/// simulation from the compiled model, its start values), "spice" (ngspice loads the SPICE
+/// blocks' deck). The page shows them while it waits.
+pub type Phase = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+/// [`start`], telling its phases.
+#[allow(clippy::too_many_arguments)]
+pub fn start_telling(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
+    // (the app's run; in the tests each test's own, so that they run beside each other)
+    start_of(if cfg!(test) { this_thread() } else { APP }, items, dir, libs, pace, endless, from, tick, phase)
+}
+
+/// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place.
+#[allow(clippy::too_many_arguments)]
+fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
+    phase("read");
+    let p = prepare(items, dir, libs, true)?;
+    let (all, model) = p.compiled();
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, .. } = p;
+    let (t_start, stop, dt) = experiment3(&src);
+    let solver = solver_mode(&src);
+    if !endless && from.is_none() && t_start >= stop {
+        return Err(format!("experiment: StartTime {} is not before StopTime {}", num(t_start), num(stop)));
+    }
+    let mut units = {
+        let mut lib = MoLib::for_dir(None, libs); // (the bundled library, the project's library folders)
+        // (`stubs`: the SPICE blocks' classes, a forceable part's class extending its own)
+        lib.defs.extend(MoLib::new(&[used.clone(), vec![("blocks".into(), stubs.clone()), ("diagram".into(), src.clone())]].concat()).defs);
+        lib.units(&name)
+    };
+    // (a signal without a unit of its own has the one of what it is connected to: LT101_PV its transmitter's %)
+    // (along a chain of them too: until a pass adds none)
+    loop {
+        let mut more = false;
+        for it in items {
+            if let Item::Conn { a, b, .. } = it {
+                match (units.get(a).cloned(), units.get(b).cloned()) {
+                    (Some(u), None) => more |= units.insert(b.clone(), u).is_none(),
+                    (None, Some(u)) => more |= units.insert(a.clone(), u).is_none(),
+                    _ => {}
+                }
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    // (all blocks in one deck: ngspice holds one circuit)
+    let cosim = if placed.is_empty() { None } else { Some((cosim_deck(&placed, dt, if endless { f64::MAX } else { stop + dt })?, placed)) };
+    if let Some(f) = from.as_ref().filter(|f| !endless && f.t >= stop) {
+        return Err(format!("the snapshot at {} s is at or past the StopTime ({} s): a later StopTime, or the run from the start", num(f.t), num(stop)));
+    }
+    // (from where it starts: StartTime, or the snapshot's time)
+    let begin = from.as_ref().map_or(t_start, |f| f.t);
+    if !endless && (stop - begin) / dt > MAX_SAMPLES as f64 {
+        return Err(format!("experiment: {} steps (from {begin} s to StopTime {stop}, Interval {dt}) are too many", ((stop - begin) / dt) as u64));
+    }
+    let sigs = signals(items)?;
+    // (one start at a time: the run before is stopped and this one is the run under way at once;
+    // two windows starting together leave no run that nothing reaches; done once this one's model
+    // compiled: one that does not compile leaves the run before going)
+    static STARTING: Mutex<()> = Mutex::new(());
+    // (ids of their own, apart from ngspice's: a run here leaves ngspice's latest results valid)
+    static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
+    let id = IDS.fetch_add(1, Ordering::SeqCst);
+    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false) });
+    let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>), String>>();
+    let signals: Vec<Signal> = sigs.iter().map(|s| s.0.clone()).collect();
+    let me = live.clone();
+    let tick = Arc::new(tick);
+    let (fail, guard) = (tick.clone(), live.clone());
+    // (the watchdog: a step that does not come back ends the run, said, and its thread is left to it;
+    // rumoca's solver cannot be interrupted)
+    {
+        let (live, tick, ready) = (live.clone(), tick.clone(), ready.clone());
+        std::thread::spawn(move || {
+            while !live.done.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let busy = *live.stepping.lock().unwrap_or_else(|e| e.into_inner());
+                let Some((since, t, spice)) = busy else { continue };
+                let waited = since.elapsed().as_secs_f64();
+                let stopped = live.stop.load(Ordering::SeqCst);
+                let stall = if t <= begin { STALL_FIRST } else { STALL };
+                if waited < stall && !(stopped && waited > 1.0) {
+                    continue;
+                }
+                live.abandoned.store(true, Ordering::SeqCst);
+                // (ngspice's step: halted if it lets itself be; else the engine is refused to
+                // whoever wants it next, not waited for)
+                let halted = spice.is_some_and(|id| crate::ngspice::give_up_step(id, std::time::Duration::from_secs(2)));
+                let error = if live.loading.load(Ordering::SeqCst) {
+                    // (ngspice's loading: asked to let go; while it does not, whoever wants the engine
+                    // next is refused, not left waiting. Not yet a run for its start, which waits to
+                    // hear of it: told)
+                    crate::ngspice::give_up_holder(std::time::Duration::from_secs(2));
+                    let said = format!("its SPICE blocks' loading has not come back after {} s and is given up: {}", num(stall), crate::ngspice::STUCK);
+                    _ = ready.send(Err(said.clone()));
+                    Some(said)
+                } else if spice.is_some() && !halted {
+                    Some(format!("stopped at {} s: its SPICE blocks' step from there has not come back after {} s: {}", num(t), num(stall), crate::ngspice::STUCK))
+                } else if stopped {
+                    None
+                } else if spice.is_some() {
+                    Some(format!("stopped at {} s: its SPICE blocks' step from there had not come back after {} s and was stopped", num(t), num(stall)))
+                } else {
+                    Some(format!("stopped at {} s: its step from there has not come back after {} s; the solver is stuck at that time (equations it cannot solve there, or steps without end), and the run is given up", num(t), num(stall)))
+                };
+                // (over once it is said, and also where saying it fails)
+                let _over = Over { live: live.clone(), watchdog: true };
+                tick(Tick { id, t, values: vec![], done: true, error, overruns: 0 });
+            }
+        });
+    }
+    let libs = libs.to_vec(); // (the thread's own)
+    let forced = forces.clone(); // (the thread's own)
+    // (the diagram's own file, as a check has it: its text is the editor's, saved or not)
+    let own = dir.map(|d| d.join(format!("{}.mo", name.rsplit('.').next().unwrap_or(&name))));
+    std::thread::spawn(move || {
+      // (over when this thread ends, however: a panic while it says its end must not hang Stop or
+      // the next run, which wait for it; one the watchdog gave up never comes here, and is over by it)
+      let _over = Over { live: guard.clone(), watchdog: false };
+      // (a panic in rumoca or ngspice: the run ends as one does, said, not hanging Stop or the next run)
+      let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let live = me;
+        let t0 = from.as_ref().map_or(t_start, |f| f.t);
+        let was = |n: &str| from.as_ref().and_then(|f| f.values.iter().find(|v| v.0 == n)).map(|v| v.1);
+        let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
+        // (the switches and values that force signals by hand: off, 0)
+        inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
+        // (a block's outputs: 0 until ngspice has stepped)
+        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
+        // (the session is made here: it stays on this thread)
+        let roots = roots_with_library(&root, &libs);
+        // (what rumoca warned of, compiling and building the simulation: said in the run's log)
+        let mut warned: Vec<String> = Vec::new();
+        _ = rumoca_sim::take_warnings();
+        // (as the check compiled it, or the run before: nothing to compile then; while the check
+        // of this text still compiles, that is waited for)
+        phase("compile");
+        let compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, false);
+        let session = compiled.map_err(|e| [said(&format!("{e:#}"))].into_iter().chain(broken).collect::<Vec<_>>().join("\n")).and_then(|c| {
+            warned.extend(c.warnings.iter().map(|w| format!("warning[{}]: {}", w.code.as_deref().unwrap_or("rumoca"), said(&w.message))));
+            phase("build");
+            // (the explicit solver: rumoca 0.10.4's implicit ones stop on plants like TankWithPlc with a sampler error)
+            // a snapshot's values of the model's states are its start values; the rest follows from them
+            // ponytail: rumoca does not list a model's states: it names what is none, one refusal
+            // at a time (a session each: milliseconds); a list of states, once rumoca gives one
+            let states: Vec<(String, f64)> = from.iter().flat_map(|f| f.values.iter()).filter(|(n, _)| !inputs.iter().any(|i| i.0 == *n)).cloned().collect();
+            let opts = rumoca_sim::SimOptions { t_start: t0, t_end: stop.max(t0 + dt), initial_inputs: inputs.iter().chain(&ext).cloned().collect(), solver_mode: solver, ..Default::default() };
+            session_from(&c, opts, states)
+        });
+        // (ngspice's side: loaded now; a schematic that does not netlist ends the run before it starts)
+        // (only once the model is there: the run before stops and this one is under way; then its
+        // ngspice side, the run before's no longer stepping; a model that does not compile leaves
+        // that run, and ngspice's results, alone)
+        let session = session.and_then(|s| {
+            // (too many values to record: said before the run before is stopped)
+            let n = s.variable_names().len() + inputs.iter().filter(|i| !s.variable_names().contains(&i.0)).count();
+            if !endless && ((stop - t0) / dt + 1.0) * n as f64 > MAX_VALUES as f64 {
+                return Err(format!("experiment: {} steps of {n} variables are too many to record (StopTime {stop}, Interval {dt})", ((stop - t0) / dt) as u64));
+            }
+            {
+                let _one = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+                // (its start gave up waiting meanwhile, and said so: this is no run any more)
+                if live.abandoned.load(Ordering::SeqCst) {
+                    return Err("given up".into());
+                }
+                stop_runs_of(owner);
+                LIVE.lock().unwrap_or_else(|e| e.into_inner()).push((owner, live.clone()));
+            }
+            match &cosim {
+                Some((deck, ..)) => {
+                    // (under way, and ngspice loads its deck: watched as its first step is, so that
+                    // a loading that does not come back ends the run, said, and holds no other
+                    // start that waits for this one to stop)
+                    phase("spice");
+                    live.loading.store(true, Ordering::SeqCst);
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
+                    let st = crate::ngspice::Stepper::start(deck);
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    live.loading.store(false, Ordering::SeqCst);
+                    st.map(|st| (s, Some(st))).map_err(|e| format!("SPICE block: {e}"))
+                }
+                None => Ok((s, None)),
+            }
+        });
+        let (mut s, mut stepper) = match session {
+            Ok(s) => s,
+            Err(e) => {
+                live.done.store(true, Ordering::SeqCst);
+                return void(ready.send(Err(e)));
+            }
+        };
+        // (its start gave up waiting while its SPICE blocks loaded, and said so: nothing is
+        // recorded or reported of it; its stepper goes, and ngspice with it is free again)
+        if live.abandoned.load(Ordering::SeqCst) {
+            live.done.store(true, Ordering::SeqCst);
+            return;
+        }
+        // (the inputs too, where the solver does not list them: a snapshot holds them)
+        let mut names: Vec<String> = s.variable_names().to_vec();
+        let extra: Vec<String> = inputs.iter().map(|i| i.0.clone()).filter(|n| !names.contains(n)).collect();
+        names.extend(extra);
+        // (the switches that force signals: not the model's variables to plot or keep)
+        // (a forceable part's switches too, `tank.force__level`)
+        // (nor a dead time's cut for a linearization, `dead.lin__w`)
+        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__")));
+        let sample = |s: &rumoca_sim::SimulationSession, rec: &mut Record, inputs: &[(String, f64)]| {
+            rec.time.push(s.time());
+            // (all values at once: rumoca's `get` works them all out for each name it is asked, TankWithPlc's
+            // 225 names a step made a run of it a hundred times slower than the model)
+            let all = s.state().map(|st| st.values).unwrap_or_default();
+            for (c, name) in rec.cols.iter_mut().zip(&rec.names) {
+                c.push(inputs.iter().find(|i| i.0 == *name).map(|i| i.1).or_else(|| all.get(name).copied()).or_else(|| s.get(name).ok().flatten()).unwrap_or(f64::NAN));
+            }
+        };
+        let mut rec = Record { id, time: vec![], names: names.clone(), cols: names.iter().map(|_| vec![]).collect(), inputs: inputs.iter().map(|i| i.0.clone()).collect() };
+        sample(&s, &mut rec, &inputs);
+        {
+            let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+            // (given up just now: under the records' lock, as its start says so under it; the
+            // run before keeps its results)
+            if live.abandoned.load(Ordering::SeqCst) {
+                drop(run);
+                live.done.store(true, Ordering::SeqCst);
+                return;
+            }
+            run.retain(|(o, _)| *o != owner);
+            run.push((owner, rec));
+        }
+        let mut log = vec![format!("rumoca: {name}, {} variables, steps of {} s{}", names.len(), num(dt), if endless { " until stopped".into() } else { format!(" to {} s", num(stop)) })];
+        // (each once: a session made again after a refused start value warns again)
+        for w in warned.drain(..).chain(rumoca_sim::take_warnings()) {
+            if !log.contains(&w) {
+                log.push(w);
+            }
+        }
+        // (the inputs a part or signal is forced by by hand: nomosim's own, not said)
+        log.extend(inputs.iter().filter(|(n, _)| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__"))).map(|(n, v)| format!("input {n} = {}", num(*v))));
+        void(ready.send(Ok((names, log))));
+
+        let report = |s: &rumoca_sim::SimulationSession, inputs: &[(String, f64)], done: bool, error: Option<String>, overruns: u64| {
+            let values = sigs.iter().map(|(sig, _)| match inputs.iter().find(|i| i.0 == sig.name) {
+                Some(i) => i.1,
+                None => s.get(&sig.name).ok().flatten().unwrap_or(f64::NAN),
+            }).collect();
+            tick(Tick { id, t: s.time(), values, done, error, overruns });
+        };
+        let (mut k, mut overruns, mut error) = (0u64, 0u64, None);
+        let (mut due, mut told) = (std::time::Instant::now(), std::time::Instant::now());
+        let mut shown_paused: Vec<(String, f64)> = vec![];
+        // (the last step ends at StopTime: shorter where Interval does not divide the run)
+        let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
+        while !live.stop.load(Ordering::SeqCst) && !live.abandoned.load(Ordering::SeqCst) && (endless || (k as f64) < steps) {
+            if live.paused.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                due = std::time::Instant::now();
+                // (an input set while paused shows at once)
+                let set: Vec<_> = live.pending.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+                if !set.is_empty() && set != shown_paused && told.elapsed().as_millis() >= 50 {
+                    shown_paused = set.clone(); // (said once: not every 50 ms of a long pause)
+                    let mut shown = inputs.clone();
+                    set.iter().for_each(|(n, v)| shown.iter_mut().filter(|i| i.0 == *n).for_each(|i| i.1 = *v));
+                    report(&s, &shown, false, None, overruns);
+                    told = std::time::Instant::now();
+                }
+                continue;
+            }
+            let set: Vec<(String, f64)> = std::mem::take(&mut *live.pending.lock().unwrap_or_else(|e| e.into_inner()));
+            for (n, v) in set {
+                if let Some(i) = inputs.iter_mut().find(|i| i.0 == n) {
+                    i.1 = v;
+                    if let Err(e) = s.set_input(&n, v) {
+                        error = Some(format!("input {n}: {e}"));
+                    }
+                }
+            }
+            k += 1;
+            let to = if endless { t0 + k as f64 * dt } else { (t0 + k as f64 * dt).min(stop) };
+            if endless {
+                s.ensure_end_time(to + dt);
+            }
+            // (watched while it computes: a step that does not come back ends the run)
+            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
+            // the SPICE block over this step, from the model's values at its start; its results
+            // are the model's inputs for the step
+            if let (Some(st), Some((_, placed))) = (stepper.as_mut(), &cosim) {
+                let set: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.ins.iter().map(move |p| (inst, p)))
+                    .map(|(inst, p)| (format!("vcosim_{inst}__{p}").to_lowercase(), s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0))).collect();
+                // (ngspice's part of the step under way: the model's values above were rumoca's)
+                if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    b.2 = Some(st.id());
+                }
+                match st.step(to - t0, &set) {
+                    Ok(()) => {
+                        for (inst, b) in placed {
+                            for p in &b.outs {
+                                // (not there, another circuit loaded meanwhile: said, not taken as 0)
+                                match st.get(&format!("v({inst}__{p})").to_lowercase()) {
+                                    Some(v) => if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
+                                        error = Some(format!("SPICE block {inst}.{p}: {e}"));
+                                    },
+                                    None => error = Some(format!("SPICE block {inst}.{p}: no value from ngspice (it ran something else meanwhile?)")),
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => error = Some(format!("SPICE blocks stopped at {} s: {e}", num(s.time()))),
+                }
+                // (ngspice's part of the step done: the model's under way)
+                if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    b.2 = None;
+                }
+            }
+            if error.is_some() {
+                break;
+            }
+            if let Err(e) = s.advance_to(to) {
+                error = Some(format!("stopped at {} s: {e}", num(s.time())));
+            }
+            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if live.abandoned.load(Ordering::SeqCst) {
+                return; // (given up meanwhile: said already)
+            }
+            if error.is_some() {
+                break;
+            }
+            // (the model's own end, a terminate(..): said with its message; nothing is sampled
+            // after it, a session that ended stands where it ended and has no values there)
+            if let Some(end) = s.termination() {
+                error = Some(format!("ended by the model at {} s: {}", num(end.time), end.message));
+                break;
+            }
+            {
+                let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+                match run.iter_mut().map(|(_, r)| r).find(|r| r.id == id) {
+                    Some(rec) if rec.time.len() < MAX_SAMPLES && (rec.time.len() + 1) * rec.names.len() <= MAX_VALUES => sample(&s, rec, &inputs),
+                    // (until stopped: its oldest tenth goes, a real-time run goes on for days)
+                    Some(rec) if endless => {
+                        let k = rec.time.len() / 10 + 1;
+                        rec.time.drain(..k.min(rec.time.len()));
+                        rec.cols.iter_mut().for_each(|c| _ = c.drain(..k.min(c.len())));
+                        sample(&s, rec, &inputs);
+                    }
+                    Some(rec) => error = Some(format!("stopped at {} s: {} steps of {} variables recorded, the most a run holds", num(s.time()), rec.time.len(), rec.names.len())),
+                    None => break, // (another run's results took its place)
+                }
+            }
+            let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());
+            if pace <= 0.0 {
+                due = std::time::Instant::now(); // (unpaced: paced later, from then on, no overrun counted for the time before)
+            } else {
+                due += std::time::Duration::from_secs_f64(dt / pace);
+                let now = std::time::Instant::now();
+                if due > now {
+                    // (in short naps: a stop, a pause, another pace are taken at once, not after a long step)
+                    while !live.stop.load(Ordering::SeqCst) && !live.paused.load(Ordering::SeqCst) && *live.pace.lock().unwrap_or_else(|e| e.into_inner()) == pace {
+                        let left = due.saturating_duration_since(std::time::Instant::now());
+                        if left.is_zero() {
+                            break;
+                        }
+                        std::thread::sleep(left.min(std::time::Duration::from_millis(20)));
+                    }
+                } else if now - due > std::time::Duration::from_millis(200) {
+                    overruns += 1; // (too slow for this pace: not caught up later in a burst)
+                    due = now;
+                }
+            }
+            if told.elapsed().as_millis() >= 50 {
+                report(&s, &inputs, false, None, overruns);
+                told = std::time::Instant::now();
+            }
+        }
+        if live.abandoned.load(Ordering::SeqCst) {
+            return; // (given up by the watchdog: said already)
+        }
+        // (its last report before it counts as over: a stop waits for it, and for what it ends, its coupling)
+        report(&s, &inputs, true, error, overruns);
+        live.done.store(true, Ordering::SeqCst);
+      }));
+      if let Err(p) = ran {
+          let what = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+          fail(Tick { id, t: f64::NAN, values: vec![], done: true, error: Some(format!("the simulation stopped: {what}")), overruns: 0 });
+          guard.done.store(true, Ordering::SeqCst);
+      }
+    });
+    let limit = compiling_limit();
+    let ended = || "the simulation thread ended".to_string();
+    let (names, log) = match started.recv_timeout(std::time::Duration::from_secs_f64(limit)) {
+        Ok(r) => r?,
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(ended()),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            // (under the start's lock: either it is under way by now, or it never will be)
+            let one = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+            let under_way = lives().iter().any(|(_, l)| l.id == id);
+            if !under_way {
+                // (no run: over for its watchdog too, which else waits for an end that never comes)
+                live.abandoned.store(true, Ordering::SeqCst);
+                live.done.store(true, Ordering::SeqCst);
+                return Err(format!("the model's compiling has not come back after {} s and is given up: the compiler does not get through this model. The run before, if one is under way, goes on", num(limit)));
+            }
+            drop(one);
+            // (compiled and under way, its start not yet said: what is left, its SPICE blocks'
+            // loading, has the same time again, no more)
+            match started.recv_timeout(std::time::Duration::from_secs_f64(limit)) {
+                Ok(r) => r?,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(ended()),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    live.stop.store(true, Ordering::SeqCst);
+                    {
+                        // (under the records' lock: its record is not there yet and will not be, or
+                        // it is and goes)
+                        let mut run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+                        live.abandoned.store(true, Ordering::SeqCst);
+                        run.retain(|(_, r)| r.id != id);
+                    }
+                    live.done.store(true, Ordering::SeqCst);
+                    LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| l.id != id);
+                    return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until nomosim is restarted)", num(limit)));
+                }
+            }
+        }
+    };
+    Ok(Started { units, id, names, signals, log, forces })
+}
+
+/// A session of `dae` from `states` (a trim's, a snapshot's): those rumoca takes as the model's
+/// states its start values, the rest left out: a run from a snapshot, the APC's and the
+/// identification's sessions.
+// ponytail: rumoca does not list a model's states: it names what is none, one refusal at a time
+// (a session each: milliseconds); a list of states, once rumoca gives one
+pub fn session_from(c: &rumoca::CompilationResult, opts: rumoca_sim::SimOptions, states: Vec<(String, f64)>) -> Result<rumoca_sim::SimulationSession, String> {
+    let dae = &c.dae;
+    let mut states = states;
+    // (rumoca names the model's states in one probe; what it refuses after that, one by one)
+    if !states.is_empty() {
+        if let Ok(p) = rumoca_sim::eval_dae_at(dae, &opts, &[], opts.t_start) {
+            states.retain(|(n, _)| p.state_names.contains(n));
+        }
+    }
+    loop {
+        match rumoca_sim::SimulationSession::new(dae, rumoca_sim::SimOptions { start_overrides: states.clone(), ..opts.clone() }) {
+            Ok(s) => return Ok(s),
+            Err(e) => {
+                let text = e.to_string();
+                let none = text.strip_suffix(" is not a state of this model").map(|n| n.trim_matches('`').to_string());
+                match none.and_then(|n| states.iter().position(|s| s.0 == n)) {
+                    Some(k) => _ = states.swap_remove(k),
+                    None => return Err(text),
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn void<T>(_: T) {}
+
+/// Run `id`'s record among the runs', if it is still kept.
+fn record(run: &[(u64, Record)], id: u64) -> Option<&Record> {
+    run.iter().map(|(_, r)| r).find(|r| r.id == id)
+}
+
+/// The runs under way, or over and not yet replaced: whose each is.
+pub(super) fn lives() -> Vec<(u64, Arc<Live>)> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Stop `owner`'s run under way, if any, and wait for its end (its results stay until its next run's).
+fn stop_runs_of(owner: u64) {
+    let mine: Vec<Arc<Live>> = lives().into_iter().filter(|(o, _)| *o == owner).map(|(_, l)| l).collect();
+    mine.iter().for_each(|l| stop_one(l));
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| !mine.iter().any(|m| Arc::ptr_eq(m, l)));
+}
+
+/// `owner` is gone (its thread ended): its run stopped, its results dropped.
+fn end_runs_of(owner: u64) {
+    stop_runs_of(owner);
+    RUN.lock().unwrap_or_else(|e| e.into_inner()).retain(|(o, _)| *o != owner);
+}
+
+/// The latest values of run `id`'s variables of a component (`inst.`…; none: the model's own,
+/// top-level ones), as last recorded: what a faceplate and the inspector show while it runs.
+pub fn values(id: u64, inst: &str) -> Vec<(String, f64)> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rec) = record(&run, id) else { return vec![] };
+    let own = |n: &str| if inst.is_empty() { !n.contains('.') } else { n.strip_prefix(inst).is_some_and(|r| r.starts_with('.')) };
+    // (not Modelica.Fluid's bookkeeping: a port's outflow enthalpy and composition, a two-port's
+    // medium states; the Variables panel has them)
+    let shown = |n: &str| !n.split('.').any(|s| s.split('[').next().is_some_and(|s| s.ends_with("_outflow") || s == "state_a" || s == "state_b"));
+    rec.names.iter().zip(&rec.cols).filter(|(n, _)| own(n) && shown(n)).filter_map(|(n, c)| c.last().map(|v| (n.clone(), *v))).collect()
+}
+
+/// The run's last values of `names` (a running diagram's dynamic graphics: `tank.level`,
+/// `v101.y`); one not recorded (a parameter), none.
+pub fn pick(id: u64, names: &[String]) -> Vec<Option<f64>> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rec) = record(&run, id) else { return vec![None; names.len()] };
+    let at: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
+    names.iter().map(|n| at.get(n.as_str()).and_then(|k| rec.cols[*k].last().copied())).collect()
+}
+
+/// Whether run `id` is the one under way (another window's run is not this one's to steer).
+pub fn is_live(id: u64) -> bool {
+    live_run(id).is_some()
+}
+
+/// Run `id`, if it is the one under way: what is set in it is set in it, not in one started meanwhile
+/// (looked up once, its own record kept).
+fn live_run(id: u64) -> Option<Arc<Live>> {
+    lives().into_iter().map(|(_, l)| l).find(|l| l.id == id && !l.done.load(Ordering::SeqCst))
+}
+
+/// Stop run `id`, if it is under way (not one started meanwhile), and wait for its end.
+pub fn stop_run(id: u64) {
+    if let Some(l) = lives().into_iter().map(|(_, l)| l).find(|l| l.id == id) {
+        stop_one(&l);
+    }
+}
+
+fn stop_one(l: &Live) {
+    l.stop.store(true, Ordering::SeqCst);
+    while !l.done.load(Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// Set an input of run `run`, if it is the one under way (before its next step).
+pub fn set_input(run: u64, name: &str, value: f64) {
+    if let Some(l) = live_run(run) {
+        let mut p = l.pending.lock().unwrap_or_else(|e| e.into_inner());
+        // (the latest value of an input: a PLC writing every cycle into a paused run piles up nothing)
+        match p.iter_mut().find(|(n, _)| n == name) {
+            Some(e) => e.1 = value,
+            None => p.push((name.to_string(), value)),
+        }
+    }
+}
+
+/// Inputs of run `run` set at once (a forced signal's switch and value: no step between them).
+pub fn set_inputs(run: u64, values: &[(String, f64)]) {
+    if let Some(l) = live_run(run) {
+        let mut p = l.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, value) in values {
+            match p.iter_mut().find(|(n, _)| n == name) {
+                Some(e) => e.1 = *value,
+                None => p.push((name.clone(), *value)),
+            }
+        }
+    }
+}
+
+pub fn set_pace(run: u64, pace: f64) {
+    if let Some(l) = live_run(run) {
+        *l.pace.lock().unwrap_or_else(|e| e.into_inner()) = pace.max(0.0);
+    }
+}
+
+pub fn set_paused(run: u64, paused: bool) {
+    if let Some(l) = live_run(run) {
+        l.paused.store(paused, Ordering::SeqCst);
+    }
+}
+
+/// Run the diagram's model over its experiment, unpaced, to its end: the run's id, its variables, its log.
+#[cfg(test)]
+pub fn simulate(items: &[Item]) -> Result<(u64, Vec<String>, Vec<String>), String> {
+    simulate_in(items, None)
+}
+
+/// [`simulate`] of a diagram in folder `dir` (its SPICE blocks are there).
+#[cfg(test)]
+pub fn simulate_in(items: &[Item], dir: Option<&std::path::Path>) -> Result<(u64, Vec<String>, Vec<String>), String> {
+    run_to_end(items, dir, &[])
+}
+
+/// A diagram's run over its experiment, unpaced, to its end (the tests, the command line's
+/// --mo-run): the run's id, its variables, its log.
+pub fn run_to_end(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<String>), String> {
+    let (id, names, mut log, error) = run_to_end_said(items, dir, libs)?;
+    log.extend(error);
+    Ok((id, names, log))
+}
+
+/// [`run_to_end`], what stopped the run before its end apart from its log (none: it ran to its end).
+pub fn run_to_end_said(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
+    let (end, ended) = std::sync::mpsc::channel();
+    // (this thread's run: another thread's, the app's among them, goes on beside it)
+    let st = start_of(this_thread(), items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}))?;
+    Ok((st.id, st.names, st.log, ended.recv().ok().flatten()))
+}
+
+/// A trace expression's value over a run: a number or a series.
+pub(super) enum Val {
+    Num(f64),
+    Series(Vec<f64>),
+}
+
+/// Arithmetic over a run's variables: `tank.T - 273.15`, `(a.p - b.p) / 1e5`, `-x * 2`.
+pub(super) struct Calc<'a> {
+    pub(super) src: &'a str,
+    pub(super) t: Vec<Tok>,
+    pub(super) i: usize,
+    pub(super) rec: &'a Record,
+    /// the first sample wanted (a run under way: what came since the last fetch)
+    pub(super) from: usize,
+}
+
+impl Calc<'_> {
+    fn tx(&self, k: usize) -> &str {
+        self.t.get(k).map_or("", |t| &self.src[t.s..t.e])
+    }
+    fn both(a: Val, b: Val, f: impl Fn(f64, f64) -> f64) -> Val {
+        match (a, b) {
+            (Val::Num(x), Val::Num(y)) => Val::Num(f(x, y)),
+            (Val::Series(x), Val::Num(y)) => Val::Series(x.into_iter().map(|x| f(x, y)).collect()),
+            (Val::Num(x), Val::Series(y)) => Val::Series(y.into_iter().map(|y| f(x, y)).collect()),
+            (Val::Series(x), Val::Series(y)) => Val::Series(x.into_iter().zip(y).map(|(x, y)| f(x, y)).collect()),
+        }
+    }
+    pub(super) fn sum(&mut self) -> Result<Val, String> {
+        let mut v = self.product()?;
+        while matches!(self.tx(self.i), "+" | "-") {
+            let minus = self.tx(self.i) == "-";
+            self.i += 1;
+            let r = self.product()?;
+            v = Self::both(v, r, |a, b| if minus { a - b } else { a + b });
+        }
+        Ok(v)
+    }
+    fn product(&mut self) -> Result<Val, String> {
+        let mut v = self.unary()?;
+        while matches!(self.tx(self.i), "*" | "/") {
+            let div = self.tx(self.i) == "/";
+            self.i += 1;
+            let r = self.unary()?;
+            v = Self::both(v, r, |a, b| if div { a / b } else { a * b });
+        }
+        Ok(v)
+    }
+    fn unary(&mut self) -> Result<Val, String> {
+        match self.tx(self.i) {
+            "-" => {
+                self.i += 1;
+                Ok(Self::both(Val::Num(0.0), self.unary()?, |a, b| a - b))
+            }
+            "+" => {
+                self.i += 1;
+                self.unary()
+            }
+            "(" => {
+                self.i += 1;
+                let v = self.sum()?;
+                if self.tx(self.i) != ")" {
+                    return Err("a ) is missing".into());
+                }
+                self.i += 1;
+                Ok(v)
+            }
+            _ => match self.t.get(self.i).map(|t| t.k) {
+                Some(Kind::Num) => {
+                    self.i += 1;
+                    self.tx(self.i - 1).parse().map(Val::Num).map_err(|_| format!("{}: no number", self.tx(self.i - 1)))
+                }
+                Some(Kind::Ident) => {
+                    let from = self.i;
+                    self.i += 1;
+                    // (`a.b`, and subscripts: `z[1]`, `pipe.T[2, 3]`)
+                    loop {
+                        if self.tx(self.i) == "." && self.t.get(self.i + 1).is_some_and(|t| t.k == Kind::Ident) {
+                            self.i += 2;
+                        } else if self.tx(self.i) == "[" {
+                            match (self.i..self.t.len()).find(|&j| self.tx(j) == "]") {
+                                Some(j) => self.i = j + 1,
+                                None => return Err("a ] is missing".into()),
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                    // (as rumoca names it: no spaces in a subscript; a quoted name's kept)
+                    let mut d = 0;
+                    let name: String = self.src[self.t[from].s..self.t[self.i - 1].e].chars().filter(|&c| {
+                        match c {
+                            '[' => d += 1,
+                            ']' => d -= 1,
+                            _ => {}
+                        }
+                        !(d > 0 && c.is_whitespace())
+                    }).collect();
+                    let name = name.as_str();
+                    let k = self.rec.names.iter().position(|n| n == name).or_else(|| self.rec.names.iter().position(|n| n.eq_ignore_ascii_case(name)));
+                    k.map(|k| Val::Series(self.rec.cols[k][self.from..].to_vec())).ok_or_else(|| format!("{name}: no such variable"))
+                }
+                _ => Err(format!("{}: a variable, a number or ( expected", if self.tx(self.i).is_empty() { "the end" } else { self.tx(self.i) })),
+            },
+        }
+    }
+}
+
+/// A variable of run `id`, or arithmetic of variables, over time (so far; `after`: what came after
+/// that time, by time, as an endless run drops its oldest samples), if that is the latest rumoca run.
+/// Run `id`'s inputs set during it (none: not the latest run).
+pub fn run_inputs(id: u64) -> Option<Vec<String>> {
+    record(&RUN.lock().unwrap_or_else(|e| e.into_inner()), id).map(|r| r.inputs.clone())
+}
+
+pub fn trace(expr: &str, id: u64, after: Option<f64>) -> Option<Result<(Vec<f64>, Vec<f64>), String>> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let rec = record(&run, id)?;
+    let from = after.map_or(0, |a| rec.time.partition_point(|t| *t <= a));
+    let mut c = Calc { src: expr, t: lex(expr), i: 0, rec, from };
+    let v = c.sum().and_then(|v| if c.i < c.t.len() { Err(format!("{}: not expected here", c.tx(c.i))) } else { Ok(v) });
+    Some(v.map(|v| (rec.time[from..].to_vec(), match v {
+        Val::Series(s) => s,
+        Val::Num(x) => vec![x; rec.time.len() - from],
+    })))
+}

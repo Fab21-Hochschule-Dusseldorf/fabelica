@@ -1,0 +1,181 @@
+# nomosim
+
+**nomosim simulates process plants for virtual commissioning, and circuits.** You draw a plant from
+tanks, valves, pumps, drives, heat exchangers, reactors and columns, run it in real time, operate it
+by hand or couple it to a PLC over OPC UA or PROFINET, analyze its control loops, and export its
+controllers as code for a PLC. A plant is a Modelica model, compiled and run by
+[rumoca](https://github.com/CogniPilot/rumoca); a circuit is a schematic in the `.asc` format, run
+by ngspice. The app is a Rust core with a React frontend (Tauri 2).
+
+> **📖 Documentation: <https://fab21-hochschule-dusseldorf.github.io/nomosim/>**: tutorials, examples,
+> how-to guides and a reference, with pictures made by the app itself.
+> **⬇ Download:** [latest release](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/releases/latest)
+> (macOS on Apple Silicon, Windows x64).
+
+nomosim grew out of the circuit simulator [nomospice](https://github.com/mprotogerakis/nomospice) and
+is developed independently. The third-party components it contains (among them ngspice, rumoca and
+the Modelica Standard Library) are listed with their licenses in [NOTICE.md](NOTICE.md) and
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt); NOTICE.md also says where its own symbols and
+models come from. It ships no files of other simulation or automation products.
+
+## What it does
+
+### Process plants (Modelica)
+
+- **Diagrams of plants.** Parts are placed from the Component Library, by a quick search where you
+  double-click, or by dragging them from the library panel; each shows its connectors and, for many,
+  what it does (a valve's characteristic, a pump's curve). Connections take their color from what
+  they carry: fluid, analog or binary signals. A diagram is a `.mo` file any Modelica tool reads.
+- **The Nomosim library**, bundled: process parts on `Modelica.Fluid` (vessels, valves, pumps,
+  pipes, heat exchangers, separators, reactors, a column, combustion, refrigeration), heat (walls,
+  radiators, rooms), drives, controllers, interlocks, step chains and measurement chains, and the
+  media of a net. Its parameters and signals are in plant units (bar, °C, %, m³/h, mm, kW).
+- **Three modes.** *Design* to draw, *Simulate* to run the experiment and plot it, *Real time* to
+  run it paced, with live values and faceplates on the diagram and its inputs at hand; snapshots to
+  start a run from.
+- **A PLC in the loop.** nomosim is an OPC UA server for a PLC, or a client of one, each coupling
+  signal a node; or it is the plant behind a PLC's PROFINET IO devices, simulated by pn-device-sim.
+- **Controllers as code.** A diagram of controllers and logic exports as C for a microcontroller or
+  as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
+- **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
+  linearization, and an APC process that runs the plant's model beside a PLC.
+- **Linear analysis**: analysis points on signals, an operating point where the run is (or its
+  steady state), Bode, step, Nyquist, poles and zeros, exact through dead times; the matrices for
+  other tools.
+- **Identification**: parameters marked in a diagram are fitted to measured data.
+- **Modelica libraries**: the Modelica Standard Library 4.1.0 comes with the app; folders of your
+  own and libraries from GitHub are added per project or for all of yours, at a version each; a
+  diagram's `uses` annotation is held against what is loaded.
+- **Text beside the diagram**: the model as Modelica text, with completion, problems as you type,
+  and the compiler's diagnostics at their place.
+
+### Circuits (ngspice)
+
+- **Schematics** in the widespread `.asc` format (every unknown line kept), symbols in `.asy`,
+  netlists opened as schematics; hierarchy by block symbols.
+- **Analyses**: `.tran`, `.ac` (Bode, Nyquist, Nichols, group delay), `.dc`, `.op`, `.noise`, `.tf`,
+  `.pz` with a root locus, `.sens`; `.step` sweeps and Monte Carlo; `.meas`; a result tab per
+  analysis; Live mode re-runs on every edit.
+- **Click to probe**: a wire for its voltage, a part for its current, a pin for its own; expressions
+  over them; an FFT, cursors, averages and integrals; SVG, CSV and `.raw` export.
+- **Forms instead of syntax** for sources, analyses and directives, each showing the SPICE text it
+  writes; typing SPICE works everywhere.
+- **Model libraries**: your own folders and the freeware Micro-Cap 12 library; libraries found on
+  the computer are listed switched off until you switch them on.
+- **Laplace sources, behavioral sources, transmission lines, logic gates**, and SPICE circuits as
+  blocks of a Modelica diagram.
+
+### Both
+
+One document per window, a menu bar that shows the items of what the window holds, version history
+with git, crash recovery for unsaved work, light and dark theme, automatic updates, and an MCP
+server for AI assistants (`nomosim --mcp`). The command line runs, linearizes and exports a diagram
+without a window.
+
+## What it does not do yet
+
+nomosim is young, and so is its Modelica engine. Know this before you depend on it:
+
+- **Not every Modelica model compiles.** rumoca does not cover everything the Modelica Standard
+  Library and other libraries use. The bundled examples and the Nomosim library run; a model of your
+  own may stop with a compiler message, and many third-party libraries do not compile yet. The
+  manual's [page on rumoca](docs/explanation/rumoca.md) says what is known.
+- **A model that does not start is hard to diagnose.** A failed initialization is reported in the
+  compiler's terms, not always at the part that causes it.
+- **Some models run slowly or stop.** Events that chatter (a valve or a pump at zero flow, a port
+  above a tank's level) can slow a run by orders of magnitude; a step that does not return is ended
+  after 30 seconds and said.
+- **Results are not verified against another tool.** The examples' results are kept as a regression
+  corpus, so a change of nomosim that changes them is seen; a published comparison with another
+  Modelica tool is still to come.
+- **Platforms.** Releases are an app for macOS on Apple Silicon and an installer for Windows x64.
+  Neither is signed with a developer certificate: macOS and Windows ask before they open them the
+  first time ([Install](docs/install.md) says how). Linux and Intel Macs build from source.
+- **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
+  what the start is doing.
+- **Libraries from GitHub** are taken from public repositories only.
+- **Exported code** is not verified or certified, and not made for safety functions.
+
+Problems and wishes: the [issues](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/issues).
+
+## Documentation
+
+**<https://fab21-hochschule-dusseldorf.github.io/nomosim/>**: tutorials, examples, how-to guides, a
+reference and explanations ([Diátaxis](https://diataxis.fr)), with screenshots made by the app itself
+(sources in [`docs/`](docs/index.md), see [How this documentation is made](docs/documentation.md)).
+The app brings the manual along: **Help → nomosim Manual**.
+
+## Download
+
+[Releases](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/releases): a macOS app (Apple
+Silicon, macOS 13.3 or later) and a Windows installer (x64), built by this repository's workflow.
+Both include ngspice, the Modelica Standard Library and the manual; [Install](docs/install.md) says
+how to open them the first time. The app looks for a newer release at startup (status
+bar: *Update x.y.z*; *Check for Updates…* in the menu) and installs it after asking; updates are
+signed and verified against the key built into the app.
+
+## Build from source
+
+| | |
+|---|---|
+| ngspice shared library | macOS `brew install libngspice` · Debian/Ubuntu `apt install libngspice0` · Windows: `NGSPICE_LIB=…\ngspice.dll` |
+| Build | Rust (stable), Node ≥ 20, pnpm |
+
+ngspice is loaded at runtime (`NGSPICE_LIB`, next to the executable, Homebrew/Linux paths, or the
+system loader); its XSPICE code models are loaded too, which vendor macro models need.
+
+```sh
+pnpm install
+pnpm tauri dev                                        # the app
+pnpm tauri dev -- -- examples/LevelControl.mo --run   # open a diagram and run it
+cd src-tauri && cargo test --release                  # the core's tests (a release build: plants run in them)
+python3 scripts/corpus.py check                       # the examples' results against those recorded
+pnpm tauri build                                      # installers
+node scripts/licenses.mjs                             # after dependency changes: THIRD-PARTY-LICENSES.txt
+SKIP_CORPUS=1 scripts/macos-release.sh                # the macOS app with its own ngspice, as the build workflow makes it
+scripts/windows-release.sh                            # Windows installers, built on a Windows machine over ssh
+NOTES_FILE=notes.md scripts/publish-release.sh        # a release of the workflow's installers, with its updater files
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) says how the parts fit together.
+
+## Command line and MCP
+
+```sh
+nomosim plant.mo --run                        # open a diagram and run it
+nomosim --mo-run plant.mo tank.Level          # run it without a window, print values as JSON
+nomosim --mo-lin plant.mo --in U --out Y      # linearize it
+nomosim --mo-export plant.mo --to st          # export its controllers as Structured Text
+nomosim --lib-install owner/repository        # install a Modelica library from GitHub
+```
+
+```json
+{ "mcpServers": { "nomosim": { "command": "/path/to/nomosim", "args": ["--mcp"] } } }
+```
+
+The MCP tools read, write, netlist and simulate schematics and search the model libraries
+(`simulate`, `netlist`, `read_schematic`, `write_schematic`, `library_search`, `library_get`,
+`examples`). The manual's [command line page](docs/reference/command-line.md) has every option.
+
+## License
+
+AGPL-3.0-or-later (it includes code from OpenPCB). Third-party software and its licenses:
+[NOTICE.md](NOTICE.md) (overview) and [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) (every
+component with its full license text); in the app under About (ⓘ in the toolbar).
+
+The code that the code export writes from a model is not under the AGPL: use it and pass it on under
+terms of your choice ([EXPORT-EXCEPTION.md](EXPORT-EXCEPTION.md), an additional permission under the
+license's section 7; what comes from others in it keeps their terms).
+
+nomosim comes without warranty of any kind, as its license says (sections 15 and 16). It is a tool
+for teaching, study and engineering work; neither the program nor its library is verified or
+certified. What a simulation shows, and the code the code export writes, is yours to check before
+anything depends on it, and it is not made for safety functions.
+
+nomosim was written with the help of AI coding assistants, directed, reviewed and tested by its
+author.
+
+LTspice is a trademark of Analog Devices, Inc.; Micro-Cap is a trademark of Spectrum Software; MATLAB
+is a registered trademark of The MathWorks, Inc. nomosim is an independent project, not affiliated
+with or endorsed by them, and ships none of their files. It may read and write the LTspice file
+formats for compatibility and import the Micro-Cap library.
