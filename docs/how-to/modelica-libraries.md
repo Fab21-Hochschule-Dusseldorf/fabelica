@@ -45,7 +45,7 @@ nomosim downloads the repository at that version once and keeps its Modelica pac
 A library is taken from public repositories, without a login. GitHub answers a limited number of such questions an hour from one address; the version can then be typed with the repository (`owner/repository@v1.2.0`). From the command line: `nomosim --lib-install owner/repository@version`.
 
 !!! warning "What the compiler takes"
-    nomosim lists and installs any Modelica library. Whether its models run is up to the compiler, rumoca, which does not yet cover everything large libraries use: a model that does not compile says why in the Log and the Problems panel. A library with a file the compiler cannot read is refused whole, with the file and the place named.
+    nomosim lists and installs any Modelica library. Whether its models run is up to the compiler, rumoca, which does not yet cover everything large libraries use. Run over the examples of the Modelica Standard Library 4.1.0, about seven in ten run; of fifteen well-known libraries from GitHub, few run more than a handful of their examples yet: what stops them are constructs around `outer`, functions reached through a package alias, and other things the compiler is still to learn. A model that does not compile says why in the Log and the Problems panel, and an install says what it found in the way.
 
 ## Versions
 

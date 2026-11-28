@@ -8,7 +8,7 @@ rumoca is young and in active development; its own README warns of bugs and roug
 
 nomosim needs what rumoca does not yet do, now: water and steam after IF97, gases and moist air, volumes that initialize, a linearization with exact derivatives. Each fix that gets a model of the Standard Library running is a change to rumoca's compiler or solver, and nomosim cannot wait for each to be released.
 
-The fork stays close to upstream: it is rumoca's `main` as of 27 November 2026 (commit `ddbece0d`, upstream's version 0.11.0) with 51 commits of its own. nomosim names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; nomosim's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
+The fork stays close to upstream: it is rumoca's `main` as of 27 November 2026 (commit `ddbece0d`, upstream's version 0.11.0) with 58 commits of its own. nomosim names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; nomosim's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
 
 ## What it fixed
 
@@ -57,6 +57,19 @@ Three more were found by comparing the examples with another tool ([Checked agai
 ### Linearization and trim
 
 Two commits give rumoca the [linearization](linearization.md) nomosim's linear analysis rests on: `linearize_dae`, the matrices A, B, C and D at an operating point between named inputs and outputs, each column one forward pass of automatic differentiation through the full algebraic solution; and `trim_dae`, the search for a steady state by Newton and Levenberg–Marquardt steps on that exact Jacobian.
+
+### What released libraries write
+
+Running the examples of fifteen libraries from GitHub showed that the first thing to stop most of them was not a missing construct but a check that refuses what the library writes and other Modelica tools accept. The fork accepts these, with a warning where one is due:
+
+- A directory without a `package.mo` inside a package is no part of the package (MLS 13.4.1); it refused the whole library.
+- A file that does not parse refuses the models that reach it, not every model of its library.
+- `annotation(Evaluate = true)` on something that is no parameter or constant (a component, a class, an extends clause) has no effect, as the specification gives it none there.
+- `parameter input` on a component is taken as a parameter.
+- An `impure function` written in Modelica is accepted, as MLS 12.3 permits; what it asks of an impure call is still checked.
+- An index into an array of size 0 in a branch a parameter rules out is not checked.
+
+Upstream refuses these on purpose, and some of its tests say so: they fail on the fork. Behind the first refusal most libraries meet a second limit; [the libraries a diagram can use](../how-to/modelica-libraries.md) says what to expect.
 
 ## How upstream relates
 
