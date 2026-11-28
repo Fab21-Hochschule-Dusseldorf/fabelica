@@ -27,7 +27,9 @@ pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         let rd = dir.and_then(|d| std::fs::read_dir(d).ok())?;
         let files: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo"))).collect();
         return files.iter().find(|p| p.file_stem().is_some_and(|s| s == segs[0])).cloned()
-            .or_else(|| files.into_iter().find(|p| std::fs::read(p).ok().map(|b| decode(&b)).and_then(|t| model_name(t.trim_start_matches('\u{feff}'))).as_deref() == Some(segs[0])));
+            .or_else(|| files.into_iter().find(|p| std::fs::read(p).ok().map(|b| decode(&b)).and_then(|t| model_name(t.trim_start_matches('\u{feff}'))).as_deref() == Some(segs[0])))
+            // (a SPICE block: its schematic)
+            .or_else(|| dir.map(|d| d.join(format!("{}.asc", segs[0]))).filter(|p| p.is_file()));
     }
     // (a package in folders: `A/B/C.mo`, `A/B/C/package.mo`, or the file of a package above that
     // holds it; the MSL's top folder has its version in its name, `Modelica 4.1.0`)

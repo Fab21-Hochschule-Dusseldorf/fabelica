@@ -29,3 +29,17 @@ What lies between a measured value and its controller: a thermowell's lag, a 4�
 **What you should see.** The noise on the reading is 10 mm (a standard deviation), and the level stays at 1 m. Without the filter the controller (200 % per m) moves the valve by 2 % (200 × 0.010); through the filter by less than 0.4 of that, but not below 0.6 %.
 
 [Download LevelControlNoisy.mo](LevelControlNoisy.mo){ download="LevelControlNoisy.mo" }
+
+## Noisy level, filtered by a circuit {#levelcontrolanalogfilter}
+
+![The LevelControlAnalogFilter diagram: the feed valve into tank T740, its outlet valve; the level with noise added, the transmitter, its 0-10 V line through the SPICE block ft740, the PLC's analog input, the controller on the outlet valve](../img/examples/LevelControlAnalogFilter.png)
+
+**The plant.** [LevelControlNoisy](#levelcontrolnoisy)'s tank and loop, as tank T740, with the filter in the hardware instead of the PLC. The transmitter LT740 puts the level on a 0–10 V line (5 V a m, lt740_v); the line passes ft740, an active low-pass of the second order drawn as a circuit, and the PLC's analog input (ai740) reads it back in m for the PI controller LIC740. ft740 is a [SPICE block](../how-to/spice-in-modelica.md): its class is the schematic LevelFilter.asc beside the diagram, a Sallen-Key low-pass of unity gain (an op-amp, R1 = R2 = 100 kΩ, C1 = 100 µF, C2 = 47 µF), which ngspice runs with the model, step by step. Opened from the start page, the example opens in a folder of the app's own (its data folder's `examples`) with LevelFilter.asc written there; saved elsewhere, it needs LevelFilter.asc beside it ([download it](LevelFilter.asc){ download="LevelFilter.asc" }).
+
+**What it shows.** A circuit as a part of a plant: the signal conditioning between a transmitter and a PLC, simulated as the electronics it is, with ngspice, while rumoca runs the tank and the controller.
+
+**Try it.** Plot LT740_PV, what the transmitter reads, beside LIC740_PV, what the controller gets, and LIC740_Y, the valve. Open the circuit (ft740's context menu: Open class), make C1 1000 µF and C2 470 µF, save it, and run the diagram again: a tenth of the corner frequency.
+
+**What you should see.** The filter's corner is f₀ = 1/(2π R √(C1 C2)) = 0.023 Hz, its Q = √(C1 C2)/(2 C2) = 0.73; at rest it passes the level as it is (1 m on the line is 5 V, read as 1 m). From 300 s on, the reading scatters by 11.1 mm (a standard deviation) and what the controller gets by 4.2 mm; the valve moves by 0.86 %, where the PLC's lag of 10 s of LevelControlNoisy leaves it 0.75 %. With ten times the capacitors the valve moves by 0.49 %, but the level itself by 2.2 mm instead of 1.2 mm: the controller sees it later.
+
+[Download LevelControlAnalogFilter.mo](LevelControlAnalogFilter.mo){ download="LevelControlAnalogFilter.mo" }

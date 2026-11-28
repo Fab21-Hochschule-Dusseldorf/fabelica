@@ -445,7 +445,7 @@ equation
   connect(plant.AngularVelocity, control.AngularVelocity)
     annotation(Line(points = {{-33, 13.4}, {-5, 13.4}, {-5, 10}, {30, 10}}, color = {37, 99, 235}));
   connect(target.y, control.TargetPosition)
-    annotation(Line(points = {{-102, -70}, {20, -70}, {20, 0}, {30, 0}}, color = {37, 99, 235}));
+    annotation(Line(points = {{-101.25, -70}, {20, -70}, {20, 0}, {30, 0}}, color = {37, 99, 235}));
   connect(control.Voltage, plant.Voltage)
     annotation(Line(points = {{80, 40}, {90, 40}, {90, -30}, {-90, -30}, {-90, 20}, {-77, 20}}, color = {37, 99, 235}));
   connect(plant.Position, Position)

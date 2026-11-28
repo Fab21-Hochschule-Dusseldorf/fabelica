@@ -356,7 +356,12 @@ async function openExample(items: Item[], name?: string) {
   if (await discardOk()) await (name?.includes(".") ? loadDoc(items, name, true) : loadDoc(items, null));
 }
 /** One of the app's examples, by its name in the `examples` list: read as it is opened. */
-const openNamedExample = async (name: string) => openExample(await invoke<Item[]>("example", { name }), name);
+const openNamedExample = async (name: string) => {
+  const items = await invoke<Item[]>("example", { name });
+  // (one with SPICE blocks: in the folder their schematics are written to, still unwritten)
+  const dir = await invoke<string | null>("example_dir", { name, dir: null });
+  return openExample(items, dir ? `${dir}${dir.includes("\\") ? "\\" : "/"}${name}` : name);
+};
 /** An empty Modelica diagram: a model to place components in. */
 const newDiagram = () => openExample([{ t: "raw", line: "model Untitled\nend Untitled;\n" }], "Untitled.mo");
 /** A new symbol to draw: its first save asks where (beside the schematics that place it, `dir`:

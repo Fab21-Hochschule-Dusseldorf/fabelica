@@ -52,7 +52,7 @@ pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
 
 /// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 39] = [
+pub const EXAMPLES: [(&str, &str); 40] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -92,7 +92,12 @@ pub const EXAMPLES: [(&str, &str); 39] = [
     ("FiltrationStation", include_str!("../../examples/FiltrationStation.mo")),
     ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
     ("InvertedPendulum", include_str!("../../examples/InvertedPendulum.mo")),
+    ("LevelControlAnalogFilter", include_str!("../../examples/LevelControlAnalogFilter.mo")),
 ];
+
+/// The schematics of an example's SPICE blocks, (example, file, text) each: a block is a schematic
+/// of the diagram's folder, so they are written to the folder the example opens in.
+pub const EXAMPLE_BLOCKS: [(&str, &str, &str); 1] = [("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc"))];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
 /// (theme, name, title) each.

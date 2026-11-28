@@ -17,7 +17,9 @@ ngspice steps the circuit at a fiftieth of the diagram's **Interval**, or finer 
 2. Connect them with signal connections, like any analog input and output.
 3. Run, in **Simulate** or **Real time**. Every **Interval** ngspice runs the circuit over one step: its inputs as the model has them at the step's start, its outputs the model's for that step.
 
-Several blocks, also several of one schematic, run as subcircuits of one ngspice circuit. Save the schematic and the diagrams of its folder take the change.
+Several blocks, also several of one schematic, run as subcircuits of one ngspice circuit. Save the schematic and the diagrams of its folder take the change. A block's context menu, **Open class**, opens its schematic.
+
+The example [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter) has one: an op-amp low-pass on a transmitter's line.
 
 ## Limits
 

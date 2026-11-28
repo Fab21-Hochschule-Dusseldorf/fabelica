@@ -28,7 +28,7 @@ def on_startup(command, **_):
 
 def on_files(files, config, **_):
     ex = pathlib.Path(config.config_file_path).parent / "examples"
-    for mo in sorted([*ex.glob("*.mo"), *ex.glob("*.apc"), *ex.glob("*.csv")]):
+    for mo in sorted([*ex.glob("*.mo"), *ex.glob("*.apc"), *ex.glob("*.csv"), *ex.glob("*.asc")]):
         files.append(File.generated(config, f"examples/{mo.name}", abs_src_path=str(mo)))
     return files
 

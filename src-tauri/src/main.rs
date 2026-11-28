@@ -86,6 +86,28 @@ async fn example(name: String) -> Result<Vec<Item>, String> {
     .ok_or_else(|| format!("no example {name}"))
 }
 
+/// The folder example `name` opens in: its SPICE blocks' schematics written there, in `dir` (a
+/// scene's) or the app's data folder's `examples` (overwritten: the app's copy). None: an example
+/// without them, which opens in no folder.
+#[tauri::command]
+fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    let id = name.strip_suffix(".mo").unwrap_or(&name);
+    let files: Vec<_> = modelica::EXAMPLE_BLOCKS.iter().filter(|(e, ..)| *e == id).collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let dir = match dir {
+        Some(d) => std::path::PathBuf::from(d),
+        None => app.path().app_data_dir().map_err(|e| e.to_string())?.join("examples"),
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (_, file, text) in files {
+        std::fs::write(dir.join(file), text).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
 /// Off the main thread: reading an iCloud-evicted or network file can block for a while.
 #[tauri::command]
 /// The items, and whether the file was a netlist (a schematic of one directive holding it: the
@@ -2776,7 +2798,7 @@ fn main() {
         // updates from the GitHub releases (latest.json, signed with the key in ~/.tauri; see scripts/publish-release.sh)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![symbols, examples, example, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
+        .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_nomosim_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
             library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])

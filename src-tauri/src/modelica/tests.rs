@@ -73,7 +73,8 @@ fn pins_of_a_diagram() {
 /// orientations, sizes and the symbols' pins agree.
 #[test]
 fn connections_end_on_their_pins() {
-    let lib = MoLib::for_dir(None, &[]);
+    // (the examples' folder: a SPICE block's schematic is one of it)
+    let lib = MoLib::for_dir(Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[]);
     for (file, text) in EXAMPLES {
     let items = load(text);
     assert_eq!(write(&items).unwrap(), text, "{file}: nothing edited: the very same file");
@@ -94,7 +95,8 @@ fn connections_end_on_their_pins() {
     let pin = |r: &str| -> (i32, i32) {
         let (inst, pin) = r.split_once('.').unwrap_or((r, ""));
         let Some(Item::Sym { sym, x, y, rot, attrs, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { panic!("{inst}") };
-        let d = lib.symbol(sym).unwrap_or_else(|| panic!("symbol {sym}"));
+        // (as the app looks it up: within the diagram's model, whose own classes the pendulum's parts are)
+        let d = lib.symbol_in(file, sym).unwrap_or_else(|| panic!("symbol {sym}"));
         let (pin, el) = pin.split_once('[').map_or((pin, None), |(n, i)| (n, i.trim_end_matches(']').parse::<usize>().ok()));
         let p = d.pins.iter().find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
         // (a vector without heights of its own, a step chain's Transition[i]: spread evenly over
@@ -433,7 +435,7 @@ fn quick_checks() {
     let q = quick_check(t, None, &[]);
     assert!(q.iter().any(|p| p.severity == "error" && p.from.is_some_and(|f| t[f..].starts_with("nowhere"))), "{q:?}");
     for (name, src) in EXAMPLES {
-        let q = quick_check(src, None, &[]);
+        let q = quick_check(src, Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[]);
         assert!(q.iter().all(|p| p.severity != "error"), "{name}: {q:?}");
     }
 }
@@ -1753,6 +1755,8 @@ fn a_spice_block_co_simulates() {
     std::fs::write(dir.join("Filt.asc"), asc).unwrap();
     let blocks = spice_blocks(Some(&dir));
     assert_eq!((blocks.len(), blocks[0].class.as_str(), &blocks[0].ins, &blocks[0].outs), (1, "Filt", &vec!["in".to_string()], &vec!["y".to_string()]));
+    // (its class's file, which Open class opens: the schematic)
+    assert_eq!(class_file("Filt", Some(&dir), &[], ""), Some(dir.join("Filt.asc")));
     // the block's symbol: a box with its two connectors
     let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Filt").unwrap();
     assert_eq!(sym.pins.iter().map(|p| (p.name.as_str(), p.x, p.domain.as_str())).collect::<Vec<_>>(), [("in_", -88, "real"), ("y", 88, "real")]);

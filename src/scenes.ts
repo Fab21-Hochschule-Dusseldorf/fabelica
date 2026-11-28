@@ -155,6 +155,7 @@ export const api = {
   },
   /** The schematic `name`.asc of the app's examples, or its Modelica diagram `name` (with its `.mo`). */
   async example(name: string) {
+    if (/\.mo$/i.test(name)) await invoke("example_dir", { name, dir: work }); // (its SPICE blocks' schematics beside it)
     await api.load(await invoke<Item[]>("example", { name }), /\.mo$/i.test(name) ? name : `${name}.asc`);
   },
   /** Light or dark, as the toolbar's switch. */
