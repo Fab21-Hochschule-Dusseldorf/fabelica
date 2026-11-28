@@ -5250,5 +5250,5 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
     end CombustionChamber;
   end Previews;
-  annotation(version = "0.2.11", uses(Modelica(version = "4.1.0")));
+  annotation(version = "0.2.12", uses(Modelica(version = "4.1.0")));
 end Nomosim;

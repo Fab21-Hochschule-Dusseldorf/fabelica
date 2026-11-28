@@ -4,7 +4,7 @@ nomosim's results were compared with those of [OpenModelica](https://openmodelic
 
 **The state compared:** nomosim 0.2.11 (rumoca at the revision that release was built with) against OpenModelica 1.27.1, on 2026-11-28. The four defects named below are nomosim's; the rest of this page says how things were on that day.
 
-**Since then** (the repository after 0.2.11): three of the four are fixed in the compiler, and the comparison was run again for the examples they touched.
+**Since then** (0.2.12): three of the four are fixed in the compiler, and the comparison was run again for the examples they touched.
 
 | Model | In 0.2.11 | Now |
 |---|---|---|

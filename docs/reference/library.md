@@ -3129,7 +3129,7 @@ See the examples [Model predictive level control](../examples/tanks-and-levels.m
 
 `Nomosim.Automation.Predictive.LinearMPC`: Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: nomosim's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it).
 
-See example [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc).
+See the examples [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
 
 **Connectors**
 
