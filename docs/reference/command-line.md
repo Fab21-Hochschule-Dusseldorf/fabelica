@@ -9,6 +9,7 @@ nomosim --mo-run model.mo [--lib DIR]… [--at T,T…|--every DT|--samples N] [E
 nomosim --mo-lin model.mo [--lib DIR]… [--in NAME]… [--out NAME]… [--trim] [--from-run] [--full]
 nomosim --mo-export model.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]…
 nomosim --mo-text model.mo [--lib DIR]… [--unforced]
+nomosim --mo-learn model.mo [--lib DIR]… [--write]
 nomosim --apc plant.apc
 nomosim -V | --version
 nomosim -h | --help
@@ -23,6 +24,7 @@ nomosim -h | --help
 | `--mo-lin` | linearizes a Modelica diagram without a window between its analysis points, the open inputs `--in` names and the variables `--out` names; at its start, where its run ends (`--from-run`), or at the steady state searched from there (`--trim`). Prints the operating point, A, B, C, D, the modes and each channel's steady gain and margins as JSON; `--full` adds the curves |
 | `--mo-export` | exports a Modelica diagram as code run once a cycle, without a window ([Export a controller as code](../how-to/export-code.md)): `--to c` as C, `--to st` as IEC 61131-3 Structured Text, `--to plcopen` as a PLCopen XML project of that Structured Text with an example program and notes, run every `--cycle` seconds (0.1 by default), into the folder `--into` (the diagram's by default; files of the same name there are replaced). Prints the files written as JSON |
 | `--mo-text` | prints, as JSON, the Modelica text nomosim compiles for a diagram (`text`) and the name of the model in it (`model`): the diagram with its open inputs given their values and the classes of its folder it places, to give another Modelica tool the same model (beside the Nomosim library and the Modelica Standard Library, which are not in it). A run's text has switches that force signals by hand (inputs named `force__…`, off unless set); `--unforced` leaves them out |
+| `--mo-learn` | trains a diagram's learned controller by the task its project's nomosim.json keeps for it (`learn`, by the file's name), without a window ([Train a learned controller](../how-to/learn-a-controller.md)): each generation on stderr, the result as JSON (the weights, as the block's modifiers too, the validation against the baseline); `--write` puts the weights into the file |
 | `--apc` | runs an APC application beside its PLC until stopped ([Run an APC beside a PLC](../how-to/advanced-process-control.md)): a line a cycle on stderr |
 | `--lib DIR` | a library folder for the diagram, as the project's (a `Nomosim` library in it replaces the one nomosim brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `nomosim.json`, not your list for every project |
 | `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON, and under `problems` what stands in the way of using it (it is read once as the compiler reads it) |

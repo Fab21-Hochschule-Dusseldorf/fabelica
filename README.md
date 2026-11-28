@@ -43,6 +43,9 @@ models come from. It ships no files of other simulation or automation products.
   steady state), Bode, step, Nyquist, poles and zeros, exact through dead times; the matrices for
   other tools.
 - **Identification**: parameters marked in a diagram are fitted to measured data.
+- **Learned controllers**: a small neural network corrects a controller's output, its weights
+  trained on the diagram itself by an evolution strategy (CMA-ES) over scenarios you give; it
+  runs and exports like any other controller.
 - **Modelica libraries**: the Modelica Standard Library 4.1.0 comes with the app; folders of your
   own and libraries from GitHub are added per project or for all of yours, at a version each; a
   diagram's `uses` annotation is held against what is loaded.

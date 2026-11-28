@@ -10,6 +10,7 @@ mod curves;
 mod linear;
 mod git;
 mod ident;
+mod learn;
 mod laplace;
 mod layout;
 mod library;
@@ -1909,6 +1910,19 @@ fn ident_stop(fit: u64) {
     ident::stop(fit);
 }
 
+/// The diagram's learned controller trained by `task` (each generation: a `learn:progress` event
+/// to the window).
+#[tauri::command]
+async fn learn_train(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, task: learn::Task, of: u64) -> Result<learn::Learned, String> {
+    blocking(move || learn::train(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &task, of, &|p| _ = tauri::Emitter::emit_to(&window, window.label(), "learn:progress", p))).await?
+}
+
+/// Training `of` stopped, at its next generation (also before it began).
+#[tauri::command]
+fn learn_stop(of: u64) {
+    learn::stop(of);
+}
+
 /// The operator station's session with an APC process's server: its url, the session, its
 /// variables (name, node id).
 static APC_SERVER: std::sync::Mutex<Option<(String, opcua::Client, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
@@ -2326,7 +2340,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
     v.extend([it("view-text", text, None)?, sep()?]);
     v.push(it("panel", if diagram { "Log && Problems" } else { "Log && Netlist" }, Some("CmdOrCtrl+L"))?);
     if diagram {
-        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-apc", "APC", None)?]);
+        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-learn", "Learn", None)?, it("panel-apc", "APC", None)?]);
     }
     v.extend([it("history", "Version History", None)?, sep()?, it("theme", "Light or Dark Theme", None)?]);
     if !symbol {
@@ -2437,6 +2451,9 @@ fn open_manual(app: tauri::AppHandle) -> Result<(), String> {
 /// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
 /// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
 /// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
+/// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
+/// nomosim.json keeps for it (learn → its file name), each generation said on stderr; --write puts
+/// the weights found into the file.
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
@@ -2491,6 +2508,17 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
             let files = modelica::export_code(&text, dir, &libs, target, cycle, &into)?;
             return Ok(serde_json::json!({ "files": files }));
+        }
+        if mode == "--mo-learn" {
+            // (its task: the project's nomosim.json, learn → the diagram's file name)
+            let task = learn::task_of(&file)?;
+            let say = |p: &learn::Progress| eprintln!("generation {}/{}: best {:.6} (this one's best {:.6}, median {:.6}), step {:.4}, {} episodes, {:.0} s", p.generation, p.generations, p.best, p.gen_best, p.gen_median, p.sigma, p.episodes, p.seconds);
+            let r = learn::train(&items, dir, &libs, &task, 0, &say)?;
+            if flags.iter().any(|f| f == "--write") {
+                let block = learn::Block::of(&items, &task.block)?;
+                std::fs::write(&file, modelica::write(&block.written(&items, &r.theta))?).map_err(|e| format!("{}: {e}", file.display()))?;
+            }
+            return serde_json::to_value(&r).map_err(|e| e.to_string());
         }
         if mode == "--mo-text" {
             // (--unforced: without the switches that force signals by hand, as a quick check compiles it)
@@ -2722,7 +2750,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       nomosim --mo-learn MODEL.mo [--lib DIR]... [--write]\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "nomosim {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -2784,7 +2812,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
@@ -2800,7 +2828,7 @@ fn main() {
         // updates from the GitHub releases (latest.json, signed with the key in ~/.tauri; see scripts/publish-release.sh)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
+        .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_nomosim_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
             library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])

@@ -23,12 +23,66 @@ pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std
             return Err(format!("{n}: neither a part's open Real input nor an input of the diagram's"));
         }
     }
-    let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![] })?;
+    let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![], extra: vec![] })?;
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
     let others = own.into_iter().filter(|o| !names.contains(&o.0)).collect();
     Ok((c, names, others))
+}
+
+/// The weights of a learned controller, Nomosim.Automation.Learned.MLPController, in the order a
+/// training's vector has them (each row-major), with their dimensions for NIn, H1 and H2.
+pub fn weight_shapes(nin: usize, h1: usize, h2: usize) -> [(&'static str, Vec<usize>); 6] {
+    [("W1", vec![h1, nin]), ("B1", vec![h1]), ("W2", vec![h2, h1]), ("B2", vec![h2]), ("W3", vec![h2]), ("B3", vec![])]
+}
+
+/// A component's modifiers, `k = 2, W1 = {{1, 2}}`, as (name, value) each; one that binds no
+/// value (`level(start = 0)`) with its text as its name and no value.
+pub fn modifier_values(mods: &str) -> Vec<(String, String)> {
+    top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim()).filter(|m| !m.is_empty()).map(|m| match mod_parts(m) {
+        (n, _, Some(v)) => (n.to_string(), v.to_string()),
+        _ => (m.to_string(), String::new()),
+    }).collect()
+}
+
+/// `mods` with each of `set` binding its value: in its place where it is, else at the end.
+pub fn with_modifiers(mods: &str, set: &[(String, String)]) -> String {
+    let mut out: Vec<String> = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim().to_string()).filter(|m| !m.is_empty()).collect();
+    for (k, v) in set {
+        let m = format!("{k} = {v}");
+        match out.iter().position(|o| mod_parts(o).0 == k) {
+            Some(i) => out[i] = m,
+            None => out.push(m),
+        }
+    }
+    out.join(", ")
+}
+
+/// A diagram compiled for training its learned controller `block` (an MLPController at its top
+/// level): the block as its twin Internal.MLPTraining, whose weights are inputs of the model,
+/// `learn__W1` .. `learn__B3`, so that a session takes each candidate's weights without the model
+/// being compiled again. The model, and its other inputs at their start values.
+pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], block: &str, sizes: (usize, usize, usize)) -> Result<(rumoca::CompilationResult, Vec<(String, f64)>), String> {
+    let mut items = items.to_vec();
+    let Some(Item::Sym { sym, attrs, .. }) = items.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == block))) else {
+        return Err(format!("{block}: no component of that name at the diagram's top level"));
+    };
+    *sym = "Nomosim.Automation.Learned.Internal.MLPTraining".into();
+    let shapes = weight_shapes(sizes.0, sizes.1, sizes.2);
+    let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+    let kept: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !m.is_empty() && !shapes.iter().any(|(w, _)| mod_parts(m).0 == *w)).collect();
+    attrs.insert("Modifiers".into(), kept.join(", "));
+    let extra = shapes.iter().map(|(w, dims)| {
+        let d = if dims.is_empty() { String::new() } else { format!("[{}]", dims.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")) };
+        (format!("input Real learn__{w}{d};"), format!("{block}.{w} = learn__{w};"))
+    }).collect();
+    let p = prepare_with(&items, dir, libs, false, &LinPlan { extra, ..Default::default() })?;
+    let (src, model) = p.compiled_whole();
+    let roots = roots_of(&p.root, libs);
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
+    let others = signals(&items)?.into_iter().filter(|s| s.0.input).map(|s| (s.0.name, s.1)).collect();
+    Ok((c, others))
 }
 
 /// A linearization asked for: where (a run's state, a snapshot: its values; none: the model's
@@ -127,7 +181,7 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     // (rumoca lists every valid name after an unknown one: hundreds; the Variables tree has them)
     let err = |e: rumoca_sim::SimulationDiagnosticError| { let e = e.to_string(); e.split("; valid names").next().unwrap_or(&e).to_string() };
     // the loops closed: every point an input perturbation, 0
-    let mut closed = LinPlan { points: points.iter().enumerate().map(|(k, (i, _, f, to))| (*i, "in", f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: vec![] };
+    let mut closed = LinPlan { points: points.iter().enumerate().map(|(k, (i, _, f, to))| (*i, "in", f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: vec![], extra: vec![] };
     let mut u0: Vec<(String, f64)> = own_inputs.clone();
     u0.extend(points.iter().enumerate().map(|(k, _)| (u_of(k), 0.0)));
     u0.extend(opens.iter().map(|(n, u)| (u.clone(), at(n).or_else(|| preset(n)).unwrap_or(0.0))));
@@ -198,7 +252,7 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     let lin = if loops.is_empty() {
         point.clone()
     } else {
-        let opened = LinPlan { points: points.iter().enumerate().map(|(k, (i, kind, f, to))| (*i, *kind, f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: closed.cuts.clone() };
+        let opened = LinPlan { points: points.iter().enumerate().map(|(k, (i, kind, f, to))| (*i, *kind, f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: closed.cuts.clone(), extra: vec![] };
         let mut u1 = u0.clone();
         for &k in &loops {
             let y = outs.iter().position(|o| o.1 == points[k].2).map(|j| point.output_values[j]).unwrap_or(0.0);

@@ -489,6 +489,9 @@ pub(super) struct LinPlan {
     /// (a dead time cut open, wherever it stands, `pump.dead`: what leaves it, `pump.dead.lin__w`,
     /// given by an input of its own)
     pub(super) cuts: Vec<(String, String)>,
+    /// declarations and equations of its own, as they are (a training's inputs that give its
+    /// learned controller's weights: `input Real learn__W1[8, 7];`, `net.W1 = learn__W1;`)
+    pub(super) extra: Vec<(String, String)>,
 }
 
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {
@@ -612,6 +615,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
         for (dead, u) in &plan.cuts {
             decls.push(format!("input Real {u}(start = 0);"));
             eqs.push(format!("{dead}.lin__w = {u};"));
+        }
+        for (decl, eq) in &plan.extra {
+            decls.push(decl.clone());
+            eqs.push(eq.clone());
         }
     }
     for (from, to, boolean) in &forces {

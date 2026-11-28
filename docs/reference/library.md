@@ -36,6 +36,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
+| [Automation.Learned](#automationlearned) | Internal, MLPController |
 
 ## Interfaces
 
@@ -1981,7 +1982,7 @@ Preview (`Nomosim.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC through
 
 Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2168,7 +2169,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2438,7 +2439,7 @@ Preview (`Nomosim.Previews.LookupTable2D`): A map of three by three points over 
 
 Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 ### LimitSwitch
 
@@ -2602,7 +2603,7 @@ Preview (`Nomosim.Previews.StepChain`): Three steps: started at 1 s, on at 3 s a
 
 The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2711,7 +2712,7 @@ Preview (`Nomosim.Previews.Quantizer`): The input from 0 to 100 through 3 bits: 
 
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What nomosim exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 ### PIDController
 
@@ -3080,7 +3081,7 @@ In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), cont
 
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive).
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
 
 ### MPC
 
@@ -3172,3 +3173,47 @@ See the examples [Linear model predictive level control](../examples/tanks-and-l
 | `Disturbance` | Real |  | The disturbance as estimated: what acts on the plant beside the manipulated variable, in its unit |
 | `Offset` | Real |  | The measurement less the model: the controlled variable's offset |
 | `Predicted` | Real |  | The controlled variable it predicts for the next cycle |
+
+## Automation.Learned
+
+Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text.
+
+In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+
+### MLPController
+
+`Nomosim.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `X[NIn]` | Real input |  | Observations: what the network sees, X[1] .. X[NIn] |
+| `Baseline` | Real input |  | The output of the controller it corrects |
+| `Y` | Real output |  | Baseline + Residual, within YMin..YMax |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `NIn` | Integer | `1` |  | Number of observations, the elements of X |
+| `H1` | Integer | `8` |  | Neurons of the first hidden layer |
+| `H2` | Integer | `8` |  | Neurons of the second hidden layer |
+| `W1[H1,NIn]` | Real | `fill(0.0, H1, NIn)` |  | The first hidden layer's weights: row i, neuron i's of each observation (normalized) |
+| `B1[H1]` | Real | `fill(0.0, H1)` |  | The first hidden layer's biases |
+| `W2[H2,H1]` | Real | `fill(0.0, H2, H1)` |  | The second hidden layer's weights: row i, neuron i's of each neuron of the first |
+| `B2[H2]` | Real | `fill(0.0, H2)` |  | The second hidden layer's biases |
+| `W3[H2]` | Real | `fill(0.0, H2)` |  | The output's weights of the second hidden layer's neurons |
+| `B3` | Real | `0` |  | The output's bias |
+| `XMean[NIn]` | Real | `fill(0.0, NIn)` |  | Each observation's middle: the network sees (X - XMean)/XScale |
+| `XScale[NIn]` | Real | `fill(1.0, NIn)` |  | Each observation's spread, above 0 (taken as 1e-9 at least): the network sees (X - XMean)/XScale |
+| `ResidualMax` | Real | `1` |  | The largest correction: Residual = ResidualMax\*tanh(the network's output), in Baseline's unit |
+| `YMin` | Real | `-1e10` |  | Lower limit of Y |
+| `YMax` | Real | `1e10` |  | Upper limit of Y |
+| `Ts` | Real | `0.02` | s | Cycle time |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Residual` | Real |  | The correction, -ResidualMax..ResidualMax, each cycle |

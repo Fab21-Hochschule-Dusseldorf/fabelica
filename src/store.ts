@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
-import type { GitStatus, Item, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
+import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
 import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
 import { ANALYSIS, ANY_ANALYSIS, analysisLineIndex, analysisOptions, continuation, parseAnalysis, stripAnalyses, type Analysis, type FftWindow } from "./spice";
 import { rememberName } from "./catalog";
@@ -70,7 +70,7 @@ export interface State {
   stale: boolean;
   traces: Trace[];
   live: boolean;
-  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "apc" | null;
+  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | null;
   /** A Modelica document's problems by who found them (problems.tsx): rumoca's check, nomosim's look */
   problems: { check: Problem[]; lint: Problem[] };
   /** The last model check (problems.tsx) */
@@ -109,6 +109,8 @@ export interface State {
    *  from (an index; null: from the model's start values). */
   // ponytail: kept while the document is open; a project's folder will hold them
   snapshots: { name: string; snap: { t: number; values: [string, number][] } }[];
+  /** this diagram's training task for its learned controller (its project's nomosim.json, learn) */
+  learn: LearnTask | null;
   /** the linear analysis: its operating points' linearizations, the inputs and outputs added */
   linear: { runs: import("./LinearPanel").LinRun[]; inputs: string[]; outputs: string[] };
   /** the linear analysis is in a window of its own */
@@ -210,12 +212,12 @@ let projectQueue: Promise<unknown> = Promise.resolve();
 /** What this window changed of its project, written to its folder's nomosim.json: the coupling,
  *  the library folders, or this diagram's snapshots (under its file name: the other diagrams' of
  *  the folder stay); the rest as the file has it (another window of the folder may have set it). */
-export function saveProject(what: "coupling" | "snapshots") {
+export function saveProject(what: "coupling" | "snapshots" | "learn") {
   const s = useS.getState(), dir = isModelicaDoc(s.path) && s.path !== s.unwritten ? dirOf(s.path) : null;
   if (!dir) return;
   // (read, changed and written by the core under one lock: another window's change stays)
   const value = what === "coupling" ? noPassword(s.coupling) : s[what];
-  projectQueue = projectQueue.catch(() => {}).then(() => invoke("project_update", { dir, key: what, value, file: what === "snapshots" ? fileName(s.path) : null })).catch(() => {});
+  projectQueue = projectQueue.catch(() => {}).then(() => invoke("project_update", { dir, key: what, value, file: what === "coupling" ? null : fileName(s.path) })).catch(() => {});
 }
 /** A diagram saved in a folder for the first time, or in another one: the project there gets
  *  what this window set before (library folders added to the folder's, the snapshots, the
@@ -230,6 +232,7 @@ export async function adoptProject() {
   if (f.coupling) useS.setState({ coupling: f.coupling });
   else saveProject("coupling");
   saveProject("snapshots");
+  if (useS.getState().learn) saveProject("learn");
   // (its own libraries added to the folder's one by one, in the list as the core keeps it then:
   // an entry another window adds meanwhile stays, as a whole list written from here would lose it)
   let list = f.libraries;
@@ -250,11 +253,11 @@ export async function setLibraries(libraries: string[]) {
 }
 /** The settings of the project a diagram is in (none: the defaults): read before its symbols,
  *  which its library folders are part of. */
-async function readProject(path: string | null): Promise<Pick<State, "coupling" | "snapshots" | "libraries">> {
+async function readProject(path: string | null): Promise<Pick<State, "coupling" | "snapshots" | "libraries" | "learn">> {
   const dir = isModelicaDoc(path) ? dirOf(path) : null;
-  if (!dir) return { coupling: savedCoupling(), snapshots: [], libraries: [] };
-  const f = await projectFile(dir), mine = f.snapshots[fileName(path)];
-  return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries };
+  if (!dir) return { coupling: savedCoupling(), snapshots: [], libraries: [], learn: null };
+  const f = await projectFile(dir), mine = f.snapshots[fileName(path)], task = f.learn[fileName(path)];
+  return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: task && typeof task === "object" && !Array.isArray(task) ? (task as LearnTask) : null };
 }
 /** A project folder's nomosim.json as written (none, damaged or not ours: empty) and its parts,
  *  each as far as it is what it should be. */
@@ -268,12 +271,13 @@ async function projectFile(dir: string) {
     coupling: raw.coupling && typeof raw.coupling === "object" ? withPassword({ ...COUPLING, ...(raw.coupling as Partial<Coupling>) }) : null,
     libraries: Array.isArray(raw.libraries) ? raw.libraries.filter((l): l is string => typeof l === "string") : [],
     snapshots: raw.snapshots && typeof raw.snapshots === "object" && !Array.isArray(raw.snapshots) ? (raw.snapshots as Record<string, unknown>) : {},
+    learn: raw.learn && typeof raw.learn === "object" && !Array.isArray(raw.learn) ? (raw.learn as Record<string, unknown>) : {},
   };
 }
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -488,7 +492,7 @@ export async function loadDoc(items: Item[], path: string | null, unwritten = fa
   await loadSymbols(items, dirOf(path), { fresh: true, force: true, mo: isModelicaDoc(path) }); // reopening reads edited symbols
   docGen++; // (and again: a run started while this loaded ran the old document)
   autoPlotted = new Set();
-  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "apc"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
+  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "learn", "apc"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
   refreshNets();
   refreshGit();
 }

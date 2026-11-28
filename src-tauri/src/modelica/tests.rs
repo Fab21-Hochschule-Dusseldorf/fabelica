@@ -2100,6 +2100,63 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A learned controller's network, worked out by hand: one observation of 0.5, one neuron in each
+/// layer, every weight 1: Residual = 2 tanh(tanh(tanh(0.5))), Y = Baseline + it; with its weights
+/// at 0 it passes its baseline as it is.
+#[test]
+fn a_learned_controller_computes_its_network() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model T\n  Nomosim.Automation.Learned.MLPController mlp(NIn = 1, H1 = 1, H2 = 1, W1 = {{{{1}}}}, B1 = {{0}}, W2 = {{{{1}}}}, B2 = {{0}}, W3 = {{1}}, B3 = 0, ResidualMax = 2) {pl};\n  Nomosim.Automation.Learned.MLPController zero {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Nomosim.Interfaces.RealOutput Y0 {pl};\nequation\n  mlp.X[1] = 0.5;\n  mlp.Baseline = 1;\n  zero.X[1] = 3;\n  zero.Baseline = sin(time);\n  connect(mlp.Y, Y);\n  connect(zero.Y, Y0);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend T;\n");
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let want = 1.0 + 2.0 * 0.5f64.tanh().tanh().tanh();
+    assert!(y.iter().all(|v| (v - want).abs() < 1e-9), "{y:?}, {want} by hand");
+    let (_, y0) = trace("Y0", id, None).unwrap().unwrap();
+    assert!(t.iter().zip(&y0).all(|(t, v)| (v - t.sin()).abs() < 1e-9), "{y0:?}");
+}
+
+/// A learned controller exported: as C it runs as nomosim runs it, cycle by cycle; as Structured
+/// Text and PLCopen XML its network's functions are there. (The C part not without a C compiler.)
+#[test]
+fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
+    let ctl = "model Lc\n  Nomosim.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\nend Lc;\n";
+    let dir = std::env::temp_dir().join(format!("nomosim-export-mlp-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Lc.mo"), ctl).unwrap();
+    let st = export_code(ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION Lc_forward : ") && st.contains("FUNCTION_BLOCK Lc\n") && !st.to_lowercase().contains("tanh"), "{st}");
+    let xml = export_code(ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(std::fs::read_to_string(&xml[0]).unwrap().contains("<pou name=\"Lc_forward\" pouType=\"function\">"));
+    export_code(ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    let run = "model Run\n  Lc ctl;\nequation\n  ctl.X1 = 1 + 3*sin(0.9*time);\n  ctl.X2 = 0.8*cos(1.7*time);\n  ctl.U = 2*sin(0.3*time);\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("ctl.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.X1 = (float)(1.0 + 3.0*sin(0.9*t));\n    s.X2 = (float)(0.8*cos(1.7*t));\n    s.U = (float)(2.0*sin(0.3*t));\n    Lc_dostep(&s);\n    printf(\"%.9g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let (mut worst, mut span, mut capped) = (0.0f64, (f64::MAX, f64::MIN), false);
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        // (the output in the middle of the cycle: the sample's residual, the baseline then)
+        let at = t.iter().position(|x| *x >= k as f64 * 0.1 - 1e-9).unwrap();
+        assert_eq!(v[1], 0.0, "cycle {k}: an error");
+        worst = worst.max((v[0] - y[at]).abs());
+        span = (span.0.min(y[at]), span.1.max(y[at]));
+        capped |= y[at] == -2.0 || y[at] == 6.0;
+    }
+    assert!(worst < 1e-4 && span.1 - span.0 > 2.0, "Y in C {worst} off its run's, which moved over {span:?}");
+    let _ = capped;
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A diagram's continuous controller exported: its blocks the sampled ones at the cycle given;
 /// as Structured Text a function block with its inputs, outputs and parameters. A plant's part
 /// is refused, said.

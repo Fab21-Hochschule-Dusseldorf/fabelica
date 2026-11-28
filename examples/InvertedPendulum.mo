@@ -1,4 +1,4 @@
-model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung up from hanging by its energy, caught upright by a state feedback, then held there by a LinearMPC; the cart's drive is commanded in V, at most 10 V"
+model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung up from hanging by its energy, with a learned correction of at most 2 V (UseLearned), caught upright by a state feedback, then held there by a LinearMPC; the cart's drive is commanded in V, at most 10 V"
   model CartPendulum "A pendulum on a cart on a rail: the cart driven by a servo commanded in V, its friction viscous and dry, the pendulum's angle zero upright; masses and friction as identified on a laboratory cart pendulum (Chalupa and Bobal, 2008)"
     parameter Modelica.Units.SI.Mass CartMass = 4.0 "Cart mass";
     parameter Modelica.Units.SI.Mass PendulumMass = 0.36 "The pendulum's moving mass";
@@ -256,6 +256,8 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
       annotation(Placement(transformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}})));
     Nomosim.Interfaces.RealOutput Voltage "Servo command in V"
       annotation(Placement(transformation(origin = {100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 80}, extent = {{-3, -3}, {3, 3}})));
+    Nomosim.Interfaces.RealInput SwingCommand(start = 0) "The swing-up's command as sent, in V: SwingVoltage, or a learned controller's correction of it"
+      annotation(Placement(transformation(origin = {-100, -100}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -100}, extent = {{-3, -3}, {3, 3}})));
     Nomosim.Interfaces.RealOutput SwingVoltage "The swing-up's command in V"
       annotation(Placement(transformation(origin = {100, 50}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 50}, extent = {{-3, -3}, {3, 3}})));
     Nomosim.Interfaces.RealOutput BalanceVoltage "The catch's or the LinearMPC's command in V"
@@ -373,8 +375,8 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
       annotation(Line(points = {{87, -60}, {90, -60}, {90, 35}, {55, 35}, {55, 68}, {63, 68}}, color = {37, 99, 235}));
     connect(swingUp.Voltage, SwingVoltage)
       annotation(Line(points = {{-10, 70}, {0, 70}, {0, 95}, {95, 95}, {95, 50}, {100, 50}}, color = {37, 99, 235}));
-    connect(swingUp.Voltage, modeSwitch.u3)
-      annotation(Line(points = {{-10, 70}, {5, 70}, {5, 30}, {58, 30}, {58, 52}, {63, 52}}, color = {37, 99, 235}));
+    connect(SwingCommand, modeSwitch.u3)
+      annotation(Line(points = {{-100, -100}, {-104, -100}, {-104, -175}, {50, -175}, {50, 52}, {63, 52}}, color = {37, 99, 235}));
     connect(swingUp.Energy, Energy)
       annotation(Line(points = {{-10, 50}, {0, 50}, {0, 25}, {95, 25}, {95, -10}, {100, -10}}, color = {37, 99, 235}));
     connect(modeSignal.y, modeSwitch.u2)
@@ -415,12 +417,17 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
 
   parameter Modelica.Units.SI.Angle InitialAngleOffset = 0.05 "The pendulum's start: this far from hanging, to set the swing-up going";
   parameter Modelica.Units.SI.Voltage ActuatorVoltageLimit = 10 "The servo command's limit in V: 75 N at 7.5 N/V";
+  parameter Boolean UseLearned = true "The learned correction of the swing-up on; off: the swing-up as it is designed";
   CartPendulum plant(
     InitialAngle = Modelica.Constants.pi + InitialAngleOffset,
     VoltageLimit = ActuatorVoltageLimit) "The cart with its pendulum, hanging at the start"
     annotation(Placement(transformation(origin = {-55, 20}, extent = {{-22, -22}, {22, 22}})));
   SwingUpAndBalance control "Swing-up, catch, LinearMPC, every 20 ms"
     annotation(Placement(transformation(origin = {55, 20}, extent = {{-25, -25}, {25, 25}})));
+  Nomosim.Automation.Learned.MLPController learned(NIn = 6, H1 = 8, H2 = 8, XScale = {0.5, 1, 1, 1, 5, 3}, ResidualMax = if UseLearned then 2 else 0, YMin = -10, YMax = 10, Ts = 0.02) "A learned correction of the swing-up's command, at most 2 V either way: its weights trained by nomosim on this diagram (Learn); it sees the cart's position and speed, the angle's sine and cosine, its speed and the energy"
+    annotation(Placement(transformation(origin = {20, -100}, extent = {{-20, -12}, {20, 12}})));
+  Modelica.Blocks.Math.Sin sinAngle annotation(Placement(transformation(origin = {-30, -88}, extent = {{-6, -6}, {6, 6}})));
+  Modelica.Blocks.Math.Cos cosAngle annotation(Placement(transformation(origin = {-30, -108}, extent = {{-6, -6}, {6, 6}})));
   Modelica.Blocks.Sources.Constant target(k = 0) "Cart position to hold in m"
     annotation(Placement(transformation(origin = {-110, -70}, extent = {{-8, -8}, {8, 8}})));
   Nomosim.Interfaces.RealOutput Position "Cart position in m"
@@ -460,6 +467,16 @@ equation
     annotation(Line(points = {{80, 0}, {95, 0}, {95, -80}, {100, -80}}, color = {37, 99, 235}));
   connect(control.LMPCActive, LMPCActive)
     annotation(Line(points = {{80, -5}, {90, -5}, {90, -100}, {100, -100}}, color = {37, 99, 235}));
-  annotation(Diagram(coordinateSystem(extent = {{-125, -115}, {125, 95}})),
+  connect(plant.Position, learned.X[1]);
+  connect(plant.Velocity, learned.X[2]);
+  connect(plant.Angle, sinAngle.u);
+  connect(plant.Angle, cosAngle.u);
+  connect(sinAngle.y, learned.X[3]);
+  connect(cosAngle.y, learned.X[4]);
+  connect(plant.AngularVelocity, learned.X[5]);
+  connect(control.Energy, learned.X[6]);
+  connect(control.SwingVoltage, learned.Baseline);
+  connect(learned.Y, control.SwingCommand);
+  annotation(Diagram(coordinateSystem(extent = {{-125, -125}, {125, 95}})),
     experiment(StopTime = 30, Interval = 0.02));
 end InvertedPendulum;

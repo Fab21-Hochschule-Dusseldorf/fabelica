@@ -2973,7 +2973,7 @@ of the modeller. Increase nPorts to add an additional port.
     end CombustionChamber;
   end Thermal;
 
-  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive)"
+  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned)"
     package Drives "Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed"
       type InitialValue = enumeration(Closed "Closed", Open "Open") "A valve drive's position at the start";
 
@@ -4726,6 +4726,113 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -40}, {85, -40}}, color = {63, 63, 70}), Line(points = {{-10, -45}, {-10, 45}}, color = {161, 161, 170}), Line(points = {{-85, -25}, {-60, -20}, {-35, -5}, {-10, 10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-10, 10}, {20, 22}, {50, 26}, {85, 27}}, color = {37, 99, 235}, thickness = 0.5, pattern = LinePattern.Dash), Line(points = {{-85, 28}, {85, 28}}, color = {63, 63, 70}, pattern = LinePattern.Dot), Text(extent = {{-80, 55}, {-20, 35}}, textString = "LMPC"), Text(extent = {{15, 0}, {95, -30}}, textString = DynamicSelect("", String(Y, format = ".0f")), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LinearMPC;
     end Predictive;
+
+    package Learned "Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"
+      package Internal "What the learned controllers are made of"
+        function squash "tanh(x), written through exp (the code export has no tanh), its argument held within -20..20"
+          input Real x;
+          output Real y;
+        algorithm
+          y := 1 - 2/(exp(2*min(max(x, -20), 20)) + 1);
+        end squash;
+
+        function forward "A network's output: the observations x normalized, (x - mean)/scale, through two hidden layers of tanh, W1 and W2, to a linear output W3"
+          input Real x[:] "Observations";
+          input Real mean[size(x, 1)];
+          input Real scale[size(x, 1)];
+          input Real W1[:, size(x, 1)];
+          input Real B1[size(W1, 1)];
+          input Real W2[:, size(W1, 1)];
+          input Real B2[size(W2, 1)];
+          input Real W3[size(W2, 1)];
+          input Real B3;
+          output Real y "The network's output";
+        protected
+          Real h1[size(W1, 1)];
+          Real h2[size(W2, 1)];
+        algorithm
+          for i in 1:size(W1, 1) loop
+            h1[i] := B1[i];
+            for j in 1:size(x, 1) loop
+              h1[i] := h1[i] + W1[i, j]*(x[j] - mean[j])/max(scale[j], 1e-9);
+            end for;
+            h1[i] := squash(h1[i]);
+          end for;
+          for i in 1:size(W2, 1) loop
+            h2[i] := B2[i];
+            for j in 1:size(W1, 1) loop
+              h2[i] := h2[i] + W2[i, j]*h1[j];
+            end for;
+            h2[i] := squash(h2[i]);
+          end for;
+          y := B3;
+          for i in 1:size(W2, 1) loop
+            y := y + W3[i]*h2[i];
+          end for;
+        end forward;
+        model MLPTraining "MLPController with its weights as inputs: what a training compiles once and runs with each candidate's weights"
+          parameter Integer NIn = 1 "Number of observations, the elements of X";
+          parameter Integer H1 = 8 "Neurons of the first hidden layer";
+          parameter Integer H2 = 8 "Neurons of the second hidden layer";
+          input Real W1[H1, NIn] "The first hidden layer's weights: row i, neuron i's of each observation (normalized)";
+          input Real B1[H1] "The first hidden layer's biases";
+          input Real W2[H2, H1] "The second hidden layer's weights: row i, neuron i's of each neuron of the first";
+          input Real B2[H2] "The second hidden layer's biases";
+          input Real W3[H2] "The output's weights of the second hidden layer's neurons";
+          input Real B3 "The output's bias";
+          parameter Real XMean[NIn] = fill(0.0, NIn) "Each observation's middle: the network sees (X - XMean)/XScale";
+          parameter Real XScale[NIn] = fill(1.0, NIn) "Each observation's spread, above 0 (taken as 1e-9 at least): the network sees (X - XMean)/XScale";
+          parameter Real ResidualMax = 1 "The largest correction: Residual = ResidualMax*tanh(the network's output), in Baseline's unit";
+          parameter Real YMin = -1e10 "Lower limit of Y";
+          parameter Real YMax = 1e10 "Upper limit of Y";
+          parameter Real Ts(unit = "s") = 0.02 "Cycle time" annotation(Evaluate = true);
+          Interfaces.RealInput X[NIn] "Observations: what the network sees, X[1] .. X[NIn]" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));
+          Interfaces.RealInput Baseline "The output of the controller it corrects" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+          Interfaces.RealOutput Y(start = 0) "Baseline + Residual, within YMin..YMax" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+          discrete Real Residual(start = 0) "The correction, -ResidualMax..ResidualMax, each cycle";
+        protected
+          discrete Real x[NIn](each start = 0) "The observations as this cycle read them";
+        equation
+          when sample(0, Ts) then
+            x = X;
+            Residual = ResidualMax*squash(forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
+          end when;
+          Y = min(max(Baseline + Residual, YMin), YMax);
+          annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Ellipse(extent = {{-69, 37}, {-55, 23}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, 7}, {-55, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, -23}, {-55, -37}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 43}, {-7, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 19}, {-7, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -5}, {-7, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -29}, {-7, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 43}, {37, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 19}, {37, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -5}, {37, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -29}, {37, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{63, 7}, {77, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        end MLPTraining;
+      end Internal;
+
+      model MLPController "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+        parameter Integer NIn = 1 "Number of observations, the elements of X";
+        parameter Integer H1 = 8 "Neurons of the first hidden layer";
+        parameter Integer H2 = 8 "Neurons of the second hidden layer";
+        parameter Real W1[H1, NIn] = fill(0.0, H1, NIn) "The first hidden layer's weights: row i, neuron i's of each observation (normalized)";
+        parameter Real B1[H1] = fill(0.0, H1) "The first hidden layer's biases";
+        parameter Real W2[H2, H1] = fill(0.0, H2, H1) "The second hidden layer's weights: row i, neuron i's of each neuron of the first";
+        parameter Real B2[H2] = fill(0.0, H2) "The second hidden layer's biases";
+        parameter Real W3[H2] = fill(0.0, H2) "The output's weights of the second hidden layer's neurons";
+        parameter Real B3 = 0 "The output's bias";
+        parameter Real XMean[NIn] = fill(0.0, NIn) "Each observation's middle: the network sees (X - XMean)/XScale";
+        parameter Real XScale[NIn] = fill(1.0, NIn) "Each observation's spread, above 0 (taken as 1e-9 at least): the network sees (X - XMean)/XScale";
+        parameter Real ResidualMax = 1 "The largest correction: Residual = ResidualMax*tanh(the network's output), in Baseline's unit";
+        parameter Real YMin = -1e10 "Lower limit of Y";
+        parameter Real YMax = 1e10 "Upper limit of Y";
+        parameter Real Ts(unit = "s") = 0.02 "Cycle time" annotation(Evaluate = true);
+        Interfaces.RealInput X[NIn] "Observations: what the network sees, X[1] .. X[NIn]" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));
+        Interfaces.RealInput Baseline "The output of the controller it corrects" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y(start = 0) "Baseline + Residual, within YMin..YMax" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        discrete Real Residual(start = 0) "The correction, -ResidualMax..ResidualMax, each cycle";
+      protected
+        discrete Real x[NIn](each start = 0) "The observations as this cycle read them";
+      equation
+        when sample(0, Ts) then
+          x = X;
+          Residual = ResidualMax*Internal.squash(Internal.forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
+        end when;
+        Y = min(max(Baseline + Residual, YMin), YMax);
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Ellipse(extent = {{-69, 37}, {-55, 23}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, 7}, {-55, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, -23}, {-55, -37}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 43}, {-7, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 19}, {-7, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -5}, {-7, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -29}, {-7, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 43}, {37, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 19}, {37, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -5}, {37, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -29}, {37, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{63, 7}, {77, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end MLPController;
+    end Learned;
   end Automation;
 
   package Previews "The component library's short experiments, one per part (Previews.<its class>): not parts to place"

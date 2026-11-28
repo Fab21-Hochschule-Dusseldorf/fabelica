@@ -76,7 +76,7 @@ parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
 GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
-          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive)"', ["Drives", "Control", "Logic", "Instrumentation", "Sampled", "Predictive"])}
+          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned)"', ["Drives", "Control", "Logic", "Instrumentation", "Sampled", "Predictive", "Learned"])}
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
@@ -2219,6 +2219,98 @@ parts["Predictive"] = ('"Model predictive control: a controller that each cycle 
           MPC_DECLS, MPC_EQS, MPC_ICON, protected=MPC_PROTECTED),
     block("LinearMPC", "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: nomosim's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)",
           LMPC_DECLS, LMPC_EQS, LMPC_ICON, protected=LMPC_PROTECTED),
+])
+
+# Learned ------------------------------------------------------------------------------------------
+# A controller learned on its plant: a small neural network (two hidden layers of tanh) whose weights
+# are parameters, trained by nomosim (--mo-learn, the Learn tab) on the diagram it is placed in. A
+# correction of another controller's output, Baseline + Residual: with its weights at 0 it passes the
+# baseline. Internal.MLPTraining is its twin with the weights as inputs, which a training sets for
+# each run without compiling the model again.
+LEARNED_FUNCTIONS = """    package Internal "What the learned controllers are made of"
+      function squash "tanh(x), written through exp (the code export has no tanh), its argument held within -20..20"
+        input Real x;
+        output Real y;
+      algorithm
+        y := 1 - 2/(exp(2*min(max(x, -20), 20)) + 1);
+      end squash;
+
+      function forward "A network's output: the observations x normalized, (x - mean)/scale, through two hidden layers of tanh, W1 and W2, to a linear output W3"
+        input Real x[:] "Observations";
+        input Real mean[size(x, 1)];
+        input Real scale[size(x, 1)];
+        input Real W1[:, size(x, 1)];
+        input Real B1[size(W1, 1)];
+        input Real W2[:, size(W1, 1)];
+        input Real B2[size(W2, 1)];
+        input Real W3[size(W2, 1)];
+        input Real B3;
+        output Real y "The network's output";
+      protected
+        Real h1[size(W1, 1)];
+        Real h2[size(W2, 1)];
+      algorithm
+        for i in 1:size(W1, 1) loop
+          h1[i] := B1[i];
+          for j in 1:size(x, 1) loop
+            h1[i] := h1[i] + W1[i, j]*(x[j] - mean[j])/max(scale[j], 1e-9);
+          end for;
+          h1[i] := squash(h1[i]);
+        end for;
+        for i in 1:size(W2, 1) loop
+          h2[i] := B2[i];
+          for j in 1:size(W1, 1) loop
+            h2[i] := h2[i] + W2[i, j]*h1[j];
+          end for;
+          h2[i] := squash(h2[i]);
+        end for;
+        y := B3;
+        for i in 1:size(W2, 1) loop
+          y := y + W3[i]*h2[i];
+        end for;
+      end forward;
+%s    end Internal;
+"""
+MLP_WEIGHTS = (par("Real", "W1[H1, NIn]", "fill(0.0, H1, NIn)", "", "The first hidden layer's weights: row i, neuron i's of each observation (normalized)")
+    + par("Real", "B1[H1]", "fill(0.0, H1)", "", "The first hidden layer's biases")
+    + par("Real", "W2[H2, H1]", "fill(0.0, H2, H1)", "", "The second hidden layer's weights: row i, neuron i's of each neuron of the first")
+    + par("Real", "B2[H2]", "fill(0.0, H2)", "", "The second hidden layer's biases")
+    + par("Real", "W3[H2]", "fill(0.0, H2)", "", "The output's weights of the second hidden layer's neurons")
+    + par("Real", "B3", "0", "", "The output's bias"))
+def mlp_decls(weights):
+    return (par("Integer", "NIn", "1", "", "Number of observations, the elements of X")
+        + par("Integer", "H1", "8", "", "Neurons of the first hidden layer")
+        + par("Integer", "H2", "8", "", "Neurons of the second hidden layer")
+        + weights
+        + par("Real", "XMean[NIn]", "fill(0.0, NIn)", "", "Each observation's middle: the network sees (X - XMean)/XScale")
+        + par("Real", "XScale[NIn]", "fill(1.0, NIn)", "", "Each observation's spread, above 0 (taken as 1e-9 at least): the network sees (X - XMean)/XScale")
+        + par("Real", "ResidualMax", "1", "", "The largest correction: Residual = ResidualMax*tanh(the network's output), in Baseline's unit")
+        + par("Real", "YMin", "-1e10", "", "Lower limit of Y")
+        + par("Real", "YMax", "1e10", "", "Upper limit of Y")
+        + par("Real", "Ts", "0.02", "s", "Cycle time")[:-2] + " annotation(Evaluate = true);\n"
+        + '      Interfaces.RealInput X[NIn] "Observations: what the network sees, X[1] .. X[NIn]" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));\n'
+        + rin("Baseline", pin_l(-40), "", "The output of the controller it corrects")
+        + rout("Y", pin_r(0), "", "Baseline + Residual, within YMin..YMax").replace('RealOutput Y "', 'RealOutput Y(start = 0) "')
+        + '      discrete Real Residual(start = 0) "The correction, -ResidualMax..ResidualMax, each cycle";\n')
+MLP_EQS = """      when sample(0, Ts) then
+        x = X;
+        Residual = ResidualMax*Internal.squash(Internal.forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
+      end when;
+      Y = min(max(Baseline + Residual, YMin), YMax);
+"""
+def node(x, y): return ell("{{%s, %s}, {%s, %s}}" % (fmt(x - 7), fmt(y + 7), fmt(x + 7), fmt(y - 7)))
+MLP_COLS = [(-62, [30, 0, -30]), (-14, [36, 12, -12, -36]), (30, [36, 12, -12, -36]), (70, [0])]
+MLP_LINES = [line([(x0 + 7, y0), (x1 - 7, y1)], thick="0.25") for (x0, ys0), (x1, ys1) in zip(MLP_COLS, MLP_COLS[1:]) for y0 in ys0 for y1 in ys1]
+MLP_ICON = block_ic(*MLP_LINES, *[node(x, y) for x, ys in MLP_COLS for y in ys])
+MLP_DESC = "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+# (the observations copied whole each cycle, then handed to the network: the C export takes a
+# discrete array as a function's argument, not an array of inputs)
+MLP_X = '      discrete Real x[NIn](each start = 0) "The observations as this cycle read them";\n'
+MLP_TRAINING = block("MLPTraining", "MLPController with its weights as inputs: what a training compiles once and runs with each candidate's weights",
+    mlp_decls(re.sub(r'parameter Real (\S+(?: \S+)?) = [^"]+ "', r'input Real \1 "', MLP_WEIGHTS)), MLP_EQS.replace("Internal.", ""), MLP_ICON, protected=MLP_X)
+parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
+    LEARNED_FUNCTIONS % "".join("  " + l if l.strip() else l for l in MLP_TRAINING.splitlines(True)),
+    block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, MLP_ICON, protected=MLP_X),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

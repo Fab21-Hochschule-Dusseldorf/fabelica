@@ -100,6 +100,7 @@ nav:
           - Use a model predictive controller: how-to/model-predictive-control.md
           - Test an exported controller on a PLC: how-to/plc-in-the-loop.md
           - Run an APC beside a PLC: how-to/advanced-process-control.md
+          - Train a learned controller: how-to/learn-a-controller.md
           - Build a measurement chain: how-to/measurement-chains.md
           - Model heat losses, walls, radiators and rooms: how-to/heat-and-buildings.md
           - Use check valves, pressure reducers and filters: how-to/fittings.md

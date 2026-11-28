@@ -187,3 +187,22 @@ export interface Trace {
   /** drawn in the pane of this unit instead of its own (on the right axis there) */
   pane?: string;
 }
+
+/** A learned controller's training task (learn.rs's Task): the project's nomosim.json keeps it
+ *  under `learn`, by the diagram's file name. */
+export type LearnTask = {
+  block: string;
+  episode: number;
+  step?: number | null;
+  cost: { variable: string; target?: number; weight?: number }[];
+  limits?: { variable: string; min?: number | null; max?: number | null; weight?: number }[];
+  success?: { variable: string; min?: number | null; max?: number | null }[];
+  starts?: { name: string; min: number; max: number }[];
+  parameters?: { name: string; min: number; max: number }[];
+  scenarios?: number;
+  validation?: number;
+  seed?: number;
+  generations?: number;
+  population?: number;
+  sigma?: number;
+};

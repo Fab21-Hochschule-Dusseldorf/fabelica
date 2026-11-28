@@ -271,6 +271,21 @@ zeros (the Rosenbrock pencil's finite generalized eigenvalues), frequency respon
 response (the augmented matrix exponential), steady gain (H(jω→0)), a loop's gain and phase margins
 and Ms (L = −H at its point: negative feedback); a channel without effect there said, not drawn.
 
+**Learned controllers** (LearnPanel.tsx, learn.rs, `--mo-learn`): Nomosim.Automation.Learned.
+MLPController, Y = Baseline + ResidualMax tanh(a network of two tanh layers), its weights parameters;
+its twin Internal.MLPTraining has them as inputs. A training compiles the diagram once with the twin
+(`compile_learning`: a `LinPlan`'s `extra` declarations `input Real learn__W1[..]` and equations
+binding the block's weights to them), keeps a session per scenario on each worker (one per core,
+each serving its scenarios: a session costs seconds, a reset a millisecond; the reset restores the
+session's own inputs, so the weights are set after it) and runs CMA-ES (Hansen's, full covariance,
+its eigendecomposition by faer; a seeded SplitMix64) on the mean cost over the training's scenarios.
+Scenarios draw states' start values (start overrides) and parameters (parameter overrides: set when
+a session is made, lowered with it; a parameter that only sets a start value is folded at compile
+time and does not count). The result runs in scenarios of another seed beside the baseline (weights
+at 0). The task is the project's nomosim.json's `learn`, by file name. The block exports as GALEC
+does: its observations are copied into a discrete array each cycle (an array of inputs as a
+function's argument is refused by the C export, EL007), tanh is written through exp.
+
 **Component library** (MoCatalog.tsx, catalog.ts `rankClasses`): a Modelica diagram's classes as
 a tree of packages, the ones placed last first (localStorage), a search ranking them by the class's
 own name, its package path, its description (a library's base classes after its parts). The class
