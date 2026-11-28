@@ -117,6 +117,9 @@ def read_result(path, start, interval, times, own):
     """An OpenModelica result: each variable's values at the instants nomosim's samples are of (its
     first step ending at or after each time), and the whole series of the `own` signals, (time, {name: values})."""
     instants = [start + math.ceil((t - start) / interval - 1e-9) * interval for t in times]
+    # ponytail: the first row at or after an instant. OpenModelica leaves a grid row out now and then
+    # (after an event, 5 of 67 000 rows over the examples, none at a sample): the next row's values
+    # then; to interpolate once one falls on a sample
     with open(path, newline="") as f:
         rows = csv.reader(f)
         head = next(rows)
