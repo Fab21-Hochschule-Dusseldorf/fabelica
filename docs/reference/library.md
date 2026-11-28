@@ -122,7 +122,7 @@ In the group `Nomosim.Process`: The plant's process parts: the net's medium and 
 
 `Nomosim.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; nomosim writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 31 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 32 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -140,7 +140,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Nomosim.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 28 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 29 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -372,7 +372,7 @@ In the group `Nomosim.Process`: The plant's process parts: the net's medium and 
 
 `Nomosim.Process.Valves.Valve`: Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 13 more of the [examples](../examples/index.md).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 14 more of the [examples](../examples/index.md).
 
 Preview (`Nomosim.Previews.Valve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -404,7 +404,7 @@ Preview (`Nomosim.Previews.Valve`): Opening characteristic: Kv over the position
 
 `Nomosim.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 17 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 18 more of the [examples](../examples/index.md).
 
 Preview (`Nomosim.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -803,7 +803,7 @@ In the group `Nomosim.Process`: The plant's process parts: the net's medium and 
 
 `Nomosim.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 18 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 19 more of the [examples](../examples/index.md).
 
 Preview (`Nomosim.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -983,7 +983,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Nomosim.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 15 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 16 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2180,7 +2180,7 @@ In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), cont
 
 `Nomosim.Automation.Control.PIDController`: PID controller: Y = Kp\*(e + integral of e/Tn + Tv\*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic.
 
-See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [District heating line](../examples/heat-losses-and-buildings.md#districtheatingline), 6 more of the [examples](../examples/index.md).
+See the examples [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [District heating line](../examples/heat-losses-and-buildings.md#districtheatingline), 7 more of the [examples](../examples/index.md).
 
 Preview (`Nomosim.Previews.PIDController`): A set point step to 50 on a lag of 10 s: a P controller (Kp 2) settles a third below, a PI controller (Tn 10 s) reaches it.
 
@@ -2636,7 +2636,7 @@ Preview (`Nomosim.Previews.SensorLag`): A step through one lag of 10 s, and thro
 
 `Nomosim.Automation.Instrumentation.Transmitter`: Transmitter: the measured value U as a 4-20 mA signal, and back as the PLC reads it. Current: 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA beyond the range (NE 43's measuring signal); 0 mA while WireBreak, 22 mA while ShortCircuit. Y: the value the PLC works out from the current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43's failure signals); while it lasts Y is its last good value (a fault from the start: RangeLow, none was read), RangeLow or RangeHigh (FaultValue).
 
-See the examples [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy).
+See the examples [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter).
 
 Preview (`Nomosim.Previews.Transmitter`): A measured value rising past both ends of its range 0..20, a wire break from 14 s to 17 s: the current held within 3.8 and 20.5 mA beyond the range, 0 mA in the break, Y holding its last good value.
 
@@ -2663,7 +2663,7 @@ Preview (`Nomosim.Previews.Transmitter`): A measured value rising past both ends
 
 `Nomosim.Automation.Instrumentation.Noise`: Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each.
 
-See the examples [A tank to measure](../examples/tanks-and-levels.md#identtanktwin), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy).
+See the examples [A tank to measure](../examples/tanks-and-levels.md#identtanktwin), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter).
 
 Preview (`Nomosim.Previews.Noise`): Noise of a standard deviation of 1 and a correlation time of 1 s, by two seeds.
 
