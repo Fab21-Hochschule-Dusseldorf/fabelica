@@ -614,6 +614,8 @@ function TraceDialog() {
   const nz = items.flatMap((it) => (it.t === "text" && it.directive ? it.text.split("\n") : [])).map((l) => tokens(l.trim())).find((t) => /^\.noise$/i.test(t[0] ?? ""));
   const noiseUnit = (e: string) => (/^inoise/i.test(e) ? (/^i/i.test(nz?.[2] ?? "") ? "A" : "V") : /^i\(/i.test(nz?.[1] ?? "") ? "A" : "V") + "/√Hz";
   const [expr, setExpr] = useState("");
+  // (a Modelica run: its variables by their names, `tank.level`, and arithmetic over them; no node voltages)
+  const mo = isModelicaDoc(useS.getState().path);
   const submit = () => {
     const e = expr.trim();
     close();
@@ -635,14 +637,15 @@ function TraceDialog() {
   };
   return (
     <Modal title="Add Trace" onSubmit={submit}>
-      <Field label="Expression" hint="ngspice syntax and part currents, e.g. V(out)-V(in) · I(R1)-I(R2) · Ib(Q1) · P(R1)+P(R2) · db(V(out))">
+      <Field label="Expression" hint={mo ? "a variable of the model by its name, or arithmetic over them, e.g. tank.level · tank.T - 273.15 · lic101.Y/100"
+        : "ngspice syntax and part currents, e.g. V(out)-V(in) · I(R1)-I(R2) · Ib(Q1) · P(R1)+P(R2) · db(V(out))"}>
         <input data-autofocus list="vectors" className={FIELD} value={expr} onChange={(e) => setExpr(e.target.value)} />
       </Field>
       <datalist id="vectors">
         {/* (.net I(R1) V1: its two-port quantities) */}
         {twoPort.map((e) => <option key={e} value={e} />)}
         {vectors.filter((v) => v !== run?.scale).map((v) => (
-          <option key={v} value={raw ? v : /^[\w+\-.]+#branch$/.test(v) ? `i(${v.replace("#branch", "")})` : /^[\w+\-.]+$/.test(v) ? vexpr(v) : v} />
+          <option key={v} value={raw || mo ? v : /^[\w+\-.]+#branch$/.test(v) ? `i(${v.replace("#branch", "")})` : /^[\w+\-.]+$/.test(v) ? vexpr(v) : v} />
         ))}
       </datalist>
     </Modal>

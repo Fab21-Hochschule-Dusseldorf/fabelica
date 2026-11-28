@@ -4581,3 +4581,26 @@ fn a_start_tells_its_phases() {
     assert!(start_telling(&broken, None, &[], 0.0, false, None, |_| {}, Arc::new(move |p| to.lock().unwrap().push(p))).is_err());
     assert!(said.lock().unwrap().first() == Some(&"read") && !said.lock().unwrap().contains(&"build"), "{:?}", said.lock().unwrap());
 }
+
+/// A class's `defaultComponentName` and `defaultComponentPrefixes` (MLS 18.2) reach the editor,
+/// and a new component is written with its prefixes: the Fluid System is placed as
+/// `inner Modelica.Fluid.System system`, the one the fluid parts' `outer … system` find (issue #1).
+#[test]
+fn a_class_is_placed_as_its_default_component() {
+    let d = MoLib::for_dir(None, &[]).symbol("Modelica.Fluid.System").unwrap();
+    assert_eq!((d.default_name.as_str(), d.default_prefixes.as_str()), ("system", "inner"));
+    assert_eq!(MoLib::for_dir(None, &[]).symbol("Nomosim.Process.Vessels.StorageTank").unwrap().default_name, "");
+    // (an analog input of the diagram is placed for 0–100 %, as most are: issue #3)
+    assert_eq!(MoLib::for_dir(None, &[]).symbol("Nomosim.Interfaces.RealInput").unwrap().default_modifiers, "start = 0, min = 0, max = 100");
+    let mut items = load("model M\nend M;\n");
+    let attrs: std::collections::BTreeMap<String, String> = [("InstName", "system"), ("Prefixes", "inner")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    items.push(Item::Sym { extra: vec![], sym: "Modelica.Fluid.System".into(), x: 0, y: 0, rot: "R0".into(), attrs: attrs.into_iter().collect() });
+    let text = write(&items).unwrap();
+    assert!(text.contains("  inner Modelica.Fluid.System system annotation(Placement("), "{text}");
+    // (read back and written again: the prefix stays)
+    assert!(write(&load(&text)).unwrap().contains("inner Modelica.Fluid.System system"));
+    // (a prefix that is none is not written)
+    let mut odd = load("model M\nend M;\n");
+    odd.push(Item::Sym { extra: vec![], sym: "Modelica.Fluid.System".into(), x: 0, y: 0, rot: "R0".into(), attrs: [("InstName".to_string(), "s".to_string()), ("Prefixes".to_string(), "inner; x".to_string())].into_iter().collect() });
+    assert!(write(&odd).unwrap().contains("  inner Modelica.Fluid.System s annotation("));
+}

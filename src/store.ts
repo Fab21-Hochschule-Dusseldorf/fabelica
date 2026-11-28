@@ -88,6 +88,8 @@ export interface State {
    *  Modelica diagram's text is edited in `text` (null: not in that view); it becomes the
    *  diagram's items when the view is left, a run starts or the file is saved. */
   view: "diagram" | "text" | "icon";
+  /** The view Design had when it was left for Simulate or Real time: given back on the way back. */
+  designView: "diagram" | "text" | "icon";
   text: string | null;
   /** A Modelica model's icon being edited: `items` are its drawings meanwhile. The source it was
    *  read from, its graphics (as written; as a drawing where the editor can change one), the
@@ -271,7 +273,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", text: null, icon: null, faceplates: [], forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -479,7 +481,7 @@ export async function loadDoc(items: Item[], path: string | null, unwritten = fa
   docGen++; // (now: a run that answers while this loads is the old document's)
   // (its project's settings, or none: the coupling last used on this machine; Live mode is a
   // schematic's: a diagram's runs are started)
-  set({ mo: null, from: null, faceplates: [], forced: {}, linear: { runs: [], inputs: [], outputs: [] }, ...(await readProject(path)), moMode: "design", endless: false, view: "diagram", text: null, icon: null, ...(isModelicaDoc(path) && { live: false }) });
+  set({ mo: null, from: null, faceplates: [], forced: {}, linear: { runs: [], inputs: [], outputs: [] }, ...(await readProject(path)), moMode: "design", endless: false, view: "diagram", designView: "diagram", text: null, icon: null, ...(isModelicaDoc(path) && { live: false }) });
   await loadSymbols(items, dirOf(path), { fresh: true, force: true, mo: isModelicaDoc(path) }); // reopening reads edited symbols
   docGen++; // (and again: a run started while this loaded ran the old document)
   autoPlotted = new Set();
@@ -1113,7 +1115,15 @@ export async function setView(view: State["view"]) {
 export function setMoMode(moMode: State["moMode"]) {
   const s = get();
   if (moMode === s.moMode) return;
+  // (Simulate and Real time show the diagram; Design's own view, the Text view say, is kept
+  // and given back when Design comes back)
+  if (s.moMode === "design") set({ designView: s.view });
   if (s.view !== "diagram") void setView("diagram");
+  if (moMode === "design" && s.designView !== "diagram") {
+    const back = s.designView;
+    // (after the mode is set: setView asks for Design's)
+    queueMicrotask(() => void (get().moMode === "design" && setView(back)));
+  }
   // (the next run is the mode's; one under way goes on at its pace, which stays on show)
   const stopped = !moRunning(s);
   set({

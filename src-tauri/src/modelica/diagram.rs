@@ -279,10 +279,12 @@ pub(super) fn sym_place(x: i32, y: i32, rot: &str, attrs: &BTreeMap<String, Stri
 }
 
 /// A new component's declaration (`est`: its parameters to estimate, as `estimate(…)` holds them).
-fn new_comp(ty: &str, inst: &str, mods: &str, p: &Place, est: &str) -> String {
+fn new_comp(prefixes: &str, ty: &str, inst: &str, mods: &str, p: &Place, est: &str) -> String {
     let mods = if mods.is_empty() { String::new() } else { format!("({mods})") };
     let est = if est.is_empty() { String::new() } else { format!(", __nomosim(estimate({est}))") };
-    format!("{ty} {inst}{mods} annotation(Placement({}){est});", transformation(p))
+    // (a component's prefixes as its class asks for them, `inner`: only words that are prefixes)
+    let prefixes: String = prefixes.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| ["inner", "outer", "parameter", "constant", "discrete", "input", "output", "final", "replaceable"].contains(w)).map(|w| format!("{w} ")).collect();
+    format!("{prefixes}{ty} {inst}{mods} annotation(Placement({}){est});", transformation(p))
 }
 
 /// A component as written, patched where it changed: its placement, its modifiers, its name
@@ -433,7 +435,7 @@ pub fn write(items: &[Item]) -> Result<String, String> {
                 }
                 match extra.first().filter(|s| seen.insert(s.as_str())).and_then(|s| comp_text(it, s)) {
                     Some(text) => out += &text,
-                    None => comps.push(new_comp(sym, attrs.get("InstName").map_or("", |s| s), attrs.get("Modifiers").map_or("", |s| s), &sym_place(*x, *y, rot, attrs), attrs.get("Estimate").map_or("", |s| s))),
+                    None => comps.push(new_comp(attrs.get("Prefixes").map_or("", |s| s), sym, attrs.get("InstName").map_or("", |s| s), attrs.get("Modifiers").map_or("", |s| s), &sym_place(*x, *y, rot, attrs), attrs.get("Estimate").map_or("", |s| s))),
                 }
             }
             // (the same two ends twice: once; a copy with other ends: one more)

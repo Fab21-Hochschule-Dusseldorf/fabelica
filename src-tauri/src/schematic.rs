@@ -146,6 +146,16 @@ pub struct SymbolDef {
     /// those of its parameters that are of an enumeration (their values literals: shown by their own name)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enums: Vec<String>,
+    /// a Modelica class's `defaultComponentName` and `defaultComponentPrefixes` (MLS 18.2): the
+    /// name and prefixes a component of it is placed with (`inner Modelica.Fluid.System system`)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub default_name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub default_prefixes: String,
+    /// the modifiers a component of it is placed with in a diagram, as the class says
+    /// (`__nomosim(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub default_modifiers: String,
 }
 
 impl SymbolDef {

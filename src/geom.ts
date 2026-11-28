@@ -784,7 +784,8 @@ export function modelicaItems(prev: Item[], items: Item[], lib: Lib): Item[] {
   // (an LTspice part, pasted from a schematic: attributes a diagram's components do not have,
   // Value, SpiceModel …; not by its symbol, a class whose name an LTspice symbol has is still one)
   // (a component's own: its name, modifiers, scale, its icon's place kept, its parameters to estimate)
-  const spice = (it: Item) => it.t === "sym" && Object.keys(it.attrs).some((k) => !["InstName", "Modifiers", "MoScale", "MoIconStays", "Estimate"].includes(k));
+  // (Prefixes: a new one's `inner`, as its class asks to be placed)
+  const spice = (it: Item) => it.t === "sym" && Object.keys(it.attrs).some((k) => !["InstName", "Modifiers", "MoScale", "MoIconStays", "Estimate", "Prefixes"].includes(k));
   let its = items.filter((it) => it.t === "raw" || (it.t === "conn" && !twice(it)) || (it.t === "sym" && (had.has(it.sym) || !spice(it))));
   const names = new Set(its.flatMap((it) => (it.t === "sym" ? [it.attrs.InstName ?? ""] : [])));
   // (one the text still names, its Placement taken away in the Text view, say: not gone)

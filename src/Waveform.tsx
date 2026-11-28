@@ -8,7 +8,7 @@ import { useShallow } from "zustand/react/shallow";
 import { addTrace, ngspiceExpr, removeTrace, setPlot, setTracePane, setTraceRight, setYAxis, showFft, useS } from "./store";
 import { openMenu } from "./Menu";
 import { at, exprUnit, FFT_DEFAULT, FFT_WINDOWS, fftFreqs, fftSize, integrate, si, spectrum, unitTimes, xUnitOf, type FftWindow } from "./spice";
-import { keys } from "./lib/utils";
+import { cn, keys } from "./lib/utils";
 import type { Trace } from "./types";
 import { saveRaw, saveSvg, withLightTheme, xmlEscape } from "./svgExport";
 import { Polar, type Curve } from "./Nyquist";
@@ -184,6 +184,9 @@ const ticks = (v: (number | null)[], incr: number, unit: string, room: number) =
 };
 
 /** Linear interpolation of ys at x; NaN outside the data (a cursor from a longer previous run). */
+/** The readout's and the plot's least widths, px: the readout dragged within them. */
+const READOUT_MIN = 220, PLOT_MIN = 240;
+
 export const Waveform = memo(function Waveform() {
   const run = useS((s) => s.sim?.run);
   const traces = useS((s) => s.traces);
@@ -288,6 +291,28 @@ export const Waveform = memo(function Waveform() {
   const cplx = signals.some((t) => t.data!.im);
   const polarOn = ac && !!polar && cplx && !zero;
   const [fitted, refit] = useState(0); // (Reset zoom there: a new Polar)
+  // (the readout beside the plot: as wide as it was dragged, kept across sessions; a long
+  // trace's name gets its room)
+  const [side, setSide] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem("nomosim.readoutWidth"));
+      return v >= READOUT_MIN ? v : 340;
+    } catch {
+      return 340;
+    }
+  });
+  const sideDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget as HTMLElement, id = e.pointerId, room = el.parentElement!.clientWidth, right = el.parentElement!.getBoundingClientRect().right;
+    el.setPointerCapture(id);
+    let w = side;
+    const move = (ev: PointerEvent) => setSide((w = Math.round(Math.max(READOUT_MIN, Math.min(room - PLOT_MIN, right - ev.clientX)))));
+    const up = () => {
+      el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up), el.removeEventListener("pointercancel", up);
+      try { localStorage.setItem("nomosim.readoutWidth", String(w)); } catch { /* (a convenience) */ }
+    };
+    el.addEventListener("pointermove", move), el.addEventListener("pointerup", up), el.addEventListener("pointercancel", up);
+  };
   const steps = run?.steps ?? NO_STEPS;
   // (Nichols: the Bode panes' dB and phase series, curve by curve; Nyquist: re and im as they are)
   const nichols = useMemo<Curve[]>(() => {
@@ -553,7 +578,11 @@ export const Waveform = memo(function Waveform() {
           </div>
         )}
       </div>
-      <div className="flex w-[340px] shrink-0 flex-col border-l border-border bg-surface-panel text-xs">
+      {/* (drag: the readout wider or narrower; double-click: as it was) */}
+      <div onPointerDown={sideDrag} onDoubleClick={() => (setSide(340), (() => { try { localStorage.removeItem("nomosim.readoutWidth"); } catch { /* (a convenience) */ } })())}
+        title="Drag to resize · double-click: default width" role="separator" aria-orientation="vertical"
+        className="w-[5px] shrink-0 cursor-col-resize touch-none select-none border-l border-border hover:bg-selection/40" />
+      <div style={{ width: side }} className="flex shrink-0 flex-col bg-surface-panel text-xs">
         {win && (
           <div className="border-b border-border px-2 py-1 font-mono text-2xs text-text-secondary">
             Spectrum of {si(win.lo, "s")} … {si(win.hi, "s")}: {win.n} points, {FFT_WINDOWS[fftOpts.window].label} window, {fftOpts.lin ? "the amplitude (a sine of 1 V: 1 V)" : "dB of the amplitude (a sine of 1 V or 1 A: 0 dB)"}{win.curves > 1 ? "; of each step's curve as fetched for the plot (thinned: what lies above its points' Nyquist frequency folds in)" : ""} ·{" "}
@@ -657,13 +686,16 @@ const Readout = memo(function Readout({ traces, panes, xs, xUnit, plot, fixed, s
                 ((x) => ({ label: "Copy expression", hint: x, run: () => navigator.clipboard.writeText(x) }))(ngspiceExpr(t.expr)), // (P(R1) written out)
                 { label: `Remove ${t.label}`, danger: true, run: () => removeTrace(t.expr) },
               ]))}>
-              <td className="truncate pl-2 text-text">
-                <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: `var(--series-${t.slot + 1})` }} />
-                <span className={t.error ? "text-status-danger" : ""}>{t.label}</span>
-                {panes.some((p) => p.series.some((s) => s.t === t && scaleOf(p, s) === "y2")) && <span className="ml-1 text-text-tertiary" title="on the right axis">⇥</span>}
-                <button className="row-actions ml-1 align-middle text-text-tertiary hover:text-text-strong" aria-label={`Remove ${t.label}`} onClick={() => removeTrace(t.expr)}>
-                  <X className="inline h-3 w-3" />
-                </button>
+              <td className="pl-2 text-text">
+                {/* (a long name is cut, not the remove button after it: that stays at the cell's end) */}
+                <div className="flex min-w-0 items-center">
+                  <span className="mr-1.5 inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: `var(--series-${t.slot + 1})` }} />
+                  <span className={cn("min-w-0 truncate", t.error && "text-status-danger")}>{t.label}</span>
+                  {panes.some((p) => p.series.some((s) => s.t === t && scaleOf(p, s) === "y2")) && <span className="ml-1 shrink-0 text-text-tertiary" title="on the right axis">⇥</span>}
+                  <button className="row-actions ml-auto shrink-0 pl-1 text-text-tertiary hover:text-text-strong" aria-label={`Remove ${t.label}`} onClick={() => removeTrace(t.expr)}>
+                    <X className="inline h-3 w-3" />
+                  </button>
+                </div>
               </td>
               <td className="truncate text-right text-text-secondary" title={named(hover)}>{val(hover)}</td>
               <td className="truncate text-right" title={named(a)}>{val(a)}</td>

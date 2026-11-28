@@ -6,6 +6,7 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import type { Item, MoShape, Shape, SymbolDef } from "./types";
 import { dynamicRefs, dynamicShapes, hasVisibility } from "./moexpr";
 import { invoke } from "@tauri-apps/api/core";
+import { message } from "@tauri-apps/plugin-dialog";
 import {
   autoPlace, autoRoute, box, connectivity, connPins, connShape, defOf, instPins, moveSegment, pairs, pinNear, squareLine, scaleOf, pinLine, portOf, arcSpan, dragPlan, mirror, modelSub, outline, pins, prefixOf, rotate, dropZeroWires, dropZeroWiresKeepSel, GRID, hit, isNet, isShape, partCurrent, labelRect, leftLabels, matrix, shifted, snap, symBox,
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
@@ -861,7 +862,12 @@ export const Schematic = memo(function Schematic() {
       const last = it.sym.split(".").pop()!;
       // (a connector, the diagram's own signal: small beside the components)
       const def = defOf(lib, it), small: Record<string, string> = def?.pins.length === 1 && !def.pins[0].name ? { MoScale: "0.3 0.3" } : {};
-      return { ...it, x, y, attrs: { InstName: nextInst(items, last[0].toLowerCase() + last.slice(1)), ...small, ...it.attrs } };
+      // (as its class asks to be placed: `inner Modelica.Fluid.System system`, the one name the
+      // fluid parts' `outer … system` find; placeable() keeps it from being placed twice)
+      const own: Record<string, string> | null = def?.default_name ? { InstName: def.default_name, ...(def.default_prefixes ? { Prefixes: def.default_prefixes } : {}) } : null;
+      // (and with the modifiers its class gives a new one: an analog input `start = 0, min = 0, max = 100`)
+      const mods: Record<string, string> = def?.default_modifiers ? { Modifiers: def.default_modifiers } : {};
+      return { ...it, x, y, attrs: { ...(own ?? { InstName: nextInst(items, last[0].toLowerCase() + last.slice(1)) }), ...small, ...mods, ...it.attrs } };
     }
     if (it.t === "sym" && !it.attrs.InstName) {
       const def = defOf(lib, it);
@@ -974,7 +980,9 @@ export const Schematic = memo(function Schematic() {
     } else if (tool.k === "shape") {
       drag.current = { k: "shape", kind: tool.kind, start: g, end: g, base: items };
     } else if (tool.k === "place") {
-      commit([...items, placed(tool.item, g)]);
+      const it = placed(tool.item, g), why = placeable(items, it);
+      if (why) return void (useS.setState({ tool: { k: "select" } }), message(why, { title: "nomosim" }));
+      commit([...items, it]);
     } else if (tool.k === "paste") {
       const out = pasteNamed.map((it) => shifted(it, g[0], g[1])); // (here, selected)
       commit([...items, ...out], out.map((_, k) => items.length + k));
@@ -1329,8 +1337,9 @@ export const Schematic = memo(function Schematic() {
     const item: Item = { t: "sym", sym: name, x: 0, y: 0, rot: "R0", attrs: value != null ? { Value: value } : {} };
     await loadSymbols([item]);
     if (moDoc) usedMo(name);
-    const now = useS.getState().items;
-    commit([...now, placed(item, at)], [now.length]);
+    const now = useS.getState().items, it = placed(item, at), why = placeable(now, it);
+    if (why) return void message(why, { title: "nomosim" });
+    commit([...now, it], [now.length]);
   };
   // the quick search: a double-click on an empty spot, a part found by
   // typing placed there
@@ -1590,6 +1599,16 @@ export const Schematic = memo(function Schematic() {
 });
 
 /** What a class dragged from the library panel carries (its full name). */
+/** Why `it` is not to be placed among `items` (none: it is): a class placed as `inner` under its
+ *  default name (the Fluid System) once only, the outer declarations of the parts refer to that one. */
+function placeable(items: Item[], it: Item): string | null {
+  if (it.t !== "sym" || !/\binner\b/.test(it.attrs.Prefixes ?? "")) return null;
+  const name = it.attrs.InstName;
+  return items.some((x) => x.t === "sym" && x.attrs.InstName === name)
+    ? `This diagram has its ${name} already: the parts that use it refer to the one inner ${name}, and a second one would be none of theirs.`
+    : null;
+}
+
 export const CLASS_DRAG = "application/x-nomosim-class";
 
 /** SPICE parts the quick search offers before anything is typed. */

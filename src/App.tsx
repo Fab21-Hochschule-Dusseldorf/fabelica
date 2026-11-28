@@ -516,9 +516,10 @@ export function App() {
   const pz = view === "pz";
   const moDoc = isModelicaDoc(s.path), drawing = moDoc && s.moMode === "design";
   const showWave = (view === "plot" || pz) && !drawing; // (a diagram being drawn: the canvas alone)
-  const simOnly = moDoc && s.moMode === "simulate" && s.view === "diagram"; // (Simulate: no diagram, the plot instead)
   // (the plot in a window of its own: it asks for what to show; closed, the plot is here again)
   const [plotOut, setPlotOut] = useState(false);
+  // (Simulate: no diagram, the plot instead; the plot in a window of its own: the diagram here)
+  const simOnly = moDoc && s.moMode === "simulate" && s.view === "diagram" && !plotOut;
   // (the linear analysis in a window of its own: sent the diagram and run; closed, back here)
   const linearOut = useLinearOut();
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
@@ -772,9 +773,12 @@ export function App() {
           <ToolbarButton label="Coupling of a run: off, OPC UA (as a server, or as a client of a PLC), or PROFINET (stations of a pn-device-sim)" icon={<Network />} pressable active={s.coupling.mode !== "off"} disabled={s.moLive}
             onClick={() => useS.setState({ dialog: { k: "coupling" } })}>{s.coupling.mode === "server" ? `Server :${s.coupling.port}` : s.coupling.mode === "client" ? "Client" : s.coupling.mode === "profinet" ? "PROFINET" : undefined}</ToolbarButton>
           <ToolbarButton label="Snapshot: keep the run's state now, to start a run from it" icon={<Camera />} disabled={!s.moOn} onClick={() => void moSnapshot()} />
+          </>)}
+          {/* (Simulate and Real time: the plot in a window of its own, the diagram where it was) */}
+          {s.moMode !== "design" && (
           <ToolbarButton label="The plot in a window of its own (the diagram gets the room)" icon={<PictureInPicture2 />} pressable active={plotOut}
             onClick={() => void invoke("plot_window", { title: `${s.path ? fileName(s.path) : "nomosim"} — plot` })} />
-          </>)}
+          )}
           {/* (a snapshot starts a run of either mode: chosen where it applies) */}
           {s.moMode !== "design" && !!s.snapshots.length && (
             <select aria-label="Start a run from" title="What the next run starts from" value={s.from ?? -1} disabled={s.moLive} onChange={(e) => useS.setState({ from: Number(e.target.value) < 0 ? null : Number(e.target.value) })}
@@ -827,7 +831,7 @@ export function App() {
 
       <AnalysisTabs />{/* outside mainRef: the splitter measures from the waveform pane's top */}
       <div ref={mainRef} className="flex min-h-0 flex-1 flex-col">
-        {showWave && !simOnly && !(plotOut && s.moMode === "realtime") && (
+        {showWave && !simOnly && !(plotOut && s.moMode !== "design") && (
           <>
             <div style={{ height: `${(moDoc && s.moMode === "realtime" ? Math.min(split, 0.18) : split) * 100}%` }} className="min-h-0">{/* (real time: a trend above the diagram, which is what is watched and steered) */}{pz ? <PoleZero run={s.sim!.run!} /> : <Waveform key={`${mode}:${plotKind(s.sim)}`} />}</div>
             <div onPointerDown={startSplit} className="h-[5px] shrink-0 cursor-row-resize touch-none select-none border-y border-border bg-surface-panel-head hover:bg-selection/40" />

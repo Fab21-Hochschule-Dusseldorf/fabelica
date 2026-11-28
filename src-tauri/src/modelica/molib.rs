@@ -866,6 +866,13 @@ impl MoLib {
         let c = self.find(&q)?;
         let desc = c.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
         let mut d = SymbolDef { name: crate::schematic::sym_key(name), desc, ..Default::default() };
+        // (the name and prefixes a component of it is placed with, as the class says: MLS 18.2)
+        let own = parse_value(&format!("annotation({})", c.annotation.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", ")));
+        let text = |k: &str| match own.get(k) { Some(V::Str(s)) => s.clone(), _ => String::new() };
+        (d.default_name, d.default_prefixes) = (text("defaultComponentName"), text("defaultComponentPrefixes"));
+        if let Some(V::Str(m)) = own.get("__nomosim").and_then(|n| n.get("placedWith")) {
+            d.default_modifiers = m.clone();
+        }
         self.draw(&q, &ROOT, &mut d, 0);
         // (a class without an icon of its own, a diagram of the folder say: a box with its name,
         // its connectors on it)

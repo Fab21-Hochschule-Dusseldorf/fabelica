@@ -52,7 +52,7 @@ A net without a NetMedium keeps each part's own medium: constant-property water 
 Another Modelica.Media package is set by typing the line into the NetMedium's **Other modifiers**, for example `redeclare package Medium = Modelica.Media.Water.StandardWater`.
 
 !!! note "The system"
-    A diagram with Modelica.Fluid parts needs `inner Modelica.Fluid.System system` (gravity, ambient pressure and temperature). nomosim's examples have it as their first component; in a new diagram, write it in the **Text** view below the `model` line:
+    A diagram with Modelica.Fluid parts needs `inner Modelica.Fluid.System system` (gravity, ambient pressure and temperature). nomosim's examples have it as their first component; in a new diagram, place **Modelica.Fluid.System** from the Component Library: it is placed as `inner … system`, as its class asks, and only once. In the **Text** view it is this line below the `model` line:
 
     ```modelica
       inner Modelica.Fluid.System system annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));

@@ -44,6 +44,11 @@ export interface SymbolDef {
   params?: [string, string, string][];
   /** those of its parameters that are of an enumeration (their values literals) */
   enums?: string[];
+  /** a Modelica class's `defaultComponentName` and `defaultComponentPrefixes`: what a component of it is placed as */
+  default_name?: string;
+  default_prefixes?: string;
+  /** the modifiers a component of it is placed with, as the class says (`__nomosim(placedWith = …)`) */
+  default_modifiers?: string;
 }
 
 /** A shape of a Modelica icon (modelica.rs): `line`/`poly` points, `rect`/`ellipse`/`text` the two
