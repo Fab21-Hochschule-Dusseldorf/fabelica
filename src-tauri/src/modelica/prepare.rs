@@ -324,6 +324,8 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     // (its `uses` against the libraries loaded: another version, a library not there; a package
     // of the diagram's own folder is there)
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
+    // (a loaded library made for another Standard Library: its classes will not compile)
+    found.extend(library_misfits(libs).into_iter().map(|message| Finding { inst: String::new(), pin: String::new(), error: false, message }));
     found
 }
 
@@ -636,6 +638,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let added = insert(&mut src, &decls, &eqs)?;
     let prefix = if nomosim_lib_in(libs).is_some() { "" } else { NOMOSIM_LIB };
     let forces = forces.into_iter().map(|(_, to, b)| (to, b)).chain(value_forces.into_iter().filter(|_| !library)).collect();
+    // (said after a compile that fails: a loaded library made for another Standard Library is the
+    // likely reason for a list of names not found)
+    broken.extend(library_misfits(libs));
     Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, prefix, forces })
 }
 

@@ -321,7 +321,9 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // (too many values to record: said before the run before is stopped)
             let n = s.variable_names().len() + inputs.iter().filter(|i| !s.variable_names().contains(&i.0)).count();
             if !endless && ((stop - t0) / dt + 1.0) * n as f64 > MAX_VALUES as f64 {
-                return Err(format!("experiment: {} steps of {n} variables are too many to record (StopTime {stop}, Interval {dt})", ((stop - t0) / dt) as u64));
+                // (what would fit, said: the Interval is what records, not what the solver steps by)
+                let fits = (stop - t0) * n as f64 / MAX_VALUES as f64;
+                return Err(format!("experiment: {} steps of {n} variables are too many to record (StopTime {stop}, Interval {dt}): an Interval of {} s or more fits", ((stop - t0) / dt) as u64, num(fits * 1.01)));
             }
             {
                 let _one = STARTING.lock().unwrap_or_else(|e| e.into_inner());

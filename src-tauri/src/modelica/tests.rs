@@ -4362,6 +4362,24 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     // (a model without an annotation: what a class after it in the file says is not its)
     let two = "model M\n  Lib.A a;\nend M;\nmodel Later\n  annotation(uses(Lib(version = \"1.0.0\")), experiment(StopTime = 7));\nend Later;\n";
     assert!(uses_of(two).is_empty() && version_findings(two, &[root.clone()], &|_| false).is_empty());
+    // (a library that says it is made for another Standard Library: said in a sentence, at a
+    // failed compile and among the diagram's findings; one made for ours: nothing)
+    let old = root.with_extension("msl3");
+    std::fs::create_dir_all(old.join("OldLib")).unwrap();
+    std::fs::write(old.join("OldLib/package.mo"), "within;\npackage OldLib\n  model A\n    Modelica.SIunits.Length x = 1;\n  end A;\n  annotation(version = \"2.0\", uses(Modelica(version = \"3.2.3\")));\nend OldLib;\n").unwrap();
+    let said = library_misfits(&[old.clone(), root.clone()]);
+    assert!(said.len() == 1 && said[0].starts_with("the library OldLib 2.0 is made for the Modelica Standard Library 3.2.3; nomosim brings 4.1.0"), "{said:?}");
+    let failed = check_model("model M\n  OldLib.A a;\nend M;\n", None, &[old.clone()]).unwrap_err();
+    assert!(failed.iter().any(|p| p.message.contains("is made for the Modelica Standard Library 3.2.3")), "{failed:?}");
+    assert!(library_problems(&old).iter().any(|p| p.contains("made for the Modelica Standard Library 3.2.3")));
+    // (a library with a file that does not parse: said when it is read, with the file's name)
+    std::fs::create_dir_all(old.join("Broken")).unwrap();
+    std::fs::write(old.join("Broken/package.mo"), "within;\npackage Broken\nend Broken;\n").unwrap();
+    std::fs::write(old.join("Broken/Bad.mo"), "within Broken;\nmodel Bad\n  Real x = ;\nend Bad;\n").unwrap();
+    let problems = library_problems(&old);
+    assert!(problems.iter().any(|p| p.contains("Bad.mo")), "{problems:?}");
+    assert!(library_problems(&root.join("Other")).is_empty());
+    let _ = std::fs::remove_dir_all(&old);
     // the versions a model's text names, written as its `uses` and read back
     let plain = "model M\n  Lib.A a;\n  Nomosim.Automation.Control.PIDController c;\n  Modelica.Blocks.Sources.Constant k(k = 1);\nend M;\n";
     let uses = uses_for(plain, &[root.clone()]);

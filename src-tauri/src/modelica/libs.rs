@@ -213,6 +213,9 @@ pub struct Package {
     /// the versions it stands in for as it is (`conversion(noneFromVersion = …)`)
     #[serde(skip)]
     pub none_from: Vec<String>,
+    /// the libraries it says it is made for, with their versions (its own `uses`)
+    #[serde(skip)]
+    pub uses: Vec<(String, String)>,
 }
 
 /// A folder's or file's name as a package's: `Name 1.2.3` is Name at 1.2.3 (MLS 13.4.1).
@@ -229,7 +232,7 @@ fn version_key(v: &str) -> Vec<u64> {
 }
 
 /// A package's own name, and the version and the versions stood in for that its annotation gives.
-fn annotated(file: &Path) -> (Option<String>, String, Vec<String>) {
+fn annotated(file: &Path) -> (Option<String>, String, Vec<String>, Vec<(String, String)>) {
     let Some(d) = parsed(file) else { return Default::default() };
     let Some((class, c)) = d.classes.iter().next() else { return Default::default() };
     // (its arguments as one call's: `version = "1.0.0"` is none of [annotation]'s graphics and calls)
@@ -239,7 +242,11 @@ fn annotated(file: &Path) -> (Option<String>, String, Vec<String>) {
         Some(V::Call(_, args)) => args.iter().filter(|(n, _)| n == "noneFromVersion").filter_map(|(_, v)| text(v)).collect(),
         _ => vec![],
     };
-    (Some(class.clone()), a.get("version").and_then(text).unwrap_or_default(), none_from)
+    let uses = match a.get("uses") {
+        Some(V::Call(_, args)) => args.iter().filter_map(|(n, v)| v.get("version").and_then(text).map(|v| (n.clone(), v))).collect(),
+        _ => vec![],
+    };
+    (Some(class.clone()), a.get("version").and_then(text).unwrap_or_default(), none_from, uses)
 }
 
 /// The package a folder with a `package.mo`, or a `.mo` file, is.
@@ -250,10 +257,10 @@ fn package_at(path: &Path) -> Option<Package> {
     }
     let stem = if path.is_dir() { path.file_name() } else { path.file_stem() }?.to_string_lossy().into_owned();
     let (name, named) = versioned(&stem);
-    let (class, version, none_from) = annotated(&file);
+    let (class, version, none_from, uses) = annotated(&file);
     // (its name is its class's: an installed repository that is a package itself is in a folder
     // named by its tag; the folder's or file's name where the file does not parse)
-    Some(Package { name: class.unwrap_or_else(|| name.to_string()), version: named.map_or(version, str::to_string), path: path.to_path_buf(), none_from })
+    Some(Package { name: class.unwrap_or_else(|| name.to_string()), version: named.map_or(version, str::to_string), path: path.to_path_buf(), none_from, uses })
 }
 
 /// The packages of a library folder: the folder itself if it is one, else those in it (and
@@ -385,7 +392,7 @@ fn bundled_nomosim() -> Package {
     static ONE: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
     ONE.get_or_init(|| {
         let root = nomosim_root();
-        package_at(&root.join("Nomosim")).unwrap_or(Package { name: "Nomosim".into(), version: String::new(), path: root, none_from: vec![] })
+        package_at(&root.join("Nomosim")).unwrap_or(Package { name: "Nomosim".into(), version: String::new(), path: root, none_from: vec![], uses: vec![] })
     })
     .clone()
 }
@@ -458,6 +465,39 @@ pub fn version_findings(src: &str, folders: &[PathBuf], known: &dyn Fn(&str) -> 
             (true, false) => format!("this model is made for {} {}; loaded is {} {} (Modelica Libraries…)", u.name, u.wanted, u.name, u.loaded),
         },
     }).collect()
+}
+
+/// The loaded libraries that say they are made for another Standard Library than the one nomosim
+/// brings, by its first number (`uses(Modelica(version = "3.2.3"))` against 4.1.0): between those
+/// the Standard Library renamed what every library uses (`Modelica.SIunits` is
+/// `Modelica.Units.SI`), so such a library's classes do not compile, and what the compiler then
+/// says is a long list of names it does not find. Said in one sentence each.
+pub fn library_misfits(folders: &[PathBuf]) -> Vec<String> {
+    let ours = packages_in(msl_dir()).into_iter().find(|p| p.name == "Modelica").map(|p| p.version).unwrap_or_default();
+    let major = |v: &str| version_key(v).first().copied();
+    loaded_roots(folders).iter().filter_map(|r| package_at(r)).filter_map(|p| {
+        let made_for = p.uses.iter().find(|(n, _)| n == "Modelica").map(|(_, v)| v.clone())?;
+        (major(&made_for).is_some() && major(&made_for) != major(&ours)).then(|| {
+            format!("the library {}{} is made for the Modelica Standard Library {made_for}; nomosim brings {ours}, in which many of the names it uses are others: its classes will not compile (a version of it for the Standard Library {} is needed)",
+                p.name, if p.version.is_empty() { String::new() } else { format!(" {}", p.version) }, major(&ours).map_or(ours.clone(), |m| m.to_string()))
+        })
+    }).collect()
+}
+
+/// What stands in the way of using the library in folder `folder`, found by reading it as the
+/// compiler does (every package of it: a file that does not parse, a layout it refuses) and by
+/// what it says it is made for ([library_misfits]); none: it reads. The compiler's cache of the
+/// library is written by this, so its first use starts faster.
+pub fn library_problems(folder: &Path) -> Vec<String> {
+    let mut out = library_misfits(&[folder.to_path_buf()]);
+    for root in loaded_roots(&[folder.to_path_buf()]) {
+        if let Err(e) = rumoca_compile::source_roots::parse_source_root_with_cache(&root) {
+            // (the compiler's words, their first lines: the file and the place are in them)
+            let said: Vec<String> = format!("{e:#}").lines().map(str::trim_end).filter(|l| !l.is_empty()).take(6).map(str::to_string).collect();
+            out.push(said.join("\n").replace(&format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR), ""));
+        }
+    }
+    out
 }
 
 /// The libraries a project or the user lists that are not there: a library of GitHub's not

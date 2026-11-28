@@ -96,11 +96,13 @@ export function MoLibrariesDialog() {
     const entry = github(a.source, a.version!);
     const there = list?.libraries.some((l) => l.entry === entry && !l.missing);
     const at = useS.getState().path;
-    if (!there) await invoke("mo_library_install", { entry });
+    // (installed, and read once as the compiler reads it: what stands in the way of using it is said here)
+    const problems = there ? [] : await invoke<string[]>("mo_library_install", { entry });
     // (the dialog closed and another diagram in this window meanwhile: installed, not listed in that one's project)
     if (useS.getState().path !== at) return;
     await change(a.scope, a.replace ? { replace: [a.replace, entry] } : { add: entry });
     setAsking(null);
+    if (problems.length) throw `${a.source} ${a.version} is installed, but:\n${problems.join("\n")}`;
   });
   const remove = async (l: Library) => {
     const scope = l.scope as "project" | "user";

@@ -33,6 +33,8 @@ Its packages appear in the Library panel and the Component Library, after the fo
 
 ![The library installed: its packages and versions, where it comes from](../img/modelica-libraries/3-installed.png)
 
+At the install nomosim reads the library once as the compiler does, and says what stands in the way of using it, if anything: a file the compiler cannot read, or a library made for another Modelica Standard Library than the 4.1.0 nomosim brings (its `uses` annotation says which; a library for the Standard Library 3 names what 4 has renamed, so its classes do not compile, and a version of it for 4 is what is needed). The library is installed all the same.
+
 nomosim downloads the repository at that version once and keeps its Modelica packages, with its license and readme files, on this computer: every project that lists the library at that version uses the same copy. The project's `nomosim.json` holds the entry as `github:owner/repository@version`, so the project names exactly what it needs.
 
 !!! note "A project from someone else"

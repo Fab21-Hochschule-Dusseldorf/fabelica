@@ -25,7 +25,7 @@ nomosim -h | --help
 | `--mo-text` | prints, as JSON, the Modelica text nomosim compiles for a diagram (`text`) and the name of the model in it (`model`): the diagram with its open inputs given their values and the classes of its folder it places, to give another Modelica tool the same model (beside the Nomosim library and the Modelica Standard Library, which are not in it). A run's text has switches that force signals by hand (inputs named `force__…`, off unless set); `--unforced` leaves them out |
 | `--apc` | runs an APC application beside its PLC until stopped ([Run an APC beside a PLC](../how-to/advanced-process-control.md)): a line a cycle on stderr |
 | `--lib DIR` | a library folder for the diagram, as the project's (a `Nomosim` library in it replaces the one nomosim brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `nomosim.json`, not your list for every project |
-| `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON |
+| `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON, and under `problems` what stands in the way of using it (it is read once as the compiler reads it) |
 | `--version` (`-V`), `--help` (`-h`) | print the version or a short usage and exit, without a window |
 
 On macOS the program is `nomosim.app/Contents/MacOS/nomosim`.

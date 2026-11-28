@@ -619,9 +619,10 @@ async fn mo_library_versions(source: String) -> Result<(String, Option<String>, 
 }
 
 /// A library of GitHub's (`github:owner/repo@ref`) downloaded and installed, for every project
-/// that lists it; every window's libraries anew.
+/// that lists it; every window's libraries anew. What it gives back: what stands in the way of
+/// using the library, if anything ([modelica::library_problems]): it is installed all the same.
 #[tauri::command]
-async fn mo_library_install(app: tauri::AppHandle, entry: String) -> Result<(), String> {
+async fn mo_library_install(app: tauri::AppHandle, entry: String) -> Result<Vec<String>, String> {
     use tauri::Emitter;
     let g = modelica::github_entry(&entry).ok_or_else(|| format!("{entry}: not a library of GitHub's (github:owner/repository@version)"))?;
     // (one at a time: another window's install of the same library waits, and finds it there)
@@ -634,7 +635,10 @@ async fn mo_library_install(app: tauri::AppHandle, entry: String) -> Result<(), 
         modelica::github_install(&modelica::library_store(), &g).await?;
     }
     let _ = app.emit("libraries-changed", ());
-    Ok(())
+    // (read once as the compiler reads it: what stands in the way of using it is said at the
+    // install, not by the first model that places a class of it)
+    let folder = modelica::github_folder(&entry).unwrap_or_default();
+    blocking(move || modelica::library_problems(&folder)).await
 }
 
 /// An installed library of GitHub's deleted from this computer (a project that lists it shows
@@ -2504,16 +2508,26 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         };
         // (--signals: the model's own variables, what its diagram shows at its boundary; a model
         // without any, its first 30 by name)
+        let listed = rest.is_empty() && flags.iter().any(|f| f == "--signals");
         let mut rest = rest.clone();
-        if rest.is_empty() && flags.iter().any(|f| f == "--signals") {
+        if listed {
             let mut all: Vec<&String> = names.iter().filter(|n| !n.starts_with('$') && n.as_str() != "time").collect();
             all.sort();
-            let own: Vec<&String> = all.iter().copied().filter(|n| !n.contains('.')).collect();
-            rest = if own.is_empty() { all.into_iter().take(30).cloned().collect() } else { own.into_iter().cloned().collect() };
+            // (those a plot's expression can name: a clocked model's own `firstTick` is none, and
+            // a model whose only own variables are such has its first 30 by name as one without any)
+            let named = |n: &&String| matches!(modelica::trace(n, id, None), Some(Ok(_)));
+            let own: Vec<&String> = all.iter().copied().filter(|n| !n.contains('.')).filter(named).collect();
+            rest = if own.is_empty() { all.into_iter().filter(named).take(30).cloned().collect() } else { own.into_iter().cloned().collect() };
         }
         let mut values = serde_json::Map::new();
+        // (--signals: a variable whose name is not one a plot's expression can name, a clocked
+        // model's `firstTick`, is left out, not the run's failure)
         for e in &rest {
-            let (x, y) = modelica::trace(e, id, None).ok_or("no run")??;
+            let traced = modelica::trace(e, id, None).ok_or("no run")?;
+            let (x, y) = match traced {
+                Err(_) if listed => continue,
+                t => t?,
+            };
             let v: Vec<f64> = times.iter().map(|t| y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]).collect();
             values.insert(e.clone(), v.into());
         }
@@ -2734,7 +2748,8 @@ fn main() {
         let got = tauri::async_runtime::block_on(async {
             let g = modelica::github_entry_for(&std::env::args().nth(k + 1).ok_or("usage: nomosim --lib-install OWNER/REPO[@VERSION]")?).await?;
             let dir = modelica::github_install(&modelica::library_store(), &g).await?;
-            Ok::<_, String>(serde_json::json!({ "entry": g.entry(), "folder": dir, "packages": modelica::packages_in(&dir) }))
+            // (read once as the compiler reads it: a library that is installed and does not read is said now)
+            Ok::<_, String>(serde_json::json!({ "entry": g.entry(), "folder": dir, "packages": modelica::packages_in(&dir), "problems": modelica::library_problems(&dir) }))
         });
         match got {
             Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
