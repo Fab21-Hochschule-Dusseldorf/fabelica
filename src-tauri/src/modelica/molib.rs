@@ -356,6 +356,16 @@ impl MoLib {
         lib
     }
 
+    /// With the classes of an open diagram's own text first (one not saved, or saved before its
+    /// classes were edited: the folder's file has them not, or not so); a text that does not
+    /// parse adds none.
+    pub fn with_text(mut self, text: &str) -> Self {
+        let own = MoLib::new(&[("(the diagram)".to_string(), text.to_string())]).defs;
+        self.msl = self.msl.map(|at| at + own.len()); // (the MSL's place moves up by them)
+        self.defs.splice(0..0, own);
+        self
+    }
+
     /// Whether it has a class of that full name.
     pub fn has(&self, q: &str) -> bool {
         self.find(q).is_some()

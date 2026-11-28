@@ -34,8 +34,9 @@ struct Lib(Mutex<Library>);
 #[tauri::command]
 ///
 /// `mo`: for a Modelica diagram, whose names are Modelica classes first (a class `Filter` beside a
-/// Filter.asy is the class); `libraries`: its project's library folders.
-async fn symbols(window: tauri::Window, names: Vec<String>, dir: Option<String>, mo: Option<bool>, libraries: Option<Vec<String>>, scope: Option<String>, lib: tauri::State<'_, Lib>) -> Result<Vec<SymbolDef>, String> {
+/// Filter.asy is the class); `libraries`: its project's library folders; `text`: the diagram's own
+/// text but its components and connections (the classes written inside it, which no file has yet).
+async fn symbols(window: tauri::Window, names: Vec<String>, dir: Option<String>, mo: Option<bool>, libraries: Option<Vec<String>>, scope: Option<String>, text: Option<String>, lib: tauri::State<'_, Lib>) -> Result<Vec<SymbolDef>, String> {
     let at = dir.as_deref().map(std::path::Path::new);
     // ponytail: the folder's and the library folders' .mo files are parsed on every request (the MSL once)
     // (off the runtime's workers: the OPC UA coupling's tasks run there; the libraries' lists and
@@ -45,6 +46,7 @@ async fn symbols(window: tauri::Window, names: Vec<String>, dir: Option<String>,
         blocking(move || {
             let libs = lib_dirs(libraries);
             let m = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &libs);
+            let m = match text { Some(t) => m.with_text(&t), None => m };
             names.iter().filter_map(|n| m.symbol_in(scope.as_deref().unwrap_or(""), n)).collect()
         }).await?
     } else {

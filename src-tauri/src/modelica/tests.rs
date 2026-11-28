@@ -71,6 +71,21 @@ fn pins_of_a_diagram() {
 
 /// Each connection's ends lie on the pins it names, in every example of the Nomosim library: placements,
 /// orientations, sizes and the symbols' pins agree.
+/// An unsaved diagram's own classes have their symbols: the pendulum example opened from the start
+/// page, in no folder, its cart and controller written inside it; the MSL's are still found after them.
+#[test]
+fn a_diagram_s_own_classes_have_symbols() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "InvertedPendulum").unwrap().1;
+    let raw: String = load(text).iter().filter_map(|it| if let Item::Raw { line } = it { Some(line.as_str()) } else { None }).collect();
+    let lib = MoLib::for_dir(None, &[]);
+    assert!(lib.symbol_in("InvertedPendulum", "CartPendulum").is_none());
+    let lib = lib.with_text(&raw);
+    for n in ["CartPendulum", "SwingUpAndBalance", "Modelica.Blocks.Sources.Constant", "Nomosim.Interfaces.RealOutput"] {
+        assert!(lib.symbol_in("InvertedPendulum", n).is_some(), "{n}");
+    }
+    assert_eq!(lib.symbol_in("InvertedPendulum", "CartPendulum").unwrap().pins.len(), 6);
+}
+
 #[test]
 fn connections_end_on_their_pins() {
     // (the examples' folder: a SPICE block's schematic is one of it)

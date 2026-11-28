@@ -435,7 +435,10 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
   if (!fresh) for (const its of [s.items, ...s.past, ...s.future, s.diff?.items ?? [], placing, ...stash]) for (const it of its) if (it.t === "sym") names.add(it.sym);
   // (a Modelica diagram's names are its classes first, its project's library folders with them)
   // (a library class's copy: its names as it has them, `Interfaces.FluidPort`, looked up inside it)
-  const defs = await invoke<SymbolDef[]>("symbols", { names: [...names], dir, mo, libraries: get().libraries, scope: mo ? moScope(items.length ? items : s.items) : null });
+  // (and its own text but its components and connections: the classes written inside it, which
+  // no file has while it is unsaved; the pendulum example's cart and controller)
+  const own = items.some((it) => it.t === "raw") ? items : s.items;
+  const defs = await invoke<SymbolDef[]>("symbols", { names: [...names], dir, mo, libraries: get().libraries, scope: mo ? moScope(own) : null, text: mo ? own.flatMap((it) => (it.t === "raw" ? [it.line] : [])).join("") : null });
   symDir = dir; // only once answered: a failed request is asked again next time
   set({ lib: Object.fromEntries(defs.map((d) => [d.name, d])) }); // the backend's whole set
 }
