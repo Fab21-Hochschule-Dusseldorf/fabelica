@@ -145,7 +145,7 @@ def distance(a, b):
     a, b = [[math.copysign(math.inf, x) if abs(x) > 1e300 else x for x in v] for v in (a, b)]
     both = [x for x in a + b if math.isfinite(x)]
     scale = max(max(both) - min(both), FLOOR * max(abs(x) for x in both), TINY) if both else TINY
-    return [0.0 if x == y or (x != x and y != y) else (abs(x - y) - TINY) / scale if math.isfinite(x) and math.isfinite(y) else math.inf for x, y in zip(a, b)]
+    return [0.0 if x == y or (x != x and y != y) else max(0.0, abs(x - y) - TINY) / scale if math.isfinite(x) and math.isfinite(y) else math.inf for x, y in zip(a, b)]
 
 
 def shift(ts, ys, t, value):
