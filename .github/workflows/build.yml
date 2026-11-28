@@ -37,6 +37,15 @@ jobs:
           sudo apt-get install -y g++-13
           echo "CXX=g++-13" >> "$GITHUB_ENV"
           echo "CC=gcc-13" >> "$GITHUB_ENV"
+      # (Ubuntu 22.04's ngspice is 36, which steps a transient from outside otherwise than 47, the
+      # one the releases bring: the tests run with that one)
+      - name: ngspice 47 (Linux, for the tests)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -A Wget -o ngspice-47.tar.gz https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+          tar -xzf ngspice-47.tar.gz
+          (cd ngspice-47 && ./configure --with-ngshared --enable-cider --disable-openmp --disable-debug --prefix="$HOME/ngspice-47" >/dev/null && make -j4 >/dev/null 2>&1 && make install >/dev/null)
+          echo "NGSPICE_LIB=$HOME/ngspice-47/lib/libngspice.so" >> "$GITHUB_ENV"
       - name: ngspice (Windows, bundled into the installer)
         if: runner.os == 'Windows'
         shell: pwsh

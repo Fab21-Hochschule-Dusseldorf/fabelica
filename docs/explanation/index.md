@@ -9,6 +9,7 @@ Background: why nomosim works the way it does.
 - [Linearization](linearization.md): what a linear model of a nonlinear plant means, operating points, exact derivatives, loops, and why a drive can vanish from it.
 - [Advanced process control](advanced-process-control.md): an MPC of the plant's full model beside the PLC, the PLC's own linear MPC, and how they work together.
 - [rumoca and nomosim's fork](rumoca.md): the Modelica compiler nomosim uses, why it is a fork, what the fork fixed, and how it relates to upstream.
+- [Checked against OpenModelica](openmodelica.md): the examples' results beside those of an independent Modelica tool: what agrees, what differs and why, and how to run the comparison.
 
 ## Circuits
 

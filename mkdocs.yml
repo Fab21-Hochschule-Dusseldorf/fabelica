@@ -142,6 +142,7 @@ nav:
       - Linearization: explanation/linearization.md
       - Advanced process control: explanation/advanced-process-control.md
       - rumoca, the Modelica engine: explanation/rumoca.md
+      - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md
       - Hierarchy: explanation/hierarchy.md
       - One ngspice, many windows: explanation/windows-and-engine.md
