@@ -990,7 +990,7 @@
   "well_out.node.ports[1].m_flow": 0.360313,
   "well_out.node.ports[1].p": 100000.0
  },
- "seconds": 13.3,
+ "seconds": 13.6,
  "t": [
   15.0,
   45.0,
@@ -1235,5 +1235,5 @@
    38.4
   ]
  },
- "warnings": 18
+ "warnings": 19
 }

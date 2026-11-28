@@ -2,7 +2,19 @@
 
 nomosim's results were compared with those of [OpenModelica](https://openmodelica.org), an independent Modelica compiler and solver, for all 38 example diagrams. This page is the account of that comparison: what agrees, what differs and why, and what it says about using the Nomosim library outside nomosim.
 
-**The state compared:** nomosim 0.2.11 (rumoca at the revision that release was built with) against OpenModelica 1.27.1, on 2026-11-28. The four defects named below are nomosim's and are being worked on; this page says how things were on that day.
+**The state compared:** nomosim 0.2.11 (rumoca at the revision that release was built with) against OpenModelica 1.27.1, on 2026-11-28. The four defects named below are nomosim's; the rest of this page says how things were on that day.
+
+**Since then** (the repository after 0.2.11): three of the four are fixed in the compiler, and the comparison was run again for the examples they touched.
+
+| Model | In 0.2.11 | Now |
+|---|---|---|
+| LevelMPC, LevelLinearMPC | differ: the set point's step a cycle late | agree (largest distance 1.9e-4) |
+| LevelControlNoisy | the PID's start value of PV off, inside only | agrees (7.8e-6) |
+| HybridHeating | the same, inside only (0.80) | inside only, small (0.023: layer heat flows at single instants) |
+| TwoPointTemperature | differs: the dead time off by 0.021 of its scale | the dead time to 0.0012; the signal still 0.0014 at three instants, inside OpenModelica's own spread on this limit cycle |
+| LevelFlowRig | differs: chatter for two seconds at the overflow | unchanged |
+
+The level rig's chatter is still there. Its cause is not the one first thought: the explicit solver takes a step that crosses the overflow's edge and comes back within the step, so the event's search, which looks at a step's ends, sees nothing. The implicit solver finds the event; it overshoots the edge by one per cent for a second instead. A fix belongs into how steps are searched for events, and is open.
 
 ## In short
 

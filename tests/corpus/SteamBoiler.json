@@ -202,7 +202,7 @@
   "steam.A.m_flow": 0.0,
   "steam.A.p": 1003490.0
  },
- "seconds": 6.9,
+ "seconds": 6.7,
  "t": [
   15.0,
   45.0,
@@ -337,5 +337,5 @@
    80.0
   ]
  },
- "warnings": 7
+ "warnings": 8
 }

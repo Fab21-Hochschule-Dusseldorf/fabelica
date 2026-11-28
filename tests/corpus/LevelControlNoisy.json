@@ -56,7 +56,7 @@
   "lic735.limited": 45.2992,
   "lic735.offset": 0.0,
   "lic735.v": 45.2992,
-  "lic735.x": 0.999082,
+  "lic735.x": -0.000918345,
   "lt735.Current": 12.0174,
   "lt735.Fault": 0.0,
   "lt735.ShortCircuit": 0.0,
@@ -337,7 +337,7 @@
   "water.A.m_flow": 0.0,
   "water.A.p": 100000.0
  },
- "seconds": 11.4,
+ "seconds": 7.3,
  "t": [
   45.0,
   135.0,
@@ -472,5 +472,5 @@
    40.0
   ]
  },
- "warnings": 19
+ "warnings": 20
 }

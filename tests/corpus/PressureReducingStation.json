@@ -185,7 +185,7 @@
   "water.A.m_flow": 0.0,
   "water.A.p": 100000.0
  },
- "seconds": 4.5,
+ "seconds": 4.2,
  "t": [
   7.5,
   22.5,
@@ -276,5 +276,5 @@
    0.0
   ]
  },
- "warnings": 5
+ "warnings": 6
 }

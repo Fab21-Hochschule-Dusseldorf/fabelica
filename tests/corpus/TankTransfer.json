@@ -570,7 +570,7 @@
   "xv301_ACT.TOpen": 10.0,
   "xv301_ACT.Y": 0.0
  },
- "seconds": 8.4,
+ "seconds": 7.1,
  "t": [
   15.0,
   45.0,
@@ -837,5 +837,5 @@
    0.0
   ]
  },
- "warnings": 31
+ "warnings": 32
 }

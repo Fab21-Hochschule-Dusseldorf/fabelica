@@ -8,7 +8,7 @@ rumoca is young and in active development; its own README warns of bugs and roug
 
 nomosim needs what rumoca does not yet do, now: water and steam after IF97, gases and moist air, volumes that initialize, a linearization with exact derivatives. Each fix that gets a model of the Standard Library running is a change to rumoca's compiler or solver, and nomosim cannot wait for each to be released.
 
-The fork stays close to upstream: it is rumoca's `main` as of 25 November 2026 (commit `e0a856fe`, 333 commits after the release 0.10.4) with 47 commits of its own. nomosim names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; nomosim's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
+The fork stays close to upstream: it is rumoca's `main` as of 27 November 2026 (commit `ddbece0d`, upstream's version 0.11.0) with 51 commits of its own. nomosim names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; nomosim's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
 
 ## What it fixed
 
@@ -48,6 +48,12 @@ Two errors gave a run that looked right and was not. nomosim's regression corpus
 - **Two gases, each its own data.** Two media of one base package in one model, air (`DryAirNasa`) beside methane (`SingleGases.CH4`), both read one gas's molar mass and gas constant, which of the two changing from run to run: the compiler looked a record constant's member up by the record's declaration, which the two share. Each component reads its own package's record now.
 - **A condition of time at a sample's instant.** `b = time > 6` beside `when sample(0, 2)` became true at 8, the next tick, not at 6: the condition's time event and the tick were handled as one event at the instant itself, where `6 > 6` is false, and nothing looked at the condition again. It is read just past the instant now, after the tick's own work.
 
+Three more were found by comparing the examples with another tool ([Checked against OpenModelica](openmodelica.md)); each ran, and was off at an event:
+
+- **A step on a controller's sample instant.** `when sample(0, 2) then y = u` beside a source that steps `u` at 4 s took the old `u` at 4 and the new one at 6: a model predictive controller answered a set point's step one cycle late where the step fell on its cycle. In the event of a tick the equations no clock owns settle first now.
+- **A dead time behind a switching controller.** `delay()` read the last solver step before each switching event off a curve bent to the slope after the event: a dead time's output was off by up to 5 % of its span for as long as that step. An event leaves a kink in the delay's history now, which the interpolation does not cross.
+- **An initial equation that reads what `when initial()` sets.** `parameter Real p0(fixed = false); initial equation p0 = v;` with `v` read through a block that samples its input at the start: `p0` kept the value from before that block's `when initial()` ran. The initial equations are solved again where the initial event moved what they read. A PID controller's derivative part started with a kick from it.
+
 ### Linearization and trim
 
 Two commits give rumoca the [linearization](linearization.md) nomosim's linear analysis rests on: `linearize_dae`, the matrices A, B, C and D at an operating point between named inputs and outputs, each column one forward pass of automatic differentiation through the full algebraic solution; and `trim_dae`, the search for a steady state by Newton and Levenberg–Marquardt steps on that exact Jacobian.
@@ -61,13 +67,15 @@ The fork sends no pull requests. What it found is reported to rumoca as issues, 
 | [#684](https://github.com/CogniPilot/rumoca/issues/684) | A class redeclaration loses its own modification, silently | closed: fixed upstream |
 | [#685](https://github.com/CogniPilot/rumoca/issues/685) | A loop or comprehension iterator that shadows a function local | closed as completed |
 | [#686](https://github.com/CogniPilot/rumoca/issues/686) | IF97 water stops at run time: "`bpro__cv` is used without a value" | open |
-| [#687](https://github.com/CogniPilot/rumoca/issues/687) | `Streams.error()` as a statement and an unbounded `while` | open |
+| [#687](https://github.com/CogniPilot/rumoca/issues/687) | `Streams.error()` as a statement and an unbounded `while` | closed: fixed upstream in #755 |
 | [#688](https://github.com/CogniPilot/rumoca/issues/688) | `SimulationSession::get(name)` builds every value for each call | closed: fixed upstream in #672 |
 | [#695](https://github.com/CogniPilot/rumoca/issues/695)–[#699](https://github.com/CogniPilot/rumoca/issues/699), [#712](https://github.com/CogniPilot/rumoca/issues/712)–[#716](https://github.com/CogniPilot/rumoca/issues/716), [#745](https://github.com/CogniPilot/rumoca/issues/745) | delay, state selection, media constants and functions, array equations, `fill`, R134a, a Cranelift miscompile on AArch64, a regression of `m*der(h[i])` | closed: fixed upstream, each in its own way |
-| [#719](https://github.com/CogniPilot/rumoca/issues/719) | A preferred state through `smooth` inside a function | open |
-| [#751](https://github.com/CogniPilot/rumoca/issues/751) | Two packages extending one base read one constant record's members for both | open; fixed in the fork |
+| [#719](https://github.com/CogniPilot/rumoca/issues/719) | A preferred state through `smooth` inside a function | closed: fixed upstream in #755 |
+| [#751](https://github.com/CogniPilot/rumoca/issues/751) | Two packages extending one base read one constant record's members for both | closed: fixed upstream in #755 |
 | [#752](https://github.com/CogniPilot/rumoca/issues/752) | A relation of time is switched late when a `sample` tick falls on its instant | open; fixed in the fork |
 | [#753](https://github.com/CogniPilot/rumoca/issues/753) | A function-call equation without outputs is left out | open; `terminate` fixed in the fork |
+| [#772](https://github.com/CogniPilot/rumoca/issues/772) | A modifier of `n` also sets a parameter `N` | open |
+| [#773](https://github.com/CogniPilot/rumoca/issues/773) | A `FirstOrder` started in `SteadyState` beside a tank takes the tank's start temperature away | open; fixed in the fork |
 
 A modification inside a class redeclaration, `redeclare model M = Base(a = 4)`, reaches its class now (#684). #688 is why nomosim reads all of a run's values once per step instead of asking for them one by one, which in the fork's base still computes all of them for every name.
 

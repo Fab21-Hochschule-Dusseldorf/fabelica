@@ -85,14 +85,13 @@ nomosim is young, and so is its Modelica engine. Know this before you depend on 
 - **Some models run slowly or stop.** Events that chatter (a valve or a pump at zero flow, a port
   above a tank's level) can slow a run by orders of magnitude; a step that does not return is ended
   after 30 seconds and said.
-- **Results are checked against one other tool, and differ at events.** The 38 examples were
-  compared with OpenModelica: all translate there, 31 give the same signals to a thousandth of
-  their scale, and the plants' steady and smooth behaviour agrees. Where they part it is at events
-  and dead times, and four defects found there are nomosim's own (a sampled controller that sees a
-  step on its sample instant a cycle late, a dead time that is off for seconds after an event,
-  chatter where a level reaches a port, an initial equation of a parameter not honoured). The
-  manual's [account of the comparison](docs/explanation/openmodelica.md) has the numbers. Nothing
-  beyond the examples is checked.
+- **Results are checked against one other tool, and one difference is open.** The 38 examples were
+  compared with OpenModelica: all translate there, and the plants' steady and smooth behaviour
+  agrees to a thousandth of a signal's scale. The comparison found four defects of nomosim's at
+  events and dead times; three are fixed since 0.2.11, one is open (a level that reaches an
+  overflow's edge chatters for two seconds on the explicit solver). The manual's
+  [account of the comparison](docs/explanation/openmodelica.md) has the numbers. Nothing beyond the
+  examples is checked.
 - **Platforms.** Releases are an app for macOS on Apple Silicon and an installer for Windows x64.
   Neither is signed with a developer certificate: macOS and Windows ask before they open them the
   first time ([Install](docs/install.md) says how). Linux and Intel Macs build from source.
