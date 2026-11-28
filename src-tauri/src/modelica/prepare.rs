@@ -639,6 +639,15 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, prefix, forces })
 }
 
+/// The Modelica text a run of the diagram compiles and the model's name in it (the command line's
+/// --mo-text: what another tool is given to compile the same model): the classes it needs and the
+/// diagram, its open inputs given their values; the Nomosim library and the MSL are not in it.
+/// `force`: with the switches that force signals by hand, as a run has them (off, they change
+/// nothing); without: as a quick check compiles it.
+pub fn compiled_text(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<(String, String), String> {
+    Ok(prepare(items, dir, libs, force)?.compiled())
+}
+
 /// A byte of a diagram's source as run back where it is in the diagram's text: past the text
 /// added for its SPICE blocks (`added`), in that text: where it went in.
 fn unshift(o: usize, added: &[(usize, usize)]) -> usize {

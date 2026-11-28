@@ -2407,7 +2407,8 @@ fn open_manual(app: tauri::AppHandle) -> Result<(), String> {
 /// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen [--cycle S]
 /// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
 /// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
-/// stopped before its end (its values so far in the JSON, with `error`).
+/// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
+/// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
@@ -2462,6 +2463,11 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
             let files = modelica::export_code(&text, dir, &libs, target, cycle, &into)?;
             return Ok(serde_json::json!({ "files": files }));
+        }
+        if mode == "--mo-text" {
+            // (--unforced: without the switches that force signals by hand, as a quick check compiles it)
+            let (text, model) = modelica::compiled_text(&items, dir, &libs, !flags.iter().any(|f| f == "--unforced"))?;
+            return Ok(serde_json::json!({ "model": model, "text": text }));
         }
         if mode == "--mo-lin" {
             // (where its run ends: a run that stopped before its end is no point to linearize at)
@@ -2678,7 +2684,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "nomosim {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -2739,7 +2745,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {

@@ -45,6 +45,12 @@ beside others, so the tests run beside each other.
   and with `--repeat N` a model that does not run alike each time. Run it after a change of the
   library, after every update of the rumoca fork, and before a release (`scripts/macos-release.sh`
   does, three times each). A difference that is meant: `record --force Name`, said in the commit.
+- `scripts/om-check.py`: every example against OpenModelica (in Docker): the text nomosim compiles
+  for it (`nomosim --mo-text`), built and run there with the Nomosim library and the MSL nomosim
+  brings, and both results compared at the corpus' instants, the signals and every variable both
+  name. It tells what the corpus cannot: a result that is the same every time and wrong. Slow
+  (half an hour); after a change of the solver's or the events' handling, and of the library's
+  equations. Its docstring has the outcomes, the tolerance and OpenModelica's own two limits.
 - What the compiler got wrong without a word is kept right by a test of its own
   (`the_compiler_s_silent_errors_stay_fixed`) and in the fork's `suite_core`.
 
