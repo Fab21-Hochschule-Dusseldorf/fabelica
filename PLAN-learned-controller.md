@@ -21,6 +21,14 @@ correction to its energy swing-up.
 - **The policy is a block of the Nomosim library** with its weights as parameters, as LinearMPC
   carries A, B and C. No code is generated per policy.
 - **Neutral names only**: no maker's or product's name, no thesis.
+- **Two hidden layers** (the user, 2026-11-28).
+- **The task lives in the project's nomosim.json** (the user, 2026-11-28), beside the coupling
+  and the snapshots, under the diagram's file name.
+- **The cores do the work, not an AI accelerator.** The time goes into simulating the plant:
+  rumoca integrates the equations and handles events on the CPU, one episode per core. The
+  network is a few thousand multiplications per step, and CMA-ES's own arithmetic on some hundred
+  weights is small. The GPU (Metal) and the Neural Engine speed up large batched matrix products,
+  which this has none of. This Mac (an M5 Pro, 6 + 12 cores) runs about 16 episodes at once.
 
 ## Step 0: measure (first)
 
@@ -31,7 +39,7 @@ correction to its energy swing-up.
   episode is shortened (the swing-up alone takes about 10 s).
 - The budget to expect: CMA-ES on about 150 weights, a population of about 20, a few hundred
   generations, 4 scenarios per candidate: 10 to 30 thousand episodes. At 0.5 s each on 8 cores
-  that is 10 to 30 minutes.
+  that is 10 to 30 minutes; on this Mac's 18 cores about half that.
 
 ## Step 1: the block `Nomosim.Automation.Learned.MLPController`
 
@@ -59,10 +67,10 @@ correction to its energy swing-up.
 
 ## Step 2: the training, `src-tauri/src/learn.rs` and `nomosim --mo-learn`
 
-- **What is learned**: the MLPController components the diagram marks, as identification's marks
-  are made: `__nomosim(learn(...))` in the component's annotation. The observations, the baseline
-  and the action are whatever the diagram connects to the block.
-- **The task**, in that annotation:
+- **What is learned**: the MLPController components that the task names. The observations, the
+  baseline and the action are whatever the diagram connects to the block.
+- **The task**, in the project's nomosim.json under the diagram's file name, as its snapshots are
+  kept (read and written through `project_update`); the diagram itself stays plain Modelica:
   - the cost: expressions over the diagram's variables, integrated over the episode, each with a
     weight (the angle's error², the cart's travel², the voltage²);
   - the limits, as penalties and as hard measures: |Position| < 0.45 m, |Voltage| ≤ 10 V;
@@ -118,6 +126,7 @@ correction to its energy swing-up.
 
 ## Open questions
 
-- Two hidden layers, or one? (The prototype had two of 32.)
-- Where the task lives: in the diagram's annotation (self-contained, as the estimates are), or in
-  the project's nomosim.json.
+- The sizes to start with: H1 and H2 of 8 each (about 150 weights for 7 observations) or 16
+  (about 400), after step 0. The prototype had two of 32 (about 1300).
+- A diagram moved without its nomosim.json loses its task, though its weights stay: the task
+  goes with the project, as the coupling does.
