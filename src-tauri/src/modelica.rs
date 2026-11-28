@@ -52,7 +52,7 @@ pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
 
 /// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 38] = [
+pub const EXAMPLES: [(&str, &str); 39] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -91,6 +91,7 @@ pub const EXAMPLES: [(&str, &str); 38] = [
     ("IdentTank", include_str!("../../examples/IdentTank.mo")),
     ("FiltrationStation", include_str!("../../examples/FiltrationStation.mo")),
     ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
+    ("InvertedPendulum", include_str!("../../examples/InvertedPendulum.mo")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

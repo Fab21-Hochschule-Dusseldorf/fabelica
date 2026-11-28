@@ -83,6 +83,7 @@ nav:
       - Mixtures and reactions: examples/mixtures-and-reactions.md
       - Sequences and interlocks: examples/sequences-and-interlocks.md
       - Measurement chains: examples/measurement-chains.md
+      - Mechanics: examples/mechanics.md
   - How-to guides:
       - Overview: how-to/index.md
       - Process simulation:

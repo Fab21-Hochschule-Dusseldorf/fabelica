@@ -1,6 +1,6 @@
 # Examples
 
-nomosim comes with 36 example plants, each a small Modelica diagram of the [Nomosim library](../explanation/library.md) that runs as it opens. Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones nomosim's own tests check, worked out by hand, so a plot that shows them is right.
+nomosim comes with 39 examples, each a small Modelica diagram that runs as it opens, most of them of the [Nomosim library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones nomosim's own tests check, worked out by hand, so a plot that shows them is right.
 
 **Open one in the app** from the start page: a new window (++cmd+n++) lists them by theme. It opens as an unsaved diagram; its first save asks where. Every example has its inputs at the edge of the diagram, with start values, so it runs as it is; in **Real time** you change them in the **Signals** tab, as a PLC would (see [Operate a plant by hand](../how-to/operate-by-hand.md)), and in **Design** you change a part's parameters in its properties.
 
@@ -83,3 +83,9 @@ Between a measured value and its controller.
 
 - [**Thermowell and 4-20 mA loop**](measurement-chains.md#temperaturetransmitter) (`TemperatureTransmitter`): a sensor's lag, a transmitter's faults, a controller that holds.
 - [**Noisy level, filtered**](measurement-chains.md#levelcontrolnoisy) (`LevelControlNoisy`): noise on a level, and a filter in the PLC.
+
+## Mechanics
+
+Bodies moved by a drive.
+
+- [**Inverted pendulum on a cart**](mechanics.md#invertedpendulum) (`InvertedPendulum`): a MultiBody pendulum swung up by its energy, caught by a state feedback and held upright by a LinearMPC.

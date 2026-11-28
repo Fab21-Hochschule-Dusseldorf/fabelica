@@ -52,5 +52,8 @@
   {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [
     {"name": "TemperatureTransmitter", "title": "Thermowell and 4-20 mA loop"},
     {"name": "LevelControlNoisy", "title": "Noisy level, filtered"}
+  ]},
+  {"theme": "Mechanics", "page": "mechanics.md", "examples": [
+    {"name": "InvertedPendulum", "title": "Inverted pendulum on a cart"}
   ]}
 ]

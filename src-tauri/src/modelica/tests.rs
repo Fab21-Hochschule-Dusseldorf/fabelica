@@ -3962,7 +3962,8 @@ fn times_a_check_and_its_runs() {
 #[test]
 fn the_examples_inputs_declare_their_range() {
     for (name, text) in EXAMPLES {
-        for line in text.lines().filter(|l| l.trim_start().starts_with("Nomosim.Interfaces.RealInput ")) {
+        // (the diagram's own, at the top: a class inside it, the pendulum's controller, has inputs its connections feed)
+        for line in text.lines().filter(|l| l.starts_with("  Nomosim.Interfaces.RealInput ")) {
             let decl = line.split(" annotation(").next().unwrap_or(line);
             assert!(decl.contains("min = ") && decl.contains("max = "), "{name}: {decl}");
         }
