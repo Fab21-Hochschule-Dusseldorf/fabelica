@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { inlineStyles, saveSvg, withLightTheme } from "./svgExport";
 import { DOMAINS, domainOfColor, domainStyle, inkVars, mainDomain } from "./domains";
 import { heatColor, lineLive, lineRefs, ON_COLOR, type LineLive } from "./lines";
+import { usePick } from "./lib/usePick";
 
 type View = { x: number; y: number; k: number };
 
@@ -672,33 +673,9 @@ export const Schematic = memo(function Schematic() {
   // second while the run goes, once more at its end, and as the cursor moves)
   const animated = useS((s) => s.moMode !== "design") && moDoc;
   const refs = useMemo(() => (animated ? dynamicRefs(items, lib) : []), [animated, items, lib]);
-  // (its id, whether it stands, over or paused: asked once then, not every 250 ms; a paused run's time: asked again for each single step)
-  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? `${s.mo.id}:${s.mo.done || s.mo.paused ? 1 : 0}:${s.mo.paused ? s.mo.t : ""}` : null));
-  const at = useS((s) => s.at);
-  const [live, setLive] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!run || !refs.length) return setLive({});
-    const [id, done] = run.split(":").map(Number);
-    // (mo_pick is async: answers may come out of order, an older one not over a newer)
-    let on = true, asked = 0, shown = 0;
-    const get = () => {
-      const q = ++asked;
-      void invoke<(number | null)[]>("mo_pick", { run: id, names: refs, at }).then((v) => on && q > shown && ((shown = q), setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
-    };
-    get();
-    const t = done ? undefined : setInterval(get, 250);
-    return () => ((on = false), clearInterval(t));
-  }, [run, refs, at]);
-  const moving = useMemo(() => {
-    if (!animated || !Object.keys(live).length) return null;
-    const out = new Map<string, MoShape[]>();
-    for (const it of items) {
-      const def = it.t === "sym" ? defOf(lib, it) : undefined;
-      const s = it.t === "sym" && def ? dynamicShapes(it, def, live) : undefined;
-      if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
-    }
-    return out;
-  }, [animated, live, items, lib]);
+  // (the run this diagram shows, and whether it goes: over or paused, asked as the cursor moves and for
+  // each single step, not every 250 ms)
+  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null)), going = useS((s) => !!s.mo && !s.mo.done && !s.mo.paused);
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
   // (what is wrong at which part: rumoca's check, nomosim's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
@@ -733,50 +710,58 @@ export const Schematic = memo(function Schematic() {
   // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
   // scale over the run; asked as the symbols' values are)
   // (by their text: a drag, an edit that names the same do not ask anew, nor scan the run's temperatures again)
-  const lineKey = animated && run ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))].join("\n") : "";
+  const lineKey = animated && run != null ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))].join("\n") : "";
   const lineNames = useMemo(() => (lineKey ? lineKey.split("\n") : []), [lineKey]);
-  const [lineVals, setLineVals] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!run || !lineNames.length) return setLineVals({});
-    const [id, done] = run.split(":").map(Number);
-    let on = true, asked = 0, got = 0;
-    const get = () => {
-      const q = ++asked;
-      void invoke<(number | null)[]>("mo_pick", { run: id, names: lineNames, at }).then((v) => on && q > got && ((got = q), setLineVals(Object.fromEntries(lineNames.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
-    };
-    get();
-    const t = done ? undefined : setInterval(get, 250);
-    return () => ((on = false), clearInterval(t));
-  }, [run, lineNames, at]);
+  const pickNames = useMemo(() => [...new Set([...refs, ...lineNames])], [refs, lineNames]);
+  // (the symbols' and the lines' values: one question for both)
+  const { v: live } = usePick(run, pickNames, going);
+  const moving = useMemo(() => {
+    if (!animated || !Object.keys(live).length) return null;
+    const out = new Map<string, MoShape[]>();
+    for (const it of items) {
+      const def = it.t === "sym" ? defOf(lib, it) : undefined;
+      const s = it.t === "sym" && def ? dynamicShapes(it, def, live) : undefined;
+      if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
+    }
+    return out;
+  }, [animated, live, items, lib]);
   // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
   // few seconds while it goes; a scan of all it recorded, not with each value)
-  const paused = useS((s) => !!s.mo?.paused), pausedAt = useS((s) => (s.mo?.paused ? s.mo.t : null));
   const tempKey = lineKey ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))].join("\n") : "";
   const temps = useMemo(() => (tempKey ? tempKey.split("\n") : []), [tempKey]);
   const [heatRange, setHeatRange] = useState<[number, number]>();
   useEffect(() => {
-    if (!run || !temps.length) return setHeatRange(undefined);
-    const [id, done] = run.split(":").map(Number);
+    if (run == null || !temps.length) return setHeatRange(undefined);
     // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
-    // with the run held briefly; a paused run's single steps asked for too)
-    let on = true, after: number | null = null, lo = Infinity, hi = -Infinity;
-    const get = () => void invoke<[([number, number] | null)[], number | null]>("mo_range", { run: id, names: temps, after }).then(([r, last]) => {
-      if (!on) return;
-      for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
-      after = last;
-      setHeatRange(lo <= hi ? [lo, hi] : undefined);
-    }).catch(() => {});
+    // with the run held briefly, one at a time; a paused run's single steps asked for too)
+    let on = true, asking = false, after: number | null = null, lo = Infinity, hi = -Infinity;
+    const get = () => {
+      if (asking) return;
+      asking = true;
+      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after }).then(([r, last]) => {
+        if (!on) return;
+        for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
+        after = last;
+        setHeatRange(lo <= hi ? [lo, hi] : undefined);
+      }, () => {}).finally(() => (asking = false));
+    };
     get();
-    const t = done || paused ? undefined : setInterval(get, 3000);
-    return () => ((on = false), clearInterval(t));
-  }, [run, temps, paused, pausedAt]);
+    const stepped = useS.subscribe((s, p) => !!s.mo?.paused && s.mo.t !== p.mo?.t && get());
+    const t = going ? setInterval(get, 3000) : undefined;
+    return () => ((on = false), stepped(), clearInterval(t));
+  }, [run, temps, going]);
   // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
   const shared = useMemo(() => {
     const n = new Map<string, number>();
     for (const it of connShapes.keys()) if (it.t === "conn") for (const e of [it.a, it.b]) n.set(e, (n.get(e) ?? 0) + 1);
     return (e: string) => (n.get(e) ?? 0) > 1;
   }, [connShapes]);
-  const lineLook = useMemo(() => new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => lineVals[n], heatRange, shared)] as const] : []))), [connShapes, lineVals, heatRange, shared]);
+  // (a flow is none below a ten-thousandth of the largest of its kind on the diagram then: a stagnant pipe's numerical noise)
+  const lineLook = useMemo(() => {
+    const most = (q: string) => Math.max(0, ...lineNames.flatMap((n) => (n.endsWith(q) && live[n] !== undefined ? [Math.abs(live[n])] : [])));
+    const scale = { fluid: most(".m_flow"), heat: most(".Q_flow") };
+    return new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => live[n], heatRange, shared, scale)] as const] : [])));
+  }, [connShapes, live, lineNames, heatRange, shared]);
 
   // net of the hovered item (for net highlight + status bar)
   const hoverNet = hover >= 0 && nets && items[hover]?.t !== "sym" ? nets.nets[hover]?.[0] ?? null : null;

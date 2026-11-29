@@ -31,6 +31,7 @@ import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
+import { usePick } from "./lib/usePick";
 import { useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
@@ -1137,22 +1138,18 @@ function Signals() {
   const live = !!mo && !mo.done && mo.id === sim?.run?.id;
   const coupling = useS((s) => s.coupling);
   // (a playback's cursor: the values then, as the diagram shows them; Set and By hand act on the run as it is)
-  const at = useS((s) => s.at), run = mo?.id === sim?.run?.id ? mo?.id : undefined, names = sim?.signals?.map((g) => g.name).join("\n");
-  const [atValues, setAtValues] = useState<(number | null)[] | null>(null);
-  useEffect(() => {
-    if (at == null || run == null || !names) return setAtValues(null);
-    let on = true;
-    void invoke<(number | null)[]>("mo_pick", { run, names: names.split("\n"), at }).then((v) => on && setAtValues(v), () => {});
-    return () => void (on = false);
-  }, [at, run, names]);
+  const cursor = useS((s) => s.at != null), run = mo?.id === sim?.run?.id ? mo?.id ?? null : null, key = sim?.signals?.map((g) => g.name).join("\n") ?? "";
+  const names = useMemo(() => (key ? key.split("\n") : []), [key]);
+  // (asked only while there is a cursor; its answer says which time it is of)
+  const atPick = usePick(cursor ? run : null, names, false), atValues = cursor && atPick.at != null ? names.map((n) => atPick.v[n] ?? null) : null;
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
-      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={at == null ? undefined : "At the playback's time (the plot's cursor A)"}>{at == null ? "Value" : `Value at ${runTime(at, mo?.t ?? at)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
+      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={atValues == null ? undefined : "At the playback's time (the plot's cursor A)"}>{atValues == null ? "Value" : `Value at ${runTime(atPick.at!, mo?.t ?? atPick.at!)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
         {sim.signals.map((g, k) => {
           // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
-          const now = mo?.id === sim.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = atValues ? undefined : forced[g.name];
+          const now = mo?.id === sim.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = forced[g.name];
           return (
             <tr key={g.name}>
               <td className="text-text-strong">{g.name}</td>
@@ -1160,7 +1157,7 @@ function Signals() {
               <td className="text-text-secondary">{signalKind(g)}</td>
               <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
               {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
-              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? "by hand" : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(f ?? v)}</td>
+              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${f}` : "by hand") : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(atValues ? v : f ?? v)}</td>
               <td>
                 {g.input && live && (g.boolean
                   ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />

@@ -3,6 +3,7 @@
 // faceplates open over the diagram.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { message } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
 import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
@@ -44,19 +45,23 @@ export { useMoClasses };
 /** A run's values of a component's variables (`inst`; "": the model's own) at its time cursor, else
  *  its latest, while it goes twice a second; none without a Modelica run. */
 function useMoValues(inst: string | null) {
-  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), live = useS(moRunning), at = useS((s) => s.at);
+  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), going = useS((s) => moRunning(s) && !s.mo?.paused);
   const [vals, setVals] = useState<[string, number][]>([]);
   useEffect(() => {
     if (run == null || inst == null) return setVals([]);
-    let on = true;
-    const get = () => void invoke<[string, number][]>("mo_values", { run, inst, at }).then((v) => on && setVals(v), () => {});
-    get();
-    const t = live ? setInterval(get, 500) : undefined;
-    return () => {
-      on = false;
-      clearInterval(t);
+    // (one question at a time, the next with the cursor then: a playback is not torn down before an answer)
+    let on = true, asking = false, again = false;
+    const get = () => {
+      if (asking) return void (again = true);
+      asking = true;
+      void invoke<[string, number][]>("mo_values", { run, inst, at: useS.getState().at }).then((v) => on && setVals(v), () => {})
+        .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
-  }, [run, inst, live, at]);
+    get();
+    const moved = useS.subscribe((s, p) => (s.at !== p.at || (!!s.mo?.paused && s.mo.t !== p.mo?.t)) && get());
+    const t = going ? setInterval(get, 500) : undefined;
+    return () => ((on = false), moved(), clearInterval(t));
+  }, [run, inst, going]);
   return vals;
 }
 
@@ -177,8 +182,8 @@ function VarRow({ node, depth, values }: { node: VarNode; depth: number; values:
   const plotted = useS((s) => s.traces.some((t) => t.expr === node.full));
   const unit = useS((s) => s.sim?.units?.[node.full] ?? "");
   const force = useS((s) => s.sim?.forces?.find((f) => f[0] === node.full));
-  // (a force is the run's present: at a playback's cursor, the value then)
-  const forced = useS((s) => (s.at == null ? s.forced[node.full] : undefined));
+  // (a force is the run's present: at a playback's cursor, its mark stays, the value is the one then)
+  const forced = useS((s) => s.forced[node.full]), cursor = useS((s) => s.at);
   const v = values.get(node.full);
   return (
     <>
@@ -187,7 +192,7 @@ function VarRow({ node, depth, values }: { node: VarNode; depth: number; values:
           <span className="w-3 shrink-0" />
           <input type="checkbox" aria-label={`Plot ${node.full}`} checked={plotted} onChange={(e) => (e.target.checked ? void addTrace(node.full, node.full, unit) : removeTrace(node.full))} />
           <span className={cn("min-w-0 flex-1 truncate font-mono", plotted ? "text-text-strong" : "text-text-secondary")} title={node.full}>{node.name}</span>
-          {v != null && <span className={cn("shrink-0 font-mono text-2xs tabular-nums", forced != null ? "text-status-warning" : "text-text")}>{shown(forced ?? v, unit)}{unit && unit !== "\u200b" ? ` ${unit}` : ""}</span>}
+          {v != null && <span className={cn("shrink-0 font-mono text-2xs tabular-nums", forced != null ? "text-status-warning" : "text-text")}>{shown(cursor == null ? forced ?? v : v, unit)}{unit && unit !== "\u200b" ? ` ${unit}` : ""}</span>}
           {force && <Manual conn={node.full} boolean={force[1]} live={v} />}
         </div>
       ) : (
@@ -409,7 +414,7 @@ export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean
   const force = async () => {
     const { mo, at } = useS.getState(), fallback = at == null ? live : undefined;
     const now = mo == null ? fallback : ((await invoke<(number | null)[]>("mo_pick", { run: mo.id, names: [conn], at: null }).catch(() => []))[0] ?? fallback);
-    if (now === undefined && at != null) return;
+    if (now === undefined && at != null) return void message(`${conn} not forced: its present value could not be read. Clear the playback's cursor (a run going on clears it), then force it.`, { title: "nomosim" });
     moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
   };
   return (
@@ -655,12 +660,12 @@ function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | 
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {values.map(([n, v]) => {
           // (forced by hand: a signal connector, or a value the part's class binds, `tank.level`)
-          const d = dir.get(mine(n).split(".")[0]), boolean = signal.get(mine(n)) ?? forces?.find((x) => x[0] === n)?.[1], f = cursor == null ? forced[n] : undefined;
+          const d = dir.get(mine(n).split(".")[0]), boolean = signal.get(mine(n)) ?? forces?.find((x) => x[0] === n)?.[1], f = forced[n];
           return (
             <div key={n} className={cn("flex items-center gap-2 px-2 py-0.5 font-mono", f != null && "bg-status-warning-soft")}>
               <span className="w-3 text-text-tertiary">{d ? ARROW[d] : ""}</span>
               <span className="min-w-0 flex-1 truncate text-text-secondary" title={n}>{mine(n)}</span>
-              <span className={cn("tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? `by hand; the model: ${shown(v, units?.[n])}` : undefined}>{shown(f ?? v, units?.[n])}</span>
+              <span className={cn("tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (cursor == null ? `by hand; the model: ${shown(v, units?.[n])}` : `by hand now: ${shown(f, units?.[n])}`) : undefined}>{shown(cursor == null ? f ?? v : v, units?.[n])}</span>
               {units?.[n] && <span className="text-2xs text-text-tertiary">{units[n]}</span>}
               {boolean != null && <Manual conn={n} boolean={boolean} live={v} />}
             </div>

@@ -6,8 +6,12 @@
  *  0: none), a Boolean true, a temperature's place 0..1 in the heat lines' range over the run. */
 export type LineLive = { flow?: -1 | 0 | 1; on?: boolean; heat?: number };
 
-/** Below these a flow is none (kg/s, W): a stagnant pipe's numerical noise, not a direction. */
-const STILL = { fluid: 1e-6, heat: 1e-3 };
+/** A flow is none below this share of the largest of its kind on the diagram then (`scale`), and
+ *  below `FLOOR` (kg/s, W) in any case: a stagnant pipe's numerical noise, not a direction (a plant
+ *  standing still has nothing larger to be measured against).
+ *  ponytail: a model of flows below the floor (a gas sampling line's 1e-7 kg/s) shows none; a floor of
+ *  its own, from the run's tolerance or a setting, if one is wanted */
+const STILL = 1e-4, FLOOR = { fluid: 1e-6, heat: 1e-3 };
 
 /** The run's names a connection's look reads, by its domain: a fluid line its ends' `m_flow`, a heat
  *  line its ends' `Q_flow` and its temperature `T`, a Binary signal its ends' value. A connector
@@ -24,7 +28,7 @@ export function lineRefs(domain: string, a: string, b: string): string[] {
  *  a (one of the model's own the other way: into the model); read at an end of this one connection only (`shared`: one of more, a branch's, whose flow is
  *  all its lines' sum), none where both are shared. `heat`: the heat lines' range of temperatures
  *  over the run, [lo, hi]. */
-export function lineLive(domain: string, a: string, b: string, val: (n: string) => number | undefined, heat?: [number, number], shared: (end: string) => boolean = () => false): LineLive {
+export function lineLive(domain: string, a: string, b: string, val: (n: string) => number | undefined, heat?: [number, number], shared: (end: string) => boolean = () => false, scale: { fluid: number; heat: number } = { fluid: 0, heat: 0 }): LineLive {
   const first = (...ns: string[]) => ns.map(val).find((v) => v !== undefined && Number.isFinite(v));
   if (domain === "bool") {
     const v = first(a, b);
@@ -35,7 +39,7 @@ export function lineLive(domain: string, a: string, b: string, val: (n: string) 
   const flowAt = (e: string) => ((v) => (v === undefined || !Number.isFinite(v) ? undefined : own(e) ? -v : v))(shared(e) ? undefined : val(`${e}.${q}`));
   const q = domain === "fluid" ? "m_flow" : "Q_flow", into = flowAt(b), out = flowAt(a);
   const f = into ?? (out === undefined ? undefined : -out);
-  const live: LineLive = f === undefined ? {} : { flow: Math.abs(f) <= STILL[domain] ? 0 : f > 0 ? 1 : -1 };
+  const live: LineLive = f === undefined ? {} : { flow: Math.abs(f) <= Math.max(FLOOR[domain], STILL * scale[domain]) ? 0 : f > 0 ? 1 : -1 };
   const t = domain === "heat" ? first(`${a}.T`, `${b}.T`) : undefined;
   if (t !== undefined && heat && heat[1] - heat[0] > 0.1) live.heat = Math.min(1, Math.max(0, (t - heat[0]) / (heat[1] - heat[0])));
   return live;

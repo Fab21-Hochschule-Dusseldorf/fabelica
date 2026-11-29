@@ -33,7 +33,9 @@ const vals = (o: Record<string, number>) => (n: string) => o[n];
 assert.deepEqual(lineRefs("fluid", "v1.B", "t1.N[1]"), ["v1.B.m_flow", "t1.N[1].m_flow"]);
 assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "t1.N[1].m_flow": 0.4 })), { flow: 1 });
 assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "v1.B.m_flow": 0.4 })), { flow: -1 });
-assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": -1e-9 })), { flow: 0 });
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": -1e-9 }), undefined, undefined, { fluid: 2, heat: 0 }), { flow: 0 }, "noise beside a flow of 2 kg/s");
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": 1e-8 }), undefined, undefined, { fluid: 1e-8, heat: 0 }), { flow: 0 }, "a plant standing still: its noise no flow");
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": 1e-5 }), undefined, undefined, { fluid: 1e-5, heat: 0 }), { flow: 1 });
 assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({})), {});
 // a branch: src.port of two lines, its m_flow their sum; the line's own end says, both shared none
 const branch = vals({ "src.port.m_flow": -0.5, "p1.a.m_flow": 1, "p2.a.m_flow": -0.5 }), srcShared = (e: string) => e === "src.port";
