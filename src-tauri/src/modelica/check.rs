@@ -169,7 +169,8 @@ pub(super) fn compile_kept<'a>(roots: &[String], changeable: impl Iterator<Item 
     }?);
     let mut g = COMPILES.lock().unwrap_or_else(|e| e.into_inner());
     g.done.insert(0, (key, c.clone()));
-    g.done.truncate(2);
+    // (four: the document's and a run's beside the 3D previews', a part's and a library class's)
+    g.done.truncate(4);
     Ok(c)
 }
 
@@ -220,10 +221,14 @@ pub fn check_model(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     if !syn.is_empty() {
         return Err(syn);
     }
+    check_as(text, dir, libs, false)
+}
+
+fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], plain: bool) -> Result<Checked, Vec<Problem>> {
     let lead = text.len() - text.trim_start_matches('\u{feff}').len();
     // (as a run compiles it, the switches of its signals forced by hand among it: the run takes
     // this compile)
-    let p = prepare(&load(text), dir, libs, true).map_err(|e| vec![Problem::of(e)])?;
+    let p = prepare_with(&load(text), dir, libs, true, &LinPlan { plain, ..Default::default() }).map_err(|e| vec![Problem::of(e)])?;
     let (all, model) = p.compiled();
     let roots = roots_with_library(&p.root, libs);
     let place = placer(&p, lead);
@@ -236,9 +241,15 @@ pub fn check_model(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     match compile_kept(&roots, libs.iter().chain(&p.root), own.as_deref(), &model, &all, true) {
         Ok(c) => {
             let b = &c.balance_detail;
+            // (what the 3D view asks of the parts, `shape3d__k = lift.Stroke`: an equation and an
+            // unknown each, not the model's own)
+            let asks: usize = c.flat.variables.values().filter(|v| v.name.to_string().starts_with("shape3d__")).map(|v| v.dims.iter().product::<i64>().max(0) as usize).sum();
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
-            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations(), b.unknowns(), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).collect() })
+            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).collect() })
         }
+        // (refused, with the variables a run's 3D view reads its parts' parameters by: checked without
+        // them, as the run then runs: no error of what the model does not say)
+        Err(_) if !plain && p.shaped.may_be_refused() => check_as(text, dir, libs, true),
         Err(rumoca::CompilerError::CompileDiagnosticsError { failures, .. }) if !failures.is_empty() => {
             Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label.as_ref(), &f.error) }).chain(broken).collect())
         }

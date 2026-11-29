@@ -1,0 +1,85 @@
+// The 3D view in a window of its own (`?view3d=<the document's window>`): what its document sends it
+// (its diagram, selection, run, looks), the whole window its; what it does to the document (a part
+// selected, its masses written, its faceplate, its properties, its position plotted) sent back.
+import { useEffect, useState } from "react";
+import { emitTo } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+import { message } from "@tauri-apps/plugin-dialog";
+import { addTrace, openFaceplate, useS } from "./store";
+import { commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
+import { initializeTheme } from "./lib/theme";
+import type { Item } from "./types";
+
+type S = ReturnType<typeof useS.getState>;
+/** What a document sends its 3D window as it changes (its run's progress apart, `3d:mo`). */
+interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"] }
+const stateOf = (): View3DState => {
+  const s = useS.getState();
+  return { items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up } as S["sim"]) };
+};
+
+/** The document's side of its 3D window: whether it is out; sent what it shows as that changes; what
+ *  the window does to the document, done. */
+export function useView3dOut() {
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    const me = getCurrentWebviewWindow(), to = `view3d-${me.label}`;
+    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && (setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo)));
+    const closed = me.listen<string>("3d:closed", ({ payload }) => payload === to && setOut(false));
+    const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
+      if (a.what === "sel") useS.setState({ sel: a.sel });
+      else if (a.what === "commit") commitOn(a);
+      else if (a.what === "faceplate") openFaceplate(a.inst);
+      else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
+      else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
+    });
+    // (its look made here, where the document is: what went wrong answered)
+    const look = me.listen<LookAct & { id: string }>("3d:look", ({ payload: a }) => void makeLookOn(a).then((err) => emitTo(to, "3d:looked", { id: a.id, err })));
+    return () => void Promise.all([hello, closed, did, look]).then((fs) => fs.forEach((f) => f()));
+  }, []);
+  useEffect(() => {
+    if (!out) return;
+    const to = `view3d-${getCurrentWebviewWindow().label}`;
+    let last: unknown[] = [], mo: unknown = null;
+    return useS.subscribe((x) => {
+      const now = [x.items, x.path, x.libraries, x.sel, x.doc, x.moMode, x.unwritten, x.sim?.run, x.sim?.shapes, x.sim?.up];
+      if (now.some((v, k) => v !== last[k])) (last = now), void emitTo(to, "3d:state", stateOf());
+      if (x.mo !== mo) (mo = x.mo), void emitTo(to, "3d:mo", x.mo);
+    });
+  }, [out]);
+  return out;
+}
+
+/** The 3D view in a window of its own. */
+export function View3DWindow({ parent }: { parent: string }) {
+  const path = useS((s) => s.path);
+  useEffect(() => {
+    initializeTheme();
+    const me = getCurrentWindow().label, w = getCurrentWebviewWindow();
+    setDocSink((a) => void emitTo(parent, "3d:do", a), (a) => new Promise((done) => {
+      const id = crypto.randomUUID(), heard = w.listen<{ id: string; err: string | null }>("3d:looked", ({ payload: r }) => r.id === id && (done(r.err), void heard.then((f) => f())));
+      void heard.then(() => emitTo(parent, "3d:look", { ...a, id }));
+    }));
+    // (what is the same as before, kept as it was: not a new array of the run's names for a selection,
+    // which would build the scene anew, its camera lost; the run's looks as this window read them
+    // again from their files, while the run is the same)
+    const same = <T,>(was: T, now: T) => (JSON.stringify(was) === JSON.stringify(now) ? was : now);
+    const st = w.listen<View3DState>("3d:state", ({ payload: p }) => useS.setState((s) => ({
+      items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: p.sel, doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
+      sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
+    })));
+    const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
+    void Promise.all([st, mo]).then(() => emitTo(parent, "3d:hello", me));
+    const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "3d:closed", me));
+    return () => {
+      void Promise.all([st, mo, closing]).then((fs) => fs.forEach((f) => f()));
+    };
+  }, [parent]);
+  useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "nomosim"} — 3D`), [path]);
+  return <div className="h-screen bg-surface-panel text-text"><View3D detached /></div>;
+}
+
+/** The document's 3D view to a window of its own, or that one forward. */
+export const view3dWindow = () => void invoke("view3d_window", { title: `${useS.getState().path?.split(/[\\/]/).pop() ?? "nomosim"} — 3D` }).catch((e) => void message(String(e), { title: "nomosim" }));

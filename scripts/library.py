@@ -2765,7 +2765,7 @@ parts["Separators"][1].append(
            text("{{-40, -60}, {40, -90}}", None, BLUE, 'String(xD, format = ".2f")'), name("{{-150, 165}, {150, 130}}")))
 
 # ---- the package -----------------------------------------------------------------------------
-HEAD = '''package Nomosim "Library for virtual commissioning in five fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+HEAD = '''package Nomosim "Library for virtual commissioning in six fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
     connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __nomosim(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -3852,6 +3852,101 @@ previews = [valve_preview("Valve"), valve_preview("ControlValve"), valve_preview
         'Thermal.CombustionChamber cc(Kvs = 1000, Q = 100*time)'],
         ['connect(air.ports[1], cc.A)', 'connect(cc.B, out.ports[1])'], 10, 0.05, "Outlet temperature", "Q in kW", "T in °C", ["outlet: cc.Q, cc.T"]),
 ]
+# Handling -----------------------------------------------------------------------------------------
+# (a station's moving parts in 3D: kinematic on Modelica.Mechanics.MultiBody, each driven where its
+# valve or contactor tells it by a Position source; their looks OpenSCAD files of the library's
+# Resources, its parameters' names theirs; z up, as OpenSCAD's: a station's world n = {0, 0, -1})
+MB = "Modelica.Mechanics.MultiBody."
+PI = "Modelica.Constants.pi"
+WHITE = "{255, 255, 255}"  # (W is a medium's name by here)
+def frame(n, x, desc, b=False):
+    """A frame on the icon's bottom edge, at x."""
+    return '      %sInterfaces.Frame_%s %s "%s" annotation(Placement(transformation(extent = {{%s, -72}, {%s, -48}})));\n' % (MB, "b" if b else "a", n, desc, fmt(x - 12), fmt(x + 12))
+def look(ic, cls, parts=None):
+    """The icon's annotation with the class's look: Resources/Handling/<cls>.scad, its parts at their frames."""
+    at = 'file = "modelica://Nomosim/Resources/Handling/%s.scad"' % cls
+    # (z up, as OpenSCAD's: a look of the class alone stands so)
+    return ic[:-1] + ", __nomosim(shape3d(%s%s, up = {0, 0, 1})))" % (at, ", parts = {%s}" % ", ".join(parts) if parts else "")
+def part(frame, density=None): return 'Part(name = "%s", frame = "%s"%s)' % (frame, frame, ", density = %s" % density if density else "")
+# (a drive's way at a steady speed, held at its ends: x from 0 to `to` while `on`, back while not)
+def steady(x, on, to, t_on, t_off):
+    return "der(%s) = if %s and %s < %s then %s/max(%s, 0.01) elseif not %s and %s > 0 then -%s/max(%s, 0.01) else 0;\n" % (x, on, x, to, to, t_on, on, x, to, t_off)
+SWITCHES = lambda on, off: rout(on[0], pin_r(30), "", on[1], boolean=True) + rout(off[0], pin_r(-30), "", off[1], boolean=True)
+KINEMATIC = "Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+K_CYL = "min(1, max(0, Travel/max(Stroke, 1e-9)))"
+K_JAW = "min(1, max(0, Opening/max(Stroke, 1e-9)))"
+def moving(ext0, ext1, fill=WHITE):
+    """A rectangle at ext0 (x1, y1, x2, y2) at the start, at ext1's expressions as the run goes."""
+    e = lambda v: "{{%s, %s}, {%s, %s}}" % v
+    return "Rectangle(extent = DynamicSelect(%s, %s), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)" % (e(tuple(map(fmt, ext0))), e(ext1), C, fill)
+parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
+    block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
+          par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
+          + par("Real", "Speed", "100", "mm/s", "Belt speed")
+          + rin("Run", pin_l(0), "", "1: runs (its motor's contactor)", boolean=True)
+          + frame("frame_a", -60, "The belt's start, on the floor; z up")
+          + "      Real Travel(unit = \"mm\", start = 0) \"How far its belt has moved\";\n",
+          "      der(Travel) = if Run then Speed else 0;\n"
+          "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
+                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill="DynamicSelect(%s, if Run then %s else %s)" % (WHITE, G, WHITE))), "Conveyor")),
+    block("Cylinder", "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. " + KINEMATIC,
+          par("Real", "Stroke", "100", "mm", "Stroke") + par("Real", "Bore", "32", "mm", "Bore: the piston's diameter") + par("Real", "RodDiameter", "12", "mm", "Rod diameter")
+          + par("Real", "TExtend", "0.5", "s", "Time to run out") + par("Real", "TRetract", "0.5", "s", "Time to run in")
+          + rin("Extend", pin_l(0), "", "1: out, 0: in (its valve's coil)", boolean=True)
+          + SWITCHES(("IsExtended", "End switch: out"), ("IsRetracted", "End switch: in"))
+          + frame("frame_a", -60, "Its housing's back; its axis along x") + frame("frame_b", 60, "Its rod's end", b=True)
+          + "      Real Travel(unit = \"mm\", start = 0) \"The rod's travel: 0 in, Stroke out\";\n"
+          + "      %sParts.Body rod(m = 7850*%s/4*(RodDiameter/1000)^2*(Housing + RodOut)/1000, r_CM = {(Housing + RodOut)/2000, 0, 0}) \"Its rod and piston, moving: their mass (steel; the 3D view works it out of its look)\";\n" % (MB, PI),
+          "      " + steady("Travel", "Extend", "Stroke", "TExtend", "TRetract")
+          + "      drive.s_ref = Travel/1000;\n      IsExtended = Travel >= Stroke - 0.01;\n      IsRetracted = Travel <= 0.01;\n"
+          + "      connect(frame_a, slide.frame_a);\n      connect(slide.frame_b, rod.frame_a);\n      connect(slide.frame_b, tip.frame_a);\n      connect(tip.frame_b, frame_b);\n      connect(drive.flange, slide.axis);\n",
+          look(block_ic(rect("{{-80, 30}, {20, -30}}"), moving((-74, 30, -68, -30), ("-74 + 60*" + K_CYL, "30", "-68 + 60*" + K_CYL, "-30"), fill=C),
+                        moving((-68, 5, 30, -5), ("-68 + 60*" + K_CYL, "5", "30 + 60*" + K_CYL, "-5")),
+                        text("{{-80, -34}, {80, -56}}", None, BLUE, 'String(Travel, format = ".0f") + " mm"')), "Cylinder", [part("frame_a"), part("rod.frame_a", 7850)]),
+          protected=par("Real", "Housing", "Stroke + 0.5*Bore + 44", "mm", "Housing length") + par("Real", "RodOut", "15", "mm", "Rod out of the housing, in")
+          + "      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"The rod's guide\";\n" % MB
+          + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the rod at Travel\";\n"
+          + "      %sParts.FixedTranslation tip(r = {(Housing + RodOut)/1000, 0, 0}, animation = false) \"To the rod's end\";\n" % MB),
+    block("Swivel", "Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). " + KINEMATIC,
+          par("Real", "Angle", "180", "deg", "Turned by, counterclockwise from above (below 0: clockwise)") + par("Real", "Reach", "200", "mm", "The arm's length: its axis to frame_b")
+          + par("Real", "Height", "400", "mm", "The arm above frame_a") + par("Real", "TTurn", "1", "s", "Time to turn, either way")
+          + rin("Turn", pin_l(0), "", "1: turn by Angle, 0: back (its valve's coil)", boolean=True)
+          + SWITCHES(("IsTurned", "End switch: turned by Angle"), ("IsHome", "End switch: back"))
+          + frame("frame_a", -60, "The column's foot; z up") + frame("frame_b", 60, "The arm's end, turned with it; its x down", b=True)
+          + "      Real Turned(unit = \"deg\", start = 0) \"Its angle: 0 back, Angle turned\";\n"
+          + "      %sParts.Body arm(m = 2.4*Reach/1000, r_CM = {Reach/2000, 0, 0.01}) \"Its arm: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
+          "      " + steady("Turned*sign(Angle)", "Turn", "abs(Angle)", "TTurn", "TTurn").replace("der(Turned*sign(Angle))", "der(Turned)").replace("then abs(Angle)/", "then Angle/").replace("then -abs(Angle)/", "then -Angle/")
+          + "      drive.phi_ref = Turned*%s/180;\n      IsTurned = Turned*sign(Angle) >= abs(Angle) - 0.01;\n      IsHome = Turned*sign(Angle) <= 0.01;\n" % PI
+          + "      connect(frame_a, column.frame_a);\n      connect(column.frame_b, joint.frame_a);\n      connect(joint.frame_b, arm.frame_a);\n      connect(joint.frame_b, reach.frame_a);\n      connect(reach.frame_b, frame_b);\n      connect(drive.flange, joint.axis);\n",
+          look(block_ic(ell("{{-50, 30}, {10, -30}}"), line([(-20, 0), (70, 0)], thick="0.5"), ell("{{62, 8}, {78, -8}}", fill=C),
+                        line([(-38, 36), (-20, 44), (0, 36)]), poly([(4, 32), (-8, 34), (-2, 42), (4, 32)], fill=C),
+                        text("{{20, 50}, {98, 28}}", None, BLUE, 'String(Turned, format = ".0f") + " deg"')), "Swivel", [part("frame_a"), part("arm.frame_a", 2700)]),
+          protected="      %sParts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) \"Up to its drive\";\n" % MB
+          + "      %sJoints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) \"Its drive's shaft\";\n" % MB
+          + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the arm at Turned\";\n"
+          + "      %sParts.FixedRotation reach(r = {Reach/1000, 0, 0}, n = {0, 1, 0}, angle = 90, animation = false) \"Out to the arm's end, turned so that its x points down\";\n" % MB),
+    block("Gripper", "Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. " + KINEMATIC + "; it holds nothing yet",
+          par("Real", "Stroke", "10", "mm", "Each jaw's travel") + par("Real", "Gap", "20", "mm", "The jaws' gap, closed") + par("Real", "T", "0.2", "s", "Time to close, and to open")
+          + rin("Close", pin_l(0), "", "1: close, 0: open (its valve's coil)", boolean=True)
+          + SWITCHES(("IsClosed", "End switch: closed"), ("IsOpen", "End switch: open"))
+          + frame("frame_a", -60, "Its flange; its axis along x")
+          + "      Real Opening(unit = \"mm\", start = Stroke) \"Each jaw's way from closed: 0 closed, Stroke open\";\n"
+          + "      %sParts.Body jaw1(m = 0.05, r_CM = {0.06, 0.005, 0}) \"Its jaw along +y: its mass\";\n" % MB
+          + "      %sParts.Body jaw2(m = 0.05, r_CM = {0.06, -0.005, 0}) \"Its jaw along -y: its mass\";\n" % MB,
+          "      der(Opening) = if Close and Opening > 0 then -Stroke/max(T, 0.01) elseif not Close and Opening < Stroke then Stroke/max(T, 0.01) else 0;\n"
+          "      drive.s_ref = (Gap/2 + Opening)/1000;\n      IsClosed = Opening <= 0.01;\n      IsOpen = Opening >= Stroke - 0.01;\n"
+          "      connect(frame_a, slide1.frame_a);\n      connect(frame_a, slide2.frame_a);\n      connect(slide1.frame_b, jaw1.frame_a);\n      connect(slide2.frame_b, jaw2.frame_a);\n"
+          "      connect(drive.flange, slide1.axis);\n      connect(drive.flange, slide2.axis);\n",
+          look(block_ic(rect("{{-70, 50}, {-10, -50}}", fill="{191, 219, 254}"),
+                        moving((-10, 45, 60, 30), ("-10", "20 + 25*" + K_JAW, "60", "5 + 25*" + K_JAW), fill="DynamicSelect(%s, if IsClosed then %s else %s)" % (WHITE, G, WHITE)),
+                        moving((-10, -30, 60, -45), ("-10", "-5 - 25*" + K_JAW, "60", "-20 - 25*" + K_JAW), fill="DynamicSelect(%s, if IsClosed then %s else %s)" % (WHITE, G, WHITE))),
+               "Gripper", [part("frame_a"), part("jaw1.frame_a"), part("jaw2.frame_a")]),
+          protected="      %sJoints.Prismatic slide1(useAxisFlange = true, n = {0, 1, 0}) \"Jaw 1's guide\";\n" % MB
+          + "      %sJoints.Prismatic slide2(useAxisFlange = true, n = {0, -1, 0}) \"Jaw 2's guide\";\n" % MB
+          + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds both jaws at Opening\";\n"),
+])
 parts["Previews"] = ('"The component library\'s short experiments, one per part (Previews.<its class>): not parts to place"', previews)
 
 

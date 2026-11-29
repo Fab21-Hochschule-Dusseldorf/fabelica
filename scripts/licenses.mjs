@@ -28,6 +28,7 @@ out += item("LLVM OpenMP runtime (Windows: libomp140.x86_64.dll, part of ngspice
 out += item("libsndfile (Windows: sndfile.dll, needed by ngspice.dll)\nhttps://github.com/libsndfile/libsndfile - LGPL-2.1-or-later - source: https://github.com/libsndfile/libsndfile/releases", third("libsndfile.txt"));
 out += item("Modelica Standard Library 4.1.0 - Modelica classes, bundled with the app (its .mo sources, without its Resources)\nhttps://github.com/modelica/ModelicaStandardLibrary - BSD-3-Clause", third("msl.txt"));
 out += item("libsamplerate (Windows: samplerate.dll, needed by ngspice.dll)\nhttps://github.com/libsndfile/libsamplerate - BSD-2-Clause", third("libsamplerate.txt"));
+out += item("OpenSCAD 2026.11-RC0 - the 3D view's parts: a class's OpenSCAD file made a mesh (src/openscad: its\nofficial WebAssembly build, OpenSCAD-2026.11-RC0-WebAssembly-web.zip, unmodified)\nhttps://openscad.org - source: https://github.com/openscad/openscad/releases/download/openscad-2026.11-RC0/openscad-2026.11-RC0.src.tar.gz\nGPL-2.0-or-later, with an exception to link CGAL; the build links, among others, CGAL (GPL-3.0-or-later),\nManifold (Apache-2.0), Clipper2 and Boost (BSL-1.0), GMP and MPFR (LGPL-3.0-or-later), GLib\n(LGPL-2.1-or-later), FreeType, HarfBuzz, Fontconfig, libxml2 and lib3mf, under their own licenses", third("openscad.txt"));
 
 // JavaScript packages in the frontend bundle: one entry per distinct license text
 const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"]));

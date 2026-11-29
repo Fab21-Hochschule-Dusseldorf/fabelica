@@ -10,7 +10,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import {
   autoPlace, autoRoute, box, connectivity, connPins, connShape, defOf, instPins, moveSegment, pairs, pinNear, squareLine, scaleOf, pinLine, portOf, arcSpan, dragPlan, mirror, modelSub, outline, pins, prefixOf, rotate, dropZeroWires, dropZeroWiresKeepSel, GRID, hit, isNet, isShape, partCurrent, labelRect, leftLabels, matrix, shifted, snap, symBox,
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
-  unwiredPins, symKey,
+  unwiredPins, symKey, pinsOn,
 } from "./geom";
 import { canProbe, commit, currentNets, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, powerMode, powerName, probe, probeMode, recentMo, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
@@ -244,7 +244,9 @@ function MoNames({ it, def }: { it: Extract<Item, { t: "sym" }>; def: SymbolDef 
 }
 
 /** The domain of a connector's look (an icon's other shapes: none). */
-const domOf = (def: SymbolDef, m: MoShape) => (m.pin ? def.pins.find((p) => p.name === m.pin)?.domain : undefined);
+// (a conditional connector's too, its look drawn where it is on: `cond_pins`)
+const pinOf = (def: SymbolDef, name?: string) => (name ? def.pins.find((p) => p.name === name) ?? def.cond_pins?.find((p) => p.name === name) : undefined);
+const domOf = (def: SymbolDef, m: MoShape) => pinOf(def, m.pin)?.domain;
 
 /** (a symbol's texts are drawn by each part, upright: see SymTexts) */
 function SymbolGraphics({ def }: { def: SymbolDef }) {
@@ -478,6 +480,9 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
       );
     case "sym": {
       const def = defOf(lib, it), [kx, ky] = scaleOf(it);
+      // (a conditional connector the component sets, a Prismatic's `axis`: its look besides its class's)
+      // (its look once, a vector one's at each of its elements below, as a class's own)
+      const condMo = def?.cond_pins?.length ? pinsOn(it, def).flatMap((p) => (p.cond ? p.mo ?? [] : [])) : [];
       // (its connectors' look the same size whatever its own: a tank twice as big, its ports not)
       const sized = (kx !== 1 || ky !== 1) && !!def?.mo?.some((m) => m.pin);
       const same = (x: number, y: number) => (sized ? `translate(${x} ${y}) scale(${1 / kx} ${1 / ky}) translate(${-x} ${-y})` : undefined);
@@ -487,12 +492,12 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
           {/* (`shapes`: its graphics as a running diagram works them out, DynamicSelect) */}
           {/* (a vector connector, a tank's ports: its look at each of its elements) */}
           {/* (mirrored or half turned with texts of its own: drawn itself, its texts turned back) */}
-          {def && (hide?.size || shapes || sized || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
+          {def && (hide?.size || shapes || sized || condMo.length || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
             <g transform={matrix(it.rot, it.x, it.y, scaleOf(it))} strokeLinecap="round" strokeLinejoin="round" style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties}>
-              {(shapes ?? def.mo).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
-                def.pins.some((p) => p.dim && p.name === m.pin)
+              {[...(shapes ?? def.mo), ...condMo].filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
+                [...def.pins, ...(def.cond_pins ?? [])].some((p) => p.dim && p.name === m.pin)
                   ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m))}</g>)
-                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(def.pins.find((q) => q.name === m.pin))
+                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(pinOf(def, m.pin))
                   : [moEl(m, i, it.rot, domOf(def, m))])}
             </g>
           ) : def ? <use href={`#sym-${def.name}`} transform={matrix(it.rot, it.x, it.y, scaleOf(it))} style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties} />
@@ -652,7 +657,7 @@ export const Schematic = memo(function Schematic() {
     for (const it of items) {
       const def = it.t === "sym" ? defOf(lib, it) : undefined;
       if (it.t !== "sym" || !def?.mo?.some((m) => m.pin)) continue;
-      const inst = it.attrs.InstName ?? "", own = [...(unwired.get(inst) ?? []), ...def.pins.filter((p) => p.name && !p.dir).map((p) => p.name)];
+      const inst = it.attrs.InstName ?? "", own = [...(unwired.get(inst) ?? []), ...pinsOn(it, def).filter((p) => p.name && !p.dir).map((p) => p.name)];
       if (own.length) out.set(inst, new Set(own));
     }
     return out;
@@ -665,8 +670,12 @@ export const Schematic = memo(function Schematic() {
   useEffect(() => {
     if (!run || !refs.length) return setLive({});
     const [id, done] = run.split(":").map(Number);
-    let on = true;
-    const get = () => void invoke<(number | null)[]>("mo_pick", { run: id, names: refs }).then((v) => on && setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))))).catch(() => {});
+    // (mo_pick is async: answers may come out of order, an older one not over a newer)
+    let on = true, asked = 0, shown = 0;
+    const get = () => {
+      const q = ++asked;
+      void invoke<(number | null)[]>("mo_pick", { run: id, names: refs }).then((v) => on && q > shown && ((shown = q), setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
+    };
     get();
     const t = done ? undefined : setInterval(get, 250);
     return () => ((on = false), clearInterval(t));
@@ -906,8 +915,10 @@ export const Schematic = memo(function Schematic() {
         // (numbered past the pasted parts' own names too: R1 R2 into a document with R1 -> R3 R2)
         if (!s.attrs.InstName || taken.has(s.attrs.InstName.toUpperCase())) s = { ...s, attrs: { ...s.attrs, InstName: nextInst([...items, ...its, ...out], prefix, !moDoc) } };
         taken.add(s.attrs.InstName.toUpperCase());
-        // (a copy is a new statement of the file: not the one it was copied from)
-        if (moDoc) renamed.set(before, s.attrs.InstName), (s = { ...s, extra: undefined });
+        // (a copy is a new statement of the file: not the one it was copied from; its prefixes kept,
+        // `inner` of a World, which its declaration's text had)
+        const pre = /^\s*((?:(?:inner|outer|replaceable|final|parameter|constant|input|output|flow|stream|discrete)\s+)+)/.exec(s.extra?.[0] ?? "")?.[1].trim();
+        if (moDoc) renamed.set(before, s.attrs.InstName), (s = { ...s, attrs: pre && !s.attrs.Prefixes ? { ...s.attrs, Prefixes: pre } : s.attrs, extra: undefined });
       }
       out.push(s);
     }
@@ -1298,7 +1309,7 @@ export const Schematic = memo(function Schematic() {
           const x = items.find((s) => s.t === "sym" && s.attrs.InstName === inst);
           if (x?.t !== "sym") return "";
           if (!pin) return /Input$/.test(x.sym) ? "out" : /Output$/.test(x.sym) ? "in" : ""; // (the diagram's own connector: its input feeds, its output takes)
-          return defOf(lib, x)?.pins.find((p) => p.name === pin)?.dir ?? "";
+          return ((d) => (d ? pinsOn(x, d).find((p) => p.name === pin)?.dir : undefined))(defOf(lib, x)) ?? "";
         };
         const signal = [dirOf(it.a), dirOf(it.b)].sort().join() === "in,out";
         const lin: MenuItem[] = moDoc && signal && connShapes.get(it)?.domain === "real" ? [

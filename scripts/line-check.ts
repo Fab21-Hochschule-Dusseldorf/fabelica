@@ -1,6 +1,6 @@
 // Self-check of the right-angled connections of src/geom.ts (squareLine, moveSegment, tidyLine, connShape):
 // node scripts/line-check.ts (pnpm check runs it)
-import { autoPlace, autoRoute, connShape, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
+import { autoPlace, autoRoute, connShape, instPins, modelicaItems, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
 import assert from "node:assert/strict";
 const h = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "h" as const, domain: "" });
 const v = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "v" as const, domain: "" });
@@ -48,4 +48,11 @@ for (let k = 2; k < line.length; k += 2) {
 const apart = autoPlace([sym("p1", 0, 0), sym("p2", 16, 0), { t: "conn", a: "p1.B", b: "p2.A", p: [] }], lib);
 const [b1, b2] = [apart[0], apart[1]].map((it) => symBox(it as Extract<Item, { t: "sym" }>, part));
 assert.ok(b2[0] - b1[2] >= 48 || b1[0] - b2[2] >= 48 || b2[1] - b1[3] >= 48 || b1[1] - b2[3] >= 48, "apart, with room for lines");
+// a class placed with the prefixes it asks for, `inner` of a World: a component, not an LTspice part pasted in
+const world: Item = { t: "sym", sym: "Modelica.Mechanics.MultiBody.World", x: 0, y: 0, rot: "R0", attrs: { InstName: "world", Prefixes: "inner" } };
+assert.equal(modelicaItems([], [world], {}).length, 1, "a World placed as inner stays");
+// a conditional connector its class leaves out (a Prismatic's `axis if useAxisFlange`): there where the part sets it
+const prismatic = { name: "p", prefix: "", value: "", spice_line: "", desc: "", pins: [{ x: -100, y: 0, name: "frame_a" }], shapes: [], windows: {}, pin_labels: false, params: [["useAxisFlange", "false", ""]], cond_pins: [{ x: 0, y: 40, name: "axis", cond: "useAxisFlange" }] } as unknown as SymbolDef;
+const slide = (mods: string) => ({ t: "sym", sym: "p", x: 0, y: 0, rot: "R0", attrs: { InstName: "slide", Modifiers: mods } }) as Extract<Item, { t: "sym" }>;
+assert.deepEqual([slide(""), slide("useAxisFlange = true")].map((it) => instPins(it, prismatic).map((p) => p.name)), [["frame_a"], ["frame_a", "axis"]]);
 console.log("line-check: autoRoute, autoPlace ok");

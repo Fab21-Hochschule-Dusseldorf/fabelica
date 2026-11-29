@@ -6,15 +6,16 @@ The library is built on Modelica.Fluid and Modelica.Media of the Modelica Standa
 
 The library is bundled with nomosim and read only. It is generated: `scripts/library.py` writes `src-tauri/modelica/Nomosim/package.mo`. A copy of it in a library folder takes its place. This page is its overview: its fields, its conventions, and how it is built. The [reference](../reference/library.md) lists every part with its connectors and parameters, and the [examples](../examples/index.md) show the parts at work in small plants.
 
-## Its five fields
+## Its six fields
 
-A part's full name runs through its field and package: `Nomosim.Process.Valves.ControlValve`, `Nomosim.Thermal.Room`, `Nomosim.Automation.Control.PIDController`. In the Component Library the fields are the groups of the tree.
+A part's full name runs through its field and package: `Nomosim.Process.Valves.ControlValve`, `Nomosim.Thermal.Room`, `Nomosim.Automation.Control.PIDController`, `Nomosim.Handling.Cylinder`. In the Component Library the fields are the groups of the tree.
 
 | Field | What is in it | How-to guides |
 |---|---|---|
 | [Process](../reference/library.md#processsystem) | the plant: System (NetMedium, PressureBoundary, FlowBoundary), Fittings, Valves, Pumps, Tanks, Measurements, HeatExchangers, Burner, Separators, Reactors, Refrigeration | [Place components](../how-to/place-components.md), [Connect parts and set the medium](../how-to/connect-and-media.md), [Use check valves, pressure reducers and filters](../how-to/fittings.md), [Simulate mixtures and reactions](../how-to/mixtures-and-reactions.md) |
 | [Thermal](../reference/library.md#thermal) | heat losses and delays: HeatLoss, WallCapacity, Radiator, Room, CombustionChamber; a house's heat sources: BufferTank, CombinedHeatPower, WoodStove, HeatPump | [Model heat losses, walls, radiators and rooms](../how-to/heat-and-buildings.md) |
 | [Automation](../reference/library.md#automationdrives) | what runs the plant: Drives, Control, Logic, Instrumentation; Sampled, the control and logic blocks as a PLC runs them; Predictive, model predictive control | [Build a control loop](../how-to/controllers.md), [Build interlocks and sequences](../how-to/interlocks-and-sequences.md), [Build a measurement chain](../how-to/measurement-chains.md) |
+| [Handling](../reference/library.md#handling) | a station's moving parts in 3D: Conveyor, Cylinder, Swivel, Gripper; kinematic, on Modelica.Mechanics.MultiBody, each drawn from an OpenSCAD file of the library with its parameters | [Stations in 3D](../examples/stations-in-3d.md) |
 | [Media](../reference/library.md#media) | media of the library's own: LiquidMixture, ThermalOil, R134a, R410A | [Connect parts and set the medium](../how-to/connect-and-media.md#give-a-fluid-net-its-medium), [Simulate mixtures and reactions](../how-to/mixtures-and-reactions.md) |
 | [Interfaces](../reference/library.md#interfaces) | signal connectors: RealInput, RealOutput, BooleanInput, BooleanOutput, IntegerOutput, and the measuring point's MeasureOut and MeasureIn | [Couple to a PLC over OPC UA](../how-to/opc-ua.md), [Operate a plant by hand](../how-to/operate-by-hand.md) |
 

@@ -90,3 +90,9 @@ Between a measured value and its controller.
 Bodies moved by a drive.
 
 - [**Inverted pendulum on a cart**](mechanics.md#invertedpendulum) (`InvertedPendulum`): a MultiBody pendulum swung up by its energy, caught by a state feedback and held upright by a LinearMPC.
+
+## Stations in 3D
+
+Handling parts in a station, watched in the 3D view.
+
+- [**Pick and place by a step chain**](stations-in-3d.md#pickandplace) (`PickAndPlace`): a swivel arm with a cylinder and a gripper between two conveyors, run by a step chain.

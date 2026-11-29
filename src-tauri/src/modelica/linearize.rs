@@ -23,7 +23,7 @@ pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std
             return Err(format!("{n}: neither a part's open Real input nor an input of the diagram's"));
         }
     }
-    let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![], extra: vec![] })?;
+    let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![], extra: vec![], plain: false })?;
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
@@ -121,6 +121,8 @@ pub struct LinOut {
     pub u0: Vec<f64>,
     /// the outputs' values at the point
     pub y0: Vec<f64>,
+    /// the states' values at the point, by name
+    pub x0: Vec<(String, f64)>,
 }
 
 /// The diagram linearized at an operating point between its analysis points (an input
@@ -190,7 +192,7 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     // (rumoca lists every valid name after an unknown one: hundreds; the Variables tree has them)
     let err = |e: rumoca_sim::SimulationDiagnosticError| { let e = e.to_string(); e.split("; valid names").next().unwrap_or(&e).to_string() };
     // the loops closed: every point an input perturbation, 0
-    let mut closed = LinPlan { points: points.iter().enumerate().map(|(k, (i, _, f, to))| (*i, "in", f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: vec![], extra: vec![] };
+    let mut closed = LinPlan { points: points.iter().enumerate().map(|(k, (i, _, f, to))| (*i, "in", f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: vec![], extra: vec![], plain: false };
     let mut u0: Vec<(String, f64)> = own_inputs.clone();
     u0.extend(points.iter().enumerate().map(|(k, _)| (u_of(k), 0.0)));
     u0.extend(opens.iter().map(|(n, u)| (u.clone(), at(n).or_else(|| preset(n)).unwrap_or(0.0))));
@@ -261,7 +263,7 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     let lin = if loops.is_empty() {
         point.clone()
     } else {
-        let opened = LinPlan { points: points.iter().enumerate().map(|(k, (i, kind, f, to))| (*i, *kind, f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: closed.cuts.clone(), extra: vec![] };
+        let opened = LinPlan { points: points.iter().enumerate().map(|(k, (i, kind, f, to))| (*i, *kind, f.clone(), to.clone(), u_of(k))).collect(), opens: opens.clone(), cuts: closed.cuts.clone(), extra: vec![], plain: false };
         let mut u1 = u0.clone();
         for &k in &loops {
             let y = outs.iter().position(|o| o.1 == points[k].2).map(|j| point.output_values[j]).unwrap_or(0.0);
@@ -281,5 +283,6 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     let (l, analysis) = crate::linear::Cut { plant: &plant, delays: &delays }.analyze(&loop_pairs);
     let (dx, dx_state) = point.state_derivatives.iter().zip(&point.states).fold((0.0f64, String::new()), |b, (d, n)| if d.abs() > b.0 { (d.abs(), n.clone()) } else { b });
     let unset = if ask.op.is_some() && !ask.trim { point.states.iter().filter(|s| !point.states_set.contains(s)).cloned().collect() } else { vec![] };
-    Ok(LinOut { label, t, lin: l, analysis, dx, dx_state, unset, u0: u0_at, y0 })
+    let x0 = lin.states.iter().cloned().zip(lin.state_values.iter().copied()).collect();
+    Ok(LinOut { label, t, lin: l, analysis, dx, dx_state, unset, u0: u0_at, y0, x0 })
 }

@@ -1,0 +1,162 @@
+// A class's OpenSCAD file made a part of the 3D view: what the file is given (the class's parameters
+// as OpenSCAD has them), its mesh read (OFF, in its colors), each made once in a worker of its own.
+import { ShapeUtils, Vector2 } from "three";
+import { blankComments, type MoVal } from "./moexpr.ts";
+
+/** The file's own variables: an assignment at a line's start (indented too) or after another's `;`
+ *  or a block's `}` on its line (`L = 1000; B = 300;`), each with what its value is: "bool", "array" or "". (Read with its
+ *  comments and strings blanked, written as Modelica writes them: one in a comment none, one after
+ *  a block comment on its line its own.) */
+export const scadOwn = (scad: string) => {
+  // (at its top level: not a module's own, nor a call's argument on a line of its own, `cylinder(\n  h = 2)`)
+  let depth = 0;
+  const top = blankComments(scad, true).replace(/[^\n]/g, (c) => {
+    if ("([{".includes(c)) return depth++, c;
+    if (")]}".includes(c)) return (depth = Math.max(depth - 1, 0)), c;
+    return depth ? " " : c;
+  });
+  // (each with what its own value is: a Boolean, an array, else "")
+  // (after a block's `}` on its line too: `module m() { … } L = 3;`)
+  return new Map([...top.matchAll(/(?:^[ \t]*|[;}][ \t]*)([A-Za-z_]\w*)\s*=(?!=)\s*(?:(true|false)\b|(\[))?/gm)].map((m) => [m[1], m[2] ? "bool" : m[3] ? "array" : ""] as const));
+};
+
+/** `-D` assignments: the file's own variables (`scadOwn`) that the class has as parameters, their
+ *  values as OpenSCAD takes them: a length in mm, an angle in degrees; a string as a string, an
+ *  array as one; a Boolean (a number here, 1 or 0) as true or false where the file's own value is one. */
+export function scadDefines(scad: string, get: (name: string) => MoVal | undefined, units: [string, string][]): string[] {
+  const unit = new Map(units), own = scadOwn(scad);
+  // (to mm and degrees; mm, deg and a unit of no length or angle as they are)
+  const scale = new Map([["m", 1000], ["dm", 100], ["cm", 10], ["um", 1e-3], ["km", 1e6], ["rad", 180 / Math.PI]]);
+  const as = (v: MoVal, k: number): string | undefined => {
+    // (12 digits: 30° is 30, not 29.999999999999996, for a file's `angle == 30` or `floor(L / pitch)`)
+    if (typeof v === "number") return Number.isFinite(v) ? String(+(v * k).toPrecision(12)) : undefined;
+    if (typeof v === "string") return JSON.stringify(v);
+    const a = v.map((x) => as(x, k));
+    return a.every((x) => x !== undefined) ? `[${a.join(",")}]` : undefined;
+  };
+  return [...own].flatMap(([n, kind]) => {
+    const bool = kind === "bool";
+    const got = get(n);
+    // (a Boolean not worked out, NaN: left to the file's own, as a number is)
+    // (an array for a value of the file's that is none, an array's parts given a value each,
+    // `bottle[3](D = {…})`: the file's own, said, not the array as that one value)
+    if (Array.isArray(got) && kind !== "array") return [];
+    const s = got === undefined ? undefined : bool && typeof got === "number" ? (Number.isFinite(got) ? String(!!got) : undefined) : as(got, scale.get(unit.get(n) ?? "") ?? 1);
+    return s === undefined ? [] : [`${n}=${s}`];
+  });
+}
+
+/** A face's triangles, as indices of its corners `p`: a triangle itself; one of more corners (a
+ *  primitive's sides, a lone polyhedron()'s faces, convex or not) ear-clipped in its plane, each
+ *  turned as the face is. */
+function triangles(p: number[][]): number[][] {
+  if (p.length === 3) return [[0, 1, 2]];
+  // (its normal by Newell's sum; flattened along the axis it points most along, the other two in turn)
+  const nrm = [0, 1, 2].map((a) => p.reduce((s, q, k) => { const r = p[(k + 1) % p.length], b = (a + 1) % 3, c = (a + 2) % 3; return s + (q[b] - r[b]) * (q[c] + r[c]); }, 0));
+  const a = [0, 1, 2].reduce((m, x) => (Math.abs(nrm[x]) > Math.abs(nrm[m]) ? x : m), 0), b = (a + 1) % 3, c = (a + 2) % 3;
+  const flat = p.map((q) => new Vector2(q[b], q[c]));
+  return ShapeUtils.triangulateShape(flat, []).map(([i, j, k]) => {
+    const turn = (flat[j].x - flat[i].x) * (flat[k].y - flat[i].y) - (flat[j].y - flat[i].y) * (flat[k].x - flat[i].x);
+    return turn * nrm[a] < 0 ? [i, k, j] : [i, j, k];
+  });
+}
+
+/** An OFF mesh as triangles: their corners' positions and, where its faces have colors (OpenSCAD's:
+ *  0..255 after a face's corners), their colors 0..1 (a face without: grey). */
+export function parseOff(text: string): { pos: Float32Array; col: Float32Array | null } {
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  // (its counts on a line of their own or after OFF, as other writers put them)
+  const head = /^C?OFF(?:\s+(.+))?$/.exec(lines[0] ?? ""), at0 = head?.[1] ? 1 : 2;
+  if (!head || (!head[1] && lines.length < 2)) throw new Error("not an OFF mesh");
+  const [nv, nf] = (head[1] ?? lines[1]).split(/\s+/).map(Number);
+  const v = lines.slice(at0, at0 + nv).map((l) => l.split(/\s+/).slice(0, 3).map(Number));
+  const pos: number[] = [], col: number[] = [];
+  let colored = false;
+  for (const l of lines.slice(at0 + nv, at0 + nv + nf)) {
+    const f = l.split(/\s+/).map(Number), n = f[0], at = f.slice(1, 1 + n), c = f.slice(1 + n, 4 + n);
+    colored ||= c.length === 3;
+    const rgb = c.length === 3 ? c.map((x) => x / 255) : [0.7, 0.7, 0.7];
+    for (const t of triangles(at.map((i) => v[i]))) for (const k of t) pos.push(...v[at[k]]), col.push(...rgb);
+  }
+  return { pos: new Float32Array(pos), col: colored ? new Float32Array(col) : null };
+}
+
+// (`warn`: what OpenSCAD warned of making it, a `use <x.scad>` it could not open, a value not a number)
+type Made = { off?: string; error?: string; warn?: string };
+let worker: Worker | undefined, next = 0, watchdog: ReturnType<typeof setTimeout> | undefined;
+const waiting = new Map<number, { key: string; scad: string; defines: string[]; done: (r: Made) => void }>();
+// ponytail: every file and assignment made is kept until the window closes; an LRU when edits pile up
+const made = new Map<string, Promise<Made>>();
+// ponytail: a fixed minute without an answer; a setting if a part takes OpenSCAD longer than that
+const PATIENCE = 60_000;
+
+/** A worker of its own (none there, or the last one gone). */
+function start(): Worker {
+  const w = new Worker(new URL("./scad.worker.ts", import.meta.url), { type: "module" });
+  w.onmessage = (e: MessageEvent<{ id: number } & Made>) => {
+    const a = waiting.get(e.data.id);
+    waiting.delete(e.data.id);
+    if (a && e.data.error) made.delete(a.key);
+    // (an answer: the next part has its own minute)
+    clearTimeout(watchdog);
+    watchdog = waiting.size ? setTimeout(stuck, PATIENCE) : undefined;
+    a?.done(e.data);
+  };
+  // (the worker itself failed, its module not loaded say)
+  w.onerror = (e) => fail(`OpenSCAD's worker: ${e.message || "it failed"}`);
+  return (worker = w);
+}
+
+/** The worker itself failed: what waits for it is told so, a part asked for next starts one anew. */
+function fail(why: string) {
+  worker?.terminate();
+  worker = undefined;
+  clearTimeout(watchdog);
+  watchdog = undefined;
+  for (const w of waiting.values()) (made.delete(w.key), w.done({ error: why }));
+  waiting.clear();
+}
+
+/** A file that runs on and on: that part (the oldest asked, the one the worker is on) is told so;
+ *  the worker goes, the parts behind it are asked of a new one, not failed with it. */
+function stuck() {
+  const first = waiting.entries().next().value;
+  worker?.terminate();
+  worker = undefined;
+  watchdog = undefined;
+  if (!first) return;
+  const [id, w] = first;
+  waiting.delete(id);
+  made.delete(w.key);
+  w.done({ error: `OpenSCAD: no answer in ${PATIENCE / 1000} s (a file that runs on and on?)` });
+  if (!waiting.size) return;
+  for (const [id, w] of waiting) if (!post(id, w)) return;
+  watchdog = setTimeout(stuck, PATIENCE);
+}
+
+/** A part asked of the worker (one started if none there); false where none can be had (a webview
+ *  that will not start one): what waits is told so, not thrown at the 3D view or a timer. */
+function post(id: number, w: { scad: string; defines: string[] }) {
+  try {
+    (worker ?? start()).postMessage({ id, scad: w.scad, defines: w.defines });
+    return true;
+  } catch (x) {
+    fail(`OpenSCAD's worker: ${x instanceof Error ? x.message : String(x)}`);
+    return false;
+  }
+}
+
+/** A part's mesh (OFF) or what OpenSCAD said: each file with its assignments made once, one at a
+ *  time (one that failed: asked again next time). */
+export function scadPart(scad: string, defines: string[]): Promise<Made> {
+  const key = JSON.stringify([scad, defines]);
+  let p = made.get(key);
+  if (!p) {
+    const id = ++next;
+    p = new Promise((done) => waiting.set(id, { key, scad, defines, done }));
+    if (!post(id, { scad, defines })) return p;
+    watchdog ??= setTimeout(stuck, PATIENCE);
+    made.set(key, p);
+  }
+  return p;
+}

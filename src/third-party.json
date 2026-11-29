@@ -32,6 +32,18 @@
       "license": "MIT"
     },
     {
+      "name": "three.js",
+      "url": "https://threejs.org",
+      "use": "The 3D view",
+      "license": "MIT"
+    },
+    {
+      "name": "OpenSCAD",
+      "url": "https://openscad.org",
+      "use": "The 3D view: a class's OpenSCAD file made its parts (its WebAssembly build, bundled)",
+      "license": "GPL-2.0-or-later; the build links CGAL (GPL-3.0-or-later) and others"
+    },
+    {
       "name": "Zustand",
       "url": "https://github.com/pmndrs/zustand",
       "use": "App state",

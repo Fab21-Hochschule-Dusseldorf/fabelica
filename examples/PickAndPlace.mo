@@ -1,0 +1,38 @@
+model PickAndPlace "Pick and place in 3D, by a step chain: a swivel arm carries a cylinder lifting a parallel gripper from the end of one conveyor to the start of the other and back, over and over; each step on until the end switch it waits for (lower, grip, raise, turn, lower, release, raise, turn back). Open the 3D view to watch it; the parts' looks are made from their parameters"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) "Gravity down along z: z up, as the Handling parts have it" annotation(Placement(transformation(origin = {-60, -40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanExpression turn(y = chain.Active[4] or chain.Active[5] or chain.Active[6] or chain.Active[7]) "Turned: in steps 4 to 7" annotation(Placement(transformation(origin = {-150, 40}, extent = {{-55, -12}, {55, 12}})));
+  Modelica.Blocks.Sources.BooleanExpression lower(y = chain.Active[1] or chain.Active[2] or chain.Active[5] or chain.Active[6]) "Lowered: in steps 1, 2, 5, 6" annotation(Placement(transformation(origin = {-150, 20}, extent = {{-55, -12}, {55, 12}})));
+  Modelica.Blocks.Sources.BooleanExpression grip(y = chain.Active[2] or chain.Active[3] or chain.Active[4] or chain.Active[5]) "Gripped: in steps 2 to 5" annotation(Placement(transformation(origin = {-150, 0}, extent = {{-55, -12}, {55, 12}})));
+  Nomosim.Handling.Swivel swivel(Angle = 180, Reach = 250, Height = 450, TTurn = 1) "The swivel drive on its column at the floor's origin, its arm 450 mm up" annotation(Placement(transformation(origin = {-60, 0}, extent = {{-12, -12}, {12, 12}})));
+  Nomosim.Handling.Cylinder lift(Stroke = 100, TExtend = 0.5, TRetract = 0.5) "Hangs from the arm's end: lifts the gripper by 100 mm" annotation(Placement(transformation(origin = {0, 0}, extent = {{-12, -12}, {12, 12}})));
+  Nomosim.Handling.Gripper gripper(Stroke = 10, Gap = 20, T = 0.2) "At the rod's end" annotation(Placement(transformation(origin = {60, 0}, extent = {{-12, -12}, {12, 12}})));
+  Nomosim.Automation.Logic.StepChain chain(N = 8) "The sequence: 1 lower, 2 grip, 3 raise, 4 turn, 5 lower, 6 release, 7 raise, 8 turn back" annotation(Placement(transformation(origin = {140, 10}, extent = {{-30, -30}, {30, 30}})));
+  Modelica.Blocks.Sources.BooleanExpression start(y = time < 0.5 or chain.Done) "Starts at once, and again when done" annotation(Placement(transformation(origin = {70, 34}, extent = {{-30, -6}, {30, 6}})));
+  Nomosim.Interfaces.IntegerOutput STEP "PLC: the step (0: idle)" annotation(Placement(transformation(origin = {185, 34}, extent = {{-2, -2}, {2, 2}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation toInfeed(r = {0.25, -0.65, 0}, n = {0, 0, 1}, angle = 90) "The infeed: along y, its end below the arm at home" annotation(Placement(transformation(origin = {-20, -60}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Handling.Conveyor infeed(Length = 700, Width = 100, Height = 80, Run = true) "Infeed conveyor" annotation(Placement(transformation(origin = {20, -60}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation toOutfeed(r = {-0.25, -0.05, 0}, n = {0, 0, 1}, angle = 90) "The outfeed: along y, its start below the arm turned" annotation(Placement(transformation(origin = {60, -60}, extent = {{-10, -10}, {10, 10}})));
+  Nomosim.Handling.Conveyor outfeed(Length = 700, Width = 100, Height = 80, Run = true) "Outfeed conveyor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-12, -12}, {12, 12}})));
+equation
+  connect(world.frame_b, swivel.frame_a) annotation(Line(points = {{-50, -40}, {-48.5, -40}, {-48.5, -16}, {-67.25, -16}, {-67.25, -7.25}}));
+  connect(swivel.frame_b, lift.frame_a) annotation(Line(points = {{-52.75, -7.25}, {-52.75, -12}, {-7.25, -12}, {-7.25, -7.25}}));
+  connect(lift.frame_b, gripper.frame_a) annotation(Line(points = {{7.25, -7.25}, {7.25, -12}, {52.75, -12}, {52.75, -7.25}}));
+  connect(world.frame_b, toInfeed.frame_a) annotation(Line(points = {{-50, -40}, {-31.5, -40}, {-31.5, -60}, {-30, -60}}));
+  connect(toInfeed.frame_b, infeed.frame_a) annotation(Line(points = {{-10, -60}, {-10, -72}, {12.75, -72}, {12.75, -67.25}}));
+  connect(world.frame_b, toOutfeed.frame_a) annotation(Line(points = {{-50, -40}, {48, -40}, {48, -60}, {50, -60}}));
+  connect(toOutfeed.frame_b, outfeed.frame_a) annotation(Line(points = {{70, -60}, {70, -72}, {92.75, -72}, {92.75, -67.25}}));
+  connect(turn.y, swivel.Turn) annotation(Line(points = {{-89.5, 40}, {-89.5, 28}, {-76, 28}, {-76, 0}, {-73.25, 0}}));
+  connect(lower.y, lift.Extend) annotation(Line(points = {{-89.5, 20}, {-89.5, 8.25}, {-15.125, 8.25}, {-15.125, 0}, {-13.25, 0}}));
+  connect(grip.y, gripper.Close) annotation(Line(points = {{-89.5, 0}, {-89.5, -20}, {44, -20}, {44, 0}, {46.75, 0}}));
+  connect(start.y, chain.Start) annotation(Line(points = {{103, 34}, {107, 34}}));
+  connect(lift.IsExtended, chain.Transition[1]) annotation(Line(points = {{13.25, 3.625}, {44, 3.625}, {44, 25.75}, {107, 25.75}}));
+  connect(gripper.IsClosed, chain.Transition[2]) annotation(Line(points = {{73.25, 3.625}, {103.75, 3.625}, {103.75, 21.25}, {107, 21.25}}));
+  connect(lift.IsRetracted, chain.Transition[3]) annotation(Line(points = {{13.25, -3.625}, {44.875, -3.625}, {44.875, 16.75}, {107, 16.75}}));
+  connect(swivel.IsTurned, chain.Transition[4]) annotation(Line(points = {{-46.75, 3.625}, {-16, 3.625}, {-16, 12.25}, {107, 12.25}}));
+  connect(lift.IsExtended, chain.Transition[5]) annotation(Line(points = {{13.25, 3.625}, {44, 3.625}, {44, 12}, {100, 12}, {100, 7.75}, {107, 7.75}}));
+  connect(gripper.IsOpen, chain.Transition[6]) annotation(Line(points = {{73.25, -3.625}, {103.75, -3.625}, {103.75, 3.25}, {107, 3.25}}));
+  connect(lift.IsRetracted, chain.Transition[7]) annotation(Line(points = {{13.25, -3.625}, {44.875, -3.625}, {44.875, 8.25}, {103, 8.25}, {103, -1.25}, {107, -1.25}}));
+  connect(swivel.IsHome, chain.Transition[8]) annotation(Line(points = {{-46.75, -3.625}, {-15.125, -3.625}, {-15.125, -16}, {103, -16}, {103, -5.75}, {107, -5.75}}));
+  connect(chain.Step, STEP) annotation(Line(points = {{173, 34}, {182.5, 34}, {182.5, 36.5}, {187.5, 36.5}, {187.5, 34}, {185, 34}}));
+  annotation(experiment(StopTime = 30, Interval = 0.02));
+end PickAndPlace;

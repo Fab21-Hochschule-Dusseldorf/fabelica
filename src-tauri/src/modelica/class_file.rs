@@ -122,10 +122,12 @@ pub fn copy_nomosim_lib(root: &std::path::Path) -> Result<std::path::PathBuf, St
     if let Some(f) = nomosim_lib_in(&[root.to_path_buf()]) {
         return Ok(f);
     }
-    let f = root.join("Nomosim").join("package.mo");
-    std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&f, NOMOSIM_LIB).map_err(|e| e.to_string())?;
-    Ok(f)
+    for (at, text) in nomosim_files() {
+        let f = root.join("Nomosim").join(at);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, text).map_err(|e| e.to_string())?;
+    }
+    Ok(root.join("Nomosim").join("package.mo"))
 }
 
 /// Where class `q` is in the text of its file: from its line's start (its prefixes, `partial

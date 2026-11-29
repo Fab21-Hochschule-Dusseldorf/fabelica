@@ -456,6 +456,8 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   assert.equal(evalMo(parseMo("scheme == ReactionScheme.AB_C")!, get), 1, "compared with its literal, whatever its type is called");
   assert.equal(evalMo(parseMo("scheme <> ReactionScheme.AB_C")!, get), 0);
   assert.equal(evalMo(parseMo("k == Other.thing")!, get), undefined, "a number against a name without a value: none");
+  // (a modifier with modifiers of its own, as OMEdit writes a display unit: its value all the same)
+  assert.equal(paramsOf(part("k(displayUnit = \"mm\") = 3"), def)("k"), 3);
 }
 
 // the lookup tables' icons: the curve from the parameters, the point it is at from the run, by the

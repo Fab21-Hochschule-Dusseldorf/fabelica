@@ -73,6 +73,8 @@ nav:
           - Frequency response: tutorial/frequency-response.md
           - Sweeps and measurements: tutorial/sweeps.md
           - Your own block: tutorial/blocks.md
+      - 3D:
+          - Build an inverted pendulum: tutorial/pendulum.md
   - Examples:
       - Overview: examples/index.md
       - Tanks and levels: examples/tanks-and-levels.md
@@ -84,6 +86,7 @@ nav:
       - Sequences and interlocks: examples/sequences-and-interlocks.md
       - Measurement chains: examples/measurement-chains.md
       - Mechanics: examples/mechanics.md
+      - Stations in 3D: examples/stations-in-3d.md
   - How-to guides:
       - Overview: how-to/index.md
       - Process simulation:

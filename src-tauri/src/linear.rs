@@ -614,6 +614,28 @@ pub fn channel(l: &Lin, i: usize, j: usize) -> Result<Lin, String> {
     })
 }
 
+
+/// A state feedback's block: none over a dead time's Padé states (no variable of the model's); of an
+/// input that moves nothing, 0 (not an empty expression).
+#[test]
+fn a_state_feedback_is_written_or_refused() {
+    let lin = |states: Vec<&str>, b: Vec<Vec<f64>>| Lin { a: vec![vec![-1.0, 0.0], vec![0.0, -2.0]], b, c: vec![], d: vec![], states: states.into_iter().map(String::from).collect(), inputs: vec!["u".into()], outputs: vec![] };
+    assert!(state_feedback(&lin(vec!["x", "dead (Padé 1)"], vec![vec![1.0], vec![1.0]]), 0, &[], 0.0).unwrap_err().contains("dead time"));
+    assert_eq!(state_feedback(&lin(vec!["x", "y"], vec![vec![0.0], vec![0.0]]), 0, &[], 0.0).unwrap().0, "0");
+    let (e, _) = state_feedback(&lin(vec!["x", "y"], vec![vec![1.0], vec![0.0]]), 0, &[("x".into(), -0.5)], 0.0).unwrap();
+    assert!(e.starts_with("-") && e.contains("*(x + 0.5)") && !e.contains("+ -"), "{e}");
+}
+
+/// The LQR's gains: a double integrator's are 1 and √3; an unstable first order's 1 + √2.
+#[test]
+fn lqr_gains_are_riccati_s() {
+    let k = lqr(&[vec![0.0, 1.0], vec![0.0, 0.0]], &[0.0, 1.0], &[1.0, 1.0], 1.0).unwrap();
+    assert!((k[0] - 1.0).abs() < 1e-9 && (k[1] - 3f64.sqrt()).abs() < 1e-9, "{k:?}");
+    let k = lqr(&[vec![1.0]], &[1.0], &[1.0], 1.0).unwrap();
+    assert!((k[0] - (1.0 + 2f64.sqrt())).abs() < 1e-9, "{k:?}");
+    // (a mode the input cannot move, unstable: none)
+    assert!(lqr(&[vec![1.0, 0.0], vec![0.0, 1.0]], &[1.0, 0.0], &[1.0, 1.0], 1.0).is_err());
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -763,4 +785,100 @@ mod tests {
         let (r, a) = Cut { plant: &plant, delays: &none }.analyze(&[]);
         assert!(r.states.len() == 1 && a.notes.is_empty() && (a.channels[0].dc_gain.unwrap() - 1.0).abs() < 1e-6, "{r:?} {:?}", a.notes);
     }
+}
+
+/// The gains K of the state feedback u = -K x that minimizes ∫ xᵀQx + r u² (LQR) for ẋ = Ax + bu,
+/// Q diagonal: by the Riccati equation's stabilizing solution P (K = bᵀP/r), from the sign of the
+/// Hamiltonian [A, -bbᵀ/r; -Q, -Aᵀ] (Newton's iteration, scaled), as Roberts and Byers solve it.
+pub fn lqr(a: &[Vec<f64>], b: &[f64], q: &[f64], r: f64) -> Result<Vec<f64>, String> {
+    let n = a.len();
+    let mut z = Mat::<f64>::zeros(2 * n, 2 * n);
+    for i in 0..n {
+        for j in 0..n {
+            z[(i, j)] = a[i][j];
+            z[(i, n + j)] = -b[i] * b[j] / r;
+            z[(n + i, j)] = if i == j { -q[i] } else { 0.0 };
+            z[(n + i, n + j)] = -a[j][i];
+        }
+    }
+    let id = Mat::<f64>::identity(2 * n, 2 * n);
+    let (mut done, mut last) = (false, f64::INFINITY);
+    for _ in 0..200 {
+        let lu = z.partial_piv_lu();
+        let inv = lu.solve(&id);
+        // (scaled by |det|^(-1/2n): fewer rounds where the modes lie far apart)
+        let det: f64 = (0..2 * n).map(|k| lu.U()[(k, k)].abs().ln()).sum::<f64>();
+        let c = (-det / (2.0 * n as f64)).exp();
+        let next = (&z * faer::Scale(c) + &inv * faer::Scale(1.0 / c)) * faer::Scale(0.5);
+        let (step, size) = ((&next - &z).norm_l2(), next.norm_l2());
+        z = next;
+        if !step.is_finite() {
+            break;
+        }
+        // (converged; or as near as rounding lets it, its steps no smaller any more: an ill-conditioned
+        // Hamiltonian's stall about 1e-10, no reason to call it unstabilizable)
+        if step <= 1e-12 * size || (step <= 1e-6 * size && step >= last) {
+            done = true;
+            break;
+        }
+        last = step;
+    }
+    if !done {
+        return Err("no state feedback: the model is not stabilizable by this input (a mode it cannot move, or one on the imaginary axis)".into());
+    }
+    // ([Z12; Z22 + I] P = -[Z11 + I; Z21], in the least squares)
+    let (mut m, mut rhs) = (Mat::<f64>::zeros(2 * n, n), Mat::<f64>::zeros(2 * n, n));
+    for i in 0..2 * n {
+        for j in 0..n {
+            m[(i, j)] = z[(i, n + j)] + if i == n + j { 1.0 } else { 0.0 };
+            rhs[(i, j)] = -(z[(i, j)] + if i == j { 1.0 } else { 0.0 });
+        }
+    }
+    let p = (m.transpose() * &m).partial_piv_lu().solve(&(m.transpose() * &rhs));
+    let k: Vec<f64> = (0..n).map(|j| (0..n).map(|i| b[i] * p[(i, j)]).sum::<f64>() / r).collect();
+    if k.iter().any(|x| !x.is_finite()) {
+        return Err("no state feedback: the Riccati equation has no solution here".into());
+    }
+    Ok(k)
+}
+
+/// A state feedback for input `i` of a linearization, as a block's expression to place: u = u0 -
+/// K (x - x0), K the LQR's with each state weighed 1 (in its unit) and the input 1 (`lqr`), x0 the
+/// states at the point (`x0`, by name; one not there: 0); the closed loop's slowest mode said.
+pub fn state_feedback(l: &Lin, i: usize, x0: &[(String, f64)], u0: f64) -> Result<(String, Vec<String>), String> {
+    let n = l.states.len();
+    if n == 0 || i >= l.inputs.len() {
+        return Err("no state feedback: the linearization has no states, or no such input".into());
+    }
+    // (a dead time's Padé states are none of the model's: no variable to measure, no name to write)
+    if l.states.iter().any(|s| s.contains(" (Padé")) {
+        return Err("no state feedback: the model has a dead time, whose delay is no state of its own to measure (its Padé approximation's)".into());
+    }
+    let b: Vec<f64> = (0..n).map(|k| l.b[k][i]).collect();
+    let k = lqr(&l.a, &b, &vec![1.0; n], 1.0)?;
+    // (u0 - Σ k (x - x0), each term with its own sign: Modelica has no `a + -b`)
+    let mut expr = if u0.abs() > 1e-12 { mo_num(u0) } else { String::new() };
+    for (s, g) in l.states.iter().zip(&k).filter(|(_, g)| g.abs() > 1e-12) {
+        let at = x0.iter().find(|x| x.0 == *s).map_or(0.0, |x| x.1);
+        let x = if at.abs() <= 1e-12 { s.clone() } else if at > 0.0 { format!("({s} - {})", mo_num(at)) } else { format!("({s} + {})", mo_num(-at)) };
+        let c = -g;
+        expr = match (expr.is_empty(), c < 0.0) {
+            (true, true) => format!("-{}*{x}", mo_num(-c)),
+            (true, false) => format!("{}*{x}", mo_num(c)),
+            (false, true) => format!("{expr} - {}*{x}", mo_num(-c)),
+            (false, false) => format!("{expr} + {}*{x}", mo_num(c)),
+        };
+    }
+    // (no gain at all, an input that moves nothing: the feedback its value at the point, or 0)
+    if expr.is_empty() {
+        expr = "0".into();
+    }
+    // (the loop closed: its modes, all decaying, the slowest)
+    let closed = Lin { a: (0..n).map(|r| (0..n).map(|c| l.a[r][c] - b[r] * k[c]).collect()).collect(), ..l.clone() };
+    let slowest = modes(&closed)?.iter().map(|m| m.re).fold(f64::NEG_INFINITY, f64::max);
+    // (one that does not decay, a mode the input barely reaches and gains of 1e14: none to place)
+    if slowest >= 0.0 {
+        return Err("no state feedback: the loop closed by it does not decay (a mode this input barely moves, or none it moves at all)".into());
+    }
+    Ok((expr, vec![format!("closed loop: its slowest mode decays at {} 1/s", mo_num(-slowest))]))
 }

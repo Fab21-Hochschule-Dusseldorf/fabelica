@@ -50,9 +50,23 @@ const K: f64 = 8.0;
 /// The bundled process library.
 pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
 
+/// The bundled library's files beside its package.mo (`modelica://Nomosim/Resources/…`): the looks
+/// of its Handling parts.
+pub const NOMOSIM_RESOURCES: [(&str, &str); 4] = [
+    ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Nomosim/Resources/Handling/Conveyor.scad")),
+    ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Nomosim/Resources/Handling/Cylinder.scad")),
+    ("Resources/Handling/Swivel.scad", include_str!("../modelica/Nomosim/Resources/Handling/Swivel.scad")),
+    ("Resources/Handling/Gripper.scad", include_str!("../modelica/Nomosim/Resources/Handling/Gripper.scad")),
+];
+
+/// The bundled library's files, package.mo first, by their paths in its folder.
+pub fn nomosim_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    std::iter::once(("package.mo", NOMOSIM_LIB)).chain(NOMOSIM_RESOURCES)
+}
+
 /// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 40] = [
+pub const EXAMPLES: [(&str, &str); 41] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -93,6 +107,7 @@ pub const EXAMPLES: [(&str, &str); 40] = [
     ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
     ("InvertedPendulum", include_str!("../../examples/InvertedPendulum.mo")),
     ("LevelControlAnalogFilter", include_str!("../../examples/LevelControlAnalogFilter.mo")),
+    ("PickAndPlace", include_str!("../../examples/PickAndPlace.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

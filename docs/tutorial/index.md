@@ -1,6 +1,6 @@
 # Tutorials
 
-Lessons that build on each other: four on process simulation, then four on circuits. Do each group in order; each lesson takes ten to twenty minutes and ends with what you have learned. You need nomosim [installed](../install.md). The tutorials use the macOS keys; on Windows and Linux press ++ctrl++ where they say ++cmd++.
+Lessons that build on each other: four on process simulation, four on circuits, and one in 3D. Do each group in order; each lesson takes ten to twenty minutes and ends with what you have learned. You need nomosim [installed](../install.md). The tutorials use the macOS keys; on Windows and Linux press ++ctrl++ where they say ++cmd++.
 
 ## Process simulation
 
@@ -15,6 +15,10 @@ Lessons that build on each other: four on process simulation, then four on circu
 2. **[Frequency response](frequency-response.md)**: the same filter in an AC analysis: Bode plot, corner frequency, Nyquist plot, and two analyses in result tabs.
 3. **[Sweeps and measurements](sweeps.md)**: run the filter for several capacitor values, measure each run, and simulate tolerances.
 4. **[Your own block](blocks.md)**: turn the filter into a block with its own symbol and use it twice.
+
+## 3D
+
+1. **[Build an inverted pendulum](pendulum.md)**: a cart and a pendulum of MultiBody parts, watched in 3D; pushed by hand in Real time it falls; linearize it upright, make a state feedback (LQR) at a button that holds it, and give it a look of its own in OpenSCAD.
 
 The circuit lessons and the model predictive controller's are also narrated videos of a few minutes, on their pages (the circuit lessons on YouTube too).
 

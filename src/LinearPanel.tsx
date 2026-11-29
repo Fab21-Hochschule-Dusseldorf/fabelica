@@ -31,6 +31,8 @@ export interface LinResult {
   unset: string[];
   /** the inputs' and outputs' values at the point */
   u0?: number[]; y0?: number[];
+  /** the states' values at the point, by name */
+  x0?: [string, number][];
 }
 export interface LinRun extends LinResult { id: number; shown: boolean }
 
@@ -153,6 +155,24 @@ export function LinearPanel({ detached }: { detached?: boolean } = {}) {
       setError(String(e));
     }
   };
+  // (a state feedback of the channel's input, LQR over all the states: a block's expression to the clipboard)
+  const stateFeedback = async () => {
+    if (!ref || !cur) return;
+    // (a loop's input, the loop opened at its point: no plant input a block drives)
+    if (/\(L\)$/.test(cur[0])) {
+      setInfo("");
+      return setError(`${cur[0]} is the loop opened at its point, no input of the plant: choose a channel from an input the feedback is to drive (a force, a valve's opening), then click State feedback.`);
+    }
+    const i = ref.lin.inputs.indexOf(cur[0]);
+    setError("");
+    try {
+      const [expr, notes] = await invoke<[string, string[]]>("mo_state_feedback", { lin: ref.lin, input: i, x0: ref.x0 ?? [], u0: ref.u0?.[i] ?? 0 });
+      await copyItems([{ t: "sym", sym: "Modelica.Blocks.Sources.RealExpression", x: 0, y: 0, rot: "R0", attrs: { InstName: "stateFeedback", Modifiers: `y = ${expr}`, MoScale: "3.5 1" } }]);
+      setInfo([`A state feedback of ${cur[0]} (LQR: its states ${ref.lin.states.join(", ")} each weighed 1, the input 1), linearized at ${ref.label}, copied: paste it into the diagram (⌘V) and ${cur[0].includes(".") ? `connect it to ${cur[0]}` : `add it to ${cur[0]}, an input of the diagram's own: an Add block, the feedback and ${cur[0]} into it, its sum where ${cur[0]} went`}.`, ...notes].join(" "));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
   const [addIn, setAddIn] = useState(""), [addOut, setAddOut] = useState("");
   const [side, setSide] = useState(true);
   const area = useRef<HTMLDivElement>(null), size = useSize(area);
@@ -230,6 +250,9 @@ export function LinearPanel({ detached }: { detached?: boolean } = {}) {
           )}
           {pairs.length > 0 && tab !== "Modes" && tab !== "Matrices" && (
             <button type="button" className={BTN} title="A LinearMPC of this channel, its model this linearization (the states between its input and output, its operating point): copied, to paste into a diagram (⌘V)" onClick={() => void linearMpc()}>LinearMPC</button>
+          )}
+          {pairs.length > 0 && tab !== "Modes" && tab !== "Matrices" && (
+            <button type="button" className={BTN} title="A state feedback of this channel's input over all the model's states (LQR, its operating point this linearization's): a block's expression, copied, to paste into a diagram (⌘V) and connect to the input" onClick={() => void stateFeedback()}>State feedback</button>
           )}
           {!detached && (
             <button type="button" title="The linear analysis in a window of its own (its charts get the room; closed, it comes back here)" onClick={() => void invoke("linear_window", { title: `${path ? fileName(path) : "nomosim"} — linear analysis` })}

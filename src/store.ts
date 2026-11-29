@@ -96,6 +96,10 @@ export interface State {
    *  ones drawn behind, the model's connectors; and the diagram set aside. */
   /** Real time: the components whose faceplates are open over the diagram, in order. */
   faceplates: string[];
+  /** The 3D view beside the diagram (or the plot): a MultiBody run's bodies as they move. */
+  show3d: boolean;
+  /** the 3D view alone, in the diagram's place */
+  only3d: boolean;
   /** Signals forced by hand in the run under way (manual mode): connector → value. */
   forced: Record<string, number>;
   /** `ports`: the model's connectors as the icon has them (parts to move, turn, mirror; not to delete) */
@@ -287,7 +291,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -333,6 +337,8 @@ export const dirOf = (path: string | null) => {
   // a file at a root: "/" and "C:\" (a bare "C:" would be the current directory on that drive)
   return d === "" ? path[0] : /^[a-z]:$/i.test(d) ? `${d}\\` : d;
 };
+/** The open document's folder as a run takes it: none for one not saved yet (an example opened, `unwritten`). */
+export const docDir = () => ((s) => (s.path !== s.unwritten ? dirOf(s.path) : null))(useS.getState());
 /** `p` relative to the open schematic's folder when inside it (as LTspice writes includes). */
 export const relToDoc = (p: string) => {
   const dir = dirOf(useS.getState().path)?.replace(/[\\/]+$/, ""); // (a root's own separator off)

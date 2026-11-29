@@ -100,6 +100,12 @@ pub struct Pin {
     /// a Modelica connector's description (`"Valve position 0..100 %"`): the component library says it
     #[serde(skip_serializing_if = "String::is_empty")]
     pub desc: String,
+    /// a Modelica connector there only when its condition holds and its class's default does not
+    /// (`axis if useAxisFlange`): its condition, its look (see SymbolDef's `cond_pins`)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cond: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mo: Vec<crate::modelica::MoShape>,
 }
 
 fn is_zero(v: &i32) -> bool {
@@ -146,6 +152,9 @@ pub struct SymbolDef {
     /// those of its parameters that are of an enumeration (their values literals: shown by their own name)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enums: Vec<String>,
+    /// a Modelica class's look in 3D: an OpenSCAD file beside it (`__nomosim(shape3d(...))`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape3d: Option<crate::modelica::Shape3d>,
     /// a Modelica class's `defaultComponentName` and `defaultComponentPrefixes` (MLS 18.2): the
     /// name and prefixes a component of it is placed with (`inner Modelica.Fluid.System system`)
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -156,6 +165,17 @@ pub struct SymbolDef {
     /// (`__nomosim(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_modifiers: String,
+    /// a Modelica class's variables whose start value its dialog shows (`phi(start = 0)` of a
+    /// Revolute, `Dialog(showStartAttribute = true)`): name, start, description
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub starts: Vec<(String, String, String)>,
+    /// the dialog's tab of a parameter or start value not on its first (`Dialog(tab = "Animation")`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<(String, String)>,
+    /// its conditional connectors its class's defaults leave out (a Prismatic's `axis if
+    /// useAxisFlange`): there for a component that sets their condition (geom.ts `instPins`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cond_pins: Vec<Pin>,
 }
 
 impl SymbolDef {

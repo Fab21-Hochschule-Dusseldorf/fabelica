@@ -9,7 +9,7 @@ import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
   Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
-  PictureInPicture2,
+  PictureInPicture2, Box,
 } from "lucide-react";
 import type { Item } from "./types";
 import { exportSchematic, Schematic } from "./Schematic";
@@ -29,6 +29,8 @@ import { LinearPanel, useLinearOut } from "./LinearPanel";
 import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
+import { View3D } from "./View3D";
+import { useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
 import { ANALYSES, si, siFixed, tokens } from "./spice";
@@ -491,7 +493,7 @@ export function App() {
   // (the run's state, not its ticks: those re-draw its clock only)
   const s = useS(useShallow((x) => ({
     hasItems: x.items.length > 0, sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
-    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents,
+    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, only3d: x.only3d,
   })));
   const [mode, setMode] = useState<ThemeMode>(() => initializeTheme().mode);
   const [split, setSplit] = useState(0.45);
@@ -528,7 +530,9 @@ export function App() {
   // (Simulate: no diagram, the plot instead; the plot in a window of its own: the diagram here)
   const simOnly = moDoc && s.moMode === "simulate" && s.view === "diagram" && !plotOut;
   // (the linear analysis in a window of its own: sent the diagram and run; closed, back here)
-  const linearOut = useLinearOut();
+  const linearOut = useLinearOut(), view3dOut = useView3dOut();
+  // (the 3D view alone, in the diagram's place: the diagram's, not the Text view's, the icon's or Simulate's plot)
+  const alone3d = moDoc && s.show3d && s.only3d && !view3dOut && s.view === "diagram" && !simOnly;
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
@@ -744,6 +748,7 @@ export function App() {
                 className={cn("h-6 rounded-control px-2.5 text-xs", s.moMode === k ? "bg-surface-panel font-medium text-text-strong shadow-float" : "text-text-secondary hover:text-text-strong")}>{label}</button>
             ))}
           </div>
+          <ToolbarButton label="3D view beside the diagram: the run's MultiBody bodies as they move" icon={<Box />} pressable active={s.show3d} onClick={() => useS.setState({ show3d: !s.show3d })} />
           <ToolbarSeparator />
         </>)}
         {(!moDoc || drawing) && (<>
@@ -845,15 +850,17 @@ export function App() {
         )}
         {/* the schematic keeps a share: when the panes need more (a smaller window, the plot opening
             next to a tall panel) they give way (flex-shrink), the bottom panel first */}
-        <div data-fill style={{ minHeight: `${FILL_MIN * 100}%` }} className="flex flex-1">
+        <div data-fill style={{ minHeight: `${FILL_MIN * 100}%` }} className="relative flex flex-1">
           {/* (Design: library and components; Simulate: components and their variables; Real time: the diagram whole) */}
-          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && <MoBrowser />}
-          <div className="relative min-w-0 flex-1">
+          {/* (the 3D view alone: the diagram kept, out of sight) */}
+          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && !alone3d && <MoBrowser />}
+          {/* (out of sight with its size kept: not refitted when it is back, its pan and zoom as they were) */}
+          <div className={cn("relative min-w-0 flex-1", alone3d && "pointer-events-none invisible absolute inset-0")}>
           {/* (Simulate: the plot where the diagram was; the variables to plot are ticked in the tree) */}
           {simOnly ? (showWave ? <Waveform key={`${mode}:${plotKind(s.sim)}`} /> : (
             <div className="flex h-full items-center justify-center text-xs text-text-tertiary">Run the model ({keys("⌘↵")}): its variables then in the tree, ticked to plot.</div>
           )) : s.view === "text" ? <TextView /> : <Schematic />}
-          {moDoc && s.moMode === "realtime" && s.view === "diagram" && <Faceplates />}
+          {moDoc && s.moMode === "realtime" && s.view === "diagram" && !alone3d && <Faceplates />}
           {!s.hasItems && s.view === "diagram" && (tool.k === "select" || tool.k === "move") && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="pointer-events-auto max-h-full w-[520px] overflow-auto rounded-float border border-border bg-surface-panel p-4 shadow-float">
@@ -883,8 +890,16 @@ export function App() {
             </div>
           )}
           </div>
-          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && <MoInspector />}
-          {moDoc && s.view === "icon" && <IconInspector />}
+          {/* (the 3D view alone in Real time: the faceplates over it, as over the diagram) */}
+          {/* (the 3D view in a window of its own: its place here says so, and brings it forward) */}
+          {moDoc && s.show3d && !view3dOut && <div className="relative min-w-0 flex-1 border-l border-border"><View3D />{alone3d && s.moMode === "realtime" && <Faceplates />}</div>}
+          {moDoc && s.show3d && view3dOut && (
+            <div className="flex w-[180px] shrink-0 items-center justify-center border-l border-border px-3 text-center text-2xs text-text-tertiary">
+              <p>The 3D view is in a window of its own. <button type="button" className="underline underline-offset-2 hover:text-text-strong" onClick={view3dWindow}>Bring it forward</button> (closed, it comes back here).</p>
+            </div>
+          )}
+          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && !alone3d && <MoInspector />}
+          {moDoc && s.view === "icon" && !alone3d && <IconInspector />}
         </div>
         {s.panel && <BottomPanel />}
       </div>

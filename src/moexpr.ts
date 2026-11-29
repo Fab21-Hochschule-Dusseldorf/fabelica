@@ -6,7 +6,7 @@
 // zeros, ones, fill, cat(1, …), String(x, format = ".1f" | significantDigits = n); an array's
 // element `a[i]`, `a[i, j]`, its size(a, k), min and max of all it holds, a matrix `[a, b; c, d]`.
 import type { Item, MoShape, SymbolDef } from "./types";
-import { defOf, modifiers, type Lib } from "./geom.ts"; // (with its extension, as node asks: scripts/spice-check.ts runs without a bundler)
+import { defOf, modifiers, topEq, type Lib } from "./geom.ts"; // (with its extension, as node asks: scripts/spice-check.ts runs without a bundler)
 
 export type MoVal = number | string | MoVal[];
 type Node =
@@ -288,8 +288,8 @@ export function dynamicRefs(items: Item[], lib: Lib): string[] {
 /** A part's values by name: the run's (`live`), else what its modifiers or its class set, worked
  *  out (`nPorts = 3`, `portHeights = {1.5, 0}`, a default of the class's parameters). */
 export function paramsOf(it: Extract<Item, { t: "sym" }>, def: SymbolDef, live: Record<string, number> = {}) {
-  // (`final nPorts = 3`: nPorts's)
-  const own = new Map(modifiers(it.attrs.Modifiers ?? "").flatMap((m) => ((k) => (k > 0 && m[k + 1] !== "=" ? [[m.slice(0, k).trim().replace(/^(?:(?:final|each)\s+)+/, ""), m.slice(k + 1).trim()] as const] : []))(m.indexOf("="))));
+  // (`final nPorts = 3`: nPorts's; `L(displayUnit = "mm") = 2`: L's, at its `=` outside brackets)
+  const own = new Map(modifiers(it.attrs.Modifiers ?? "").flatMap((m) => ((k) => (k > 0 ? [[m.slice(0, k).replace(/\([\s\S]*$/, "").trim().replace(/^(?:(?:final|each)\s+)+/, ""), m.slice(k + 1).trim()] as const] : []))(topEq(m))));
   const busy = new Set<string>(), mineVal = new Map<string, MoVal | undefined>();
   const get = (name: string): MoVal | undefined => {
     const v = live[`${it.attrs.InstName}.${name}`];
@@ -323,6 +323,11 @@ export function paramsOf(it: Extract<Item, { t: "sym" }>, def: SymbolDef, live: 
   };
   return get;
 }
+
+/** Modelica text with its comments blanked (`strings`: its strings too), each character a space, its
+ *  lines kept: read as it is written where it is no comment, at the same places. */
+export const blankComments = (text: string, strings = false) =>
+  text.replace(/"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => (m[0] === '"' && !strings ? m : m.replace(/[^\n]/g, " ")));
 
 /** Whether a class's icon has graphics shown as a part's parameters say (`visible = DynamicSelect(…)`):
  *  its parts drawn by themselves, in the design too. */

@@ -1,0 +1,158 @@
+// Self-check of src/frames.ts (the 3D view's bodies and their places): node scripts/frames-check.ts (pnpm check runs it)
+import assert from "node:assert/strict";
+import { autoView, bodies, lookScad, withStart, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
+import { parseOff } from "../src/scad.ts";
+import { parseMo } from "../src/moexpr.ts";
+
+const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
+// (RobotR3's names as a run has them: a BodyShape and its inner Body, a joint, a body without frame_b)
+const names = [...pose("m.b1", true), ...pose("m.b1.body"), "m.r1.frame_a.r_0[1]", "m.r1.frame_a.R.T[1,1]", ...pose("m.load"), "m.load.frame_b.r_0[2]", "m.world.frame_b.r_0[1]"];
+assert.deepEqual(bodies(names), [{ name: "m.b1", to: true }, { name: "m.load", to: false }], "outermost bodies only, no joint; a link where frame_b.r_0[1] is there");
+assert.equal(poseNames({ name: "m.b1", to: true }).length, 15);
+assert.equal(poseNames({ name: "m.load", to: false }).length, 12);
+
+const at = (m: number[], v: number[]) => [0, 1, 2].map((i) => m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i]);
+const near = (a: number[], b: number[], what: string) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-12), `${what}: ${a} against ${b}`);
+const I = [1, 0, 0, 0, 1, 0, 0, 0, 1], c = Math.cos(Math.PI / 2), s = Math.sin(Math.PI / 2);
+// a link along x: from frame_a's origin to frame_b's, w across
+near(at(place([0, 0, 0, ...I, 1, 0, 0], 0.1), [-0.5, 0, 0]), [0, 0, 0], "a link starts at frame_a");
+near(at(place([0, 0, 0, ...I, 1, 0, 0], 0.1), [0.5, 0.5, 0.5]), [1, 0.05, 0.05], "and ends at frame_b, w thick");
+// frame_a turned 90° about x (R.T: the world into frame_a): its y is the world's z, the link turns with it
+near(at(place([0, 0, 0, 1, 0, 0, 0, c, s, 0, -s, c, 1, 0, 0], 0.1), [0, 0.5, 0]), [0.5, 0, 0.05], "turned about its length as frame_a is");
+// no frame_b: a cube of w at frame_a, frame_a's axes
+near(at(place([2, 3, 4, ...I], 0.2), [0.5, 0.5, 0.5]), [2.1, 3.1, 4.1], "a body without frame_b: a cube at frame_a");
+// a link along frame_a's y: across it frame_a's z, still a right-handed frame
+const m = place([0, 0, 0, ...I, 0, 2, 0], 0.1), col = (k: number) => m.slice(4 * k, 4 * k + 3);
+near(at(m, [0.5, 0, 0]), [0, 2, 0], "a link along y ends at frame_b");
+const [x, y, z] = [col(0), col(1), col(2)].map((v) => v.map((e) => e / Math.hypot(...v)));
+near([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], z, "right-handed");
+near([y[0] * x[0] + y[1] * x[1] + y[2] * x[2]], [0], "across its length");
+
+// a part's look as the run goes: a bottle's liquid scaled to its level, drawn while on a belt and not empty
+const dyn = { scale: parseMo("{1, 1, level}"), opacity: parseMo("0.35"), visible: parseMo("active > 0.5 and level > 0.005") };
+const look = (level: number, active: number) => lookOf({ dyn, stat: {} }, { level, active });
+assert.deepEqual(look(0.6, 1), { scale: [1, 1, 0.6], opacity: 0.35, visible: true });
+assert.equal(look(0, 1).visible, false, "empty: not drawn");
+assert.equal(look(0.6, 0).visible, false, "off the belts: not drawn");
+// (the run's time, an array's element as the run has them)
+assert.equal(lookOf({ dyn: { visible: parseMo("time > 5") }, stat: {} }, { time: 6 }).visible, true);
+assert.deepEqual(lookOf({ dyn: { scale: parseMo("{1, 1, h[2]}") }, stat: {} }, { h: [0.2, 0.7] }).scale, [1, 1, 0.7]);
+// (a parameter it names: worked out before the run; a variable the run has no value of: as made)
+assert.deepEqual(lookOf({ dyn: { scale: parseMo("{k, 1, 1}") }, stat: { k: 2 } }, {}).scale, [2, 1, 1]);
+assert.equal(lookOf({ dyn: { visible: parseMo("active > 0.5") }, stat: {} }, {}).visible, undefined);
+// scaled along the part's own axes: a frame turned 90° about z (its x the world's y), its z halved
+const turned = scaled(place([1, 2, 3, 0, 1, 0, -1, 0, 0, 0, 0, 1], 0.001), [1, 1, 0.5]);
+near(at(turned, [0, 0, 100]), [1, 2, 3.05], "its own z halved");
+near(at(turned, [100, 0, 0]), [1, 2.1, 3], "its own x along the world's y, as it was");
+
+
+// a part's elements the run has its frame of: an array's, an array's in an array's, none of another name
+const run = ["bottle[1].pose.r_0[1]", "bottle[12].pose.r_0[1]", "bottleX[1].pose.r_0[1]", "line[2].cyl[1].rod.frame_a.r_0[1]", "main.frame_a.r_0[1]", "empty.x", "line[1].cyl[1].y"];
+assert.deepEqual(elementsOf("bottle[]", "pose", run), { each: ["bottle[1]", "bottle[12]"], any: true });
+assert.deepEqual(elementsOf("line[].cyl[]", "rod.frame_a", run).each, ["line[2].cyl[1]"]);
+assert.deepEqual(elementsOf("main", "frame_a", run), { each: ["main"], any: true });
+// (a frame misnamed: nothing of it, though the part is there; a part of no elements: nothing at all)
+assert.deepEqual(elementsOf("main", "frame_b", run), { each: [], any: true });
+assert.deepEqual(elementsOf("none[]", "pose", run), { each: [], any: false });
+
+// a mesh's mass properties: a box of a × b × c mm from (x0, y0, z0), as OpenSCAD's cube() makes it
+const box = (a: number, b: number, c: number, o = [0, 0, 0], inside = false) => {
+  const v = [[0, 0, 0], [a, 0, 0], [0, b, 0], [a, b, 0], [0, 0, c], [a, 0, c], [0, b, c], [a, b, c]].map((p) => p.map((x, k) => x + o[k]));
+  const f = ["4 4 5 7 6", "4 2 3 1 0", "4 0 1 5 4", "4 1 3 7 5", "4 3 2 6 7", "4 2 0 4 6"].map((l) => (inside ? l.split(" ").slice(0, 1).concat(l.split(" ").slice(1).reverse()).join(" ") : l));
+  return parseOff(`OFF\n8 6 0\n${v.map((p) => p.join(" ")).join("\n")}\n${f.join("\n")}\n`).pos;
+};
+const close = (x: number, y: number, what: string) => assert.ok(Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y)), `${what}: ${x} against ${y}`);
+// (a 10 mm cube at the origin: 1e-6 m3, its centre at 5 mm, J_11 = V (b² + c²)/12, none off the diagonal)
+const k = massOf(box(10, 10, 10));
+close(k.volume, 1e-6, "volume"); k.cm.forEach((x) => close(x, 0.005, "centre")); close(k.J[0][0], (1e-6 * (1e-4 + 1e-4)) / 12, "J_11"); close(k.J[1][0], 0, "J_21");
+// (a box of 40 × 20 × 10 mm away from the origin: its own axes' inertias, its centre where it is)
+const q = massOf(box(40, 20, 10, [100, -50, 30])), V = 8e-6;
+close(q.volume, V, "volume"); [0.12, -0.04, 0.035].forEach((x, i) => close(q.cm[i], x, "centre"));
+// (against its largest: what is off the diagonal is the parallel axes' subtraction's rounding, 1e-13 of it)
+const big = (V * (0.04 ** 2 + 0.02 ** 2)) / 12;
+[[0.02 ** 2 + 0.01 ** 2, 0, 0], [0, 0.04 ** 2 + 0.01 ** 2, 0], [0, 0, 0.04 ** 2 + 0.02 ** 2]].forEach((r, i) => r.forEach((x, j) => assert.ok(Math.abs(q.J[i][j] - (V * x) / 12) <= 1e-9 * big, `J_${i + 1}${j + 1}: ${q.J[i][j]}`)));
+// (turned inside out: the same)
+assert.deepEqual(massOf(box(40, 20, 10, [100, -50, 30], true)).cm.map((x) => +x.toFixed(9)), q.cm.map((x) => +x.toFixed(9)));
+
+// a part's modifiers with its Body's mass properties: one of before replaced, the others kept, noise 0
+const inertia = [[1.5e-4, 2e-21, 0], [2e-21, 3.25e-4, 0], [0, 0, 4e-4]];
+assert.equal(withMass("stroke = 0.3, rod(m = 1, r_CM = {0, 0, 0}), D = 0.032", "rod", 0.23567, [0.12, 1e-15, 0], inertia),
+  "stroke = 0.3, D = 0.032, rod(m = 0.2357, r_CM = {0.12, 0, 0}, I_11 = 0.00015, I_22 = 0.000325, I_33 = 0.0004, I_21 = 0, I_31 = 0, I_32 = 0)");
+assert.equal(withMass("", "rod", 2, [0, 0, 0.5], inertia).startsWith("rod(m = 2, r_CM = {0, 0, 0.5}"), true);
+// what a click in 3D selects in the diagram, the part it is in; what a selected part tints, all inside it
+assert.deepEqual(["station.lift", "bottle[3]", "gripper", "robot.b1.frame_a"].map(topOf), ["station", "bottle", "gripper", "robot"]);
+assert.deepEqual([inside("station.lift", "station"), inside("bottle[3]", "bottle"), inside("lift", "lift"), inside("lift2", "lift"), inside("station", "station.lift")], [true, true, true, false, false]);
+// a mass into the model where the part is: inside a part (`station(lift(rod(…)))`), `each` in an array's, one
+// of before replaced; a name that only begins alike another's
+const rod = "rod(m = 0.2)";
+assert.equal(withMod("len = 1, lift(Stroke = 0.1, rod(m = 1))", partsOf("station.lift"), "rod", rod), "len = 1, lift(Stroke = 0.1, rod(m = 0.2))");
+assert.equal(withMod("", partsOf("station.lift"), "rod", rod), "lift(rod(m = 0.2))");
+assert.equal(withMod("", partsOf("station.cells[].lift"), "rod", rod), "cells(each lift(rod(m = 0.2)))");
+assert.equal(withMod("r = feed.r, each mEmpty = 0.35", partsOf("bottle[]"), "mEmpty", "mEmpty = 0.285"), "r = feed.r, each mEmpty = 0.285");
+assert.equal(withMod("rodOut = 1", partsOf("lift"), "rod", rod), "rodOut = 1, rod(m = 0.2)");
+assert.equal(withMod("final rod(animation = false)", partsOf("lift"), "rod", rod), "final rod(animation = false, m = 0.2)");
+assert.equal(withMod("redeclare Cyl lift(Stroke = 1)", partsOf("station.lift"), "rod", rod), "redeclare Cyl lift(Stroke = 1, rod(m = 0.2))");
+assert.equal(withMod('V(displayUnit = "l") = 0.001', partsOf("bottle"), "V", "V = 0.0007"), 'V(displayUnit = "l") = 0.0007');
+assert.equal(withMod("Stroke = 100, rod.m = 0.3, rod.k = 1", partsOf("lift"), "rod", rod), "Stroke = 100, rod(k = 1, m = 0.2)");
+assert.equal(withMod("lift.rod.animation = false", partsOf("station.lift"), "rod", rod), "lift(rod(animation = false, m = 0.2))");
+assert.equal(withMod("lift.rod(animation = false), k = 1", partsOf("station.lift"), "rod", rod), "k = 1, lift(rod(animation = false, m = 0.2))");
+assert.equal(declWith("  Bottle[N] bottle(r = 1);", "bottle", (m) => `${m}, V = 2`), "  Bottle[N] bottle(r = 1, V = 2);");
+assert.equal(declWith("  Bottle a, bottle;", "bottle", () => "V = 2"), "  Bottle a, bottle(V = 2);");
+assert.equal(declWith("  Bottle bottle[N]\n    (r = feed.r) annotation(x);", "bottle", (m) => `${m}, each V = 1`), "  Bottle bottle[N]\n    (r = feed.r, each V = 1) annotation(x);");
+assert.deepEqual(withStart(['phi(displayUnit = "deg)")'], "phi", "0.1"), ['phi(start = 0.1, displayUnit = "deg)", fixed = true)']);
+// (a Body's other modifiers kept, those set over theirs)
+assert.equal(withMod("Stroke = 100, rod(animation = false, m = 1, r_0(start = {0, 0, 0.5}))", partsOf("lift"), "rod", rod), "Stroke = 100, rod(animation = false, r_0(start = {0, 0, 0.5}), m = 0.2)");
+// (an array's declaration, not drawn in the diagram: its text; an equation that names it is none)
+const decl = '  Bottle bottle[N](r = feed.r, level = feed.level) "Bottles (x)" annotation(Placement(transformation(extent = {{-6, -10}, {6, 10}})));';
+assert.equal(declWith(decl, "bottle", (m) => withMod(m, partsOf("bottle[]"), "V", "V = 0.000454")), '  Bottle bottle[N](r = feed.r, level = feed.level, each V = 0.000454) "Bottles (x)" annotation(Placement(transformation(extent = {{-6, -10}, {6, 10}})));');
+assert.equal(declWith("  Bottle bottle[3] annotation(x);", "bottle", () => "each V = 1"), "  Bottle bottle[3](each V = 1) annotation(x);");
+assert.deepEqual([declWith("  x = bottle[1].V;", "bottle", () => "z"), declWith("  connect(bottle[1].a, b);", "bottle", () => "z")], [null, null]);
+// the view none chose: a pendulum on its rail (y up: thin along z) from the front; a station from a corner
+assert.equal(autoView([1.88, 0.7, 0.16], false), "front");
+assert.equal(autoView([0.66, 1.3, 0.5], true), "iso");
+assert.equal(autoView([0.1, 0.5, 1.2], false), "side");
+// a cube of 2 seen from the front (y up, 90° high, square): its near face (1 in front of its centre) and 1 to its edges, a tenth more
+assert.ok(Math.abs(fitDistance([-1, -1, -1], [1, 1, 1], [0, 0, 1], [0, 1, 0], 90, 1) - 2.2) < 1e-9);
+// (wider than high: the width decides, a wide window nearer)
+assert.ok(fitDistance([-2, -0.1, -0.1], [2, 0.1, 0.1], [0, 0, 1], [0, 1, 0], 40, 2) < fitDistance([-2, -0.1, -0.1], [2, 0.1, 0.1], [0, 0, 1], [0, 1, 0], 40, 1));
+assert.deepEqual([0.3, 1, 1.7, 2.6, 7, 13].map(niceSize), [0.5, 1, 2, 5, 10, 20]);
+// MultiBody's own looks: found by their variables (not the World's); a cylinder from its frame along its length
+// direction (frame turned 90° about z: its x the world's y), its width across it, 1 m up from r_shape
+const shapeVars = (s: string) => mslShapeNames(s);
+assert.deepEqual(mslShapes([...shapeVars("pend.cylinder"), ...shapeVars("pend.sphere"), ...shapeVars("slide.box"), ...shapeVars("world.x_arrowLine")]).map((x) => [x.name, x.kind]), [["pend.cylinder", "cylinder"], ["pend.sphere", "sphere"], ["slide.box", "box"]]);
+// (a BodyShape's sphere, `shape2`; a BodyBox's box, its frameTranslation's shape, a BodyCylinder's not)
+assert.deepEqual(mslShapes([...shapeVars("arm.shape1"), ...shapeVars("arm.shape2"), ...shapeVars("box.frameTranslation.shape"), ...shapeVars("cyl.frameTranslation.shape")], ["box"]).map((x) => x.kind), ["cylinder", "sphere", "box", "cylinder"]);
+const rot = [0, 1, 0, -1, 0, 0, 0, 0, 1]; // (R.T: the world's y is the frame's x)
+const sm = mslMatrix([1, 2, 3, ...rot, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0.5, 0.02, 0.03, 255, 0, 0]);
+assert.deepEqual([sm.slice(0, 3), sm.slice(4, 7), sm.slice(12, 15)].map((x) => x.map((c) => +c.toFixed(9))), [[0, 0.5, 0], [-0.02, 0, 0], [1, 2, 4]]);
+// a model's own look made of its MultiBody looks: a pendulum's rod, 0.5 m up its frame's y, its width along x (so its height along -z, right-handed), at its frame (1 m along x)
+const rodShape = [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0.5, 0.02, 0.02, 0, 0, 255];
+const scadText = lookScad("Pendulum", [{ frame: "pendulum.frame_a", pose: [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], shapes: [{ kind: "cylinder", v: rodShape }] }]);
+assert.ok(scadText.includes('part = "pendulum.frame_a";') && scadText.includes('if (part == "pendulum.frame_a") {'), scadText);
+assert.ok(scadText.includes('color([0, 0, 1]) multmatrix([[0, 20, 0, 0], [500, 0, 0, 0], [0, 0, -20, 0], [0, 0, 0, 1]]) unit("cylinder");'), scadText);
+assert.deepEqual(elementsOf("", "pendulum.frame_a", ["pendulum.frame_a.r_0[1]"]), { each: [""], any: true });
+// a start value set where the variable has a modifier: its other arguments kept, fixed added only if it says none;
+// emptied: its start out (a modifier of start and fixed alone, gone)
+assert.deepEqual(withStart(["k = 2", "w(start = 0, fixed = false, stateSelect = StateSelect.always)"], "w", "1"), ["k = 2", "w(start = 1, fixed = false, stateSelect = StateSelect.always)"]);
+assert.deepEqual(withStart(["phi(displayUnit = \"deg\")"], "phi", "0.3"), ["phi(start = 0.3, displayUnit = \"deg\", fixed = true)"]);
+assert.deepEqual(withStart(["phi(start = 0.3, fixed = true)", "k = 1"], "phi", ""), ["k = 1"]);
+assert.deepEqual(withStart(["phi(start = 0.3, nominal = 2)"], "phi", ""), ["phi(nominal = 2)"]);
+// (what binds it kept: `= 1` after its parenthesis, one in it too)
+assert.deepEqual(withStart(["phi(start = 0.3) = 1"], "phi", "0.5"), ["phi(start = 0.5, fixed = true) = 1"]);
+assert.deepEqual(withStart(["phi(start = 0.3, fixed = true) = f(2)"], "phi", ""), ["phi = f(2)"]);
+// (bound without one, each element's: that one set, not a second)
+assert.deepEqual(withStart(["phi = 0.2"], "phi", "0.3"), ["phi(start = 0.3, fixed = true) = 0.2"]);
+assert.deepEqual(withStart(["phi = f(2)"], "phi", "0.3"), ["phi(start = 0.3, fixed = true) = f(2)"]);
+assert.deepEqual(withStart(["each phi(start = 0)"], "phi", "1"), ["each phi(start = 1, fixed = true)"]);
+// (dotted: in its own, not a second of it)
+assert.deepEqual(withStart(["phi.start = 0.3"], "phi", "0.5"), ["phi(start = 0.5, fixed = true)"]);
+assert.deepEqual(withStart(["phi = 0.2", "phi.fixed = false"], "phi", "1"), ["phi(start = 1, fixed = false) = 0.2"]);
+assert.deepEqual(withStart(["each phi(start = 0.1)", "phi.fixed = true"], "phi", "0.3"), ["each phi(start = 0.3, fixed = true)"]);
+assert.deepEqual(withStart([], "phi", "0.1"), ["phi(start = 0.1, fixed = true)"]);
+// (no name: no declaration of it, not the model's header line)
+assert.equal(declWith("model Pendulum", "", () => "x"), null);
+// (on any line of a chunk, before its equations; a statement's word no type; a string's parenthesis none)
+assert.equal(declWith("model M\n  parameter Real L = 1;\n  inner Modelica.Mechanics.MultiBody.World world;\nequation\n  when world.x then", "world", () => "n = {0, 0, -1}"), "model M\n  parameter Real L = 1;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\nequation\n  when world.x then");
+assert.deepEqual([declWith("  when bottle.x then", "bottle", () => "z"), declWith("model M\nequation\n  Real bottle;", "bottle", () => "z")], [null, null]);
+assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) => `${m}, V = 1`), '  Bottle bottle(label = "a)", V = 1) "x (y)";');
+console.log("frames-check: ok");

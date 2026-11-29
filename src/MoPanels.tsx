@@ -5,8 +5,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
-import { defOf, editMo, instPins, modifiers, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods } from "./geom";
+import { addTrace, closeFaceplate, commit, docDir, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
+import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
 import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
 import { cn } from "@/lib/utils";
@@ -31,9 +31,14 @@ const MEDIA: [string, string][] = [
 const mediumName = (q: string) => MEDIA.find(([m]) => m === q)?.[1] ?? q;
 
 const HEAD = "px-2 pt-2 pb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
+// (a start value as the dialog sets it, `phi(start = 0.3, fixed = true)`, among the other modifiers)
+const startOfMod = (n: string) => new RegExp(`^(?:each\\s+)?(?:final\\s+)?${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`);
 const INPUT = "h-6 w-full min-w-0 rounded-control border border-border-control bg-surface-panel px-1.5 font-mono text-xs text-text";
 
 import { useMoClasses } from "./moClasses";
+import { LookPath, lookPreview, View3D, type Preview3D } from "./View3D";
+import { foldDotted, modParts, withStart } from "./frames";
+import { blankComments } from "./moexpr";
 export { useMoClasses };
 
 /** A run's latest values of a component's variables (`inst`; "": the model's own), while it
@@ -92,6 +97,9 @@ function LibraryTree() {
   const libraries = useS((s) => s.libraries);
   const [q, setQ] = useState("");
   const [shut, setShut] = useState<Record<string, boolean>>({});
+  // (a class with a 3D look, chosen: its look with its class's defaults, below)
+  const [look, setLook] = useState<string | null>(null);
+  const choose = (name: string) => void placeMo(name).then(() => setLook(useS.getState().lib[symKey(name)]?.shape3d ? name : null), () => setLook(null));
   const hits = useMoClasses(q);
   const tree = useMemo(() => packageTree(hits), [hits]);
   const searching = !!q.trim();
@@ -112,7 +120,7 @@ function LibraryTree() {
     }
     for (const [name, desc] of [...p.classes].sort((a, b) => a[0].localeCompare(b[0]))) {
       rows.push(
-        <TreeRow key={`c:${name}`} depth={depth} drag={name} onClick={() => void placeMo(name)} title={`${name}${desc ? `: ${desc}` : ""} · click to place, or drag it onto the diagram`}>
+        <TreeRow key={`c:${name}`} depth={depth} drag={name} active={name === look} onClick={() => choose(name)} title={`${name}${desc ? `: ${desc}` : ""} · click to place, or drag it onto the diagram`}>
           <span className="truncate">{name.split(".").pop()}</span>
         </TreeRow>,
       );
@@ -125,6 +133,7 @@ function LibraryTree() {
       <div role="tree" aria-label="Library" className="min-h-0 flex-1 overflow-y-auto pb-2">
         {rows.length ? rows : <div className="px-2 py-1 text-xs text-text-tertiary">nothing found</div>}
       </div>
+      {look && <ClassLook name={look} onClose={() => setLook(null)} />}
       <div className="border-t border-border px-2 py-1.5 text-2xs text-text-secondary">
         <button type="button" title="The libraries this diagram's classes come from: the project's, yours for every project, those of GitHub; their versions"
           onClick={() => useS.setState({ dialog: { k: "mo-libraries" } })} className="text-text-secondary hover:text-text-strong">
@@ -277,6 +286,94 @@ export function MoBrowser() {
   );
 }
 
+/** The model's own 3D look in its properties: its file (`shape3d(file = …)` of its annotation, beside
+ *  it), there or not, its path to copy, opened in its program. */
+function ModelLook() {
+  const { items, path } = useS(useShallow((s) => ({ items: s.items, path: s.path })));
+  // (shape3d among __nomosim's entries, its file among its own arguments, `shape3d(up = {0, 0, 1}, file = …)`;
+  // not in a comment; its parenthesis matched with its strings blanked, `Part(name = "a (b)")`)
+  const file = useMemo(() => {
+    const text = blankComments(items.flatMap((x) => (x.t === "raw" ? [x.line] : [])).join("\n")), bare = blankComments(text, true);
+    // (the model's own: its annotation is its last element, after its classes' ends, `end Bottle;`)
+    const own = /^\s*(?:(?:partial|encapsulated)\s+)*(?:model|block|class)\s+([A-Za-z_]\w*)/m.exec(bare)?.[1];
+    const after = Math.max(0, ...[...bare.matchAll(/\bend\s+([A-Za-z_]\w*)\s*;/g)].filter((e) => e[1] !== own && !/^(if|for|when|while)$/.test(e[1])).map((e) => e.index + e[0].length));
+    const m = [...bare.slice(after).matchAll(/__nomosim\s*\([\s\S]*?\bshape3d\s*\(/g)].pop(), at = m ? after + m.index + m[0].length : -1;
+    return m ? /\bfile\s*=\s*"([^"]+)"/.exec(text.slice(at, at + modParts(bare.slice(at - 1)).args.length))?.[1] : undefined;
+  }, [items]);
+  // (beside the model saved; one not saved yet has no folder: its file as named)
+  const dir = path ? docDir() : null;
+  const at = !file || file.startsWith("modelica://") || !dir ? file : /^(\/|[A-Za-z]:[\\/])/.test(file) ? file : `${dir.replace(/[\\/]$/, "")}/${file}`;
+  const [there, setThere] = useState(true);
+  useEffect(() => {
+    if (!at || at.startsWith("modelica://") || !dir) return;
+    let on = true;
+    void invoke<(string | null)[]>("mo_read_looks", { paths: [at] }).then((t) => on && setThere(t[0] != null), () => {});
+    return () => void (on = false);
+  }, [at, dir]);
+  if (!at) return null;
+  return (
+    <Row label="3D look" hint="its own OpenSCAD file, its annotation's shape3d: its parts at its components' frames">
+      {at.startsWith("modelica://") || !dir ? <span className="break-all font-mono text-2xs text-text-strong" title={dir ? undefined : "beside the model, once it is saved"}>{at}</span> : <LookPath path={at} missing={!there} />}
+    </Row>
+  );
+}
+
+/** A library class's 3D look with its class's defaults, at its start, alone (a run of no time). */
+function ClassLook({ name, onClose }: { name: string; onClose: () => void }) {
+  const [p, setP] = useState<{ v?: Preview3D; err?: string }>({});
+  useEffect(() => {
+    let on = true;
+    setP({});
+    void lookPreview(name, "", 2, false, moScope(useS.getState().items)).then((v) => on && setP({ v }), (e) => on && setP({ err: String(e) }));
+    return () => void (on = false);
+  }, [name]);
+  return (
+    <div className="border-t border-border px-2 pt-1.5 pb-2">
+      <div className="flex items-baseline gap-1 text-2xs text-text-secondary">
+        <span className="min-w-0 flex-1 truncate" title={name}>{name.split(".").pop()} in 3D, as its class has it</span>
+        <button type="button" aria-label="Close its look" onClick={onClose} className="text-text-tertiary hover:text-text-strong">×</button>
+      </div>
+      <div className="mt-1 h-[170px] overflow-hidden rounded-control border border-border">
+        {p.v ? <View3D preview={p.v} compact /> : <div className="flex h-full items-center justify-center px-3 text-center text-2xs text-text-tertiary">{p.err ? p.err.split("\n")[0] : "its look at its start…"}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A part's 3D look in its properties: its file (✓, or why not), its parts at their frames, its file to
+ *  edit (its own, not a library's), and the look itself at its start, alone, with the part's parameters
+ *  (a moment after it is chosen: a run of no time, `mo_look_preview`). */
+function LookSection({ it, look }: { it: Extract<Item, { t: "sym" }>; look: NonNullable<SymbolDef["shape3d"]> }) {
+  const mods = it.attrs.Modifiers ?? "", [p, setP] = useState<{ v?: Preview3D; err?: string; busy?: boolean }>({});
+  useEffect(() => {
+    let on = true;
+    setP({ busy: true });
+    // (one of an array's alone: its `each D = 0.06` D = 0.06)
+    const one = modifiers(mods).map((m) => m.replace(/^\s*each\s+/, "")).join(", ");
+    const t = setTimeout(() => void lookPreview(it.sym, one, 0, false, moScope(useS.getState().items)).then((v) => on && setP({ v }), (e) => on && setP({ err: String(e) })), 400);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [it.sym, mods]);
+  return (<>
+    <div className={cn(HEAD, "pt-3")}>3D look</div>
+    <Row label="File" hint={look.error || (look.path ? "its class's OpenSCAD file" : "drawn by the library's own OpenSCAD file")}>
+      {look.path ? <LookPath path={look.path} missing={!!look.error && /no such file|cannot find|not found/i.test(look.error)} error={look.error} /> : <span className={cn("text-xs", look.error ? "text-status-danger" : "text-text-strong")}>{look.error ? `✗ ${look.error}` : "✓ the library's own"}</span>}
+    </Row>
+    {look.parts.map((x) => (
+      <div key={x.name} className="flex items-baseline gap-1.5 px-2 py-0.5 text-2xs">
+        <span className="font-mono text-text-strong">{x.name}</span>
+        <span className="min-w-0 flex-1 truncate text-text-tertiary">{x.frame === x.name ? "at its frame" : `at ${x.frame}`}{x.density ? ` · density ${x.density}` : ""}{x.mass ? ` · mass ${x.mass}` : ""}{x.into ? ` · into ${x.into}` : ""}</span>
+      </div>
+    ))}
+    <div className="mx-2 mt-1 h-[200px] overflow-hidden rounded-control border border-border" title="Its look at its start, alone, with its parameters here (a run of no time)">
+      {p.v ? <View3D preview={p.v} compact /> : <div className="flex h-full items-center justify-center px-3 text-center text-2xs text-text-tertiary">{p.busy ? "its look at its start…" : p.err?.split("\n")[0]}</div>}
+    </div>
+    {p.v?.note && <div className="px-2 pt-1 text-2xs text-text-tertiary">{p.v.note}</div>}
+  </>);
+}
+
 function Row({ label, hint, children }: { label: React.ReactNode; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block px-2 py-1">
@@ -364,6 +461,7 @@ export function MoInspector() {
     return shell("Model", sel.length > 1 ? `${sel.length} items selected` : "Select a component for its properties. The experiment is what Simulate runs.", exp && (<>
       <Row label="StopTime" hint="simulated seconds a run in Simulate goes"><Field label="StopTime" value={String(exp[0])} onDone={(v) => set(Number(v.replace(",", ".")), null)} /></Row>
       <Row label="Interval" hint="seconds per step: what a run records and its pace in Real time, a SPICE block's step (the OPC UA client polls every 100 ms)"><Field label="Interval" value={String(exp[1])} onDone={(v) => set(exp[0], Number(v.replace(",", ".")))} /></Row>
+      <ModelLook />
       <Row label="Solver" hint="explicit: the fastest, for most plants; implicit (BDF): a stiff model, one that crawls or stops otherwise (a fast controller, a heating loop)">
         <select aria-label="Solver" value={exp[2]} className={INPUT} onChange={(e) => {
           const at = useS.getState().items;
@@ -407,35 +505,77 @@ export function MoInspector() {
     );
   };
   const others = values.filter(([n]) => !pins.some((p) => n === `${inst}.${p.name}` || n.startsWith(`${inst}.${p.name}.`)));
+  // (its dialog's: a tab's parameters and start values folded away, `Animation`; its start values, a
+  // joint's angle, each `phi(start = …, fixed = true)` kept apart from the other modifiers)
+  const tabOf = new Map(def?.tabs ?? []), tabs = [...new Set((def?.tabs ?? []).map(([, t]) => t))], starts = def?.starts ?? [];
+  // (one of start and fixed alone the start field's; one with more, `phi(start = 0, nominal = 2)`, among
+  // the other modifiers too, its start the field's: the field sets that, the rest left as written)
+  // (one that binds it too, `phi(start = 0.3) = 1`, not the field's alone)
+  const argsOf = (m: string) => modifiers(modParts(m).args);
+  // (a start value written dotted, `phi.start = 0.3`, read as its own modifier's)
+  const isStart = (m: string) => starts.some(([n]) => startOfMod(n).test(m)), restList = starts.reduce((l, [n]) => foldDotted(l, n), modifiers(rest));
+  const fieldOnly = (m: string) => isStart(m) && !modParts(m).tail.trim() && argsOf(m).every((a) => /^(start|fixed)\s*=/.test(a));
+  const startMods = restList.filter(fieldOnly), otherRest = restList.filter((m) => !fieldOnly(m)).join(", ");
+  // (one of a start value's typed here, `phi(fixed = false)`: into the start field's, not a second of it;
+  // its own arguments over the field's of their names)
+  // (its name where it is the variable's own, `phi(…)`, `phi = 2`; not one of its attributes, `phi.nominal = 2`)
+  const nameOf = (m: string) => /^\s*(?:each\s+|final\s+)*([A-Za-z_]\w*)\s*(?=[(=]|$)/.exec(m)?.[1] ?? "", key = (a: string) => a.split("=")[0].trim();
+  const withHidden = (typed: string) => {
+    const list = modifiers(typed), keep = startMods.filter((h) => !list.some((m) => nameOf(m) === nameOf(h)));
+    return [...keep, ...list.map((m) => {
+      const h = startMods.find((x) => nameOf(x) === nameOf(m)), n = nameOf(m);
+      if (!h) return m;
+      const paren = /^[^=]*\(/.test(m), own = paren ? argsOf(m) : [], head = /^\s*((?:each\s+|final\s+)*)/.exec(m)?.[1] ?? "", tail = paren ? modParts(m).tail : m.trimStart().slice(head.length + n.length);
+      return `${head}${n}(${[...argsOf(h).filter((a) => !own.some((t) => key(t) === key(a))), ...own].join(", ")})${tail}`;
+    })].join(", ");
+  };
+  const startOf = (n: string) => ((m) => (m ? argsOf(m).find((x) => /^start\s*=/.test(x))?.replace(/^start\s*=\s*/, "") ?? "" : ""))(restList.find((m) => startOfMod(n).test(m)));
+  const setStart = (n: string, v: string) => setMods(vals, withStart(restList, n, v).join(", "));
+  const startRow = ([n, dflt, desc]: [string, string, string]) => (
+    <Row key={`start ${n}`} label={<>{n}{live(n)}</>} hint={`${desc ? `${desc}: ` : ""}its value at the start`}>
+      <Field label={`${n} start`} value={startOf(n)} placeholder={dflt || "0"} onDone={(v) => setStart(n, v)} />
+    </Row>
+  );
+  const paramRow = ([n, dflt, desc]: [string, string, string]) => {
+    // (≈: estimated from measured data, between its bounds, in the Identification tab)
+    const mark = marks.get(n), v = toNumber(vals[n] || dflt), delay = isDelay(it.sym, n);
+    const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
+    return (
+      <Fragment key={n}>
+        <Row label={<>{n}{live(n)}</>} hint={desc}>
+          <span className="flex items-center gap-1">
+            <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
+            <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}
+              title={mark ? "estimated from measured data (Identification tab): click to hold it" : Number.isFinite(v) ? "estimate it from measured data (Identification tab)" : "a number first: it is where the estimate starts"}
+              onClick={(e) => { e.preventDefault(); mark_(mark ? null : defaultBounds(v, delay)); }}
+              className={cn("h-6 w-6 shrink-0 rounded-control font-mono text-sm disabled:opacity-40", mark ? "bg-selection/25 text-text-strong" : "text-text-tertiary hover:bg-surface-hover hover:text-text-strong")}>≈</button>
+          </span>
+        </Row>
+        {mark && (
+          <div className="flex items-center gap-1 px-2 pb-1.5 text-2xs text-text-tertiary">
+            <span className="shrink-0">{delay ? "a dead time, between" : "estimated between"}</span>
+            <Field label={`${n}: least estimate`} value={Number.isFinite(mark.min) ? String(mark.min) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) >= mark.max) && mark_({ ...mark, min: toNumber(x) })} />
+            <span className="shrink-0">and</span>
+            <Field label={`${n}: largest estimate`} value={Number.isFinite(mark.max) ? String(mark.max) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) <= mark.min) && mark_({ ...mark, max: toNumber(x) })} />
+          </div>
+        )}
+      </Fragment>
+    );
+  };
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
-    {!!def?.params?.length && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
-    {(def?.params ?? []).map(([n, dflt, desc]) => {
-      // (≈: estimated from measured data, between its bounds, in the Identification tab)
-      const mark = marks.get(n), v = toNumber(vals[n] || dflt), delay = isDelay(it.sym, n);
-      const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
-      return (
-        <Fragment key={n}>
-          <Row label={<>{n}{live(n)}</>} hint={desc}>
-            <span className="flex items-center gap-1">
-              <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
-              <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}
-                title={mark ? "estimated from measured data (Identification tab): click to hold it" : Number.isFinite(v) ? "estimate it from measured data (Identification tab)" : "a number first: it is where the estimate starts"}
-                onClick={(e) => { e.preventDefault(); mark_(mark ? null : defaultBounds(v, delay)); }}
-                className={cn("h-6 w-6 shrink-0 rounded-control font-mono text-sm disabled:opacity-40", mark ? "bg-selection/25 text-text-strong" : "text-text-tertiary hover:bg-surface-hover hover:text-text-strong")}>≈</button>
-            </span>
-          </Row>
-          {mark && (
-            <div className="flex items-center gap-1 px-2 pb-1.5 text-2xs text-text-tertiary">
-              <span className="shrink-0">{delay ? "a dead time, between" : "estimated between"}</span>
-              <Field label={`${n}: least estimate`} value={Number.isFinite(mark.min) ? String(mark.min) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) >= mark.max) && mark_({ ...mark, min: toNumber(x) })} />
-              <span className="shrink-0">and</span>
-              <Field label={`${n}: largest estimate`} value={Number.isFinite(mark.max) ? String(mark.max) : ""} onDone={(x) => Number.isFinite(toNumber(x)) && !(toNumber(x) <= mark.min) && mark_({ ...mark, max: toNumber(x) })} />
-            </div>
-          )}
-        </Fragment>
-      );
-    })}
+    {!!def?.params?.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
+    {(def?.params ?? []).filter(([n]) => !tabOf.has(n)).map(paramRow)}
+    {starts.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Initial values</div>}
+    {starts.filter(([n]) => !tabOf.has(n)).map(startRow)}
+    {tabs.map((t) => (
+      <details key={t} className="pt-1">
+        <summary className={cn(HEAD, "cursor-pointer select-none")}>{t}</summary>
+        {(def?.params ?? []).filter(([n]) => tabOf.get(n) === t).map(paramRow)}
+        {starts.filter(([n]) => tabOf.get(n) === t).map(startRow)}
+      </details>
+    ))}
+    {def?.shape3d && <LookSection it={it} look={def.shape3d} />}
     {!!media.length && <div className={cn(HEAD, "pt-3")}>Medium</div>}
     {media.map((p) => {
       const now = redeclaredTo(it.attrs.Modifiers ?? "", p);
@@ -469,7 +609,7 @@ export function MoInspector() {
     {others.map(([n, v]) => (
       <div key={n} className="flex items-baseline justify-between gap-2 px-2 py-0.5 font-mono text-xs"><span className="truncate text-text-secondary">{n.slice(inst.length + 1)}</span><span className="tabular-nums text-selection">{shown(v, units?.[n])}{units?.[n] ? ` ${units[n]}` : ""}</span></div>
     ))}
-    <Row label="Other modifiers" hint="as Modelica writes them: start = 1, min = 0"><Field label="Other modifiers" value={rest} onDone={(v) => setMods(vals, v)} /></Row>
+    <Row label="Other modifiers" hint="as Modelica writes them: start = 1, min = 0"><Field label="Other modifiers" value={otherRest} onDone={(v) => setMods(vals, withHidden(v.trim()))} /></Row>
   </>), (
     <button type="button" onClick={() => void openClass(it.sym)} className="mt-1 text-2xs text-text-secondary underline-offset-2 hover:text-text-strong hover:underline" title="Its class's model in a window of its own (a diagram of the folder to edit; a library's as text)">Open class ↗</button>
   ));

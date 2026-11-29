@@ -273,7 +273,7 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
                 return Err(format!("{r_in}: no such connector in {}", part.ty));
             };
             let medium = lib.member(&ty, "Medium", 0).is_some();
-            let dir = lib.symbol_in(&scope, &part.ty).and_then(|d| d.pins.into_iter().find(|p| p.name == pin || p.name == pin_name)).map(|p| p.dir).unwrap_or_default();
+            let dir = lib.symbol_in(&scope, &part.ty).and_then(|d| d.pins.into_iter().chain(d.cond_pins).find(|p| p.name == pin || p.name == pin_name)).map(|p| p.dir).unwrap_or_default();
             // (an input in from the left, an output out to the right; any other on the side of what it connects to)
             let partner = comps.iter().find(|(_, o)| o.inst == head(r_out)).map_or(cx, |(_, o)| o.place.x as f64);
             let side = if dir == "in" { -1.0 } else if dir == "out" { 1.0 } else if partner < cx { -1.0 } else { 1.0 };
@@ -445,6 +445,12 @@ pub fn set_uses(src: &str, uses: &[(String, String)]) -> Result<String, String> 
         return Ok(format!("{b}{}", if own_line { a.strip_prefix("\r\n").or_else(|| a.strip_prefix('\n')).unwrap_or(a) } else { a }));
     }
     Ok(out)
+}
+
+/// The model's 3D look set: `call` its `shape3d(file = …, parts = {…})` in `__nomosim(…)` (one
+/// there before replaced).
+pub fn set_shape3d(src: &str, call: &str) -> Result<String, String> {
+    annotation_with(src, "__nomosim", &[("shape3d", Some(call.to_string()))], false, false)
 }
 
 /// The model's experiment with arguments `edits` set (`remove`: a None taken out; else left).

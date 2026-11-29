@@ -1,0 +1,733 @@
+// The 3D view beside the diagram: a run's MultiBody bodies where the run has them now (frames.ts), its
+// parts whose class has a 3D look in its OpenSCAD file at their frames (scad.ts), with their
+// parameters as the compiled model has them (the run's `shapes`: run.rs, molib.rs shape_asks).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { message } from "@tauri-apps/plugin-dialog";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { addTrace, commit, docDir, openClass, openFaceplate, useS } from "./store";
+import type { Item, Sim } from "./types";
+import { isModelicaDoc } from "./store";
+import { moScope } from "./geom";
+import { openMenu, type MenuItem } from "./Menu";
+import { cn } from "@/lib/utils";
+import { autoView, bodies, bodyArgs, bodyMod, lookScad, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
+import { evalMo, moRefs, parseMo, type MoVal } from "./moexpr";
+import { parseOff, scadDefines, scadOwn, scadPart } from "./scad";
+
+const COLORS = [0x4f7cac, 0xc0504d, 0x9bbb59, 0xd9a13b, 0x8064a2, 0x4bacc6];
+// (a name inside a part, `frame_a` of `lift`; the model's own look's: the model's, `pendulum.frame_a`)
+const at = (inst: string, n: string) => (inst ? `${inst}.${n}` : n);
+const BUTTON = "rounded-control border border-border-control bg-surface-panel px-2 py-0.5 text-2xs text-text-secondary hover:text-text-strong";
+/** What the 3D view does to its document: from a window of its own, sent to the document's (`3d:do`). */
+export type DocAct = { what: "sel"; sel: number[] } | { what: "commit"; base: Item[]; items: Item[]; sel: number[] } | { what: "faceplate"; inst: string } | { what: "edit"; index: number } | { what: "trace"; names: string[]; unit: string };
+/** A look made of the model's bodies' as they are now (`makeLookOn`): of the document's items `base`. */
+export type LookAct = { base: Item[]; scad: string; parts: string[] };
+let sink: ((a: DocAct) => void) | null = null, lookSink: ((a: LookAct) => Promise<string | null>) | null = null;
+const CHANGED = "The document changed meanwhile: nothing written into it. Do it again.";
+const changed = (now: Item[], base: Item[]) => now !== base && JSON.stringify(now) !== JSON.stringify(base);
+/** A commit of the 3D view's, made of the document's items `base` (before a pick, or in its window of
+ *  its own: its copy): done where the document has them still, else said (not an edit lost). */
+export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }) {
+  if (changed(useS.getState().items, a.base)) return void message(CHANGED, { title: "nomosim" });
+  commit(a.items, a.sel);
+}
+/** The model's look made, in the document's window: its file beside the model and the model's
+ *  annotation naming it, where the document has `base` still (else none of it); what went wrong, else null. */
+export async function makeLookOn(a: LookAct): Promise<string | null> {
+  const { items, path } = useS.getState();
+  if (changed(items, a.base)) return CHANGED;
+  try {
+    const now = await invoke<Item[]>("mo_make_look", { items, path, scad: a.scad, parts: a.parts });
+    // (edited in the milliseconds it took: its file there, the model not naming it, said)
+    if (changed(useS.getState().items, items)) return `${CHANGED} Its file is made: move it away first.`;
+    commit(now, []);
+    return null;
+  } catch (e) {
+    return String(e);
+  }
+}
+/** Where the 3D view's acts on its document go (a window of its own: to the document's window). */
+export const setDocSink = (f: (a: DocAct) => void, look: (a: LookAct) => Promise<string | null>) => void ((sink = f), (lookSink = look));
+const toDoc = (a: DocAct) => {
+  if (sink) {
+    sink(a);
+    if (a.what === "sel") useS.setState({ sel: a.sel }); // (here too: tinted at once)
+    return;
+  }
+  if (a.what === "sel") useS.setState({ sel: a.sel });
+  else if (a.what === "commit") commitOn(a);
+  else if (a.what === "faceplate") openFaceplate(a.inst);
+  else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
+  else void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
+};
+// (what is selected, in 3D: tinted)
+const PICKED = 0x3b82f6;
+// (a part's mass properties from its look's mesh: of the Body it is of, or its mass, its volume where it
+// has no density, for the parameter it goes into, in that one's unit; `was` its value now)
+type Mass = { inst: string; part: string; body: string; into: string; unit: string; was?: MoVal; m: number; volume: number; cm: number[]; I: number[][] };
+// (a mass, a volume in a parameter's unit: SI's, or one of these)
+const PER_SI: Record<string, number> = { g: 1e3, t: 1e-3, l: 1e3, L: 1e3, ml: 1e6, mL: 1e6, dm3: 1e3, cm3: 1e6, mm3: 1e9 };
+const intoValue = (x: Mass) => (x.m || x.volume) * (PER_SI[x.unit] ?? 1);
+// (a run's path of an array's element, `cells[2].lift`, as its parts' pattern, `cells[].lift`)
+const pattern = (inst: string) => inst.replace(/\[[\d,]+\]/g, "[]");
+
+/** The diagram's item a part of the run is in: its part as placed, or the declaration of an array of them. */
+const itemOf = (items: ReturnType<typeof useS.getState>["items"], inst: string) =>
+  !topOf(inst) ? -1 : items.findIndex((i) => (i.t === "sym" && i.attrs.InstName === topOf(inst)) || (i.t === "raw" && declWith(i.line, topOf(inst), (m) => m) !== null));
+/** Where a mass goes in the diagram: the part it is in; the model's own look's, the Body component
+ *  itself (its own `m = …`), none for a parameter of the model's own. */
+const massItem = (items: ReturnType<typeof useS.getState>["items"], x: Mass) => ((y) => (y.inst ? itemOf(items, y.inst) : y.into ? -1 : items.findIndex((i) => i.t === "sym" && i.attrs.InstName === y.body)))(placedOf(x));
+/** The model's own look's mass of a Body inside a part, `robot.b1`: as a part's, `b1` of `robot`. */
+const placedOf = (x: Mass): Mass => (!x.inst && x.body.includes(".") ? { ...x, inst: x.body.slice(0, x.body.indexOf(".")), body: x.body.slice(x.body.indexOf(".") + 1) } : x);
+
+/** A part's mass properties (the 3D view's, from its look's mesh) written into the diagram's part it
+ *  is in, as its modifier where the path goes (`station(lift(rod(m = …)))`, `bottle(each V = …)`): its
+ *  Body's, or the parameter it goes into; undone as an edit is. */
+function intoModel(given: Mass) {
+  const x = placedOf(given), { items } = useS.getState(), k = massItem(items, x), was = items[k], top = topOf(x.inst);
+  // (the model's own look's Body: its own modifiers, `m = …, r_CM = …`, each set)
+  const own = (mods: string) => bodyArgs(x.m, x.cm, x.I).reduce((m, a) => withMod(m, [{ name: "", array: false }], a.slice(0, a.indexOf(" =")), a), mods);
+  const put = (mods: string) => (!x.inst ? own(mods) : withMod(mods, partsOf(x.inst), x.into || x.body, x.into ? `${x.into} = ${four(intoValue(x))}` : bodyMod(x.body, x.m, x.cm, x.I)));
+  const now = was?.t === "sym" ? { ...was, attrs: { ...was.attrs, Modifiers: put(was.attrs.Modifiers ?? "") } } : was?.t === "raw" ? { ...was, line: declWith(was.line, top, put) ?? was.line } : null;
+  if (now) toDoc({ what: "commit", base: items, items: items.map((i, j) => (j === k ? now : i)), sel: was.t === "sym" ? [k] : [] });
+}
+
+type Shape = NonNullable<Sim["shapes"]>[number]["shape"];
+/** A look as its file is read again: its text, none where it is gone (said); the same where nothing changed. */
+const reread = (s: Shape, text: string | null): Shape =>
+  text === null ? (s.scad || !s.error ? { ...s, scad: "", error: `${s.path}: not there any more (deleted, renamed or not to be read)` } : s)
+    : text === s.scad && !s.error ? s : { ...s, scad: text, error: undefined };
+/** A look's file where it is: its path to read and select, copied on a click, opened in its program
+ *  (OpenSCAD, else the text editor: saved there, the 3D view draws it anew). */
+export function LookPath({ path, missing, error }: { path: string; missing?: boolean; /** another reason it is not drawn: over 1 MB, not to be read */ error?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => void navigator.clipboard?.writeText(path).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => {});
+  return (
+    <div className="text-2xs">
+      <div className={cn("select-text break-all font-mono", missing || error ? "text-status-danger" : "text-text-strong")} title={path}>{missing ? `✗ ${path} (not there)` : error ? `✗ ${error}` : path}</div>
+      <div className="mt-0.5 flex gap-3">
+        <button type="button" onClick={copy} title="Its path to the clipboard" className="text-text-secondary underline-offset-2 hover:text-text-strong hover:underline">{copied ? "Copied ✓" : "Copy path"}</button>
+        {!missing && <button type="button" onClick={() => void invoke("open_look", { path }).catch(() => {})} title="In its program (OpenSCAD, else the text editor): saved there, the 3D view draws it anew" className="text-text-secondary underline-offset-2 hover:text-text-strong hover:underline">Open ↗</button>}
+      </div>
+    </div>
+  );
+}
+
+/** A look seen alone, at its start, without a run of the document's: a preview run's
+ *  (`mo_look_preview`), its names and its parts' paths without the preview model's `it.` (the
+ *  document's own class: its own components' names); `own`: the document's own, so its parts are the
+ *  document's (selected, given their masses), else a part's class seen in a corner (nothing written). */
+export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["shapes"]>; up?: number[] | null; note?: string; own?: boolean; /** its run's names before them (`it.`; the document's own run: none) */ prefix: string };
+const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREFIX.length) : n === "it" ? "" : n);
+
+/** A class's look alone at its start, as `mo_look_preview` makes it (`slot`: whose: one run each). */
+export async function lookPreview(cls: string, mods: string, slot: number, own = false, scope = ""): Promise<Preview3D> {
+  const { libraries } = useS.getState(), dir = docDir();
+  const [id, names, shapes, up, note] = await invoke<[number, string[], NonNullable<Sim["shapes"]>, number[] | null, string]>("mo_look_preview", { class: cls, scope, mods, slot, dir, libraries });
+  return { id, names: names.map(bare), shapes: shapes.map((x) => ({ ...x, inst: bare(x.inst) })), up, note, own, prefix: PREFIX };
+}
+
+/** The document's own look at its start: itself run for no time (its open inputs set as a run sets
+ *  them, its parts' within it too); one that does not run alone, a part's class with its frame_a open:
+ *  as a model of it alone mounted on a World (`lookPreview`). */
+export async function docPreview(slot: number, live: () => boolean = () => true): Promise<Preview3D> {
+  const { items, libraries } = useS.getState(), dir = docDir();
+  try {
+    const [id, names, shapes, up, note] = await invoke<[number, string[], NonNullable<Sim["shapes"]>, number[] | null, string]>("mo_doc_preview", { items, slot, dir, libraries });
+    return { id, names, shapes, up, note, own: true, prefix: "" };
+  } catch (e) {
+    // (not for one asked again since, `preview_turn`'s: the newer one is drawn, this one is not; not
+    // for a model of a World of its own, which runs alone or is wrong: its error, not its saved file)
+    // (its own, `inner`: an `outer` one is a part's, to mount on a World; a loaded one's in its declaration's text)
+    const prefixed = (t: string) => /\binner\b/.test(/^\s*((?:(?:inner|outer|replaceable|final|redeclare)\s+)*)/.exec(t)?.[1] ?? "");
+    const world = items.some((i) => (i.t === "sym" && /(^|\.)World$/.test(i.sym) && (/\binner\b/.test(i.attrs.Prefixes ?? "") || prefixed(i.extra?.[0] ?? ""))) || (i.t === "raw" && /\binner\s+(?:[A-Za-z_][\w.]*\s+)*?(?:[\w.]*\.)?World\s+[A-Za-z_]\w*(\s*[(;"]|\s+annotation\b)/.test(i.line)));
+    // (nor for one asked over meanwhile: its fallback in the slot would take the newer one's turn)
+    if (!dir || world || !live() || String(e).includes("asked again since")) throw e;
+    const p = await lookPreview(moScope(items), "", slot, true, moScope(items)).catch(() => Promise.reject(e));
+    return { ...p, note: [`as saved, alone on a World: as it is, it does not run (${String(e).split("\n")[0]})`, p.note].filter(Boolean).join("; ") };
+  }
+}
+
+export function View3D({ preview: given, compact, detached }: { preview?: Preview3D; compact?: boolean; /** in a window of its own */ detached?: boolean } = {}) {
+  // (no run of the document's, the document a model saved: its own look at its start, made anew as it is saved)
+  const path = useS((s) => s.path), items = useS((s) => s.items), storeRun = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null));
+  const [docLook, setDocLook] = useState<{ p?: Preview3D; busy?: boolean; err?: string }>({});
+  // (another document opened: its look not the one before's, nothing of that one's to select or write)
+  const docNo = useS((s) => s.doc);
+  useEffect(() => setDocLook({}), [docNo]);
+  // (made anew a moment after the model is edited, as its check is: not a part moved, a line drawn
+  // anew, which would build its scene again, its camera lost)
+  const modelKey = useMemo(() => JSON.stringify(items.map((i) => (i.t === "sym" ? { ...i, x: 0, y: 0, rot: "" } : i.t === "conn" ? { ...i, p: [] } : i))), [items]);
+  useEffect(() => {
+    if (given || storeRun !== null || !isModelicaDoc(path)) return;
+    let on = true;
+    // (the last one's look gone at once: not drawn, nor its masses written, for the model as it is now)
+    setDocLook({ busy: true });
+    const t = setTimeout(() => {
+      void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => on && setDocLook({ err: String(e) }));
+    }, 800);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [given, storeRun, path, modelKey]);
+  const preview = given ?? (storeRun === null ? docLook.p : undefined);
+  const storeNames = useS((s) => s.sim?.run?.vectors);
+  const names = preview ? preview.names : storeNames;
+  const run = preview ? preview.id : storeRun;
+  // (its end read as the drawing goes: one more question then, the scene and its camera kept)
+  const done = useS((s) => !!s.mo?.done) || !!preview, ended = useRef(done);
+  useEffect(() => void (ended.current = done), [done]);
+  // (a run paused: its poses stay, asked once more, not once a frame; and again for each tick it
+  // reports meanwhile: a single step, a value set by hand)
+  const pausedNow = useS((s) => !!s.mo?.paused) && !preview, paused = useRef(pausedNow);
+  useEffect(() => void (paused.current = pausedNow), [pausedNow]);
+  const moStore = useS((s) => s.mo), moNow = preview ? null : moStore, tick = useRef(moNow);
+  useEffect(() => void (tick.current = moNow), [moNow]);
+  // (a part's class in a corner: nothing of it the document's, nothing written to it)
+  const mine = !preview || !!preview.own;
+  // (3D only: in the diagram's place, where the diagram is shown)
+  const doc = useS((s) => s.doc), only3d = useS((s) => s.only3d), diagramView = useS((s) => s.view === "diagram" && s.moMode !== "simulate");
+  // (the view chosen, kept from run to run of a document: none, the one its scene asks for, `autoView`)
+  const chosen = useRef<View | "auto">("auto"), toView = useRef<(v: View | "fit") => void>(() => {});
+  useEffect(() => void (chosen.current = "auto"), [doc]);
+  const storeShapes = useS((s) => s.sim?.shapes), storeUp = useS((s) => s.sim?.up), sel = useS((s) => s.sel);
+  // (a preview's looks as their files are now: one saved since, its text, `fresh`)
+  const [fresh, setFresh] = useState<{ of?: Preview3D; texts: Record<string, string | null> }>({ texts: {} });
+  const shapes = useMemo(() => {
+    const texts = fresh.of === preview ? fresh.texts : {};
+    return preview ? preview.shapes.map((x) => (x.shape.path && x.shape.path in texts ? { ...x, shape: reread(x.shape, texts[x.shape.path]) } : x)) : storeShapes;
+  }, [preview, storeShapes, fresh]);
+  const up = preview ? preview.up ?? undefined : storeUp;
+  // (the selection, tinted in 3D: the diagram's parts selected, all that is in them; a part clicked in 3D
+  // itself, `station.lift` of `station`, as long as the selection is the one that click made)
+  const tinted = useRef<(inst: string) => boolean>(() => false), picked = useRef<{ inst: string; sel: string } | null>(null), tint = useRef(() => {});
+  useEffect(() => {
+    const names = mine ? sel.flatMap((i) => ((x) => (x?.t === "sym" && x.attrs.InstName ? [x.attrs.InstName] : []))(items[i])) : [];
+    if (picked.current && picked.current.sel !== JSON.stringify(sel)) picked.current = null;
+    const p = picked.current?.inst;
+    tinted.current = p ? (n) => inside(n, p) : (n) => names.some((x) => inside(n, x));
+    tint.current();
+  }, [sel, items, mine]);
+  // (the run's parts drawn by their class's OpenSCAD file: one part of its look each, what OpenSCAD is
+  // given; by their text, so a run of the same parts makes nothing anew)
+  const partsKey = useMemo(() => JSON.stringify((shapes ?? []).flatMap(({ inst, shape: s, values, skipped }) => {
+    const val = new Map(values), defines = s.error ? [] : scadDefines(s.scad, (n) => val.get(n), s.units);
+    // (a variable of its file's that is a parameter of the class given none: one of no number (a
+    // String), an array where the file has one value)
+    const own = s.error ? new Map() : scadOwn(s.scad);
+    const unknown = [...(skipped ?? []), ...val.keys()].filter((n) => own.has(n) && !defines.some((d) => d.startsWith(`${n}=`)));
+    const note = unknown.length ? `${inst}: ${unknown.join(", ")} not given its file (a String, or an array where it has one value): the file's own value drawn` : "";
+    return s.parts.map((p) => {
+      const dyn: Dyn = { scale: p.scale ?? "", opacity: p.opacity ?? "", visible: p.visible ?? "" };
+      // (what they name that is a parameter: the compiled model's value; a variable: the run's, as it goes)
+      const refs = [...new Set(Object.values(dyn).flatMap((e) => (e ? [...moRefs(parseMo(e))] : [])))];
+      const stat = Object.fromEntries(refs.flatMap((n) => (val.has(n) ? [[n, val.get(n)!]] : [])));
+      // (what it is made of: a density or a mass of the class's parameters; the Body they are of, the
+      // one it is drawn at, `rod` of `rod.frame_a`, where it names none; not of its frame_b, which a
+      // Body's r_CM is not measured from)
+      const num = (e?: string) => ((n) => ((v) => (typeof v === "number" && Number.isFinite(v) ? v : 0))(n ? evalMo(n, (x) => val.get(x)) : undefined))(e ? parseMo(e) : null);
+      // (the class's reading of it: one at whose frame_a it is drawn, a MultiBody Body; none else)
+      const body = p.body ?? "";
+      const into = p.into ?? "", unit = s.units.find(([n]) => n === into)?.[1] ?? "";
+      return { inst, part: p.name, frame: p.frame, path: s.path ?? "", scad: s.scad, defines: [...defines, `part=${JSON.stringify(p.name)}`], error: s.error ?? "", note, dyn, refs, stat, density: num(p.density), mass: num(p.mass), made: !!(p.density || p.mass), body, into, unit, was: val.get(into) };
+    });
+  })), [shapes]);
+  const found = useMemo(() => (run !== null && names ? bodies(names) : []), [run, names]);
+  // (the world's up: as its World's gravity `n` says; none: MSL's default and examples, y)
+  const worldZ = !!up && Math.abs(up[2]) > Math.abs(up[0]) && Math.abs(up[2]) > Math.abs(up[1]);
+  // (set by hand for this document: another one opened, its World's again)
+  const [upSet, setUp] = useState<{ doc: number; z: boolean } | null>(null), zUp = upSet?.doc === doc ? upSet.z : worldZ;
+  const [said, setSaid] = useState<string[]>([]), [note, setNote] = useState<{ text: string; path?: string } | null>(null);
+  // (the looks' files read again as they are edited: one changed, its part drawn anew from it)
+  // (a run's in its shapes; a preview's beside its own, `fresh`)
+  useEffect(() => {
+    const paths = [...new Set((shapes ?? []).map((x) => x.shape.path ?? "").filter(Boolean))];
+    if (!paths.length) return;
+    const tick = setInterval(() => void invoke<(string | null)[]>("mo_read_looks", { paths }).then((texts) => {
+      // (one gone, deleted, renamed, not to be read: null, its look no more, said)
+      const now = new Map(paths.map((p, k) => [p, texts[k] ?? null] as const));
+      const stale = (list?: Sim["shapes"]) => !!list?.some((x) => x.shape.path && now.has(x.shape.path) && reread(x.shape, now.get(x.shape.path)!) !== x.shape);
+      if (preview) return void (stale(shapes) && setFresh((f) => ({ of: preview, texts: { ...(f.of === preview ? f.texts : {}), ...Object.fromEntries(now) } })));
+      const sim = useS.getState().sim;
+      if (!sim?.shapes || !stale(sim.shapes)) return;
+      useS.setState({ sim: { ...sim, shapes: sim.shapes.map((x) => (x.shape.path && now.has(x.shape.path) ? { ...x, shape: reread(x.shape, now.get(x.shape.path)!) } : x)) } });
+    }).catch(() => {}), 1500);
+    return () => clearInterval(tick);
+  }, [shapes, preview]);
+  // (its parts' mass properties from their meshes: the Body they are of, its mass, centre, inertia)
+  const [masses, setMasses] = useState<Mass[]>([]), massesNow = useRef(masses), [massesOpen, setMassesOpen] = useState(false);
+  massesNow.current = masses;
+  const host = useRef<HTMLDivElement>(null);
+  // (each part with its elements the run has: itself, an array's, `bottle[3]`)
+  const parts: { inst: string; frame: string; scad: string; defines: string[]; error: string; note: string; dyn: Dyn; refs: string[]; stat: Record<string, MoVal>; density: number; mass: number; made: boolean; body: string; part: string; path: string; into: string; unit: string; was?: MoVal; each: string[]; any: boolean }[] = useMemo(
+    () => (JSON.parse(partsKey) as object[]).map((p) => ({ ...(p as { inst: string; frame: string }), ...elementsOf((p as { inst: string }).inst, (p as { frame: string }).frame, names ?? []) })) as never,
+    [partsKey, names],
+  );
+  // (a body inside a part drawn by its file: the file draws it; one whose file is not there, or
+  // failed in OpenSCAD, not)
+  // (what the model's own look draws: the components at whose frames its parts are, `pendulum` of `pendulum.frame_a`)
+  const own = useMemo(() => parts.filter((p) => !p.inst && !p.error).map((p) => p.frame.replace(/\.frame_[ab]$/, "")), [parts]);
+  // (a class's look seen alone, mounted as a part: its file draws all that is in it, as in a model it does)
+  const whole = !!preview?.prefix && parts.some((p) => !p.inst && !p.error);
+  // (MultiBody's own looks, a Body's cylinder and sphere, a joint's box: not inside a part a file draws)
+  // (the diagram's BodyBoxes: their box drawn as one; a string, the same from edit to edit)
+  const boxes = useMemo(() => items.flatMap((i) => (i.t === "sym" && /\.BodyBox$/.test(i.sym) ? [i.attrs.InstName ?? ""] : [])).join(" "), [items]);
+  const msl = useMemo(() => (run !== null && names && !whole ? mslShapes(names, boxes.split(" ")).filter((x) => !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(x.name, e))) && !own.some((c) => inside(x.name, c))) : []), [run, names, parts, own, whole, boxes]);
+  // (a body with looks of MultiBody's own: those, not a stick)
+  const sticks = useMemo(() => found.filter((b) => !whole && !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(b.name, e))) && !own.some((c) => inside(b.name, c)) && !msl.some((x) => inside(x.name, b.name))), [found, parts, msl, own, whole]);
+  // (a part the run has nothing of, an array of none, is none to draw: the view says so)
+  const drawable = useMemo(() => parts.some((p) => !p.error && p.any) || msl.length > 0, [parts, msl]);
+
+  useEffect(() => {
+    const el = host.current;
+    setSaid([...new Set(parts.flatMap((p) => [p.error, p.note]).filter(Boolean))]);
+    setMasses([]);
+    if (!el || run === null || (!sticks.length && !drawable)) return;
+    const id = run;
+    // (a preview's run: its names under the preview model's part, `it.`)
+    const pick = (ns: string[]) => invoke<(number | null)[]>("mo_pick", { run: id, names: preview?.prefix ? ns.map((n) => preview.prefix + n) : ns });
+    // (a line said once: the parts of a bottle at one frame fail alike)
+    const say = (line: string) => setSaid((s) => (s.includes(line) ? s : [...s, line]));
+    // (no WebGL here, a webview without it: said, not the window's error over and over)
+    const renderer = (() => {
+      try {
+        return new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      } catch (x) {
+        say(`3D view: ${x instanceof Error ? x.message : String(x)}`);
+        return null;
+      }
+    })();
+    if (!renderer) return;
+    renderer.setPixelRatio(devicePixelRatio);
+    el.prepend(renderer.domElement);
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+    camera.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    // (its sky above, the world's up)
+    const sky = new THREE.HemisphereLight(0xffffff, 0x80868f, 2.4);
+    sky.position.copy(camera.up);
+    scene.add(sky);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(3, 5, 4);
+    scene.add(sun);
+    const unit = new THREE.BoxGeometry(1, 1, 1), made: (THREE.BufferGeometry | THREE.Material)[] = [];
+    const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.matrixAutoUpdate = false;
+      m.visible = false;
+      scene.add(m);
+      made.push(geometry, material);
+      return m;
+    };
+    // (drawn anew only when something changed: a pose, a part made, the camera, the size)
+    let dirty = true;
+    controls.addEventListener("change", () => (dirty = true));
+    // (what is drawn: a body as a stick, its scale how thick, set by the first pose; a part as its
+    // file's mesh, in mm, empty until OpenSCAD has made it)
+    // (a part's look: its pose's twelve names, then the run's variables its expressions name)
+    type From = { r: string; names: string[]; array?: boolean };
+    type Look = { dyn: Partial<Record<keyof Dyn, ReturnType<typeof parseMo>>>; stat: Record<string, MoVal>; from: From[] };
+    // (the run's values of what a look names: a number, an array's elements, the run's time)
+    const live = (from: From[], vals: number[], t?: number) => {
+      const out: Record<string, MoVal> = {};
+      let k = 0;
+      for (const f of from) {
+        const v = vals.slice(k, (k += f.names.length));
+        if (f.r === "time" && !f.names.length) { if (t !== undefined) out.time = t; }
+        else if (v.length && v.every(Number.isFinite)) out[f.r] = f.array ? v : v[0];
+      }
+      return out;
+    };
+    // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: boolean; path?: string };
+    const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
+    const shown: Shown[] = sticks.map(stick);
+    // (MultiBody's own looks: a unit shape of each kind, placed and sized as the run says, its colour its own)
+    const units = {
+      box: new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0),
+      cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateZ(-Math.PI / 2).translate(0.5, 0, 0),
+      sphere: new THREE.SphereGeometry(0.5, 32, 16).translate(0.5, 0, 0),
+    };
+    made.push(...Object.values(units));
+    const mslShown = (x: (typeof msl)[number]): Shown => ({ inst: x.name.slice(0, x.name.lastIndexOf(".")), names: mslShapeNames(x.name), mesh: mesh(units[x.kind], new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 })), scale: 1, ready: true, posed: false, msl: true });
+    for (const x of msl) shown.push(mslShown(x));
+    let on = true;
+    // (each drawn thing tinted as the selection says)
+    const tintAll = () => {
+      for (const s of shown) {
+        const m = s.mesh.material as THREE.MeshStandardMaterial, want = tinted.current(s.inst);
+        if (m.emissive && (m.emissive.getHex() === PICKED) !== want) {
+          m.emissive.setHex(want ? PICKED : 0);
+          m.emissiveIntensity = want ? 0.5 : 1;
+          dirty = true;
+        }
+      }
+    };
+    tint.current = tintAll;
+    // (a part whose file failed in OpenSCAD: what it said, and the bodies inside the part after all, in
+    // MultiBody's own looks where they have them, else as sticks)
+    const fell = new Set<string>();
+    const failed = (p: (typeof parts)[number], why: unknown) => {
+      say(`${at(p.inst, p.frame)}: ${why}`);
+      // (the bodies at its frame's component, `rod` of `rod.frame_a`, the others' drawn by their Parts; one at
+      // the part's own frame, `frame_a`: its bodies at no other of its Parts' frames; the model's own look's:
+      // `pendulum` of `pendulum.frame_a`; a class's seen alone, all of it)
+      const comp = p.frame.replace(/(^|\.)frame_[ab]$/, ""), key = `${p.inst} ${p.frame}`;
+      if (fell.has(key)) return;
+      fell.add(key);
+      const others = parts.filter((q) => q.inst === p.inst && q.frame !== p.frame).map((q) => q.frame.replace(/(^|\.)frame_[ab]$/, "")).filter(Boolean);
+      const homes = p.inst ? p.each.map((e) => (comp ? `${e}.${comp}` : e)) : [comp];
+      // (a class seen alone, its part at its own frame: all of it but what its other parts draw)
+      const inPart = (n: string) => (whole && !p.inst ? !others.some((o) => inside(n, o)) : homes.some((h) => !!h && inside(n, h)) && !(p.inst && !comp && others.some((o) => p.each.some((e) => inside(n, `${e}.${o}`))))), theirs = mslShapes(names ?? [], boxes.split(" ")).filter((x) => inPart(x.name));
+      for (const x of theirs) shown.push(mslShown(x));
+      for (const b of found) if (inPart(b.name) && !theirs.some((x) => inside(x.name, b.name))) shown.push(stick(b, shown.length));
+      tintAll();
+      dirty = true;
+    };
+    const has = new Set(names);
+    parts.forEach((p) => {
+      if (p.error) return;
+      // (a part the run has nothing of, an array of none: not there; a frame the run does not have, a
+      // frame misnamed in shape3d, its R.T not recorded: said, not a part that never shows)
+      const each = p.each, esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!p.any) return;
+      const miss = each.length ? each.flatMap((e) => frameNames(at(e, p.frame))).find((n) => !has.has(n)) : at(p.inst, p.frame);
+      if (miss) return failed(p, `the run has no ${miss} (the class's shape3d(parts or frames = ...))`);
+      // (an array's elements the run has, `bottle[1].h[1]`, `[2]` …, in order)
+      const elements = (base: string) => ((re) => (names ?? []).flatMap((n) => ((m) => (m ? [[+m[1], n] as const] : []))(re.exec(n))).sort((a, b) => a[0] - b[0]).map(([, n]) => n))(new RegExp(`^${esc(base)}\\[(\\d+)\\]$`));
+      const dyn = Object.fromEntries((Object.keys(p.dyn) as (keyof Dyn)[]).filter((k) => p.dyn[k]).map((k) => [k, parseMo(p.dyn[k])]));
+      const mine = each.map((e) => {
+        // (what its look names, as the run has it: a variable of its own, an array's elements, `time` the run's)
+        const from = p.refs.map((r) => (r === "time" ? { r, names: [] as string[] } : has.has(at(e, r)) ? { r, names: [at(e, r)] } : { r, names: elements(at(e, r)), array: true }));
+        // (the model's own look's part: the component at its frame, `pendulum` of `pendulum.frame_a`, to select)
+        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, names: [...frameNames(at(e, p.frame)), ...from.flatMap((f) => f.names)], mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
+        shown.push(s);
+        return s;
+      });
+      void scadPart(p.scad, p.defines).then((r) => {
+        if (!on) return;
+        if (!r.off) return failed(p, r.error);
+        if (r.warn) say(`${at(p.inst, p.frame)}: ${r.warn}`);
+        const { pos, col } = parseOff(r.off), g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        // (OpenSCAD's colors are sRGB, three.js works in linear ones)
+        if (col) {
+          const c = new THREE.Color();
+          for (let i = 0; i < col.length; i += 3) col.set(c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(), i);
+          g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        }
+        g.computeVertexNormals();
+        made.push(g);
+        // (its mass properties, once for all of an array's: of the mesh, its frame's axes, m and kg)
+        // (one that names what it is made of, its value not worked out, `density = rhoGlass` of none: no
+        // mass, said; not its volume for one)
+        if (p.made && !(p.mass > 0 || p.density > 0)) say(`${at(p.inst, p.part)}: what it is made of (its density, its mass) not worked out: no mass of it`);
+        // (its volume into a parameter of a mass, `into = "mEmpty"` in kg, of nothing it is made of: none)
+        else if (p.into && !p.made && /^(k?g|mg|t)$/.test(p.unit)) say(`${at(p.inst, p.part)}: ${p.into} is a mass, and it says nothing it is made of (density = …, mass = …): no mass of it`);
+        else if (p.into || (p.body && (p.density || p.mass))) {
+          const { volume, cm, J } = massOf(pos), rho = p.mass ? p.mass / volume : p.density;
+          if (volume > 0) setMasses((had) => [...had.filter((x) => !(x.inst === p.inst && x.part === p.part)), { inst: p.inst, part: p.part, body: p.into ? "" : p.body, into: p.into, unit: p.unit, was: p.was, m: rho * volume, volume, cm, I: J.map((r) => r.map((x) => x * rho)) }]);
+        }
+        // (one mesh for all of an array's parts, a material each: its opacity its own)
+        for (const s of mine) {
+          s.mesh.geometry = g;
+          s.mesh.material = new THREE.MeshStandardMaterial({ vertexColors: !!col, color: col ? 0xffffff : 0xb0b4ba, roughness: 0.55, metalness: 0.1 });
+          made.push(s.mesh.material);
+          s.ready = true;
+        }
+        tintAll();
+        dirty = true;
+      }).catch((x) => on && failed(p, x));
+    });
+    // (its size again: the camera on all once more, unless moved by hand; one of no size framed then)
+    let reframe = () => {};
+    const fit = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / Math.max(h, 1);
+      camera.updateProjectionMatrix();
+      dirty = true;
+      reframe();
+    };
+    const size = new ResizeObserver(fit);
+    size.observe(el);
+    fit();
+
+    // (the poses asked for once a frame while the run goes, one question at a time; once more at its end.
+    // The camera takes in all the bodies and parts have been anywhere, until it is moved by hand; the
+    // first pose sets how thick a link is drawn and the floor's grid)
+    let thick = 0, asking = false, asked = false, byHand = false, last = "", askedAt: unknown = null, grid: THREE.GridHelper | null = null;
+    const seen = new THREE.Box3();
+    // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
+    camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
+    // (the floor under all that has been seen, as big as it is across, in 20 squares; the camera on all of
+    // it, from the view chosen or its scene's own, until it is moved by hand)
+    const frame = () => {
+      // (none while it has no size: a pane squeezed to nothing, its aspect 0, the camera's distance NaN)
+      if (seen.isEmpty() || !el.clientWidth || !el.clientHeight) return;
+      const size = seen.getSize(new THREE.Vector3()), c = seen.getCenter(new THREE.Vector3());
+      if (grid) {
+        const across = niceSize(Math.max(size.x, zUp ? size.y : size.z, 0.1) * 1.5);
+        grid.scale.setScalar(across);
+        grid.position.set(c.x, zUp ? c.y : seen.min.y - across * 1e-3, zUp ? seen.min.z - across * 1e-3 : c.z);
+      }
+      dirty = true;
+      if (byHand) return;
+      const dir = new THREE.Vector3(...VIEWS[chosen.current === "auto" ? autoView(size.toArray(), zUp) : chosen.current](zUp)).normalize();
+      controls.target.copy(c);
+      camera.position.copy(c).addScaledVector(dir, Math.max(fitDistance(seen.min.toArray(), seen.max.toArray(), dir.toArray(), camera.up.toArray(), camera.fov, camera.aspect), 0.05));
+    };
+    reframe = () => void (!byHand && frame());
+    toView.current = (v) => {
+      if (v !== "fit") chosen.current = v;
+      byHand = false;
+      frame();
+    };
+    const ask = () => {
+      asking = true;
+      // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
+      const end = ended.current || paused.current, these = shown.slice();
+      askedAt = tick.current;
+      pick(these.flatMap((s) => s.names)).then((v) => {
+        asking = false;
+        if (!on) return;
+        // (asked once the run was over or paused: its last poses; asked so even where it has none, not
+        // again until it goes on)
+        asked = end;
+        // (the same poses, a run paused, and nothing made meanwhile: nothing drawn anew; the run's time
+        // too where a look reads it, `visible = time > 5` in a scene that stands still)
+        const t = (tick.current as { t?: number } | null)?.t;
+        const now = JSON.stringify(these.some((it) => it.look?.from.some((f) => f.r === "time")) ? [v, t] : v), fresh = these.some((it) => it.ready && !it.posed);
+        for (const it of these) it.posed ||= it.ready;
+        if (now === last && !fresh) return;
+        last = now;
+        let k = 0;
+        const poses = these.map((s) => s.names.map(() => v[k++] ?? NaN));
+        // (a part's look now: what its expressions say with the run's values)
+        const looks = these.map((it, i) => it.look && lookOf(it.look, live(it.look.from, poses[i].slice(12), t)));
+        // (a frame's origin, a link's frame_b's: the first three values and, for a stick of a link, its
+        // last three; a part not drawn, a bottle off the belts, not: the camera follows what is seen)
+        poses.forEach((p, i) => { if (looks[i]?.visible !== false) for (const j of these[i].look || these[i].msl ? [0] : [0, 12]) if (j + 2 < p.length && p.slice(j, j + 3).every(Number.isFinite)) seen.expandByPoint(new THREE.Vector3(p[j], p[j + 1], p[j + 2])); });
+        if (seen.isEmpty()) return;
+        dirty = true;
+        if (!thick) {
+          const s = Math.max(seen.getSize(new THREE.Vector3()).length(), 0.5);
+          thick = s * 0.025;
+          grid = new THREE.GridHelper(1, 20, 0x8a919c, 0x5a606a);
+          (grid.material as THREE.Material).transparent = true;
+          (grid.material as THREE.Material).opacity = 0.35;
+          if (zUp) grid.rotation.x = Math.PI / 2;
+          const axes = new THREE.AxesHelper(s * 0.15);
+          scene.add(grid, axes);
+          made.push(grid.geometry, grid.material as THREE.Material, axes.geometry, axes.material as THREE.Material);
+        }
+        poses.forEach((p, j) => {
+          const it = these[j], pose = it.look ? p.slice(0, 12) : p, look = looks[j];
+          if (it.msl) {
+            // (sized as the run says, its colour too: a prismatic's box as long as it is out; of no size, not drawn)
+            it.mesh.visible = p.every(Number.isFinite) && p[21] > 1e-9 && p[22] > 1e-9 && p[23] > 1e-9;
+            if (it.mesh.visible) {
+              it.mesh.matrix.fromArray(mslMatrix(p));
+              const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);
+              if (!m.color.equals(c)) m.color.copy(c);
+              const g = it.mesh.geometry;
+              if (!g.boundingBox) g.computeBoundingBox();
+              seen.union(new THREE.Box3().copy(g.boundingBox!).applyMatrix4(it.mesh.matrix));
+            }
+            return;
+          }
+          // (scaled to nothing, a bottle empty: not drawn, not a flat face its normals lost in a matrix of no inverse)
+          it.mesh.visible = it.ready && pose.every(Number.isFinite) && (look?.visible ?? true) && !look?.scale?.some((k) => Math.abs(k) < 1e-9);
+          if (it.mesh.visible) it.mesh.matrix.fromArray(scaled(place(pose, it.scale || thick), look?.scale));
+          if (look && it.mesh.visible) {
+            const m = it.mesh.material as THREE.MeshStandardMaterial, op = look.opacity ?? 1;
+            if (m.opacity !== op) Object.assign(m, { opacity: op, transparent: op < 1, depthWrite: op >= 1, needsUpdate: true });
+          }
+          // (a part's mesh where it is: the camera takes it in whole, a conveyor's length beyond its frame)
+          if (it.mesh.visible && it.scale) {
+            const g = it.mesh.geometry;
+            if (!g.boundingBox) g.computeBoundingBox();
+            seen.union(new THREE.Box3().copy(g.boundingBox!).applyMatrix4(it.mesh.matrix));
+          }
+        });
+        frame();
+      }).catch(() => (asking = false));
+    };
+    // (a click on a part: the diagram's part it is in selected, itself tinted; on nothing: none. A
+    // right click, or ctrl-click: that and its menu. Not a drag: the camera's)
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    const hitAt = (e: MouseEvent) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const seenNow = shown.filter((s) => s.mesh.visible), h = ray.intersectObjects(seenNow.map((s) => s.mesh), false)[0];
+      return h && seenNow.find((s) => s.mesh === h.object);
+    };
+    const choose = (s?: Shown) => {
+      // (a part's class in a corner: itself tinted, nothing of the document's selected)
+      if (!mine) {
+        tinted.current = s ? (n) => inside(n, s.inst) : () => false;
+        tintAll();
+        return -1;
+      }
+      const { items } = useS.getState(), i = s ? items.findIndex((x) => x.t === "sym" && x.attrs.InstName === topOf(s.inst)) : -1, next = i >= 0 ? [i] : [];
+      picked.current = s ? { inst: s.inst, sel: JSON.stringify(next) } : null;
+      toDoc({ what: "sel", sel: next });
+      return i;
+    };
+    const lookAt = (s: Shown) => {
+      const g = s.mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = new THREE.Box3().copy(g.boundingBox!).applyMatrix4(s.mesh.matrix), c = b.getCenter(new THREE.Vector3()), size = Math.max(b.getSize(new THREE.Vector3()).length(), 0.05);
+      const d = camera.position.clone().sub(controls.target).normalize();
+      byHand = true;
+      controls.target.copy(c);
+      camera.position.copy(c).addScaledVector(d, size * 2.5);
+      dirty = true;
+    };
+    const menuOf = (s: Shown | undefined, i: number): MenuItem[] => {
+      // (the camera on all again, as it was before it was moved by hand: asked once more, a run paused too)
+      const all: MenuItem = { label: "Fit all in view", run: () => toView.current("fit") };
+      // (a look of the model's own, in OpenSCAD, made of MultiBody's as they are now: none yet, the model saved)
+      // (of its Bodies' looks: a joint's, a FixedTranslation's alone, none to make it of)
+      const make: MenuItem[] = mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
+      if (!s) return [all, ...make];
+      if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, "-", all];
+      const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
+      const part: MenuItem[] = it?.t !== "sym" ? [] : [
+        ...(st.moMode === "realtime" ? [{ label: `Faceplate${of}`, run: () => toDoc({ what: "faceplate", inst: top }) }] : []),
+        { label: `Open class${of}`, run: () => void openClass(it.sym) },
+        { label: `Edit${of}…`, run: () => toDoc({ what: "edit", index: i }) },
+        "-",
+      ];
+      // (its frame's origin, x y z: the first three of its pose's names)
+      const plot: MenuItem = { label: `Plot ${s.inst}'s position`, run: () => toDoc({ what: "trace", names: s.names.slice(0, 3), unit: "m" }) };
+      const mass: MenuItem[] = massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
+      const edit: MenuItem[] = s.path ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
+      return [...part, plot, ...mass, ...edit, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...make];
+    };
+    // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
+    // model, its parts at their frames, the model's annotation naming it)
+    const lookOwners = () => found.filter((b) => msl.some((x) => inside(x.name, b.name)));
+    const makeLook = async () => {
+      const st = useS.getState(), owners = lookOwners();
+      const of = (b: { name: string }) => msl.filter((x) => inside(x.name, b.name));
+      const v = await pick(owners.flatMap((b) => [...frameNames(`${b.name}.frame_a`), ...of(b).flatMap((x) => mslShapeNames(x.name))]));
+      // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
+      if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");
+      let k = 0;
+      const got = owners.map((b) => ({ frame: `${b.name}.frame_a`, pose: v.slice(k, (k += 12)).map(Number), shapes: of(b).map((x) => ({ kind: x.kind, v: v.slice(k, (k += 27)).map(Number) })) }));
+      const model = (st.path ?? "").split(/[\\/]/).pop()!.replace(/\.mo$/i, "");
+      const err = await (lookSink ?? makeLookOn)({ base: st.items, scad: lookScad(model, got), parts: got.map((b) => b.frame) });
+      if (err) return say(err);
+      setNote({ text: `${model}.scad made beside the model, of its bodies' looks as they are now: run it again to see it drawn from it; edit it, the view follows the file as it is saved.`, path: (st.path ?? "").replace(/\.mo$/i, ".scad") });
+    };
+    let down: { x: number; y: number; menu: boolean } | null = null;
+    const onDown = (e: PointerEvent) => void (down = { x: e.clientX, y: e.clientY, menu: e.button === 2 || (e.button === 0 && e.ctrlKey) });
+    // (moved by hand: dragged or zoomed; a click, which selects, not)
+    const onMove = (e: PointerEvent) => void (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 && (byHand = true));
+    const onWheel = () => void (byHand = true);
+    // (a double click on a part: the camera on it)
+    const onDouble = (e: MouseEvent) => ((s) => s && lookAt(s))(hitAt(e));
+    const onUp = (e: PointerEvent) => {
+      const d = down;
+      down = null;
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+      const s = hitAt(e), i = choose(s);
+      if (d.menu) openMenu(e.clientX, e.clientY, menuOf(s, i));
+    };
+    renderer.domElement.addEventListener("pointerdown", onDown);
+    renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointermove", onMove);
+    renderer.domElement.addEventListener("wheel", onWheel);
+    renderer.domElement.addEventListener("dblclick", onDouble);
+    tintAll();
+    renderer.setAnimationLoop(() => {
+      // (nothing to ask for, every part failed: not the run's records locked for it once a frame)
+      if (!asking && shown.length && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || shown.some((s) => s.ready && !s.posed))) ask();
+      controls.update();
+      if (dirty) (dirty = false), renderer.render(scene, camera);
+    });
+    return () => {
+      on = false;
+      tint.current = () => {};
+      renderer.domElement.removeEventListener("pointerdown", onDown);
+      renderer.domElement.removeEventListener("pointerup", onUp);
+      renderer.domElement.removeEventListener("pointermove", onMove);
+      renderer.domElement.removeEventListener("wheel", onWheel);
+      renderer.domElement.removeEventListener("dblclick", onDouble);
+      toView.current = () => {};
+      renderer.setAnimationLoop(null);
+      size.disconnect();
+      controls.dispose();
+      made.forEach((m) => m.dispose());
+      renderer.dispose();
+      // (its WebGL context let go now, not at a collection: a context a run, the browser keeps 16)
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    };
+  }, [run, names, found, sticks, parts, msl, drawable, zUp, preview, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div ref={host} className="relative h-full w-full overflow-hidden bg-surface-panel">
+      {run === null || (!sticks.length && !drawable) ? (
+        <div className="flex h-full items-center justify-center px-4 text-center text-xs text-text-tertiary">
+          {run !== null ? ((e) => (e ? `No look of its parts to draw: ${e.split("\n")[0]}` : "The model has no MultiBody bodies, no part with a 3D look."))(parts.find((p) => p.error)?.error)
+            : docLook.busy ? "Its look at its start…"
+            : docLook.err ? `Its look at its start: ${docLook.err.split("\n")[0]}. Run the model: its bodies and its parts' 3D looks are then here, as they move.`
+            : "Run the model: its bodies (Modelica.Mechanics.MultiBody) and its parts' 3D looks are then here, as they move."}
+          {/* (the 3D view alone and nothing to draw: the way back to the diagram here too) */}
+          {only3d && diagramView && !compact && !detached && <button type="button" onClick={() => useS.setState({ only3d: false })} title="The diagram beside the 3D view again" className={cn(BUTTON, "absolute left-2 top-2")}>Diagram too</button>}
+        </div>
+      ) : (
+        <>
+          <div className={cn("absolute left-2 top-2 flex gap-1", compact && "hidden")}>
+            {([["iso", "Iso", "From a corner above"], ["front", "Front", "From the front, a little from above"], ["top", "Top", "From above"], ["side", "Side", "From the side"], ["fit", "Fit", "All of it in view again, the camera following it (double-click a part: the camera on it)"]] as const).map(([v, label, title]) => (
+              <button key={v} type="button" onClick={() => toView.current(v)} title={title} className={BUTTON}>{label}</button>
+            ))}
+            {!compact && !detached && diagramView && <button type="button" onClick={() => useS.setState({ only3d: !only3d })} title={only3d ? "The diagram beside the 3D view again" : "The 3D view alone, in the diagram's place"} className={BUTTON}>{only3d ? "Diagram too" : "3D only"}</button>}
+            {!compact && !detached && <button type="button" onClick={() => void invoke("view3d_window", { title: `${path?.split(/[\\/]/).pop() ?? "nomosim"} — 3D` }).catch((e) => setSaid((had) => [...had, String(e)]))} title="The 3D view in a window of its own (another screen, its own size; closed, it comes back here)" className={BUTTON}>Own window ↗</button>}
+          </div>
+          <button type="button" onClick={() => setUp({ doc, z: !zUp })} title="Which axis of the model's world is up (as its World's gravity n says; MSL's examples: y)"
+            className={`absolute right-2 top-2 ${BUTTON}`}>{zUp ? "z up" : "y up"}</button>
+        </>
+      )}
+      {/* (the masses of the parts that say what they are made of: asked for, not over the scene) */}
+      {!!masses.length && !massesOpen && !compact && (
+        <button type="button" onClick={() => setMassesOpen(true)} title="The mass, centre and inertia of the parts whose look says what they are made of, from their meshes" className={`absolute bottom-2 right-2 ${BUTTON}`}>Masses ({masses.length})</button>
+      )}
+      {!!masses.length && massesOpen && (
+        <div className="absolute bottom-2 right-2 max-h-[40%] max-w-[60%] overflow-auto rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
+          <button type="button" onClick={() => setMassesOpen(false)} title="Close" className="float-right ml-2 text-text-tertiary hover:text-text-strong">×</button>
+          {masses.map((x) => {
+            const here = massItem(items, x) >= 0, what = x.into ? `${x.into} of ${x.inst}` : `${x.body}'s mass, centre and inertia`;
+            return (
+              <div key={`${x.inst}.${x.part}`} className="mb-1 font-mono">
+                {x.into ? (
+                  <><span className="text-text-strong">{x.inst} {x.part}</span>: {four(intoValue(x))} {x.unit || (x.m ? "kg" : "m³")} → {x.into}{typeof x.was === "number" ? ` (now ${four(x.was)})` : ""}{" "}</>
+                ) : (
+                  <><span className="text-text-strong">{x.inst}.{x.body}</span>: m {four(x.m)} kg, r_CM {"{"}{x.cm.map((v) => (Math.abs(v) < 1e-9 ? 0 : +v.toPrecision(3))).join(", ")}{"}"} m, I {x.I.map((r, i) => +r[i].toPrecision(3)).join(" / ")} kg·m²{" "}</>
+                )}
+                {here && (
+                  <button type="button" onClick={() => intoModel(x)} title={`${what} from its look's mesh, as a modifier of the diagram's ${topOf(x.inst)}: plain Modelica, undone as any edit`} className="ml-1 rounded-control border border-border-control px-1 text-text-secondary hover:text-text-strong">Into the model</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {note && (
+        <div className="absolute bottom-2 left-2 max-w-[70%] rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
+          <button type="button" onClick={() => setNote(null)} title="Close" className="float-right ml-2 text-text-tertiary hover:text-text-strong">×</button>{note.text}
+          {note.path && <div className="mt-1.5"><LookPath path={note.path} /></div>}
+        </div>
+      )}
+      {!!said.length && (
+        <pre className="absolute bottom-2 left-2 max-h-[40%] max-w-[90%] overflow-auto whitespace-pre-wrap rounded-control border border-status-danger/40 bg-surface-panel p-2 font-mono text-2xs text-status-danger">{said.join("\n")}</pre>
+      )}
+    </div>
+  );
+}

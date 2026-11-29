@@ -89,6 +89,9 @@ pub(super) const STALL: f64 = 30.0;
 /// up after 30 s it was "stuck" where it was only waited for (a plant of 455 variables, beside
 /// other work on all cores).
 const STALL_FIRST: f64 = 300.0;
+/// [STALL_FIRST] of a 3D preview's run, its only step: the previews after it wait for it (see
+/// `preview_turn`); a large plant's first step on a busy machine, as above, has a minute.
+const PREVIEW_STALL: f64 = 60.0;
 
 /// A model whose compiling and first solve have not come back after this many seconds is given up,
 /// said: a start waits for them, and a compiler that never returns (a model it cannot get through)
@@ -155,6 +158,10 @@ pub struct Started {
     pub log: Vec<String>,
     /// the signals that can be forced by hand: where each goes to (a connector), Boolean
     pub forces: Vec<(String, bool)>,
+    /// its parts of a 3D look, their parameters as the compiled model has them ([Shaped])
+    pub shapes: Vec<Shaped>,
+    /// its World's gravity `n` (which way is up), where it has a World of its own (not the MSL's in a part)
+    pub up: Option<[f64; 3]>,
 }
 
 pub fn start(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static) -> Result<Started, String> {
@@ -174,14 +181,127 @@ pub fn start_telling(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     start_of(if cfg!(test) { this_thread() } else { APP }, items, dir, libs, pace, endless, from, tick, phase)
 }
 
+/// A class's look at its start, alone: a run of no time (its MultiBody frames where its start puts
+/// them) of a model of it alone, mounted on a World at its `frame_a` where it has one and no World of
+/// its own, the World's up its look's (`shape3d(…, up = …)`); its parameters its defaults, or `mods`
+/// (one naming the model's own, `L = 2*len`: its defaults then, said). `slot`: whose preview it is
+/// (one run each, the document's run beside them). The run's id, variables, looks, up, a note.
+pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<Shaped>, Option<[f64; 3]>, String), String> {
+    let (_turn, me) = preview_turn(slot)?;
+    let lib = MoLib::for_dir(dir, libs);
+    // (as the diagram names it, inside its model's package: `Conveyor` of `Plant.Line`)
+    let q = lib.resolve(scope, class).or_else(|| lib.resolve("", class)).ok_or_else(|| format!("{class}: no such class"))?;
+    let d = lib.symbol_in("", &q).ok_or_else(|| format!("{class}: no such class"))?;
+    // (its frame_a a component, drawn or not: one of no Placement is no pin)
+    let (frame, world) = (lib.members("", &q).iter().any(|m| m.0 == "frame_a"), lib.has_world(&q));
+    let up = d.shape3d.as_ref().and_then(|s| s.up);
+    let pl = |x: i32| format!(" annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
+    // (in the document's package: a class of a package of files, `within` it, found from its root)
+    let within = scope.rsplit_once('.').map(|(p, _)| format!("within {p};\n")).unwrap_or_default();
+    let text = |mods: &str| {
+        let mut t = format!("{within}model NomosimLookPreview\n");
+        if !world {
+            let n = up.map(|u| format!("(n = {{{}, {}, {}}})", -u[0], -u[1], -u[2])).unwrap_or_default();
+            t += &format!("  inner Modelica.Mechanics.MultiBody.World world{n}{};\n", pl(-40));
+        }
+        t += &format!("  {q} it{}{};\nequation\n", if mods.trim().is_empty() { String::new() } else { format!("({mods})") }, pl(0));
+        if frame && !world {
+            t += "  connect(world.frame_b, it.frame_a);\n";
+        }
+        t + "  annotation(experiment(StopTime = 0.001, Interval = 0.001));\nend NomosimLookPreview;\n"
+    };
+    let go = |text: String| -> Result<Started, String> {
+        let (end, ended) = std::sync::mpsc::channel();
+        let st = start_as(u64::MAX - slot, &load(&text), dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true)?;
+        match ended.recv().ok().flatten() {
+            Some(e) => Err(e),
+            None => Ok(st),
+        }
+    };
+    let (st, mut note) = match go(text(mods)) {
+        // (its own parameters naming the model's, `L = 2*len`, or any other they did not run with)
+        Err(e) if !mods.trim().is_empty() => (go(text(""))?, format!("its class's defaults drawn: with its own parameters it did not run ({})", said(&e).lines().next().unwrap_or_default())),
+        r => (r?, String::new()),
+    };
+    note = said_3d(&note, &st.log);
+    // (its World's up, as the run read it; else its look's)
+    still_asked(slot, me, (st.id, st.names, st.shapes, st.up.or(up), note))
+}
+
+/// Previews one at a time, each slot's latest asked: one asked again while it waited is not run (an
+/// older one recorded after the newer would take its results' place, the run the view draws gone).
+/// ponytail: one turn for all slots: a library class's preview waits for the document's; a turn a slot if that is slow
+fn preview_turn(slot: u64) -> Result<(std::sync::MutexGuard<'static, ()>, u64), String> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let me = asked(slot, true);
+    let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    match asked(slot, false) == me {
+        true => Ok((turn, me)),
+        false => Err(ASKED_AGAIN.into()),
+    }
+}
+const ASKED_AGAIN: &str = "asked again since: this preview not drawn";
+
+/// How often slot `slot`'s preview was asked (`again`: once more): a preview asked over, or its window
+/// closed, while it ran: its run ended once it is there, not kept for none to draw.
+fn asked(slot: u64, again: bool) -> u64 {
+    static ASKED: std::sync::Mutex<Vec<(u64, u64)>> = std::sync::Mutex::new(Vec::new());
+    let mut a = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    let k = a.iter().position(|x| x.0 == slot).unwrap_or_else(|| (a.push((slot, 0)), a.len() - 1).1);
+    a[k].1 += again as u64;
+    a[k].1
+}
+
+/// A preview's run done: kept where it is still the one asked, else ended (see [asked]).
+fn still_asked<T>(slot: u64, me: u64, r: T) -> Result<T, String> {
+    if asked(slot, false) != me {
+        end_runs_of(u64::MAX - slot);
+        return Err(ASKED_AGAIN.into());
+    }
+    Ok(r)
+}
+
+/// A document's own look at its start: itself run for no time (from its experiment's start, a step
+/// of a millisecond), as `slot`'s preview (beside its run): its open inputs set as a run sets them,
+/// what a model of it alone would leave open (a part's within it). See [`look_preview`].
+pub fn doc_preview(items: &[Item], slot: u64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<Shaped>, Option<[f64; 3]>, String), String> {
+    let (_turn, me) = preview_turn(slot)?;
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_as(u64::MAX - slot, items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true)?;
+    if let Some(e) = ended.recv().ok().flatten() {
+        return Err(e);
+    }
+    still_asked(slot, me, (st.id, st.names, st.shapes, st.up, said_3d("", &st.log)))
+}
+
+/// A preview's note with what its run said of the 3D view (`3D view: …`, its parts of their files'
+/// own values): a run's log goes nowhere else.
+fn said_3d(note: &str, log: &[String]) -> String {
+    std::iter::once(note).chain(log.iter().filter(|l| l.starts_with("3D view")).map(|l| l.as_str())).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("; ")
+}
+
 /// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place.
 #[allow(clippy::too_many_arguments)]
 fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
+    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false)
+}
+
+/// [`start_of`]; `preview`: a look's at its start, which takes no SPICE block (ngspice holds one
+/// circuit: a preview would take it from a run's co-simulation, unasked).
+#[allow(clippy::too_many_arguments)]
+fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool) -> Result<Started, String> {
     phase("read");
     let p = prepare(items, dir, libs, true)?;
     let (all, model) = p.compiled();
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, .. } = p;
-    let (t_start, stop, dt) = experiment3(&src);
+    // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
+    // instead when the compiler refuses those, the run without its parts' values, said)
+    let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, .. } = p;
+    // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
+    let (t_start, stop, dt) = match experiment3(&src) {
+        (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
+        e => e,
+    };
     let solver = solver_mode(&src);
     if !endless && from.is_none() && t_start >= stop {
         return Err(format!("experiment: StartTime {} is not before StopTime {}", num(t_start), num(stop)));
@@ -210,6 +330,9 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         }
     }
     // (all blocks in one deck: ngspice holds one circuit)
+    if preview && !placed.is_empty() {
+        return Err("a model with SPICE blocks: its look at its start is shown by a run (Run)".into());
+    }
     let cosim = if placed.is_empty() { None } else { Some((cosim_deck(&placed, dt, if endless { f64::MAX } else { stop + dt })?, placed)) };
     if let Some(f) = from.as_ref().filter(|f| !endless && f.t >= stop) {
         return Err(format!("the snapshot at {} s is at or past the StopTime ({} s): a later StopTime, or the run from the start", num(f.t), num(stop)));
@@ -228,7 +351,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
     let id = IDS.fetch_add(1, Ordering::SeqCst);
     let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false) });
-    let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>), String>>();
+    let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>, Vec<Shaped>, Option<[f64; 3]>), String>>();
     let signals: Vec<Signal> = sigs.iter().map(|s| s.0.clone()).collect();
     let me = live.clone();
     let tick = Arc::new(tick);
@@ -244,7 +367,8 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 let Some((since, t, spice)) = busy else { continue };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
-                let stall = if t <= begin { STALL_FIRST } else { STALL };
+                // (a preview's, a millisecond of a run, waited for by all the previews after it: not long)
+                let stall = if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST } else { STALL };
                 if waited < stall && !(stopped && waited > 1.0) {
                     continue;
                 }
@@ -301,7 +425,26 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (as the check compiled it, or the run before: nothing to compile then; while the check
         // of this text still compiles, that is waited for)
         phase("compile");
-        let compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, false);
+        let mut compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, false);
+        let mut shaped = shaped;
+        // (refused, with what reads its parts' parameters, `shape3d__k = b[1].L` of an empty `b[n]`:
+        // compiled without; an error of the model's own is said as that compile says it)
+        // ponytail: any error tried again without them (rumoca's says nothing of `shape3d__` there):
+        // a broken model of looks compiles twice; a refused text remembered if that is slow
+        let plain = compiled.as_ref().err().and(plain).and_then(|(items, dir)| prepare_with(&items, dir.as_deref(), &libs, true, &LinPlan { plain: true, ..Default::default() }).ok()).map(|p| p.compiled());
+        if let (Err(e), Some((all, model))) = (&compiled, &plain) {
+            let why = said(&format!("{e:#}")).lines().next().unwrap_or_default().to_string();
+            compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), model, all, false);
+            // (its parts drawn all the same, each of its file's own values; its World's up, `shape3d__n`,
+            // the plain text's too)
+            if compiled.is_ok() {
+                warned.push(match shaped.parts.is_empty() {
+                    true => format!("3D view: its World's up not read: the compiled model refused the variable that reads it ({why})"),
+                    false => format!("3D view: its parts drawn of their files' own values, not their parameters: the compiled model refused the variables that read them ({why})"),
+                });
+                shaped.parts.iter_mut().for_each(|p| p.2.clear());
+            }
+        }
         let session = compiled.map_err(|e| [said(&format!("{e:#}"))].into_iter().chain(broken).collect::<Vec<_>>().join("\n")).and_then(|c| {
             warned.extend(c.warnings.iter().map(|w| format!("warning[{}]: {}", w.code.as_deref().unwrap_or("rumoca"), said(&w.message))));
             phase("build");
@@ -370,7 +513,29 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the switches that force signals: not the model's variables to plot or keep)
         // (a forceable part's switches too, `tank.force__level`)
         // (nor a dead time's cut for a linearization, `dead.lin__w`)
-        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__")));
+        // (nor what reads the parameters of its parts of a 3D look, `shape3d__3`: read once, below)
+        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")));
+        // (its parts of a 3D look and their parameters' values, as the compiled model has them at the start)
+        // (all at once, as `sample` reads them: rumoca's `get` works out every value for each name)
+        let at_start = s.state().map(|st| st.values).unwrap_or_default();
+        let get = |n: &str| at_start.get(n).copied().or_else(|| s.get(n).ok().flatten());
+        let value = |v: &str, array: bool| match array {
+            false => get(v).filter(|x| x.is_finite()).map(serde_json::Value::from),
+            // (one not worked out, NaN, would be a null: none, the file's own)
+            true => Some((1..).map_while(|i| get(&format!("{v}[{i}]"))).collect::<Vec<f64>>()).filter(|a| a.iter().all(|x| x.is_finite())).map(serde_json::Value::from),
+        };
+        // (an enumeration's: its literal, by its number)
+        let literal = |x: serde_json::Value, l: &[String]| match x.as_f64() {
+            Some(k) if !l.is_empty() => l.get((k as usize).wrapping_sub(1)).map(|t| serde_json::Value::from(t.as_str())),
+            _ => Some(x),
+        };
+        let shapes: Vec<Shaped> = shaped.parts.iter().map(|(inst, shape, asks, skipped)| Shaped {
+            inst: inst.clone(),
+            shape: shape.clone(),
+            values: asks.iter().filter_map(|(n, v, array, l)| Some((n.clone(), literal(value(v, *array)?, l)?))).collect(),
+            skipped: skipped.clone(),
+        }).collect();
+        let up = shaped.world.as_ref().map(|w| [1, 2, 3].map(|i| get(&format!("{w}[{i}]")))).and_then(|n| Some([n[0]?, n[1]?, n[2]?]));
         let sample = |s: &rumoca_sim::SimulationSession, rec: &mut Record, inputs: &[(String, f64)]| {
             rec.time.push(s.time());
             // (all values at once: rumoca's `get` works them all out for each name it is asked, TankWithPlc's
@@ -403,7 +568,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         }
         // (the inputs a part or signal is forced by by hand: nomosim's own, not said)
         log.extend(inputs.iter().filter(|(n, _)| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__"))).map(|(n, v)| format!("input {n} = {}", num(*v))));
-        void(ready.send(Ok((names, log))));
+        void(ready.send(Ok((names, log, shapes, up))));
 
         let report = |s: &rumoca_sim::SimulationSession, inputs: &[(String, f64)], done: bool, error: Option<String>, overruns: u64| {
             let values = sigs.iter().map(|(sig, _)| match inputs.iter().find(|i| i.0 == sig.name) {
@@ -552,7 +717,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     });
     let limit = compiling_limit();
     let ended = || "the simulation thread ended".to_string();
-    let (names, log) = match started.recv_timeout(std::time::Duration::from_secs_f64(limit)) {
+    let (names, log, shapes, up) = match started.recv_timeout(std::time::Duration::from_secs_f64(limit)) {
         Ok(r) => r?,
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(ended()),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
@@ -587,7 +752,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
         }
     };
-    Ok(Started { units, id, names, signals, log, forces })
+    Ok(Started { units, id, names, signals, log, forces, shapes, up })
 }
 
 /// A session of `dae` from `states` (a trim's, a snapshot's): those rumoca takes as the model's
@@ -636,6 +801,12 @@ fn stop_runs_of(owner: u64) {
     let mine: Vec<Arc<Live>> = lives().into_iter().filter(|(o, _)| *o == owner).map(|(_, l)| l).collect();
     mine.iter().for_each(|l| stop_one(l));
     LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| !mine.iter().any(|m| Arc::ptr_eq(m, l)));
+}
+
+/// A preview's run (`slot`, see [look_preview]) stopped, its results dropped: its window is gone.
+pub fn end_preview(slot: u64) {
+    asked(slot, true); // (one under way: ended once it is there)
+    end_runs_of(u64::MAX - slot);
 }
 
 /// `owner` is gone (its thread ended): its run stopped, its results dropped.

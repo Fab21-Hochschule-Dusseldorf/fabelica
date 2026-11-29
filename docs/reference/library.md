@@ -10,7 +10,7 @@
     python3 scripts/library-reference.py
     ```
 
-Library for virtual commissioning in five fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium.
+Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station's moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium.
 
 Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connector says; inside, every part works in SI. A connector's *Open: value* is what an input takes while nothing is connected to it and no value is set in its properties; without one it is 0 or false. Every fluid part has a `replaceable package Medium`: the net's `NetMedium` sets it. *Variables* are what a part computes besides its connectors, to plot or to read in Real time. A *preview* is the short experiment the Component Library draws for the class; a class with signal connectors alone and no preview of its own shows a step response instead.
 
@@ -37,6 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
+| [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper |
 
 ## Interfaces
 
@@ -2578,7 +2579,7 @@ Preview (`Nomosim.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its 
 
 `Nomosim.Automation.Logic.StepChain`: Step chain: a sequence of N steps. Start's rising edge enters step 1 from idle (or done); step i + 1 is entered when step i is active and Transition[i] holds, and from the last step, its transition holding, the chain is done; Reset goes back to idle (step 0) and holds it there. A Start of 1 at the start starts it there. Active and Done follow the chain one event iteration later, so a transition may read its own step (a step's time: an OnDelay on its Active). A step whose transition already holds as it is entered is passed in the same instant: its Active is 1 for that instant's event iteration alone, never in a recorded value, but what reacts to its edges (an EdgeDetector, a Latch) sees a rise and a fall.
 
-See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
 
 Preview (`Nomosim.Previews.StepChain`): Three steps: started at 1 s, on at 3 s and 5 s, done at 8 s.
 
@@ -3219,3 +3220,131 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Residual` | Real |  | The correction, -ResidualMax..ResidualMax, each cycle |
+
+## Handling
+
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+
+### Conveyor
+
+`Nomosim.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
+
+See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Run` | Boolean input |  | 1: runs (its motor's contactor) |
+| `frame_a` | MultiBody frame (a) |  | The belt's start, on the floor; z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `1000` | mm | Length |
+| `Width` | Real | `100` | mm | Belt width |
+| `Height` | Real | `300` | mm | The belt's top above frame_a |
+| `Speed` | Real | `100` | mm/s | Belt speed |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Travel` | Real | mm | How far its belt has moved |
+
+### Cylinder
+
+`Nomosim.Handling.Cylinder`: Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
+
+See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Extend` | Boolean input |  | 1: out, 0: in (its valve's coil) |
+| `IsExtended` | Boolean output |  | End switch: out |
+| `IsRetracted` | Boolean output |  | End switch: in |
+| `frame_a` | MultiBody frame (a) |  | Its housing's back; its axis along x |
+| `frame_b` | MultiBody frame (b) |  | Its rod's end |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Stroke` | Real | `100` | mm | Stroke |
+| `Bore` | Real | `32` | mm | Bore: the piston's diameter |
+| `RodDiameter` | Real | `12` | mm | Rod diameter |
+| `TExtend` | Real | `0.5` | s | Time to run out |
+| `TRetract` | Real | `0.5` | s | Time to run in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Travel` | Real | mm | The rod's travel: 0 in, Stroke out |
+| `rod` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its rod and piston, moving: their mass (steel; the 3D view works it out of its look) |
+
+### Swivel
+
+`Nomosim.Handling.Swivel`: Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
+
+See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Turn` | Boolean input |  | 1: turn by Angle, 0: back (its valve's coil) |
+| `IsTurned` | Boolean output |  | End switch: turned by Angle |
+| `IsHome` | Boolean output |  | End switch: back |
+| `frame_a` | MultiBody frame (a) |  | The column's foot; z up |
+| `frame_b` | MultiBody frame (b) |  | The arm's end, turned with it; its x down |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Angle` | Real | `180` | deg | Turned by, counterclockwise from above (below 0: clockwise) |
+| `Reach` | Real | `200` | mm | The arm's length: its axis to frame_b |
+| `Height` | Real | `400` | mm | The arm above frame_a |
+| `TTurn` | Real | `1` | s | Time to turn, either way |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Turned` | Real | deg | Its angle: 0 back, Angle turned |
+| `arm` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its arm: its mass (aluminium; the 3D view works it out of its look) |
+
+### Gripper
+
+`Nomosim.Handling.Gripper`: Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's); it holds nothing yet.
+
+See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Close` | Boolean input |  | 1: close, 0: open (its valve's coil) |
+| `IsClosed` | Boolean output |  | End switch: closed |
+| `IsOpen` | Boolean output |  | End switch: open |
+| `frame_a` | MultiBody frame (a) |  | Its flange; its axis along x |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Stroke` | Real | `10` | mm | Each jaw's travel |
+| `Gap` | Real | `20` | mm | The jaws' gap, closed |
+| `T` | Real | `0.2` | s | Time to close, and to open |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Opening` | Real | mm | Each jaw's way from closed: 0 closed, Stroke open |
+| `jaw1` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along +y: its mass |
+| `jaw2` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along -y: its mass |

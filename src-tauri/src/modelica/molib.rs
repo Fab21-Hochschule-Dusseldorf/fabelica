@@ -4,6 +4,219 @@
 
 use super::*;
 
+/// A class's look in 3D, `annotation(__nomosim(shape3d(file = "Conveyor.scad", frames = {"frame_a",
+/// "rod.frame_a"})))` or `parts = {Part(name = "liquid", frame = "pose", scale = {1, 1,
+/// DynamicSelect(1, level)})}`: its OpenSCAD file's text (beside the class's file, or
+/// `modelica://Package/Resources/...`, MLS 13.5), run once a part with `part` its name and the
+/// class's parameters, drawn at its frame (none named: frame_a); the parameters' units (the 3D view
+/// gives OpenSCAD a length in mm, an angle in degrees: its own way).
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Shape3d {
+    pub scad: String,
+    pub parts: Vec<Part3d>,
+    pub units: Vec<(String, String)>,
+    /// its protected parameters and constants with what binds them (`housing = stroke + 0.06`): none
+    /// of what a part shows in the inspector, but what its file may be given as well
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<(String, String)>,
+    /// why there is no text: the file not found, too big
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub error: String,
+    /// the file it was read from (the 3D view reads it again as it is edited, opens it to edit)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// which way is up in its file (`shape3d(…, up = {0, 0, 1})`): a look of the class alone stands so
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub up: Option<[f64; 3]>,
+}
+
+/// A part of a class's 3D look: OpenSCAD's `part` (its name), the frame it is drawn at, and what
+/// changes as the run goes, expressions of the class's parameters and variables as the 3D view works
+/// them out (as written, or a `DynamicSelect`'s dynamic one, as in an icon): its scale along the
+/// frame's axes (`{1, 1, level}`), its opacity, whether it is drawn (`not hidden`); empty: as made.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Part3d {
+    pub name: String,
+    pub frame: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scale: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub opacity: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub visible: String,
+    /// what it is made of, for its mass properties: its density (kg/m3) or its mass (kg), expressions
+    /// of the class's parameters; the Body they are of (none named: the one whose frame it is drawn
+    /// at, `rod` of `rod.frame_a`; none where that is no MultiBody Body, see `shape3d`)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub density: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mass: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    /// a parameter of the class its mass goes into instead of a Body's (its volume where it has no
+    /// density or mass: `Part(name = "liquid", into = "V")`)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub into: String,
+}
+
+/// A URI's path with its escapes decoded (`my%20part.scad`: `my part.scad`, RFC 3986); a `%` without
+/// two hex digits after it as written.
+pub(super) fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = s.get(i + 1..i + 3).filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()));
+        match (b[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(x)) => {
+                out.push(x);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A part of a model whose class has a 3D look ([Shape3d]), wherever it is in the model: one of its
+/// own (`belt`), one of a part of it (`station.conv`), an array's (`bottle[]`: its elements are
+/// those the run has); its parameters, protected ones too, as the compiled model has them (an
+/// array's: its first element's: one mesh for all), each value a number or an array's numbers.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Shaped {
+    pub inst: String,
+    pub shape: Shape3d,
+    pub values: Vec<(String, serde_json::Value)>,
+    /// its parameters of no such value (a String, an array of arrays): its file's own drawn, said
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+}
+
+/// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
+/// variable for each of their parameters, bound to it (`Real shape3d__3 = belt.L;`), read at the
+/// run's start; its World's gravity too (which way is up). None of it where there is neither.
+#[derive(Clone, Debug, Default)]
+pub struct ShapeAsks {
+    pub decls: Vec<String>,
+    /// each part: where it is, its look, its parameters' (name, variable, an array, an enumeration's
+    /// literals), those of none
+    pub parts: Vec<(String, Shape3d, Vec<(String, String, bool, Vec<String>)>, Vec<String>)>,
+    /// the variable that has the World's `n`
+    pub world: Option<String>,
+}
+
+impl ShapeAsks {
+    /// Whether its World's ask is of the model's own World, `world.n`: always there (a part's,
+    /// `st.world.n`, maybe not, of a class redeclared).
+    pub fn own_world(decl: &str) -> bool {
+        decl.starts_with("Real shape3d__n[") && decl.split_once(" = ").is_some_and(|(_, w)| !w.trim_end_matches(".n;").contains('.'))
+    }
+
+    /// Whether the compiler may refuse what it asks: its parts' parameters (an array of none, a class
+    /// redeclared), a part's World; not the model's own World alone (a model's own error is not
+    /// compiled again without it).
+    pub fn may_be_refused(&self) -> bool {
+        !self.parts.is_empty() || self.decls.iter().any(|d| !Self::own_world(d))
+    }
+}
+
+/// An annotation's value as an expression: a DynamicSelect's dynamic one, else the value itself
+/// (`true`, `0.35`, `{1, 1, level}`); none for what is no value.
+fn expr_text(v: &V) -> Option<String> {
+    match v {
+        V::Num(x) => Some(x.to_string()),
+        V::Ref(r) => Some(r.clone()),
+        // (as JSON writes it: the 3D view reads a string so, not Rust's `\u{1b}`)
+        V::Str(t) => serde_json::to_string(t).ok(),
+        V::Dyn(fixed, e) => if e.is_empty() { expr_text(fixed) } else { Some(e.clone()) },
+        V::Arr(a) => a.iter().map(expr_text).collect::<Option<Vec<_>>>().map(|a| format!("{{{}}}", a.join(", "))),
+        _ => None,
+    }
+}
+
+/// The arguments of each `Part(…)` in an annotation's text, as written: name and value (a value of
+/// an operator, `1 - k`, `not hidden`, is no value [`V`] keeps).
+fn part_args(text: &str) -> Vec<Vec<(String, String)>> {
+    // (a string's end, not a `\"` in it, `name = "a \"b\""`)
+    let quote = |t: &str, i: usize| t[i..].starts_with('"') && t[..i].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 0;
+    // (a `Part(` of its own: not in a string, `file = "MyPart(2).scad"`, nor the end of another name, `BodyPart(`)
+    let next = |t: &str| {
+        let mut quoted = false;
+        t.char_indices().find(|&(i, _)| {
+            quoted ^= quote(t, i);
+            !quoted && t[i..].starts_with("Part(") && !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        }).map(|(i, _)| i)
+    };
+    let (mut out, mut rest) = (vec![], text);
+    while let Some(i) = next(rest) {
+        let s = &rest[i + 5..];
+        let (mut depth, mut start, mut quoted, mut args, mut end) = (0i32, 0usize, false, vec![], s.len());
+        for (j, ch) in s.char_indices() {
+            match ch {
+                '"' if quote(s, j) => quoted = !quoted,
+                _ if quoted => {}
+                '(' | '{' | '[' => depth += 1,
+                ')' | '}' | ']' if depth > 0 => depth -= 1,
+                ')' => {
+                    args.push(&s[start..j]);
+                    end = j;
+                    break;
+                }
+                ',' if depth == 0 => {
+                    args.push(&s[start..j]);
+                    start = j + 1;
+                }
+                _ => {}
+            }
+        }
+        out.push(args.iter().filter_map(|a| a.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect());
+        rest = &s[end..];
+    }
+    out
+}
+
+/// An argument as written with each `DynamicSelect(fixed, dynamic)` in it its dynamic expression,
+/// in parentheses (`{2*k, 1, DynamicSelect(1, level)}`: `{2*k, 1, (level)}`); one without: its fixed one.
+fn dynamic_of(text: &str) -> String {
+    let mut out = text.to_string();
+    // (one of its own: not the end of another name, `MyDynamicSelect(`, nor in a string)
+    let find = |t: &str| {
+        let mut quoted = false;
+        t.char_indices().find(|&(i, ch)| {
+            quoted ^= ch == '"' && t[..i].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 0;
+            !quoted && t[i..].starts_with("DynamicSelect(") && !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        }).map(|(i, _)| i)
+    };
+    while let Some(i) = find(&out) {
+        let s = &out[i + 14..];
+        let (mut depth, mut comma, mut end, mut quoted) = (0i32, None, None, false);
+        for (j, ch) in s.char_indices() {
+            match ch {
+                '"' if s[..j].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 0 => quoted = !quoted,
+                _ if quoted => {}
+                '(' | '{' | '[' => depth += 1,
+                ')' if depth == 0 => {
+                    end = Some(j);
+                    break;
+                }
+                ')' | '}' | ']' => depth -= 1,
+                ',' if depth == 0 && comma.is_none() => comma = Some(j),
+                _ => {}
+            }
+        }
+        let Some(end) = end else { break };
+        let pick = match comma {
+            Some(c) if !s[c + 1..end].trim().is_empty() => &s[c + 1..end],
+            Some(c) => &s[..c],
+            None => &s[..end],
+        };
+        out = format!("{}({}){}", &out[..i], pick.trim(), &s[end + 1..]);
+    }
+    out
+}
+
 /// A shape of a Modelica icon in symbol coordinates (y downward): `line` and `poly` take their
 /// points, `rect`, `ellipse` and `text` the two corners of their extent.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -162,25 +375,60 @@ pub fn set_library_dir(dir: std::path::PathBuf) {
     _ = LIBRARY_DIR.set(dir);
 }
 
-/// The folder that holds the bundled Nomosim library as a file, `Nomosim/package.mo`: a source
-/// root of a check's and a run's compile, read into their session once like the MSL (as the
-/// beginning of every compile's text, its half megabyte was parsed and resolved each time).
-/// Written when it is not there; a folder per version of the library.
+/// The folder that holds the bundled Nomosim library as files, `Nomosim/package.mo` and its
+/// resources: a source root of a check's and a run's compile, read into their session once like the
+/// MSL (as the beginning of every compile's text, its half megabyte was parsed and resolved each
+/// time). Written when it is not there; a folder per version of the library.
+/// Its name worked out once a process; its files looked at each time (a cache folder cleaned while it
+/// runs: written again), one thread at a time (two wrote one `.part` file at once).
 pub fn nomosim_root() -> std::path::PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    NOMOSIM_LIB.hash(&mut h);
-    let dir = LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("nomosim")).join(format!("library-{:016x}", h.finish()));
-    let file = dir.join("Nomosim").join("package.mo");
-    if std::fs::metadata(&file).map_or(true, |m| m.len() != NOMOSIM_LIB.len() as u64) {
-        // (written beside it and moved there: another window's compile reads no half of it)
-        let part = dir.join(format!("package.{}.part", std::process::id()));
-        _ = std::fs::create_dir_all(dir.join("Nomosim"));
-        if std::fs::write(&part, NOMOSIM_LIB).is_ok() && std::fs::rename(&part, &file).is_err() {
-            _ = std::fs::remove_file(&part);
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let dir = library_dir().to_path_buf();
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    for (at, text) in nomosim_files() {
+        let file = dir.join("Nomosim").join(at);
+        if std::fs::metadata(&file).map_or(true, |m| m.len() != text.len() as u64) {
+            // (written beside it and moved there: another window's compile reads no half of it)
+            let part = file.with_extension(format!("{}.part", std::process::id()));
+            _ = std::fs::create_dir_all(file.parent().unwrap());
+            if std::fs::write(&part, text).is_ok() && std::fs::rename(&part, &file).is_err() {
+                _ = std::fs::remove_file(&part);
+            }
         }
     }
     dir
+}
+
+/// Where [nomosim_root] is, its files not looked at.
+fn library_dir() -> &'static std::path::Path {
+    static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        NOMOSIM_LIB.hash(&mut h);
+        NOMOSIM_RESOURCES.hash(&mut h);
+        LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("nomosim")).join(format!("library-{:016x}", h.finish()))
+    })
+}
+
+/// A look's file's text (its BOM off), kept while its modification time and size stay: a part's
+/// symbol is looked up at every edit, its file not read each time.
+fn look_text(p: &std::path::Path) -> Result<String, String> {
+    static KEPT: std::sync::Mutex<Vec<(std::path::PathBuf, std::time::SystemTime, u64, String)>> = std::sync::Mutex::new(Vec::new());
+    let m = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if m.len() > 1 << 20 {
+        return Err(format!("{}: over 1 MB", p.display()));
+    }
+    let stamp = m.modified().unwrap_or(std::time::UNIX_EPOCH);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = kept.iter().find(|k| k.0 == p && k.1 == stamp && k.2 == m.len()) {
+        return Ok(k.3.clone());
+    }
+    let text = std::fs::read(p).map(|b| decode(&b).trim_start_matches('\u{feff}').to_string()).map_err(|e| format!("{}: {e}", p.display()))?;
+    kept.retain(|k| k.0 != p);
+    kept.insert(0, (p.to_path_buf(), stamp, m.len(), text.clone()));
+    kept.truncate(64);
+    Ok(text)
 }
 
 pub fn msl_dir() -> &'static std::path::Path {
@@ -246,6 +494,9 @@ pub struct MoLib {
     /// where in `defs` the MSL's files stand, all of them in [msl]'s order: looked up by
     /// [msl_index] (none: a library without the MSL, or one put together by hand)
     msl: Option<usize>,
+    /// the file each of `defs` was read from, by its address (the bundled library's, the MSL's: none);
+    /// a class's sidecars (`__nomosim(shape3d(file = ...))`) are beside it
+    paths: std::collections::HashMap<usize, std::path::PathBuf>,
 }
 
 /// The MSL's top-level classes by their full names (`Modelica.Blocks.Continuous`, a file's
@@ -323,7 +574,7 @@ pub(super) fn annotation(exprs: &[rumoca_ir_ast::Expression]) -> V {
 impl MoLib {
     /// Each source parsed (one that fails to parse is left out).
     pub fn new(sources: &[(String, String)]) -> Self {
-        MoLib { defs: sources.iter().filter_map(|(file, text)| rumoca_phase_parse::parse_to_ast(text, file).ok()).map(std::sync::Arc::new).collect(), msl: None }
+        MoLib { defs: sources.iter().filter_map(|(file, text)| rumoca_phase_parse::parse_to_ast(text, file).ok()).map(std::sync::Arc::new).collect(), msl: None, paths: Default::default() }
     }
 
     /// The bundled library, the project's library folders `libs` (packages in folders), the
@@ -332,7 +583,12 @@ impl MoLib {
         static NOMO: std::sync::OnceLock<Vec<std::sync::Arc<rumoca_ir_ast::StoredDefinition>>> = std::sync::OnceLock::new();
         // (a library folder's copy of the Nomosim library, made there to be edited, instead of the bundled one)
         let bundled = if nomosim_lib_in(libs).is_some() { vec![] } else { NOMO.get_or_init(|| MoLib::new(&[("Nomosim/package.mo".to_string(), NOMOSIM_LIB.to_string())]).defs).clone() };
-        let mut lib = MoLib { defs: bundled, msl: None };
+        let mut lib = MoLib { defs: bundled, msl: None, paths: Default::default() };
+        // (its file, so that its resources are found: `modelica://Nomosim/Resources/…`)
+        if let Some(d) = lib.defs.first() {
+            // (its files there, written where they are missing: its looks' files read before any compile)
+            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, nomosim_root().join("Nomosim").join("package.mo"));
+        }
         // ponytail: the folder's SPICE blocks are read and netlisted at every request (small files)
         lib.defs.extend(MoLib::new(&spice_blocks(dir).iter().map(|b| (b.path.to_string_lossy().into_owned(), b.stub())).collect::<Vec<_>>()).defs);
         let mut files = vec![];
@@ -350,7 +606,12 @@ impl MoLib {
         if let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) {
             files.extend(rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo"))));
         }
-        lib.defs.extend(files.iter().filter_map(|p| parsed(p)));
+        for p in files {
+            if let Some(d) = parsed(&p) {
+                lib.paths.insert(std::sync::Arc::as_ptr(&d) as usize, p);
+                lib.defs.push(d);
+            }
+        }
         lib.msl = Some(lib.defs.len());
         lib.defs.extend(msl().iter().cloned()); // (last: a class of the project's own comes first)
         lib
@@ -373,16 +634,300 @@ impl MoLib {
 
     /// A class by its full name.
     pub(super) fn find(&self, q: &str) -> Option<&Class> {
+        self.found(q).map(|(_, c)| c)
+    }
+
+    /// A class by its full name and the parsed file it is in.
+    fn found(&self, q: &str) -> Option<(&std::sync::Arc<rumoca_ir_ast::StoredDefinition>, &Class)> {
         // (a package may be in several files, `within` it: the first that holds the class, in the
         // files' order; the MSL's thousands by their index, many lookups per symbol)
-        let Some(at) = self.msl else { return self.defs.iter().find_map(|d| class_in(d, q)) };
+        fn hit<'a>(d: &'a std::sync::Arc<rumoca_ir_ast::StoredDefinition>, q: &str) -> Option<(&'a std::sync::Arc<rumoca_ir_ast::StoredDefinition>, &'a Class)> {
+            class_in(d, q).map(|c| (d, c))
+        }
+        let Some(at) = self.msl else { return self.defs.iter().find_map(|d| hit(d, q)) };
         let end = at + msl().len();
-        self.defs[..at].iter().find_map(|d| class_in(d, q)).or_else(|| {
+        self.defs[..at].iter().find_map(|d| hit(d, q)).or_else(|| {
             let mut files: Vec<u32> = q.match_indices('.').map(|m| m.0).chain([q.len()]).filter_map(|i| msl_index().get(&q[..i])).flatten().copied().collect();
             files.sort_unstable();
             files.dedup();
-            files.into_iter().find_map(|i| class_in(&self.defs[at + i as usize], q))
-        }).or_else(|| self.defs[end..].iter().find_map(|d| class_in(d, q)))
+            files.into_iter().find_map(|i| hit(&self.defs[at + i as usize], q))
+        }).or_else(|| self.defs[end..].iter().find_map(|d| hit(d, q)))
+    }
+
+    /// The 3D look of class `q`, its own `shape3d` or a base's (see [Shape3d]; its units not yet).
+    fn shape3d(&self, q: &str, depth: usize) -> Option<Shape3d> {
+        let c = self.find(q).filter(|_| depth < 16)?;
+        let Some(s) = annotation(&c.annotation).get("__nomosim").and_then(|n| n.get("shape3d")).cloned() else {
+            return c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.shape3d(&b, depth + 1)));
+        };
+        // (its parts' arguments as written, in their order: a DynamicSelect's dynamic one from [`V`];
+        // from `__nomosim(…)` itself, not a Documentation before it that names shape3d, and from its
+        // `shape3d(` on, not a `Part(` of another of its entries before it)
+        let own = c.annotation.iter().map(|e| e.to_string()).find(|t| t.starts_with("__nomosim(") && t.contains("shape3d")).unwrap_or_default();
+        let raw = part_args(own.find("shape3d(").map_or(&own[..], |i| &own[i..]));
+        let file = match s.get("file") { Some(V::Str(f)) => f.clone(), _ => String::new() };
+        let text = |p: &V, k: &str| match p.get(k) { Some(V::Str(x)) => Some(x.clone()), _ => None };
+        let mut parts = match (s.get("parts"), s.get("frames")) {
+            (Some(V::Arr(a)), _) => {
+                // (the n-th `Part(` written is the n-th call of that name: a call of another name has none there)
+                let mut seen = 0;
+                a.iter().filter(|p| matches!(p, V::Call(..))).map(|p| {
+                    let args = match p {
+                        V::Call(f, _) if f.rsplit('.').next() == Some("Part") => {
+                            seen += 1;
+                            raw.get(seen - 1)
+                        }
+                        _ => None,
+                    };
+                    let frame = text(p, "frame").unwrap_or_else(|| "frame_a".into());
+                    let raw_arg = |k: &str| args.and_then(|a| a.iter().find(|(n, _)| n == k)).map(|(_, v)| v.clone());
+                    let written = |k: &str| raw_arg(k).filter(|v| !v.contains("DynamicSelect"));
+                    // (an expression beside a DynamicSelect, `{2*k, 1, DynamicSelect(1, level)}`, [`V`] has not:
+                    // as written, each DynamicSelect its dynamic one)
+                    let dynamic = |k: &str| written(k).or_else(|| p.get(k).and_then(expr_text)).or_else(|| raw_arg(k).map(|v| dynamic_of(&v))).unwrap_or_default();
+                    let (body, into) = (text(p, "body").unwrap_or_default(), text(p, "into").unwrap_or_default());
+                    Part3d { name: text(p, "name").unwrap_or_else(|| frame.clone()), frame, scale: dynamic("scale"), opacity: dynamic("opacity"), visible: dynamic("visible"), density: dynamic("density"), mass: dynamic("mass"), body, into }
+                }).collect()
+            }
+            (_, Some(V::Arr(a))) => a.iter().filter_map(|v| if let V::Str(f) = v { Some(Part3d { name: f.clone(), frame: f.clone(), ..Default::default() }) } else { None }).collect(),
+            _ => vec![Part3d { name: "frame_a".into(), frame: "frame_a".into(), ..Default::default() }],
+        };
+        // (the Body its mass goes into: the one it names or whose frame_a it is drawn at, `rod` of
+        // `rod.frame_a`, where that is MultiBody's Body (a BodyBox, a joint has no m, r_CM, I to set);
+        // none it names elsewhere: its mesh's centre and inertia are in the frame it is drawn at, a
+        // Body's in its frame_a)
+        for p in parts.iter_mut() {
+            let at_a = p.frame.strip_suffix(".frame_a").unwrap_or_default().to_string();
+            let b = if p.body.is_empty() || p.body == at_a { at_a } else { String::new() };
+            p.body = if !b.is_empty() && self.type_at(q, &b).as_deref() == Some("Modelica.Mechanics.MultiBody.Parts.Body") { b } else { String::new() };
+        }
+        // (`modelica://P/x`: in package P's folder, the one its file is in; `P.Sub/x` that folder's Sub/x,
+        // however Sub is stored (MLS 13.5); else beside the class's own file)
+        let at = match file.strip_prefix("modelica://") {
+            Some(uri) => uri.split_once('/').and_then(|(pkg, rest)| {
+                let mut subs = pkg.split('.');
+                let mut d = self.file_of(subs.next()?)?.parent()?.to_path_buf();
+                d.extend(subs);
+                Some(d.join(unescape(rest)))
+            }),
+            None => self.file_of(q).and_then(|f| f.parent()).map(|d| d.join(&file)),
+        };
+        // (not the bundled library's own: its copy in the app's cache is the app's, not to edit, never changing)
+        let path = at.as_ref().filter(|p| !p.starts_with(library_dir())).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let (scad, error) = match at {
+            // (no file named: said so, not the class's folder read as one)
+            _ if file.is_empty() => (String::new(), format!("{q}: its shape3d names no file (shape3d(file = \"{}.scad\"))", q.rsplit('.').next().unwrap_or(q))),
+            // (an OpenSCAD file, `.scad`, as the 3D view reads it again and opens it: no other)
+            _ if !file.to_ascii_lowercase().ends_with(".scad") => (String::new(), format!("{file}: no OpenSCAD file (its name ends in .scad)")),
+            None if file.starts_with("modelica://") => (String::new(), format!("{file}: no package of that name read from a folder (modelica://Package/path, the package a library folder's or the project's)")),
+            // (a class of no file: a model not saved yet, whose look is beside it once it is; the MSL's)
+            None => (String::new(), format!("{file}: not found from {q}, which is in no file (save the model: its look is found beside it)")),
+            // (a BOM off, as a .mo file's: the 3D view reads the file's own variables at a line's start)
+            Some(p) => match look_text(&p) {
+                Ok(t) => (t, String::new()),
+                Err(e) => (String::new(), e),
+            },
+        };
+        let up = match s.get("up") {
+            Some(V::Arr(a)) if a.len() == 3 => a.iter().map(|v| if let V::Num(x) = v { Some(*x) } else { None }).collect::<Option<Vec<f64>>>().map(|v| [v[0], v[1], v[2]]),
+            _ => None,
+        };
+        Some(Shape3d { scad, parts, units: vec![], hidden: vec![], error, path, up })
+    }
+
+    /// The type of class `q`'s component at `path` (`sub.rod`), its bases' components too.
+    fn type_at(&self, q: &str, path: &str) -> Option<String> {
+        path.split('.').try_fold(q.to_string(), |cur, seg| self.members("", &cur).into_iter().find(|m| m.0 == seg).map(|m| m.1))
+    }
+
+    /// Whether class `q` has a World of its own, `inner … World world`: a model that runs alone (not
+    /// one to mount on another's).
+    pub fn has_world(&self, q: &str) -> bool {
+        self.has_world_in(q, 0)
+    }
+    /// (its bases' too: one it inherits, `extends BaseStation`)
+    fn has_world_in(&self, q: &str, depth: usize) -> bool {
+        let Some(c) = self.find(q).filter(|_| depth < 16) else { return false };
+        c.components.values().any(|comp| comp.inner && self.resolve(q, &comp.type_name.to_string()).as_deref() == Some("Modelica.Mechanics.MultiBody.World"))
+            || c.extends.iter().filter_map(|e| self.resolve(parent(q), &e.base_name.to_string())).any(|b| self.has_world_in(&b, depth + 1))
+    }
+
+    /// Class `q`'s protected parameters and its constants with a binding (none of them in its symbol's
+    /// parameters), its bases' first (see [Shape3d]).
+    fn hidden_params(&self, q: &str, depth: usize) -> Vec<(String, String)> {
+        let Some(c) = self.find(q).filter(|_| depth < 16) else { return vec![] };
+        let mut out: Vec<(String, String)> = vec![];
+        for e in &c.extends {
+            let Some(b) = self.resolve(parent(q), &e.base_name.to_string()) else { continue };
+            let mut base = self.hidden_params(&b, depth + 1);
+            // (one its extends sets, `extends Cap(housing = 0.4)`: so, as [Self::draw_as] does a parameter's default)
+            for m in e.modifications.iter().filter(|m| !m.redeclare) {
+                if let Some((target, Some(value))) = modified(&m.expr) {
+                    if let Some(h) = base.iter_mut().find(|h| h.0 == target) {
+                        h.1 = value.to_string();
+                    }
+                }
+            }
+            out.append(&mut base);
+        }
+        for (name, comp) in &c.components {
+            let v = format!("{:?}", comp.variability);
+            if v.contains("Constant") || (comp.is_protected && v.contains("Parameter")) {
+                if let Some(b) = &comp.binding {
+                    out.push((name.clone(), b.to_string()));
+                }
+            }
+        }
+        out
+    }
+
+    /// What a run of model `src` (its class `scope`) asks of its compile for the parts of a 3D look
+    /// in it ([ShapeAsks]), the model's text read first, before the folder's file of its name.
+    pub(super) fn shape_asks(&self, src: &str, scope: &str) -> ShapeAsks {
+        let mut lib = MoLib::new(&[("diagram".into(), src.to_string())]);
+        let at = lib.defs.len();
+        lib.defs.extend(self.defs.iter().cloned());
+        lib.msl = self.msl.map(|m| m + at);
+        lib.paths = self.paths.clone();
+        // (the diagram's own file, saved in its folder: where a look of its own is beside it)
+        // (it parsed: else the first is the bundled library's, its resources not to be looked for there)
+        if let (Some(d), Some(p)) = (lib.defs.first().filter(|_| at == 1), self.file_of(scope)) {
+            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, p.clone());
+        }
+        let (mut found, mut world) = (vec![], None);
+        // (the model's own look first: its parts at its components' frames, `body2.frame_a`)
+        if lib.shape3d(scope, 0).is_some() {
+            found.push((String::new(), String::new(), scope.to_string()));
+        }
+        lib.shaped_in(scope, "", "", 0, &mut found, &mut world);
+        let mut asks = ShapeAsks::default();
+        if found.is_empty() && world.is_none() {
+            return asks; // (no part of a look, no World: nothing asked, the model compiled as it is)
+        }
+        for (inst, one, ty) in found {
+            let Some(d) = lib.symbol_in("", &ty) else { continue };
+            let Some(shape) = d.shape3d.clone() else { continue };
+            let (mut wanted, mut skipped) = (vec![], vec![]);
+            for name in d.params.iter().map(|p| &p.0).chain(shape.hidden.iter().map(|h| &h.0)) {
+                // (a number, a Boolean as one, an array of numbers, an enumeration's literal by its
+                // number; a String, an array of arrays: none)
+                let Some((pt, dims)) = lib.param_type(&ty, name, 0) else { continue };
+                let literals = lib.find(&pt).map(|c| c.enum_literals.iter().map(|l| l.ident.text.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+                let v = format!("shape3d__{}", asks.decls.len());
+                // (the model's own: its parameter by its name)
+                let of = if one.is_empty() { name.clone() } else { format!("{one}.{name}") };
+                let decl = match (lib.builtin(&pt, 0), dims) {
+                    (_, 0) if !literals.is_empty() => format!("Real {v} = Integer({of});"),
+                    (Some("Boolean"), 0) => format!("Real {v} = if {of} then 1 else 0;"),
+                    (Some("Real" | "Integer"), 0) => format!("Real {v} = {of};"),
+                    (Some("Real" | "Integer"), 1) => format!("Real {v}[:] = {of};"),
+                    _ => {
+                        skipped.push(name.clone());
+                        continue;
+                    }
+                };
+                asks.decls.push(decl);
+                wanted.push((name.clone(), v, dims > 0, literals));
+            }
+            asks.parts.push((inst, shape, wanted, skipped));
+        }
+        if let Some((_, w)) = world {
+            asks.decls.push(format!("Real shape3d__n[3] = {w}.n;"));
+            asks.world = Some("shape3d__n".into());
+        }
+        asks
+    }
+
+    /// The parts of class `q` whose class has a 3D look, and their parts' (see [Shaped]): `at` its
+    /// path so far (`[]` after an array's name), `first` the same with an array's first element
+    /// (`bottle[1]`), the class; the World's path. Not a conditional part (it may not be there),
+    /// not an outer one (it is elsewhere), not into the MSL's classes (none has a look).
+    fn shaped_in(&self, q: &str, at: &str, first: &str, depth: usize, out: &mut Vec<(String, String, String)>, world: &mut Option<(usize, String)>) {
+        let Some(c) = self.find(q).filter(|_| depth < 8) else { return };
+        for e in &c.extends {
+            if let Some(b) = self.resolve(parent(q), &e.base_name.to_string()).filter(|b| !b.starts_with("Modelica.")) {
+                self.shaped_in(&b, at, first, depth + 1, out, world);
+            }
+        }
+        for (name, comp) in &c.components {
+            let v = format!("{:?}", comp.variability);
+            let t = comp.type_name.to_string();
+            // (nor an array of none, `b[0]`: no first element to read; one of a size a parameter gives
+            // that is 0: the compile refuses, run without, see `start_as`)
+            if v.contains("Parameter") || v.contains("Constant") || comp.outer || comp.condition.is_some() || comp.shape.contains(&0) || matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") {
+                continue;
+            }
+            let Some(ty) = self.resolve(q, &t) else { continue };
+            let dims = comp.shape_expr.len().max(comp.shape.len());
+            let path = format!("{at}{name}{}", if dims > 0 { "[]" } else { "" });
+            let one = format!("{first}{name}{}", if dims > 0 { format!("[{}]", vec!["1"; dims].join(",")) } else { String::new() });
+            // (the model's own World, inherited too; where it has none, a part's of its own, `it.world` of
+            // a class seen alone; not one deeper, `st.arm.world`, maybe none of a class redeclared, `Arm =
+            // ArmB`; nor one of an array, `w[n]`, which may have no first: its up not asked)
+            if ty == "Modelica.Mechanics.MultiBody.World" {
+                let level = at.matches('.').count();
+                if !one.contains('[') && (level == 0 && world.as_ref().is_none_or(|w| w.0 > 0) || level == 1 && world.is_none()) {
+                    *world = Some((level, one));
+                }
+                continue;
+            }
+            if ty.starts_with("Modelica.") {
+                continue;
+            }
+            if self.shape3d(&ty, 0).is_some() {
+                out.push((path.clone(), one.clone(), ty.clone()));
+            }
+            self.shaped_in(&ty, &format!("{path}."), &format!("{one}."), depth + 1, out, world);
+        }
+    }
+
+    /// The type of class `q`'s parameter `name` (its full name, or Real, Integer, Boolean, String)
+    /// and how many dimensions it has, where it or a base declares it.
+    pub(super) fn param_type(&self, q: &str, name: &str, depth: usize) -> Option<(String, usize)> {
+        let c = self.find(q).filter(|_| depth < 16)?;
+        if let Some(comp) = c.components.get(name) {
+            let t = comp.type_name.to_string();
+            let full = if matches!(t.as_str(), "Real" | "Integer" | "Boolean" | "String") { t } else { self.resolve(q, &t)? };
+            // (its type's own dimensions too: `Types.Axis n` a Real[3])
+            return Some((full.clone(), comp.shape_expr.len().max(comp.shape.len()) + self.type_dims(&full, 0)));
+        }
+        c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.param_type(&b, name, depth + 1)))
+    }
+
+    /// The dimensions a type has of its own (`type Axis = Real[3]`: 1), its bases' with them.
+    fn type_dims(&self, q: &str, depth: usize) -> usize {
+        let Some(c) = self.find(q).filter(|_| depth < 16) else { return 0 };
+        c.array_subscripts.len() + c.extends.iter().filter_map(|e| self.resolve(parent(q), &e.base_name.to_string())).map(|b| self.type_dims(&b, depth + 1)).max().unwrap_or(0)
+    }
+
+    /// The built-in type a type is (`SI.Length`: Real), none for an enumeration.
+    fn builtin(&self, q: &str, depth: usize) -> Option<&'static str> {
+        if let Some(b) = ["Real", "Integer", "Boolean", "String"].into_iter().find(|b| *b == q) {
+            return Some(b);
+        }
+        let c = self.find(q).filter(|c| depth < 16 && c.enum_literals.is_empty())?;
+        c.extends.iter().find_map(|e| {
+            let n = e.base_name.to_string();
+            self.builtin(&n, depth + 1).or_else(|| self.resolve(parent(q), &n).and_then(|b| self.builtin(&b, depth + 1)))
+        })
+    }
+
+    /// The unit of class `q`'s parameter `name`: as its declaration sets it (`Real L(unit = "m")`),
+    /// else its type's (`SI.Length`), where it or a base declares it.
+    fn param_unit(&self, q: &str, name: &str, depth: usize) -> Option<String> {
+        let c = self.find(q).filter(|_| depth < 16)?;
+        if let Some(comp) = c.components.get(name) {
+            if let Some(u) = comp.modifications.get("unit") {
+                return Some(u.to_string().trim_matches('"').to_string());
+            }
+            return self.resolve(q, &comp.type_name.to_string()).and_then(|t| self.type_unit(&t, 0));
+        }
+        c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.param_unit(&b, name, depth + 1)))
+    }
+
+    /// The file a class is written in, if it was read from one (the bundled library's: [nomosim_root]'s; not the MSL).
+    fn file_of(&self, q: &str) -> Option<&std::path::PathBuf> {
+        self.found(q).and_then(|(d, _)| self.paths.get(&(std::sync::Arc::as_ptr(d) as usize)))
     }
 
     /// `name` as seen from inside class `scope`: its full name (the innermost enclosing match).
@@ -617,9 +1162,27 @@ impl MoLib {
         }
         for (name, comp) in &c.components {
             if depth == 0 || !d.name.is_empty() {
-                if format!("{:?}", comp.variability).contains("Parameter") && !comp.is_protected && !d.params.iter().any(|p| p.0 == *name) {
-                    let desc = comp.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
-                    d.params.push((name.clone(), comp.binding.as_ref().map(|e| e.to_string()).unwrap_or_default(), desc));
+                // (as MSL's dialogs have them: a parameter on a tab of its own, `Dialog(tab = "Animation")`;
+                // a variable whose start value the dialog shows, `phi(start = 0)` of a Revolute)
+                let dialog = annotation(&comp.annotation).get("Dialog").cloned();
+                let tab = dialog.as_ref().and_then(|g| match g.get("tab") { Some(V::Str(t)) if t != "General" => Some(t.clone()), _ => None });
+                let desc = || comp.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
+                let variability = format!("{:?}", comp.variability);
+                // (or one meant to be a state, as MultiBody's joints mark theirs: `phi(stateSelect = …)`, not `avoid`)
+                let shown = dialog.as_ref().is_some_and(|g| matches!(g.get("showStartAttribute"), Some(V::Ref(r)) if r == "true"));
+                let state = comp.modifications.get("stateSelect").is_some_and(|e| {
+                    let t = e.to_string();
+                    !t.ends_with("never") && !t.ends_with("avoid")
+                });
+                if !variability.contains("Parameter") && !variability.contains("Constant") && !comp.is_protected && (shown || state) && !d.starts.iter().any(|p| p.0 == *name) {
+                    d.starts.push((name.clone(), comp.modifications.get("start").map(|e| e.to_string()).unwrap_or_default(), desc()));
+                    d.tabs.extend(tab.clone().map(|t| (name.clone(), t)));
+                }
+                if variability.contains("Parameter") && !comp.is_protected && !d.params.iter().any(|p| p.0 == *name) {
+                    // (none bound: its start value, what Modelica takes then, a Body's `m(start = 1)`)
+                    let dflt = comp.binding.as_ref().map(|e| e.to_string()).or_else(|| comp.modifications.get("start").map(|e| e.to_string())).unwrap_or_default();
+                    d.params.push((name.clone(), dflt, desc()));
+                    d.tabs.extend(tab.map(|t| (name.clone(), t)));
                     if self.resolve(q, &comp.type_name.to_string()).and_then(|t| self.find(&t)).is_some_and(|t| !t.enum_literals.is_empty()) {
                         d.enums.push(name.clone());
                     }
@@ -627,10 +1190,9 @@ impl MoLib {
             }
             let Some(ty) = self.resolve(q, &comp.type_name.to_string()) else { continue };
             let Some(conn) = self.is_connector(&ty) else { continue };
-            // (a conditional connector, `if useHeatPort`: not there when its parameter's default is false)
-            if comp.condition.as_ref().is_some_and(|e| self.condition(q, &e.to_string()) == Some(false)) {
-                continue;
-            }
+            // (a conditional connector, `if useHeatPort`, its parameter's default false: not among its
+            // connectors, there for a component that sets it, `cond_pins`)
+            let off = comp.condition.as_ref().map(|e| e.to_string()).filter(|e| self.condition(q, e) == Some(false));
             // (in an icon: its iconTransformation where it has one)
             let Some(pl) = annotation(&comp.annotation).get("Placement").and_then(|p| p.get("iconTransformation").or(p.get("transformation"))).and_then(placed) else { continue };
             let at = pl.then(tf);
@@ -650,10 +1212,10 @@ impl MoLib {
             let el = Tf { a: w.min(h) / 200.0, b: 0.0, c: 0.0, d: w.min(h) / 200.0, e: 0.0, f: 0.0 }.then(tf);
             let mut base = SymbolDef::default();
             self.draw(&ty, if dim.is_empty() { &at } else { &el }, &mut base, depth + 1);
-            d.mo.extend(base.mo.into_iter().map(|mut s| {
+            let look: Vec<MoShape> = base.mo.into_iter().map(|mut s| {
                 s.pin = name.clone();
                 s
-            }));
+            }).collect();
             let (x, y) = at.ap((0.0, 0.0));
             // (in or out: the component's own causality, else its connector class's, RealInput's)
             // (rumoca keeps its Causality type to itself: read by its name)
@@ -664,7 +1226,14 @@ impl MoLib {
             let medium = comp.modifications.get("Medium").map(|e| e.to_string().trim_end_matches("()").to_string()).filter(|m| !m.is_empty() && m.chars().all(|c| c.is_alphanumeric() || c == '_')).unwrap_or_default();
             let start = if dir == "in" { comp.modifications.get("start").map(|e| e.to_string()).or_else(|| comp.start_is_modification.then(|| comp.start.to_string())).unwrap_or_default() } else { String::new() };
             let desc = comp.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
-            d.pins.push(Pin { x: x.round() as i32, y: y.round() as i32, name: name.clone(), domain: self.domain(&ty, conn).into(), dir: dir.into(), medium, dim, along, seg, start, desc, ..Default::default() });
+            let pin = Pin { x: x.round() as i32, y: y.round() as i32, name: name.clone(), domain: self.domain(&ty, conn).into(), dir: dir.into(), medium, dim, along, seg, start, desc, ..Default::default() };
+            match off {
+                Some(cond) => d.cond_pins.push(Pin { cond, mo: look, ..pin }),
+                None => {
+                    d.mo.extend(look);
+                    d.pins.push(pin);
+                }
+            }
         }
     }
 
@@ -891,6 +1460,11 @@ impl MoLib {
             shapes(&parse_value("Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 140}, {150, 100}}, textString = \"%name\")})"), &ROOT, &mut body, &|_| true);
             body.append(&mut d.mo);
             d.mo = body;
+        }
+        if let Some(mut s) = self.shape3d(&q, 0) {
+            s.hidden = self.hidden_params(&q, 0);
+            s.units = d.params.iter().map(|p| &p.0).chain(s.hidden.iter().map(|h| &h.0)).filter_map(|n| self.param_unit(&q, n, 0).map(|u| (n.clone(), u))).collect();
+            d.shape3d = Some(s);
         }
         if let Some(conn) = self.is_connector(&q) {
             // (a connector placed in a diagram: a pin itself, at its centre; the canvas names it)
