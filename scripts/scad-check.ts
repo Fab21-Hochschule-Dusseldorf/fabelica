@@ -52,6 +52,10 @@ assert.equal(l.pos.length, 4 * 9);
 assert.equal(turns.reduce((s, z) => s + Math.abs(z) / 2, 0), 36, "the L's area");
 assert.ok(turns.every((z) => z < 0), `turned as the face: ${turns}`);
 assert.throws(() => parseOff("solid x\n"), /not an OFF/);
+// (OpenSCAD's own colors of a face given none, its preview's yellow, a cut's green: grey, none of its own)
+assert.equal(parseOff("OFF\n3 1 0\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2 249 215 44\n").col, null);
+const own = parseOff("OFF\n4 2 0\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n3 0 1 2 157 203 81\n3 1 3 2 255 0 0\n").col!;
+assert.deepEqual([...own.slice(0, 3), ...own.slice(9, 12)].map((x) => +x.toFixed(2)), [0.7, 0.7, 0.7, 1, 0, 0]);
 assert.throws(() => parseOff("OFF\n"), /not an OFF/);
 // (its counts after OFF on its first line)
 assert.equal(parseOff(cube.replace("OFF\n", "OFF ")).pos.length, 12 * 9);

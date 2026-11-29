@@ -61,8 +61,11 @@ function triangles(p: number[][]): number[][] {
   });
 }
 
+// (OpenSCAD's own colors for a face given none, once there is a union or difference: its preview's
+// yellow, a cut's green. ponytail: a face colored exactly so by color() is grey too)
+const UNCOLORED = new Set(["249,215,44", "157,203,81"]);
 /** An OFF mesh as triangles: their corners' positions and, where its faces have colors (OpenSCAD's:
- *  0..255 after a face's corners), their colors 0..1 (a face without: grey). */
+ *  0..255 after a face's corners), their colors 0..1 (a face without, or of OpenSCAD's own: grey). */
 export function parseOff(text: string): { pos: Float32Array; col: Float32Array | null } {
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   // (its counts on a line of their own or after OFF, as other writers put them)
@@ -74,8 +77,9 @@ export function parseOff(text: string): { pos: Float32Array; col: Float32Array |
   let colored = false;
   for (const l of lines.slice(at0 + nv, at0 + nv + nf)) {
     const f = l.split(/\s+/).map(Number), n = f[0], at = f.slice(1, 1 + n), c = f.slice(1 + n, 4 + n);
-    colored ||= c.length === 3;
-    const rgb = c.length === 3 ? c.map((x) => x / 255) : [0.7, 0.7, 0.7];
+    const own = c.length === 3 && !UNCOLORED.has(c.join(","));
+    colored ||= own;
+    const rgb = own ? c.map((x) => x / 255) : [0.7, 0.7, 0.7];
     for (const t of triangles(at.map((i) => v[i]))) for (const k of t) pos.push(...v[at[k]]), col.push(...rgb);
   }
   return { pos: new Float32Array(pos), col: colored ? new Float32Array(col) : null };
