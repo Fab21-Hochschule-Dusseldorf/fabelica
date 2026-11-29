@@ -6,7 +6,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { Pause, Play, StepBack, StepForward } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { setTimeA, useS } from "./store";
-import { stepTime } from "./plotRange";
 import { ToolbarButton } from "./ui/toolbar";
 
 const SPEEDS = [0.1, 0.5, 1, 2, 5, 10, 60, 600];
@@ -14,20 +13,20 @@ const seconds = (t: number) => `${+t.toFixed(4)} s`;
 
 export function Playback() {
   const { run, still, t, at } = useS(useShallow((s) => ({ run: s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null, still: !!s.mo && (s.mo.done || s.mo.paused), t: s.mo?.t ?? null, at: s.at })));
-  const [times, setTimes] = useState<number[]>([]), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
-  // (its recorded times once it is over or paused, again for each step a paused run makes; on again: not played)
+  const [span, setSpan] = useState<[number, number] | null>(null), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
+  // (its first and last time once it is over or paused, again for each step a paused run makes; on again: not played)
   useEffect(() => {
     setPlaying(false);
-    if (run == null || !still) return setTimes([]);
+    if (run == null || !still) return setSpan(null);
     let on = true;
-    void invoke<number[]>("mo_times", { run }).then((v) => on && setTimes(v), () => {});
+    void invoke<[number, number, number] | null>("mo_step", { run, at: null, dir: 1 }).then((r) => on && setSpan(r && r[2] > r[1] ? [r[1], r[2]] : null), () => {});
     return () => void (on = false);
   }, [run, still, t]);
   // (played: the cursor on from where it is, by the clock's time times the speed; from the start
   // where it is at the end or has none; at the end it stops. Dragged meanwhile: on from there)
   useEffect(() => {
-    if (!playing || times.length < 2) return;
-    const t0 = times[0], end = times[times.length - 1], from = useS.getState().at;
+    if (!playing || !span) return;
+    const [t0, end] = span, from = useS.getState().at;
     if (from == null || from >= end) setTimeA(t0);
     let was = performance.now();
     const go = setInterval(() => {
@@ -37,9 +36,14 @@ export function Playback() {
       if (next >= end) setPlaying(false);
     }, 40);
     return () => clearInterval(go);
-  }, [playing, speed, times]);
-  if (run == null || !still || times.length < 2) return null;
-  const t0 = times[0], end = times[times.length - 1], step = (dir: 1 | -1) => (setPlaying(false), setTimeA(stepTime(times, at, dir)));
+  }, [playing, speed, span]);
+  if (run == null || !still || !span) return null;
+  const [t0, end] = span;
+  // (the recorded step after or before the cursor: the core's, which has the run's times)
+  const step = (dir: 1 | -1) => {
+    setPlaying(false);
+    void invoke<[number, number, number] | null>("mo_step", { run, at: useS.getState().at, dir }).then((r) => r && setTimeA(r[0]), () => {});
+  };
   return (
     <div role="toolbar" aria-label="Playback" className="flex h-9 shrink-0 items-center gap-1 border-t border-border bg-surface-panel-head px-2">
       <ToolbarButton label="Step back: the recorded step before" icon={<StepBack />} onClick={() => step(-1)} />

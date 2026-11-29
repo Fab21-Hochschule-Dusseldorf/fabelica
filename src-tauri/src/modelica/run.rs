@@ -843,20 +843,32 @@ pub fn pick(id: u64, names: &[String], at: Option<f64>) -> Vec<Option<f64>> {
     names.iter().map(|n| ix.get(n.as_str()).and_then(|k| sample(rec, at, &rec.cols[*k]))).collect()
 }
 
-/// The least and the greatest value of `names` over run `id` so far (a heat line's color scale); one
-/// not recorded, or of no finite value, none.
-pub fn range(id: u64, names: &[String]) -> Vec<Option<(f64, f64)>> {
+/// The least and the greatest value of `names` over run `id`'s samples from `from` on (a heat line's
+/// color scale, gathered as the run goes: only what it recorded since), and how many it has now; one
+/// not recorded, or of no finite value there, none.
+pub fn range(id: u64, names: &[String], from: usize) -> (Vec<Option<(f64, f64)>>, usize) {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(rec) = record(&run, id) else { return vec![None; names.len()] };
+    let Some(rec) = record(&run, id) else { return (vec![None; names.len()], 0) };
     let ix: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
-    let of = |c: &Vec<f64>| c.iter().filter(|v| v.is_finite()).fold(None, |r: Option<(f64, f64)>, &v| Some(r.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v)))));
-    names.iter().map(|n| ix.get(n.as_str()).and_then(|k| of(&rec.cols[*k]))).collect()
+    let of = |c: &[f64]| c.iter().filter(|v| v.is_finite()).fold(None, |r: Option<(f64, f64)>, &v| Some(r.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v)))));
+    (names.iter().map(|n| ix.get(n.as_str()).and_then(|k| of(rec.cols[*k].get(from..).unwrap_or(&[])))).collect(), rec.time.len())
 }
 
-/// The times run `id` recorded (a playback's single steps go from one to the next).
-pub fn times(id: u64) -> Vec<f64> {
+/// A playback's single step from run `id`'s time `at` (none: its end): the recorded time after it
+/// (`dir` > 0) or before it, at either end that end; and the run's first and last time. None: no run.
+pub fn step_time(id: u64, at: Option<f64>, dir: i32) -> Option<(f64, f64, f64)> {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
-    record(&run, id).map(|r| r.time.clone()).unwrap_or_default()
+    let t = &record(&run, id)?.time;
+    Some((step_in(t, at, dir)?, *t.first()?, *t.last()?))
+}
+
+/// The recorded time after `at` (`dir` > 0) or before it in `t` (ascending), from its end where there
+/// is no `at`; at either end, that end. A time a rounding off its sample is that sample.
+fn step_in(t: &[f64], at: Option<f64>, dir: i32) -> Option<f64> {
+    let (first, last) = (*t.first()?, *t.last()?);
+    let now = at.unwrap_or(last);
+    let eps = 1e-9 * now.abs().max(1.0);
+    Some(if dir > 0 { t.get(t.partition_point(|x| *x <= now + eps)).copied().unwrap_or(last) } else { t.partition_point(|x| *x < now - eps).checked_sub(1).map_or(first, |k| t[k]) })
 }
 
 /// Whether run `id` is the one under way (another window's run is not this one's to steer).
@@ -1086,5 +1098,15 @@ mod at_time {
         assert_eq!([s(None), s(Some(-1.0)), s(Some(0.0)), s(Some(0.7)), s(Some(1.0)), s(Some(9.0))], [Some(30.0), Some(10.0), Some(10.0), Some(20.0), Some(30.0), Some(30.0)]);
         // (a column a step short while it runs: its last)
         assert_eq!(super::sample(&rec, Some(0.7), &[10.0]), Some(10.0));
+    }
+
+    /// A playback's single steps: the recorded time after or before, from the end without a cursor,
+    /// kept at the ends; a time a rounding off its sample steps past it.
+    #[test]
+    fn a_single_step_goes_to_the_recorded_time_after_or_before() {
+        let t = [0.0, 0.02, 0.04, 0.06];
+        let s = |at, dir| super::step_in(&t, at, dir);
+        assert_eq!([s(None, -1), s(None, 1), s(Some(0.02), 1), s(Some(0.03), 1), s(Some(0.03), -1), s(Some(0.0), -1), s(Some(0.020000000000000004), 1)], [Some(0.04), Some(0.06), Some(0.04), Some(0.04), Some(0.02), Some(0.0), Some(0.04)]);
+        assert_eq!(super::step_in(&[], Some(1.0), 1), None);
     }
 }

@@ -200,11 +200,12 @@ export function setTimeA(t: number | null) {
   if (timeA(p) !== t) setPlot(p.fft ? { fft: { ...p.fft, time: { ...p.fft.time, a: t } } } : { a: t });
 }
 /** A document's window: its `at` kept as its plot's cursor moves (a 3D window of its own is sent it).
- *  A new run, or a paused one going on, clears the cursor: its end, or its pause, is what shows then,
- *  not a time of a run before. */
+ *  A run that starts, pauses, goes on or ends clears the cursor: its latest is what shows then, not a
+ *  time set before (a value read off a trend while it ran); one set after that is the run's then. */
+const runState = (m: State["mo"]) => (m ? `${m.id}:${m.done ? "end" : m.paused ? "paused" : "on"}` : "");
 export const keepCursorTime = () =>
   useS.subscribe((s, p) => {
-    if (s.mo && !s.mo.done && (s.mo.id !== p.mo?.id || (p.mo.paused && !s.mo.paused))) setTimeA(null);
+    if (s.mo && runState(s.mo) !== runState(p.mo)) setTimeA(null);
     const now = useS.getState(), at = cursorTime(now);
     if (at !== now.at) useS.setState({ at });
   });

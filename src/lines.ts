@@ -21,7 +21,7 @@ export function lineRefs(domain: string, a: string, b: string): string[] {
 
 /** A connection's look from the run's values (`val`: of a name, none where the run has none). A flow
  *  into a connector is positive (Modelica's): along the line from a to b where it enters b, or leaves
- *  a; read at an end of this one connection only (`shared`: one of more, a branch's, whose flow is
+ *  a (one of the model's own the other way: into the model); read at an end of this one connection only (`shared`: one of more, a branch's, whose flow is
  *  all its lines' sum), none where both are shared. `heat`: the heat lines' range of temperatures
  *  over the run, [lo, hi]. */
 export function lineLive(domain: string, a: string, b: string, val: (n: string) => number | undefined, heat?: [number, number], shared: (end: string) => boolean = () => false): LineLive {
@@ -31,13 +31,18 @@ export function lineLive(domain: string, a: string, b: string, val: (n: string) 
     return v === undefined ? {} : { on: v > 0.5 };
   }
   if (domain !== "fluid" && domain !== "heat") return {};
-  const q = domain === "fluid" ? "m_flow" : "Q_flow", into = shared(b) ? undefined : val(`${b}.${q}`), out = shared(a) ? undefined : val(`${a}.${q}`);
-  const f = into !== undefined && Number.isFinite(into) ? into : out !== undefined && Number.isFinite(out) ? -out : undefined;
+  // (a connector of the model's own, `port_a`, counts its flow the other way: into the model, from it along the line)
+  const flowAt = (e: string) => ((v) => (v === undefined || !Number.isFinite(v) ? undefined : own(e) ? -v : v))(shared(e) ? undefined : val(`${e}.${q}`));
+  const q = domain === "fluid" ? "m_flow" : "Q_flow", into = flowAt(b), out = flowAt(a);
+  const f = into ?? (out === undefined ? undefined : -out);
   const live: LineLive = f === undefined ? {} : { flow: Math.abs(f) <= STILL[domain] ? 0 : f > 0 ? 1 : -1 };
   const t = domain === "heat" ? first(`${a}.T`, `${b}.T`) : undefined;
   if (t !== undefined && heat && heat[1] - heat[0] > 0.1) live.heat = Math.min(1, Math.max(0, (t - heat[0]) / (heat[1] - heat[0])));
   return live;
 }
+
+/** A connector of the model's own, `port_a`, `ports[2]`: no component's. */
+const own = (e: string) => !e.split("[")[0].includes(".");
 
 /** A temperature's color, cold blue to hot red, `h` 0..1. */
 export const heatColor = (h: number) => `hsl(${Math.round(220 * (1 - h))} 75% 45%)`;

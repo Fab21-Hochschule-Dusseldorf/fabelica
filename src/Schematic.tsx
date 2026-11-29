@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useShallow } from "zustand/react/shallow";
@@ -748,15 +748,18 @@ export const Schematic = memo(function Schematic() {
   // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
   // few seconds while it goes; a scan of all it recorded, not with each value)
   const paused = useS((s) => !!s.mo?.paused);
-  const temps = useMemo(() => lineNames.filter((n) => n.endsWith(".T")), [lineNames]);
+  const temps = useMemo(() => (lineNames.length ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))] : []), [lineNames, connShapes]);
   const [heatRange, setHeatRange] = useState<[number, number]>();
   useEffect(() => {
     if (!run || !temps.length) return setHeatRange(undefined);
     const [id, done] = run.split(":").map(Number);
-    let on = true;
-    const get = () => void invoke<([number, number] | null)[]>("mo_range", { run: id, names: temps }).then((r) => {
-      const all = r.filter((x): x is [number, number] => !!x);
-      if (on) setHeatRange(all.length ? [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1]))] : undefined);
+    // (gathered: each question scans only what the run recorded since the last, the lock it shares with the run held briefly)
+    let on = true, from = 0, lo = Infinity, hi = -Infinity;
+    const get = () => void invoke<[([number, number] | null)[], number]>("mo_range", { run: id, names: temps, from }).then(([r, n]) => {
+      if (!on) return;
+      for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
+      from = n;
+      setHeatRange(lo <= hi ? [lo, hi] : undefined);
     }).catch(() => {});
     get();
     const t = done || paused ? undefined : setInterval(get, 3000);
@@ -1759,6 +1762,7 @@ function FlowMarks({ pts, dir, color, w }: { pts: Pt[]; dir: number; color: stri
 /** The domains of a Modelica diagram's connections, as they are drawn (none: none); a running
  *  diagram's line looks. */
 function Legend({ shapes, live, heat }: { shapes: Map<Item, ReturnType<typeof connShape>>; live: Map<Item, LineLive>; heat?: [number, number] }) {
+  const gradient = useId(); // (its own: another diagram's legend has one too)
   const used = new Set([...shapes.values()].map((c) => c.domain || "other"));
   const shown = Object.entries(DOMAINS).filter(([k]) => used.has(k));
   if (!shown.length) return null;
@@ -1787,7 +1791,7 @@ function Legend({ shapes, live, heat }: { shapes: Map<Item, ReturnType<typeof co
       )}
       {hot && (
         <div className="flex items-center gap-2">
-          <svg width="24" height="8" aria-hidden="true"><defs><linearGradient id="legend-heat"><stop offset="0" stopColor={heatColor(0)} /><stop offset="1" stopColor={heatColor(1)} /></linearGradient></defs><rect x="2" y="2" width="20" height="4" rx="2" fill="url(#legend-heat)" /></svg>
+          <svg width="24" height="8" aria-hidden="true"><defs><linearGradient id={gradient}><stop offset="0" stopColor={heatColor(0)} /><stop offset="1" stopColor={heatColor(1)} /></linearGradient></defs><rect x="2" y="2" width="20" height="4" rx="2" fill={`url(#${gradient})`} /></svg>
           {degC(hot[0])} … {degC(hot[1])}
         </div>
       )}

@@ -546,9 +546,10 @@ export function App() {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
     // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
     // time cursor as it moves here, by the playback, and as it is set there: the diagram here shows the
-    // run then. One that came from there is not sent back: an echo late would take it back)
+    // run then. This window's is the cursor: one set there is taken and sent back once, so that two set
+    // at once, here and there, end as one; that one not again, an echo late would take a newer back)
     let last = "", a = timeA(useS.getState().plot);
-    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => ((a = payload), setTimeA(payload)));
+    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => ((a = payload), setTimeA(payload), void emitTo(plot, "plot:cursor", payload)));
     const moved = useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
