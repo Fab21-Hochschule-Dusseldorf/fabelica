@@ -232,7 +232,9 @@ export async function adoptProject() {
   if (f.coupling) useS.setState({ coupling: f.coupling });
   else saveProject("coupling");
   saveProject("snapshots");
+  // (its task: the window's, else the folder's for its file name)
   if (useS.getState().learn) saveProject("learn");
+  else useS.setState({ learn: learnTask(f.learn[fileName(path)]) });
   // (its own libraries added to the folder's one by one, in the list as the core keeps it then:
   // an entry another window adds meanwhile stays, as a whole list written from here would lose it)
   let list = f.libraries;

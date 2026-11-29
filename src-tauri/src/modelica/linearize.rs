@@ -78,6 +78,10 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         (format!("input Real learn__{w}{d};"), format!("{block}.{w} = learn__{w};"))
     }).chain([("input Real learn__epoch;".to_string(), format!("{block}.Epoch = learn__epoch;"))]).collect();
     let p = prepare_with(&items, dir, libs, false, &LinPlan { extra, ..Default::default() })?;
+    // (a library's class opened as a copy runs as the library has it, not as these items)
+    if p.library {
+        return Err("a library's class, opened from its library, cannot be trained: save it as a diagram of its own (Save As) and train that".into());
+    }
     // ponytail: a training's sessions run the model alone; its SPICE blocks' circuits, run by
     // ngspice beside a run, would stand still in them: refused, until a training co-simulates them
     if let Some((inst, _)) = p.placed.first() {

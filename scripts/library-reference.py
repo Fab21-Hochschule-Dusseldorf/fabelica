@@ -228,7 +228,7 @@ def page(packages):
     out += ["| Package | Contents |", "|---|---|"]
     for name, desc, classes in packages:
         if name not in SKIP:
-            names = [c[1] for c in classes if c[0] in ("model", "block", "connector", "package")]
+            names = [c[1] for c in classes if c[0] in ("model", "block", "connector", "package") and c[1] not in SKIP]
             out.append("| [%s](#%s) | %s |" % (name, name.lower().replace(".", ""), ", ".join(names)))
     out.append("")
     for name, desc, classes in packages:

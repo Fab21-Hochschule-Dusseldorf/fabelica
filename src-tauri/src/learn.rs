@@ -255,8 +255,9 @@ impl Block {
         let Some(Item::Sym { sym, attrs, .. }) = items.iter().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else {
             return Err(format!("{inst}: no component of that name at the diagram's top level"));
         };
-        if !sym.ends_with("MLPController") {
-            return Err(format!("{inst} is a {sym}, not a Nomosim.Automation.Learned.MLPController"));
+        // (the library's block alone: a training runs its twin, not a class of its own)
+        if !(sym == "Nomosim.Automation.Learned.MLPController" || sym.ends_with(".Automation.Learned.MLPController") || sym == "Automation.Learned.MLPController" || sym == "Learned.MLPController") {
+            return Err(format!("{inst} is a {sym}: a training trains a Nomosim.Automation.Learned.MLPController"));
         }
         let mods = modelica::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         // (its sizes as numbers: they size the training's inputs)
@@ -276,7 +277,7 @@ impl Block {
                 continue;
             };
             any = true;
-            let nums: Vec<f64> = v.1.split(|c: char| c == '{' || c == '}' || c == ',').map(str::trim).filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().map_err(|_| format!("{inst}.{w}: {x} is not a number (a training reads its weights written as numbers)"))).collect::<Result<_, _>>()?;
+            let nums: Vec<f64> = v.1.split(|c: char| c == '{' || c == '}' || c == ',').map(str::trim).filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{inst}.{w}: {x} is not a number (a training reads its weights written as numbers)"))).collect::<Result<_, _>>()?;
             if nums.len() != want {
                 return Err(format!("{inst}.{w}: {} numbers where its size is {want}", nums.len()));
             }
@@ -338,6 +339,9 @@ pub struct Episode {
     pub excess: f64,
     pub success: bool,
     pub failed: bool,
+    /// why it failed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// The training's input whose change makes the block compute anew (its twin's Epoch).
@@ -396,11 +400,13 @@ impl Model {
             s.set_inputs(&set).map_err(|e| e.to_string())?;
         }
         let task = &self.task;
-        let n = (task.episode / self.step).round().max(1.0) as usize;
+        // (samples a step apart, the last at the episode's end)
+        let n = (task.episode / self.step - 1e-9).ceil().max(1.0) as usize;
+        let time = |k: usize| (k as f64 * self.step).min(task.episode);
         let (mut cost, mut excess) = (0.0, 0.0f64);
         let mut last = vec![0.0; self.reads.len()];
         for k in 1..=n {
-            s.advance_to(k as f64 * self.step).map_err(|e| format!("at {} s: {e}", k as f64 * self.step))?;
+            s.advance_to(time(k)).map_err(|e| format!("at {} s: {e}", time(k)))?;
             let v = s.selected_values(&self.reads).map_err(|e| e.to_string())?;
             for (j, x) in v.iter().enumerate() {
                 last[j] = x.ok_or_else(|| format!("{}: not a variable of the model", self.reads[j]))?;
@@ -418,8 +424,11 @@ impl Model {
         let at = |name: &str| last[self.reads.iter().position(|r| r == name).unwrap()];
         let success = task.success.iter().all(|l| l.excess(at(&l.variable)) == 0.0);
         let cost = cost / n as f64;
-        // (a run whose values went past what a number holds ran to its end: its cost the worst)
-        Ok(Episode { cost: if cost.is_nan() { FAILED } else { cost }, excess, success, failed: false })
+        // (a run whose values went past what a number holds: one that failed, the plant gone)
+        if !cost.is_finite() {
+            return Ok(Episode { cost: FAILED, excess, success: false, failed: true, why: Some("its values went past what a number holds".into()) });
+        }
+        Ok(Episode { cost, excess, success, failed: false, why: None })
     }
 }
 
@@ -451,9 +460,13 @@ impl Drop for Owned {
     }
 }
 
+/// The trainings whose windows closed: not checked either, nobody reads their result.
+static CLOSED: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
+
 /// The trainings of window `label` stopped (it is closed).
 pub fn stop_window(label: &str) {
     for (_, of) in OWNED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|o| o.0 == label) {
+        CLOSED.lock().unwrap_or_else(|e| e.into_inner()).insert(*of);
         stop(*of);
     }
 }
@@ -503,8 +516,6 @@ struct Work {
     results: Vec<(usize, usize, Episode)>,
     open: usize,
     done: bool,
-    /// the first run that failed: why
-    error: Option<String>,
 }
 
 /// Runs candidates in scenarios on `workers` threads, each keeping a session per scenario it
@@ -517,10 +528,6 @@ struct Pool<'a> {
 }
 
 impl<'a> Pool<'a> {
-    /// Why the first run that failed failed.
-    fn error(&self) -> Option<String> {
-        self.work.0.lock().unwrap_or_else(|e| e.into_inner()).error.clone()
-    }
 
     /// Each candidate's run in each scenario, by candidate then scenario.
     fn run(&self, thetas: &[Vec<f64>]) -> Vec<Vec<Episode>> {
@@ -581,19 +588,16 @@ impl<'a> Pool<'a> {
                 }
                 self.model.episode(sessions[s].as_mut().unwrap(), &theta, fresh)
             }));
-            let (ep, why) = match ep {
-                Ok(Ok(e)) => (e, None),
+            let ep = match ep {
+                Ok(Ok(e)) => e,
                 // (a run that failed or panicked: its session made anew for the next)
-                Ok(Err(e)) => (Episode { cost: FAILED, failed: true, ..Default::default() }, Some(e)),
-                Err(_) => (Episode { cost: FAILED, failed: true, ..Default::default() }, Some("rumoca stopped with a panic".to_string())),
+                Ok(Err(e)) => Episode { cost: FAILED, failed: true, why: Some(e), ..Default::default() },
+                Err(_) => Episode { cost: FAILED, failed: true, why: Some("rumoca stopped with a panic".to_string()), ..Default::default() },
             };
-            if why.is_some() {
+            if ep.failed {
                 sessions[s] = None;
             }
             let mut w = m.lock().unwrap_or_else(|e| e.into_inner());
-            if w.error.is_none() {
-                w.error = why;
-            }
             w.results.push((c, s, ep));
             w.open -= 1;
             if w.open == 0 {
@@ -608,7 +612,7 @@ fn with_pool<R>(model: &Model, scenarios: &[Scenario], f: impl FnOnce(&Pool) -> 
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let workers = cores.saturating_sub(1).max(1);
     let s = scenarios.len();
-    let work = Arc::new((Mutex::new(Work { queues: vec![Default::default(); s], results: vec![], open: 0, done: false, error: None }), Condvar::new()));
+    let work = Arc::new((Mutex::new(Work { queues: vec![Default::default(); s], results: vec![], open: 0, done: false }), Condvar::new()));
     let pool = Pool { model, scenarios, work: work.clone() };
     // (the workers ended however `f` ends, a panic too: else the scope would wait for them)
     struct Done(Arc<(Mutex<Work>, Condvar)>);
@@ -714,7 +718,7 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
         if let Some(k) = start[0].iter().position(|e| e.failed) {
             let sc = &train_sc[k];
             let drawn: Vec<String> = sc.starts.iter().chain(&sc.parameters).map(|(n, v)| format!("{n} = {v:.6}")).collect();
-            return Err(format!("the start's run of scenario {} ({}) failed: {}", k + 1, if drawn.is_empty() { "as the diagram is".to_string() } else { drawn.join(", ") }, pool.error().unwrap_or_default()));
+            return Err(format!("the start's run of scenario {} ({}) failed: {}", k + 1, if drawn.is_empty() { "as the diagram is".to_string() } else { drawn.join(", ") }, start[0][k].why.clone().unwrap_or_default()));
         }
         best_cost = judge(&start[0]);
         start_cost = best_cost.1;
@@ -756,6 +760,9 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
         }
         Ok(())
     })?;
+    if CLOSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&of) {
+        return Err("its window was closed".into());
+    }
     // the validation: other scenarios, the weights found and the baseline alone (weights at 0)
     let valid = scenarios(task, task.validation, task.seed.wrapping_add(0x9E37_79B9));
     let zero = vec![0.0; block.len()];

@@ -120,8 +120,9 @@ export function LearnPanel() {
     const me = (training = 1 + Math.floor(Math.random() * 2 ** 52));
     const doc = useS.getState().doc, mine = () => training === me && tossed !== me && useS.getState().doc === doc;
     useLearn.setState({ busy: true, stopping: false, error: "", progress: [], result: null });
-    const off = await getCurrentWebviewWindow().listen<Progress>("learn:progress", ({ payload }) => mine() && payload.of === me && useLearn.setState({ progress: [...useLearn.getState().progress, payload] }));
+    let off = () => {};
     try {
+      off = await getCurrentWebviewWindow().listen<Progress>("learn:progress", ({ payload }) => mine() && payload.of === me && useLearn.setState({ progress: [...useLearn.getState().progress, payload] }));
       if (useS.getState().view !== "diagram") await applyView();
       const { items, path, libraries } = useS.getState();
       // (another document opened meanwhile: not its items with this one's task)
@@ -147,6 +148,9 @@ export function LearnPanel() {
     const it = items[idx];
     if (it?.t !== "sym") return useLearn.setState({ error: `${result.block}: no such block now` });
     const params = defOf(lib, it)?.params ?? [];
+    // (its class's parameters as its symbol lists them: the weights among them, else nothing is written)
+    const missing = result.modifiers.map(([k]) => k).filter((k) => !params.some((p) => p[0] === k));
+    if (missing.length) return useLearn.setState({ error: `${result.block}: its class's parameters ${missing.join(", ")} are not known here (its symbol not loaded): nothing applied` });
     const { vals, rest } = splitMods(params, it.attrs.Modifiers ?? "");
     const out = editMo(items, it, result.block, params, { ...vals, ...Object.fromEntries(result.modifiers) }, rest);
     if (typeof out === "string") return useLearn.setState({ error: out });

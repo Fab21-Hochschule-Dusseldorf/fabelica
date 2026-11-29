@@ -106,6 +106,14 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (_, file, text) in files {
+        if *file == "nomosim.json" {
+            // (the folder's settings, the other diagrams' too: the example's task put in, the rest kept)
+            let task = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("learn").and_then(|l| l.get(format!("{id}.mo"))).cloned());
+            if let Some(task) = task {
+                project_change(&dir, |p| project_merge(p, "learn".into(), task, Some(format!("{id}.mo"))))?;
+            }
+            continue;
+        }
         std::fs::write(dir.join(file), text).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
