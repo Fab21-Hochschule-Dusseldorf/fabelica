@@ -21,7 +21,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, sendPlotState, setTimeA, timeA } from "./store";
+import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -541,7 +541,8 @@ export function App() {
   // numbered, is taken and answered with the number it took last (`ack`), so that the plot window keeps
   // one of its own not yet taken over an answer to an older one, and two set at once end as one. Heard
   // from the start, before that window can set one)
-  const cursorOut = useRef({ a: null as number | null, ack: 0 });
+  // (`epoch`: the run's state's, which clears the cursor: one set there before it is not taken here)
+  const cursorOut = useRef({ a: null as number | null, ack: 0, epoch: 0, run: "" });
   useEffect(() => {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`, c = cursorOut.current;
     const hello = me.listen<string>("plot:hello", ({ payload }) => {
@@ -551,10 +552,16 @@ export function App() {
       // (a window anew: its numbers from 0 again)
       c.a = timeA(useS.getState().plot);
       c.ack = 0;
-      void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack });
+      void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
     });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
-    const cursor = me.listen<{ t: number | null; seq: number }>("plot:cursor", ({ payload: p }) => ((c.ack = p.seq), (c.a = p.t), setTimeA(p.t), void emitTo(plot, "plot:cursor", { t: p.t, ack: c.ack })));
+    const cursor = me.listen<{ t: number | null; seq: number; epoch: number }>("plot:cursor", ({ payload: p }) => {
+      if (p.epoch !== c.epoch) return;
+      c.ack = p.seq;
+      c.a = p.t;
+      setTimeA(p.t);
+      void emitTo(plot, "plot:cursor", { t: p.t, ack: c.ack, epoch: c.epoch });
+    });
     return () => void Promise.all([hello, closed, cursor]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
@@ -563,10 +570,13 @@ export function App() {
     // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
     // time cursor as it moves here)
     let last = "";
+    c.run = runState(useS.getState().mo);
     return useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
-      if (timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack });
+      // (the run's state changed: it cleared the cursor, a new epoch; the plot window takes it whatever it sent)
+      if (runState(x.mo) !== c.run) (c.run = runState(x.mo)), c.epoch++;
+      if (timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
     });
   }, [plotOut]);
 

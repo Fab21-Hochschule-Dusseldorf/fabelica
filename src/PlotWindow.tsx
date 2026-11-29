@@ -25,9 +25,13 @@ export function PlotWindow({ parent }: { parent: string }) {
     // (the time cursor, A, one with the document's: its diagram, faceplates and 3D view show the run then)
     // (the document's is the cursor: one set here is numbered; an answer to an older one, while one of
     // these is not yet taken, is not taken over it: a drag here does not jump back to its echoes)
-    let a = timeA(useS.getState().plot), seq = 0;
-    const cursor = getCurrentWebviewWindow().listen<{ t: number | null; ack: number }>("plot:cursor", ({ payload: p }) => p.ack >= seq && ((a = p.t), setTimeA(p.t)));
-    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq })));
+    // (an epoch anew, the run's state changed there and cleared it: taken whatever was sent from here)
+    let a = timeA(useS.getState().plot), seq = 0, epoch = 0;
+    const cursor = getCurrentWebviewWindow().listen<{ t: number | null; ack: number; epoch: number }>("plot:cursor", ({ payload: p }) => {
+      if (p.epoch !== epoch) (epoch = p.epoch), (seq = p.ack);
+      if (p.ack >= seq) (a = p.t), setTimeA(p.t);
+    });
+    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq, epoch })));
     // (the document's state asked for, once this window hears it; closed, the document shows its plot again)
     void Promise.all([un, cursor]).then(() => emitTo(parent, "plot:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));

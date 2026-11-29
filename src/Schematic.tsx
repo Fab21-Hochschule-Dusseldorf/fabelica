@@ -734,21 +734,22 @@ export const Schematic = memo(function Schematic() {
     if (run == null || !temps.length) return setHeatRange(undefined);
     // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
     // with the run held briefly, one at a time; a paused run's single steps asked for too)
-    let on = true, asking = false, after: number | null = null, lo = Infinity, hi = -Infinity;
+    let on = true, asking = false, again = false, after: number | null = null, lo = Infinity, hi = -Infinity;
     const get = () => {
-      if (asking) return;
+      if (asking) return void (again = true);
       asking = true;
       void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after }).then(([r, last]) => {
         if (!on) return;
         for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
         after = last;
         setHeatRange(lo <= hi ? [lo, hi] : undefined);
-      }, () => {}).finally(() => (asking = false));
+      }, () => {}).finally(() => ((asking = false), on && again && ((again = false), get())));
     };
     get();
-    const stepped = useS.subscribe((s, p) => !!s.mo?.paused && s.mo.t !== p.mo?.t && get());
-    const t = going ? setInterval(get, 3000) : undefined;
-    return () => ((on = false), stepped(), clearInterval(t));
+    let t = useS.getState().mo?.t;
+    const stepped = useS.subscribe((s) => !!s.mo?.paused && s.mo.t !== t && ((t = s.mo.t), get()));
+    const every = going ? setInterval(get, 3000) : undefined;
+    return () => ((on = false), stepped(), clearInterval(every));
   }, [run, temps, going]);
   // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
   const shared = useMemo(() => {

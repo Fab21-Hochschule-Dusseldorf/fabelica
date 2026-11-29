@@ -58,9 +58,11 @@ function useMoValues(inst: string | null) {
         .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
     get();
-    const moved = useS.subscribe((s, p) => (s.at !== p.at || (!!s.mo?.paused && s.mo.t !== p.mo?.t)) && get());
-    const t = going ? setInterval(get, 500) : undefined;
-    return () => ((on = false), moved(), clearInterval(t));
+    // (once for each cursor and each paused run's step: a change that notifies twice asks once)
+    let at = useS.getState().at, t = useS.getState().mo?.t;
+    const moved = useS.subscribe((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()));
+    const every = going ? setInterval(get, 500) : undefined;
+    return () => ((on = false), moved(), clearInterval(every));
   }, [run, inst, going]);
   return vals;
 }
@@ -410,10 +412,12 @@ export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean
   const on = forced != null;
   const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
   // (held at the run's present value: a paused run's playback shows another time, which is not what goes on)
-  // (`live` is the one shown, the cursor's while there is one: no present value to be had then, nothing forced)
+  // (`live` is the one shown: without a cursor the present one, a value Set on a paused run too, which
+  // its record has only after its next step; with one, the cursor's: the present asked for, none to be
+  // had, nothing forced)
   const force = async () => {
-    const { mo, at } = useS.getState(), fallback = at == null ? live : undefined;
-    const now = mo == null ? fallback : ((await invoke<(number | null)[]>("mo_pick", { run: mo.id, names: [conn], at: null }).catch(() => []))[0] ?? fallback);
+    const { mo, at } = useS.getState();
+    const now = at == null ? live : mo == null ? undefined : ((await invoke<(number | null)[]>("mo_pick", { run: mo.id, names: [conn], at: null }).catch(() => []))[0] ?? undefined);
     if (now === undefined && at != null) return void message(`${conn} not forced: its present value could not be read. Clear the playback's cursor (a run going on clears it), then force it.`, { title: "nomosim" });
     moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
   };

@@ -9,7 +9,9 @@ import { useS } from "../store";
 export function usePick(run: number | null, names: string[], going: boolean) {
   const [got, setGot] = useState<{ v: Record<string, number>; at: number | null }>({ v: {}, at: null });
   useEffect(() => {
-    if (run == null || !names.length) return setGot({ v: {}, at: null });
+    // (another run, other names: not the values of before meanwhile)
+    setGot({ v: {}, at: null });
+    if (run == null || !names.length) return;
     let on = true, asking = false, again = false;
     const get = () => {
       if (asking) return void (again = true);
@@ -20,10 +22,12 @@ export function usePick(run: number | null, names: string[], going: boolean) {
         .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
     get();
-    // (the cursor moved; a paused run's single step: its latest is another)
-    const moved = useS.subscribe((s, p) => (s.at !== p.at || (!!s.mo?.paused && s.mo.t !== p.mo?.t)) && get());
-    const t = going ? setInterval(get, 250) : undefined;
-    return () => ((on = false), moved(), clearInterval(t));
+    // (the cursor moved; a paused run's single step: its latest is another. Once for each: a change that
+    // notifies twice, the cursor's plot and then its `at`, asks once)
+    let at = useS.getState().at, t = useS.getState().mo?.t;
+    const moved = useS.subscribe((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()));
+    const every = going ? setInterval(get, 250) : undefined;
+    return () => ((on = false), moved(), clearInterval(every));
   }, [run, names, going]);
   return got;
 }
