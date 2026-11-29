@@ -199,8 +199,15 @@ export function setTimeA(t: number | null) {
   const p = useS.getState().plot;
   if (timeA(p) !== t) setPlot(p.fft ? { fft: { ...p.fft, time: { ...p.fft.time, a: t } } } : { a: t });
 }
-/** A document's window: its `at` kept as its plot's cursor moves (a 3D window of its own is sent it). */
-export const keepCursorTime = () => useS.subscribe((s) => ((at) => at !== s.at && useS.setState({ at }))(cursorTime(s)));
+/** A document's window: its `at` kept as its plot's cursor moves (a 3D window of its own is sent it).
+ *  A new run, or a paused one going on, clears the cursor: its end, or its pause, is what shows then,
+ *  not a time of a run before. */
+export const keepCursorTime = () =>
+  useS.subscribe((s, p) => {
+    if (s.mo && !s.mo.done && (s.mo.id !== p.mo?.id || (p.mo.paused && !s.mo.paused))) setTimeA(null);
+    const now = useS.getState(), at = cursorTime(now);
+    if (at !== now.at) useS.setState({ at });
+  });
 
 /** `nodes`: as a client, the node ids of signals the template does not give (name → node id). */
 /** As a client also: a login (`user`, `password`; none: anonymous) and `secure` (signed and encrypted). */

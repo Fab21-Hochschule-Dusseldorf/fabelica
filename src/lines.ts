@@ -21,15 +21,17 @@ export function lineRefs(domain: string, a: string, b: string): string[] {
 
 /** A connection's look from the run's values (`val`: of a name, none where the run has none). A flow
  *  into a connector is positive (Modelica's): along the line from a to b where it enters b, or leaves
- *  a. `heat`: the heat lines' range of temperatures over the run, [lo, hi]. */
-export function lineLive(domain: string, a: string, b: string, val: (n: string) => number | undefined, heat?: [number, number]): LineLive {
+ *  a; read at an end of this one connection only (`shared`: one of more, a branch's, whose flow is
+ *  all its lines' sum), none where both are shared. `heat`: the heat lines' range of temperatures
+ *  over the run, [lo, hi]. */
+export function lineLive(domain: string, a: string, b: string, val: (n: string) => number | undefined, heat?: [number, number], shared: (end: string) => boolean = () => false): LineLive {
   const first = (...ns: string[]) => ns.map(val).find((v) => v !== undefined && Number.isFinite(v));
   if (domain === "bool") {
     const v = first(a, b);
     return v === undefined ? {} : { on: v > 0.5 };
   }
   if (domain !== "fluid" && domain !== "heat") return {};
-  const q = domain === "fluid" ? "m_flow" : "Q_flow", into = val(`${b}.${q}`), out = val(`${a}.${q}`);
+  const q = domain === "fluid" ? "m_flow" : "Q_flow", into = shared(b) ? undefined : val(`${b}.${q}`), out = shared(a) ? undefined : val(`${a}.${q}`);
   const f = into !== undefined && Number.isFinite(into) ? into : out !== undefined && Number.isFinite(out) ? -out : undefined;
   const live: LineLive = f === undefined ? {} : { flow: Math.abs(f) <= STILL[domain] ? 0 : f > 0 ? 1 : -1 };
   const t = domain === "heat" ? first(`${a}.T`, `${b}.T`) : undefined;

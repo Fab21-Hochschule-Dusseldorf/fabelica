@@ -732,25 +732,43 @@ export const Schematic = memo(function Schematic() {
   // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
   // scale over the run; asked as the symbols' values are)
   const lineNames = useMemo(() => (animated && run ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))] : []), [animated, run, connShapes]);
-  const [lineVals, setLineVals] = useState<{ v: Record<string, number>; heat?: [number, number] }>({ v: {} });
+  const [lineVals, setLineVals] = useState<Record<string, number>>({});
   useEffect(() => {
-    if (!run || !lineNames.length) return setLineVals({ v: {} });
-    const [id, done] = run.split(":").map(Number), temps = lineNames.filter((n) => n.endsWith(".T"));
+    if (!run || !lineNames.length) return setLineVals({});
+    const [id, done] = run.split(":").map(Number);
     let on = true, asked = 0, got = 0;
     const get = () => {
       const q = ++asked;
-      void Promise.all([invoke<(number | null)[]>("mo_pick", { run: id, names: lineNames, at }), temps.length ? invoke<([number, number] | null)[]>("mo_range", { run: id, names: temps }) : Promise.resolve([])]).then(([v, r]) => {
-        if (!on || q <= got) return;
-        got = q;
-        const all = r.filter((x): x is [number, number] => !!x);
-        setLineVals({ v: Object.fromEntries(lineNames.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))), heat: all.length ? [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1]))] : undefined });
-      }).catch(() => {});
+      void invoke<(number | null)[]>("mo_pick", { run: id, names: lineNames, at }).then((v) => on && q > got && ((got = q), setLineVals(Object.fromEntries(lineNames.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
     };
     get();
     const t = done ? undefined : setInterval(get, 250);
     return () => ((on = false), clearInterval(t));
   }, [run, lineNames, at]);
-  const lineLook = useMemo(() => new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => lineVals.v[n], lineVals.heat)] as const] : []))), [connShapes, lineVals]);
+  // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
+  // few seconds while it goes; a scan of all it recorded, not with each value)
+  const paused = useS((s) => !!s.mo?.paused);
+  const temps = useMemo(() => lineNames.filter((n) => n.endsWith(".T")), [lineNames]);
+  const [heatRange, setHeatRange] = useState<[number, number]>();
+  useEffect(() => {
+    if (!run || !temps.length) return setHeatRange(undefined);
+    const [id, done] = run.split(":").map(Number);
+    let on = true;
+    const get = () => void invoke<([number, number] | null)[]>("mo_range", { run: id, names: temps }).then((r) => {
+      const all = r.filter((x): x is [number, number] => !!x);
+      if (on) setHeatRange(all.length ? [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1]))] : undefined);
+    }).catch(() => {});
+    get();
+    const t = done || paused ? undefined : setInterval(get, 3000);
+    return () => ((on = false), clearInterval(t));
+  }, [run, temps, paused]);
+  // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
+  const shared = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const it of connShapes.keys()) if (it.t === "conn") for (const e of [it.a, it.b]) n.set(e, (n.get(e) ?? 0) + 1);
+    return (e: string) => (n.get(e) ?? 0) > 1;
+  }, [connShapes]);
+  const lineLook = useMemo(() => new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => lineVals[n], heatRange, shared)] as const] : []))), [connShapes, lineVals, heatRange, shared]);
 
   // net of the hovered item (for net highlight + status bar)
   const hoverNet = hover >= 0 && nets && items[hover]?.t !== "sym" ? nets.nets[hover]?.[0] ?? null : null;
@@ -1633,7 +1651,7 @@ export const Schematic = memo(function Schematic() {
         </div>
       )}
       <Controls view={view} onZoom={zoomBy} onReset={() => zoomAt(1, size.w / 2, size.h / 2)} onFit={fit} />
-      <Legend shapes={connShapes} live={lineLook} heat={lineVals.heat} />
+      <Legend shapes={connShapes} live={lineLook} heat={heatRange} />
       <MiniMap items={items} lib={lib} view={view} size={size} onCenter={centerAt} />
       {quick && <QuickInsert x={quick.sx} y={quick.sy} w={size.w} h={size.h} mo={moDoc} onPick={(n) => (setQuick(null), void insertAt(n, quick.at))} onClose={() => setQuick(null)} />}
     </div>
@@ -1723,7 +1741,6 @@ function QuickInsert({ x, y, w, h, mo, onPick, onClose }: { x: number; y: number
   );
 }
 
-/** The domains of a Modelica diagram's connections, as they are drawn (none: none). */
 /** A flow's way along a line: a chevron at the middle of each segment long enough for one. */
 function FlowMarks({ pts, dir, color, w }: { pts: Pt[]; dir: number; color: string; w: number }) {
   const s = 2.5 * w;
@@ -1739,6 +1756,8 @@ function FlowMarks({ pts, dir, color, w }: { pts: Pt[]; dir: number; color: stri
   );
 }
 
+/** The domains of a Modelica diagram's connections, as they are drawn (none: none); a running
+ *  diagram's line looks. */
 function Legend({ shapes, live, heat }: { shapes: Map<Item, ReturnType<typeof connShape>>; live: Map<Item, LineLive>; heat?: [number, number] }) {
   const used = new Set([...shapes.values()].map((c) => c.domain || "other"));
   const shown = Object.entries(DOMAINS).filter(([k]) => used.has(k));

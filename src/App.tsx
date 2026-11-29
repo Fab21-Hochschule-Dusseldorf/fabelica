@@ -539,21 +539,22 @@ export function App() {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
     const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot), void emitTo(plot, "plot:cursor", timeA(useS.getState().plot))); });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
-    // (its time cursor, A, set there: the diagram here shows the run then)
-    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => setTimeA(payload));
-    return () => void Promise.all([hello, closed, cursor]).then((fs) => fs.forEach((f) => f()));
+    return () => void Promise.all([hello, closed]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
     if (!plotOut) return;
-    const plot = `plot-${getCurrentWebviewWindow().label}`;
+    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
     // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
-    // time cursor as it moves here, by the playback)
+    // time cursor as it moves here, by the playback, and as it is set there: the diagram here shows the
+    // run then. One that came from there is not sent back: an echo late would take it back)
     let last = "", a = timeA(useS.getState().plot);
-    return useS.subscribe((x) => {
+    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => ((a = payload), setTimeA(payload)));
+    const moved = useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
       if (timeA(x.plot) !== a) (a = timeA(x.plot)), void emitTo(plot, "plot:cursor", a);
     });
+    return () => (moved(), void cursor.then((f) => f()));
   }, [plotOut]);
 
   useEffect(() => {
