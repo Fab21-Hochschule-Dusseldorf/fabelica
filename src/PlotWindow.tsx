@@ -26,13 +26,14 @@ export function PlotWindow({ parent }: { parent: string }) {
     // (the document's is the cursor: one set here is numbered; an answer to an older one, while one of
     // these is not yet taken, is not taken over it: a drag here does not jump back to its echoes)
     // (an epoch anew, the run's state changed there and cleared it: taken whatever was sent from here)
-    let a = timeA(useS.getState().plot), seq = 0, epoch = 0;
+    // (none sent before the document's first: its epoch is not known till then, one sent in another lost)
+    let a = timeA(useS.getState().plot), seq = 0, epoch = 0, heard = false;
     const cursor = getCurrentWebviewWindow().listen<{ t: number | null; ack: number; epoch: number }>("plot:cursor", ({ payload: p }) => {
-      if (p.epoch !== epoch) (epoch = p.epoch), (seq = p.ack);
+      if (!heard || p.epoch !== epoch) (heard = true), (epoch = p.epoch), (seq = p.ack);
       if (p.ack >= seq) (a = p.t), setTimeA(p.t);
     });
     // (the store as it is now, not the state handed over: see usePick)
-    const moved = useS.subscribe(() => ((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq, epoch })))(useS.getState()));
+    const moved = useS.subscribe(() => ((s) => heard && timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq, epoch })))(useS.getState()));
     // (the document's state asked for, once this window hears it; closed, the document shows its plot again)
     void Promise.all([un, cursor]).then(() => emitTo(parent, "plot:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));

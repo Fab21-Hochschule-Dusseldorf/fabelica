@@ -738,6 +738,8 @@ export const Schematic = memo(function Schematic() {
     // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
     // with the run held briefly, one at a time; a paused run's single steps asked for too. Kept across a
     // pause, a going on, its end: the same run's and temperatures' not scanned again)
+    // ponytail: the scale only grows, from the run's start: an endless run's dropped oldest samples stay in
+    // it; a scale of what the record still holds, rescanned now and then, if a day's run needs one
     const g = gathered.current, of = `${run}|${temps.join("\n")}`;
     if (g.of !== of) Object.assign(g, { of, after: null, lo: Infinity, hi: -Infinity });
     let on = true, asking = false, again = false;

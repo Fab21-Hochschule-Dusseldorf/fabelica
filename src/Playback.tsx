@@ -7,7 +7,7 @@ import { Pause, Play, StepBack, StepForward } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { setTimeA, useS } from "./store";
 import { siFixed } from "./spice";
-import { speedsFor } from "./plotRange";
+import { speedOf, speedsFor } from "./plotRange";
 import { ToolbarButton } from "./ui/toolbar";
 
 const speedLabel = (v: number) => `${v < 0.01 ? v.toExponential(0) : v} ×`;
@@ -30,8 +30,7 @@ export function Playback() {
   // where it is at the end or has none; at the end it stops. Dragged meanwhile: on from there)
   useEffect(() => {
     if (!playing || !span) return;
-    const [t0, end] = span, from = useS.getState().at, list = speedsFor(end - t0);
-    const rate = list.includes(speed) ? speed : list.reduce((b, v) => (Math.abs(Math.log((end - t0) / v / 10)) < Math.abs(Math.log((end - t0) / b / 10)) ? v : b));
+    const [t0, end] = span, from = useS.getState().at, rate = speedOf(end - t0, speed);
     if (from == null || from >= end) setTimeA(t0);
     let was = performance.now();
     const go = setInterval(() => {
@@ -44,8 +43,7 @@ export function Playback() {
   }, [playing, speed, span]);
   if (run == null || !still || !span) return null;
   const [t0, end] = span, speeds = speedsFor(end - t0);
-  // (a speed the run's own list has not: the one nearest to playing it whole in ten seconds)
-  const shownSpeed = speeds.includes(speed) ? speed : speeds.reduce((b, v) => (Math.abs(Math.log((end - t0) / v / 10)) < Math.abs(Math.log((end - t0) / b / 10)) ? v : b));
+  const shownSpeed = speedOf(end - t0, speed, speeds);
   // (the recorded step after or before the cursor: the core's, which has the run's times; quick clicks one
   // after another, each from where the one before went)
   const step = (dir: 1 | -1) => {

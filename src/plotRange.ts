@@ -66,3 +66,7 @@ export function speedsFor(span: number) {
   const ok = [...small, ...SPEEDS].filter((v) => span / v >= 1 && span / v <= 600);
   return ok.length ? ok : [600];
 }
+/** The speed a run of `span` seconds plays at: `speed` where its list has it, else the one nearest to
+ *  playing it whole in ten seconds. */
+export const speedOf = (span: number, speed: number, list = speedsFor(span)) =>
+  list.includes(speed) ? speed : list.reduce((b, v) => (Math.abs(Math.log(span / v / 10)) < Math.abs(Math.log(span / b / 10)) ? v : b));
