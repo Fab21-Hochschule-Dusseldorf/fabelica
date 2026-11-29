@@ -187,6 +187,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => void (paused.current = pausedNow), [pausedNow]);
   const moStore = useS((s) => s.mo), moNow = preview ? null : moStore, tick = useRef(moNow);
   useEffect(() => void (tick.current = moNow), [moNow]);
+  // (the run's time cursor: its poses then, asked anew as it moves; a preview has none)
+  const atStore = useS((s) => s.at), atNow = preview ? null : atStore, atRef = useRef(atNow);
+  useEffect(() => void (atRef.current = atNow), [atNow]);
   // (a part's class in a corner: nothing of it the document's, nothing written to it)
   const mine = !preview || !!preview.own;
   // (3D only: in the diagram's place, where the diagram is shown)
@@ -289,7 +292,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     if (!el || run === null || (!sticks.length && !drawable)) return;
     const id = run;
     // (a preview's run: its names under the preview model's part, `it.`)
-    const pick = (ns: string[]) => invoke<(number | null)[]>("mo_pick", { run: id, names: preview?.prefix ? ns.map((n) => preview.prefix + n) : ns });
+    const pick = (ns: string[], t: number | null) => invoke<(number | null)[]>("mo_pick", { run: id, names: preview?.prefix ? ns.map((n) => preview.prefix + n) : ns, at: t });
     // (a line said once: the parts of a bottle at one frame fail alike)
     const say = (line: string) => setSaid((s) => (s.includes(line) ? s : [...s, line]));
     // (no WebGL here, a webview without it: said, not the window's error over and over)
@@ -460,7 +463,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (the poses asked for once a frame while the run goes, one question at a time; once more at its end.
     // The camera takes in all the bodies and parts have been anywhere, until it is moved by hand; the
     // first pose sets how thick a link is drawn and the floor's grid)
-    let thick = 0, asking = false, asked = false, byHand = false, last = "", askedAt: unknown = null, grid: THREE.GridHelper | null = null;
+    let thick = 0, asking = false, asked = false, byHand = false, last = "", askedAt: unknown = null, askedWhen: number | null | undefined, grid: THREE.GridHelper | null = null;
     const seen = new THREE.Box3();
     // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
@@ -492,9 +495,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const ask = () => {
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
-      const end = ended.current || paused.current, these = shown.slice();
+      const end = ended.current || paused.current, these = shown.slice(), when = atRef.current;
       askedAt = tick.current;
-      pick(these.flatMap((s) => s.names)).then((v) => {
+      askedWhen = when;
+      pick(these.flatMap((s) => s.names), when).then((v) => {
         asking = false;
         if (!on) return;
         // (asked once the run was over or paused: its last poses; asked so even where it has none, not
@@ -502,7 +506,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         asked = end;
         // (the same poses, a run paused, and nothing made meanwhile: nothing drawn anew; the run's time
         // too where a look reads it, `visible = time > 5` in a scene that stands still)
-        const t = (tick.current as { t?: number } | null)?.t;
+        const t = when ?? (tick.current as { t?: number } | null)?.t;
         const now = JSON.stringify(these.some((it) => it.look?.from.some((f) => f.r === "time")) ? [v, t] : v), fresh = these.some((it) => it.ready && !it.posed);
         for (const it of these) it.posed ||= it.ready;
         if (now === last && !fresh) return;
@@ -618,7 +622,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const makeLook = async () => {
       const st = useS.getState(), owners = lookOwners();
       const of = (b: { name: string }) => msl.filter((x) => inside(x.name, b.name));
-      const v = await pick(owners.flatMap((b) => [...frameNames(`${b.name}.frame_a`), ...of(b).flatMap((x) => mslShapeNames(x.name))]));
+      const v = await pick(owners.flatMap((b) => [...frameNames(`${b.name}.frame_a`), ...of(b).flatMap((x) => mslShapeNames(x.name))]), atRef.current);
       // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
       if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");
       let k = 0;
@@ -650,7 +654,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     tintAll();
     renderer.setAnimationLoop(() => {
       // (nothing to ask for, every part failed: not the run's records locked for it once a frame)
-      if (!asking && shown.length && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || shown.some((s) => s.ready && !s.posed))) ask();
+      if (!asking && shown.length && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
       controls.update();
       if (dirty) (dirty = false), renderer.render(scene, camera);
     });

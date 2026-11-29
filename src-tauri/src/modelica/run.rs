@@ -815,25 +815,38 @@ fn end_runs_of(owner: u64) {
     RUN.lock().unwrap_or_else(|e| e.into_inner()).retain(|(o, _)| *o != owner);
 }
 
-/// The latest values of run `id`'s variables of a component (`inst.`…; none: the model's own,
-/// top-level ones), as last recorded: what a faceplate and the inspector show while it runs.
-pub fn values(id: u64, inst: &str) -> Vec<(String, f64)> {
+/// The sample of a run shown at time `at`: the last recorded at or before it (before its start: its
+/// first); none, its last. A column a step short while it runs: its last.
+fn sample(rec: &Record, at: Option<f64>, col: &[f64]) -> Option<f64> {
+    let k = at.map_or(usize::MAX, |t| rec.time.partition_point(|x| *x <= t).saturating_sub(1));
+    col.get(k).or(col.last()).copied()
+}
+
+/// The values of run `id`'s variables of a component (`inst.`…; none: the model's own, top-level
+/// ones) at time `at` (none: as last recorded): what a faceplate and the inspector show.
+pub fn values(id: u64, inst: &str, at: Option<f64>) -> Vec<(String, f64)> {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(rec) = record(&run, id) else { return vec![] };
     let own = |n: &str| if inst.is_empty() { !n.contains('.') } else { n.strip_prefix(inst).is_some_and(|r| r.starts_with('.')) };
     // (not Modelica.Fluid's bookkeeping: a port's outflow enthalpy and composition, a two-port's
     // medium states; the Variables panel has them)
     let shown = |n: &str| !n.split('.').any(|s| s.split('[').next().is_some_and(|s| s.ends_with("_outflow") || s == "state_a" || s == "state_b"));
-    rec.names.iter().zip(&rec.cols).filter(|(n, _)| own(n) && shown(n)).filter_map(|(n, c)| c.last().map(|v| (n.clone(), *v))).collect()
+    rec.names.iter().zip(&rec.cols).filter(|(n, _)| own(n) && shown(n)).filter_map(|(n, c)| sample(rec, at, c).map(|v| (n.clone(), v))).collect()
 }
 
-/// The run's last values of `names` (a running diagram's dynamic graphics: `tank.level`,
-/// `v101.y`); one not recorded (a parameter), none.
-pub fn pick(id: u64, names: &[String]) -> Vec<Option<f64>> {
+/// The run's values of `names` at time `at` (none: the last; a running diagram's dynamic graphics:
+/// `tank.level`, `v101.y`); one not recorded (a parameter), none.
+pub fn pick(id: u64, names: &[String], at: Option<f64>) -> Vec<Option<f64>> {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(rec) = record(&run, id) else { return vec![None; names.len()] };
-    let at: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
-    names.iter().map(|n| at.get(n.as_str()).and_then(|k| rec.cols[*k].last().copied())).collect()
+    let ix: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
+    names.iter().map(|n| ix.get(n.as_str()).and_then(|k| sample(rec, at, &rec.cols[*k]))).collect()
+}
+
+/// The times run `id` recorded (a playback's single steps go from one to the next).
+pub fn times(id: u64) -> Vec<f64> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    record(&run, id).map(|r| r.time.clone()).unwrap_or_default()
 }
 
 /// Whether run `id` is the one under way (another window's run is not this one's to steer).
@@ -1051,4 +1064,17 @@ pub fn trace(expr: &str, id: u64, after: Option<f64>) -> Option<Result<(Vec<f64>
         Val::Series(s) => s,
         Val::Num(x) => vec![x; rec.time.len() - from],
     })))
+}
+
+#[cfg(test)]
+mod at_time {
+    /// What a playback shows at a time: the sample recorded last at or before it.
+    #[test]
+    fn a_sample_at_a_time_is_the_last_at_or_before_it() {
+        let rec = super::Record { id: 0, time: vec![0.0, 0.5, 1.0], names: vec![], cols: vec![], inputs: vec![] };
+        let s = |t| super::sample(&rec, t, &[10.0, 20.0, 30.0]);
+        assert_eq!([s(None), s(Some(-1.0)), s(Some(0.0)), s(Some(0.7)), s(Some(1.0)), s(Some(9.0))], [Some(30.0), Some(10.0), Some(10.0), Some(20.0), Some(30.0), Some(30.0)]);
+        // (a column a step short while it runs: its last)
+        assert_eq!(super::sample(&rec, Some(0.7), &[10.0]), Some(10.0));
+    }
 }

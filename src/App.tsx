@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
@@ -21,7 +21,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, sendPlotState } from "./store";
+import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, sendPlotState, setTimeA, timeA } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -30,6 +30,7 @@ import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
 import { View3D } from "./View3D";
+import { Playback } from "./Playback";
 import { useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
@@ -536,18 +537,22 @@ export function App() {
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
-    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot)); });
+    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot), void emitTo(plot, "plot:cursor", timeA(useS.getState().plot))); });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
-    return () => void Promise.all([hello, closed]).then((fs) => fs.forEach((f) => f()));
+    // (its time cursor, A, set there: the diagram here shows the run then)
+    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => setTimeA(payload));
+    return () => void Promise.all([hello, closed, cursor]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
     if (!plotOut) return;
     const plot = `plot-${getCurrentWebviewWindow().label}`;
-    // (sent again when its run, the run's end or its traces change; the values it fetches itself)
-    let last = "";
+    // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
+    // time cursor as it moves here, by the playback)
+    let last = "", a = timeA(useS.getState().plot);
     return useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
+      if (timeA(x.plot) !== a) (a = timeA(x.plot)), void emitTo(plot, "plot:cursor", a);
     });
   }, [plotOut]);
 
@@ -901,6 +906,8 @@ export function App() {
           {moDoc && s.view === "diagram" && s.moMode !== "realtime" && !alone3d && <MoInspector />}
           {moDoc && s.view === "icon" && !alone3d && <IconInspector />}
         </div>
+        {/* (a Modelica run over or paused: played back, the diagram, the plot and 3D at one time) */}
+        {moDoc && s.moMode !== "design" && <Playback />}
         {s.panel && <BottomPanel />}
       </div>
 

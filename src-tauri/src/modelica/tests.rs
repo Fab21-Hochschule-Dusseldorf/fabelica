@@ -717,7 +717,7 @@ fn signals_are_forced_by_hand() {
     assert!(seen.iter().take(100).any(|t| (t.values[pv] - 1.9).abs() > 0.02), "released: the tank's own level again");
     stop_run(st.id);
     seen.iter().find(|t| t.done).unwrap();
-    let tank = super::values(st.id, "tank");
+    let tank = super::values(st.id, "tank", None);
     assert!(tank.iter().any(|(n, v)| n == "tank.level" && *v > 0.4 && *v < 2.0), "{tank:?}");
 }
 
@@ -2291,7 +2291,7 @@ fn a_folder_s_model_is_a_component() {
     let (id, ..) = simulate_in(&load(&top), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(trace("Y", id, None).unwrap().unwrap().1.last(), Some(&3.0));
     // (a component's latest values, the model's own; the file of a folder's model)
-    assert!(super::values(id, "g").iter().any(|(n, v)| n == "g.y" && *v == 3.0) && super::values(id, "").iter().any(|(n, _)| n == "Y"));
+    assert!(super::values(id, "g", None).iter().any(|(n, v)| n == "g.y" && *v == 3.0) && super::values(id, "", None).iter().any(|(n, _)| n == "Y"));
     assert_eq!(class_file("Gain", Some(&dir), &[], ""), Some(dir.join("Gain.mo")));
     // (fetched on from a sample: only what follows it)
     let all = trace("Y * 2", id, None).unwrap().unwrap();

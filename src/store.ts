@@ -100,6 +100,9 @@ export interface State {
   show3d: boolean;
   /** the 3D view alone, in the diagram's place */
   only3d: boolean;
+  /** The time cursor of a Modelica run: the plot's cursor A, which the diagram's symbols, the
+   *  faceplates and the 3D view show the run at (null: its latest). Kept by `cursorTime`. */
+  at: number | null;
   /** Signals forced by hand in the run under way (manual mode): connector → value. */
   forced: Record<string, number>;
   /** `ports`: the model's connectors as the icon has them (parts to move, turn, mirror; not to delete) */
@@ -184,6 +187,20 @@ export function showFft(range: [number, number] | null) {
 export const setYAxis = (key: string, y: { log?: boolean; lo?: number; hi?: number }) => setPlot({ y: { ...useS.getState().plot.y, [key]: y } });
 /** "tran:time", "ac:frequency" ... */
 export const plotKind = (sim: Sim | null) => `${sim?.run?.plot.replace(/\d+$/, "") ?? ""}:${sim?.run?.scale ?? ""}`;
+/** A Modelica run's time cursor: the plot's cursor A on its time axis (the spectrum shown: the
+ *  time's A, kept), once the run is over or paused; while it goes, another analysis, a circuit's
+ *  run, none: null (its latest). */
+export const cursorTime = (s: Pick<State, "sim" | "mo" | "plot">) =>
+  s.mo && (s.mo.done || s.mo.paused) && s.sim?.run?.id === s.mo.id && plotKind(s.sim) === "tran:time" ? timeA(s.plot) : null;
+/** The plot's cursor A on the time axis (the spectrum shown: the time's, kept for it). */
+export const timeA = (p: PlotView) => (p.fft ? p.fft.time.a : p.a);
+/** Set the plot's cursor A on the time axis (the spectrum shown: the time's, kept for it); as it was, nothing. */
+export function setTimeA(t: number | null) {
+  const p = useS.getState().plot;
+  if (timeA(p) !== t) setPlot(p.fft ? { fft: { ...p.fft, time: { ...p.fft.time, a: t } } } : { a: t });
+}
+/** A document's window: its `at` kept as its plot's cursor moves (a 3D window of its own is sent it). */
+export const keepCursorTime = () => useS.subscribe((s) => ((at) => at !== s.at && useS.setState({ at }))(cursorTime(s)));
 
 /** `nodes`: as a client, the node ids of signals the template does not give (name → node id). */
 /** As a client also: a login (`user`, `password`; none: anonymous) and `secure` (signed and encrypted). */
@@ -291,7 +308,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;

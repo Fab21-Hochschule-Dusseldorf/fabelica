@@ -57,3 +57,13 @@ export const xTickSpace = (lo: number, hi: number, dim: number, unit: string) =>
 };
 /** A tick label's decimals (dB, degrees): 2.5 → 1, 0.25 → 2, 20 → 0. */
 export const tickDecimals = (incr: number) => Math.max(0, -lastPlace(incr));
+
+/** A playback's single step: the recorded time after `t` (`dir` 1) or before it (-1), from the
+ *  run's end where there is no cursor; at either end, that end. `times` ascending. */
+export function stepTime(times: number[], t: number | null, dir: 1 | -1): number | null {
+  if (!times.length) return null;
+  const now = t ?? times[times.length - 1], eps = 1e-9 * Math.max(1, Math.abs(now));
+  if (dir > 0) return times.find((x) => x > now + eps) ?? times[times.length - 1];
+  for (let k = times.length - 1; k >= 0; k--) if (times[k] < now - eps) return times[k];
+  return times[0];
+}

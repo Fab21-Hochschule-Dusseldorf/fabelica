@@ -6,7 +6,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { initializeTheme } from "./lib/theme";
-import { refetchTraces, useS } from "./store";
+import { refetchTraces, setTimeA, timeA, useS } from "./store";
 import type { PlotState } from "./store";
 import { Waveform } from "./Waveform";
 
@@ -22,11 +22,17 @@ export function PlotWindow({ parent }: { parent: string }) {
       useS.setState({ sim: p.sim, mo: p.mo, ...(!same && { traces: p.traces.map((t) => ({ ...t, data: undefined })) }) });
       if (!same) void refetchTraces();
     });
+    // (the time cursor, A, one with the document's: its diagram, faceplates and 3D view show the run then)
+    const cursor = getCurrentWebviewWindow().listen<number | null>("plot:cursor", ({ payload }) => setTimeA(payload));
+    let a = timeA(useS.getState().plot);
+    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", a)));
     // (the document's state asked for; closed, the document shows its plot again)
     void un.then(() => emitTo(parent, "plot:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));
     return () => {
       void un.then((f) => f());
+      void cursor.then((f) => f());
+      moved();
       void closing.then((f) => f());
     };
   }, [parent]);

@@ -41,22 +41,22 @@ import { foldDotted, modParts, withStart } from "./frames";
 import { blankComments } from "./moexpr";
 export { useMoClasses };
 
-/** A run's latest values of a component's variables (`inst`; "": the model's own), while it
- *  goes twice a second; none without a Modelica run. */
+/** A run's values of a component's variables (`inst`; "": the model's own) at its time cursor, else
+ *  its latest, while it goes twice a second; none without a Modelica run. */
 function useMoValues(inst: string | null) {
-  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), live = useS(moRunning);
+  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), live = useS(moRunning), at = useS((s) => s.at);
   const [vals, setVals] = useState<[string, number][]>([]);
   useEffect(() => {
     if (run == null || inst == null) return setVals([]);
     let on = true;
-    const get = () => void invoke<[string, number][]>("mo_values", { run, inst }).then((v) => on && setVals(v), () => {});
+    const get = () => void invoke<[string, number][]>("mo_values", { run, inst, at }).then((v) => on && setVals(v), () => {});
     get();
     const t = live ? setInterval(get, 500) : undefined;
     return () => {
       on = false;
       clearInterval(t);
     };
-  }, [run, inst, live]);
+  }, [run, inst, live, at]);
   return vals;
 }
 

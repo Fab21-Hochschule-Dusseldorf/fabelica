@@ -11,7 +11,7 @@ import { App, installGuards } from "./App";
 import { Boundary } from "./Boundary";
 import { PlotWindow } from "./PlotWindow";
 import { LinearWindow } from "./LinearPanel";
-import { useS } from "./store";
+import { keepCursorTime, useS } from "./store";
 import { View3DWindow } from "./View3DWindow";
 
 installGuards();
@@ -31,6 +31,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     </Boundary>
   </React.StrictMode>,
 );
+
+// (a document's window: the run's time cursor follows its plot's cursor A)
+if (!plotOf && !linearOf && !view3dOf) keepCursorTime();
 
 // documentation screenshots (dev builds only: see src/scenes.ts)
 if (import.meta.env.DEV && !plotOf && !linearOf && !view3dOf) void import("./scenes").then((m) => m.playScene());

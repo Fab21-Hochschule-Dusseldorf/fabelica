@@ -26,7 +26,7 @@ export function useView3dOut() {
   const [out, setOut] = useState(false);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), to = `view3d-${me.label}`;
-    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && (setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo)));
+    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && (setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo), void emitTo(to, "3d:at", useS.getState().at)));
     const closed = me.listen<string>("3d:closed", ({ payload }) => payload === to && setOut(false));
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
@@ -42,11 +42,13 @@ export function useView3dOut() {
   useEffect(() => {
     if (!out) return;
     const to = `view3d-${getCurrentWebviewWindow().label}`;
-    let last: unknown[] = [], mo: unknown = null;
+    let last: unknown[] = [], mo: unknown = null, at = useS.getState().at;
     return useS.subscribe((x) => {
       const now = [x.items, x.path, x.libraries, x.sel, x.doc, x.moMode, x.unwritten, x.sim?.run, x.sim?.shapes, x.sim?.up];
       if (now.some((v, k) => v !== last[k])) (last = now), void emitTo(to, "3d:state", stateOf());
       if (x.mo !== mo) (mo = x.mo), void emitTo(to, "3d:mo", x.mo);
+      // (the time cursor by itself: a playback moves it many times a second)
+      if (x.at !== at) (at = x.at), void emitTo(to, "3d:at", x.at);
     });
   }, [out]);
   return out;
@@ -71,10 +73,11 @@ export function View3DWindow({ parent }: { parent: string }) {
       sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
     })));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
-    void Promise.all([st, mo]).then(() => emitTo(parent, "3d:hello", me));
+    const at = w.listen<number | null>("3d:at", ({ payload }) => useS.setState({ at: payload }));
+    void Promise.all([st, mo, at]).then(() => emitTo(parent, "3d:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "3d:closed", me));
     return () => {
-      void Promise.all([st, mo, closing]).then((fs) => fs.forEach((f) => f()));
+      void Promise.all([st, mo, at, closing]).then((fs) => fs.forEach((f) => f()));
     };
   }, [parent]);
   useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "nomosim"} — 3D`), [path]);

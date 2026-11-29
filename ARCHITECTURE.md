@@ -512,6 +512,28 @@ rotary tables and curve conveyors, XYZ gantries, stack magazines and separators,
 distance sensors, scales and RFID, machining and assembly stations;
 (5) editing in 3D (a dragged part writes its `FixedTranslation.r`).
 
+The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds) before the next:
+
+1. Results played back in the diagram, the plot and 3D together (first: the 2D animation serves those
+   who use nomosim without 3D, as a plant simulator for a PLC):
+   - [ ] a run played back with a timeline, pause and single steps;
+   - [ ] one time cursor for the diagram, the plot and the 3D view;
+   - [ ] the 2D diagram animated without 3D: components' positions, lines colored by measured values,
+     symbols for the direction of flow.
+2. MultiBody and geometry:
+   - [ ] the common MSL MultiBody parts offered in the catalog;
+   - [ ] more of MSL's visualizers and external geometry;
+   - [ ] reusable assemblies with an OpenSCAD sidecar, their look following the MultiBody frames;
+   - [ ] a stand-in look with a diagnosis one understands where geometry is missing.
+3. Checking and parameterizing models through the 3D view:
+   - [ ] a part picked in 3D opens its model parameters at once;
+   - [ ] dimensions and positions changed interactively, previewed, undone as any edit;
+   - [ ] the start configuration checked before a run; changes traceable in the Modelica model.
+4. Animations exported:
+   - [ ] a run as a video, its time range, camera and frame rate chosen;
+   - [ ] an exchangeable 3D animation format for further processing;
+   - [ ] the exported animation checked against the playback in nomosim.
+
 ## Phases
 
 1. ✅ Fork; rumoca steps a fluid network with stream connectors.

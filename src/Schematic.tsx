@@ -662,10 +662,13 @@ export const Schematic = memo(function Schematic() {
     }
     return out;
   }, [realtime, unwired, items, lib]);
-  // (Real time: the parts' dynamic graphics, their live state: a valve's opening, a tank's level;
-  // their values asked for together a few times a second while the run goes, once more at its end)
-  const refs = useMemo(() => (realtime ? dynamicRefs(items, lib) : []), [realtime, items, lib]);
+  // (Simulate and Real time: the parts' dynamic graphics, their state at the run's time cursor, else
+  // its latest: a valve's opening, a tank's level; their values asked for together a few times a
+  // second while the run goes, once more at its end, and as the cursor moves)
+  const animated = useS((s) => s.moMode !== "design") && moDoc;
+  const refs = useMemo(() => (animated ? dynamicRefs(items, lib) : []), [animated, items, lib]);
   const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? `${s.mo.id}:${s.mo.done ? 1 : 0}` : null));
+  const at = useS((s) => s.at);
   const [live, setLive] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!run || !refs.length) return setLive({});
@@ -674,14 +677,14 @@ export const Schematic = memo(function Schematic() {
     let on = true, asked = 0, shown = 0;
     const get = () => {
       const q = ++asked;
-      void invoke<(number | null)[]>("mo_pick", { run: id, names: refs }).then((v) => on && q > shown && ((shown = q), setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
+      void invoke<(number | null)[]>("mo_pick", { run: id, names: refs, at }).then((v) => on && q > shown && ((shown = q), setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]])))))).catch(() => {});
     };
     get();
     const t = done ? undefined : setInterval(get, 250);
     return () => ((on = false), clearInterval(t));
-  }, [run, refs]);
+  }, [run, refs, at]);
   const moving = useMemo(() => {
-    if (!realtime || !Object.keys(live).length) return null;
+    if (!animated || !Object.keys(live).length) return null;
     const out = new Map<string, MoShape[]>();
     for (const it of items) {
       const def = it.t === "sym" ? defOf(lib, it) : undefined;
@@ -689,7 +692,7 @@ export const Schematic = memo(function Schematic() {
       if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
     }
     return out;
-  }, [realtime, live, items, lib]);
+  }, [animated, live, items, lib]);
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
   // (what is wrong at which part: rumoca's check, nomosim's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
