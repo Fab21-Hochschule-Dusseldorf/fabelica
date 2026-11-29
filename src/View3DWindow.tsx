@@ -42,7 +42,8 @@ export function useView3dOut() {
   useEffect(() => {
     if (!out) return;
     const to = `view3d-${getCurrentWebviewWindow().label}`;
-    let last: unknown[] = [], mo: unknown = null, at = useS.getState().at;
+    // (`at` none yet: the first change sends it, one since its hello's too)
+    let last: unknown[] = [], mo: unknown = null, at: number | null | undefined;
     return useS.subscribe((x) => {
       const now = [x.items, x.path, x.libraries, x.sel, x.doc, x.moMode, x.unwritten, x.sim?.run, x.sim?.shapes, x.sim?.up];
       if (now.some((v, k) => v !== last[k])) (last = now), void emitTo(to, "3d:state", stateOf());

@@ -815,10 +815,16 @@ fn end_runs_of(owner: u64) {
     RUN.lock().unwrap_or_else(|e| e.into_inner()).retain(|(o, _)| *o != owner);
 }
 
-/// The sample of a run shown at time `at`: the last recorded at or before it (before its start: its
-/// first); none, its last. A column a step short while it runs: its last.
+/// How far a time may be off a recorded one and still be it: a rounding's, relative (a run of
+/// nanosecond steps has its samples apart).
+fn near(t: f64) -> f64 {
+    1e-12 * t.abs()
+}
+
+/// The sample of a run shown at time `at`: the last recorded at or before it (a rounding below one:
+/// that one; before its start: its first); none, its last. A column a step short while it runs: its last.
 fn sample(rec: &Record, at: Option<f64>, col: &[f64]) -> Option<f64> {
-    let k = at.map_or(usize::MAX, |t| rec.time.partition_point(|x| *x <= t).saturating_sub(1));
+    let k = at.map_or(usize::MAX, |t| rec.time.partition_point(|x| *x <= t + near(t)).saturating_sub(1));
     col.get(k).or(col.last()).copied()
 }
 
@@ -870,13 +876,11 @@ pub fn step_time(id: u64, at: Option<f64>, dir: i32) -> Option<(f64, f64, f64)> 
 fn step_in(t: &[f64], at: Option<f64>, dir: i32) -> Option<f64> {
     let (first, last) = (*t.first()?, *t.last()?);
     let now = at.unwrap_or(last);
-    let eps = 1e-9 * now.abs().max(1.0);
     if dir > 0 {
-        return Some(t.get(t.partition_point(|x| *x <= now + eps)).copied().unwrap_or(last));
+        return Some(t.get(t.partition_point(|x| *x <= now + near(now))).copied().unwrap_or(last));
     }
-    let shown = t.partition_point(|x| *x <= now + eps).checked_sub(1).map_or(first, |k| t[k]);
-    let eps = 1e-9 * shown.abs().max(1.0);
-    Some(t.partition_point(|x| *x < shown - eps).checked_sub(1).map_or(first, |k| t[k]))
+    let shown = t.partition_point(|x| *x <= now + near(now)).checked_sub(1).map_or(first, |k| t[k]);
+    Some(t.partition_point(|x| *x < shown - near(shown)).checked_sub(1).map_or(first, |k| t[k]))
 }
 
 /// Whether run `id` is the one under way (another window's run is not this one's to steer).
@@ -1104,8 +1108,9 @@ mod at_time {
         let rec = super::Record { id: 0, time: vec![0.0, 0.5, 1.0], names: vec![], cols: vec![], inputs: vec![] };
         let s = |t| super::sample(&rec, t, &[10.0, 20.0, 30.0]);
         assert_eq!([s(None), s(Some(-1.0)), s(Some(0.0)), s(Some(0.7)), s(Some(1.0)), s(Some(9.0))], [Some(30.0), Some(10.0), Some(10.0), Some(20.0), Some(30.0), Some(30.0)]);
-        // (a column a step short while it runs: its last)
+        // (a column a step short while it runs: its last; a rounding below a sample: that sample)
         assert_eq!(super::sample(&rec, Some(0.7), &[10.0]), Some(10.0));
+        assert_eq!(super::sample(&rec, Some(0.49999999999999994), &[10.0, 20.0, 30.0]), Some(20.0));
     }
 
     /// A playback's single steps: the recorded time after, or before the sample shown, from the end
@@ -1116,6 +1121,8 @@ mod at_time {
         let t = [0.0, 0.02, 0.04, 0.06];
         let s = |at, dir| super::step_in(&t, at, dir);
         assert_eq!([s(None, -1), s(None, 1), s(Some(0.02), 1), s(Some(0.03), 1), s(Some(0.03), -1), s(Some(0.0), -1), s(Some(0.020000000000000004), 1)], [Some(0.04), Some(0.06), Some(0.04), Some(0.04), Some(0.0), Some(0.0), Some(0.04)]);
+        let ns = [0.0, 1e-9, 2e-9, 3e-9];
+        assert_eq!([super::step_in(&ns, Some(1e-9), 1), super::step_in(&ns, Some(2e-9), -1)], [Some(2e-9), Some(1e-9)], "nanosecond steps each one");
         let ev = [0.0, 0.5, 0.5, 1.0];
         assert_eq!([super::step_in(&ev, Some(1.0), -1), super::step_in(&ev, Some(0.5), -1), super::step_in(&ev, Some(0.5), 1)], [Some(0.5), Some(0.0), Some(1.0)]);
         assert_eq!(super::step_in(&[], Some(1.0), 1), None);

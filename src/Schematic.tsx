@@ -672,7 +672,8 @@ export const Schematic = memo(function Schematic() {
   // second while the run goes, once more at its end, and as the cursor moves)
   const animated = useS((s) => s.moMode !== "design") && moDoc;
   const refs = useMemo(() => (animated ? dynamicRefs(items, lib) : []), [animated, items, lib]);
-  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? `${s.mo.id}:${s.mo.done ? 1 : 0}` : null));
+  // (its id, whether it stands, over or paused: asked once then, not every 250 ms; a paused run's time: asked again for each single step)
+  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? `${s.mo.id}:${s.mo.done || s.mo.paused ? 1 : 0}:${s.mo.paused ? s.mo.t : ""}` : null));
   const at = useS((s) => s.at);
   const [live, setLive] = useState<Record<string, number>>({});
   useEffect(() => {

@@ -547,7 +547,9 @@ export function App() {
       if (payload !== plot) return;
       setPlotOut(true);
       sendPlotState(plot);
+      // (a window anew: its numbers from 0 again)
       c.a = timeA(useS.getState().plot);
+      c.ack = 0;
       void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack });
     });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
