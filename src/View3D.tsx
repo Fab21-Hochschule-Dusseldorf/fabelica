@@ -722,6 +722,12 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           })}
         </div>
       )}
+      {/* (nothing of a look, its bodies drawn as blocks: why, not a riddle of cubes) */}
+      {run !== null && !drawable && sticks.length > 0 && !note && !said.length && (
+        <div className="pointer-events-none absolute bottom-2 left-2 max-w-[70%] text-2xs text-text-tertiary">
+          Its bodies drawn as blocks: their MultiBody parts draw nothing of their own (animation = false), and no class of them has a look (__nomosim(shape3d(…))).
+        </div>
+      )}
       {note && (
         <div className="absolute bottom-2 left-2 max-w-[70%] rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
           <button type="button" onClick={() => setNote(null)} title="Close" className="float-right ml-2 text-text-tertiary hover:text-text-strong">×</button>{note.text}
