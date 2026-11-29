@@ -11,6 +11,7 @@ import { App, installGuards } from "./App";
 import { Boundary } from "./Boundary";
 import { PlotWindow } from "./PlotWindow";
 import { LinearWindow } from "./LinearPanel";
+import { useS } from "./store";
 
 installGuards();
 
@@ -21,7 +22,8 @@ const linearOf = new URLSearchParams(location.search).get("linear");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <Boundary>
+    {/* (Continue without the bottom panel, the dialog and the menu: what was opened last threw, likely) */}
+    <Boundary onReset={() => useS.setState({ panel: null, dialog: null, menu: null })}>
       {plotOf ? <PlotWindow parent={plotOf} /> : linearOf ? <LinearWindow parent={linearOf} /> : <App />}
     </Boundary>
   </React.StrictMode>,
