@@ -4896,6 +4896,27 @@ fn a_look_survives_what_a_run_makes_of_its_part() {
 /// A station of the library's Handling parts (examples/PickAndPlace): each moves as its valve
 /// tells it, in its time, and its end switches step the chain round; the frames put each part
 /// where its look is drawn; their looks are the library's own files, given their parameters.
+/// The inverted pendulum's look: its plant's MultiBody parts draw nothing (animation = false), its own
+/// OpenSCAD file does, beside it as the start page writes the example's files (`EXAMPLE_FILES`): the
+/// rail, the cart, the pendulum at their frames, the weight at its CenterOfMass; its World's up.
+#[test]
+fn the_inverted_pendulum_has_its_look() {
+    let dir = std::env::temp_dir().join(format!("nomosim-pendulum-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (_, file, text) in EXAMPLE_FILES.iter().filter(|(e, f, _)| *e == "InvertedPendulum" && f.ends_with(".scad")) {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let text = EXAMPLES.iter().find(|e| e.0 == "InvertedPendulum").unwrap().1;
+    let (_, _, shapes, up, note) = doc_preview(&load(text), 6, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let plant = shapes.iter().find(|s| s.inst == "plant").unwrap_or_else(|| panic!("{:?} {note}", shapes.iter().map(|s| &s.inst).collect::<Vec<_>>()));
+    assert!(plant.shape.error.is_empty() && plant.shape.scad.contains("part == \"pivot.frame_b\"") && plant.shape.path.ends_with("InvertedPendulum.scad"), "{:?}", plant.shape.error);
+    assert_eq!(plant.shape.parts.iter().map(|p| p.frame.as_str()).collect::<Vec<_>>(), ["world.frame_b", "slide.frame_b", "pivot.frame_b"]);
+    assert!(plant.values.contains(&("CenterOfMass".to_string(), 0.42.into())), "{:?}", plant.values);
+    assert_eq!(up, Some([0.0, -1.0, 0.0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_station_of_handling_parts_runs() {
     let text = EXAMPLES.iter().find(|e| e.0 == "PickAndPlace").unwrap().1;

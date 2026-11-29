@@ -113,9 +113,10 @@ pub const EXAMPLES: [(&str, &str); 41] = [
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
 /// opens in: its SPICE blocks' schematics (a block is a schematic of the diagram's folder), its
 /// project's settings (a learned controller's training task).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 2] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 3] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "nomosim.json", include_str!("../../examples/nomosim.json")),
+    ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

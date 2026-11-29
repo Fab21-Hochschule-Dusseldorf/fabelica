@@ -23,8 +23,8 @@ FETCHED = re.compile(r"<(?:link|script|img|iframe|source|video|audio|embed|objec
 # the site's own address (site_url): its own pages, not a third party (a canonical link names it)
 OWN = (re.search(r"^site_url:\s*(\S+)", (ROOT / "mkdocs.yml").read_text(), re.M) or [None, "\0"])[1]
 STYLE = re.compile(r"(?:url\(\s*[\"']?|@import\s+[\"'])((?:https?:)?//[^\"')]+)", re.I)
-# served with the site from outside docs/ (scripts/docs_hooks.py): docs/examples/<name>.mo, .apc, .csv, .asc
-SERVED = {DOCS / "examples" / p.name: p for x in ("*.mo", "*.apc", "*.csv", "*.asc") for p in (ROOT / "examples").glob(x)}
+# served with the site from outside docs/ (scripts/docs_hooks.py): docs/examples/<name>.mo, .apc, .csv, .asc, .scad
+SERVED = {DOCS / "examples" / p.name: p for x in ("*.mo", "*.apc", "*.csv", "*.asc", "*.scad") for p in (ROOT / "examples").glob(x)}
 
 
 def pages():
