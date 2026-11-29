@@ -54,7 +54,7 @@ A Modelica library says its version in its own annotation, `annotation(version =
 ```modelica
 model Plant
   // …
-  annotation(uses(Nomosim(version = "0.2.13"), Modelica(version = "4.1.0"), MyLib(version = "1.2.0")));
+  annotation(uses(Nomosim(version = "0.2.14"), Modelica(version = "4.1.0"), MyLib(version = "1.2.0")));
 end Plant;
 ```
 
