@@ -36,6 +36,8 @@ A cost says what to optimize; it is not a safety limit. The block keeps its corr
 
 ## Train
 
+A diagram with [SPICE blocks](spice-in-modelica.md) cannot be trained yet: their circuits run with ngspice beside a run, not in a training's runs.
+
 Click **Train**. nomosim compiles the diagram once, with the block's weights as inputs of the model, and makes a run session for each scenario on each core; each candidate's weights are set into them and the run started again, which costs a millisecond where compiling costs seconds. CMA-ES, an evolution strategy, draws the candidates of each generation around its mean, ranks them by their cost and moves the mean, its step and the shape of its distribution toward the better ones. It needs no gradient: saturation, friction, switching and events, which a plant is full of, do not stop it.
 
 The chart shows the best cost so far and each generation's median. **Stop** ends the training at its next generation; what it found so far is checked and shown.
@@ -69,4 +71,4 @@ The result is run in the validation's scenarios, which the training never saw, a
 
 ## Try it
 
-The example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum) has a learned correction of its swing-up, trained this way; its task is in the examples' nomosim.json.
+The example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum) has a learned correction of its swing-up, trained this way. Opened from the start page it brings its task along: the Learn tab shows it, and Train trains it again (from its weights; remove them, W1 .. B3, in the block's Properties to start from the swing-up as designed).

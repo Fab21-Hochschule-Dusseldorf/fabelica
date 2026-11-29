@@ -89,14 +89,14 @@ async fn example(name: String) -> Result<Vec<Item>, String> {
     .ok_or_else(|| format!("no example {name}"))
 }
 
-/// The folder example `name` opens in: its SPICE blocks' schematics written there, in `dir` (a
-/// scene's) or the app's data folder's `examples` (overwritten: the app's copy). None: an example
-/// without them, which opens in no folder.
+/// The folder example `name` opens in: the files it needs written there (its SPICE blocks'
+/// schematics, its project's settings), in `dir` (a scene's) or the app's data folder's `examples`
+/// (overwritten: the app's copy). None: an example without them, which opens in no folder.
 #[tauri::command]
 fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Result<Option<String>, String> {
     use tauri::Manager;
     let id = name.strip_suffix(".mo").unwrap_or(&name);
-    let files: Vec<_> = modelica::EXAMPLE_BLOCKS.iter().filter(|(e, ..)| *e == id).collect();
+    let files: Vec<_> = modelica::EXAMPLE_FILES.iter().filter(|(e, ..)| *e == id).collect();
     if files.is_empty() {
         return Ok(None);
     }
@@ -2519,8 +2519,15 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let say = |p: &learn::Progress| _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("generation {}/{}: best {:.6} (this one's best {:.6}, median {:.6}), step {:.4}, {} episodes, {:.0} s\n", p.generation, p.generations, p.best, p.gen_best, p.gen_median, p.sigma, p.episodes, p.seconds));
             let r = learn::train(&items, dir, &libs, &task, 0, &say)?;
             if flags.iter().any(|f| f == "--write") {
-                let block = learn::Block::of(&items, &task.block)?;
-                std::fs::write(&file, modelica::write(&block.written(&items, &r.theta))?).map_err(|e| format!("{}: {e}", file.display()))?;
+                // (the file as it is now: edited during the training, its edits stay; its block of
+                // other sizes now, or gone: the weights are not its)
+                let was = learn::Block::of(&items, &task.block)?;
+                let now = modelica::load(&modelica::decode(&std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?));
+                let block = learn::Block::of(&now, &task.block).map_err(|e| format!("the weights are not written: {e}"))?;
+                if (block.nin, block.h1, block.h2) != (was.nin, was.h1, was.h2) {
+                    return Err(format!("the weights are not written: {} has other sizes now than it was trained with", task.block));
+                }
+                std::fs::write(&file, modelica::write(&block.written(&now, &r.theta))?).map_err(|e| format!("{}: {e}", file.display()))?;
             }
             return serde_json::to_value(&r).map_err(|e| e.to_string());
         }

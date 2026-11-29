@@ -2133,10 +2133,10 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         return;
     }
-    let run = "model Run\n  Lc ctl;\nequation\n  ctl.X1 = 1 + 3*sin(0.9*time);\n  ctl.X2 = 0.8*cos(1.7*time);\n  ctl.U = 2*sin(0.3*time);\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let run = "model Run\n  Lc ctl;\nequation\n  ctl.X1 = 1 + 3*sin(0.9*time);\n  ctl.X2 = 0.8*cos(1.7*time);\n  ctl.U = 4*sin(0.9*time);\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
     let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
     let (t, y) = trace("ctl.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
-    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.X1 = (float)(1.0 + 3.0*sin(0.9*t));\n    s.X2 = (float)(0.8*cos(1.7*t));\n    s.U = (float)(2.0*sin(0.3*t));\n    Lc_dostep(&s);\n    printf(\"%.9g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.X1 = (float)(1.0 + 3.0*sin(0.9*t));\n    s.X2 = (float)(0.8*cos(1.7*t));\n    s.U = (float)(4.0*sin(0.9*t));\n    Lc_dostep(&s);\n    printf(\"%.9g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
     let c = dir.join("c");
     std::fs::write(c.join("drv.c"), driver).unwrap();
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
@@ -2153,7 +2153,7 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
         capped |= y[at] == -2.0 || y[at] == 6.0;
     }
     assert!(worst < 1e-4 && span.1 - span.0 > 2.0, "Y in C {worst} off its run's, which moved over {span:?}");
-    let _ = capped;
+    assert!(capped, "Y never at YMin or YMax: {span:?}");
     _ = std::fs::remove_dir_all(&dir);
 }
 

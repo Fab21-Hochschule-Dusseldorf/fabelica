@@ -104,7 +104,9 @@ impl Limit {
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Range {
     pub name: String,
+    #[serde(default)]
     pub min: f64,
+    #[serde(default)]
     pub max: f64,
 }
 
@@ -257,21 +259,30 @@ impl Block {
             return Err(format!("{inst} is a {sym}, not a Nomosim.Automation.Learned.MLPController"));
         }
         let mods = modelica::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
-        let int = |k: &str, d: usize| mods.iter().find(|m| m.0 == k).and_then(|m| m.1.trim().parse::<usize>().ok()).unwrap_or(d);
-        let (nin, h1, h2) = (int("NIn", 1), int("H1", 8), int("H2", 8));
+        // (its sizes as numbers: they size the training's inputs)
+        let int = |k: &str, d: usize| match mods.iter().find(|m| m.0 == k) {
+            None => Ok(d),
+            Some(m) => m.1.trim().parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("{inst}.{k} = {}: a training needs it written as a whole number above 0", m.1.trim())),
+        };
+        let (nin, h1, h2) = (int("NIn", 1)?, int("H1", 8)?, int("H2", 8)?);
         let shapes = modelica::weight_shapes(nin, h1, h2);
+        // (a weight it does not set: its class's, 0; none set: none)
         let mut theta = vec![];
+        let mut any = false;
         for (w, dims) in &shapes {
-            let want: usize = dims.iter().product();
-            let Some(v) = mods.iter().find(|m| m.0 == *w) else { break };
-            let nums: Vec<f64> = v.1.split(|c: char| c == '{' || c == '}' || c == ',').map(str::trim).filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().map_err(|_| format!("{inst}.{w}: {x} is not a number"))).collect::<Result<_, _>>()?;
+            let want = dims.iter().product::<usize>().max(1);
+            let Some(v) = mods.iter().find(|m| m.0 == *w) else {
+                theta.extend(std::iter::repeat_n(0.0, want));
+                continue;
+            };
+            any = true;
+            let nums: Vec<f64> = v.1.split(|c: char| c == '{' || c == '}' || c == ',').map(str::trim).filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().map_err(|_| format!("{inst}.{w}: {x} is not a number (a training reads its weights written as numbers)"))).collect::<Result<_, _>>()?;
             if nums.len() != want {
                 return Err(format!("{inst}.{w}: {} numbers where its size is {want}", nums.len()));
             }
             theta.extend(nums);
         }
-        let n: usize = shapes.iter().map(|s| s.1.iter().product::<usize>()).sum();
-        Ok(Block { inst: inst.into(), nin, h1, h2, theta: (theta.len() == n).then_some(theta) })
+        Ok(Block { inst: inst.into(), nin, h1, h2, theta: any.then_some(theta) })
     }
 
     /// How many weights.
@@ -309,15 +320,14 @@ impl Block {
     }
 }
 
-/// A weight as the diagram says it: six significant digits, no trailing zeros.
+/// A weight as the diagram says it: the shortest decimal that reads back as the very number (the
+/// diagram runs the weights the training found and checked, not rounded ones).
 fn number(v: f64) -> String {
     if v == 0.0 || !v.is_finite() {
         return "0".into();
     }
-    let places = (5 - v.abs().log10().floor() as i32).clamp(0, 12) as usize;
-    let s = format!("{v:.places$}");
-    let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
-    if s == "-0" { "0".into() } else { s }
+    let s = format!("{v:?}");
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
 }
 
 /// What one run of a scenario gave: its cost, the largest excess over a limit (0: none passed),
@@ -470,8 +480,9 @@ pub struct Learned {
     /// the weights found, and as the block's modifiers say them
     pub theta: Vec<f64>,
     pub modifiers: Vec<(String, String)>,
-    /// its cost in the training's scenarios, and the start's
+    /// its cost in the training's scenarios (of the runs that ran: `failed` did not), and the start's
     pub cost: f64,
+    pub failed: usize,
     pub start_cost: f64,
     pub history: Vec<Progress>,
     /// the validation's scenarios, each run with the weights found and with the baseline alone
@@ -537,8 +548,11 @@ impl<'a> Pool<'a> {
         out
     }
 
-    fn worker(&self, serves: Vec<usize>) {
+    fn worker(&self, mut serves: Vec<usize>) {
         let (m, cv) = &*self.work;
+        // (its own scenarios first; idle, one scenario more of another's queue, the longest, its
+        // session made for it and kept: a generation does not wait for a scenario few serve)
+        let own = serves.len();
         let mut sessions: Vec<Option<rumoca_sim::SimulationSession>> = (0..self.scenarios.len()).map(|_| None).collect();
         loop {
             let job = {
@@ -549,6 +563,12 @@ impl<'a> Pool<'a> {
                     }
                     if let Some((s, j)) = serves.iter().find_map(|&s| w.queues[s].pop_front().map(|j| (s, j))) {
                         break (s, j);
+                    }
+                    if serves.len() == own {
+                        if let Some(t) = (0..w.queues.len()).filter(|t| !serves.contains(t) && w.queues[*t].len() > 1).max_by_key(|t| w.queues[*t].len()) {
+                            serves.push(t);
+                            continue;
+                        }
                     }
                     w = cv.wait(w).unwrap_or_else(|e| e.into_inner());
                 }
@@ -611,14 +631,15 @@ fn with_pool<R>(model: &Model, scenarios: &[Scenario], f: impl FnOnce(&Pool) -> 
     })
 }
 
-/// Trains `task`'s block on the diagram `items` (training `of`, by which it is stopped),
-/// `say` told each generation.
 /// The diagram compiled for `task`'s training, its block, and the weights it starts from; what the
 /// task names checked against the model first (one session of its first scenario): a variable it
 /// reads, a start value it draws (a state's), a parameter, the weights' inputs.
 fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], task: &Task) -> Result<(Model, Block, Vec<f64>), String> {
     if !(task.episode > 0.0) || task.cost.is_empty() {
         return Err("the task needs an episode longer than 0 s and a cost of at least one term".into());
+    }
+    if !(task.sigma > 0.0 && task.sigma.is_finite()) {
+        return Err(format!("its first step {} is to be above 0: how far the first candidates lie from the start", task.sigma));
     }
     let block = Block::of(items, &task.block)?;
     let (c, others) = modelica::compile_learning(items, dir, libs, &block.inst, (block.nin, block.h1, block.h2))?;
@@ -676,18 +697,27 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
     let t0 = std::time::Instant::now();
     let (model, block, theta0) = prepare(items, dir, libs, task)?;
     let train_sc = scenarios(task, task.scenarios, task.seed);
-    let mean_cost = |eps: &[Episode]| eps.iter().map(|e| e.cost).sum::<f64>() / eps.len() as f64;
+    // (a candidate's runs: first how many failed, then the mean cost of those that ran; one that
+    // ran in none, infinitely bad)
+    let judge = |eps: &[Episode]| {
+        let ran: Vec<f64> = eps.iter().filter(|e| !e.failed).map(|e| e.cost).collect();
+        (eps.len() - ran.len(), if ran.is_empty() { f64::INFINITY } else { ran.iter().sum::<f64>() / ran.len() as f64 })
+    };
+    let better = |a: (usize, f64), b: (usize, f64)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
     let mut cma = Cma::new(theta0.clone(), task.sigma, task.population, task.seed);
     let mut history = vec![];
-    let (mut best, mut best_cost, mut start_cost, mut episodes, mut was_stopped) = (theta0.clone(), f64::INFINITY, f64::INFINITY, 0usize, false);
+    let (mut best, mut best_cost, mut start_cost, mut episodes, mut was_stopped) = (theta0.clone(), (0usize, f64::INFINITY), f64::INFINITY, 0usize, false);
     with_pool(&model, &train_sc, |pool| {
         // (where it starts, counted too: a training never ends worse than it began)
+        // (the start runs in every scenario: one where it does not is one the plant fails in, said)
         let start = pool.run(std::slice::from_ref(&theta0));
-        if start[0].iter().all(|e| e.failed) {
-            return Err(format!("no run of the start ran: {}", pool.error().unwrap_or_default()));
+        if let Some(k) = start[0].iter().position(|e| e.failed) {
+            let sc = &train_sc[k];
+            let drawn: Vec<String> = sc.starts.iter().chain(&sc.parameters).map(|(n, v)| format!("{n} = {v:.6}")).collect();
+            return Err(format!("the start's run of scenario {} ({}) failed: {}", k + 1, if drawn.is_empty() { "as the diagram is".to_string() } else { drawn.join(", ") }, pool.error().unwrap_or_default()));
         }
-        best_cost = mean_cost(&start[0]);
-        start_cost = best_cost;
+        best_cost = judge(&start[0]);
+        start_cost = best_cost.1;
         episodes += train_sc.len();
         for g in 1..=task.generations {
             if stopped(of) {
@@ -697,26 +727,32 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
             let xs = cma.ask();
             let runs = pool.run(&xs);
             episodes += xs.len() * train_sc.len();
-            let costs: Vec<f64> = runs.iter().map(|r| mean_cost(r)).collect();
-            for (x, c) in xs.iter().zip(&costs) {
-                if *c < best_cost {
+            let judged: Vec<(usize, f64)> = runs.iter().map(|r| judge(r)).collect();
+            for (x, c) in xs.iter().zip(&judged) {
+                if better(*c, best_cost) {
                     best_cost = *c;
                     best = x.clone();
                 }
             }
-            let mut sorted = costs.clone();
-            sorted.sort_by(f64::total_cmp);
-            cma.tell(&xs, &costs);
-            let p = Progress { of, generation: g, generations: task.generations, best: best_cost, gen_best: sorted[0], gen_median: sorted[sorted.len() / 2], sigma: cma.sigma, episodes, seconds: t0.elapsed().as_secs_f64() };
+            // (CMA-ES goes by their order alone: told their ranks)
+            let mut order: Vec<usize> = (0..xs.len()).collect();
+            order.sort_by(|a, b| judged[*a].0.cmp(&judged[*b].0).then(judged[*a].1.total_cmp(&judged[*b].1)));
+            let mut ranks = vec![0.0; xs.len()];
+            for (r, k) in order.iter().enumerate() {
+                ranks[*k] = r as f64;
+            }
+            cma.tell(&xs, &ranks);
+            let costs: Vec<f64> = order.iter().map(|k| if judged[*k].0 > 0 { f64::INFINITY } else { judged[*k].1 }).collect();
+            let p = Progress { of, generation: g, generations: task.generations, best: best_cost.1, gen_best: costs[0], gen_median: costs[costs.len() / 2], sigma: cma.sigma, episodes, seconds: t0.elapsed().as_secs_f64() };
             say(&p);
             history.push(p);
         }
         // (the distribution's mean too: often better than the best of one generation)
         let m = pool.run(std::slice::from_ref(&cma.mean));
         episodes += train_sc.len();
-        if mean_cost(&m[0]) < best_cost {
+        if better(judge(&m[0]), best_cost) {
             best = cma.mean.clone();
-            best_cost = mean_cost(&m[0]);
+            best_cost = judge(&m[0]);
         }
         Ok(())
     })?;
@@ -726,7 +762,7 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
     let runs = with_pool(&model, &valid, |pool| pool.run(&[best.clone(), zero]));
     episodes += 2 * valid.len();
     let mut runs = runs.into_iter();
-    Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost, start_cost, judged: !task.success.is_empty(), theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
+    Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost.1, failed: best_cost.0, start_cost, judged: !task.success.is_empty(), theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
 }
 
 /// A diagram's training task as its project's nomosim.json keeps it (`learn`, by its file name).
@@ -771,8 +807,10 @@ mod tests {
     }
 
     #[test]
-    fn a_weight_is_written_in_six_digits() {
-        assert_eq!([0.0, 1.0, -0.5, 0.1234567, 123456.789, 1.0e-7, -2.5e-3].map(number), ["0", "1", "-0.5", "0.123457", "123457", "0.0000001", "-0.0025"]);
+    fn a_weight_is_written_as_it_reads_back() {
+        let vs = [0.0, 1.0, -0.5, 0.1234567890123, 123456.789, 1.0e-7, -2.5e-3, 1.0 / 3.0];
+        assert_eq!(vs.map(number)[..7], ["0", "1", "-0.5", "0.1234567890123", "123456.789", "1e-7", "-0.0025"]);
+        assert!(vs.iter().all(|v| number(*v).parse::<f64>().unwrap() == *v));
     }
 
     const PL: &str = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";

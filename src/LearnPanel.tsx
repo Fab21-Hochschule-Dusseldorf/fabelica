@@ -16,7 +16,7 @@ import type { Item, LearnTask } from "./types";
 
 type Progress = { of: number; generation: number; generations: number; best: number; gen_best: number; gen_median: number; sigma: number; episodes: number; seconds: number };
 type Episode = { cost: number; excess: number; success: boolean; failed: boolean };
-type Learned = { block: string; theta: number[]; modifiers: [string, string][]; cost: number; start_cost: number; history: Progress[]; validation: { starts: [string, number][]; parameters: [string, number][] }[]; learned: Episode[]; baseline: Episode[]; judged: boolean; episodes: number; seconds: number; stopped: boolean };
+type Learned = { block: string; theta: number[]; modifiers: [string, string][]; cost: number; failed: number; start_cost: number; history: Progress[]; validation: { starts: [string, number][]; parameters: [string, number][] }[]; learned: Episode[]; baseline: Episode[]; judged: boolean; episodes: number; seconds: number; stopped: boolean };
 
 /** The tab's state, kept while other tabs are shown. */
 export const useLearn = create<{ busy: boolean; stopping: boolean; error: string; progress: Progress[]; result: Learned | null; resultOn: Item[] | null; doc: number }>(() => ({
@@ -28,21 +28,22 @@ const INPUT = "h-6 min-w-0 rounded-control border border-border-control bg-surfa
 const fmt = (v: number, d = 4) => (!Number.isFinite(v) ? "–" : v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5) ? v.toExponential(d - 1) : String(Number(v.toPrecision(d))));
 const MLP = /(^|\.)Learned\.MLPController$/;
 
-/** The window's training going: its number, by which the core stops it (none: 0). */
+/** The window's training: its number, by which the core stops it (none: 0), until the core has
+ *  answered; busy until then (a stopped training still checks its result: no second one beside it). */
 let training = 0;
-/** Stop: the training ends at its next generation, and what it found is checked and shown; busy
- *  until the core has answered (a training's validation still runs: no second one beside it). */
+/** Stop: the training ends at its next generation, and what it found is checked and shown. */
 function stopTraining() {
   if (!training) return;
   useLearn.setState({ stopping: true });
   void invoke("learn_stop", { of: training });
 }
-// (another document: its training stopped and its result not this one's, whichever tab is shown)
+// (another document: its training stopped, its result not this one's, whichever tab is shown;
+// busy, stopping, until the core has answered)
+let tossed = 0;
 useS.subscribe((s, was) => {
   if (s.doc === was.doc || !training) return;
-  void invoke("learn_stop", { of: training });
-  training = 0;
-  useLearn.setState({ busy: false, stopping: false });
+  tossed = training;
+  stopTraining();
 });
 
 /** A task to start from: the first learned controller, its output as the cost. */
@@ -117,19 +118,22 @@ export function LearnPanel() {
   const train = async () => {
     if (!task || useLearn.getState().busy) return;
     const me = (training = 1 + Math.floor(Math.random() * 2 ** 52));
-    const doc = useS.getState().doc, mine = () => training === me && useS.getState().doc === doc;
+    const doc = useS.getState().doc, mine = () => training === me && tossed !== me && useS.getState().doc === doc;
     useLearn.setState({ busy: true, stopping: false, error: "", progress: [], result: null });
     const off = await getCurrentWebviewWindow().listen<Progress>("learn:progress", ({ payload }) => mine() && payload.of === me && useLearn.setState({ progress: [...useLearn.getState().progress, payload] }));
     try {
       if (useS.getState().view !== "diagram") await applyView();
       const { items, path, libraries } = useS.getState();
+      // (another document opened meanwhile: not its items with this one's task)
+      if (!mine()) return;
       const r = await invoke<Learned>("learn_train", { items, dir: dirOf(path), libraries, task, of: me });
       if (mine()) useLearn.setState({ result: r, resultOn: items });
     } catch (e) {
       if (mine()) useLearn.setState({ error: e instanceof Error ? e.message : String(e) });
     } finally {
       off();
-      if (mine()) (training = 0), useLearn.setState({ busy: false, stopping: false });
+      // (its own training answered: not busy any more, whichever document is open)
+      if (training === me) (training = 0), useLearn.setState({ busy: false, stopping: false });
     }
   };
 
@@ -147,13 +151,14 @@ export function LearnPanel() {
     const out = editMo(items, it, result.block, params, { ...vals, ...Object.fromEntries(result.modifiers) }, rest);
     if (typeof out === "string") return useLearn.setState({ error: out });
     commit(out, []);
-    useLearn.setState({ resultOn: out });
   };
 
   if (!task)
     return <p className="font-sans text-xs text-text-tertiary">Place a learned controller, Nomosim.Automation.Learned.MLPController, between a controller's output and what it drives: Baseline the controller's output, X what it is to see, Y in its place. Its weights are trained here, on this diagram.</p>;
   const off = busy;
-  const mean = (e: Episode[]) => e.reduce((a, b) => a + b.cost, 0) / Math.max(1, e.length);
+  // (the runs that ran; those that failed counted apart)
+  const mean = (e: Episode[]) => { const ran = e.filter((x) => !x.failed); return ran.length ? ran.reduce((a, b) => a + b.cost, 0) / ran.length : NaN; };
+  const failed = (e: Episode[]) => (e.some((x) => x.failed) ? ` (${e.filter((x) => x.failed).length} failed)` : "");
   const ok = (e: Episode[]) => e.filter((x) => x.success).length;
   const shown = result?.history ?? progress;
   return (
@@ -169,7 +174,7 @@ export function LearnPanel() {
           {([["episode", "Episode, s", task.episode], ["step", "Step, s", task.step], ["scenarios", "Scenarios", task.scenarios ?? 4], ["validation", "Validation", task.validation ?? 8], ["generations", "Generations", task.generations ?? 100], ["population", "Population (0: auto)", task.population ?? 0], ["sigma", "First step", task.sigma ?? 0.5], ["seed", "Seed", task.seed ?? 0]] as const).map(([k, label, v]) => (
             <label key={k} className="flex items-center gap-1">
               <span className="text-text-tertiary">{label}</span>
-              <NumField label={label} disabled={off} w="4.5rem" value={v} onChange={(x) => edit({ [k]: x })} />
+              <NumField label={label} disabled={off} w="4.5rem" value={v} onChange={(x) => (k !== "episode" || x !== undefined) && edit({ [k]: x })} />
             </label>
           ))}
         </div>
@@ -208,9 +213,9 @@ export function LearnPanel() {
           <>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" disabled={items !== resultOn} onClick={() => void apply()} title={items !== resultOn ? "The diagram was edited since the training (or the weights applied): train again" : undefined} className="h-7 rounded-control bg-selection px-3 text-xs font-medium text-white disabled:opacity-40">Apply to the diagram</button>
-              <span className="text-2xs text-text-tertiary">cost {fmt(result.start_cost)} → <b className="text-text-strong">{fmt(result.cost)}</b> in the training's scenarios · {result.episodes} episodes, {fmt(result.seconds, 3)} s{result.stopped ? " · stopped" : ""} · ⌘Z undoes Apply</span>
+              <span className="text-2xs text-text-tertiary">cost {fmt(result.start_cost)} → <b className="text-text-strong">{fmt(result.cost)}</b> in the training's scenarios{result.failed ? ` (${result.failed} failed)` : ""} · {result.episodes} episodes, {fmt(result.seconds, 3)} s{result.stopped ? " · stopped" : ""} · ⌘Z undoes Apply</span>
             </div>
-            <div className="text-2xs text-text-secondary">Validation, {result.validation.length} scenarios of its own: cost {fmt(mean(result.learned))} learned against {fmt(mean(result.baseline))} the baseline alone {result.judged ? ` · success ${ok(result.learned)} against ${ok(result.baseline)}` : ""}</div>
+            <div className="text-2xs text-text-secondary">Validation, {result.validation.length} scenarios of its own: cost {fmt(mean(result.learned))}{failed(result.learned)} learned against {fmt(mean(result.baseline))}{failed(result.baseline)} the baseline alone {result.judged ? ` · success ${ok(result.learned)} against ${ok(result.baseline)}` : ""}</div>
             <table className="w-full max-w-[52rem] border-collapse font-mono text-2xs">
               <thead><tr className="text-left text-text-tertiary"><th className="py-0.5 font-normal">scenario</th><th className="py-0.5 font-normal">learned</th><th className="py-0.5 font-normal">baseline</th></tr></thead>
               <tbody>

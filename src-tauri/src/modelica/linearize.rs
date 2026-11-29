@@ -78,6 +78,11 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         (format!("input Real learn__{w}{d};"), format!("{block}.{w} = learn__{w};"))
     }).chain([("input Real learn__epoch;".to_string(), format!("{block}.Epoch = learn__epoch;"))]).collect();
     let p = prepare_with(&items, dir, libs, false, &LinPlan { extra, ..Default::default() })?;
+    // ponytail: a training's sessions run the model alone; its SPICE blocks' circuits, run by
+    // ngspice beside a run, would stand still in them: refused, until a training co-simulates them
+    if let Some((inst, _)) = p.placed.first() {
+        return Err(format!("{inst} is a SPICE block: a diagram with SPICE blocks cannot be trained yet (their circuits run with ngspice beside a run, not in a training's runs)"));
+    }
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;

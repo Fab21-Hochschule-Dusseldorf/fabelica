@@ -95,9 +95,13 @@ pub const EXAMPLES: [(&str, &str); 40] = [
     ("LevelControlAnalogFilter", include_str!("../../examples/LevelControlAnalogFilter.mo")),
 ];
 
-/// The schematics of an example's SPICE blocks, (example, file, text) each: a block is a schematic
-/// of the diagram's folder, so they are written to the folder the example opens in.
-pub const EXAMPLE_BLOCKS: [(&str, &str, &str); 1] = [("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc"))];
+/// The files an example needs beside it, (example, file, text) each, written to the folder it
+/// opens in: its SPICE blocks' schematics (a block is a schematic of the diagram's folder), its
+/// project's settings (a learned controller's training task).
+pub const EXAMPLE_FILES: [(&str, &str, &str); 2] = [
+    ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
+    ("InvertedPendulum", "nomosim.json", include_str!("../../examples/nomosim.json")),
+];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
 /// (theme, name, title) each.
