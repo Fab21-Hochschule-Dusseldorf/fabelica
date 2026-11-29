@@ -864,13 +864,19 @@ pub fn step_time(id: u64, at: Option<f64>, dir: i32) -> Option<(f64, f64, f64)> 
     Some((step_in(t, at, dir)?, *t.first()?, *t.last()?))
 }
 
-/// The recorded time after `at` (`dir` > 0) or before it in `t` (ascending), from its end where there
-/// is no `at`; at either end, that end. A time a rounding off its sample is that sample.
+/// The recorded time after `at` (`dir` > 0) or before the sample shown at `at` (the last at or before
+/// it, as `sample` takes it) in `t` (ascending), from its end where there is no `at`; at either end,
+/// that end. A time a rounding off its sample is that sample; an event's samples of one time are one.
 fn step_in(t: &[f64], at: Option<f64>, dir: i32) -> Option<f64> {
     let (first, last) = (*t.first()?, *t.last()?);
     let now = at.unwrap_or(last);
     let eps = 1e-9 * now.abs().max(1.0);
-    Some(if dir > 0 { t.get(t.partition_point(|x| *x <= now + eps)).copied().unwrap_or(last) } else { t.partition_point(|x| *x < now - eps).checked_sub(1).map_or(first, |k| t[k]) })
+    if dir > 0 {
+        return Some(t.get(t.partition_point(|x| *x <= now + eps)).copied().unwrap_or(last));
+    }
+    let shown = t.partition_point(|x| *x <= now + eps).checked_sub(1).map_or(first, |k| t[k]);
+    let eps = 1e-9 * shown.abs().max(1.0);
+    Some(t.partition_point(|x| *x < shown - eps).checked_sub(1).map_or(first, |k| t[k]))
 }
 
 /// Whether run `id` is the one under way (another window's run is not this one's to steer).
@@ -1102,13 +1108,16 @@ mod at_time {
         assert_eq!(super::sample(&rec, Some(0.7), &[10.0]), Some(10.0));
     }
 
-    /// A playback's single steps: the recorded time after or before, from the end without a cursor,
-    /// kept at the ends; a time a rounding off its sample steps past it.
+    /// A playback's single steps: the recorded time after, or before the sample shown, from the end
+    /// without a cursor, kept at the ends; a time a rounding off its sample steps past it; an event's
+    /// two samples of one time one step.
     #[test]
     fn a_single_step_goes_to_the_recorded_time_after_or_before() {
         let t = [0.0, 0.02, 0.04, 0.06];
         let s = |at, dir| super::step_in(&t, at, dir);
-        assert_eq!([s(None, -1), s(None, 1), s(Some(0.02), 1), s(Some(0.03), 1), s(Some(0.03), -1), s(Some(0.0), -1), s(Some(0.020000000000000004), 1)], [Some(0.04), Some(0.06), Some(0.04), Some(0.04), Some(0.02), Some(0.0), Some(0.04)]);
+        assert_eq!([s(None, -1), s(None, 1), s(Some(0.02), 1), s(Some(0.03), 1), s(Some(0.03), -1), s(Some(0.0), -1), s(Some(0.020000000000000004), 1)], [Some(0.04), Some(0.06), Some(0.04), Some(0.04), Some(0.0), Some(0.0), Some(0.04)]);
+        let ev = [0.0, 0.5, 0.5, 1.0];
+        assert_eq!([super::step_in(&ev, Some(1.0), -1), super::step_in(&ev, Some(0.5), -1), super::step_in(&ev, Some(0.5), 1)], [Some(0.5), Some(0.0), Some(1.0)]);
         assert_eq!(super::step_in(&[], Some(1.0), 1), None);
     }
 }

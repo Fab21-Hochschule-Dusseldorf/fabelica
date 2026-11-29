@@ -731,7 +731,9 @@ export const Schematic = memo(function Schematic() {
   // (Simulate, Real time, a playback: what each connection shows of the run then, `lines.ts`: a Binary
   // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
   // scale over the run; asked as the symbols' values are)
-  const lineNames = useMemo(() => (animated && run ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))] : []), [animated, run, connShapes]);
+  // (by their text: a drag, an edit that names the same do not ask anew, nor scan the run's temperatures again)
+  const lineKey = animated && run ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))].join("\n") : "";
+  const lineNames = useMemo(() => (lineKey ? lineKey.split("\n") : []), [lineKey]);
   const [lineVals, setLineVals] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!run || !lineNames.length) return setLineVals({});
@@ -748,7 +750,8 @@ export const Schematic = memo(function Schematic() {
   // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
   // few seconds while it goes; a scan of all it recorded, not with each value)
   const paused = useS((s) => !!s.mo?.paused), pausedAt = useS((s) => (s.mo?.paused ? s.mo.t : null));
-  const temps = useMemo(() => (lineNames.length ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))] : []), [lineNames, connShapes]);
+  const tempKey = lineKey ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))].join("\n") : "";
+  const temps = useMemo(() => (tempKey ? tempKey.split("\n") : []), [tempKey]);
   const [heatRange, setHeatRange] = useState<[number, number]>();
   useEffect(() => {
     if (!run || !temps.length) return setHeatRange(undefined);

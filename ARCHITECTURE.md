@@ -517,7 +517,7 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
 1. Results played back in the diagram, the plot and 3D together (first: the 2D animation serves those
    who use nomosim without 3D, as a plant simulator for a PLC):
    - [x] a run played back with a timeline, pause and single steps (`Playback.tsx`: the recorded
-     steps `mo_times`, played at a speed, a slider);
+     steps `mo_step`, played at a speed, a slider);
    - [x] one time cursor for the diagram, the plot and the 3D view: the plot's cursor A once the run
      is over or paused (`cursorTime`, the store's `at`; `mo_pick`/`mo_values` at a time), sent to
      the plot's and the 3D view's windows of their own (`plot:cursor`, `3d:at`);

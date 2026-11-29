@@ -535,28 +535,36 @@ export function App() {
   // (the 3D view alone, in the diagram's place: the diagram's, not the Text view's, the icon's or Simulate's plot)
   const alone3d = moDoc && s.show3d && s.only3d && !view3dOut && s.view === "diagram" && !simOnly;
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
+  // (the time cursor with the plot's window: the diagram here shows the run at the one set there, and that
+  // window's follows this one's as the playback moves it. This window's is the cursor: each set there,
+  // numbered, is taken and answered with the number it took last (`ack`), so that the plot window keeps
+  // one of its own not yet taken over an answer to an older one, and two set at once end as one. Heard
+  // from the start, before that window can set one)
+  const cursorOut = useRef({ a: null as number | null, ack: 0 });
   useEffect(() => {
-    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
-    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot), void emitTo(plot, "plot:cursor", { t: timeA(useS.getState().plot), ack: 0 })); });
+    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`, c = cursorOut.current;
+    const hello = me.listen<string>("plot:hello", ({ payload }) => {
+      if (payload !== plot) return;
+      setPlotOut(true);
+      sendPlotState(plot);
+      c.a = timeA(useS.getState().plot);
+      void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack });
+    });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
-    return () => void Promise.all([hello, closed]).then((fs) => fs.forEach((f) => f()));
+    const cursor = me.listen<{ t: number | null; seq: number }>("plot:cursor", ({ payload: p }) => ((c.ack = p.seq), (c.a = p.t), setTimeA(p.t), void emitTo(plot, "plot:cursor", { t: p.t, ack: c.ack })));
+    return () => void Promise.all([hello, closed, cursor]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
     if (!plotOut) return;
-    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
+    const plot = `plot-${getCurrentWebviewWindow().label}`, c = cursorOut.current;
     // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
-    // time cursor as it moves here, by the playback, and as it is set there: the diagram here shows the
-    // run then. This window's is the cursor: each set there, numbered, is taken and answered with the
-    // number it took last (`ack`), so that the plot window keeps one of its own not yet taken over an
-    // answer to an older one, and two set at once, here and there, end as one)
-    let last = "", a = timeA(useS.getState().plot), ack = 0;
-    const cursor = me.listen<{ t: number | null; seq: number }>("plot:cursor", ({ payload: p }) => ((ack = p.seq), (a = p.t), setTimeA(p.t), void emitTo(plot, "plot:cursor", { t: p.t, ack })));
-    const moved = useS.subscribe((x) => {
+    // time cursor as it moves here)
+    let last = "";
+    return useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
-      if (timeA(x.plot) !== a) (a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: a, ack });
+      if (timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack });
     });
-    return () => (moved(), void cursor.then((f) => f()));
   }, [plotOut]);
 
   useEffect(() => {
