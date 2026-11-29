@@ -1136,13 +1136,22 @@ function Signals() {
   const { sim, mo, forced } = useS(useShallow((s) => ({ sim: s.sim, mo: s.mo, forced: s.forced })));
   const live = !!mo && !mo.done && mo.id === sim?.run?.id;
   const coupling = useS((s) => s.coupling);
+  // (a playback's cursor: the values then, as the diagram shows them; Set and By hand act on the run as it is)
+  const at = useS((s) => s.at), run = mo?.id === sim?.run?.id ? mo?.id : undefined, names = sim?.signals?.map((g) => g.name).join("\n");
+  const [atValues, setAtValues] = useState<(number | null)[] | null>(null);
+  useEffect(() => {
+    if (at == null || run == null || !names) return setAtValues(null);
+    let on = true;
+    void invoke<(number | null)[]>("mo_pick", { run, names: names.split("\n"), at }).then((v) => on && setAtValues(v), () => {});
+    return () => void (on = false);
+  }, [at, run, names]);
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
-      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal">Value</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
+      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={at == null ? undefined : "At the playback's time (the plot's cursor A)"}>{at == null ? "Value" : `Value at ${+at.toFixed(4)} s`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
         {sim.signals.map((g, k) => {
-          const v = mo?.id === sim.run?.id ? mo?.values[k] : undefined;
+          const v = atValues ? atValues[k] ?? undefined : mo?.id === sim.run?.id ? mo?.values[k] : undefined;
           return (
             <tr key={g.name}>
               <td className="text-text-strong">{g.name}</td>

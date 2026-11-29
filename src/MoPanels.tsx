@@ -403,10 +403,16 @@ export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean
   if (!can) return null;
   const on = forced != null;
   const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
+  // (held at the run's present value: a paused run's playback shows another time, which is not what goes on)
+  const force = async () => {
+    const id = useS.getState().mo?.id;
+    const now = id == null ? live : ((await invoke<(number | null)[]>("mo_pick", { run: id, names: [conn], at: null }).catch(() => []))[0] ?? live);
+    moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
+  };
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
-      <button type="button" aria-pressed={on} aria-label={`${on ? "Release" : "Force"} ${conn} by hand`} title={on ? "By hand: click for automatic again" : "Force by hand (manual mode)"}
-        onClick={() => moForce(conn, on ? null : boolean ? (live ? 1 : 0) : (live ?? 0))}
+      <button type="button" aria-pressed={on} aria-label={`${on ? "Release" : "Force"} ${conn} by hand`} title={on ? "By hand: click for automatic again" : "Force by hand (manual mode): held at the run's present value"}
+        onClick={() => (on ? moForce(conn, null) : void force())}
         className={cn("inline-flex h-4 w-4 items-center justify-center rounded-control", on ? "bg-status-warning text-surface-panel" : "text-text-tertiary hover:bg-surface-hover hover:text-text-strong")}>
         <Hand className="h-3 w-3" />
       </button>

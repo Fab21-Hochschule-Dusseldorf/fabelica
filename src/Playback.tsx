@@ -1,19 +1,22 @@
 // A Modelica run played back, once it is over or paused: its time cursor (the plot's cursor A, the
 // store's `at`), which the diagram's symbols, the faceplates and the 3D view show the run at, moved
 // by a timeline, played at a speed, paused, stepped from one recorded step to the next.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Pause, Play, StepBack, StepForward } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { setTimeA, useS } from "./store";
+import { siFixed } from "./spice";
 import { ToolbarButton } from "./ui/toolbar";
 
 const SPEEDS = [0.1, 0.5, 1, 2, 5, 10, 60, 600];
-const seconds = (t: number) => `${+t.toFixed(4)} s`;
+/** A time of the run, in seconds; one of a run shorter than 10 ms with a prefix (µs, ns). */
+const seconds = (t: number, end: number) => (end >= 1e-2 ? `${+t.toFixed(4)} s` : siFixed(t, "s", 4));
 
 export function Playback() {
   const { run, still, t, at } = useS(useShallow((s) => ({ run: s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null, still: !!s.mo && (s.mo.done || s.mo.paused), t: s.mo?.t ?? null, at: s.at })));
   const [span, setSpan] = useState<[number, number] | null>(null), [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1);
+  const steps = useRef<Promise<void>>(Promise.resolve());
   // (its first and last time once it is over or paused, again for each step a paused run makes; on again: not played)
   useEffect(() => {
     setPlaying(false);
@@ -39,10 +42,11 @@ export function Playback() {
   }, [playing, speed, span]);
   if (run == null || !still || !span) return null;
   const [t0, end] = span;
-  // (the recorded step after or before the cursor: the core's, which has the run's times)
+  // (the recorded step after or before the cursor: the core's, which has the run's times; quick clicks one
+  // after another, each from where the one before went)
   const step = (dir: 1 | -1) => {
     setPlaying(false);
-    void invoke<[number, number, number] | null>("mo_step", { run, at: useS.getState().at, dir }).then((r) => r && setTimeA(r[0]), () => {});
+    steps.current = steps.current.then(() => invoke<[number, number, number] | null>("mo_step", { run, at: useS.getState().at, dir })).then((r) => void (r && setTimeA(r[0])), () => {});
   };
   return (
     <div role="toolbar" aria-label="Playback" className="flex h-9 shrink-0 items-center gap-1 border-t border-border bg-surface-panel-head px-2">
@@ -51,7 +55,7 @@ export function Playback() {
       <ToolbarButton label="Step forward: the recorded step after" icon={<StepForward />} onClick={() => step(1)} />
       <input type="range" aria-label="Time" title="The run's time shown (the plot's cursor A)" min={t0} max={end} step="any" value={at ?? end}
         onChange={(e) => setTimeA(Number(e.target.value))} className="mx-2 min-w-0 flex-1 accent-[var(--selection)]" />
-      <span className="shrink-0 font-mono text-2xs text-text-secondary" title={at == null ? "No cursor: the run's end" : "The plot's cursor A"}>{seconds(at ?? end)} / {seconds(end)}</span>
+      <span className="shrink-0 font-mono text-2xs text-text-secondary" title={at == null ? "No cursor: the run's end" : "The plot's cursor A"}>{seconds(at ?? end, end)} / {seconds(end, end)}</span>
       <select aria-label="Playback speed" title="Playback speed: simulated time against the clock" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}
         className="ml-1 h-6 shrink-0 rounded-control border border-border-control bg-surface-panel px-1 font-mono text-2xs text-text">
         {SPEEDS.map((v) => <option key={v} value={v}>{v} ×</option>)}
