@@ -477,8 +477,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       dirty = true;
       if (byHand) return;
       const dir = new THREE.Vector3(...VIEWS[chosen.current === "auto" ? autoView(size.toArray(), zUp) : chosen.current](zUp)).normalize();
+      // (a scene of next to no size, its bodies all at one point: framed as 0.5 m across, as `thick` takes it)
+      const box = seen.clone().expandByScalar(Math.max(0, 0.25 - size.length() / 2));
       controls.target.copy(c);
-      camera.position.copy(c).addScaledVector(dir, Math.max(fitDistance(seen.min.toArray(), seen.max.toArray(), dir.toArray(), camera.up.toArray(), camera.fov, camera.aspect), 0.05));
+      camera.position.copy(c).addScaledVector(dir, Math.max(fitDistance(box.min.toArray(), box.max.toArray(), dir.toArray(), camera.up.toArray(), camera.fov, camera.aspect), 0.05));
     };
     reframe = () => void (!byHand && frame());
     toView.current = (v) => {
