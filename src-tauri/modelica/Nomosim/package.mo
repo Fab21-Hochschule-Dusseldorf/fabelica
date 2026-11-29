@@ -4790,11 +4790,10 @@ of the modeller. Increase nPorts to add an additional port.
           Interfaces.RealInput Baseline "The output of the controller it corrects" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
           Interfaces.RealOutput Y(start = 0) "Baseline + Residual, within YMin..YMax" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
           discrete Real Residual(start = 0) "The correction, -ResidualMax..ResidualMax, each cycle";
-          input Real Epoch "A training's episode: risen past 0.5, the network is computed anew at once";
         protected
           discrete Real x[NIn](each start = 0) "The observations as this cycle read them";
         equation
-          when {sample(0, Ts), Epoch > 0.5} then
+          when sample(0, Ts) then
             x = X;
             Residual = ResidualMax*squash(forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
           end when;

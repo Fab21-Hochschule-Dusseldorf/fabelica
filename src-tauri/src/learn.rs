@@ -344,9 +344,6 @@ pub struct Episode {
     pub why: Option<String>,
 }
 
-/// The training's input whose change makes the block compute anew (its twin's Epoch).
-const EPOCH: &str = "learn__epoch";
-
 /// A failed run's cost: worse than any that ran, whatever its cost (a candidate with one is ranked
 /// last; said as null, and the run as failed).
 const FAILED: f64 = f64::INFINITY;
@@ -374,35 +371,34 @@ struct Model {
     /// the variables read at each sample: the cost's, the limits', the success's
     reads: Vec<String>,
     step: f64,
+    /// where an episode starts: the diagram's StartTime
+    t0: f64,
     task: Task,
 }
 
 impl Model {
-    /// The model's inputs: the diagram's own at their start values, the weights, the episode (0 as
-    /// a session is made).
+    /// The model's inputs: the diagram's own at their start values, the weights.
     fn inputs(&self, theta: &[f64]) -> Vec<(String, f64)> {
-        self.others.iter().cloned().chain(self.names.iter().cloned().zip(theta.iter().copied())).chain([(EPOCH.to_string(), 0.0)]).collect()
+        self.others.iter().cloned().chain(self.names.iter().cloned().zip(theta.iter().copied())).collect()
     }
 
     fn session(&self, sc: &Scenario, theta: &[f64]) -> Result<rumoca_sim::SimulationSession, String> {
         let inputs = self.inputs(theta);
-        let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: self.task.episode, initial_inputs: inputs, param_overrides: sc.parameters.clone(), solver_mode: self.solver, max_wall_seconds: Some(120.0), ..Default::default() };
+        let opts = rumoca_sim::SimOptions { t_start: self.t0, t_end: self.t0 + self.task.episode, initial_inputs: inputs, param_overrides: sc.parameters.clone(), solver_mode: self.solver, max_wall_seconds: Some(120.0), ..Default::default() };
         modelica::session_from(&self.c, opts, sc.starts.clone())
     }
 
     /// A run of `s`, its weights `theta` set, from its start.
     fn episode(&self, s: &mut rumoca_sim::SimulationSession, theta: &[f64], fresh: bool) -> Result<Episode, String> {
-        // (a reset takes the session back to the inputs it was made with: the weights after it,
-        // and the episode 1, whose change computes the network anew at the start)
+        // (the session made anew with these weights, as a new one runs, its start's events too)
         if !fresh {
-            let set: Vec<(&str, f64)> = self.names.iter().map(|n| n.as_str()).zip(theta.iter().copied()).chain([(EPOCH, 1.0)]).collect();
-            s.reset(0.0).map_err(|e| e.to_string())?;
-            s.set_inputs(&set).map_err(|e| e.to_string())?;
+            let set: Vec<(&str, f64)> = self.names.iter().map(|n| n.as_str()).zip(theta.iter().copied()).collect();
+            s.reset_with_inputs(self.t0, &set).map_err(|e| e.to_string())?;
         }
         let task = &self.task;
         // (samples a step apart, the last at the episode's end)
         let n = (task.episode / self.step - 1e-9).ceil().max(1.0) as usize;
-        let time = |k: usize| (k as f64 * self.step).min(task.episode);
+        let time = |k: usize| self.t0 + (k as f64 * self.step).min(task.episode);
         let (mut cost, mut excess) = (0.0, 0.0f64);
         let mut last = vec![0.0; self.reads.len()];
         for k in 1..=n {
@@ -462,6 +458,12 @@ impl Drop for Owned {
 
 /// The trainings whose windows closed: not checked either, nobody reads their result.
 static CLOSED: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Training `of` stopped and not checked: nobody reads its result (its window opened another document).
+pub fn abandon(of: u64) {
+    CLOSED.lock().unwrap_or_else(|e| e.into_inner()).insert(of);
+    stop(of);
+}
 
 /// The trainings of window `label` stopped (it is closed).
 pub fn stop_window(label: &str) {
@@ -648,7 +650,8 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
     let block = Block::of(items, &task.block)?;
     let (c, others) = modelica::compile_learning(items, dir, libs, &block.inst, (block.nin, block.h1, block.h2))?;
     let text = modelica::write(items)?;
-    let step = task.step.filter(|s| *s > 0.0).unwrap_or_else(|| modelica::experiment(&text).1);
+    let (t0, _, interval) = modelica::experiment3(&text);
+    let step = task.step.filter(|s| *s > 0.0).unwrap_or(interval);
     let mut reads: Vec<String> = vec![];
     for v in task.cost.iter().map(|t| &t.variable).chain(task.limits.iter().map(|l| &l.variable)).chain(task.success.iter().map(|l| &l.variable)) {
         if v.trim().is_empty() {
@@ -659,7 +662,11 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         }
     }
     let theta0 = block.theta.clone().unwrap_or_else(|| vec![0.0; block.len()]);
-    let mut model = Model { c, others, solver: modelica::solver_mode(&text), names: vec![], reads, step, task: task.clone() };
+    // (full CMA-ES keeps an n×n covariance and decomposes it: past some thousand weights too much)
+    if block.len() > 2000 {
+        return Err(format!("{}: {} weights, more than a training takes (2000): fewer neurons (H1, H2) or observations", block.inst, block.len()));
+    }
+    let mut model = Model { c, others, solver: modelica::solver_mode(&text), names: vec![], reads, step, t0, task: task.clone() };
     // (the weights' inputs by the names the model gives them: `learn__W1[1,2]`, row-major)
     for (w, dims) in modelica::weight_shapes(block.nin, block.h1, block.h2) {
         let mut idx = vec![1usize; dims.len()];
@@ -680,14 +687,14 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         return Err(format!("a start value drawn without its state's name (from {} to {})", r.min, r.max));
     }
     if !task.starts.is_empty() {
-        let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: task.episode, initial_inputs: model.inputs(&theta0), solver_mode: model.solver, ..Default::default() };
-        let probe = rumoca_sim::eval_dae_at(&model.c.dae, &opts, &[], 0.0).map_err(|e| format!("the model's states: {e}"))?;
+        let opts = rumoca_sim::SimOptions { t_start: model.t0, t_end: model.t0 + task.episode, initial_inputs: model.inputs(&theta0), solver_mode: model.solver, ..Default::default() };
+        let probe = rumoca_sim::eval_dae_at(&model.c.dae, &opts, &[], model.t0).map_err(|e| format!("the model's states: {e}"))?;
         if let Some(r) = task.starts.iter().find(|r| !probe.state_names.contains(&r.name)) {
             return Err(format!("{}: no state of the model, its start value cannot be drawn (a state is a variable the model integrates; a parameter that sets one's start counts as none)", r.name));
         }
     }
     let mut s = model.session(first, &theta0).map_err(|e| format!("a run of its first scenario: {e}"))?;
-    s.advance_to(model.step.min(task.episode)).map_err(|e| format!("a run of its first scenario: {e}"))?;
+    s.advance_to(model.t0 + model.step.min(task.episode)).map_err(|e| format!("a run of its first scenario: {e}"))?;
     let got = s.selected_values(&model.reads).map_err(|e| e.to_string())?;
     if let Some(k) = got.iter().position(|v| v.is_none()) {
         return Err(format!("{}: not a variable of the model (a cost term's, a limit's or a success's)", model.reads[k]));
@@ -700,7 +707,9 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
 pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], task: &Task, of: u64, say: &dyn Fn(&Progress)) -> Result<Learned, String> {
     let t0 = std::time::Instant::now();
     let (model, block, theta0) = prepare(items, dir, libs, task)?;
-    let train_sc = scenarios(task, task.scenarios, task.seed);
+    // (nothing drawn: every scenario alike, one is enough, for the validation too)
+    let alike = task.starts.is_empty() && task.parameters.is_empty();
+    let train_sc = scenarios(task, if alike { 1 } else { task.scenarios }, task.seed);
     // (a candidate's runs: first how many failed, then the mean cost of those that ran; one that
     // ran in none, infinitely bad)
     let judge = |eps: &[Episode]| {
@@ -761,15 +770,24 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
         Ok(())
     })?;
     if CLOSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&of) {
-        return Err("its window was closed".into());
+        return Err("its window was closed, or another document opened".into());
     }
     // the validation: other scenarios, the weights found and the baseline alone (weights at 0)
-    let valid = scenarios(task, task.validation, task.seed.wrapping_add(0x9E37_79B9));
+    let valid = scenarios(task, if alike { 1 } else { task.validation }, task.seed.wrapping_add(0x9E37_79B9));
     let zero = vec![0.0; block.len()];
     let runs = with_pool(&model, &valid, |pool| pool.run(&[best.clone(), zero]));
     episodes += 2 * valid.len();
     let mut runs = runs.into_iter();
     Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost.1, failed: best_cost.0, start_cost, judged: !task.success.is_empty(), theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
+}
+
+/// A diagram's project's library folders, as its nomosim.json lists them (none: none).
+pub fn project_libraries(path: &std::path::Path) -> Vec<String> {
+    let read = || -> Option<Vec<String>> {
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path.parent()?.join("nomosim.json")).ok()?).ok()?;
+        Some(v.get("libraries")?.as_array()?.iter().filter_map(|l| l.as_str().map(str::to_string)).collect())
+    };
+    read().unwrap_or_default()
 }
 
 /// A diagram's training task as its project's nomosim.json keeps it (`learn`, by its file name).
@@ -827,11 +845,13 @@ mod tests {
     }
 
     /// A session made with one candidate's weights, reset and given another's, runs as a new
-    /// session made with the other's, its first cycle too: x' = Y from a correction of 0 (A) or
-    /// of tanh(2) (B, its output bias), Ts 0.1 s, sampled every 0.02 s.
+    /// session made with the other's, its first cycle too: x' = Y as a hold samples it, from a
+    /// correction of 0 (A) or of tanh(2) (B, its output bias), Ts 0.1 s, sampled every 0.02 s.
     #[test]
     fn a_reset_session_runs_as_a_new_one() {
-        let src = format!("model Hold\n  Real x(start = 0, fixed = true);\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 1, H2 = 1, ResidualMax = 1, Ts = 0.1) {PL};\nequation\n  net.X[1] = 1;\n  net.Baseline = 0;\n  der(x) = net.Y;\n  annotation(experiment(StopTime = 1, Interval = 0.02));\nend Hold;\n");
+        // (x integrates a hold that samples the block's output at the start: downstream of it,
+        // sampled logic sees the candidate's first value too)
+        let src = format!("model Hold\n  Real x(start = 0, fixed = true);\n  discrete Real held(start = 0, fixed = true);\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 1, H2 = 1, ResidualMax = 1, Ts = 0.1) {PL};\nequation\n  net.X[1] = 1;\n  net.Baseline = 0;\n  when sample(0, 0.1) then\n    held = net.Y;\n  end when;\n  der(x) = held;\n  annotation(experiment(StopTime = 1, Interval = 0.02));\nend Hold;\n");
         let t = task(r#"{"block": "net", "episode": 0.3, "step": 0.02, "cost": [{"variable": "x"}]}"#);
         let (model, block, _) = prepare(&crate::modelica::load(&src), None, &[], &t).unwrap_or_else(|e| panic!("{e}"));
         let a = vec![0.0; block.len()];

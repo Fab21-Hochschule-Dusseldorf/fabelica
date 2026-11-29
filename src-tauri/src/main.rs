@@ -1928,10 +1928,15 @@ async fn learn_train(window: tauri::Window, items: Vec<Item>, dir: Option<String
     blocking(move || learn::train(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &task, of, &|p| _ = tauri::Emitter::emit_to(&window, window.label(), "learn:progress", p))).await?
 }
 
-/// Training `of` stopped, at its next generation (also before it began).
+/// Training `of` stopped, at its next generation (also before it began); `abandon`: and not
+/// checked either, its result is not wanted (its window opened another document).
 #[tauri::command]
-fn learn_stop(of: u64) {
-    learn::stop(of);
+fn learn_stop(of: u64, abandon: Option<bool>) {
+    if abandon.unwrap_or(false) {
+        learn::abandon(of);
+    } else {
+        learn::stop(of);
+    }
 }
 
 /// The operator station's session with an APC process's server: its url, the session, its
@@ -2523,6 +2528,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         if mode == "--mo-learn" {
             // (its task: the project's nomosim.json, learn → the diagram's file name)
             let task = learn::task_of(&file)?;
+            // (its project's library folders too, as the app takes them)
+            let mut libs = libs.clone();
+            for l in lib_dirs(Some(learn::project_libraries(&file))) {
+                if !libs.contains(&l) {
+                    libs.push(l);
+                }
+            }
             // (stderr closed, a pipe's reader gone: the training goes on, unsaid)
             let say = |p: &learn::Progress| _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("generation {}/{}: best {:.6} (this one's best {:.6}, median {:.6}), step {:.4}, {} episodes, {:.0} s\n", p.generation, p.generations, p.best, p.gen_best, p.gen_median, p.sigma, p.episodes, p.seconds));
             let r = learn::train(&items, dir, &libs, &task, 0, &say)?;

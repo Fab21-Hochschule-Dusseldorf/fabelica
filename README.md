@@ -89,7 +89,7 @@ nomosim is young, and so is its Modelica engine. Know this before you depend on 
   above a tank's level) can slow a run by orders of magnitude; a step that does not return is ended
   after 30 seconds and said.
 - **Results are checked against one other tool, and one difference is open.** 38 of the examples (all
-  but the inverted pendulum) were compared with OpenModelica: all translate there, and the plants' steady and smooth behaviour
+  but the inverted pendulum and the circuit in a plant) were compared with OpenModelica: all translate there, and the plants' steady and smooth behaviour
   agrees to a thousandth of a signal's scale. The comparison found four defects of nomosim's at
   events and dead times; three are fixed since 0.2.11, one is open (a level that reaches an
   overflow's edge chatters for two seconds on the explicit solver). The manual's

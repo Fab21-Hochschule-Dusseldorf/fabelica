@@ -424,7 +424,7 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     annotation(Placement(transformation(origin = {-55, 20}, extent = {{-22, -22}, {22, 22}})));
   SwingUpAndBalance control "Swing-up, catch, LinearMPC, every 20 ms"
     annotation(Placement(transformation(origin = {55, 20}, extent = {{-25, -25}, {25, 25}})));
-  Nomosim.Automation.Learned.MLPController learned(NIn = 6, H1 = 8, H2 = 8, XScale = {0.5, 1, 1, 1, 5, 3}, ResidualMax = if UseLearned then 2 else 0, YMin = -10, YMax = 10, Ts = 0.02) "A learned correction of the swing-up's command, at most 2 V either way: its weights trained by nomosim on this diagram (Learn); it sees the cart's position and speed, the angle's sine and cosine, its speed and the energy"
+  Nomosim.Automation.Learned.MLPController learned(NIn = 6, H1 = 8, H2 = 8, XScale = {0.5, 1, 1, 1, 5, 3}, ResidualMax = if UseLearned then 2 else 0, YMin = -10, YMax = 10, Ts = 0.02, W1 = {{-0.468068, -0.229871, 1.57145, -0.338273, 1.85061, -1.93933}, {-0.317226, -2.10993, 0.851713, -0.661324, 0.908726, -0.627993}, {2.12753, 0.629753, 0.421156, -2.80028, -2.08935, -0.0181801}, {0.752274, -0.296401, 0.417033, -1.34662, -0.045102, -0.0352575}, {-0.572491, 1.93738, 0.741146, 0.0708335, 0.615983, -1.29753}, {-0.129113, -0.0819528, 1.25868, -1.18869, 0.867286, -1.12532}, {-0.236853, 0.982456, 3.30402, 0.887442, 0.374997, 0.471637}, {-0.626999, -2.13596, -0.0755833, -0.968147, 0.276286, -0.771648}}, B1 = {1.81941, -0.258518, -1.21197, 1.23877, 0.147142, -0.485178, -0.633355, -1.36016}, W2 = {{0.447126, -0.218509, -0.571254, 0.379346, -1.46385, -1.30508, 1.33305, -2.03223}, {-0.643579, 0.143244, 1.76521, -1.90816, 0.989912, -0.142167, -0.767913, -1.96898}, {-0.422687, -0.785669, -1.48737, 1.69826, -2.28664, -0.534357, 0.348663, -2.72217}, {-0.069943, -0.492541, 3.10758, -0.325688, -0.68677, 0.00240517, 1.47011, 0.554613}, {-1.1694, 1.46197, -0.823211, -1.04402, -0.551318, 0.467174, -2.27215, -0.787288}, {-0.725196, 0.996673, -0.019331, 0.359461, 1.01878, -0.740534, 0.0549658, 0.170477}, {1.13436, -0.912077, 0.317519, -0.558961, -0.24879, 0.455128, -2.45658, -0.663425}, {0.450552, 0.897134, 0.143481, -0.52381, -0.329671, -0.840425, 0.192592, 0.682468}}, B2 = {0.65298, 0.494735, 1.5002, -1.38966, 2.14442, 0.699132, -0.300845, 0.035101}, W3 = {1.05838, 1.41049, 2.54128, -1.64385, 0.442581, 0.857888, -1.04928, -0.41385}, B3 = -0.948848) "A learned correction of the swing-up's command, at most 2 V either way: its weights trained by nomosim on this diagram (Learn); it sees the cart's position and speed, the angle's sine and cosine, its speed and the energy"
     annotation(Placement(transformation(origin = {20, -100}, extent = {{-20, -12}, {20, 12}})));
   Modelica.Blocks.Math.Sin sinAngle annotation(Placement(transformation(origin = {-30, -88}, extent = {{-6, -6}, {6, 6}})));
   Modelica.Blocks.Math.Cos cosAngle annotation(Placement(transformation(origin = {-30, -108}, extent = {{-6, -6}, {6, 6}})));
@@ -467,16 +467,16 @@ equation
     annotation(Line(points = {{80, 0}, {95, 0}, {95, -80}, {100, -80}}, color = {37, 99, 235}));
   connect(control.LMPCActive, LMPCActive)
     annotation(Line(points = {{80, -5}, {90, -5}, {90, -100}, {100, -100}}, color = {37, 99, 235}));
-  connect(plant.Position, learned.X[1]);
-  connect(plant.Velocity, learned.X[2]);
-  connect(plant.Angle, sinAngle.u);
-  connect(plant.Angle, cosAngle.u);
-  connect(sinAngle.y, learned.X[3]);
-  connect(cosAngle.y, learned.X[4]);
-  connect(plant.AngularVelocity, learned.X[5]);
-  connect(control.Energy, learned.X[6]);
-  connect(control.SwingVoltage, learned.Baseline);
-  connect(learned.Y, control.SwingCommand);
+  connect(plant.Position, learned.X[1]) annotation(Line(points = {{-33, 33.25}, {-16, 33.25}, {-16, -94.625}, {-2, -94.625}}));
+  connect(plant.Velocity, learned.X[2]) annotation(Line(points = {{-33, 26.625}, {-12, 26.625}, {-12, -95.75}, {-2, -95.75}}));
+  connect(plant.Angle, sinAngle.u) annotation(Line(points = {{-33, 20}, {-31.5, 20}, {-31.5, -81}, {-40, -81}, {-40, -88}, {-37.25, -88}}));
+  connect(plant.Angle, cosAngle.u) annotation(Line(points = {{-33, 20}, {-31.5, 20}, {-31.5, -81}, {-40, -81}, {-40, -108}, {-37.25, -108}}));
+  connect(sinAngle.y, learned.X[3]) annotation(Line(points = {{-23.375, -88}, {-8, -88}, {-8, -97}, {-2, -97}}));
+  connect(cosAngle.y, learned.X[4]) annotation(Line(points = {{-23.375, -108}, {-8, -108}, {-8, -98.25}, {-2, -98.25}}));
+  connect(plant.AngularVelocity, learned.X[5]) annotation(Line(points = {{-33, 13.375}, {-4.5, 13.375}, {-4.5, -99.375}, {-2, -99.375}}));
+  connect(control.Energy, learned.X[6]) annotation(Line(points = {{80, 17.5}, {81.625, 17.5}, {81.625, -108.25}, {-4.5, -108.25}, {-4.5, -100.625}, {-2, -100.625}}));
+  connect(control.SwingVoltage, learned.Baseline) annotation(Line(points = {{80, 32.5}, {84, 32.5}, {84, -112}, {-12, -112}, {-12, -104.75}, {-2, -104.75}}));
+  connect(learned.Y, control.SwingCommand) annotation(Line(points = {{42, -100}, {44.5, -100}, {44.5, -6.625}, {28, -6.625}, {28, -5}, {30, -5}}));
   annotation(Diagram(coordinateSystem(extent = {{-125, -125}, {125, 95}})),
     experiment(StopTime = 30, Interval = 0.02));
 end InvertedPendulum;

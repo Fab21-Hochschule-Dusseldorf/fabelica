@@ -535,7 +535,7 @@ pub(crate) fn solver_mode(src: &str) -> rumoca_sim::SimSolverMode {
     }
 }
 
-pub(super) fn experiment3(src: &str) -> (f64, f64, f64) {
+pub fn experiment3(src: &str) -> (f64, f64, f64) {
     let e = experiment_of(src);
     let get = |n: &str| e.as_ref().and_then(|e| e.get(n)).and_then(V::num);
     let start = get("StartTime").unwrap_or(0.0);

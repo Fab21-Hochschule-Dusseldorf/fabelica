@@ -2306,12 +2306,8 @@ MLP_DESC = "A controller learned on its plant: a correction of another controlle
 # (the observations copied whole each cycle, then handed to the network: the C export takes a
 # discrete array as a function's argument, not an array of inputs)
 MLP_X = '      discrete Real x[NIn](each start = 0) "The observations as this cycle read them";\n'
-# (a training resets a session to the inputs it was made with, then sets a candidate's weights: an
-# input event at the start, at which Epoch's rise computes the network anew, so that the first
-# cycle has the candidate's weights too; Epoch is 0 as made, 1 as set)
 MLP_TRAINING = block("MLPTraining", "MLPController with its weights as inputs: what a training compiles once and runs with each candidate's weights",
-    mlp_decls(re.sub(r'parameter Real (\S+(?: \S+)?) = [^"]+ "', r'input Real \1 "', MLP_WEIGHTS)) + '      input Real Epoch "A training\'s episode: risen past 0.5, the network is computed anew at once";\n',
-    MLP_EQS.replace("Internal.", "").replace("when sample(0, Ts) then", "when {sample(0, Ts), Epoch > 0.5} then"), MLP_ICON, protected=MLP_X)
+    mlp_decls(re.sub(r'parameter Real (\S+(?: \S+)?) = [^"]+ "', r'input Real \1 "', MLP_WEIGHTS)), MLP_EQS.replace("Internal.", ""), MLP_ICON, protected=MLP_X)
 parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
     LEARNED_FUNCTIONS % "".join("  " + l if l.strip() else l for l in MLP_TRAINING.splitlines(True)),
     block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, MLP_ICON, protected=MLP_X),

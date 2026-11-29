@@ -40,6 +40,8 @@ A diagram with [SPICE blocks](spice-in-modelica.md) cannot be trained yet: their
 
 Click **Train**. nomosim compiles the diagram once, with the block's weights as inputs of the model, and makes a run session for each scenario on each core; each candidate's weights are set into them and the run started again, which costs a millisecond where compiling costs seconds. CMA-ES, an evolution strategy, draws the candidates of each generation around its mean, ranks them by their cost and moves the mean, its step and the shape of its distribution toward the better ones. It needs no gradient: saturation, friction, switching and events, which a plant is full of, do not stop it.
 
+![The Learn tab after a short training of the inverted pendulum's correction: the task on the left (episode, scenarios, generations, the cost's terms), the cost by generation on the right, best so far and each generation's median falling; under it Apply to the diagram, the cost from 0.835 to 0.346 in the training's scenarios, and the validation in 8 scenarios of its own, learned against the baseline alone](../img/learn/1-trained.png)
+
 The chart shows the best cost so far and each generation's median. **Stop** ends the training at its next generation; what it found so far is checked and shown.
 
 ## Read the result and apply it

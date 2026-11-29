@@ -15,7 +15,7 @@ import { useSize } from "./lib/useSize";
 import type { Item, LearnTask } from "./types";
 
 type Progress = { of: number; generation: number; generations: number; best: number; gen_best: number; gen_median: number; sigma: number; episodes: number; seconds: number };
-type Episode = { cost: number; excess: number; success: boolean; failed: boolean };
+type Episode = { cost: number; excess: number; success: boolean; failed: boolean; why?: string };
 type Learned = { block: string; theta: number[]; modifiers: [string, string][]; cost: number; failed: number; start_cost: number; history: Progress[]; validation: { starts: [string, number][]; parameters: [string, number][] }[]; learned: Episode[]; baseline: Episode[]; judged: boolean; episodes: number; seconds: number; stopped: boolean };
 
 /** The tab's state, kept while other tabs are shown. */
@@ -43,7 +43,8 @@ let tossed = 0;
 useS.subscribe((s, was) => {
   if (s.doc === was.doc || !training) return;
   tossed = training;
-  stopTraining();
+  useLearn.setState({ stopping: true });
+  void invoke("learn_stop", { of: training, abandon: true });
 });
 
 /** A task to start from: the first learned controller, its output as the cost. */
@@ -57,7 +58,7 @@ function setTask(task: LearnTask) {
 
 /** A number typed as text, taken when the field is left or Enter is pressed (0. and - on the way
  *  to 0.5 and -1 are no numbers yet); empty: none (the task's default). */
-function NumField({ value, onChange, label, disabled, w }: { value: number | null | undefined; onChange: (v: number | undefined) => void; label: string; disabled: boolean; w: string }) {
+function NumField({ value, onChange, label, disabled, w, int }: { value: number | null | undefined; onChange: (v: number | undefined) => void; label: string; disabled: boolean; w: string; int?: number }) {
   const shown = value == null || !Number.isFinite(value) ? "" : String(value);
   const [text, setText] = useState<string | null>(null);
   const take = () => {
@@ -65,7 +66,8 @@ function NumField({ value, onChange, label, disabled, w }: { value: number | nul
     const t = text.trim(), v = Number(t);
     setText(null);
     if (t === "") onChange(undefined);
-    else if (Number.isFinite(v)) onChange(v);
+    // (a count: a whole number, at least `int`)
+    else if (Number.isFinite(v)) onChange(int === undefined ? v : Math.max(int, Math.round(v)));
   };
   return <input aria-label={label} placeholder={label.split(": ").pop()} disabled={disabled} className={INPUT} style={{ width: w }} value={text ?? shown}
     onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => e.key === "Enter" && take()} />;
@@ -178,7 +180,7 @@ export function LearnPanel() {
           {([["episode", "Episode, s", task.episode], ["step", "Step, s", task.step], ["scenarios", "Scenarios", task.scenarios ?? 4], ["validation", "Validation", task.validation ?? 8], ["generations", "Generations", task.generations ?? 100], ["population", "Population (0: auto)", task.population ?? 0], ["sigma", "First step", task.sigma ?? 0.5], ["seed", "Seed", task.seed ?? 0]] as const).map(([k, label, v]) => (
             <label key={k} className="flex items-center gap-1">
               <span className="text-text-tertiary">{label}</span>
-              <NumField label={label} disabled={off} w="4.5rem" value={v} onChange={(x) => (k !== "episode" || x !== undefined) && edit({ [k]: x })} />
+              <NumField label={label} disabled={off} w="4.5rem" value={v} int={({ scenarios: 1, validation: 1, generations: 1, population: 0, seed: 0 } as Record<string, number>)[k]} onChange={(x) => (k !== "episode" || x !== undefined) && edit({ [k]: x })} />
             </label>
           ))}
         </div>
@@ -228,8 +230,8 @@ export function LearnPanel() {
                   return (
                     <tr key={k}>
                       <td className="py-0.5 text-text-tertiary">{[...sc.starts, ...sc.parameters].map(([n, v]) => `${n} ${fmt(v, 3)}`).join(", ") || `#${k + 1}`}</td>
-                      <td className="py-0.5 text-text-strong">{cell(result.learned[k])}</td>
-                      <td className="py-0.5">{cell(result.baseline[k])}</td>
+                      <td className="py-0.5 text-text-strong" title={result.learned[k].why}>{cell(result.learned[k])}</td>
+                      <td className="py-0.5" title={result.baseline[k].why}>{cell(result.baseline[k])}</td>
                     </tr>
                   );
                 })}
