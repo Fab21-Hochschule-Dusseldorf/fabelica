@@ -26,7 +26,9 @@ export function usePick(run: number | null, names: string[], going: boolean) {
     // (the cursor moved; a paused run's single step: its latest is another. Once for each: a change that
     // notifies twice, the cursor's plot and then its `at`, asks once)
     let at = useS.getState().at, t = useS.getState().mo?.t;
-    const moved = useS.subscribe((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()));
+    // (the store as it is now, not the state handed over: a change made in a listener before this one, the cursor's
+    // `at`, comes to the later listeners first, then the state from before it)
+    const moved = useS.subscribe(() => ((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 250) : undefined;
     return () => ((on = false), moved(), clearInterval(every));
   }, [run, names, going]);

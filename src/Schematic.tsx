@@ -753,7 +753,7 @@ export const Schematic = memo(function Schematic() {
     };
     get();
     let t = useS.getState().mo?.t;
-    const stepped = useS.subscribe((s) => !!s.mo?.paused && s.mo.t !== t && ((t = s.mo.t), get()));
+    const stepped = useS.subscribe(() => ((s) => !!s.mo?.paused && s.mo.t !== t && ((t = s.mo.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 3000) : undefined;
     return () => ((on = false), stepped(), clearInterval(every));
   }, [run, temps, going]);

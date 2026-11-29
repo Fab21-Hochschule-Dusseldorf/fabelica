@@ -60,7 +60,8 @@ function useMoValues(inst: string | null) {
     get();
     // (once for each cursor and each paused run's step: a change that notifies twice asks once)
     let at = useS.getState().at, t = useS.getState().mo?.t;
-    const moved = useS.subscribe((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()));
+    // (the store as it is now: see usePick)
+    const moved = useS.subscribe(() => ((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 500) : undefined;
     return () => ((on = false), moved(), clearInterval(every));
   }, [run, inst, going]);
@@ -195,7 +196,7 @@ function VarRow({ node, depth, values }: { node: VarNode; depth: number; values:
           <input type="checkbox" aria-label={`Plot ${node.full}`} checked={plotted} onChange={(e) => (e.target.checked ? void addTrace(node.full, node.full, unit) : removeTrace(node.full))} />
           <span className={cn("min-w-0 flex-1 truncate font-mono", plotted ? "text-text-strong" : "text-text-secondary")} title={node.full}>{node.name}</span>
           {v != null && <span className={cn("shrink-0 font-mono text-2xs tabular-nums", forced != null ? "text-status-warning" : "text-text")}>{shown(cursor == null ? forced ?? v : v, unit)}{unit && unit !== "\u200b" ? ` ${unit}` : ""}</span>}
-          {force && <Manual conn={node.full} boolean={force[1]} live={v} />}
+          {force && <Manual conn={node.full} boolean={force[1]} />}
         </div>
       ) : (
         <TreeRow depth={depth} open={open} onToggle={() => setOpen(!open)} title={node.full}>
@@ -405,20 +406,21 @@ function Field({ value, placeholder, onDone, label, disabled }: { value: string;
 /** A signal's hand control (manual mode): forced to a value typed or ticked here while the
  *  run goes; released, the model's or the PLC's again. Nothing where it cannot be forced (in no
  *  signal connection, no run going). */
-export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean; live: number | undefined }) {
+export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
   const forced = useS((s) => s.forced[conn]);
   const can = useS((s) => !!s.mo && !s.mo.done && s.mo.id === s.sim?.run?.id && forceTargets(s, conn).length > 0);
   if (!can) return null;
   const on = forced != null;
   const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
   // (held at the run's present value: a paused run's playback shows another time, which is not what goes on)
-  // (`live` is the one shown: without a cursor the present one, a value Set on a paused run too, which
-  // its record has only after its next step; with one, the cursor's: the present asked for, none to be
-  // had, nothing forced)
+  // (held at the run's present value, never the one shown, which is a playback's cursor's or not yet
+  // answered since it was cleared: a coupling signal's as the run reports it, a value Set on a paused run
+  // in it at once; any other as the run recorded it last. None to be had: nothing forced, said)
   const force = async () => {
-    const { mo, at } = useS.getState();
-    const now = at == null ? live : mo == null ? undefined : ((await invoke<(number | null)[]>("mo_pick", { run: mo.id, names: [conn], at: null }).catch(() => []))[0] ?? undefined);
-    if (now === undefined && at != null) return void message(`${conn} not forced: its present value could not be read. Clear the playback's cursor (a run going on clears it), then force it.`, { title: "nomosim" });
+    const s = useS.getState(), k = s.sim?.signals?.findIndex((g) => g.name === conn) ?? -1;
+    const signal = k >= 0 && s.mo && s.mo.id === s.sim?.run?.id ? s.mo.values[k] : undefined;
+    const now = signal ?? (s.mo ? ((await invoke<(number | null)[]>("mo_pick", { run: s.mo.id, names: [conn], at: null }).catch(() => []))[0] ?? undefined) : undefined);
+    if (now === undefined) return void message(`${conn} not forced: its present value could not be read.`, { title: "nomosim" });
     moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
   };
   return (
@@ -671,7 +673,7 @@ function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | 
               <span className="min-w-0 flex-1 truncate text-text-secondary" title={n}>{mine(n)}</span>
               <span className={cn("tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (cursor == null ? `by hand; the model: ${shown(v, units?.[n])}` : `by hand now: ${shown(f, units?.[n])}`) : undefined}>{shown(cursor == null ? f ?? v : v, units?.[n])}</span>
               {units?.[n] && <span className="text-2xs text-text-tertiary">{units[n]}</span>}
-              {boolean != null && <Manual conn={n} boolean={boolean} live={v} />}
+              {boolean != null && <Manual conn={n} boolean={boolean} />}
             </div>
           );
         })}

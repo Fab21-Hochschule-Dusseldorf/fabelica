@@ -57,3 +57,12 @@ export const xTickSpace = (lo: number, hi: number, dim: number, unit: string) =>
 };
 /** A tick label's decimals (dB, degrees): 2.5 → 1, 0.25 → 2, 20 → 0. */
 export const tickDecimals = (incr: number) => Math.max(0, -lastPlace(incr));
+
+const SPEEDS = [0.1, 0.5, 1, 2, 5, 10, 60, 600];
+/** The speeds a run of `span` seconds is played at: those that play it whole in a second to ten minutes,
+ *  of 1, 2, 5 × 10^k below 0.1 (a run of microseconds: at 1e-6 ×); none of those: 1 ×. */
+export function speedsFor(span: number) {
+  const small = [-9, -8, -7, -6, -5, -4, -3, -2].flatMap((k) => [1, 2, 5].map((m) => +(m * 10 ** k).toPrecision(1)));
+  const ok = [...small, ...SPEEDS].filter((v) => span / v >= 1 && span / v <= 600);
+  return ok.length ? ok : [1];
+}

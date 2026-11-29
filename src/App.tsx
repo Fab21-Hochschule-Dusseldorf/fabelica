@@ -571,7 +571,10 @@ export function App() {
     // time cursor as it moves here)
     let last = "";
     c.run = runState(useS.getState().mo);
-    return useS.subscribe((x) => {
+    // (the store as it is now, not the state handed over: a change made in a listener before this one, the cursor's
+    // `at`, comes to the later listeners first, then the state from before it)
+    return useS.subscribe(() => {
+      const x = useS.getState();
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
       // (the run's state changed: it cleared the cursor, a new epoch, sent though the cursor was clear
@@ -1176,7 +1179,7 @@ function Signals() {
                   : <input aria-label={`Set ${g.name}`} defaultValue={now ?? 0} key={`${sim.run?.id}${now == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
                       onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
               </td>
-              <td>{live && <Manual conn={g.name} boolean={g.boolean} live={now} />}</td>
+              <td>{live && <Manual conn={g.name} boolean={g.boolean} />}</td>
             </tr>
           );
         })}
