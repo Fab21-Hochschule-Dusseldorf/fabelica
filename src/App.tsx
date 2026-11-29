@@ -30,7 +30,7 @@ import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
 import { View3D } from "./View3D";
-import { Playback } from "./Playback";
+import { Playback, runTime } from "./Playback";
 import { useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
@@ -1148,10 +1148,11 @@ function Signals() {
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
-      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={at == null ? undefined : "At the playback's time (the plot's cursor A)"}>{at == null ? "Value" : `Value at ${+at.toFixed(4)} s`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
+      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={at == null ? undefined : "At the playback's time (the plot's cursor A)"}>{at == null ? "Value" : `Value at ${runTime(at, mo?.t ?? at)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
         {sim.signals.map((g, k) => {
-          const v = atValues ? atValues[k] ?? undefined : mo?.id === sim.run?.id ? mo?.values[k] : undefined;
+          // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
+          const now = mo?.id === sim.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = atValues ? undefined : forced[g.name];
           return (
             <tr key={g.name}>
               <td className="text-text-strong">{g.name}</td>
@@ -1159,14 +1160,14 @@ function Signals() {
               <td className="text-text-secondary">{signalKind(g)}</td>
               <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
               {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
-              <td className={cn("w-28 text-right tabular-nums", forced[g.name] != null ? "text-status-warning" : "text-text-strong")} title={forced[g.name] != null ? "by hand" : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(forced[g.name] ?? v)}</td>
+              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? "by hand" : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(f ?? v)}</td>
               <td>
                 {g.input && live && (g.boolean
-                  ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!v} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
-                  : <input aria-label={`Set ${g.name}`} defaultValue={v ?? 0} key={`${sim.run?.id}${v == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
+                  ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
+                  : <input aria-label={`Set ${g.name}`} defaultValue={now ?? 0} key={`${sim.run?.id}${now == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
                       onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
               </td>
-              <td>{live && <Manual conn={g.name} boolean={g.boolean} live={v} />}</td>
+              <td>{live && <Manual conn={g.name} boolean={g.boolean} live={now} />}</td>
             </tr>
           );
         })}

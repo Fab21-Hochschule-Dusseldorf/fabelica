@@ -177,7 +177,8 @@ function VarRow({ node, depth, values }: { node: VarNode; depth: number; values:
   const plotted = useS((s) => s.traces.some((t) => t.expr === node.full));
   const unit = useS((s) => s.sim?.units?.[node.full] ?? "");
   const force = useS((s) => s.sim?.forces?.find((f) => f[0] === node.full));
-  const forced = useS((s) => s.forced[node.full]);
+  // (a force is the run's present: at a playback's cursor, the value then)
+  const forced = useS((s) => (s.at == null ? s.forced[node.full] : undefined));
   const v = values.get(node.full);
   return (
     <>
@@ -404,9 +405,11 @@ export function Manual({ conn, boolean, live }: { conn: string; boolean: boolean
   const on = forced != null;
   const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
   // (held at the run's present value: a paused run's playback shows another time, which is not what goes on)
+  // (`live` is the one shown, the cursor's while there is one: no present value to be had then, nothing forced)
   const force = async () => {
-    const id = useS.getState().mo?.id;
-    const now = id == null ? live : ((await invoke<(number | null)[]>("mo_pick", { run: id, names: [conn], at: null }).catch(() => []))[0] ?? live);
+    const { mo, at } = useS.getState(), fallback = at == null ? live : undefined;
+    const now = mo == null ? fallback : ((await invoke<(number | null)[]>("mo_pick", { run: mo.id, names: [conn], at: null }).catch(() => []))[0] ?? fallback);
+    if (now === undefined && at != null) return;
     moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
   };
   return (
@@ -631,7 +634,7 @@ function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | 
     const it = s.items.find((x): x is Extract<Item, { t: "sym" }> => x.t === "sym" && x.attrs.InstName === inst);
     return { it, def: it ? defOf(s.lib, it) : undefined, units: s.sim?.units };
   }));
-  const values = useMoValues(inst), forced = useS((s) => s.forced), forces = useS((s) => s.sim?.forces);
+  const values = useMoValues(inst), forced = useS((s) => s.forced), forces = useS((s) => s.sim?.forces), cursor = useS((s) => s.at);
   const drag = useRef<{ x: number; y: number; at: [number, number] } | null>(null);
   if (!it || !at) return null;
   const mine = (n: string) => (n === inst ? inst : n.slice(inst.length + 1));
@@ -652,7 +655,7 @@ function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | 
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {values.map(([n, v]) => {
           // (forced by hand: a signal connector, or a value the part's class binds, `tank.level`)
-          const d = dir.get(mine(n).split(".")[0]), boolean = signal.get(mine(n)) ?? forces?.find((x) => x[0] === n)?.[1], f = forced[n];
+          const d = dir.get(mine(n).split(".")[0]), boolean = signal.get(mine(n)) ?? forces?.find((x) => x[0] === n)?.[1], f = cursor == null ? forced[n] : undefined;
           return (
             <div key={n} className={cn("flex items-center gap-2 px-2 py-0.5 font-mono", f != null && "bg-status-warning-soft")}>
               <span className="w-3 text-text-tertiary">{d ? ARROW[d] : ""}</span>

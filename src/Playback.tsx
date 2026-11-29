@@ -10,8 +10,8 @@ import { siFixed } from "./spice";
 import { ToolbarButton } from "./ui/toolbar";
 
 const SPEEDS = [0.1, 0.5, 1, 2, 5, 10, 60, 600];
-/** A time of the run, in seconds; one of a run shorter than 10 ms with a prefix (µs, ns). */
-const seconds = (t: number, end: number) => (end >= 1e-2 ? `${+t.toFixed(4)} s` : siFixed(t, "s", 4));
+/** A time of the run, in seconds; one of a run shorter than 10 ms (its `end`) with a prefix (µs, ns). */
+export const runTime = (t: number, end: number) => (end >= 1e-2 ? `${+t.toFixed(4)} s` : siFixed(t, "s", 4));
 
 export function Playback() {
   const { run, still, t, at } = useS(useShallow((s) => ({ run: s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null, still: !!s.mo && (s.mo.done || s.mo.paused), t: s.mo?.t ?? null, at: s.at })));
@@ -55,7 +55,7 @@ export function Playback() {
       <ToolbarButton label="Step forward: the recorded step after" icon={<StepForward />} onClick={() => step(1)} />
       <input type="range" aria-label="Time" title="The run's time shown (the plot's cursor A)" min={t0} max={end} step="any" value={at ?? end}
         onChange={(e) => setTimeA(Number(e.target.value))} className="mx-2 min-w-0 flex-1 accent-[var(--selection)]" />
-      <span className="shrink-0 font-mono text-2xs text-text-secondary" title={at == null ? "No cursor: the run's end" : "The plot's cursor A"}>{seconds(at ?? end, end)} / {seconds(end, end)}</span>
+      <span className="shrink-0 font-mono text-2xs text-text-secondary" title={at == null ? "No cursor: the run's end" : "The plot's cursor A"}>{runTime(at ?? end, end)} / {runTime(end, end)}</span>
       <select aria-label="Playback speed" title="Playback speed: simulated time against the clock" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}
         className="ml-1 h-6 shrink-0 rounded-control border border-border-control bg-surface-panel px-1 font-mono text-2xs text-text">
         {SPEEDS.map((v) => <option key={v} value={v}>{v} ×</option>)}
