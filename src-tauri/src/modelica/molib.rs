@@ -783,16 +783,19 @@ impl MoLib {
 
     /// What a run of model `src` (its class `scope`) asks of its compile for the parts of a 3D look
     /// in it ([ShapeAsks]), the model's text read first, before the folder's file of its name.
-    pub(super) fn shape_asks(&self, src: &str, scope: &str) -> ShapeAsks {
+    /// `own`: the document's own file, saved or not (an example the start page opens in a folder,
+    /// unwritten): where its classes' looks are beside it, the file there or not.
+    pub(super) fn shape_asks(&self, src: &str, scope: &str, own: Option<&std::path::Path>) -> ShapeAsks {
         let mut lib = MoLib::new(&[("diagram".into(), src.to_string())]);
         let at = lib.defs.len();
         lib.defs.extend(self.defs.iter().cloned());
         lib.msl = self.msl.map(|m| m + at);
         lib.paths = self.paths.clone();
-        // (the diagram's own file, saved in its folder: where a look of its own is beside it)
+        // (the diagram's own file, in its folder: where a look of its own, its inner classes' too, is
+        // beside it; one saved there, else the one it is to be, `own`)
         // (it parsed: else the first is the bundled library's, its resources not to be looked for there)
-        if let (Some(d), Some(p)) = (lib.defs.first().filter(|_| at == 1), self.file_of(scope)) {
-            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, p.clone());
+        if let (Some(d), Some(p)) = (lib.defs.first().filter(|_| at == 1), self.file_of(scope).cloned().or_else(|| own.map(|o| o.to_path_buf()))) {
+            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, p);
         }
         let (mut found, mut world) = (vec![], None);
         // (the model's own look first: its parts at its components' frames, `body2.frame_a`)

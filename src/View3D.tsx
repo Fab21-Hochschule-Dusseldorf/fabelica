@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { addTrace, commit, docDir, openClass, openFaceplate, useS } from "./store";
+import { addTrace, commit, dirOf, docDir, openClass, openFaceplate, useS } from "./store";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
 import { moScope } from "./geom";
@@ -124,7 +124,8 @@ const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREF
 
 /** A class's look alone at its start, as `mo_look_preview` makes it (`slot`: whose: one run each). */
 export async function lookPreview(cls: string, mods: string, slot: number, own = false, scope = ""): Promise<Preview3D> {
-  const { libraries } = useS.getState(), dir = docDir();
+  // (the folder a run takes, an example's the start page opens there unwritten too: its looks' files there)
+  const { libraries, path } = useS.getState(), dir = dirOf(path);
   const [id, names, shapes, up, note] = await invoke<[number, string[], NonNullable<Sim["shapes"]>, number[] | null, string]>("mo_look_preview", { class: cls, scope, mods, slot, dir, libraries });
   return { id, names: names.map(bare), shapes: shapes.map((x) => ({ ...x, inst: bare(x.inst) })), up, note, own, prefix: PREFIX };
 }
@@ -133,7 +134,7 @@ export async function lookPreview(cls: string, mods: string, slot: number, own =
  *  them, its parts' within it too); one that does not run alone, a part's class with its frame_a open:
  *  as a model of it alone mounted on a World (`lookPreview`). */
 export async function docPreview(slot: number, live: () => boolean = () => true): Promise<Preview3D> {
-  const { items, libraries } = useS.getState(), dir = docDir();
+  const { items, libraries, path } = useS.getState(), dir = dirOf(path);
   try {
     const [id, names, shapes, up, note] = await invoke<[number, string[], NonNullable<Sim["shapes"]>, number[] | null, string]>("mo_doc_preview", { items, slot, dir, libraries });
     return { id, names, shapes, up, note, own: true, prefix: "" };

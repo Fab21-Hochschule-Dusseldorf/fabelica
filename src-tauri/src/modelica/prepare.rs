@@ -657,7 +657,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // where there is no such part, nothing: what any other model compiles is as it was. Asked of the
     // diagram as written, `within` its package and its parts of their own classes, not the forceable
     // copies, which extend them: the same names)
-    let mut shaped = if force && !library { all.shape_asks(text0.trim_start_matches('\u{feff}'), &scope0) } else { ShapeAsks::default() };
+    // (its own file, saved or not: `Name.mo` in its folder, as a run's compile takes it)
+    let own = dir.map(|d| d.join(format!("{}.mo", scope0.rsplit('.').next().unwrap_or(&scope0))));
+    let mut shaped = if force && !library { all.shape_asks(text0.trim_start_matches('\u{feff}'), &scope0, own.as_deref()) } else { ShapeAsks::default() };
     // (compiled without its parts' asks, `plain`: the World's up kept, `shape3d__n`, the view upright; where
     // that was all it asked, `st.arm.world.n` of an Arm redeclared one of no World: none)
     if plan.plain {

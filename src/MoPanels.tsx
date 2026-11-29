@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, docDir, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
 import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
@@ -300,8 +300,8 @@ function ModelLook() {
     const m = [...bare.slice(after).matchAll(/__nomosim\s*\([\s\S]*?\bshape3d\s*\(/g)].pop(), at = m ? after + m.index + m[0].length : -1;
     return m ? /\bfile\s*=\s*"([^"]+)"/.exec(text.slice(at, at + modParts(bare.slice(at - 1)).args.length))?.[1] : undefined;
   }, [items]);
-  // (beside the model saved; one not saved yet has no folder: its file as named)
-  const dir = path ? docDir() : null;
+  // (beside the model, in the folder a run takes, an example's unwritten too; one of no folder: its file as named)
+  const dir = dirOf(path);
   const at = !file || file.startsWith("modelica://") || !dir ? file : /^(\/|[A-Za-z]:[\\/])/.test(file) ? file : `${dir.replace(/[\\/]$/, "")}/${file}`;
   const [there, setThere] = useState(true);
   useEffect(() => {
