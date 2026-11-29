@@ -76,7 +76,7 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     let extra = shapes.iter().map(|(w, dims)| {
         let d = if dims.is_empty() { String::new() } else { format!("[{}]", dims.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")) };
         (format!("input Real learn__{w}{d};"), format!("{block}.{w} = learn__{w};"))
-    }).collect();
+    }).chain([("input Real learn__epoch;".to_string(), format!("{block}.Epoch = learn__epoch;"))]).collect();
     let p = prepare_with(&items, dir, libs, false, &LinPlan { extra, ..Default::default() })?;
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);

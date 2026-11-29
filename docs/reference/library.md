@@ -3184,6 +3184,8 @@ In the group `Nomosim.Automation`: The drives of valves and pumps (Drives), cont
 
 `Nomosim.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
+See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |

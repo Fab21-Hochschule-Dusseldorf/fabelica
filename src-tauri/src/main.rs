@@ -1538,6 +1538,7 @@ fn forget_window(app: &tauri::AppHandle, label: &str) {
     // ponytail: their counts stay, a few bytes per closed window (gone, a stopped run would go on)
     ngspice::halt(label);
     sweep_gen(label, true);
+    learn::stop_window(label);
     // (these wait for a recovery write, a symbol lookup on the disk: not on the main thread)
     let (app, l) = (app.clone(), label.to_string());
     let mine = { let mut o = MO_OWNER.lock().unwrap_or_else(|e| e.into_inner()); o.iter().position(|(l, ..)| l == label).map(|k| o.remove(k)) };
@@ -1914,6 +1915,8 @@ fn ident_stop(fit: u64) {
 /// to the window).
 #[tauri::command]
 async fn learn_train(window: tauri::Window, items: Vec<Item>, dir: Option<String>, libraries: Option<Vec<String>>, task: learn::Task, of: u64) -> Result<learn::Learned, String> {
+    // (its window's: closed, the training stops)
+    let _mine = learn::Owned::new(window.label(), of);
     blocking(move || learn::train(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &task, of, &|p| _ = tauri::Emitter::emit_to(&window, window.label(), "learn:progress", p))).await?
 }
 
@@ -2512,7 +2515,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         if mode == "--mo-learn" {
             // (its task: the project's nomosim.json, learn → the diagram's file name)
             let task = learn::task_of(&file)?;
-            let say = |p: &learn::Progress| eprintln!("generation {}/{}: best {:.6} (this one's best {:.6}, median {:.6}), step {:.4}, {} episodes, {:.0} s", p.generation, p.generations, p.best, p.gen_best, p.gen_median, p.sigma, p.episodes, p.seconds);
+            // (stderr closed, a pipe's reader gone: the training goes on, unsaid)
+            let say = |p: &learn::Progress| _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("generation {}/{}: best {:.6} (this one's best {:.6}, median {:.6}), step {:.4}, {} episodes, {:.0} s\n", p.generation, p.generations, p.best, p.gen_best, p.gen_median, p.sigma, p.episodes, p.seconds));
             let r = learn::train(&items, dir, &libs, &task, 0, &say)?;
             if flags.iter().any(|f| f == "--write") {
                 let block = learn::Block::of(&items, &task.block)?;

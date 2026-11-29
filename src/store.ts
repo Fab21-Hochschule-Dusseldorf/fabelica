@@ -257,7 +257,15 @@ async function readProject(path: string | null): Promise<Pick<State, "coupling" 
   const dir = isModelicaDoc(path) ? dirOf(path) : null;
   if (!dir) return { coupling: savedCoupling(), snapshots: [], libraries: [], learn: null };
   const f = await projectFile(dir), mine = f.snapshots[fileName(path)], task = f.learn[fileName(path)];
-  return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: task && typeof task === "object" && !Array.isArray(task) ? (task as LearnTask) : null };
+  return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: learnTask(task) };
+}
+/** A training task as nomosim.json has it, if it is one (written by hand: its lists lists, its
+ *  block and episode there; else none, the Learn tab starts a task anew). */
+function learnTask(t: unknown): LearnTask | null {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+  const o = t as Record<string, unknown>;
+  const lists = ["cost", "limits", "success", "starts", "parameters"].every((k) => (k === "cost" ? Array.isArray(o[k]) : o[k] === undefined || Array.isArray(o[k])));
+  return lists && typeof o.block === "string" && typeof o.episode === "number" ? (o as LearnTask) : null;
 }
 /** A project folder's nomosim.json as written (none, damaged or not ours: empty) and its parts,
  *  each as far as it is what it should be. */

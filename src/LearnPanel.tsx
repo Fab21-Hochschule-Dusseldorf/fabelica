@@ -4,7 +4,7 @@
 // diagram's file name; the training runs the diagram compiled once, each candidate's weights set
 // into sessions kept per scenario; the result is checked on scenarios of their own against the
 // baseline alone; Apply writes the weights into the block's parameters.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -14,13 +14,13 @@ import { Chart } from "./LinearPanel";
 import { useSize } from "./lib/useSize";
 import type { Item, LearnTask } from "./types";
 
-type Progress = { generation: number; generations: number; best: number; gen_best: number; gen_median: number; sigma: number; episodes: number; seconds: number };
+type Progress = { of: number; generation: number; generations: number; best: number; gen_best: number; gen_median: number; sigma: number; episodes: number; seconds: number };
 type Episode = { cost: number; excess: number; success: boolean; failed: boolean };
-type Learned = { block: string; theta: number[]; modifiers: [string, string][]; cost: number; start_cost: number; history: Progress[]; validation: { starts: [string, number][]; parameters: [string, number][] }[]; learned: Episode[]; baseline: Episode[]; episodes: number; seconds: number; stopped: boolean };
+type Learned = { block: string; theta: number[]; modifiers: [string, string][]; cost: number; start_cost: number; history: Progress[]; validation: { starts: [string, number][]; parameters: [string, number][] }[]; learned: Episode[]; baseline: Episode[]; judged: boolean; episodes: number; seconds: number; stopped: boolean };
 
 /** The tab's state, kept while other tabs are shown. */
-export const useLearn = create<{ busy: boolean; error: string; progress: Progress[]; result: Learned | null; resultOn: Item[] | null; doc: number }>(() => ({
-  busy: false, error: "", progress: [], result: null, resultOn: null, doc: -1,
+export const useLearn = create<{ busy: boolean; stopping: boolean; error: string; progress: Progress[]; result: Learned | null; resultOn: Item[] | null; doc: number }>(() => ({
+  busy: false, stopping: false, error: "", progress: [], result: null, resultOn: null, doc: -1,
 }));
 
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
@@ -30,14 +30,20 @@ const MLP = /(^|\.)Learned\.MLPController$/;
 
 /** The window's training going: its number, by which the core stops it (none: 0). */
 let training = 0;
+/** Stop: the training ends at its next generation, and what it found is checked and shown; busy
+ *  until the core has answered (a training's validation still runs: no second one beside it). */
 function stopTraining() {
-  const n = training;
-  training = 0;
-  useLearn.setState({ busy: false });
-  if (n) void invoke("learn_stop", { of: n });
+  if (!training) return;
+  useLearn.setState({ stopping: true });
+  void invoke("learn_stop", { of: training });
 }
-// (another document: its training stopped, whichever tab is shown)
-useS.subscribe((s, was) => void (s.doc !== was.doc && training && stopTraining()));
+// (another document: its training stopped and its result not this one's, whichever tab is shown)
+useS.subscribe((s, was) => {
+  if (s.doc === was.doc || !training) return;
+  void invoke("learn_stop", { of: training });
+  training = 0;
+  useLearn.setState({ busy: false, stopping: false });
+});
 
 /** A task to start from: the first learned controller, its output as the cost. */
 const fresh = (block: string): LearnTask => ({ block, episode: 10, cost: [{ variable: `${block}.Y`, target: 0, weight: 1 }], limits: [], success: [], starts: [], parameters: [], scenarios: 4, validation: 8, generations: 100, population: 0, sigma: 0.5, seed: 0 });
@@ -46,6 +52,22 @@ const fresh = (block: string): LearnTask => ({ block, episode: 10, cost: [{ vari
 function setTask(task: LearnTask) {
   useS.setState({ learn: task });
   saveProject("learn");
+}
+
+/** A number typed as text, taken when the field is left or Enter is pressed (0. and - on the way
+ *  to 0.5 and -1 are no numbers yet); empty: none (the task's default). */
+function NumField({ value, onChange, label, disabled, w }: { value: number | null | undefined; onChange: (v: number | undefined) => void; label: string; disabled: boolean; w: string }) {
+  const shown = value == null || !Number.isFinite(value) ? "" : String(value);
+  const [text, setText] = useState<string | null>(null);
+  const take = () => {
+    if (text === null) return;
+    const t = text.trim(), v = Number(t);
+    setText(null);
+    if (t === "") onChange(undefined);
+    else if (Number.isFinite(v)) onChange(v);
+  };
+  return <input aria-label={label} placeholder={label.split(": ").pop()} disabled={disabled} className={INPUT} style={{ width: w }} value={text ?? shown}
+    onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => e.key === "Enter" && take()} />;
 }
 
 type Col = { key: string; label: string; num?: boolean; w: string };
@@ -59,11 +81,12 @@ function Rows<T extends Record<string, unknown>>({ title, rows, cols, blank, onC
       </div>
       {rows.map((r, k) => (
         <div key={k} className="mb-0.5 flex items-center gap-1">
-          {cols.map((c) => (
-            <input key={c.key} aria-label={`${title} ${k + 1}: ${c.label}`} placeholder={c.label} disabled={disabled} className={INPUT} style={{ width: c.w }}
-              value={r[c.key] == null ? "" : String(r[c.key])}
-              onChange={(e) => onChange(rows.map((x, j) => (j === k ? { ...x, [c.key]: c.num ? (e.target.value.trim() === "" ? null : Number(e.target.value)) : e.target.value } : x)))} />
-          ))}
+          {cols.map((c) => c.num
+            ? <NumField key={c.key} label={`${title} ${k + 1}: ${c.label}`} disabled={disabled} w={c.w} value={r[c.key] as number | undefined}
+                onChange={(v) => onChange(rows.map((x, j) => { if (j !== k) return x; const { [c.key]: _, ...rest } = x; return (v === undefined ? rest : { ...rest, [c.key]: v }) as T; }))} />
+            : <input key={c.key} aria-label={`${title} ${k + 1}: ${c.label}`} placeholder={c.label} disabled={disabled} className={INPUT} style={{ width: c.w }}
+                value={r[c.key] == null ? "" : String(r[c.key])}
+                onChange={(e) => onChange(rows.map((x, j) => (j === k ? { ...x, [c.key]: e.target.value } : x)))} />)}
           <button type="button" aria-label={`Remove ${title} ${k + 1}`} disabled={disabled} className="px-1 text-text-tertiary hover:text-status-danger disabled:opacity-40" onClick={() => onChange(rows.filter((_, j) => j !== k))}>×</button>
         </div>
       ))}
@@ -74,7 +97,7 @@ function Rows<T extends Record<string, unknown>>({ title, rows, cols, blank, onC
 export function LearnPanel() {
   const items = useS((s) => (s.view === "icon" && s.icon ? s.icon.stash.items : s.items)), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
   const stored = useS((s) => s.learn);
-  const { busy, error, progress, result, resultOn } = useLearn();
+  const { busy, stopping, error, progress, result, resultOn } = useLearn();
   const area = useRef<HTMLDivElement>(null), size = useSize(area);
   const doc = useS((s) => s.doc);
   useEffect(() => {
@@ -83,15 +106,20 @@ export function LearnPanel() {
   }, [doc]);
   const blocks = items.flatMap((it) => (it.t === "sym" && MLP.test(it.sym) && it.attrs.InstName ? [it.attrs.InstName] : []));
   const task = stored ?? (blocks.length ? fresh(blocks[0]) : null);
-  const edit = (patch: Partial<LearnTask>) => task && setTask({ ...task, ...patch });
-  const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
+  // (a field emptied: its key left out, the task's default then)
+  const edit = (patch: Partial<LearnTask>) => {
+    if (!task) return;
+    const next: Record<string, unknown> = { ...task, ...patch };
+    for (const k of Object.keys(patch)) if (next[k] === undefined) delete next[k];
+    setTask(next as LearnTask);
+  };
 
   const train = async () => {
     if (!task || useLearn.getState().busy) return;
     const me = (training = 1 + Math.floor(Math.random() * 2 ** 52));
     const doc = useS.getState().doc, mine = () => training === me && useS.getState().doc === doc;
-    useLearn.setState({ busy: true, error: "", progress: [], result: null });
-    const off = await getCurrentWebviewWindow().listen<Progress>("learn:progress", ({ payload }) => mine() && useLearn.setState({ progress: [...useLearn.getState().progress, payload] }));
+    useLearn.setState({ busy: true, stopping: false, error: "", progress: [], result: null });
+    const off = await getCurrentWebviewWindow().listen<Progress>("learn:progress", ({ payload }) => mine() && payload.of === me && useLearn.setState({ progress: [...useLearn.getState().progress, payload] }));
     try {
       if (useS.getState().view !== "diagram") await applyView();
       const { items, path, libraries } = useS.getState();
@@ -101,7 +129,7 @@ export function LearnPanel() {
       if (mine()) useLearn.setState({ error: e instanceof Error ? e.message : String(e) });
     } finally {
       off();
-      if (mine()) (training = 0), useLearn.setState({ busy: false });
+      if (mine()) (training = 0), useLearn.setState({ busy: false, stopping: false });
     }
   };
 
@@ -138,10 +166,10 @@ export function LearnPanel() {
           </select>
         </label>
         <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {([["episode", "Episode, s", task.episode], ["step", "Step, s", task.step ?? ""], ["scenarios", "Scenarios", task.scenarios ?? 4], ["validation", "Validation", task.validation ?? 8], ["generations", "Generations", task.generations ?? 100], ["population", "Population (0: auto)", task.population ?? 0], ["sigma", "First step", task.sigma ?? 0.5], ["seed", "Seed", task.seed ?? 0]] as const).map(([k, label, v]) => (
+          {([["episode", "Episode, s", task.episode], ["step", "Step, s", task.step], ["scenarios", "Scenarios", task.scenarios ?? 4], ["validation", "Validation", task.validation ?? 8], ["generations", "Generations", task.generations ?? 100], ["population", "Population (0: auto)", task.population ?? 0], ["sigma", "First step", task.sigma ?? 0.5], ["seed", "Seed", task.seed ?? 0]] as const).map(([k, label, v]) => (
             <label key={k} className="flex items-center gap-1">
               <span className="text-text-tertiary">{label}</span>
-              <input aria-label={label} disabled={off} className={INPUT} style={{ width: "4.5rem" }} value={String(v)} onChange={(e) => edit({ [k]: num(e.target.value) })} />
+              <NumField label={label} disabled={off} w="4.5rem" value={v} onChange={(x) => edit({ [k]: x })} />
             </label>
           ))}
         </div>
@@ -157,7 +185,7 @@ export function LearnPanel() {
           cols={[{ key: "name", label: "parameter", w: "11rem" }, { key: "min", label: "min", num: true, w: "4rem" }, { key: "max", label: "max", num: true, w: "4rem" }]} onChange={(parameters) => edit({ parameters })} />
         <div className="flex items-center gap-2">
           {busy
-            ? <button type="button" onClick={stopTraining} className="h-7 rounded-control border border-border-control bg-surface-panel px-3 text-xs font-medium text-text hover:bg-surface-hover">Stop</button>
+            ? <button type="button" disabled={stopping} onClick={stopTraining} className="h-7 rounded-control border border-border-control bg-surface-panel px-3 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-40">{stopping ? "Stopping …" : "Stop"}</button>
             : <button type="button" disabled={!task.cost.length || !(task.episode > 0)} onClick={() => void train()} className="h-7 rounded-control bg-selection px-3 text-xs font-medium text-white disabled:opacity-40">Train</button>}
           {busy && <span className="text-2xs text-text-tertiary">{progress.length ? `generation ${progress[progress.length - 1].generation} of ${progress[progress.length - 1].generations}, ${progress[progress.length - 1].episodes} episodes, ${Math.round(progress[progress.length - 1].seconds)} s` : "compiling, making the sessions"} …</span>}
         </div>
@@ -182,12 +210,12 @@ export function LearnPanel() {
               <button type="button" disabled={items !== resultOn} onClick={() => void apply()} title={items !== resultOn ? "The diagram was edited since the training (or the weights applied): train again" : undefined} className="h-7 rounded-control bg-selection px-3 text-xs font-medium text-white disabled:opacity-40">Apply to the diagram</button>
               <span className="text-2xs text-text-tertiary">cost {fmt(result.start_cost)} → <b className="text-text-strong">{fmt(result.cost)}</b> in the training's scenarios · {result.episodes} episodes, {fmt(result.seconds, 3)} s{result.stopped ? " · stopped" : ""} · ⌘Z undoes Apply</span>
             </div>
-            <div className="text-2xs text-text-secondary">Validation, {result.validation.length} scenarios of its own: cost {fmt(mean(result.learned))} learned against {fmt(mean(result.baseline))} the baseline alone · success {ok(result.learned)} against {ok(result.baseline)}</div>
+            <div className="text-2xs text-text-secondary">Validation, {result.validation.length} scenarios of its own: cost {fmt(mean(result.learned))} learned against {fmt(mean(result.baseline))} the baseline alone {result.judged ? ` · success ${ok(result.learned)} against ${ok(result.baseline)}` : ""}</div>
             <table className="w-full max-w-[52rem] border-collapse font-mono text-2xs">
               <thead><tr className="text-left text-text-tertiary"><th className="py-0.5 font-normal">scenario</th><th className="py-0.5 font-normal">learned</th><th className="py-0.5 font-normal">baseline</th></tr></thead>
               <tbody>
                 {result.validation.map((sc, k) => {
-                  const cell = (e: Episode) => (e.failed ? "failed" : `${fmt(e.cost)}${(result.learned.some((x) => x.success) || result.baseline.some((x) => x.success)) ? (e.success ? " ✓" : " ✗") : ""}${e.excess > 0 ? `, past a limit by ${fmt(e.excess, 2)}` : ""}`);
+                  const cell = (e: Episode) => (e.failed ? "failed" : `${fmt(e.cost)}${result.judged ? (e.success ? " ✓" : " ✗") : ""}${e.excess > 0 ? `, past a limit by ${fmt(e.excess, 2)}` : ""}`);
                   return (
                     <tr key={k}>
                       <td className="py-0.5 text-text-tertiary">{[...sc.starts, ...sc.parameters].map(([n, v]) => `${n} ${fmt(v, 3)}`).join(", ") || `#${k + 1}`}</td>

@@ -94,6 +94,9 @@ pub struct Limit {
 impl Limit {
     /// How far `v` is past it (0: within).
     fn excess(&self, v: f64) -> f64 {
+        if !v.is_finite() {
+            return f64::INFINITY; // (a run that ended in NaN or infinity: past every limit)
+        }
         self.min.map_or(0.0, |m| (m - v).max(0.0)).max(self.max.map_or(0.0, |m| (v - m).max(0.0)))
     }
 }
@@ -327,8 +330,12 @@ pub struct Episode {
     pub failed: bool,
 }
 
-/// A failed run's cost: worse than any that ran.
-const FAILED: f64 = 1e9;
+/// The training's input whose change makes the block compute anew (its twin's Epoch).
+const EPOCH: &str = "learn__epoch";
+
+/// A failed run's cost: worse than any that ran, whatever its cost (a candidate with one is ranked
+/// last; said as null, and the run as failed).
+const FAILED: f64 = f64::INFINITY;
 
 /// A scenario: the start values and parameters a session is made with.
 #[derive(Serialize, Clone, Debug)]
@@ -357,17 +364,24 @@ struct Model {
 }
 
 impl Model {
+    /// The model's inputs: the diagram's own at their start values, the weights, the episode (0 as
+    /// a session is made).
+    fn inputs(&self, theta: &[f64]) -> Vec<(String, f64)> {
+        self.others.iter().cloned().chain(self.names.iter().cloned().zip(theta.iter().copied())).chain([(EPOCH.to_string(), 0.0)]).collect()
+    }
+
     fn session(&self, sc: &Scenario, theta: &[f64]) -> Result<rumoca_sim::SimulationSession, String> {
-        let inputs = self.others.iter().cloned().chain(self.names.iter().cloned().zip(theta.iter().copied())).collect();
+        let inputs = self.inputs(theta);
         let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: self.task.episode, initial_inputs: inputs, param_overrides: sc.parameters.clone(), solver_mode: self.solver, max_wall_seconds: Some(120.0), ..Default::default() };
         modelica::session_from(&self.c, opts, sc.starts.clone())
     }
 
     /// A run of `s`, its weights `theta` set, from its start.
     fn episode(&self, s: &mut rumoca_sim::SimulationSession, theta: &[f64], fresh: bool) -> Result<Episode, String> {
-        // (a reset takes the session back to the inputs it was made with: the weights after it)
+        // (a reset takes the session back to the inputs it was made with: the weights after it,
+        // and the episode 1, whose change computes the network anew at the start)
         if !fresh {
-            let set: Vec<(&str, f64)> = self.names.iter().map(|n| n.as_str()).zip(theta.iter().copied()).collect();
+            let set: Vec<(&str, f64)> = self.names.iter().map(|n| n.as_str()).zip(theta.iter().copied()).chain([(EPOCH, 1.0)]).collect();
             s.reset(0.0).map_err(|e| e.to_string())?;
             s.set_inputs(&set).map_err(|e| e.to_string())?;
         }
@@ -394,7 +408,8 @@ impl Model {
         let at = |name: &str| last[self.reads.iter().position(|r| r == name).unwrap()];
         let success = task.success.iter().all(|l| l.excess(at(&l.variable)) == 0.0);
         let cost = cost / n as f64;
-        Ok(Episode { cost: if cost.is_finite() { cost } else { FAILED }, excess, success, failed: false })
+        // (a run whose values went past what a number holds ran to its end: its cost the worst)
+        Ok(Episode { cost: if cost.is_nan() { FAILED } else { cost }, excess, success, failed: false })
     }
 }
 
@@ -409,9 +424,35 @@ fn stopped(of: u64) -> bool {
     STOPPED.lock().unwrap_or_else(|e| e.into_inner()).contains(&of)
 }
 
+/// The trainings going, by their windows' labels: a window closed stops its own.
+static OWNED: Mutex<Vec<(String, u64)>> = Mutex::new(vec![]);
+
+/// Training `of` of window `label`, while it lasts.
+pub struct Owned(u64);
+impl Owned {
+    pub fn new(label: &str, of: u64) -> Owned {
+        OWNED.lock().unwrap_or_else(|e| e.into_inner()).push((label.to_string(), of));
+        Owned(of)
+    }
+}
+impl Drop for Owned {
+    fn drop(&mut self) {
+        OWNED.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| o.1 != self.0);
+    }
+}
+
+/// The trainings of window `label` stopped (it is closed).
+pub fn stop_window(label: &str) {
+    for (_, of) in OWNED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|o| o.0 == label) {
+        stop(*of);
+    }
+}
+
 /// A generation done: its number, the best cost so far, this generation's best and median, the step.
 #[derive(Serialize, Clone, Debug)]
 pub struct Progress {
+    /// the training's number (its window's: a stopped one's last generation is not the next one's)
+    pub of: u64,
     pub generation: usize,
     pub generations: usize,
     pub best: f64,
@@ -437,6 +478,8 @@ pub struct Learned {
     pub validation: Vec<Scenario>,
     pub learned: Vec<Episode>,
     pub baseline: Vec<Episode>,
+    /// whether success was judged: the task says what success is
+    pub judged: bool,
     pub episodes: usize,
     pub seconds: f64,
     /// stopped before its last generation
@@ -449,6 +492,8 @@ struct Work {
     results: Vec<(usize, usize, Episode)>,
     open: usize,
     done: bool,
+    /// the first run that failed: why
+    error: Option<String>,
 }
 
 /// Runs candidates in scenarios on `workers` threads, each keeping a session per scenario it
@@ -461,6 +506,11 @@ struct Pool<'a> {
 }
 
 impl<'a> Pool<'a> {
+    /// Why the first run that failed failed.
+    fn error(&self) -> Option<String> {
+        self.work.0.lock().unwrap_or_else(|e| e.into_inner()).error.clone()
+    }
+
     /// Each candidate's run in each scenario, by candidate then scenario.
     fn run(&self, thetas: &[Vec<f64>]) -> Vec<Vec<Episode>> {
         let (m, cv) = &*self.work;
@@ -511,15 +561,19 @@ impl<'a> Pool<'a> {
                 }
                 self.model.episode(sessions[s].as_mut().unwrap(), &theta, fresh)
             }));
-            let ep = match ep {
-                Ok(Ok(e)) => e,
+            let (ep, why) = match ep {
+                Ok(Ok(e)) => (e, None),
                 // (a run that failed or panicked: its session made anew for the next)
-                _ => {
-                    sessions[s] = None;
-                    Episode { cost: FAILED, failed: true, ..Default::default() }
-                }
+                Ok(Err(e)) => (Episode { cost: FAILED, failed: true, ..Default::default() }, Some(e)),
+                Err(_) => (Episode { cost: FAILED, failed: true, ..Default::default() }, Some("rumoca stopped with a panic".to_string())),
             };
+            if why.is_some() {
+                sessions[s] = None;
+            }
             let mut w = m.lock().unwrap_or_else(|e| e.into_inner());
+            if w.error.is_none() {
+                w.error = why;
+            }
             w.results.push((c, s, ep));
             w.open -= 1;
             if w.open == 0 {
@@ -534,27 +588,36 @@ fn with_pool<R>(model: &Model, scenarios: &[Scenario], f: impl FnOnce(&Pool) -> 
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let workers = cores.saturating_sub(1).max(1);
     let s = scenarios.len();
-    let work = Arc::new((Mutex::new(Work { queues: vec![Default::default(); s], results: vec![], open: 0, done: false }), Condvar::new()));
+    let work = Arc::new((Mutex::new(Work { queues: vec![Default::default(); s], results: vec![], open: 0, done: false, error: None }), Condvar::new()));
     let pool = Pool { model, scenarios, work: work.clone() };
+    // (the workers ended however `f` ends, a panic too: else the scope would wait for them)
+    struct Done(Arc<(Mutex<Work>, Condvar)>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            self.0 .0.lock().unwrap_or_else(|e| e.into_inner()).done = true;
+            self.0 .1.notify_all();
+        }
+    }
     std::thread::scope(|scope| {
-        let n = if workers >= s { workers - workers % s } else { workers };
-        for k in 0..n {
-            let serves: Vec<usize> = if n >= s { vec![k % s] } else { (0..s).filter(|x| x % n == k).collect() };
+        // (every worker: one scenario each, a scenario's share of them; fewer workers than
+        // scenarios, several scenarios each)
+        for k in 0..workers {
+            let serves: Vec<usize> = if workers >= s { vec![k % s] } else { (0..s).filter(|x| x % workers == k).collect() };
             let pool = &pool;
             scope.spawn(move || pool.worker(serves));
         }
-        let r = f(&pool);
-        work.0.lock().unwrap_or_else(|e| e.into_inner()).done = true;
-        work.1.notify_all();
-        r
+        let _done = Done(work.clone());
+        f(&pool)
     })
 }
 
 /// Trains `task`'s block on the diagram `items` (training `of`, by which it is stopped),
 /// `say` told each generation.
-pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], task: &Task, of: u64, say: &dyn Fn(&Progress)) -> Result<Learned, String> {
-    let t0 = std::time::Instant::now();
-    if task.episode <= 0.0 || task.cost.is_empty() {
+/// The diagram compiled for `task`'s training, its block, and the weights it starts from; what the
+/// task names checked against the model first (one session of its first scenario): a variable it
+/// reads, a start value it draws (a state's), a parameter, the weights' inputs.
+fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], task: &Task) -> Result<(Model, Block, Vec<f64>), String> {
+    if !(task.episode > 0.0) || task.cost.is_empty() {
         return Err("the task needs an episode longer than 0 s and a cost of at least one term".into());
     }
     let block = Block::of(items, &task.block)?;
@@ -563,6 +626,9 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
     let step = task.step.filter(|s| *s > 0.0).unwrap_or_else(|| modelica::experiment(&text).1);
     let mut reads: Vec<String> = vec![];
     for v in task.cost.iter().map(|t| &t.variable).chain(task.limits.iter().map(|l| &l.variable)).chain(task.success.iter().map(|l| &l.variable)) {
+        if v.trim().is_empty() {
+            return Err("a cost term, limit or success without its variable".into());
+        }
         if !reads.contains(v) {
             reads.push(v.clone());
         }
@@ -583,6 +649,32 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
             }
         }
     }
+    // (a start value drawn for something that is no state: the scenarios would not differ in it)
+    let first = &scenarios(task, 1, task.seed)[0];
+    if let Some(r) = task.starts.iter().find(|r| r.name.trim().is_empty()) {
+        return Err(format!("a start value drawn without its state's name (from {} to {})", r.min, r.max));
+    }
+    if !task.starts.is_empty() {
+        let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: task.episode, initial_inputs: model.inputs(&theta0), solver_mode: model.solver, ..Default::default() };
+        let probe = rumoca_sim::eval_dae_at(&model.c.dae, &opts, &[], 0.0).map_err(|e| format!("the model's states: {e}"))?;
+        if let Some(r) = task.starts.iter().find(|r| !probe.state_names.contains(&r.name)) {
+            return Err(format!("{}: no state of the model, its start value cannot be drawn (a state is a variable the model integrates; a parameter that sets one's start counts as none)", r.name));
+        }
+    }
+    let mut s = model.session(first, &theta0).map_err(|e| format!("a run of its first scenario: {e}"))?;
+    s.advance_to(model.step.min(task.episode)).map_err(|e| format!("a run of its first scenario: {e}"))?;
+    let got = s.selected_values(&model.reads).map_err(|e| e.to_string())?;
+    if let Some(k) = got.iter().position(|v| v.is_none()) {
+        return Err(format!("{}: not a variable of the model (a cost term's, a limit's or a success's)", model.reads[k]));
+    }
+    Ok((model, block, theta0))
+}
+
+/// Trains `task`'s block on the diagram `items` (training `of`, by which it is stopped),
+/// `say` told each generation.
+pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], task: &Task, of: u64, say: &dyn Fn(&Progress)) -> Result<Learned, String> {
+    let t0 = std::time::Instant::now();
+    let (model, block, theta0) = prepare(items, dir, libs, task)?;
     let train_sc = scenarios(task, task.scenarios, task.seed);
     let mean_cost = |eps: &[Episode]| eps.iter().map(|e| e.cost).sum::<f64>() / eps.len() as f64;
     let mut cma = Cma::new(theta0.clone(), task.sigma, task.population, task.seed);
@@ -591,6 +683,9 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
     with_pool(&model, &train_sc, |pool| {
         // (where it starts, counted too: a training never ends worse than it began)
         let start = pool.run(std::slice::from_ref(&theta0));
+        if start[0].iter().all(|e| e.failed) {
+            return Err(format!("no run of the start ran: {}", pool.error().unwrap_or_default()));
+        }
         best_cost = mean_cost(&start[0]);
         start_cost = best_cost;
         episodes += train_sc.len();
@@ -612,7 +707,7 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
             let mut sorted = costs.clone();
             sorted.sort_by(f64::total_cmp);
             cma.tell(&xs, &costs);
-            let p = Progress { generation: g, generations: task.generations, best: best_cost, gen_best: sorted[0], gen_median: sorted[sorted.len() / 2], sigma: cma.sigma, episodes, seconds: t0.elapsed().as_secs_f64() };
+            let p = Progress { of, generation: g, generations: task.generations, best: best_cost, gen_best: sorted[0], gen_median: sorted[sorted.len() / 2], sigma: cma.sigma, episodes, seconds: t0.elapsed().as_secs_f64() };
             say(&p);
             history.push(p);
         }
@@ -623,14 +718,15 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
             best = cma.mean.clone();
             best_cost = mean_cost(&m[0]);
         }
-    });
+        Ok(())
+    })?;
     // the validation: other scenarios, the weights found and the baseline alone (weights at 0)
     let valid = scenarios(task, task.validation, task.seed.wrapping_add(0x9E37_79B9));
     let zero = vec![0.0; block.len()];
     let runs = with_pool(&model, &valid, |pool| pool.run(&[best.clone(), zero]));
     episodes += 2 * valid.len();
     let mut runs = runs.into_iter();
-    Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost, start_cost, theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
+    Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost, start_cost, judged: !task.success.is_empty(), theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
 }
 
 /// A diagram's training task as its project's nomosim.json keeps it (`learn`, by its file name).
@@ -683,6 +779,29 @@ mod tests {
 
     fn task(json: &str) -> Task {
         serde_json::from_str(json).unwrap()
+    }
+
+    /// A session made with one candidate's weights, reset and given another's, runs as a new
+    /// session made with the other's, its first cycle too: x' = Y from a correction of 0 (A) or
+    /// of tanh(2) (B, its output bias), Ts 0.1 s, sampled every 0.02 s.
+    #[test]
+    fn a_reset_session_runs_as_a_new_one() {
+        let src = format!("model Hold\n  Real x(start = 0, fixed = true);\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 1, H2 = 1, ResidualMax = 1, Ts = 0.1) {PL};\nequation\n  net.X[1] = 1;\n  net.Baseline = 0;\n  der(x) = net.Y;\n  annotation(experiment(StopTime = 1, Interval = 0.02));\nend Hold;\n");
+        let t = task(r#"{"block": "net", "episode": 0.3, "step": 0.02, "cost": [{"variable": "x"}]}"#);
+        let (model, block, _) = prepare(&crate::modelica::load(&src), None, &[], &t).unwrap_or_else(|e| panic!("{e}"));
+        let a = vec![0.0; block.len()];
+        let mut b = a.clone();
+        *b.last_mut().unwrap() = 2.0;
+        let sc = &scenarios(&t, 1, 0)[0];
+        let mut fresh = model.session(sc, &b).unwrap();
+        let want = model.episode(&mut fresh, &b, true).unwrap().cost;
+        let mut reused = model.session(sc, &a).unwrap();
+        let zero = model.episode(&mut reused, &a, true).unwrap().cost;
+        let got = model.episode(&mut reused, &b, false).unwrap().cost;
+        // (x = 0.964 t from t = 0: its mean square over 0.02 .. 0.3 s)
+        let by_hand = (1..=15).map(|k| (2f64.tanh() * k as f64 * 0.02).powi(2)).sum::<f64>() / 15.0;
+        assert!(zero == 0.0 && (want - by_hand).abs() < 1e-6 * by_hand, "A {zero}, B new {want}, by hand {by_hand}");
+        assert!((got - want).abs() < 1e-9 * want, "B after a reset {got}, B new {want}");
     }
 
     /// A training learns a mapping it is told: Y = 0.8 sin(t) from X = sin(t), its baseline 0. Its
