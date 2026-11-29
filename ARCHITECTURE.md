@@ -310,7 +310,7 @@ mark the parts they name. Open fluid ports are warnings.
 
 ## 3D (branch `3d`, to be merged)
 
-A station in 3D, as Festo's CIROS shows one, from the same `.mo` files: what moves is Modelica,
+A station in 3D, from the same `.mo` files: what moves is Modelica,
 what it looks like a parametric CAD file beside the class, drawn by three.js in the window.
 
 - **Kinematics: Modelica.Mechanics.MultiBody** (MSL 4.1.0). rumoca runs it: 36 of its examples
