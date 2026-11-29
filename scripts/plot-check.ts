@@ -33,5 +33,5 @@ for (const [lo, hi, dim, unit] of [[4.995e-3, 5e-3, 1000, "s"], [-5.00444e-3, -5
 // a playback's speeds: the whole run in a second to ten minutes; a run of microseconds at 1e-6 ×
 assert.deepEqual(speedsFor(30), [0.05, 0.1, 0.5, 1, 2, 5, 10]);
 assert.ok(speedsFor(1e-5).includes(1e-6) && speedsFor(1e-5).every((v) => 1e-5 / v >= 1 && 1e-5 / v <= 600), String(speedsFor(1e-5)));
-assert.deepEqual(speedsFor(1e6), [1], "none plays it in ten minutes: 1 ×");
+assert.deepEqual(speedsFor(1e6), [600], "none plays it in ten minutes: the fastest");
 console.log("plot-check: ok");

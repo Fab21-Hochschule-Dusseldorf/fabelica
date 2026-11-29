@@ -60,7 +60,7 @@ What you can do with the running plant: see [Operate a plant by hand](operate-by
 
 Once a run is over or paused, a bar under the diagram plays it back. The diagram, the plot and the 3D view show the run at one time: the plot's cursor **A**. A click in the plot sets it, and so does the bar.
 
-- **Play** moves the time on at the speed beside it, from 0.1 × to 600 ×; from the run's end it starts over. **Pause** holds it.
+- **Play** moves the time on at the speed beside it: those that play the whole run in a second to ten minutes (a run of microseconds at 1e-6 ×, one of days at 600 ×). From the run's end it starts over. **Pause** holds it.
 - **Step back** and **Step forward** go to the recorded step before or after: an Interval apart, closer where the run recorded an event.
 - The slider goes anywhere in the run; the time shown and the run's end are beside it.
 

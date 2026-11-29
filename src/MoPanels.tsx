@@ -186,7 +186,7 @@ function VarRow({ node, depth, values }: { node: VarNode; depth: number; values:
   const unit = useS((s) => s.sim?.units?.[node.full] ?? "");
   const force = useS((s) => s.sim?.forces?.find((f) => f[0] === node.full));
   // (a force is the run's present: at a playback's cursor, its mark stays, the value is the one then)
-  const forced = useS((s) => s.forced[node.full]), cursor = useS((s) => s.at);
+  const forced = useS((s) => s.forced[node.full]), cursor = useS((s) => (s.at == null ? null : true)); // (whether there is one: not each move)
   const v = values.get(node.full);
   return (
     <>
@@ -412,7 +412,6 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
   if (!can) return null;
   const on = forced != null;
   const typed = (el: HTMLInputElement) => moForce(conn, Number(el.value.trim().replace(",", ".")));
-  // (held at the run's present value: a paused run's playback shows another time, which is not what goes on)
   // (held at the run's present value, never the one shown, which is a playback's cursor's or not yet
   // answered since it was cleared: a coupling signal's as the run reports it, a value Set on a paused run
   // in it at once; any other as the run recorded it last. None to be had: nothing forced, said)
@@ -645,7 +644,7 @@ function Faceplate({ inst, at, onMove }: { inst: string; at: [number, number] | 
     const it = s.items.find((x): x is Extract<Item, { t: "sym" }> => x.t === "sym" && x.attrs.InstName === inst);
     return { it, def: it ? defOf(s.lib, it) : undefined, units: s.sim?.units };
   }));
-  const values = useMoValues(inst), forced = useS((s) => s.forced), forces = useS((s) => s.sim?.forces), cursor = useS((s) => s.at);
+  const values = useMoValues(inst), forced = useS((s) => s.forced), forces = useS((s) => s.sim?.forces), cursor = useS((s) => (s.at == null ? null : true));
   const drag = useRef<{ x: number; y: number; at: [number, number] } | null>(null);
   if (!it || !at) return null;
   const mine = (n: string) => (n === inst ? inst : n.slice(inst.length + 1));

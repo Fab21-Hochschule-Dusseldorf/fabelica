@@ -31,7 +31,8 @@ export function PlotWindow({ parent }: { parent: string }) {
       if (p.epoch !== epoch) (epoch = p.epoch), (seq = p.ack);
       if (p.ack >= seq) (a = p.t), setTimeA(p.t);
     });
-    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq, epoch })));
+    // (the store as it is now, not the state handed over: see usePick)
+    const moved = useS.subscribe(() => ((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq, epoch })))(useS.getState()));
     // (the document's state asked for, once this window hears it; closed, the document shows its plot again)
     void Promise.all([un, cursor]).then(() => emitTo(parent, "plot:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));

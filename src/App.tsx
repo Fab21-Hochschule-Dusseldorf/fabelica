@@ -1165,6 +1165,7 @@ function Signals() {
         {sim.signals.map((g, k) => {
           // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
           const now = mo?.id === sim.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = forced[g.name];
+          const cell = (x: number | undefined) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name]));
           return (
             <tr key={g.name}>
               <td className="text-text-strong">{g.name}</td>
@@ -1172,7 +1173,7 @@ function Signals() {
               <td className="text-text-secondary">{signalKind(g)}</td>
               <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
               {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
-              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${f}` : "by hand") : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(atValues ? v : f ?? v)}</td>
+              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
               <td>
                 {g.input && live && (g.boolean
                   ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />

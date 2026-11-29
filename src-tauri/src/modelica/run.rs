@@ -876,7 +876,8 @@ pub fn step_time(id: u64, at: Option<f64>, dir: i32) -> Option<(f64, f64, f64)> 
 /// that end. A time a rounding off its sample is that sample; an event's samples of one time are one.
 fn step_in(t: &[f64], at: Option<f64>, dir: i32) -> Option<f64> {
     let (first, last) = (*t.first()?, *t.last()?);
-    let now = at.unwrap_or(last);
+    // (before the first kept, an endless run's oldest dropped: that one is shown, the steps go from it)
+    let now = at.unwrap_or(last).max(first);
     if dir > 0 {
         return Some(t.get(t.partition_point(|x| *x <= now + near(now))).copied().unwrap_or(last));
     }
@@ -1124,6 +1125,7 @@ mod at_time {
         assert_eq!([s(None, -1), s(None, 1), s(Some(0.02), 1), s(Some(0.03), 1), s(Some(0.03), -1), s(Some(0.0), -1), s(Some(0.020000000000000004), 1)], [Some(0.04), Some(0.06), Some(0.04), Some(0.04), Some(0.0), Some(0.0), Some(0.04)]);
         let ns = [0.0, 1e-9, 2e-9, 3e-9];
         assert_eq!([super::step_in(&ns, Some(1e-9), 1), super::step_in(&ns, Some(2e-9), -1)], [Some(2e-9), Some(1e-9)], "nanosecond steps each one");
+        assert_eq!([super::step_in(&[5.0, 6.0, 7.0], Some(1.0), 1), super::step_in(&[5.0, 6.0, 7.0], Some(1.0), -1)], [Some(6.0), Some(5.0)], "before the first kept: from it");
         let ev = [0.0, 0.5, 0.5, 1.0];
         assert_eq!([super::step_in(&ev, Some(1.0), -1), super::step_in(&ev, Some(0.5), -1), super::step_in(&ev, Some(0.5), 1)], [Some(0.5), Some(0.0), Some(1.0)]);
         assert_eq!(super::step_in(&[], Some(1.0), 1), None);
