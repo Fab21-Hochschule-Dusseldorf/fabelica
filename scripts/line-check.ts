@@ -2,6 +2,7 @@
 // node scripts/line-check.ts (pnpm check runs it)
 import { autoPlace, autoRoute, connShape, instPins, modelicaItems, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
 import assert from "node:assert/strict";
+import { lineLive, lineRefs } from "../src/lines.ts";
 const h = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "h" as const, domain: "" });
 const v = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "v" as const, domain: "" });
 // routing: two along x across halfway (on the grid), two along y, one of each
@@ -27,6 +28,16 @@ assert.deepEqual(connShape(c, at({ "x.a": h(0, 0), "y.b": h(120, 64) })).pts, [[
 // a straight one: a corner now; a slanted one: its ends follow, as before
 assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 0] }, at({ "x.a": h(0, 0), "y.b": h(100, 48) })).pts, [[0, 0], [48, 0], [48, 48], [100, 48]]);
 assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 50] }, at({ "x.a": h(0, 8), "y.b": h(100, 48) })).pts, [[0, 8], [100, 48]]);
+// a running diagram's lines: a flow into b is along the line, out of a too; none, still; a Boolean; a temperature in its range
+const vals = (o: Record<string, number>) => (n: string) => o[n];
+assert.deepEqual(lineRefs("fluid", "v1.B", "t1.N[1]"), ["v1.B.m_flow", "t1.N[1].m_flow"]);
+assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "t1.N[1].m_flow": 0.4 })), { flow: 1 });
+assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "v1.B.m_flow": 0.4 })), { flow: -1 });
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": -1e-9 })), { flow: 0 });
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({})), {});
+assert.deepEqual([lineLive("bool", "s.y", "n.u", vals({ "s.y": 1 })), lineLive("bool", "s.y", "n.u", vals({ "n.u": 0 })), lineLive("bool", "s.y", "n.u", vals({}))], [{ on: true }, { on: false }, {}]);
+assert.deepEqual(lineLive("heat", "w.port", "r.port", vals({ "r.port.Q_flow": 50, "w.port.T": 330 }), [300, 340]), { flow: 1, heat: 0.75 });
+assert.deepEqual(lineLive("heat", "w.port", "r.port", vals({ "w.port.T": 330 }), [330, 330.05]), {}, "a range of no size: no color");
 console.log("line-check: ok");
 
 // autoRoute: a line from p1's B to p2's A goes round p3, in its way, never through it

@@ -843,6 +843,16 @@ pub fn pick(id: u64, names: &[String], at: Option<f64>) -> Vec<Option<f64>> {
     names.iter().map(|n| ix.get(n.as_str()).and_then(|k| sample(rec, at, &rec.cols[*k]))).collect()
 }
 
+/// The least and the greatest value of `names` over run `id` so far (a heat line's color scale); one
+/// not recorded, or of no finite value, none.
+pub fn range(id: u64, names: &[String]) -> Vec<Option<(f64, f64)>> {
+    let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rec) = record(&run, id) else { return vec![None; names.len()] };
+    let ix: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
+    let of = |c: &Vec<f64>| c.iter().filter(|v| v.is_finite()).fold(None, |r: Option<(f64, f64)>, &v| Some(r.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v)))));
+    names.iter().map(|n| ix.get(n.as_str()).and_then(|k| of(&rec.cols[*k]))).collect()
+}
+
 /// The times run `id` recorded (a playback's single steps go from one to the next).
 pub fn times(id: u64) -> Vec<f64> {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());

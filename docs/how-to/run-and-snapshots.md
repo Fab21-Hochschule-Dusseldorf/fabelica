@@ -56,6 +56,27 @@ See [Plot and measure](plot-and-measure.md) for the plot itself. Parameters chan
 
 What you can do with the running plant: see [Operate a plant by hand](operate-by-hand.md).
 
+## Play a run back
+
+Once a run is over or paused, a bar under the diagram plays it back. The diagram, the plot and the 3D view show the run at one time: the plot's cursor **A**. A click in the plot sets it, and so does the bar.
+
+- **Play** moves the time on at the speed beside it, from 0.1 × to 600 ×; from the run's end it starts over. **Pause** holds it.
+- **Step back** and **Step forward** go to the recorded step before or after, one Interval apart.
+- The slider goes anywhere in the run; the time shown and the run's end are beside it.
+
+What shows the run at that time:
+
+| Where | What it shows |
+|---|---|
+| The diagram's symbols | a valve's opening, a pump running, a tank's level, as in Real time |
+| The diagram's lines | a Binary signal that is true: solid and green; a fluid or heat line: an arrow the way it flows, faint where nothing flows; a heat line: its temperature, cold blue to hot red on the run's range, which the legend gives |
+| Faceplates and the Properties panel | the values then |
+| The 3D view | the bodies and parts where they were |
+
+The plot and the 3D view in windows of their own go along: a click in the plot's window moves the diagram here. While a run goes, all of it shows the run's latest values, as before.
+
+Simulate shows the plot where the diagram is: to see both, put the plot in a window of its own, or switch to **Real time** after the run, which keeps it.
+
 ## Pace a run
 
 **Pacing** in the toolbar sets how fast simulated time runs against the clock: **off** (as fast as it computes), or 0.1 × to 600 ×. It takes effect at once, also while a run goes.

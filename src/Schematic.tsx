@@ -23,6 +23,7 @@ import { useSize } from "./lib/useSize";
 import { cn } from "@/lib/utils";
 import { inlineStyles, saveSvg, withLightTheme } from "./svgExport";
 import { DOMAINS, domainOfColor, domainStyle, inkVars, mainDomain } from "./domains";
+import { heatColor, lineLive, lineRefs, ON_COLOR, type LineLive } from "./lines";
 
 type View = { x: number; y: number; k: number };
 
@@ -459,13 +460,17 @@ function Flag({ it, leftward }: { it: Extract<Item, { t: "flag" }>; leftward: bo
 }
 
 /** `conn`: a connection's line as drawn (connShape) and its domain; `sel`: drawn selected. */
-const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, shapes, ports }: { it: Shape; lib: Lib; leftward?: boolean; conn?: { pts: Pt[]; domain: string }; sel?: boolean; hide?: Set<string>; shapes?: MoShape[]; /** its connectors named (a diagram's design) */ ports?: boolean }) {
+const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, shapes, ports, flow, on, heat }: { it: Shape; lib: Lib; leftward?: boolean; conn?: { pts: Pt[]; domain: string }; sel?: boolean; hide?: Set<string>; shapes?: MoShape[]; /** its connectors named (a diagram's design) */ ports?: boolean } & LineLive) {
   switch (it.t) {
     case "wire": return <line x1={it.x1} y1={it.y1} x2={it.x2} y2={it.y2} />;
     case "conn": {
       const d = domainStyle(conn?.domain ?? ""), pts = conn?.pts ?? pairs(it.p);
+      // (a running diagram's: a true Binary signal solid in its color, a heat line in its temperature's,
+      // a line without flow faint, one with flow marked its way)
+      const color = sel ? "currentColor" : on ? ON_COLOR : heat !== undefined ? heatColor(heat) : d.color;
       return (<>
-        <polyline points={pts.map((q) => q.join(",")).join(" ")} fill="none" strokeLinejoin="round" stroke={sel ? "currentColor" : d.color} strokeWidth={d.width} strokeDasharray={d.dash} />
+        <polyline points={pts.map((q) => q.join(",")).join(" ")} fill="none" strokeLinejoin="round" stroke={color} strokeWidth={on ? d.width + 1 : d.width} strokeDasharray={on ? undefined : d.dash} strokeOpacity={flow === 0 ? 0.35 : undefined} />
+        {!!flow && <FlowMarks pts={pts} dir={flow} color={color} w={d.width} />}
         {(it.ap === "in" || it.ap === "out" || it.ap === "loop") && <AnalysisMark pts={pts} ap={it.ap} />}
       </>);
     }
@@ -723,6 +728,29 @@ export const Schematic = memo(function Schematic() {
   // (each connection's shape once per change: the same object while nothing moves, so its view is not drawn anew)
   const connShapes = useMemo(() => new Map(shown.flatMap((it) => (it.t === "conn" ? [[it, connShape(it, connAt)] as const] : []))), [shown, connAt]);
   const main = mainDomain([...connShapes.values()].map((c) => c.domain)), inkStyle = useMemo(() => inkVars(main), [main]);
+  // (Simulate, Real time, a playback: what each connection shows of the run then, `lines.ts`: a Binary
+  // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
+  // scale over the run; asked as the symbols' values are)
+  const lineNames = useMemo(() => (animated && run ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))] : []), [animated, run, connShapes]);
+  const [lineVals, setLineVals] = useState<{ v: Record<string, number>; heat?: [number, number] }>({ v: {} });
+  useEffect(() => {
+    if (!run || !lineNames.length) return setLineVals({ v: {} });
+    const [id, done] = run.split(":").map(Number), temps = lineNames.filter((n) => n.endsWith(".T"));
+    let on = true, asked = 0, got = 0;
+    const get = () => {
+      const q = ++asked;
+      void Promise.all([invoke<(number | null)[]>("mo_pick", { run: id, names: lineNames, at }), temps.length ? invoke<([number, number] | null)[]>("mo_range", { run: id, names: temps }) : Promise.resolve([])]).then(([v, r]) => {
+        if (!on || q <= got) return;
+        got = q;
+        const all = r.filter((x): x is [number, number] => !!x);
+        setLineVals({ v: Object.fromEntries(lineNames.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))), heat: all.length ? [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1]))] : undefined });
+      }).catch(() => {});
+    };
+    get();
+    const t = done ? undefined : setInterval(get, 250);
+    return () => ((on = false), clearInterval(t));
+  }, [run, lineNames, at]);
+  const lineLook = useMemo(() => new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => lineVals.v[n], lineVals.heat)] as const] : []))), [connShapes, lineVals]);
 
   // net of the hovered item (for net highlight + status bar)
   const hoverNet = hover >= 0 && nets && items[hover]?.t !== "sym" ? nets.nets[hover]?.[0] ?? null : null;
@@ -1466,7 +1494,7 @@ export const Schematic = memo(function Schematic() {
                 style={{ vectorEffect: "non-scaling-stroke", opacity: i === hover && !selected ? 0.75 : 1 }}
                 className="[&_*]:[vector-effect:non-scaling-stroke]"
               >
-                <ItemView it={it} lib={lib} leftward={it.t === "flag" && leftward.has(`${it.x},${it.y}`)} conn={it.t === "conn" ? connShapes.get(it) : undefined} sel={selected}
+                <ItemView it={it} lib={lib} leftward={it.t === "flag" && leftward.has(`${it.x},${it.y}`)} conn={it.t === "conn" ? connShapes.get(it) : undefined} {...(it.t === "conn" && lineLook.get(it))} sel={selected}
                   hide={it.t === "sym" && (realtime || !(selected || hover === i || connDraw || tool.k === "wire")) ? unshown.get(it.attrs.InstName ?? "") : undefined} shapes={it.t === "sym" ? moving?.get(it.attrs.InstName ?? "") ?? still.get(it.attrs.InstName ?? "") : undefined} ports={design} />
               </g>
             );
@@ -1605,7 +1633,7 @@ export const Schematic = memo(function Schematic() {
         </div>
       )}
       <Controls view={view} onZoom={zoomBy} onReset={() => zoomAt(1, size.w / 2, size.h / 2)} onFit={fit} />
-      <Legend shapes={connShapes} />
+      <Legend shapes={connShapes} live={lineLook} heat={lineVals.heat} />
       <MiniMap items={items} lib={lib} view={view} size={size} onCenter={centerAt} />
       {quick && <QuickInsert x={quick.sx} y={quick.sy} w={size.w} h={size.h} mo={moDoc} onPick={(n) => (setQuick(null), void insertAt(n, quick.at))} onClose={() => setQuick(null)} />}
     </div>
@@ -1696,10 +1724,28 @@ function QuickInsert({ x, y, w, h, mo, onPick, onClose }: { x: number; y: number
 }
 
 /** The domains of a Modelica diagram's connections, as they are drawn (none: none). */
-function Legend({ shapes }: { shapes: Map<Item, ReturnType<typeof connShape>> }) {
+/** A flow's way along a line: a chevron at the middle of each segment long enough for one. */
+function FlowMarks({ pts, dir, color, w }: { pts: Pt[]; dir: number; color: string; w: number }) {
+  const s = 2.5 * w;
+  return (
+    <g fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round">
+      {pts.slice(1).map((b, j) => {
+        const a = pts[j];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 6 * s) return null;
+        const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI + (dir < 0 ? 180 : 0);
+        return <path key={j} d={`M${-s} ${-s}L0 0L${-s} ${s}`} transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}) rotate(${deg})`} />;
+      })}
+    </g>
+  );
+}
+
+function Legend({ shapes, live, heat }: { shapes: Map<Item, ReturnType<typeof connShape>>; live: Map<Item, LineLive>; heat?: [number, number] }) {
   const used = new Set([...shapes.values()].map((c) => c.domain || "other"));
   const shown = Object.entries(DOMAINS).filter(([k]) => used.has(k));
   if (!shown.length) return null;
+  // (a running diagram's: what its lines' looks say)
+  const looks = [...live.values()], on = looks.some((l) => l.on !== undefined), flow = looks.some((l) => l.flow !== undefined), hot = looks.some((l) => l.heat !== undefined) && heat;
+  const degC = (k: number) => `${+(k - 273.15).toFixed(1)} °C`;
   return (
     <div aria-label="Connector legend" className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 rounded-float border border-border bg-surface-panel/90 px-2.5 py-2 text-2xs text-text-secondary shadow-float backdrop-blur">
       {shown.map(([k, d]) => (
@@ -1708,6 +1754,24 @@ function Legend({ shapes }: { shapes: Map<Item, ReturnType<typeof connShape>> })
           {d.label}
         </div>
       ))}
+      {on && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><path d="M2 4H22" stroke={ON_COLOR} strokeWidth={3} strokeLinecap="round" /></svg>
+          true
+        </div>
+      )}
+      {flow && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><path d="M2 4H22M10 1L13 4L10 7" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" /></svg>
+          flow, faint: none
+        </div>
+      )}
+      {hot && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><defs><linearGradient id="legend-heat"><stop offset="0" stopColor={heatColor(0)} /><stop offset="1" stopColor={heatColor(1)} /></linearGradient></defs><rect x="2" y="2" width="20" height="4" rx="2" fill="url(#legend-heat)" /></svg>
+          {degC(hot[0])} … {degC(hot[1])}
+        </div>
+      )}
     </div>
   );
 }
