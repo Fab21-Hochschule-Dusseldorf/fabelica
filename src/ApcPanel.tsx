@@ -7,10 +7,27 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { setTask } from "./activity";
 
 const fmt = (v: number | undefined) => (v == null || !Number.isFinite(v) ? "–" : Math.abs(v) >= 1e9 ? "∞" : String(Number(v.toPrecision(4))));
 const KEEP = 600; // (ten minutes of trend at a read a second)
 let joined = 0; // (the APC process started here that the panel has connected to, once: its id)
+
+/** The APC process as what runs (a ring on the tab, a line in the status bar's list): watched
+ *  from its start, or from the tab seeing it run, until it ends, whichever tab is shown. */
+let watching = false;
+function watchApc() {
+  if (watching) return;
+  watching = true;
+  const tick = async () => {
+    const p = await invoke<[number, boolean, string[]]>("apc_log").catch(() => null);
+    const runs = !!p?.[1];
+    setTask("apc", runs ? { label: "APC", detail: p![2].at(-1) ?? "running", panel: "apc", stop: () => void invoke("apc_stop") } : null);
+    if (runs) window.setTimeout(tick, 1000);
+    else watching = false;
+  };
+  void tick();
+}
 
 /** A value an operator sets: written on Enter or when the field is left. */
 function Setting({ value, write }: { value: number | undefined; write: (v: number) => void }) {
@@ -69,6 +86,7 @@ export function ApcPanel() {
       if (!live) return;
       if (p) {
         setProc([p[1], p[2]]);
+        if (p[1]) watchApc();
         const at = p[1] && p[0] !== joined ? p[2].map((l) => /^apc: its server at (\S+)/.exec(l)?.[1]).find(Boolean) : undefined;
         if (at) {
           joined = p[0];
@@ -89,7 +107,7 @@ export function ApcPanel() {
     if (typeof f !== "string") return;
     setOn(false);
     setError("");
-    await invoke("apc_start", { path: f }).catch((e) => setError(String(e)));
+    await invoke("apc_start", { path: f }).then(watchApc, (e) => setError(String(e)));
   };
   const write = (name: string, value: number) => void invoke("apc_write", { url, name, value }).catch((e) => setError(String(e)));
   const connect = () => {

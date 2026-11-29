@@ -120,7 +120,7 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 
 ### What runs
 
-Work that takes a while shows a turning ring wherever it is: on the tab whose work it is (Learn while it trains, Identification while it fits) and in the status bar, which then says what runs: the run while it starts and goes ("Run: Compiling the model…", "Run: 0:00:12.4 simulated"), a training ("Learn: generation 12 of 100"), a fit, or how many run at once. A click there lists each with how far it is, **Show** (its tab) and **Stop**. The start of a run also has its bar in the toolbar, beside the Run it was started by: how far the start is, by the diagram's start before.
+Work that takes a while shows a turning ring wherever it is: on the tab whose work it is (Learn while it trains, Identification while it fits, APC while an APC process started here runs) and in the status bar, which then says what runs: the run while it starts and goes ("Run: Compiling the model…", "Run: 0:00:12.4 simulated"), a training ("Learn: generation 12 of 100"), a fit, an APC process (its last line), or how many run at once. A click there lists each with how far it is, **Show** (its tab) and **Stop**. The start of a run also has its bar in the toolbar, beside the Run it was started by: how far the start is, by the diagram's start before.
 
 ## The plot
 
