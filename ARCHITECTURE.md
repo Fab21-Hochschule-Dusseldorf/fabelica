@@ -276,8 +276,11 @@ MLPController, Y = Baseline + ResidualMax tanh(a network of two tanh layers), it
 its twin Internal.MLPTraining has them as inputs. A training compiles the diagram once with the twin
 (`compile_learning`: a `LinPlan`'s `extra` declarations `input Real learn__W1[..]` and equations
 binding the block's weights to them), keeps a session per scenario on each worker (one per core,
-each serving its scenarios: a session costs seconds, a reset a millisecond; the reset restores the
-session's own inputs, so the weights are set after it) and runs CMA-ES (Hansen's, full covariance,
+each serving its scenarios, an idle one taking on one more: a session costs seconds, a restart a
+millisecond; the weights are written into the restarted session before its initialization,
+`reset_with_inputs` of our fork, so each episode runs as a new session made with them, its start's
+events included: a reset followed by set_inputs would initialize with the session's own inputs)
+and runs CMA-ES (Hansen's, full covariance,
 its eigendecomposition by faer; a seeded SplitMix64) on the mean cost over the training's scenarios.
 Scenarios draw states' start values (start overrides) and parameters (parameter overrides: set when
 a session is made, lowered with it; a parameter that only sets a start value is folded at compile

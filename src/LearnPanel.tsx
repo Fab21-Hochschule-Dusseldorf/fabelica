@@ -26,7 +26,8 @@ export const useLearn = create<{ busy: boolean; stopping: boolean; error: string
 const HEAD = "mb-1 text-2xs font-medium tracking-wide text-text-tertiary uppercase";
 const INPUT = "h-6 min-w-0 rounded-control border border-border-control bg-surface-panel px-1 font-mono text-2xs text-text";
 const fmt = (v: number, d = 4) => (!Number.isFinite(v) ? "–" : v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5) ? v.toExponential(d - 1) : String(Number(v.toPrecision(d))));
-const MLP = /(^|\.)Learned\.MLPController$/;
+// (as the core takes it: the library's MLPController, by its name or its package's)
+const MLP = /^((.*\.)?Automation\.)?Learned\.MLPController$/;
 
 /** The window's training: its number, by which the core stops it (none: 0), until the core has
  *  answered; busy until then (a stopped training still checks its result: no second one beside it). */

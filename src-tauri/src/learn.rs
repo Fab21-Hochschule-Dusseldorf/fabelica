@@ -648,6 +648,10 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         return Err(format!("its first step {} is to be above 0: how far the first candidates lie from the start", task.sigma));
     }
     let block = Block::of(items, &task.block)?;
+    // (full CMA-ES keeps an n×n covariance and decomposes it: past some thousand weights too much)
+    if block.len() > 2000 {
+        return Err(format!("{}: {} weights, more than a training takes (2000): fewer neurons (H1, H2) or observations", block.inst, block.len()));
+    }
     let (c, others) = modelica::compile_learning(items, dir, libs, &block.inst, (block.nin, block.h1, block.h2))?;
     let text = modelica::write(items)?;
     let (t0, _, interval) = modelica::experiment3(&text);
@@ -662,10 +666,6 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         }
     }
     let theta0 = block.theta.clone().unwrap_or_else(|| vec![0.0; block.len()]);
-    // (full CMA-ES keeps an n×n covariance and decomposes it: past some thousand weights too much)
-    if block.len() > 2000 {
-        return Err(format!("{}: {} weights, more than a training takes (2000): fewer neurons (H1, H2) or observations", block.inst, block.len()));
-    }
     let mut model = Model { c, others, solver: modelica::solver_mode(&text), names: vec![], reads, step, t0, task: task.clone() };
     // (the weights' inputs by the names the model gives them: `learn__W1[1,2]`, row-major)
     for (w, dims) in modelica::weight_shapes(block.nin, block.h1, block.h2) {
@@ -759,6 +759,10 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
             let p = Progress { of, generation: g, generations: task.generations, best: best_cost.1, gen_best: costs[0], gen_median: costs[costs.len() / 2], sigma: cma.sigma, episodes, seconds: t0.elapsed().as_secs_f64() };
             say(&p);
             history.push(p);
+        }
+        // (its window closed or another document opened: nothing more run, nobody reads it)
+        if CLOSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&of) {
+            return Ok(());
         }
         // (the distribution's mean too: often better than the best of one generation)
         let m = pool.run(std::slice::from_ref(&cma.mean));

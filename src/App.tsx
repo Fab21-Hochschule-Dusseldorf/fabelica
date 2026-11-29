@@ -453,7 +453,7 @@ const C: Record<string, () => unknown> = {
 /** Commands a Modelica diagram has no use for: LTspice's parts, labels, texts and analyses. */
 const NOT_IN_DIAGRAMS = new Set(["ground", "label", "res", "cap", "ind", "diode", "voltage", "current", "comment", "directive", "sim-command", "live", "block-symbol"]);
 /** Commands of a Modelica diagram alone: its check, modes, couplings, analyses. */
-const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-apc"]);
+const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-learn", "panel-apc"]);
 /** Commands a symbol has no use for (no parts, directives or analyses; drawn upright). */
 const NOT_IN_SYMBOLS = new Set(["component", "directive", "ground", "res", "cap", "ind", "diode", "voltage", "current", "rotate", "mirror", "run", "sim-command", "live", "add-trace", "export-plot", "export-raw", "block-symbol", "export-c", "export-st", "export-plcopen"]);
 
