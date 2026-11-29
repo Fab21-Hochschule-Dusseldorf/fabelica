@@ -4,6 +4,12 @@ A learned controller corrects another controller's output by a small neural netw
 
 It is meant for what a controller designed by hand does not reach everywhere: a swing-up that should work from more start positions, a loop that should hold across a plant's spread of parameters. It does not replace a controller you understand: it corrects one, by at most what you allow.
 
+In short:
+
+1. **Place the block** in the diagram: a training trains a learned controller the diagram already has, a `Nomosim.Automation.Learned.MLPController` between a controller and what it drives. Without one the Learn tab has nothing to train and says so.
+2. **Say what is good** in the bottom panel's **Learn** tab: a cost over the diagram's variables, limits, and the scenarios a candidate is tried in.
+3. **Train**, watch the cost fall, **read the validation** against the baseline alone, and **Apply** the weights to the block.
+
 ## Place the block
 
 Place **Nomosim.Automation.Learned.MLPController** between a controller and what it drives:
@@ -22,15 +28,32 @@ Its parameters:
 
 ## Say what is good
 
-Open the bottom panel's **Learn** tab. It holds the training's task, which is kept with the diagram's project, in the nomosim.json beside it (save a new diagram first).
+Open the bottom panel's **Learn** tab (View › Learn). It holds the training's task, which is kept with the diagram's project, in the nomosim.json beside it (save a new diagram first). Its link at the top leads here; every field's name says what it means when the pointer rests on it.
 
-- **Episode**: how long a run lasts, in s; **Step**: how often the cost is sampled (empty: the diagram's Interval).
-- **Cost**: terms, each a variable of the diagram, a target and a weight. A run costs the mean over its samples of each term's weight times (variable - target)². A variable is any of the diagram's, `plant.Position`, `control.BalanceActive`; one that is 1 when the goal is reached makes a good term with target 1 (the time it is not reached).
-- **Limits**: a variable that must stay within min..max. A sample past it costs its weight times the excess squared, and the run is marked as one that passed it.
-- **Success at the end**: what makes a run a success at its end, for the report.
-- **Start values drawn**, **Parameters drawn**: what differs between the scenarios, each drawn from min to max: a state's start value (by its name, `plant.pivot.phi`) and parameters (`plant.AmplifierGain`). A parameter that only sets a start value does not count here: give the state itself.
-- **Scenarios**: how many runs judge a candidate (its cost is their mean); **Validation**: how many other scenarios, drawn by another seed, check the result.
-- **Generations**, **Population** (0: as CMA-ES chooses, 4 + 3 ln of the number of weights), **First step** (how far the first candidates lie from the start, in units of the weights), **Seed**.
+**Block** is the learned controller the training trains, one of the diagram's MLPControllers. Under it: how many observations and neurons it has, how many weights that makes, and whether they are trained (a training starts from them) or at 0 (the baseline alone).
+
+The task's numbers:
+
+| Field | What it says | Empty or new |
+|---|---|---|
+| Episode, s | How long a run lasts, from the diagram's StartTime. Long enough for what is to be learned to happen, not longer: a run's cost is paid on every one of them. | 10 |
+| Step, s | How often the cost is sampled, in s. | the diagram's Interval |
+| Scenarios | How many runs judge a candidate; its cost is their mean. With nothing drawn (below) one run, the scenarios would all be alike. | 4 |
+| Validation | How many other scenarios, drawn by another seed, check the result against the baseline alone. | 8 |
+| Generations | How many generations of candidates CMA-ES draws. | 100 |
+| Population | Candidates in a generation. | 0: 4 + 3 ln of the number of weights |
+| First step | How far the first candidates lie from the start, in units of the weights: 0.3 to 0.5 from weights at 0, less to go on from trained ones. | 0.5 |
+| Seed | The random numbers' seed: the same seed, the same scenarios and the same training. | 0 |
+
+Its lists, each row a line, **+ add** for another, **×** to take one away:
+
+| List | A row | What it does |
+|---|---|---|
+| Cost | variable, target (empty: 0), weight (empty: 1) | A run costs the mean over its samples of each term's weight times (variable − target)². A variable is any of the diagram's, as a plot names it: `plant.Position`, `control.Energy`. One that is 1 when the goal is reached makes a good term with target 1: what it costs is the time it is not reached. |
+| Limits | variable, min, max (empty: none), weight (empty: 100) | A sample past the limit costs its weight times the excess squared, and the run is marked as one that passed it. |
+| Success at the end | variable, min, max | A run is a success when, at its end, each of these is within its range; the validation counts them. Without rows nothing is judged a success. |
+| Start values drawn | state, min, max | A state's start value (a variable the model integrates, `plant.pivot.phi`), drawn for each scenario from min to max. A parameter that only sets a start value does not count here: give the state itself. |
+| Parameters drawn | parameter, min, max | A parameter's value (`plant.AmplifierGain`), drawn for each scenario from min to max. |
 
 A cost says what to optimize; it is not a safety limit. The block keeps its correction within ResidualMax and Y within YMin..YMax whatever it learned; what must never happen in the plant needs a protection of its own.
 
@@ -42,7 +65,7 @@ Click **Train**. nomosim compiles the diagram once, with the block's weights as 
 
 ![The Learn tab after a short training of the inverted pendulum's correction: the task on the left (episode, scenarios, generations, the cost's terms), the cost by generation on the right, best so far and each generation's median falling; under it Apply to the diagram, the cost from 0.835 to 0.346 in the training's scenarios, and the validation in 8 scenarios of its own, learned against the baseline alone](../img/learn/1-trained.png)
 
-The chart shows the best cost so far and each generation's median. **Stop** ends the training at its next generation; what it found so far is checked and shown.
+The chart shows the best cost so far and each generation's median. While it trains, the Learn tab's label has a turning ring and the status bar says the generation; a click there lists what runs with **Show** and **Stop**, from any tab ([What runs](../reference/modes-and-panels.md#what-runs)). **Stop** ends the training at its next generation; what it found so far is checked and shown.
 
 ## Read the result and apply it
 

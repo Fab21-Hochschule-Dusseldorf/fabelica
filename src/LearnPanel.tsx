@@ -8,9 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { message } from "@tauri-apps/plugin-dialog";
 import { applyView, commit, dirOf, saveProject, useS } from "./store";
 import { defOf, editMo, splitMods } from "./geom";
 import { Chart } from "./LinearPanel";
+import { setTask as running } from "./activity";
 import { useSize } from "./lib/useSize";
 import type { Item, LearnTask } from "./types";
 
@@ -38,6 +40,11 @@ function stopTraining() {
   useLearn.setState({ stopping: true });
   void invoke("learn_stop", { of: training });
 }
+// (its training as what runs: a ring on the tab, a line in the status bar's list)
+useLearn.subscribe((l) => {
+  const p = l.progress[l.progress.length - 1];
+  running("learn", l.busy ? { label: "Learn", detail: l.stopping ? "stopping…" : p ? `generation ${p.generation} of ${p.generations}, ${p.episodes} episodes` : "compiling, making the sessions", panel: "learn", stop: l.stopping ? undefined : stopTraining } : null);
+});
 // (another document: its training stopped, its result not this one's, whichever tab is shown;
 // busy, stopping, until the core has answered)
 let tossed = 0;
@@ -74,8 +81,12 @@ function NumField({ value, onChange, label, disabled, w, int }: { value: number 
     onChange={(e) => setText(e.target.value)} onBlur={take} onKeyDown={(e) => e.key === "Enter" && take()} />;
 }
 
-type Col = { key: string; label: string; num?: boolean; w: string };
-/** Rows of a list in the task (its cost terms, limits, ranges): each a line of fields, + and ×. */
+/** A column of a list: its key, its heading, what it means (the heading's tooltip), a number's. */
+type Col = { key: string; label: string; hint: string; num?: boolean };
+/** The lists' columns on one grid: a name 11rem, each number 4rem, the × (the lists line up). */
+const GRID = (n: number) => ({ display: "grid", gridTemplateColumns: `11rem repeat(${n}, 4rem) 1.25rem`, columnGap: "0.25rem", alignItems: "center" });
+/** Rows of a list in the task (its cost terms, limits, ranges): headed by its columns' names,
+ *  each row a line of fields, + and ×. */
 function Rows<T extends Record<string, unknown>>({ title, rows, cols, blank, onChange, disabled, hint }: { title: string; rows: T[]; cols: Col[]; blank: T; onChange: (r: T[]) => void; disabled: boolean; hint: string }) {
   return (
     <div>
@@ -83,20 +94,41 @@ function Rows<T extends Record<string, unknown>>({ title, rows, cols, blank, onC
         <div className={HEAD} title={hint}>{title}</div>
         <button type="button" className="text-2xs text-text-tertiary hover:text-text-strong disabled:opacity-40" disabled={disabled} onClick={() => onChange([...rows, { ...blank }])}>+ add</button>
       </div>
+      {rows.length > 0 && (
+        <div style={GRID(cols.length - 1)} className="mb-0.5 text-2xs text-text-tertiary">
+          {cols.map((c) => <span key={c.key} title={c.hint} className="cursor-help truncate">{c.label}</span>)}
+        </div>
+      )}
       {rows.map((r, k) => (
-        <div key={k} className="mb-0.5 flex items-center gap-1">
+        <div key={k} style={GRID(cols.length - 1)} className="mb-0.5">
           {cols.map((c) => c.num
-            ? <NumField key={c.key} label={`${title} ${k + 1}: ${c.label}`} disabled={disabled} w={c.w} value={r[c.key] as number | undefined}
+            ? <NumField key={c.key} label={`${title} ${k + 1}: ${c.label}`} disabled={disabled} w="100%" value={r[c.key] as number | undefined}
                 onChange={(v) => onChange(rows.map((x, j) => { if (j !== k) return x; const { [c.key]: _, ...rest } = x; return (v === undefined ? rest : { ...rest, [c.key]: v }) as T; }))} />
-            : <input key={c.key} aria-label={`${title} ${k + 1}: ${c.label}`} placeholder={c.label} disabled={disabled} className={INPUT} style={{ width: c.w }}
+            : <input key={c.key} aria-label={`${title} ${k + 1}: ${c.label}`} title={c.hint} disabled={disabled} className={INPUT} style={{ width: "100%" }}
                 value={r[c.key] == null ? "" : String(r[c.key])}
                 onChange={(e) => onChange(rows.map((x, j) => (j === k ? { ...x, [c.key]: e.target.value } : x)))} />)}
-          <button type="button" aria-label={`Remove ${title} ${k + 1}`} disabled={disabled} className="px-1 text-text-tertiary hover:text-status-danger disabled:opacity-40" onClick={() => onChange(rows.filter((_, j) => j !== k))}>×</button>
+          <button type="button" aria-label={`Remove ${title} ${k + 1}`} disabled={disabled} className="text-text-tertiary hover:text-status-danger disabled:opacity-40" onClick={() => onChange(rows.filter((_, j) => j !== k))}>×</button>
         </div>
       ))}
     </div>
   );
 }
+
+/** The manual's page on learned controllers, in the browser. */
+const manual = () => void invoke("open_manual", { page: "how-to/learn-a-controller.html" }).catch((e) => message(String(e), { kind: "error" }));
+const MANUAL = <button type="button" onClick={manual} className="text-2xs text-text-secondary underline hover:text-text-strong" title="Train a learned controller: what each field means, how a training goes, what the result says">Manual: Train a learned controller</button>;
+
+/** The task's own numbers: label, key, what it means, a count's least. */
+const FIELDS: [string, keyof LearnTask, string, number?][] = [
+  ["Episode, s", "episode", "How long a run lasts, in s, from the diagram's StartTime"],
+  ["Step, s", "step", "How often the cost is sampled, in s (empty: the diagram's Interval)"],
+  ["Scenarios", "scenarios", "How many runs judge a candidate: its cost is their mean (nothing drawn below: one)", 1],
+  ["Validation", "validation", "How many other scenarios, drawn by another seed, check the result against the baseline alone", 1],
+  ["Generations", "generations", "How many generations of candidates CMA-ES draws", 1],
+  ["Population", "population", "Candidates in a generation (0: as CMA-ES chooses, 4 + 3 ln of the number of weights)", 0],
+  ["First step", "sigma", "How far the first candidates lie from the start, in units of the weights (above 0)"],
+  ["Seed", "seed", "The random numbers' seed: the same seed, the same scenarios and the same training", 0],
+];
 
 export function LearnPanel() {
   const items = useS((s) => (s.view === "icon" && s.icon ? s.icon.stash.items : s.items)), path = useS((s) => s.path), unwritten = useS((s) => s.unwritten);
@@ -110,6 +142,14 @@ export function LearnPanel() {
   }, [doc]);
   const blocks = items.flatMap((it) => (it.t === "sym" && MLP.test(it.sym) && it.attrs.InstName ? [it.attrs.InstName] : []));
   const task = stored ?? (blocks.length ? fresh(blocks[0]) : null);
+  // (the block's sizes and whether its weights are set, as its modifiers say them)
+  const sizes = (inst: string) => {
+    const it = items.find((x) => x.t === "sym" && x.attrs.InstName === inst);
+    if (it?.t !== "sym") return "not in the diagram: place a Nomosim.Automation.Learned.MLPController of this name, or choose another";
+    const m = it.attrs.Modifiers ?? "", n = (k: string, d: number) => Number(new RegExp(`\\b${k}\\s*=\\s*(\\d+)`).exec(m)?.[1] ?? d);
+    const [nin, h1, h2] = [n("NIn", 1), n("H1", 8), n("H2", 8)];
+    return `${nin} observations, ${h1} and ${h2} neurons: ${h1 * nin + h1 + h2 * h1 + h2 + h2 + 1} weights, ${/\bW1\s*=/.test(m) ? "trained (the training starts from them)" : "at 0 (the baseline alone)"}`;
+  };
   // (a field emptied: its key left out, the task's default then)
   const edit = (patch: Partial<LearnTask>) => {
     if (!task) return;
@@ -161,7 +201,12 @@ export function LearnPanel() {
   };
 
   if (!task)
-    return <p className="font-sans text-xs text-text-tertiary">Place a learned controller, Nomosim.Automation.Learned.MLPController, between a controller's output and what it drives: Baseline the controller's output, X what it is to see, Y in its place. Its weights are trained here, on this diagram.</p>;
+    return (
+      <div className="flex max-w-[44rem] flex-col gap-2 font-sans text-xs text-text-tertiary">
+        <p>A training trains a learned controller of this diagram: place one, <span className="font-mono">Nomosim.Automation.Learned.MLPController</span> (Library: Nomosim › Automation › Learned), between a controller's output and what it drives: Baseline the controller's output, X[1] .. X[NIn] what it is to see, Y in the controller's output's place. Its weights are then trained here, on this diagram.</p>
+        <div>{MANUAL}</div>
+      </div>
+    );
   const off = busy;
   // (the runs that ran; those that failed counted apart)
   const mean = (e: Episode[]) => { const ran = e.filter((x) => !x.failed); return ran.length ? ran.reduce((a, b) => a + b.cost, 0) / ran.length : NaN; };
@@ -170,31 +215,35 @@ export function LearnPanel() {
   const shown = result?.history ?? progress;
   return (
     <div className="flex h-full min-h-0 gap-3 font-sans text-xs">
-      <div className="flex w-[25rem] shrink-0 flex-col gap-3 overflow-auto pr-3">
-        <label className="flex items-center gap-1.5">
-          <span className="w-24 shrink-0 text-text-tertiary">Block</span>
-          <select aria-label="The learned controller" value={task.block} disabled={off} onChange={(e) => edit({ block: e.target.value })} className={INPUT}>
-            {[...new Set([task.block, ...blocks])].map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
-        </label>
-        <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {([["episode", "Episode, s", task.episode], ["step", "Step, s", task.step], ["scenarios", "Scenarios", task.scenarios ?? 4], ["validation", "Validation", task.validation ?? 8], ["generations", "Generations", task.generations ?? 100], ["population", "Population (0: auto)", task.population ?? 0], ["sigma", "First step", task.sigma ?? 0.5], ["seed", "Seed", task.seed ?? 0]] as const).map(([k, label, v]) => (
-            <label key={k} className="flex items-center gap-1">
-              <span className="text-text-tertiary">{label}</span>
-              <NumField label={label} disabled={off} w="4.5rem" value={v} int={({ scenarios: 1, validation: 1, generations: 1, population: 0, seed: 0 } as Record<string, number>)[k]} onChange={(x) => (k !== "episode" || x !== undefined) && edit({ [k]: x })} />
+      <div className="flex w-[27rem] shrink-0 flex-col gap-3 overflow-auto pr-3">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5">
+            <span className="w-24 shrink-0 text-text-tertiary" title="The learned controller this diagram has, a Nomosim.Automation.Learned.MLPController, whose weights the training sets">Block</span>
+            <select aria-label="The learned controller" value={task.block} disabled={off} onChange={(e) => edit({ block: e.target.value })} className={INPUT}>
+              {[...new Set([task.block, ...blocks])].map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <span className="ml-auto">{MANUAL}</span>
+          </div>
+          <div className="pl-[6.375rem] text-2xs text-text-tertiary">{sizes(task.block)}</div>
+        </div>
+        <div className="grid grid-cols-[6rem_4.5rem_6rem_4.5rem] items-center gap-x-2 gap-y-1">
+          {FIELDS.map(([label, k, hint, least]) => (
+            <label key={k} className="contents">
+              <span className="cursor-help text-text-tertiary" title={hint}>{label}</span>
+              <NumField label={label} disabled={off} w="100%" value={(task[k] as number | null | undefined) ?? ({ scenarios: 4, validation: 8, generations: 100, population: 0, sigma: 0.5, seed: 0 } as Record<string, number>)[k]} int={least} onChange={(x) => (k !== "episode" || x !== undefined) && edit({ [k]: x })} />
             </label>
           ))}
         </div>
         <Rows title="Cost" hint="Each term: its weight times (variable - target)², averaged over the episode's samples" disabled={off} rows={task.cost} blank={{ variable: "", target: 0, weight: 1 }}
-          cols={[{ key: "variable", label: "variable", w: "11rem" }, { key: "target", label: "target", num: true, w: "4rem" }, { key: "weight", label: "weight", num: true, w: "4rem" }]} onChange={(cost) => edit({ cost })} />
+          cols={[{ key: "variable", label: "variable", hint: "A variable of the diagram, as a plot names it (plant.Position, control.Energy)" }, { key: "target", label: "target", num: true, hint: "The value it is to have (empty: 0)" }, { key: "weight", label: "weight", num: true, hint: "How much the term counts (empty: 1)" }]} onChange={(cost) => edit({ cost })} />
         <Rows title="Limits" hint="A sample past one costs its weight times the excess², and the run counts as one that passed it" disabled={off} rows={task.limits ?? []} blank={{ variable: "", min: null, max: null, weight: 100 }}
-          cols={[{ key: "variable", label: "variable", w: "9rem" }, { key: "min", label: "min", num: true, w: "3.5rem" }, { key: "max", label: "max", num: true, w: "3.5rem" }, { key: "weight", label: "weight", num: true, w: "3.5rem" }]} onChange={(limits) => edit({ limits })} />
+          cols={[{ key: "variable", label: "variable", hint: "A variable of the diagram that is to stay within min .. max" }, { key: "min", label: "min", num: true, hint: "Its lower limit (empty: none)" }, { key: "max", label: "max", num: true, hint: "Its upper limit (empty: none)" }, { key: "weight", label: "weight", num: true, hint: "What a sample past it costs, times the excess squared (empty: 100)" }]} onChange={(limits) => edit({ limits })} />
         <Rows title="Success at the end" hint="A run is a success when at its end each of these is within its range (said in the validation)" disabled={off} rows={task.success ?? []} blank={{ variable: "", min: null, max: null }}
-          cols={[{ key: "variable", label: "variable", w: "11rem" }, { key: "min", label: "min", num: true, w: "4rem" }, { key: "max", label: "max", num: true, w: "4rem" }]} onChange={(success) => edit({ success })} />
+          cols={[{ key: "variable", label: "variable", hint: "A variable of the diagram, read at the episode's end" }, { key: "min", label: "min", num: true, hint: "At least this at the end (empty: no lower bound)" }, { key: "max", label: "max", num: true, hint: "At most this at the end (empty: no upper bound)" }]} onChange={(success) => edit({ success })} />
         <Rows title="Start values drawn" hint="A state's start value, drawn for each scenario from min to max" disabled={off} rows={task.starts ?? []} blank={{ name: "", min: 0, max: 0 }}
-          cols={[{ key: "name", label: "state", w: "11rem" }, { key: "min", label: "min", num: true, w: "4rem" }, { key: "max", label: "max", num: true, w: "4rem" }]} onChange={(starts) => edit({ starts })} />
+          cols={[{ key: "name", label: "state", hint: "A state of the model, a variable it integrates (plant.pivot.phi): its start value is drawn" }, { key: "min", label: "min", num: true, hint: "The least value drawn" }, { key: "max", label: "max", num: true, hint: "The largest value drawn" }]} onChange={(starts) => edit({ starts })} />
         <Rows title="Parameters drawn" hint="A parameter's value, drawn for each scenario from min to max (one that sets a start value counts as a start: give the state's)" disabled={off} rows={task.parameters ?? []} blank={{ name: "", min: 0, max: 0 }}
-          cols={[{ key: "name", label: "parameter", w: "11rem" }, { key: "min", label: "min", num: true, w: "4rem" }, { key: "max", label: "max", num: true, w: "4rem" }]} onChange={(parameters) => edit({ parameters })} />
+          cols={[{ key: "name", label: "parameter", hint: "A parameter of the diagram (plant.AmplifierGain): its value is drawn" }, { key: "min", label: "min", num: true, hint: "The least value drawn" }, { key: "max", label: "max", num: true, hint: "The largest value drawn" }]} onChange={(parameters) => edit({ parameters })} />
         <div className="flex items-center gap-2">
           {busy
             ? <button type="button" disabled={stopping} onClick={stopTraining} className="h-7 rounded-control border border-border-control bg-surface-panel px-3 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-40">{stopping ? "Stopping …" : "Stop"}</button>

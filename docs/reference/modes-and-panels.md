@@ -112,10 +112,15 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 | Variables | after a Modelica run | its variables, those of the selected part or connection (else all), narrowed by a filter; a tick plots one; at most 400 listed |
 | Linear analysis | a Modelica diagram | analysis points, operating points and results: [Linear analysis](linear-analysis.md) |
 | Identification | a Modelica diagram | the parameters marked ≈ fitted to measured data: the data (**Load CSV…**, **This run**, **Save this run as CSV…**), each input and output connector's column, the parameters to estimate and their bounds, **Fit**; then the estimates with their 95 % intervals, the fit of each output before and after, its measured and model curves, **Apply to the diagram** ([Estimate a diagram's parameters from measured data](../how-to/estimate-parameters.md)) |
+| Learn | a Modelica diagram | a learned controller's training: the block, the task (episode, scenarios, generations; cost, limits, success; what the scenarios draw), **Train**, the cost by generation, the validation against the baseline alone, **Apply to the diagram**: [Train a learned controller](../how-to/learn-a-controller.md) |
 | APC | a Modelica diagram | an APC process's operator station: its state, each controlled and manipulated variable with set points, limits and trends; **Connect** to its server, **Start an APC file…** to run one on this PC ([Run an APC beside a PLC](../how-to/advanced-process-control.md#operate-it)) |
 | Netlist | always | a SPICE schematic's netlist and warnings (a Modelica diagram has none) |
 | Results, Operating point, Phasors | a SPICE run with such results | see [Analyses and directives](analyses-and-directives.md) |
 | History | always | the file's version history (git): commit, compare, restore |
+
+### What runs
+
+Work that takes a while shows a turning ring wherever it is: on the tab whose work it is (Learn while it trains, Identification while it fits) and in the status bar, which then says what runs: the run while it starts and goes ("Run: Compiling the model…", "Run: 0:00:12.4 simulated"), a training ("Learn: generation 12 of 100"), a fit, or how many run at once. A click there lists each with how far it is, **Show** (its tab) and **Stop**. The start of a run also has its bar in the toolbar, beside the Run it was started by: how far the start is, by the diagram's start before.
 
 ## The plot
 

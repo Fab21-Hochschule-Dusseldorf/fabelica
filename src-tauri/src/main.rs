@@ -2445,15 +2445,18 @@ fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
 
 /// The manual (docs/, built by MkDocs) in the browser, offline: a release brings it as
 /// Resources/manual (scripts/macos-release.sh), a dev build reads the source tree's site/.
+/// `page`: one of its pages (`how-to/learn-a-controller.html`), else its start.
 #[tauri::command]
-fn open_manual(app: tauri::AppHandle) -> Result<(), String> {
+fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String> {
     use tauri::Manager;
-    let index = [app.path().resource_dir().ok().map(|d| d.join("manual")), Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site"))]
+    let dir = [app.path().resource_dir().ok().map(|d| d.join("manual")), Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site"))]
         .into_iter()
         .flatten()
-        .map(|d| d.join("index.html"))
-        .find(|f| f.is_file())
+        .find(|d| d.join("index.html").is_file())
         .ok_or("This build has no manual. Build it with mkdocs build (docs/documentation.md), or read it at fab21-hochschule-dusseldorf.github.io/nomosim.")?;
+    // (a page of the manual's, by a path inside it: not one that leaves it)
+    let inside = |p: &str| !p.is_empty() && p.ends_with(".html") && p.split('/').all(|s| !s.is_empty() && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
+    let index = page.filter(|p| inside(p)).map(|p| dir.join(p)).filter(|f| f.is_file()).unwrap_or_else(|| dir.join("index.html"));
     let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
     std::process::Command::new(opener).arg(&index).spawn().map(|_| ()).map_err(|e| e.to_string())
 }

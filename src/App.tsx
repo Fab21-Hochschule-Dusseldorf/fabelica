@@ -17,7 +17,8 @@ import { Measurements, Waveform } from "./Waveform";
 import { PoleZero } from "./PoleZero";
 import { checkForUpdate, installUpdate, useUpdate } from "./updater";
 import { Dialogs } from "./Dialogs";
-import { StartProgress, useStartPhase } from "./StartProgress";
+import { Activity, Spinner, useActivity } from "./activity";
+import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
 import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, sendPlotState } from "./store";
@@ -725,7 +726,6 @@ export function App() {
   const errors = s.sim && !s.sim.run;
 
   const symbolDoc = isSymbolDoc(s.path); // (a symbol holds no parts, no ground)
-  const startPhase = useStartPhase();
   return (
     <div className="flex h-full flex-col">
       <Toolbar className="gap-1 px-2">
@@ -909,12 +909,13 @@ export function App() {
             {warnings.length} warning{warnings.length > 1 ? "s" : ""}
           </StatusSegment>
         )}
-        <StatusSegment
-          className={cn((errors || run?.aborted) && "text-status-danger", s.running && "text-status-info")}
-          onClick={() => useS.setState({ panel: "log" })}
-        >
-          {s.running ? startPhase ?? "simulating…" : errors ? "simulation failed" : run ? `${run.plot}${run.aborted ? " (aborted, partial)" : ""}${s.stale ? " (stale)" : ""}` : symbolDoc ? "symbol" : moDoc ? "rumoca ready" : "ngspice ready"}
-        </StatusSegment>
+        {/* (what runs, with its ring: the run while it starts, a training, a fit) */}
+        <Activity />
+        {!s.running && (
+          <StatusSegment className={cn((errors || run?.aborted) && "text-status-danger")} onClick={() => useS.setState({ panel: "log" })}>
+            {errors ? "simulation failed" : run ? `${run.plot}${run.aborted ? " (aborted, partial)" : ""}${s.stale ? " (stale)" : ""}` : symbolDoc ? "symbol" : moDoc ? "rumoca ready" : "ngspice ready"}
+          </StatusSegment>
+        )}
       </StatusBar>
       <Boundary onReset={() => useS.setState({ dialog: null })}>
         <Dialogs />
@@ -1185,6 +1186,8 @@ function BottomPanel() {
   // (the line that ran, from the deck: an edit since does not relabel these numbers)
   const tf = useMemo(() => (sim?.run?.plot.startsWith("tf") ? /^[ \t]*(\.tf[ \t].*)$/im.exec(sim.simulated)?.[1].trim() ?? ".tf" : null), [sim]);
   const problems = useProblems().length;
+  // (the tabs whose work runs: a ring on their label)
+  const working = useActivity((a) => a.tasks), busyTabs = Object.values(working).map((t) => t.panel);
   const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string]] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
   // its share of the area (it scales with the window, like the plot's split): dragged at the top
   // edge, kept across sessions
@@ -1207,8 +1210,9 @@ function BottomPanel() {
       <div className="flex h-[26px] shrink-0 items-center border-b border-border bg-surface-panel-head px-1">
         {tabs.map(([k, label]) => (
           <button key={k} onClick={() => useS.setState({ panel: k })}
-            className={cn("h-full border-b-2 px-3 text-xs", panel === k ? "border-selection text-text-strong" : "border-transparent text-text-secondary hover:text-text-strong")}>
+            className={cn("flex h-full items-center gap-1.5 border-b-2 px-3 text-xs", panel === k ? "border-selection text-text-strong" : "border-transparent text-text-secondary hover:text-text-strong")}>
             {label}
+            {busyTabs.includes(k!) && <Spinner className="text-status-info" />}
           </button>
         ))}
         <button type="button" aria-label="Close the panel" title={`Close (${keys("⌘L")} opens it again)`} onClick={togglePanel}

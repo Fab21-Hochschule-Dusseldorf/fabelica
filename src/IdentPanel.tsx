@@ -12,6 +12,7 @@ import { applyView, commit, dirOf, fileName, useS } from "./store";
 import { defOf, editMo, splitMods } from "./geom";
 import { isDelay, parseEstimate, toNumber } from "./estimate";
 import { Chart } from "./LinearPanel";
+import { setTask } from "./activity";
 import { useSize } from "./lib/useSize";
 import type { Item } from "./types";
 import { cn } from "@/lib/utils";
@@ -52,6 +53,8 @@ function stopFit() {
   useIdent.setState({ busy: "" });
   if (n) void invoke("ident_stop", { fit: n });
 }
+// (its fit as what runs: a ring on the tab, a line in the status bar's list)
+useIdent.subscribe((i) => setTask("ident", i.busy ? { label: "Identification", detail: i.busy, panel: "ident", stop: stopFit } : null));
 // (another document: its fit stopped, whichever tab is shown)
 useS.subscribe((s, was) => void (s.doc !== was.doc && fitting && stopFit()));
 
