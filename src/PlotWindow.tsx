@@ -23,10 +23,11 @@ export function PlotWindow({ parent }: { parent: string }) {
       if (!same) void refetchTraces();
     });
     // (the time cursor, A, one with the document's: its diagram, faceplates and 3D view show the run then)
-    // (one that came from there is not sent back: an echo late would take it back)
-    let a = timeA(useS.getState().plot);
-    const cursor = getCurrentWebviewWindow().listen<number | null>("plot:cursor", ({ payload }) => ((a = payload), setTimeA(payload)));
-    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", a)));
+    // (the document's is the cursor: one set here is numbered; an answer to an older one, while one of
+    // these is not yet taken, is not taken over it: a drag here does not jump back to its echoes)
+    let a = timeA(useS.getState().plot), seq = 0;
+    const cursor = getCurrentWebviewWindow().listen<{ t: number | null; ack: number }>("plot:cursor", ({ payload: p }) => p.ack >= seq && ((a = p.t), setTimeA(p.t)));
+    const moved = useS.subscribe((s) => timeA(s.plot) !== a && ((a = timeA(s.plot)), void emitTo(parent, "plot:cursor", { t: a, seq: ++seq })));
     // (the document's state asked for, once this window hears it; closed, the document shows its plot again)
     void Promise.all([un, cursor]).then(() => emitTo(parent, "plot:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "plot:closed", me));

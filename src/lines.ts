@@ -41,8 +41,8 @@ export function lineLive(domain: string, a: string, b: string, val: (n: string) 
   return live;
 }
 
-/** A connector of the model's own, `port_a`, `ports[2]`: no component's. */
-const own = (e: string) => !e.split("[")[0].includes(".");
+/** A connector of the model's own, `port_a`, `ports[2]`: no component's (`pipes[2].port_a` is one's). */
+const own = (e: string) => !e.replace(/\[[^\]]*\]/g, "").includes(".");
 
 /** A temperature's color, cold blue to hot red, `h` 0..1. */
 export const heatColor = (h: number) => `hsl(${Math.round(220 * (1 - h))} 75% 45%)`;

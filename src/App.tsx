@@ -537,7 +537,7 @@ export function App() {
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
-    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot), void emitTo(plot, "plot:cursor", timeA(useS.getState().plot))); });
+    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot), void emitTo(plot, "plot:cursor", { t: timeA(useS.getState().plot), ack: 0 })); });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
     return () => void Promise.all([hello, closed]).then((fs) => fs.forEach((f) => f()));
   }, []);
@@ -546,14 +546,15 @@ export function App() {
     const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
     // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
     // time cursor as it moves here, by the playback, and as it is set there: the diagram here shows the
-    // run then. This window's is the cursor: one set there is taken and sent back once, so that two set
-    // at once, here and there, end as one; that one not again, an echo late would take a newer back)
-    let last = "", a = timeA(useS.getState().plot);
-    const cursor = me.listen<number | null>("plot:cursor", ({ payload }) => ((a = payload), setTimeA(payload), void emitTo(plot, "plot:cursor", payload)));
+    // run then. This window's is the cursor: each set there, numbered, is taken and answered with the
+    // number it took last (`ack`), so that the plot window keeps one of its own not yet taken over an
+    // answer to an older one, and two set at once, here and there, end as one)
+    let last = "", a = timeA(useS.getState().plot), ack = 0;
+    const cursor = me.listen<{ t: number | null; seq: number }>("plot:cursor", ({ payload: p }) => ((ack = p.seq), (a = p.t), setTimeA(p.t), void emitTo(plot, "plot:cursor", { t: p.t, ack })));
     const moved = useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
-      if (timeA(x.plot) !== a) (a = timeA(x.plot)), void emitTo(plot, "plot:cursor", a);
+      if (timeA(x.plot) !== a) (a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: a, ack });
     });
     return () => (moved(), void cursor.then((f) => f()));
   }, [plotOut]);

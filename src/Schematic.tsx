@@ -747,24 +747,25 @@ export const Schematic = memo(function Schematic() {
   }, [run, lineNames, at]);
   // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
   // few seconds while it goes; a scan of all it recorded, not with each value)
-  const paused = useS((s) => !!s.mo?.paused);
+  const paused = useS((s) => !!s.mo?.paused), pausedAt = useS((s) => (s.mo?.paused ? s.mo.t : null));
   const temps = useMemo(() => (lineNames.length ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))] : []), [lineNames, connShapes]);
   const [heatRange, setHeatRange] = useState<[number, number]>();
   useEffect(() => {
     if (!run || !temps.length) return setHeatRange(undefined);
     const [id, done] = run.split(":").map(Number);
-    // (gathered: each question scans only what the run recorded since the last, the lock it shares with the run held briefly)
-    let on = true, from = 0, lo = Infinity, hi = -Infinity;
-    const get = () => void invoke<[([number, number] | null)[], number]>("mo_range", { run: id, names: temps, from }).then(([r, n]) => {
+    // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
+    // with the run held briefly; a paused run's single steps asked for too)
+    let on = true, after: number | null = null, lo = Infinity, hi = -Infinity;
+    const get = () => void invoke<[([number, number] | null)[], number | null]>("mo_range", { run: id, names: temps, after }).then(([r, last]) => {
       if (!on) return;
       for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
-      from = n;
+      after = last;
       setHeatRange(lo <= hi ? [lo, hi] : undefined);
     }).catch(() => {});
     get();
     const t = done || paused ? undefined : setInterval(get, 3000);
     return () => ((on = false), clearInterval(t));
-  }, [run, temps, paused]);
+  }, [run, temps, paused, pausedAt]);
   // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
   const shared = useMemo(() => {
     const n = new Map<string, number>();

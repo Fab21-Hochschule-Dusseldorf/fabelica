@@ -843,15 +843,17 @@ pub fn pick(id: u64, names: &[String], at: Option<f64>) -> Vec<Option<f64>> {
     names.iter().map(|n| ix.get(n.as_str()).and_then(|k| sample(rec, at, &rec.cols[*k]))).collect()
 }
 
-/// The least and the greatest value of `names` over run `id`'s samples from `from` on (a heat line's
-/// color scale, gathered as the run goes: only what it recorded since), and how many it has now; one
-/// not recorded, or of no finite value there, none.
-pub fn range(id: u64, names: &[String], from: usize) -> (Vec<Option<(f64, f64)>>, usize) {
+/// The least and the greatest value of `names` over run `id`'s samples after time `after` (none: all;
+/// a heat line's color scale, gathered as the run goes: only what it recorded since, by time, as an
+/// endless run drops its oldest), and its last time now; one not recorded, or of no finite value
+/// there, none.
+pub fn range(id: u64, names: &[String], after: Option<f64>) -> (Vec<Option<(f64, f64)>>, Option<f64>) {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(rec) = record(&run, id) else { return (vec![None; names.len()], 0) };
+    let Some(rec) = record(&run, id) else { return (vec![None; names.len()], after) };
+    let from = after.map_or(0, |t| rec.time.partition_point(|x| *x <= t));
     let ix: std::collections::HashMap<&str, usize> = rec.names.iter().enumerate().map(|(k, n)| (n.as_str(), k)).collect();
     let of = |c: &[f64]| c.iter().filter(|v| v.is_finite()).fold(None, |r: Option<(f64, f64)>, &v| Some(r.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v)))));
-    (names.iter().map(|n| ix.get(n.as_str()).and_then(|k| of(rec.cols[*k].get(from..).unwrap_or(&[])))).collect(), rec.time.len())
+    (names.iter().map(|n| ix.get(n.as_str()).and_then(|k| of(rec.cols[*k].get(from..).unwrap_or(&[])))).collect(), rec.time.last().copied().or(after))
 }
 
 /// A playback's single step from run `id`'s time `at` (none: its end): the recorded time after it

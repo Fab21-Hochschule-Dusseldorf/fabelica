@@ -39,6 +39,7 @@ assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({})), {});
 const branch = vals({ "src.port.m_flow": -0.5, "p1.a.m_flow": 1, "p2.a.m_flow": -0.5 }), srcShared = (e: string) => e === "src.port";
 // a connector of the model's own: its flow into the model goes from it along the line
 assert.deepEqual([lineLive("fluid", "pipe.port_a", "port_a", vals({ "port_a.m_flow": 0.4 })), lineLive("fluid", "port_a", "pipe.port_a", vals({ "port_a.m_flow": 0.4 }))], [{ flow: -1 }, { flow: 1 }]);
+assert.deepEqual(lineLive("fluid", "src.port", "pipes[1].port_a", vals({ "pipes[1].port_a.m_flow": 0.4 })), { flow: 1 }, "a component array's element's connector is no own one");
 assert.deepEqual([lineLive("fluid", "p1.a", "src.port", branch, undefined, srcShared), lineLive("fluid", "p2.a", "src.port", branch, undefined, srcShared), lineLive("fluid", "p1.a", "src.port", branch, undefined, () => true)], [{ flow: -1 }, { flow: 1 }, {}]);
 assert.deepEqual([lineLive("bool", "s.y", "n.u", vals({ "s.y": 1 })), lineLive("bool", "s.y", "n.u", vals({ "n.u": 0 })), lineLive("bool", "s.y", "n.u", vals({}))], [{ on: true }, { on: false }, {}]);
 assert.deepEqual(lineLive("heat", "w.port", "r.port", vals({ "r.port.Q_flow": 50, "w.port.T": 330 }), [300, 340]), { flow: 1, heat: 0.75 });

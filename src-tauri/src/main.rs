@@ -945,11 +945,11 @@ async fn mo_values(run: u64, inst: String, at: Option<f64>) -> Vec<(String, f64)
 async fn mo_pick(run: u64, names: Vec<String>, at: Option<f64>) -> Vec<Option<f64>> {
     blocking(move || modelica::pick(run, &names, at)).await.unwrap_or_default()
 }
-/// The least and greatest values of `names` over run `run`'s samples from `from` on, and how many it
-/// has now (a heat line's color scale, gathered as the run goes).
+/// The least and greatest values of `names` over run `run`'s samples after time `after`, and its last
+/// time now (a heat line's color scale, gathered as the run goes).
 #[tauri::command]
-async fn mo_range(run: u64, names: Vec<String>, from: usize) -> (Vec<Option<(f64, f64)>>, usize) {
-    blocking(move || modelica::range(run, &names, from)).await.unwrap_or_default()
+async fn mo_range(run: u64, names: Vec<String>, after: Option<f64>) -> (Vec<Option<(f64, f64)>>, Option<f64>) {
+    blocking(move || modelica::range(run, &names, after)).await.unwrap_or_default()
 }
 /// A playback's single step from run `run`'s time `at` (none: its end), after it (`dir` 1) or before
 /// (-1), and the run's first and last time.
