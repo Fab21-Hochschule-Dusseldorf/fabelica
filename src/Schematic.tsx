@@ -672,7 +672,9 @@ export const Schematic = memo(function Schematic() {
   // its latest: a valve's opening, a tank's level; their values asked for together a few times a
   // second while the run goes, once more at its end, and as the cursor moves)
   const animated = useS((s) => s.moMode !== "design") && moDoc;
-  const refs = useMemo(() => (animated ? dynamicRefs(items, lib) : []), [animated, items, lib]);
+  // (by their text: an edit, a drag that names the same do not ask anew)
+  const refKey = useMemo(() => (animated ? dynamicRefs(items, lib).join("\n") : ""), [animated, items, lib]);
+  const refs = useMemo(() => (refKey ? refKey.split("\n") : []), [refKey]);
   // (the run this diagram shows, and whether it goes: over or paused, asked as the cursor moves and for
   // each single step, not every 250 ms)
   const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null)), going = useS((s) => !!s.mo && !s.mo.done && !s.mo.paused);
@@ -730,19 +732,23 @@ export const Schematic = memo(function Schematic() {
   const tempKey = lineKey ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))].join("\n") : "";
   const temps = useMemo(() => (tempKey ? tempKey.split("\n") : []), [tempKey]);
   const [heatRange, setHeatRange] = useState<[number, number]>();
+  const gathered = useRef({ of: "", after: null as number | null, lo: Infinity, hi: -Infinity });
   useEffect(() => {
     if (run == null || !temps.length) return setHeatRange(undefined);
     // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
-    // with the run held briefly, one at a time; a paused run's single steps asked for too)
-    let on = true, asking = false, again = false, after: number | null = null, lo = Infinity, hi = -Infinity;
+    // with the run held briefly, one at a time; a paused run's single steps asked for too. Kept across a
+    // pause, a going on, its end: the same run's and temperatures' not scanned again)
+    const g = gathered.current, of = `${run}|${temps.join("\n")}`;
+    if (g.of !== of) Object.assign(g, { of, after: null, lo: Infinity, hi: -Infinity });
+    let on = true, asking = false, again = false;
     const get = () => {
       if (asking) return void (again = true);
       asking = true;
-      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after }).then(([r, last]) => {
-        if (!on) return;
-        for (const x of r) if (x) (lo = Math.min(lo, x[0])), (hi = Math.max(hi, x[1]));
-        after = last;
-        setHeatRange(lo <= hi ? [lo, hi] : undefined);
+      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after: g.after }).then(([r, last]) => {
+        if (!on || g.of !== of) return;
+        for (const x of r) if (x) (g.lo = Math.min(g.lo, x[0])), (g.hi = Math.max(g.hi, x[1]));
+        g.after = last;
+        setHeatRange(g.lo <= g.hi ? [g.lo, g.hi] : undefined);
       }, () => {}).finally(() => ((asking = false), on && again && ((again = false), get())));
     };
     get();

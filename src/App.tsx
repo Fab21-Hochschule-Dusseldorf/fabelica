@@ -574,9 +574,11 @@ export function App() {
     return useS.subscribe((x) => {
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
-      // (the run's state changed: it cleared the cursor, a new epoch; the plot window takes it whatever it sent)
-      if (runState(x.mo) !== c.run) (c.run = runState(x.mo)), c.epoch++;
-      if (timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
+      // (the run's state changed: it cleared the cursor, a new epoch, sent though the cursor was clear
+      // before; the plot window takes it whatever it sent)
+      const fresh = runState(x.mo) !== c.run;
+      if (fresh) (c.run = runState(x.mo)), c.epoch++;
+      if (fresh || timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
     });
   }, [plotOut]);
 

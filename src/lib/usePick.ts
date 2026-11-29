@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useS } from "../store";
 
@@ -8,9 +8,10 @@ import { useS } from "../store";
  *  comes, and questions do not pile up. `at`: the cursor the values are of. */
 export function usePick(run: number | null, names: string[], going: boolean) {
   const [got, setGot] = useState<{ v: Record<string, number>; at: number | null }>({ v: {}, at: null });
+  const of = useRef(run);
   useEffect(() => {
-    // (another run, other names: not the values of before meanwhile)
-    setGot({ v: {}, at: null });
+    // (another run: not the values of the one before meanwhile; other names, a pause: those kept till answered)
+    if (of.current !== run || run == null || !names.length) (of.current = run), setGot({ v: {}, at: null });
     if (run == null || !names.length) return;
     let on = true, asking = false, again = false;
     const get = () => {

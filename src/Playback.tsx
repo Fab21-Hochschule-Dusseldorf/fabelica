@@ -46,7 +46,8 @@ export function Playback() {
   // after another, each from where the one before went)
   const step = (dir: 1 | -1) => {
     setPlaying(false);
-    steps.current = steps.current.then(() => invoke<[number, number, number] | null>("mo_step", { run, at: useS.getState().at, dir })).then((r) => void (r && setTimeA(r[0])), () => {});
+    const mine = () => ((m) => !!m && m.id === run && (m.done || m.paused))(useS.getState().mo);
+    steps.current = steps.current.then(() => (mine() ? invoke<[number, number, number] | null>("mo_step", { run, at: useS.getState().at, dir }) : null)).then((r) => void (r && mine() && setTimeA(r[0])), () => {});
   };
   return (
     <div role="toolbar" aria-label="Playback" className="flex h-9 shrink-0 items-center gap-1 border-t border-border bg-surface-panel-head px-2">
