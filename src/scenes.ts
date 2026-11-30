@@ -184,12 +184,10 @@ export async function playScene(in3d = false) {
   let failed = false;
   try {
     await sleep(1500); // (the window's first layout)
-    const part = in3d ? `${file}.3d` : file;
-    const mod = await import(/* @vite-ignore */ part.startsWith("/") ? `/@fs${part.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${part}.js`).catch((e) => {
-      if (in3d) return null; // (none for the 3D window: nothing to play there)
-      throw e;
-    });
-    if (!mod) return;
+    const part = in3d ? `${file}.3d` : file, url = part.startsWith("/") ? `/@fs${part.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${part}.js`;
+    // (none for the 3D window, no file of it: nothing to play there; one that fails to load fails)
+    if (in3d && !(await fetch(url).then((r) => r.ok, () => false))) return;
+    const mod = await import(/* @vite-ignore */ url);
     await mod.default(api);
   } catch (e) {
     failed = true;

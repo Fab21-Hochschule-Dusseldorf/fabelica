@@ -31,7 +31,8 @@ export function useView3dOut() {
     const closed = me.listen<string>("3d:closed", ({ payload }) => payload === to && setOut(false));
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
-      else if (a.what === "commit") commitOn(a);
+      // (refused, the document changed meanwhile: the window's copy, which shows its edit already, as the document is)
+      else if (a.what === "commit") void (commitOn(a) || emitTo(to, "3d:state", stateOf()));
       else if (a.what === "faceplate") openFaceplate(a.inst);
       else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();

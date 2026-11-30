@@ -441,9 +441,11 @@ function Position({ inst }: { inst: string }) {
   const [note, setNote] = useState("");
   const m = mountOf(items, inst);
   if ("why" in m) return (<><div className={cn(HEAD, "pt-3")}>Position</div><div className="px-2 text-2xs leading-snug text-text-tertiary">{m.why}</div></>);
-  const r = "by" in m ? m.r : [0, 0, 0], moving = [...movingWith(items, inst, m.holder)];
+  const r = "by" in m ? m.r : [0, 0, 0], moving = [...movingWith(items, inst, m)];
   const to = (k: number, v: number) => r.map((x, i) => (i === k ? v : x));
-  const nudge = (k: number, v: number, done = false) => useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } });
+  // (an edit's look not come yet, its part drawn where it went: that one kept, this one's edit made without; the
+  // look drawn is of the model before it, not of `r`)
+  const nudge = (k: number, v: number, done = false) => void (!useS.getState().nudge?.done && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }));
   const set = (k: number, v: number) => {
     if (v === r[k]) return void useS.setState({ nudge: null });
     nudge(k, v, true);

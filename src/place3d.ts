@@ -67,17 +67,22 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
   return autoRoute(next, lib, (c) => compOf(c.a) === name || compOf(c.b) === name);
 }
 
-/** The diagram's parts that move with part `inst` when it is moved: itself and all that hangs on it by
- *  their frames' connections, not across what holds it (`holder`) nor a World. */
-export function movingWith(items: Item[], inst: string, holder: string): Set<string> {
+/** The diagram's parts that move when part `inst` is moved (`m`, its mountOf): by a FixedTranslation's r,
+ *  all that hangs on its frame_b (other parts there too); put on one of its own, itself; and all that
+ *  hangs on those by their frames' connections, not back across what holds them nor a World. */
+export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why: string }>): Set<string> {
   const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
   const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)World$/.test(x.sym) ? [x.attrs.InstName] : [])));
   const links = items.flatMap((c) => (c.t === "conn" && frame(c.a) && frame(c.b) ? [[compOf(c.a), compOf(c.b)]] : []));
-  const seen = new Set([inst]), todo = [inst];
+  // (a FixedTranslation's: from it, not back across its frame_a; itself not moved, its r longer)
+  const held = "by" in m ? `${m.holder}.frame_a` : "";
+  const back = new Set("by" in m ? items.flatMap((c) => (c.t === "conn" && (c.a === held || c.b === held) ? [compOf(c.a === held ? c.b : c.a)] : [])) : [m.holder]);
+  const from = "by" in m ? m.holder : inst, seen = new Set([from]), todo = [from];
   while (todo.length) {
     const c = todo.pop()!;
-    for (const [a, b] of links) for (const [x, y] of [[a, b], [b, a]]) if (x === c && y && y !== holder && !worlds.has(y) && !seen.has(y)) seen.add(y), todo.push(y);
+    for (const [a, b] of links) for (const [x, y] of [[a, b], [b, a]]) if (x === c && y && !back.has(y) && !worlds.has(y) && !seen.has(y)) seen.add(y), todo.push(y);
   }
+  if ("by" in m) seen.delete(m.holder);
   return seen;
 }
 
@@ -87,7 +92,9 @@ const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  *  value of theirs, `fixed = true`, one of which is too many. */
 export function startFault(err: string, items: Item[]): { named: string[]; fixing: string[] } {
   const parts = items.flatMap((i) => (i.t === "sym" && i.attrs.InstName ? [[i.attrs.InstName, i.attrs.Modifiers ?? ""] as const] : []));
-  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}(?![\\w])`).test(err)).map(([n]) => n);
+  // (as a message names a part: by a variable of it, `axis.slide.s`, `cells[2]`, or the part quoted; not a
+  // word of its prose that a part is called too, `row=2`)
+  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}[.[]|[\`'"]${escRe(n)}[\`'"]`).test(err)).map(([n]) => n);
   const surplus = /surplus|consistency check/i.test(err);
   return { named, fixing: surplus ? parts.filter(([n, m]) => !named.includes(n) && /\bfixed\s*=\s*true\b/.test(m)).map(([n]) => n) : [] };
 }
