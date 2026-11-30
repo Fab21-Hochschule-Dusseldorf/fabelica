@@ -2268,6 +2268,42 @@ end Pea;
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// DosingPEA as its manual's entry says, by hand: its recipe fills to 1.2 m and drains to 0.2 m. The
+/// feed is Kvs 20 on 2 bar, 20*sqrt(2) m3/h of water (995.586 kg/m3): 7.822 kg/s, within 1 % (the tank's
+/// inlet a little below the feed). Filling Starting at 12 s, Execute at 12.5 (CommandEn 856, a
+/// self-completing procedure: Stop, Hold, Pause, Restart, Abort); the level 1.2 m after 0.9 m at 7.9 l/s
+/// and V101's travel, Completing at 132 s, Completed a cycle later, at rest at 1.24 m; reset, Idle at
+/// 200.5 s. Draining from 220.5 s, its pump from 221.5 s, Completed at 385 s near 0.2 m. Batch 7 taken
+/// as Fill starts.
+#[test]
+fn the_dosing_pea_runs_its_recipe() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let at = run_at(text);
+    // (the value recorded at t, on its grid of 0.5 s: after that instant's tick)
+    let on = |n: &str, t: f64| at(n, t - 0.25);
+    let state = |s: &str, t: f64| on(&format!("{s}.StateCur"), t);
+    assert_eq!((state("Filling", 11.5), state("Filling", 12.0), state("Filling", 12.5), on("Filling.CommandEn", 12.5)), (16.0, 8.0, 64.0, 856.0));
+    let feed = 20.0 * 2f64.sqrt() / 3600.0 * 995.586;
+    assert!((on("v101.m_flow", 60.0) - feed).abs() < 0.01 * feed, "feed {} kg/s, by hand {feed}", on("v101.m_flow", 60.0));
+    assert_eq!((state("Filling", 131.5), state("Filling", 132.0), state("Filling", 132.5)), (64.0, 65536.0, 131072.0));
+    assert!((on("lt101.PV", 132.0) - 1.2).abs() < 0.01 && (on("lt101.PV", 190.0) - 1.24).abs() < 0.005, "{} m at 132 s, {} m at rest", on("lt101.PV", 132.0), on("lt101.PV", 190.0));
+    assert_eq!((state("Filling", 200.0), state("Filling", 200.5), state("Draining", 220.5), on("PumpRunning.V", 221.0), on("PumpRunning.V", 221.5)), (32768.0, 16.0, 64.0, 0.0, 1.0));
+    assert_eq!((state("Draining", 384.5), state("Draining", 385.0)), (65536.0, 131072.0));
+    assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 11.5) == 1.0 && on("Batch.VOut", 12.0) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
+}
+
+/// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a
+/// Boolean, the Integer not at all (a run forces Reals and Booleans), and it runs.
+#[test]
+fn a_part_binding_a_boolean_or_integer_output_runs_placed() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  {MTP}.Service S {pl};\n  {MTP}.Procedure P {pl};\n  {MTP}.BinServParam B {pl};\n  {MTP}.DIntServParam D {pl};\nequation\n  connect(S.Procedures[1], P.Service);\n  connect(P.Parameters, B.Owner);\n  connect(P.Parameters, D.Owner);\n  P.Done = false;\n  S.Fault = false;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend M;\n");
+    let p = prepare(&load(&src), None, &[], true).unwrap_or_else(|e| panic!("{e}"));
+    assert!(p.stubs.contains("Y = if force__Y then forceval__Y > 0.5 else VOut") && !p.stubs.contains("DIntServParam(Y = if"), "{}", p.stubs);
+    let at = run_at(&src);
+    assert_eq!((at("B.VOut", 0.5), at("D.VOut", 0.5)), (0.0, 0.0));
+}
+
 /// A learned controller's network, worked out by hand: one observation of 0.5, one neuron in each
 /// layer, every weight 1: Residual = 2 tanh(tanh(tanh(0.5))), Y = Baseline + it; with its weights
 /// at 0 it passes its baseline as it is.
@@ -4429,8 +4465,7 @@ fn every_part_is_in_an_example() {
     assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Fabelica.Process.Separators.Column") && parts.iter().any(|p| p == "Fabelica.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
     // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a sampled twin
     // not: its continuous twin is, and the_sampled_blocks_follow_their_continuous_twins drives them)
-    // ponytail: the MTP blocks wait for their example, DosingPEA (#8): drop `.MTP.` here with it
-    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !p.contains(".MTP.") && !examples.contains(&format!("{p} "))).collect();
+    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} "))).collect();
     assert!(missing.is_empty(), "in no example: {missing:?}");
 }
 

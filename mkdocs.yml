@@ -89,6 +89,7 @@ nav:
       - Measurement chains: examples/measurement-chains.md
       - Mechanics: examples/mechanics.md
       - Stations in 3D: examples/stations-in-3d.md
+      - Process equipment assemblies: examples/pea.md
   - How-to guides:
       - Overview: how-to/index.md
       - Process simulation:

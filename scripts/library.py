@@ -2327,9 +2327,11 @@ parts["Learned"] = ('"Controllers learned on the plant: a small neural network t
 MTP_STATES = [("Stopped", 4), ("Starting", 8), ("Idle", 16), ("Paused", 32), ("Execute", 64), ("Stopping", 128), ("Aborting", 256), ("Aborted", 512),
               ("Holding", 1024), ("Held", 2048), ("Unholding", 4096), ("Pausing", 8192), ("Resuming", 16384), ("Resetting", 32768), ("Completing", 65536), ("Completed", 131072)]
 MTP_COMMANDS = [("Reset", 2), ("Start", 4), ("Stop", 8), ("Hold", 16), ("Unhold", 32), ("Pause", 64), ("Resume", 128), ("Abort", 256), ("Restart", 512), ("Complete", 1024)]
-# (VUnit: the MTP's unit codes, as Recipol has them; sheet 3 to be checked against)
+# (VUnit: the MTP's unit codes, as sheet 3 (2019) has them in its table of units; kg/s, 1322, is not in it:
+# Recipol's, the PROFIBUS PA code; no unit, 0, neither. Minutes are `minute`: a literal `min` is a second
+# `min` beside the built-in function to OpenModelica)
 MTP_UNITS = [("percent", "%", 1342), ("bar", "bar", 1137), ("degC", "°C", 1001), ("K", "K", 1000), ("m3h", "m³/h", 1349), ("kgs", "kg/s", 1322),
-             ("m", "m", 1010), ("mm", "mm", 1013), ("kW", "kW", 1190), ("s", "s", 1054), ("min", "min", 1058)]
+             ("m", "m", 1010), ("mm", "mm", 1013), ("l", "l", 1038), ("kW", "kW", 1190), ("s", "s", 1054), ("minute", "min", 1058), ("none", "no unit", 0)]
 MTP_TYPES = '''    package Types "The codes of VDI/VDE/NAMUR 2658: operation and source modes, the states (StateCur), the commands (CommandOp/Int/Ext, CommandEn's bits), the units (VUnit)"
       constant Integer Off = 1, Operator = 2, Automatic = 3 "Operation modes";
       constant Integer Int = 1, Ext = 2 "Source modes: internal (the PEA), external (the POL)";
@@ -2501,7 +2503,7 @@ MTP_INTERNAL = '''    package Internal "The state machine's rules and the modes'
 MTP_STATE_TEXT = "if StateCur == %d then \"%s\" " % (MTP_STATES[0][1], MTP_STATES[0][0]) + " ".join('elseif StateCur == %d then "%s"' % (c, n) for n, c in MTP_STATES[1:]) + ' else ""'
 MTP_MODE_TEXT = 'if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"'
 VIOLET_MTP = "{91, 33, 182}"
-def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}", line=VIOLET_MTP), text("{{-94, 56}, {94, 28}}", tag, VIOLET_MTP), *gs, name("{{-150, 105}, {150, 70}}"))
+def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}", line=VIOLET_MTP), text("{{-90, 54}, {90, 26}}", tag, VIOLET_MTP), *gs, name("{{-150, 105}, {150, 70}}"))
 MTS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in, its service's")[:-2] + " annotation(Evaluate = true);\n"
 MODES = ('      parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";\n'
          '      parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";\n')
@@ -2613,21 +2615,21 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
       Parameters.State = Service.State;
       Parameters.Take = Starting;
 """,
-    mtp_ic("PROCEDURE", text("{{-94, 22}, {94, -8}}", None, BLUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')))
+    mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, BLUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')))
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
-    serv_param("AnaServParam", "ANA PARAM", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
+    serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
                "Real", rout("Y", pin_r(0), "", "VOut, to the logic").replace("RealOutput Y ", "RealOutput Y = VOut "), ANA_LIM, ANA_PAR, ANA_OUT, TAKE),
-    serv_param("DIntServParam", "DINT PARAM", "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic",
+    serv_param("DIntServParam", "DINT PAR", "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic",
                "Integer", rout("Y", pin_r(0), "", "VOut, to the logic").replace("Interfaces.RealOutput Y ", "Interfaces.IntegerOutput Y = VOut "), ANA_LIM, DINT_PAR, DINT_OUT, TAKE),
-    serv_param("BinServParam", "BIN PARAM", "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic",
+    serv_param("BinServParam", "BIN PAR", "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic",
                "Boolean", rout("Y", pin_r(0), "", "VOut, to the logic", boolean=True).replace("BooleanOutput Y ", "BooleanOutput Y = VOut "), lambda v: v,
                '      parameter Boolean Start = false "VOut at the start";\n', "", TAKE),
     view("AnaView", "ANA VIEW", "An analog indicator (AnaView): V is U, for the POL to read", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT),
     view("DIntView", "DINT VIEW", "An integer indicator (DIntView): V is U, for the POL to read", U_INT, '      output Integer V = U "The value";\n', VIEW_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer")),
     view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
-    view("AnaProcessValueOut", "PROCESS VALUE", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
-    view("AnaReportValue", "REPORT VALUE", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
+    view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
+    view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

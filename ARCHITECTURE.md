@@ -580,12 +580,17 @@ alias only (a clocked value read through an unclocked equation comes a tick late
 left of `=` in a `when`, no strings, no `div` of a variable, `Done`/`Fault` read with `pre`, the
 blocks' Ts the export's cycle and the PLC task's.
 
-- [ ] **1 The library, PLC-ready.** `Automation.MTP`: Service (the full state machine, 16 states,
+- [x] **1 The library, PLC-ready.** `Automation.MTP`: Service (the full state machine, 16 states,
   its transient ones a cycle each; operation and source modes; CommandEn), Procedure,
   Ana/DInt/BinServParam (procedure and configuration parameters), Ana/Bin/DIntView,
   AnaProcessValueOut, AnaReportValue. Tests: the state machine through every loop and its refusals
   (the spike's sequence), parameters taken over as their procedure starts, modes and sources; the
   blocks exported as ST and PLCopen; their C export as the run, cycle for cycle; om-check alike.
+  Done 2026-11-30, with the example DosingPEA (brought forward from 5: every part is in an example):
+  OpenModelica computes it alike (26 signals, 498 inner variables within 8.6e-7 of their scale; it
+  writes Batch's four constant Integer limits into no result). Found on the way: a part whose class
+  binds a BooleanOutput or IntegerOutput (`Y = VOut`) could not be placed, the run's forcing switched
+  it as a Real.
 - [ ] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
   instances and `connect`s, AML (CAEX 3.0) with UUIDv5 ids, the `.mtp` package (OPC zip) and a bare
   `.aml`; `--mo-export --to mtp`, File › Export MTP…, a lint. Done when Recipol reads it and a second

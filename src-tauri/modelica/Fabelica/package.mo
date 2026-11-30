@@ -4840,7 +4840,7 @@ of the modeller. Increase nPorts to add an additional port.
         constant Integer Int = 1, Ext = 2 "Source modes: internal (the PEA), external (the POL)";
         constant Integer Stopped = 4, Starting = 8, Idle = 16, Paused = 32, Execute = 64, Stopping = 128, Aborting = 256, Aborted = 512, Holding = 1024, Held = 2048, Unholding = 4096, Pausing = 8192, Resuming = 16384, Resetting = 32768, Completing = 65536, Completed = 131072 "States: StateCur";
         constant Integer Reset = 2, Start = 4, Stop = 8, Hold = 16, Unhold = 32, Pause = 64, Resume = 128, Abort = 256, Restart = 512, Complete = 1024 "Commands, and the bits of CommandEn";
-        type Unit = enumeration(percent "%", bar "bar", degC "°C", K "K", m3h "m³/h", kgs "kg/s", m "m", mm "mm", kW "kW", s "s", min "min") "A value's unit, written as its MTP code (VUnit)";
+        type Unit = enumeration(percent "%", bar "bar", degC "°C", K "K", m3h "m³/h", kgs "kg/s", m "m", mm "mm", l "l", kW "kW", s "s", minute "min", none "no unit") "A value's unit, written as its MTP code (VUnit)";
       end Types;
 
       connector ProcedurePort "A service's port to one of its procedures"
@@ -4996,7 +4996,7 @@ of the modeller. Increase nPorts to add an additional port.
           input Types.Unit u;
           output Integer code;
         algorithm
-          code := if u == Types.Unit.percent then 1342 elseif u == Types.Unit.bar then 1137 elseif u == Types.Unit.degC then 1001 elseif u == Types.Unit.K then 1000 elseif u == Types.Unit.m3h then 1349 elseif u == Types.Unit.kgs then 1322 elseif u == Types.Unit.m then 1010 elseif u == Types.Unit.mm then 1013 elseif u == Types.Unit.kW then 1190 elseif u == Types.Unit.s then 1054 else 1058;
+          code := if u == Types.Unit.percent then 1342 elseif u == Types.Unit.bar then 1137 elseif u == Types.Unit.degC then 1001 elseif u == Types.Unit.K then 1000 elseif u == Types.Unit.m3h then 1349 elseif u == Types.Unit.kgs then 1322 elseif u == Types.Unit.m then 1010 elseif u == Types.Unit.mm then 1013 elseif u == Types.Unit.l then 1038 elseif u == Types.Unit.kW then 1190 elseif u == Types.Unit.s then 1054 elseif u == Types.Unit.minute then 1058 else 0;
         end unitCode;
       end Internal;
 
@@ -5057,7 +5057,7 @@ of the modeller. Increase nPorts to add an additional port.
         end for;
         Configuration.State = StateCur;
         Configuration.Take = steady;
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "SERVICE", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if StateCur == 4 then "Stopped" elseif StateCur == 8 then "Starting" elseif StateCur == 16 then "Idle" elseif StateCur == 32 then "Paused" elseif StateCur == 64 then "Execute" elseif StateCur == 128 then "Stopping" elseif StateCur == 256 then "Aborting" elseif StateCur == 512 then "Aborted" elseif StateCur == 1024 then "Holding" elseif StateCur == 2048 then "Held" elseif StateCur == 4096 then "Unholding" elseif StateCur == 8192 then "Pausing" elseif StateCur == 16384 then "Resuming" elseif StateCur == 32768 then "Resetting" elseif StateCur == 65536 then "Completing" elseif StateCur == 131072 then "Completed" else ""), textColor = {37, 99, 235}), Text(extent = {{-94, -14}, {94, -44}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "SERVICE", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if StateCur == 4 then "Stopped" elseif StateCur == 8 then "Starting" elseif StateCur == 16 then "Idle" elseif StateCur == 32 then "Paused" elseif StateCur == 64 then "Execute" elseif StateCur == 128 then "Stopping" elseif StateCur == 256 then "Aborting" elseif StateCur == 512 then "Aborted" elseif StateCur == 1024 then "Holding" elseif StateCur == 2048 then "Held" elseif StateCur == 4096 then "Unholding" elseif StateCur == 8192 then "Pausing" elseif StateCur == 16384 then "Resuming" elseif StateCur == 32768 then "Resetting" elseif StateCur == 65536 then "Completing" elseif StateCur == 131072 then "Completed" else ""), textColor = {37, 99, 235}), Text(extent = {{-94, -14}, {94, -44}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Service;
 
       model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters"
@@ -5077,7 +5077,7 @@ of the modeller. Increase nPorts to add an additional port.
         end when;
         Parameters.State = Service.State;
         Parameters.Take = Starting;
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "PROCEDURE", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if Execute then "Execute" elseif Starting then "Starting" else ""), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PROC", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if Execute then "Execute" elseif Starting then "Starting" else ""), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Procedure;
 
       model AnaServParam "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic"
@@ -5125,7 +5125,7 @@ of the modeller. Increase nPorts to add an additional port.
             else pre(VReq);
           VOut = if Owner.Take then VReq else pre(VOut);
         end when;
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "ANA PARAM", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end AnaServParam;
 
       model DIntServParam "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic"
@@ -5173,7 +5173,7 @@ of the modeller. Increase nPorts to add an additional port.
             else pre(VReq);
           VOut = if Owner.Take then VReq else pre(VOut);
         end when;
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "DINT PARAM", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end DIntServParam;
 
       model BinServParam "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic"
@@ -5213,7 +5213,7 @@ of the modeller. Increase nPorts to add an additional port.
             else pre(VReq);
           VOut = if Owner.Take then VReq else pre(VOut);
         end when;
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "BIN PARAM", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VOut then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VOut then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end BinServParam;
 
       model AnaView "An analog indicator (AnaView): V is U, for the POL to read"
@@ -5226,7 +5226,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
         output Integer WQC = 255 "Worst quality code: good";
       equation
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "ANA VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end AnaView;
 
       model DIntView "An integer indicator (DIntView): V is U, for the POL to read"
@@ -5239,7 +5239,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
         output Integer WQC = 255 "Worst quality code: good";
       equation
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "DINT VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end DIntView;
 
       model BinView "A binary indicator (BinView): V is U, for the POL to read"
@@ -5247,7 +5247,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Boolean V = U "The value";
         output Integer WQC = 255 "Worst quality code: good";
       equation
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "BIN VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end BinView;
 
       model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
@@ -5261,7 +5261,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
         output Integer WQC = 255 "Worst quality code: good";
       equation
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "PROCESS VALUE", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PV OUT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end AnaProcessValueOut;
 
       model AnaReportValue "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
@@ -5275,7 +5275,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
         output Integer WQC = 255 "Worst quality code: good";
       equation
-        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-94, 56}, {94, 28}}, textString = "REPORT VALUE", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "REPORT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end AnaReportValue;
     end MTP;
   end Automation;
