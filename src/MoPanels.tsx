@@ -464,7 +464,8 @@ function Position({ inst }: { inst: string }) {
     if (useS.getState().nudge && !useS.getState().nudge?.done) useS.setState({ nudge: null });
     if (Math.round(v * 1e6) === Math.round(r[k] * 1e6)) return void setNote("");
     nudge(k, v, true);
-    void movePart(inst, (now) => now.map((x, i) => (i === k ? v : x))).then((e) => void setNote(e ?? "")); // (its nudge cleared there, not another's)
+    // (its nudge cleared there, not another's; not made: the field as the part is again)
+    void movePart(inst, (now) => now.map((x, i) => (i === k ? v : x))).then((e) => void (setNote(e ?? ""), e && setTyped((n) => n + 1)));
   };
   return (<>
     <div className={cn(HEAD, "pt-3")}>Position</div>

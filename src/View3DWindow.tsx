@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { addTrace, loadSymbols, openFaceplate, setCommitSink, useS } from "./store";
 import { MoInspector } from "./MoPanels";
-import { CHANGED, commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
+import { commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
 import { initializeTheme } from "./lib/theme";
 import type { Item } from "./types";
 
@@ -51,13 +51,13 @@ export function useView3dOut() {
       else if (a.what === "commit") {
         applied = Math.max(applied, a.seq ?? 0);
         // (refused, or failed: the window's copy as the document is, said there)
-        let ok = false, why = CHANGED;
+        let why: string | null;
         try {
-          ok = commitOn(a, false);
+          why = commitOn(a, false);
         } catch (e) {
           why = String(e);
         }
-        if (!ok) void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:refused", why);
+        if (why) void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:refused", why);
         flush();
       }
       else if (a.what === "faceplate") openFaceplate(a.inst);

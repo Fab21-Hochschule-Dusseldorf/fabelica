@@ -33,10 +33,12 @@ export const CHANGED = "The document changed meanwhile: nothing written into it.
 const changed = (now: Item[], base: Item[]) => now !== base && JSON.stringify(now) !== JSON.stringify(base);
 /** A commit of the 3D view's, made of the document's items `base` (before a pick, or in its window of
  *  its own: its copy): done where the document has them still, else said (not an edit lost). */
-export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }, say = true) {
-  if (changed(useS.getState().items, a.base)) return void (say && message(CHANGED, { title: "fabelica" })), false;
+export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }, say = true): string | null {
+  // (the document in its Text view, its Icon view: its items not the diagram's to edit, its text would take them back)
+  const why = useS.getState().view !== "diagram" ? "The document shows its text or its icon: nothing written into it. Back to its diagram, then do it again." : changed(useS.getState().items, a.base) ? CHANGED : null;
+  if (why) return void (say && message(why, { title: "fabelica" })), why;
   commit(a.items, a.sel);
-  return true;
+  return null;
 }
 /** The model's look made, in the document's window: its file beside the model and the model's
  *  annotation naming it, where the document has `base` still (else none of it); what went wrong, else null. */
@@ -264,7 +266,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (a part's class in a corner: nothing of it the document's, nothing written to it)
   const mine = !preview || !!preview.own;
   // (3D only: in the diagram's place, where the diagram is shown)
-  const doc = useS((s) => s.doc), only3d = useS((s) => s.only3d), diagramView = useS((s) => s.view === "diagram" && s.moMode !== "simulate"), realtime = useS((s) => s.moMode === "realtime");
+  const doc = useS((s) => s.doc), only3d = useS((s) => s.only3d), diagramView = useS((s) => s.view === "diagram" && s.moMode !== "simulate"), realtime = useS((s) => s.moMode === "realtime"), docView = useS((s) => s.view);
   // (the view chosen, kept from run to run of a document: none, the one its scene asks for, `autoView`)
   const chosen = useRef<View | "auto">("auto"), toView = useRef<(v: View | "fit") => void>(() => {});
   useEffect(() => void (chosen.current = "auto"), [doc]);
@@ -564,7 +566,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const st = useS.getState(), me = ++askedFor;
       // (an edit's look not come yet: none, the look drawn is of the model before it; again as it comes)
       // (nor on a look kept from before, made anew or failed: its parts not where the model has them now)
-      if (!inst || !preview?.own || preview.saved || st.moMode === "realtime" || st.nudge?.done || stale.current) return;
+      if (!inst || !preview?.own || preview.saved || st.moMode === "realtime" || st.view !== "diagram" || st.nudge?.done || stale.current) return;
       const m = mountOf(st.items, inst);
       if ("why" in m) return;
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
@@ -923,7 +925,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const pending = useS((s) => !!s.nudge?.done);
   // (by the part selected, not its selection's array, which a 3D window gets anew with each state of its document's)
   const selInst = ((it) => (it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined);
-  useEffect(() => handles.current(selInst), [selInst, run, preview, pending, stale.current, realtime]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => handles.current(selInst), [selInst, run, preview, pending, stale.current, realtime, docView]); // eslint-disable-line react-hooks/exhaustive-deps
   // (said to its properties: whether a Position dragged is drawn here, on its look at its start as the model
   // is now; not on a look kept from before, a run's, none)
   const lookOwn = !given && storeRun === null && !!docLook.p && !docLook.p.saved && preview === docLook.p && !stale.current;

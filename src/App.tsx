@@ -150,7 +150,7 @@ export function installGuards() {
     void me.listen<string>("menu", (e) => command(e.payload));
     // (its 3D view's window's, not of a field there: the document's, not of a field here that kept the keys
     // while that window was in front, which is left first, taking its edit as leaving a field does)
-    void me.listen<{ id: string; after: number }>("3d:menu", (e) => void (textField()?.blur(), relay3dMenu(e.payload, command)));
+    void me.listen<{ id: string; after: number }>("3d:menu", (e) => relay3dMenu(e.payload, (id) => void (textField()?.blur(), command(id))));
   } else {
     const forward = (id: string) => void (textField()?.blur(), emitTo(me.label.slice("view3d-".length), "3d:menu", { id, after: sentEdits() }));
     void me.listen<string>("menu", ({ payload: id }) => {
