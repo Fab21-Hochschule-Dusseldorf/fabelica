@@ -80,3 +80,14 @@ export function movingWith(items: Item[], inst: string, holder: string): Set<str
   }
   return seen;
 }
+
+const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** What a start that does not run says of the diagram's parts (`err`, the preview's): those it names;
+ *  where it is a start fixed once too often (a consistency check that fails), the parts that fix a start
+ *  value of theirs, `fixed = true`, one of which is too many. */
+export function startFault(err: string, items: Item[]): { named: string[]; fixing: string[] } {
+  const parts = items.flatMap((i) => (i.t === "sym" && i.attrs.InstName ? [[i.attrs.InstName, i.attrs.Modifiers ?? ""] as const] : []));
+  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}(?![\\w])`).test(err)).map(([n]) => n);
+  const surplus = /surplus|consistency check/i.test(err);
+  return { named, fixing: surplus ? parts.filter(([n, m]) => !named.includes(n) && /\bfixed\s*=\s*true\b/.test(m)).map(([n]) => n) : [] };
+}

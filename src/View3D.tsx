@@ -10,7 +10,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { addTrace, commit, dirOf, docDir, movePart, openClass, openFaceplate, useS } from "./store";
-import { mountOf, movingWith } from "./place3d";
+import { mountOf, movingWith, startFault } from "./place3d";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
 import { modifiers, moScope } from "./geom";
@@ -68,6 +68,8 @@ const toDoc = (a: DocAct) => {
 };
 // (what is selected, in 3D: tinted)
 const PICKED = 0x3b82f6;
+// (a part its start does not run for, as what went wrong names it: glowing orange, which MultiBody's red joints are not)
+const FAULTY = 0xff7a00;
 // (a part's mass properties from its look's mesh: of the Body it is of, or its mass, its volume where it
 // has no density, for the parameter it goes into, in that one's unit; `was` its value now)
 type Mass = { inst: string; part: string; body: string; into: string; unit: string; was?: MoVal; m: number; volume: number; cm: number[]; I: number[][] };
@@ -204,7 +206,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // model as it was; a part moved by hand drawn where it goes meanwhile, `nudge`)
     setDocLook((d) => ({ p: d.p, busy: true }));
     const t = setTimeout(() => {
-      void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => on && setDocLook({ err: String(e) }));
+      // (one that does not run: the last one's look kept, what went wrong said over it, the parts it names marked)
+      void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => on && setDocLook((d) => ({ p: d.p, err: String(e) })));
     }, 800);
     return () => {
       on = false;
@@ -216,7 +219,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => void (useS.getState().nudge?.done && useS.setState({ nudge: null })), [docLook.p]);
   // (its look made anew, the last one's drawn meanwhile: its masses not offered, none written of the model as it was)
   const stale = useRef(false);
-  stale.current = !!docLook.busy && preview === docLook.p;
+  stale.current = (!!docLook.busy || !!docLook.err) && preview === docLook.p;
+  // (its start not run: the parts what went wrong names, those that fix a start value where one is too many)
+  const fault = useMemo(() => (docLook.err && !given ? startFault(docLook.err, items) : null), [docLook.err, given, items]);
+  const faulty = useRef<(inst: string) => boolean>(() => false);
+  faulty.current = (n) => !!fault && [...fault.named, ...fault.fixing].some((x) => inside(n, x));
   // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
   const kept = useRef<{ doc: number; pos: number[]; target: number[] } | null>(null);
   // (the handles on the part selected, in the scene there is: its arrows to move it by)
@@ -260,7 +267,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const p = picked.current?.inst;
     tinted.current = p ? (n) => inside(n, p) : (n) => names.some((x) => inside(n, x));
     tint.current();
-  }, [sel, items, mine]);
+  }, [sel, items, mine, fault]);
   // (the run's parts drawn by their class's OpenSCAD file: one part of its look each, what OpenSCAD is
   // given; by their text, so a run of the same parts makes nothing anew)
   const partsKey = useMemo(() => JSON.stringify((shapes ?? []).flatMap(({ inst, shape: s, values, skipped }) => {
@@ -451,10 +458,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (each drawn thing tinted as the selection says)
     const tintAll = () => {
       for (const s of shown) {
-        const m = s.mesh.material as THREE.MeshStandardMaterial, want = tinted.current(s.inst);
-        if (m.emissive && (m.emissive.getHex() === PICKED) !== want) {
-          m.emissive.setHex(want ? PICKED : 0);
-          m.emissiveIntensity = want ? 0.5 : 1;
+        const m = s.mesh.material as THREE.MeshStandardMaterial, want = tinted.current(s.inst) ? PICKED : faulty.current(s.inst) ? FAULTY : 0;
+        if (m.emissive && m.emissive.getHex() !== want) {
+          m.emissive.setHex(want);
+          m.emissiveIntensity = want === FAULTY ? 0.9 : want ? 0.5 : 1;
           dirty = true;
         }
       }
@@ -868,7 +875,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         <div className="flex h-full items-center justify-center px-4 text-center text-xs text-text-tertiary">
           {run !== null ? ((e) => (e ? `No look of its parts to draw: ${e.split("\n")[0]}` : "The model has no MultiBody bodies, no part with a 3D look."))(parts.find((p) => p.error)?.error)
             : docLook.busy ? "Its look at its start…"
-            : docLook.err ? `Its look at its start: ${docLook.err.split("\n")[0]}. Run the model: its bodies and its parts' 3D looks are then here, as they move.`
+            : docLook.err ? `Its start does not run: ${docLook.err.split("\n")[0]}.${fault?.named.length ? ` That names ${fault.named.join(", ")}.` : ""}${fault?.fixing.length ? ` A start fixed once too often: ${fault.fixing.join(", ")} fix a start value (fixed = true); one of them less.` : ""}`
             : "Run the model: its bodies (Modelica.Mechanics.MultiBody) and its parts' 3D looks are then here, as they move."}
           {/* (the 3D view alone and nothing to draw: the way back to the diagram here too) */}
           {only3d && diagramView && !compact && !detached && <button type="button" onClick={() => useS.setState({ only3d: false })} title="The diagram beside the 3D view again" className={cn(BUTTON, "absolute left-2 top-2")}>Diagram too</button>}
@@ -887,6 +894,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         </>
       )}
       {/* (the masses of the parts that say what they are made of: asked for, not over the scene) */}
+      {/* (its start checked before a run: one that does not run said over the last look that did, the parts it names marked) */}
+      {fault && run !== null && (
+        <div role="alert" className="absolute left-2 right-2 top-10 max-h-[40%] overflow-auto rounded-control border border-status-danger/40 bg-surface-panel p-2 text-2xs leading-snug text-status-danger">
+          <div><span className="font-medium">Its start does not run</span>: {docLook.err!.split("\n")[0]}</div>
+          {fault.named.length > 0 && <div className="mt-1">That names {fault.named.join(", ")} (marked orange).</div>}
+          {fault.fixing.length > 0 && <div className="mt-1">A start fixed once too often: {fault.fixing.join(", ")} {fault.fixing.length > 1 ? "fix" : "fixes"} a start value of {fault.fixing.length > 1 ? "theirs" : "its"} (fixed = true, marked orange); one of them less, and the others decide it.</div>}
+          <div className="mt-1 text-text-tertiary">{fault.named.length || fault.fixing.length ? "" : "That names none of the diagram's parts. "}Drawn: the last start that ran.</div>
+        </div>
+      )}
       {/* (its look at its start made anew: the last one's meanwhile, said; not its masses) */}
       {docLook.busy && !!docLook.p && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
       {!!masses.length && !massesOpen && !compact && !(docLook.busy && preview === docLook.p) && (

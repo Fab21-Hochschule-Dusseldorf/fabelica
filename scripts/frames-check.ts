@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { autoView, bodies, dxfFaces, lookScad, withStart, mslKind, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
 import { parseOff } from "../src/scad.ts";
 import { parseMo } from "../src/moexpr.ts";
-import { mountOf, movingWith, placedAt, TRANSLATION, vecOf } from "../src/place3d.ts";
+import { mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
 import type { Item } from "../src/types.ts";
 
 const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
@@ -215,5 +215,14 @@ console.log("frames-check: ok");
   assert.ok("why" in mountOf([sym("b", "Modelica.Mechanics.MultiBody.Parts.Body")], "b"), "on nothing: not moved by hand");
   assert.ok("why" in mountOf(items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, attrs: { ...x.attrs, Modifiers: "r = {L, 0, 0}" } } : x)), "table"), "r an expression: not moved by hand");
   assert.deepEqual(vecOf("each r = {1, -2e-3, 0}, animation = false", "r"), [1, -0.002, 0]);
+}
+// startFault: what a start that does not run says of the parts
+{
+  const sym = (n: string, c: string, mods = ""): Item => ({ t: "sym", sym: c, x: 0, y: 0, rot: "R0", attrs: { InstName: n, Modifiers: mods } });
+  const items = [sym("j1", "Modelica.Mechanics.MultiBody.Joints.Revolute", "phi(start = 0.5, fixed = true)"), sym("j2", "Modelica.Mechanics.MultiBody.Joints.Prismatic", "s(fixed = true, start = 0.5)"), sym("b1", "Modelica.Mechanics.MultiBody.Parts.BodyShape"), sym("axis", "Fabelica.Handling.LinearAxis")];
+  const surplus = "initial variable projection did not satisfy the complete residual system: max selected residual row=2 original_row=2 owner=surplus-check(every coordinate this row reads is determined elsewhere, so the row is an MLS 3.6 §8.6 consistency check the model does not satisfy) value=-7.000000e-1";
+  assert.deepEqual(startFault(surplus, items), { named: [], fixing: ["j1", "j2"] }, "a start fixed once too often: the parts that fix theirs");
+  assert.deepEqual(startFault("`axis.Strok` is not a parameter of Fabelica.Handling.LinearAxis", items), { named: ["axis"], fixing: [] }, "the parts it names");
+  assert.deepEqual(startFault("b10 and xb1 are not b1's", items).named, ["b1"], "a name as a whole");
 }
 console.log("frames-check: place3d ok");

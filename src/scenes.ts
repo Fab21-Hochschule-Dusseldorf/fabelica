@@ -165,9 +165,9 @@ export const api = {
   },
 };
 
-/** Plays the scene this dev build was started for, if any, then ends the app: with 1 if it failed. */
-/** The scene asked for (`in3d`: the 3D view's window of its own, which plays the scene's part for
- *  it, `<name>.3d.js`, if it has one; its end is the main window's scene's, a failure ends it). */
+/** Plays the scene this dev build was started for, if any, then ends the app: with 1 if it failed.
+ *  `in3d`: the 3D view's window of its own, which plays the scene's part for it, `<name>.3d.js`, if it
+ *  has one; the main window's scene ends the app, a failure there too. */
 export async function playScene(in3d = false) {
   const s = await invoke<[string, string] | null>("scene");
   if (!s) return;
