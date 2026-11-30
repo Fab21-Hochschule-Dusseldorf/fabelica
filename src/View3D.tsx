@@ -261,7 +261,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (a part's class in a corner: nothing of it the document's, nothing written to it)
   const mine = !preview || !!preview.own;
   // (3D only: in the diagram's place, where the diagram is shown)
-  const doc = useS((s) => s.doc), only3d = useS((s) => s.only3d), diagramView = useS((s) => s.view === "diagram" && s.moMode !== "simulate");
+  const doc = useS((s) => s.doc), only3d = useS((s) => s.only3d), diagramView = useS((s) => s.view === "diagram" && s.moMode !== "simulate"), realtime = useS((s) => s.moMode === "realtime");
   // (the view chosen, kept from run to run of a document: none, the one its scene asks for, `autoView`)
   const chosen = useRef<View | "auto">("auto"), toView = useRef<(v: View | "fit") => void>(() => {});
   useEffect(() => void (chosen.current = "auto"), [doc]);
@@ -544,9 +544,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         controls.enabled = !e.value;
         if (e.value || !grip) return;
         const g = grip, d = dragged(g);
-        if (d.every((x) => x === 0)) return void useS.setState({ nudge: null });
+        // (nothing edited: the handles back on the part, where it is still drawn; else their next drag counts this one too)
+        const back = () => void (anchor.position.copy(g.start), anchor.updateMatrixWorld(), (dirty = true));
+        if (d.every((x) => x === 0)) return void (useS.setState({ nudge: null }), back());
         useS.setState({ nudge: { inst: g.inst, frame: g.frame, d, moving: g.moving, done: true } });
-        void movePart(g.inst, (r) => r.map((x, i) => Math.round((x + d[i]) * 1e6) / 1e6)).then((err) => void (err && (say(err), useS.setState({ nudge: null }))));
+        void movePart(g.inst, (r) => r.map((x, i) => Math.round((x + d[i]) * 1e6) / 1e6)).then((err) => void (err && say(err), !useS.getState().nudge?.done && back()));
       });
     }
     let askedFor = 0;
@@ -916,7 +918,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const pending = useS((s) => !!s.nudge?.done);
   // (by the part selected, not its selection's array, which a 3D window gets anew with each state of its document's)
   const selInst = ((it) => (it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined);
-  useEffect(() => handles.current(selInst), [selInst, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => handles.current(selInst), [selInst, run, preview, pending, stale.current, realtime]); // eslint-disable-line react-hooks/exhaustive-deps
   // (said to its properties: whether a Position dragged is drawn here, on its look at its start as the model
   // is now; not on a look kept from before, a run's, none)
   const lookOwn = !given && storeRun === null && !!docLook.p && !docLook.p.saved && preview === docLook.p && !stale.current;

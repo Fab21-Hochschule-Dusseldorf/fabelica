@@ -146,7 +146,12 @@ export function installGuards() {
   // text field's of its properties where one has the keys, else its document's, that field left first (its
   // edit into the document before the command); here, outside React, which a fault there may take down
   const me = getCurrentWebviewWindow();
-  if (!me.label.startsWith("view3d-")) void me.listen<string>("menu", (e) => command(e.payload));
+  if (!me.label.startsWith("view3d-")) {
+    void me.listen<string>("menu", (e) => command(e.payload));
+    // (its 3D view's window's, not of a field there: the document's, not of a field here that kept the keys
+    // while that window was in front, which is left first, taking its edit as leaving a field does)
+    void me.listen<string>("3d:menu", (e) => void (textField()?.blur(), command(e.payload)));
+  }
   else void me.listen<string>("menu", ({ payload: id }) => {
     const field = textField();
     if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
