@@ -101,7 +101,8 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   const root = new THREE.Scene(), rel = times.map((t) => t - a.from), tracks: THREE.KeyframeTrack[] = [];
   for (const { name, part, look } of nodes) {
     const l = seen[part][look], f = poses[part];
-    const node = new THREE.Mesh(l.geometry, new THREE.MeshStandardMaterial({ color: l.color, opacity: l.opacity, transparent: l.opacity < 1, depthWrite: l.opacity >= 1, roughness: l.m.roughness, metalness: l.m.metalness, side: l.m.side }));
+    // (its colours per vertex where it has them, an OpenSCAD part's)
+    const node = new THREE.Mesh(l.geometry, new THREE.MeshStandardMaterial({ color: l.color, opacity: l.opacity, transparent: l.opacity < 1, depthWrite: l.opacity >= 1, roughness: l.m.roughness, metalness: l.m.metalness, side: l.m.side, vertexColors: l.m.vertexColors }));
     node.name = name;
     const scale = (k: number) => (lookAt[part][k] === look ? f[k].slice(7, 10) : [0, 0, 0]);
     node.position.fromArray(f[0], 0);
@@ -109,7 +110,9 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
     node.scale.fromArray(scale(0));
     root.add(node);
     const of = (from: number, to: number) => f.flatMap((x) => x.slice(from, to));
-    tracks.push(new THREE.VectorKeyframeTrack(`${name}.position`, rel, of(0, 3)), new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, rel, of(3, 7)), new THREE.VectorKeyframeTrack(`${name}.scale`, rel, f.flatMap((_, k) => scale(k))));
+    // (a part of several looks: one shown, the next at once at its frame, as the view switches them, not one
+    // shrinking while the other grows between frames: its scale stepwise)
+    tracks.push(new THREE.VectorKeyframeTrack(`${name}.position`, rel, of(0, 3)), new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, rel, of(3, 7)), new THREE.VectorKeyframeTrack(`${name}.scale`, rel, f.flatMap((_, k) => scale(k)), seen[part].length > 1 ? THREE.InterpolateDiscrete : undefined));
   }
   const bytes = (await new GLTFExporter().parseAsync(root, { binary: true, animations: [new THREE.AnimationClip("run", rel[rel.length - 1], tracks)] })) as ArrayBuffer;
   return { bytes, times: rel, nodes, poses, lookAt, changes };
