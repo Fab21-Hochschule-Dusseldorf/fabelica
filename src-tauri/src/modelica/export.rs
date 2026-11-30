@@ -151,7 +151,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             _ => {}
         }
     }
-    let p = prepare(&items, dir, libs, false)?;
+    let mut p = prepare(&items, dir, libs, false)?;
     if p.library {
         return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
     }
@@ -159,17 +159,16 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     // too, a twin's Ts the cycle by its default; a library folder's own Fabelica: its default)
     let twin_ts = "= 0.1 \"Cycle time: the period of the PLC task it runs in\"";
     let prefix = p.prefix.replace(twin_ts, &twin_ts.replace("0.1", &num(cycle)));
-    let stubs = twins_in(&p.stubs, |c| lib.find(&format!("Fabelica.Automation.Sampled.{c}")).is_some());
-    let (src, model) = (format!("{prefix}\n{stubs}\n{}", p.src), p.name.clone());
-    let roots = roots_of(&p.root, libs);
+    p.stubs = twins_in(&p.stubs, |c| lib.find(&format!("Fabelica.Automation.Sampled.{c}")).is_some());
+    let (src, model, roots) = p.compiled_with(&prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str_discretized(&src, &p.source(), cycle).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
-    // (a place in the diagram: its line there; in the library: its code)
-    let base = prefix.len() + 1 + stubs.len() + 1;
+    // (a place in the diagram: its line there (a package's class's own file: first); in the library: its code)
+    let base = if p.file.is_some() { 0 } else { prefix.len() + 1 + p.stubs.len() + 1 };
     let place = |name: &str, text: &str, start: usize| {
         let code = |t: &str, o: usize| t[o..].lines().next().unwrap_or("").trim().chars().take(80).collect::<String>();
         match name.ends_with("diagram.mo") || p.file.as_ref().is_some_and(|f| std::path::Path::new(name) == f) {
             true if (base..=base + p.src.len()).contains(&start) => format!(" (at line {} of the diagram: {})", p.src[..start - base].matches('\n').count() + 1, code(&p.src, start - base)),
-            true if start < prefix.len() => format!(" (in the Fabelica library: {})", code(text, start)),
+            true if p.file.is_none() && start < prefix.len() => format!(" (in the Fabelica library: {})", code(text, start)),
             _ => format!(" (at {}:{}: {})", std::path::Path::new(name).file_name().map_or(name.into(), |f| f.to_string_lossy()), text[..start].matches('\n').count() + 1, code(text, start)),
         }
     };
