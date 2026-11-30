@@ -124,13 +124,18 @@ export function LookPath({ path, missing, error }: { path: string; missing?: boo
 export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["shapes"]>; up?: number[] | null; note?: string; own?: boolean; /** its run's names before them (`it.`; the document's own run: none) */ prefix: string };
 const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREFIX.length) : n === "it" ? "" : n);
 
+const shapeFiles = new Map<string, { at: number; bytes: Promise<ArrayBuffer> }>();
 /** An external shape's file (MSL's shapeType `modelica://…`, `file:///…`) as a geometry: STL (binary or
  *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's). The folder and libraries of the
  *  document's to find a `modelica://` one in. */
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   const { libraries, path } = useS.getState(), ext = uri.toLowerCase().replace(/[?#].*$/, "").split(".").pop();
   if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, not .${ext}`);
-  const bytes = await invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
+  // (an array's dozen of one file, a scene built anew: the core asked once a minute, its library index built once)
+  const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
+  const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
+  if (got !== was?.bytes) shapeFiles.set(key, { at: now, bytes: got });
+  const bytes = await got.catch((e) => (shapeFiles.delete(key), Promise.reject(e)));
   // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
   if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
   const text = new TextDecoder().decode(bytes);
@@ -301,9 +306,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the diagram's BodyBoxes: their box drawn as one; a string, the same from edit to edit)
   // (the diagram's parts that say what their MultiBody looks are, `mslKind`: their class, their modifiers; a
   // string, the same from edit to edit)
-  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|FixedTranslation|FixedRotation)|Forces\.Spring)$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, i.attrs.Modifiers ?? ""]] : []))), [items]);
+  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|BodyCylinder|FixedTranslation|FixedRotation)|Forces\.(Spring|SpringDamperParallel))$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, i.attrs.Modifiers ?? ""]] : []))), [items]);
   const partOf = useMemo<PartOf>(() => ((m) => (inst: string) => m.get(inst))(new Map((JSON.parse(shapeParts) as [string, string, string][]).map(([n, cls, mods]) => [n, { cls, mods }]))), [shapeParts]);
-  const msl = useMemo(() => (run !== null && names && !whole ? mslShapes(names, partOf).filter((x) => !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(x.name, e))) && !own.some((c) => inside(x.name, c))) : []), [run, names, parts, own, whole, partOf]);
+  // (the diagram's parts for the names of its own run or look; a class's seen alone, another's: none of them)
+  const ownParts = useMemo<PartOf>(() => (!preview || preview.own ? partOf : () => undefined), [preview, partOf]);
+  const msl = useMemo(() => (run !== null && names && !whole ? mslShapes(names, ownParts).filter((x) => !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(x.name, e))) && !own.some((c) => inside(x.name, c))) : []), [run, names, parts, own, whole, ownParts]);
   // (a body with looks of MultiBody's own: those, not a stick)
   const sticks = useMemo(() => found.filter((b) => !whole && !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(b.name, e))) && !own.some((c) => inside(b.name, c)) && !msl.some((x) => inside(x.name, b.name))), [found, parts, msl, own, whole]);
   // (a part the run has nothing of, an array of none, is none to draw: the view says so)
@@ -446,7 +453,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const others = parts.filter((q) => q.inst === p.inst && q.frame !== p.frame).map((q) => q.frame.replace(/(^|\.)frame_[ab]$/, "")).filter(Boolean);
       const homes = p.inst ? p.each.map((e) => (comp ? `${e}.${comp}` : e)) : [comp];
       // (a class seen alone, its part at its own frame: all of it but what its other parts draw)
-      const inPart = (n: string) => (whole && !p.inst ? !others.some((o) => inside(n, o)) : homes.some((h) => !!h && inside(n, h)) && !(p.inst && !comp && others.some((o) => p.each.some((e) => inside(n, `${e}.${o}`))))), theirs = mslShapes(names ?? [], partOf).filter((x) => inPart(x.name));
+      const inPart = (n: string) => (whole && !p.inst ? !others.some((o) => inside(n, o)) : homes.some((h) => !!h && inside(n, h)) && !(p.inst && !comp && others.some((o) => p.each.some((e) => inside(n, `${e}.${o}`))))), theirs = mslShapes(names ?? [], ownParts).filter((x) => inPart(x.name));
       for (const x of theirs) shown.push(mslShown(x));
       for (const b of found) if (inPart(b.name) && !theirs.some((x) => inside(x.name, b.name))) shown.push(stick(b, shown.length));
       tintAll();
@@ -600,10 +607,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             // round, its height (twice its wire) made into the wire's thickness, at its first pose)
             const file = it.msl.kind === "file" && it.msl.extra !== 1, spring = it.msl.kind === "spring";
             it.mesh.visible = it.ready && p.every(Number.isFinite) && (file || (p[21] > 1e-9 && p[22] > 1e-9 && p[23] > 1e-9));
-            // (a spring's coil made for its length to its width, as long and round as it is, anew as it stretches by a tenth:
-            // sized by its width alone, its wire round)
-            const aspect = spring ? p[21] / p[22] : 0;
-            if (spring && it.mesh.visible && !(it.coiled && Math.abs(aspect / it.coiled - 1) < 0.1)) (it.coiled = aspect), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22])), aspect));
+            // (a spring's coil made for its length to its width, in steps of a tenth, as long and round as it is, anew
+            // as it stretches to another step: sized by its width alone, its wire round; a few of each kept, not one a frame.
+            // A BodyCylinder's pipe: its hole its share of its width, at its first pose)
+            const step = (x: number, by: number) => by ** Math.round(Math.log(x) / Math.log(by));
+            const aspect = spring ? step(p[21] / p[22], 1.1) : 0;
+            if (spring && it.mesh.visible && it.coiled !== aspect) (it.coiled = aspect), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.round(Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22])) * 200) / 200, aspect));
+            if (it.msl.inner && it.mesh.visible && !it.coiled) (it.coiled = 1), (it.mesh.geometry = shapeOf("pipe", Math.round(Math.min(0.98, it.msl.inner / p[22]) * 100) / 100));
             if (it.mesh.visible) {
               it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 21), p[22], p[22], p[22], ...p.slice(24)] : p));
               const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);

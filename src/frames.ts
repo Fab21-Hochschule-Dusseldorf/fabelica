@@ -230,7 +230,7 @@ export const niceSize = (x: number) => ((p) => [1, 2, 5, 10].map((k) => k * p).f
 export type MslKind = "box" | "cylinder" | "sphere" | "cone" | "pipe" | "beam" | "gearwheel" | "spring" | "file";
 /** A MultiBody shape of a run: its path, its kind, its `extra` (a cone's diameters' ratio, a pipe's
  *  inner to outer, a spring's windings), an external one's file. */
-export type MslShape = { name: string; kind: MslKind; extra: number; file?: string; /** a shapeType not drawn (a cylinder stands in) */ unknown?: string };
+export type MslShape = { name: string; kind: MslKind; extra: number; file?: string; /** a shapeType not drawn (a cylinder stands in) */ unknown?: string; /** a pipe's hole in metres, its share of the pipe's width the run's (a BodyCylinder's) */ inner?: number };
 /* (an external one's `extra`, MSL's: 0 its file as it is, in metres; 1 its file sized by length, width and height) */
 /** The diagram's part of that name, as the shapes read it: its class, its modifiers (none: not one of the diagram's). */
 export type PartOf = (inst: string) => { cls: string; mods: string } | undefined;
@@ -247,7 +247,7 @@ const OWN_SHAPE: [RegExp, string, string][] = [
 const KINDS = new Set(["box", "cylinder", "sphere", "cone", "pipe", "beam", "gearwheel", "spring"]);
 /** A shapeType as drawn: an external file's, one of MSL's (any other: a cylinder); its `extra`, else MSL's default. */
 function ofType(t: string, extra = NaN): Omit<MslShape, "name"> {
-  if (/^(modelica|file):\/\//i.test(t)) return { kind: "file", extra: extra === 1 ? 1 : 0, file: t };
+  if (/^(modelica|file):\/\//.test(t)) return { kind: "file", extra: extra === 1 ? 1 : 0, file: t };
   const k = t === "pipecylinder" ? "pipe" : t;
   if (!KINDS.has(k)) return { kind: "cylinder", extra: 0, unknown: t };
   return { kind: k as MslKind, extra: Number.isFinite(extra) ? extra : k === "spring" ? 5 : 0 };
@@ -267,8 +267,10 @@ export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslS
   const own = top && OWN_SHAPE.find(([re, s]) => re.test(top.cls) && s === sub);
   if (own) return ofType(str("shapeType") ?? own[2], num("extra"));
   if (top && /\.Parts\.BodyBox$/.test(top.cls) && sub === "frameTranslation.shape") return ofType("box");
-  // (a BodyCylinder: a pipe, its hole innerDiameter of its diameter (0.1 m, MSL's default); a Spring's mass a sphere)
-  if (top && /\.Parts\.BodyCylinder$/.test(top.cls) && sub === "frameTranslation.shape") return ofType("pipe", (num("innerDiameter") || 0) / (num("diameter") || 0.1));
+  // (a BodyCylinder: a pipe, its hole innerDiameter, its diameter the run's width (MSL's default its length
+  // over the World's defaultWidthFraction); a Spring's and a SpringDamperParallel's coil, their windings; a mass a sphere)
+  if (top && /\.Parts\.BodyCylinder$/.test(top.cls) && sub === "frameTranslation.shape") return { ...ofType("pipe"), inner: num("innerDiameter") || 0 };
+  if (top && /\.Forces\.SpringDamperParallel$/.test(top.cls) && sub === "shape") return ofType("spring", num("numberOfWindings"));
   if (/(^|\.)lineForce\.massShape$/.test(name)) return ofType("sphere");
   if (/(^|\.)lineForce\.lineShape$/.test(name)) return ofType("spring", top && /\.Forces\.Spring$/.test(top.cls) && path.length === 3 ? num("numberOfWindings") : NaN);
   if (/arrowHead\d?$/.test(last)) return ofType("cone", 0);
