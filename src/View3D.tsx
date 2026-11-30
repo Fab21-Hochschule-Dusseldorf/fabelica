@@ -512,7 +512,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         nudged();
       };
       // (a handle's: its holder's axes with it, no waiting for them)
-      if (n.T && n.frame !== held) (held = n.frame), (heldT = n.T);
+      if (n.T?.length === 9 && n.T.every(Number.isFinite)) (held = n.frame), (heldT = n.T);
       if (n.frame !== held) {
         // (another frame's axes: the world's until its own come, not the one before's; as the nudge is
         // then, one cleared or changed meanwhile as it is now; none to be had: the world's)
@@ -711,6 +711,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       pick(these.flatMap((s) => s.names), when).then((v) => {
         asking = false;
         if (!on) return;
+        // (a look kept from before whose run is let go now: none kept, not an empty view under its note)
+        if (v.length && v.every((x) => x == null) && stale.current && preview && preview === lastLook.current) return void setDocLook((d) => (d.p === preview ? { err: d.err } : d));
         // (asked once the run was over or paused: its last poses; asked so even where it has none, not
         // again until it goes on)
         asked = end;

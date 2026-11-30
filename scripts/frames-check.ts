@@ -267,6 +267,10 @@ console.log("frames-check: ok");
   assert.ok("why" in mountOf(ringed, "p"), "on the world and back to it: a closed loop, not moved");
   const pointed = items.map((x) => (x.t === "conn" && x.a === "world.frame_b" ? { ...x, ap: "out" as const } : x));
   assert.ok("why" in mountOf(pointed, "axis"), "its connection a linear analysis point: not taken apart");
+  const cut = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("cut", "Modelica.Mechanics.MultiBody.Sensors.CutForce"), sym("b", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "cut.frame_a"), conn("cut.frame_b", "b.frame_a")];
+  assert.ok("on" in mountOf(cut, "b"), "through a cut sensor, which joins its frames: held");
+  const thru = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("pos", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), conn("world.frame_b", "body.frame_a"), conn("world.frame_b", "pos.frame_a"), conn("pos.frame_a", "body.frame_a")];
+  assert.ok("why" in mountOf(thru, "body"), "one with the world's frame through a sensor's too: not taken apart");
 }
 // startFault: what a start that does not run says of the parts
 {

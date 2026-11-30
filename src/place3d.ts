@@ -34,7 +34,8 @@ function frameLinks(items: Item[]) {
   // (what holds a frame where it is: not a force's frames, a sensor's, a look's, a frame_resolve, which
   // leave it free)
   // (by their names as written too, `Forces.Spring` of an import)
-  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) ? [x.attrs.InstName] : [])));
+  // (a cut sensor, a look of two frames, FixedShape2: those join their frames as a part does)
+  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) && !/\.(Cut\w*|FixedShape2)$/.test(x.sym) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
   return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[node(c.a), node(c.b)]] : [])) };
 }
@@ -85,6 +86,14 @@ export function mountOf(items: Item[], inst: string): Mount {
   // (held another way as well, not by this connection: a closed loop's)
   const cut = links.findIndex(([a, b]) => (a === holder && b === inst) || (a === inst && b === holder));
   if (reach(links.filter((_, i) => i !== cut), worlds, new Set()).has(inst)) return { why: tied };
+  // (its frame_a still one with that frame another way, through a third connector, a sensor's on both: a part
+  // put between would hold it twice)
+  const joined = new Set([me]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [k, c] of items.entries()) if (c.t === "conn" && k !== to[0][0] && joined.has(c.a) !== joined.has(c.b)) joined.add(c.a), joined.add(c.b), (grew = true);
+  }
+  if (joined.has(to[0][1])) return { why: tied };
   // (a linear analysis point on it: not taken apart for a part put between)
   if ((items[to[0][0]] as Conn).ap) return { why: `its connection to ${to[0][1]} is a linear analysis point: move it in the diagram first` };
   return { on: to[0][0], frame: to[0][1], holder };
