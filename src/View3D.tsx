@@ -6,9 +6,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { addTrace, commit, dirOf, docDir, openClass, openFaceplate, useS } from "./store";
+import { addTrace, commit, dirOf, docDir, movePart, openClass, openFaceplate, useS } from "./store";
+import { mountOf, movingWith } from "./place3d";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
 import { modifiers, moScope } from "./geom";
@@ -198,8 +200,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => {
     if (given || storeRun !== null || !isModelicaDoc(path)) return;
     let on = true;
-    // (the last one's look gone at once: not drawn, nor its masses written, for the model as it is now)
-    setDocLook({ busy: true });
+    // (the last one's look kept while the new one is made, its masses not offered: none written of the
+    // model as it was; a part moved by hand drawn where it goes meanwhile, `nudge`)
+    setDocLook((d) => ({ p: d.p, busy: true }));
     const t = setTimeout(() => {
       void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => on && setDocLook({ err: String(e) }));
     }, 800);
@@ -209,6 +212,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     };
   }, [given, storeRun, path, modelKey]);
   const preview = given ?? (storeRun === null ? docLook.p : undefined);
+  // (a part moved by hand, its edit made: drawn so until its look comes, then as that look has it)
+  useEffect(() => void (useS.getState().nudge?.done && useS.setState({ nudge: null })), [docLook.p]);
+  // (its look made anew, the last one's drawn meanwhile: its masses not offered, none written of the model as it was)
+  const stale = useRef(false);
+  stale.current = !!docLook.busy && preview === docLook.p;
+  // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
+  const kept = useRef<{ doc: number; pos: number[]; target: number[] } | null>(null);
+  // (the handles on the part selected, in the scene there is: its arrows to move it by)
+  const handles = useRef<(inst: string | null) => void>(() => {});
   const storeNames = useS((s) => s.sim?.run?.vectors);
   const names = preview ? preview.names : storeNames;
   const run = preview ? preview.id : storeRun;
@@ -448,6 +460,74 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       }
     };
     tint.current = tintAll;
+    // (a part moved by hand, `nudge`: its meshes and those moving along with it where it goes, over their
+    // poses: `d` in its holder's frame's axes turned into the world's, as that frame's R.T says)
+    const posedAt = new Map<THREE.Mesh, THREE.Matrix4>();
+    let shift: THREE.Matrix4 | null = null, along: string[] = [], held = "", heldT: number[] | null = null;
+    const nudged = () => {
+      for (const s of shown) {
+        const b = posedAt.get(s.mesh);
+        if (!b) continue;
+        s.mesh.matrix.copy(b);
+        if (shift && along.some((n) => inside(s.inst, n))) s.mesh.matrix.premultiply(shift);
+      }
+      dirty = true;
+    };
+    // (its axes' T, the world into them: a vector of them in the world's, Tᵀ d; none known: the world's own)
+    const turn = (T: number[] | null) => (T && T.length === 9 && T.every(Number.isFinite) ? T : [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const onNudge = (n: ReturnType<typeof useS.getState>["nudge"]) => {
+      if (given) return; // (a class's look seen in its properties: none of the document's parts)
+      if (!n) return void ((shift = null), (along = []), nudged());
+      along = n.moving;
+      const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
+      if (n.frame === held && heldT) return go();
+      held = n.frame;
+      void pick(frameNames(n.frame).slice(3), atRef.current).then((v) => void (on && held === n.frame && ((heldT = v.map((x) => x ?? NaN)), go())));
+    };
+    const unNudge = useS.subscribe((x, was) => void (x.nudge !== was.nudge && onNudge(x.nudge)));
+    onNudge(useS.getState().nudge);
+    // (the part selected, of the document's own look at its start, not in Real time: handles to move it by,
+    // along the world's axes, in mm; what moves along drawn so as it is dragged, its edit on release, `movePart`)
+    // (on the document's own view alone: not on a class's look seen in its properties)
+    const anchor = new THREE.Object3D(), tc = given ? null : new TransformControls(camera, renderer.domElement);
+    let grip: { inst: string; r: number[]; frame: string; moving: string[]; start: THREE.Vector3; T: number[] } | null = null;
+    // (how far it is dragged, in its holder's frame's axes: T w, to the mm)
+    const dragged = (g: NonNullable<typeof grip>) => ((w, R) => [0, 1, 2].map((i) => Math.round((R[3 * i] * w[0] + R[3 * i + 1] * w[1] + R[3 * i + 2] * w[2]) * 1e3) / 1e3))(anchor.position.clone().sub(g.start).toArray(), turn(g.T));
+    if (tc) {
+      scene.add(anchor, tc.getHelper());
+      tc.setTranslationSnap(0.001);
+      tc.setSize(0.7);
+      // (a scene's: dragged as a hand drags them, their events without the pointer's picking; dev builds)
+      if (import.meta.env.DEV) Object.assign(window, { scene3dHandles: { tc, anchor } });
+      tc.addEventListener("change", () => void (dirty = true));
+      tc.addEventListener("objectChange", () => void (grip && useS.setState({ nudge: { inst: grip.inst, frame: grip.frame, d: dragged(grip), moving: grip.moving } })));
+      tc.addEventListener("dragging-changed", (e) => {
+        controls.enabled = !e.value;
+        if (e.value || !grip) return;
+        const g = grip, d = dragged(g);
+        if (d.every((x) => x === 0)) return void useS.setState({ nudge: null });
+        useS.setState({ nudge: { inst: g.inst, frame: g.frame, d, moving: g.moving, done: true } });
+        void movePart(g.inst, g.r.map((x, i) => Math.round((x + d[i]) * 1e6) / 1e6)).then((err) => void (err && (say(err), useS.setState({ nudge: null }))));
+      });
+    }
+    handles.current = (inst) => {
+      if (!tc) return;
+      tc.detach();
+      grip = null;
+      dirty = true;
+      const st = useS.getState();
+      if (!inst || !preview?.own || st.moMode === "realtime") return;
+      const m = mountOf(st.items, inst);
+      if ("why" in m) return;
+      void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
+        if (!on || v.slice(0, 3).some((x) => x == null || !Number.isFinite(x))) return;
+        anchor.position.set(v[0]!, v[1]!, v[2]!);
+        anchor.updateMatrixWorld();
+        grip = { inst, r: "by" in m ? m.r : [0, 0, 0], frame: m.frame, moving: [...movingWith(st.items, inst, m.holder)], start: anchor.position.clone(), T: v.slice(3).map((x) => x ?? NaN) };
+        tc.attach(anchor);
+        dirty = true;
+      });
+    };
     // (a part whose file failed in OpenSCAD: what it said, and the bodies inside the part after all, in
     // MultiBody's own looks where they have them, else as sticks)
     const fell = new Set<string>();
@@ -544,6 +624,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const seen = new THREE.Box3();
     // (away from its target from the start: moved by hand before the first pose, it has a distance to zoom)
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
+    // (as it was moved by hand in this document's scene before: so again)
+    const docNow = useS.getState().doc;
+    if (kept.current?.doc === docNow) camera.position.fromArray(kept.current.pos), controls.target.fromArray(kept.current.target), (byHand = true);
     // (the floor under all that has been seen, as big as it is across, in 20 squares; the camera on all of
     // it, from the view chosen or its scene's own, until it is moved by hand)
     const frame = () => {
@@ -648,6 +731,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             seen.union(new THREE.Box3().copy(g.boundingBox!).applyMatrix4(it.mesh.matrix));
           }
         });
+        // (as posed, the moved part's over them again)
+        for (const it of these) if (it.mesh.visible) posedAt.set(it.mesh, it.mesh.matrix.clone());
+        nudged();
         frame();
       }).catch(() => (asking = false));
     };
@@ -700,7 +786,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       ];
       // (its frame's origin, x y z: the first three of its pose's names)
       const plot: MenuItem = { label: `Plot ${s.inst}'s position`, run: () => toDoc({ what: "trace", names: s.names.slice(0, 3), unit: "m" }) };
-      const mass: MenuItem[] = massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
+      const mass: MenuItem[] = stale.current ? [] : massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
       const edit: MenuItem[] = s.path ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
       return [...part, plot, ...mass, ...edit, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...make];
     };
@@ -765,9 +851,16 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       renderer.dispose();
       // (its WebGL context let go now, not at a collection: a context a run, the browser keeps 16)
       renderer.forceContextLoss();
+      unNudge();
+      tc?.detach();
+      tc?.dispose();
+      handles.current = () => {};
+      kept.current = byHand ? { doc: docNow, pos: camera.position.toArray(), target: controls.target.toArray() } : null;
       renderer.domElement.remove();
     };
   }, [run, names, found, sticks, parts, msl, drawable, zUp, preview, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the handles on the part selected: in the scene there is now, made anew)
+  useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview]);
 
   return (
     <div ref={host} className="relative h-full w-full overflow-hidden bg-surface-panel">
@@ -794,10 +887,12 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         </>
       )}
       {/* (the masses of the parts that say what they are made of: asked for, not over the scene) */}
-      {!!masses.length && !massesOpen && !compact && (
+      {/* (its look at its start made anew: the last one's meanwhile, said; not its masses) */}
+      {docLook.busy && !!docLook.p && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
+      {!!masses.length && !massesOpen && !compact && !(docLook.busy && preview === docLook.p) && (
         <button type="button" onClick={() => setMassesOpen(true)} title="The mass, centre and inertia of the parts whose look says what they are made of, from their meshes" className={`absolute bottom-2 right-2 ${BUTTON}`}>Masses ({masses.length})</button>
       )}
-      {!!masses.length && massesOpen && (
+      {!!masses.length && massesOpen && !(docLook.busy && preview === docLook.p) && (
         <div className="absolute bottom-2 right-2 max-h-[40%] max-w-[60%] overflow-auto rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
           <button type="button" onClick={() => setMassesOpen(false)} title="Close" className="float-right ml-2 text-text-tertiary hover:text-text-strong">×</button>
           {masses.map((x) => {

@@ -1,0 +1,82 @@
+// Where a part sits in 3D, and moving it there: by the FixedTranslation its frame_a hangs on (its r),
+// one put between where it has none. Pure, for the 3D view's handles and the properties' Position.
+import type { Item } from "./types";
+import { autoRoute, modifiers, type Lib } from "./geom.ts";
+
+export const TRANSLATION = "Modelica.Mechanics.MultiBody.Parts.FixedTranslation";
+type Sym = Extract<Item, { t: "sym" }>;
+type Conn = Extract<Item, { t: "conn" }>;
+
+/** What holds part `inst` where it is, by its frame_a: a FixedTranslation (`by` its index, `r` its
+ *  vector, in its frame_a's axes, `frame` that frame), or a frame it is fixed to straight (`on` the
+ *  connection's index, `frame` that connector: one goes between when it is moved), or why it cannot be
+ *  moved by hand. `holder`: the part that holds it (not one moved along with it). */
+export type Mount = { by: number; r: number[]; frame: string; holder: string } | { on: number; frame: string; holder: string } | { why: string };
+
+const compOf = (ref: string) => (ref.includes(".") ? ref.slice(0, ref.indexOf(".")) : "");
+const symAt = (items: Item[], inst: string) => items.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst);
+/** A modifier's vector of three numbers, `r = {0.4, 0, -1e-3}`; none: not written so. */
+export function vecOf(mods: string, name: string): number[] | null {
+  const m = modifiers(mods).map((x) => x.replace(/^(?:(?:each|final)\s+)+/, "")).find((x) => new RegExp(`^${name}\\s*=`).test(x));
+  const v = m && /^\s*\{([^{}]*)\}\s*$/.exec(m.slice(m.indexOf("=") + 1))?.[1].split(",").map((x) => Number(x.trim()));
+  return v && v.length === 3 && v.every(Number.isFinite) ? v : null;
+}
+
+export function mountOf(items: Item[], inst: string): Mount {
+  const me = `${inst}.frame_a`;
+  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) ? [[k, c.a === me ? c.b : c.a] as const] : []));
+  if (!to.length) return { why: `${me} is connected to nothing: where it is, its start values say` };
+  for (const [, other] of to) {
+    const q = compOf(other), k = symAt(items, q);
+    if (k < 0 || other !== `${q}.frame_b` || (items[k] as Sym).sym !== TRANSLATION) continue;
+    const r = vecOf((items[k] as Sym).attrs.Modifiers ?? "", "r");
+    if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
+    return { by: k, r, frame: `${q}.frame_a`, holder: q };
+  }
+  if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
+  // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it)
+  return { on: to[0][0], frame: to[0][1], holder: compOf(to[0][1]) };
+}
+
+const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
+/** A name no part of `items` has: `base`, else `base2` … */
+const free = (items: Item[], base: string) => {
+  const taken = new Set(items.flatMap((x) => (x.t === "sym" ? [x.attrs.InstName] : [])));
+  let n = base;
+  for (let k = 2; taken.has(n); k++) n = `${base}${k}`;
+  return n;
+};
+
+/** `items` with part `inst` at `r` from what holds it (`mountOf`'s, in that frame's axes): its
+ *  FixedTranslation's r set; else one put between, `at_<inst>`, beside it in the diagram, its two
+ *  connections routed (`lib`: its class's symbol in it). A string: why not. */
+export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): Item[] | string {
+  const m = mountOf(items, inst);
+  if ("why" in m) return m.why;
+  const vec = `r = {${r.map(num).join(", ")}}`;
+  if ("by" in m) {
+    // (where it is written, its `each`, `final` kept: the model's text changed in that one place)
+    const q = items[m.by] as Sym, list = modifiers(q.attrs.Modifiers ?? ""), at = list.findIndex((x) => /^(?:(?:each|final)\s+)*r\s*=/.test(x));
+    const mods = list.map((x, k) => (k === at ? x.replace(/^((?:(?:each|final)\s+)*)r\s*=[\s\S]*$/, `$1${vec}`) : x)).join(", ");
+    return items.map((x, k) => (k === m.by ? { ...q, attrs: { ...q.attrs, Modifiers: mods } } : x));
+  }
+  const part = items[symAt(items, inst)] as Sym, name = free(items, `at_${inst}`);
+  const t: Sym = { t: "sym", sym: TRANSLATION, x: part.x - 64, y: part.y + 32, rot: "R0", attrs: { InstName: name, Modifiers: `${vec}, animation = false` } };
+  const ends = (a: string, b: string): Conn => ({ t: "conn", a, b, p: [] });
+  const next = [...items.filter((_, k) => k !== m.on), t, ends(m.frame, `${name}.frame_a`), ends(`${name}.frame_b`, `${inst}.frame_a`)];
+  return autoRoute(next, lib, (c) => compOf(c.a) === name || compOf(c.b) === name);
+}
+
+/** The diagram's parts that move with part `inst` when it is moved: itself and all that hangs on it by
+ *  their frames' connections, not across what holds it (`holder`) nor a World. */
+export function movingWith(items: Item[], inst: string, holder: string): Set<string> {
+  const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
+  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)World$/.test(x.sym) ? [x.attrs.InstName] : [])));
+  const links = items.flatMap((c) => (c.t === "conn" && frame(c.a) && frame(c.b) ? [[compOf(c.a), compOf(c.b)]] : []));
+  const seen = new Set([inst]), todo = [inst];
+  while (todo.length) {
+    const c = todo.pop()!;
+    for (const [a, b] of links) for (const [x, y] of [[a, b], [b, a]]) if (x === c && y && y !== holder && !worlds.has(y) && !seen.has(y)) seen.add(y), todo.push(y);
+  }
+  return seen;
+}

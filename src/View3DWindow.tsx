@@ -77,6 +77,8 @@ export function View3DWindow({ parent }: { parent: string }) {
       items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: p.sel, doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
       sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
     })));
+    // (a window of the 3D view: its parts' Position among their properties, as beside the diagram's)
+    useS.setState({ show3d: true });
     // (a part's properties edited here: into the document, as the 3D view's own edits go)
     setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? useS.getState().sel } satisfies DocAct));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));

@@ -6,7 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, openClass, placeMo, removeTrace, useS } from "./store";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
+import { mountOf, movingWith } from "./place3d";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
 import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
@@ -399,6 +400,70 @@ function Row({ label, hint, children }: { label: React.ReactNode; hint?: string;
   );
 }
 
+/** A label dragged sideways: `value` changed by `step` a pixel (shift: ten times), shown beside it and said
+ *  as it goes (`onMove`), taken on release (`onDone`). A click without a drag: the label's (its field). */
+function Scrub({ value, step, onMove, onDone, children }: { value: number; step: number; onMove?: (v: number) => void; onDone: (v: number) => void; children: React.ReactNode }) {
+  const [now, setNow] = useState<number | null>(null);
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const x0 = e.clientX;
+    let v: number | null = null;
+    const move = (m: PointerEvent) => {
+      const dx = m.clientX - x0;
+      if (v === null && Math.abs(dx) < 3) return;
+      v = +(Math.round((value + dx * step * (m.shiftKey ? 10 : 1)) / step) * step).toPrecision(12);
+      setNow(v);
+      onMove?.(v);
+    };
+    const up = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      setNow(null);
+      if (v !== null) onDone(v);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  };
+  return (
+    <span onPointerDown={down} title="Drag sideways to change it (shift: ten times as fast)" className="cursor-ew-resize select-none">
+      {children}{now !== null && <span className="ml-1.5 font-normal tabular-nums text-selection">{now}</span>}
+    </span>
+  );
+}
+/** A number's step a pixel when dragged: a hundredth of its order, `300` by 1, `0.08` by 0.0001. */
+const stepOf = (v: number) => 10 ** (Math.floor(Math.log10(Math.abs(v) || 1)) - 2);
+
+/** Where a part sits in 3D: x, y, z of what holds it, its FixedTranslation's r (`place3d`; none: one goes
+ *  between as it is moved), each typed or dragged by 1 mm a pixel; the parts moving along drawn so in 3D as
+ *  it is dragged, its edit on release, undone as any. */
+function Position({ inst }: { inst: string }) {
+  const items = useS((s) => s.items);
+  const [note, setNote] = useState("");
+  const m = mountOf(items, inst);
+  if ("why" in m) return (<><div className={cn(HEAD, "pt-3")}>Position</div><div className="px-2 text-2xs leading-snug text-text-tertiary">{m.why}</div></>);
+  const r = "by" in m ? m.r : [0, 0, 0], moving = [...movingWith(items, inst, m.holder)];
+  const to = (k: number, v: number) => r.map((x, i) => (i === k ? v : x));
+  const nudge = (k: number, v: number, done = false) => useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } });
+  const set = (k: number, v: number) => {
+    if (v === r[k]) return void useS.setState({ nudge: null });
+    nudge(k, v, true);
+    void movePart(inst, to(k, v)).then((e) => void (setNote(e ?? ""), e && useS.setState({ nudge: null })));
+  };
+  return (<>
+    <div className={cn(HEAD, "pt-3")}>Position</div>
+    <div className="px-2 text-2xs leading-snug text-text-tertiary">{"by" in m ? `in m from ${m.frame}: ${m.holder}.r` : `on ${m.frame}: moved, a FixedTranslation goes between (in m)`}{moving.length > 1 ? `; moves ${moving.filter((x) => x !== inst).join(", ")} along` : ""}</div>
+    <div className="grid grid-cols-3 gap-1 px-2 py-1">
+      {["x", "y", "z"].map((a, k) => (
+        <label key={a} className="block min-w-0">
+          <span className="font-mono text-xs text-text-strong"><Scrub value={r[k]} step={0.001} onMove={(v) => nudge(k, v)} onDone={(v) => set(k, v)}>{a}</Scrub></span>
+          <Field label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => Number.isFinite(x) && set(k, x))(toNumber(v))} />
+        </label>
+      ))}
+    </div>
+    {note && <div className="px-2 py-1 text-2xs text-status-danger">{note}</div>}
+  </>);
+}
+
 /** A field that takes its edit on Enter or when left (Escape: as it was). */
 function Field({ value, placeholder, onDone, label, disabled }: { value: string; placeholder?: string; onDone: (v: string) => void; label: string; disabled?: boolean }) {
   const [v, setV] = useState(value);
@@ -452,7 +517,7 @@ const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : uni
  *  or a value of their own), outputs and ports; in a run its latest values. Nothing selected: the
  *  model's experiment. */
 export function MoInspector() {
-  const { items, sel, lib, units } = useS(useShallow((s) => ({ items: s.items, sel: s.sel, lib: s.lib, units: s.sim?.units })));
+  const { items, sel, lib, units, show3d } = useS(useShallow((s) => ({ items: s.items, sel: s.sel, lib: s.lib, units: s.sim?.units, show3d: s.show3d })));
   const idx = sel.length === 1 ? sel[0] : -1, it = items[idx];
   const [exp, setExp] = useState<[number, number, string] | null>(null);
   const [note, setNote] = useState("");
@@ -567,7 +632,7 @@ export function MoInspector() {
     const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
     return (
       <Fragment key={n}>
-        <Row label={<>{n}{live(n)}</>} hint={desc}>
+        <Row label={<>{Number.isFinite(v) ? <Scrub value={v} step={stepOf(v)} onDone={(x) => setMods({ ...vals, [n]: String(x) }, rest)}>{n}</Scrub> : n}{live(n)}</>} hint={desc}>
           <span className="flex items-center gap-1">
             <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
             <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}
@@ -589,6 +654,7 @@ export function MoInspector() {
   };
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
+    {show3d && pins.some((p) => p.name === "frame_a") && <Position inst={inst} />}
     {!!def?.params?.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
     {(def?.params ?? []).filter(([n]) => !tabOf.has(n)).map(paramRow)}
     {starts.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Initial values</div>}

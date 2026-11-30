@@ -5,6 +5,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
 import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
 import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
+import { placedAt, TRANSLATION } from "./place3d";
 import { ANALYSIS, ANY_ANALYSIS, analysisLineIndex, analysisOptions, continuation, parseAnalysis, stripAnalyses, type Analysis, type FftWindow } from "./spice";
 import { rememberName } from "./catalog";
 import type { Check, Problem } from "./problems";
@@ -100,6 +101,10 @@ export interface State {
   show3d: boolean;
   /** the 3D view alone, in the diagram's place */
   only3d: boolean;
+  /** A part being moved by hand (a handle in 3D dragged, its Position scrubbed): `d` from where it is,
+   *  in the axes of `frame` (what holds it); the parts `moving` along drawn so in 3D until its edit's
+   *  look comes. None: none. */
+  nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean } | null;
   /** The time cursor of a Modelica run: the plot's cursor A, which the diagram's symbols, the
    *  faceplates and the 3D view show the run at (null: its latest). Kept by `cursorTime`. */
   at: number | null;
@@ -318,7 +323,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, at: null, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -417,6 +422,17 @@ const symbolItems = (items: Item[]) =>
     const same = x === it || (x?.t === "flag" && it.t === "flag" && x.name === it.name && x.extra?.join("\n") === it.extra?.join("\n"));
     return !x ? [] : same ? [it] : [x];
   });
+
+/** Part `inst` moved to `r` from what holds it, in that frame's axes (`placedAt`): one edit, undone
+ *  as any; what went wrong, else null. */
+export async function movePart(inst: string, r: number[]): Promise<string | null> {
+  // (a FixedTranslation to put between: its symbol, for its connections' way)
+  await loadSymbols([{ t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {});
+  const { items, lib } = get(), out = placedAt(items, inst, r, lib);
+  if (typeof out === "string") return out;
+  commit(out, [out.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst)]);
+  return null;
+}
 
 /** Where this window's edits go instead of its own document (the 3D view's window of its own: to
  *  its document's window, made of the items it has now, `base`). */

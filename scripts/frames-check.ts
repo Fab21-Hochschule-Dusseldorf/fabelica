@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { autoView, bodies, dxfFaces, lookScad, withStart, mslKind, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
 import { parseOff } from "../src/scad.ts";
 import { parseMo } from "../src/moexpr.ts";
+import { mountOf, movingWith, placedAt, TRANSLATION, vecOf } from "../src/place3d.ts";
+import type { Item } from "../src/types.ts";
 
 const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
 // (RobotR3's names as a run has them: a BodyShape and its inner Body, a joint, a body without frame_b)
@@ -193,3 +195,25 @@ assert.equal(declWith("model M\n  parameter Real L = 1;\n  inner Modelica.Mechan
 assert.deepEqual([declWith("  when bottle.x then", "bottle", () => "z"), declWith("model M\nequation\n  Real bottle;", "bottle", () => "z")], [null, null]);
 assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) => `${m}, V = 1`), '  Bottle bottle(label = "a)", V = 1) "x (y)";');
 console.log("frames-check: ok");
+
+// place3d: a part moved in 3D by the FixedTranslation that holds it, one put between where none does
+{
+  const sym = (n: string, c: string, mods = ""): Item => ({ t: "sym", sym: c, x: 0, y: 0, rot: "R0", attrs: { InstName: n, Modifiers: mods } });
+  const conn = (a: string, b: string): Item => ({ t: "conn", a, b, p: [] });
+  const items = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("axis", "Fabelica.Handling.LinearAxis"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}, animation = false"), sym("table", "Fabelica.Handling.RotaryTable"), sym("ctl", "Modelica.Blocks.Sources.Constant"),
+    conn("world.frame_b", "axis.frame_a"), conn("axis.frame_b", "ft.frame_a"), conn("ft.frame_b", "table.frame_a"), conn("ctl.y", "axis.Target")];
+  assert.deepEqual(mountOf(items, "table"), { by: 2, r: [0.1, 0, 0], frame: "ft.frame_a", holder: "ft" }, "the table by ft's r");
+  const moved = placedAt(items, "table", [0.2, 0.05, 0], {}) as Item[];
+  assert.equal((moved[2] as Extract<Item, { t: "sym" }>).attrs.Modifiers, "r = {0.2, 0.05, 0}, animation = false", "ft's r set, its other modifiers kept");
+  assert.deepEqual(mountOf(items, "axis"), { on: 5, frame: "world.frame_b", holder: "world" }, "the axis on the world straight");
+  const put = placedAt(items, "axis", [0, 0.3, 0], {}) as Item[];
+  assert.ok(put.some((x) => x.t === "sym" && x.attrs.InstName === "at_axis" && x.sym === TRANSLATION && x.attrs.Modifiers === "r = {0, 0.3, 0}, animation = false"), "one put between, at_axis");
+  assert.ok(!put.some((x) => x.t === "conn" && x.a === "world.frame_b" && x.b === "axis.frame_a"), "its connection to the world replaced");
+  assert.ok(put.some((x) => x.t === "conn" && x.a === "world.frame_b" && x.b === "at_axis.frame_a") && put.some((x) => x.t === "conn" && x.a === "at_axis.frame_b" && x.b === "axis.frame_a"), "by two through at_axis");
+  assert.deepEqual([...movingWith(items, "axis", "world")].sort(), ["axis", "ft", "table"], "moved along: what hangs on it by frames, not by a signal, not the World");
+  assert.deepEqual([...movingWith(items, "table", "ft")], ["table"], "not its holder");
+  assert.ok("why" in mountOf([sym("b", "Modelica.Mechanics.MultiBody.Parts.Body")], "b"), "on nothing: not moved by hand");
+  assert.ok("why" in mountOf(items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, attrs: { ...x.attrs, Modifiers: "r = {L, 0, 0}" } } : x)), "table"), "r an expression: not moved by hand");
+  assert.deepEqual(vecOf("each r = {1, -2e-3, 0}, animation = false", "r"), [1, -0.002, 0]);
+}
+console.log("frames-check: place3d ok");
