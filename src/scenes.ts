@@ -173,6 +173,10 @@ export async function playScene(in3d = false) {
   if (!s) return;
   // (a scene of another site: its absolute path without .js; its pictures by its name)
   [file, work] = s;
+  const part = in3d ? `${file}.3d` : file, url = part.startsWith("/") ? `/@fs${part.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${part}.js`;
+  // (none for the 3D window, no file of it, the dev server's page in its place: nothing to play there, and
+  // nothing done to the window either, not even put in front; one that fails to load fails)
+  if (in3d && !(await fetch(url).then((r) => r.ok && /javascript/.test(r.headers.get("content-type") ?? ""), () => false))) return;
   // (the model check by itself: a debug build's takes a minute, which a scene's timing would feel; a scene checks when it asks)
   checking.auto = false;
   scene = file.split("/").pop()!;
@@ -184,10 +188,6 @@ export async function playScene(in3d = false) {
   let failed = false;
   try {
     await sleep(1500); // (the window's first layout)
-    const part = in3d ? `${file}.3d` : file, url = part.startsWith("/") ? `/@fs${part.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${part}.js`;
-    // (none for the 3D window, no file of it, the dev server's page in its place: nothing to play there; one
-    // that fails to load fails)
-    if (in3d && !(await fetch(url).then((r) => r.ok && /javascript/.test(r.headers.get("content-type") ?? ""), () => false))) return;
     const mod = await import(/* @vite-ignore */ url);
     await mod.default(api);
   } catch (e) {

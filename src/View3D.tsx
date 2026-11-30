@@ -493,10 +493,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if (!n) return void ((shift = null), (along = []), nudged());
       along = n.moving;
       const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
-      if (n.frame === held && heldT) return go();
-      held = n.frame;
-      // (as the nudge is when its axes come: one cleared or changed meanwhile as it is now)
-      void pick(frameNames(n.frame).slice(3), atRef.current).then((v) => void (on && held === n.frame && ((heldT = v.map((x) => x ?? NaN)), onNudge(useS.getState().nudge))));
+      if (n.frame !== held) {
+        // (another frame's axes: the world's until its own come, not the one before's; as the nudge is
+        // then, one cleared or changed meanwhile as it is now; none to be had: the world's)
+        held = n.frame;
+        heldT = null;
+        const now = (T: number[]) => void (on && held === n.frame && ((heldT = T), onNudge(useS.getState().nudge)));
+        void pick(frameNames(n.frame).slice(3), atRef.current).then((v) => now(v.map((x) => x ?? NaN)), () => now([]));
+      }
+      go();
     };
     const unNudge = useS.subscribe((x, was) => void (x.nudge !== was.nudge && onNudge(x.nudge)));
     onNudge(useS.getState().nudge);
@@ -527,6 +532,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     let askedFor = 0;
     handles.current = (inst) => {
       if (!tc) return;
+      if (tc.dragging && !useS.getState().nudge?.done) useS.setState({ nudge: null });
       tc.detach();
       grip = null;
       dirty = true;
@@ -871,6 +877,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (its WebGL context let go now, not at a collection: a context a run, the browser keeps 16)
       renderer.forceContextLoss();
       unNudge();
+      // (a drag cut short, the scene made anew: what it drew of the part gone, nothing edited)
+      if (tc?.dragging && !useS.getState().nudge?.done) useS.setState({ nudge: null });
       tc?.detach();
       tc?.dispose();
       handles.current = () => {};

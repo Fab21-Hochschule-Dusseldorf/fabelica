@@ -47,6 +47,8 @@ export interface SymbolDef {
   params?: [string, string, string][];
   /** those of its parameters that are of an enumeration (their values literals) */
   enums?: string[];
+  /** those of its parameters that are Integers (a value dragged in whole steps) */
+  ints?: string[];
   /** a Modelica class's `defaultComponentName` and `defaultComponentPrefixes`: what a component of it is placed as */
   default_name?: string;
   default_prefixes?: string;

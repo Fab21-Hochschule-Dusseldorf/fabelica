@@ -152,6 +152,9 @@ pub struct SymbolDef {
     /// those of its parameters that are of an enumeration (their values literals: shown by their own name)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enums: Vec<String>,
+    /// those of its parameters that are Integers (a value dragged in whole steps)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ints: Vec<String>,
     /// a Modelica class's look in 3D: an OpenSCAD file beside it (`__fabelica(shape3d(...))`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape3d: Option<crate::modelica::Shape3d>,

@@ -1198,6 +1198,9 @@ impl MoLib {
                     if self.resolve(q, &comp.type_name.to_string()).and_then(|t| self.find(&t)).is_some_and(|t| !t.enum_literals.is_empty()) {
                         d.enums.push(name.clone());
                     }
+                    if comp.type_name.to_string() == "Integer" {
+                        d.ints.push(name.clone());
+                    }
                 }
             }
             let Some(ty) = self.resolve(q, &comp.type_name.to_string()) else { continue };

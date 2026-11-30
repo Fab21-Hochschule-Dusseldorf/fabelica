@@ -432,6 +432,8 @@ export async function movePart(inst: string, r: number[]): Promise<string | null
   await loadSymbols([{ t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {});
   const { items, lib } = get(), out = placedAt(items, inst, r, lib);
   if (typeof out === "string") return out;
+  // (where it is already, to the micrometre: nothing edited, no look to wait for)
+  if (JSON.stringify(out) === JSON.stringify(items)) return void set({ nudge: null }), null;
   commit(out, [out.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst)]);
   return null;
 }
@@ -441,8 +443,13 @@ export async function movePart(inst: string, r: number[]): Promise<string | null
 let commitSink: ((base: Item[], items: Item[], sel?: number[]) => void) | null = null;
 export const setCommitSink = (f: typeof commitSink) => void (commitSink = f);
 export function commit(items: Item[], sel?: number[]) {
-  // (here at once too, until the document sends them back: as edited, not as before)
-  if (commitSink) return void (commitSink(get().items, items, sel), set({ items, ...(sel && { sel }) }));
+  // (here at once too, until the document sends them back: as edited, not as before; made a diagram's
+  // as the document makes them, so that the next edit's `base` is the document's)
+  if (commitSink) {
+    const own = isModelicaDoc(get().path) ? modelicaItems(get().items, items, get().lib) : items;
+    commitSink(get().items, own, sel);
+    return void set({ items: own, ...(sel && own.length === items.length && { sel }) });
+  }
   const { items: prev, past } = get();
   if (isSymbolDoc(get().path)) {
     // (one place for every way in: placed, pasted, converted, edited)

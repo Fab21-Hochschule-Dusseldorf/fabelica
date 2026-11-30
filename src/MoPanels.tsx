@@ -406,7 +406,7 @@ function Scrub({ value, step, onMove, onDone, children }: { value: number; step:
   const [now, setNow] = useState<number | null>(null);
   // (the drag's pointer captured by the label: its moves and its end there, out of the window too; one
   // cancelled, or the label gone, sets nothing)
-  const drag = useRef<{ id: number; x0: number; v: number | null } | null>(null);
+  const drag = useRef<{ id: number; x0: number; v: number | null } | null>(null), dragged = useRef(false);
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id || (d.v === null && Math.abs(e.clientX - d.x0) < 3)) return;
@@ -419,11 +419,14 @@ function Scrub({ value, step, onMove, onDone, children }: { value: number; step:
     if (!d || e.pointerId !== d.id) return;
     drag.current = null;
     setNow(null);
+    dragged.current = d.v !== null;
     if (d.v !== null) (take ? onDone : onMove)?.(take ? d.v : value);
   };
   return (
     <span onPointerDown={(e) => void (e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
       onPointerMove={move} onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)} onLostPointerCapture={(e) => end(e, false)}
+      // (the click after a drag: not its label's, whose field would take the keys then, ⌘Z among them)
+      onClickCapture={(e) => void (dragged.current && ((dragged.current = false), e.preventDefault(), e.stopPropagation()))}
       title="Drag sideways to change it (shift: ten times as fast)" className="cursor-ew-resize select-none">
       {children}{now !== null && <span className="ml-1.5 font-normal tabular-nums text-selection">{now}</span>}
     </span>
@@ -634,7 +637,7 @@ export function MoInspector() {
     const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
     return (
       <Fragment key={n}>
-        <Row label={<>{Number.isFinite(v) ? <Scrub value={v} step={/^\s*[-+]?\d+\s*$/.test(vals[n] || dflt) ? Math.max(1, stepOf(v)) : stepOf(v)} onDone={(x) => setMods({ ...vals, [n]: String(x) }, rest)}>{n}</Scrub> : n}{live(n)}</>} hint={desc}>
+        <Row label={<>{Number.isFinite(v) ? <Scrub value={v} step={def?.ints?.includes(n) ? Math.max(1, stepOf(v)) : stepOf(v)} onDone={(x) => setMods({ ...vals, [n]: String(x) }, rest)}>{n}</Scrub> : n}{live(n)}</>} hint={desc}>
           <span className="flex items-center gap-1">
             <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
             <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}

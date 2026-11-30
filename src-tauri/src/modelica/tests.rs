@@ -2585,6 +2585,9 @@ fn a_refrigeration_part_needs_a_two_phase_medium() {
     assert!(!lint(&load(&src("Fabelica.Media.R134a")), &lib, "").iter().any(|f| f.error), "{:?}", lint(&load(&src("Fabelica.Media.R134a")), &lib, ""));
     let pid = lib.symbol_in("", "Modelica.Blocks.Continuous.LimPID").unwrap();
     assert!(pid.enums.contains(&"controllerType".to_string()) && !pid.enums.contains(&"k".to_string()), "{:?}", pid.enums);
+    // (its Integers: dragged in whole steps, its Reals not, a whole number written or not)
+    let spring = lib.symbol_in("", "Modelica.Mechanics.MultiBody.Forces.Spring").unwrap();
+    assert!(spring.ints.contains(&"numberOfWindings".to_string()) && !spring.ints.contains(&"c".to_string()), "{:?}", spring.ints);
 }
 
 /// Two classes of one name: each its own preview. Pumps.Compressor has Fabelica.Previews.Compressor,
