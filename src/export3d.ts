@@ -88,6 +88,11 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   const missing = await s.whole();
   if (missing.length) throw new Error(`${missing.join(", ")}: not made yet, after a minute; export when the view has drawn ${missing.length > 1 ? "them" : "it"}`);
   const times = frameTimes(a.from, a.to, a.fps), parts = s.meshes(), poses: Poses = parts.map(() => []);
+  // (the view's camera as it is now, as the export was asked: a glTF's camera of its own, a 3D program opens it
+  // so; not as framed again after it; its name with a `-`, which no part's node has, nodeNames: no part's
+  // animation taken for it)
+  const camera = s.camera().clone();
+  camera.name = "fabelica-view";
   const seen: { geometry: THREE.BufferGeometry; color: THREE.Color; opacity: number; m: THREE.MeshStandardMaterial }[][] = parts.map(() => []), lookAt: number[][] = parts.map(() => []);
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   try {
@@ -104,15 +109,12 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   } finally {
     s.done();
   }
-  const changes = parts.flatMap(({ name }, i) => (seen[i].length > LOOKS ? [name] : []));
-  changes.forEach((name) => ((i) => ((seen[i] = seen[i].slice(0, 1)), (lookAt[i] = lookAt[i].map(() => 0))))(parts.findIndex((x) => x.name === name)));
+  // (each part by itself, two of one name each its own)
+  const many = parts.map((_, i) => seen[i].length > LOOKS), changes = [...new Set(parts.flatMap(({ name }, i) => (many[i] ? [name] : [])))];
+  many.forEach((m, i) => void (m && ((seen[i] = seen[i].slice(0, 1)), (lookAt[i] = lookAt[i].map(() => 0)))));
   const wanted = parts.flatMap(({ name }, i) => seen[i].map((_, l) => ({ name: seen[i].length > 1 ? `${name}_look${l + 1}` : name, part: i, look: l })));
   const nodes: Node[] = ((ns) => wanted.map((w, k) => ({ ...w, name: ns[k] })))(nodeNames(wanted.map((w) => w.name)));
   const root = new THREE.Scene(), rel = times.map((t) => t - a.from), tracks: THREE.KeyframeTrack[] = [];
-  // (the view's camera as it is, a glTF's camera of its own: a 3D program opens it so; its name with a `-`,
-  // which no part's has, nodeNames: no part's animation taken for it)
-  const camera = s.camera().clone();
-  camera.name = "fabelica-view";
   root.add(camera);
   for (const { name, part, look } of nodes) {
     const l = seen[part][look], f = poses[part];
