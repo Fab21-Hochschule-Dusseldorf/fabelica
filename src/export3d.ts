@@ -50,6 +50,8 @@ export async function exportMp4(s: Scene3D, a: Ask, said: (k: number, n: number)
     const src = new CanvasSource(s.draw(w, h), { codec: "avc", bitrate: QUALITY_HIGH });
     out.addVideoTrack(src, { frameRate: a.fps });
     await out.start();
+    // (frames counted as a range is, its end in it: 0 to 6 s at 10 fps, 61 frames, the last at 6 s shown
+    // a frame's time as each, so 6.1 s of video)
     for (const [k, t] of times.entries()) {
       await s.at(t);
       s.draw(w, h);
