@@ -295,6 +295,71 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     Ok(Pea { name, blocks, services })
 }
 
+/// An attribute lifted to the diagram's top level for its code export: its block's instance, the
+/// block, the attribute; `<instance>_<attribute>` the function block's input or output.
+#[derive(Debug)]
+pub struct Lifted {
+    pub inst: String,
+    pub block: &'static Block,
+}
+impl Lifted {
+    pub fn signal(&self, a: &Attr) -> String {
+        format!("{}_{}", self.inst, a.name)
+    }
+}
+
+/// Modelica's type of an MTP type: its signal connector's kind.
+pub fn mo_kind(ty: &str) -> &'static str {
+    match ty {
+        "REAL" => "Real",
+        "BOOL" => "Boolean",
+        _ => "Integer",
+    }
+}
+
+/// A diagram's MTP blocks' attributes lifted to its top level, for its code export (a PLC runs the
+/// PEA): what the POL writes an input `<instance>_<attribute>` given to the block in place of what
+/// the diagram gives it (a recipe scripted there), what it reads an output bound to the block's. The
+/// text so, and what was lifted; a diagram without MTP blocks as it is (none lifted).
+pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(String, Vec<Lifted>), String> {
+    if !text.contains(PKG) {
+        return Ok((text.to_string(), vec![]));
+    }
+    let mut items = load(text);
+    let lib = MoLib::for_dir(dir, libs);
+    let scope = scope_of(text);
+    let (mut lifted, mut decls) = (vec![], String::new());
+    for it in items.iter_mut() {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
+        let inst = attrs.get("InstName").cloned().unwrap_or_default();
+        let l = Lifted { inst: inst.clone(), block };
+        let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let written: Vec<&Attr> = block.attrs.iter().filter(|a| a.kind != Read).collect();
+        // (its own modifiers kept but those of what is lifted)
+        let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !written.iter().any(|a| mod_parts(m).0 == a.name)).collect();
+        for a in block.attrs {
+            let (n, k) = (l.signal(a), mo_kind(a.ty));
+            if a.kind == Read {
+                decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\";\n", a.name, a.name);
+            } else {
+                decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n} \"MTP: {inst}.{}, written\";\n", a.name);
+                mods.push(format!("{} = {n}", a.name));
+            }
+        }
+        attrs.insert("Modifiers".into(), mods.join(", "));
+        lifted.push(l);
+    }
+    let out = write(&items)?;
+    // (the declarations before its equations, else before its annotation, else its end)
+    let at = out.find("
+equation
+").or_else(|| out.rfind("
+  annotation(")).or_else(|| out.rfind("
+end ")).ok_or("no model in the text")? + 1;
+    Ok((format!("{}{decls}{}", &out[..at], &out[at..]), lifted))
+}
+
 /// A number as the MTP writes it: `0.2`, `50`, not `50.0`.
 fn num_text(v: &str) -> String {
     v.parse::<f64>().map_or_else(|_| v.to_string(), |x| if x == x.trunc() && x.abs() < 1e15 { format!("{}", x as i64) } else { format!("{x}") })
@@ -453,4 +518,98 @@ pub fn export_mtp(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     std::fs::write(&m, mtp_package(&doc)?).map_err(|e| format!("{}: {e}", m.display()))?;
     std::fs::write(&a, &doc).map_err(|e| format!("{}: {e}", a.display()))?;
     Ok(vec![m, a])
+}
+
+/// A block's structure on the PLC: its attributes in their MTP types, named as its data object.
+pub fn struct_name(b: &Block) -> String {
+    format!("MTP_{}", b.suc.rsplit('/').next().unwrap_or(b.class))
+}
+
+/// The function block's inputs or outputs as its Structured Text declares them (a parameter not: it
+/// has its default): (name, type).
+fn fb_vars(st: &str, fb: &str, section: &str) -> Vec<(String, String)> {
+    let Some(body) = st.split(&format!("FUNCTION_BLOCK {fb}\n")).nth(1) else { return vec![] };
+    let Some(sec) = body.split(&format!("{section}\n")).nth(1) else { return vec![] };
+    sec.lines().take_while(|l| l.trim() != "END_VAR" && l.trim() != "(* parameters *)").filter_map(|l| l.trim().strip_suffix(';')?.split_once(" : ")).map(|(n, t)| (n.to_string(), t.split(" := ").next().unwrap_or(t).to_string())).collect()
+}
+
+/// The frame of a PEA on a PLC, in Structured Text: each block's structure as a TYPE, and the program
+/// `<fb>_PEA` that holds a structure of each block (the variables the PLC's OPC UA server gives the POL,
+/// the nodes of the MTP), calls the function block once a cycle with them and with the plant's signals
+/// (to be mapped to their channels), and acknowledges as the guideline has it (sheet 4, tables 13 and
+/// 16): a command, an Apply, a mode's request back to 0 once the cycle has taken it; the procedure
+/// chosen back to 0 as its service starts. The function block's integers are DINT, its reals LREAL:
+/// converted to and from the MTP's types.
+pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
+    let lifted: Vec<&Lifted> = lifted.iter().filter(|l| !l.block.attrs.is_empty()).collect();
+    let mut out = String::new();
+    let mut made: Vec<String> = vec![];
+    for l in &lifted {
+        let s = struct_name(l.block);
+        if made.contains(&s) {
+            continue;
+        }
+        out += &format!("TYPE {s} :\nSTRUCT\n");
+        for a in l.block.attrs {
+            out += &format!("    {} : {};\n", a.name, a.ty);
+        }
+        out += "END_STRUCT\nEND_TYPE\n\n";
+        made.push(s);
+    }
+    let ours: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().map(|a| l.signal(a))).collect();
+    let (ins, outs) = (fb_vars(st, fb, "VAR_INPUT"), fb_vars(st, fb, "VAR_OUTPUT"));
+    let plant = |v: &Vec<(String, String)>| v.iter().filter(|(n, _)| !ours.contains(n) && n != "Error").cloned().collect::<Vec<_>>();
+    let (pin, pout) = (plant(&ins), plant(&outs));
+    // (its instance's name clear of the blocks' and the plant's)
+    let taken: Vec<String> = lifted.iter().map(|l| l.inst.to_ascii_lowercase()).chain(pin.iter().chain(&pout).map(|(n, _)| n.to_ascii_lowercase())).collect();
+    let mut ctl = "pea".to_string();
+    while taken.contains(&ctl.to_ascii_lowercase()) || ctl.eq_ignore_ascii_case(fb) {
+        ctl.push('_');
+    }
+    let into = |ty: &str, x: String| match ty {
+        "DWORD" | "BYTE" | "INT" => format!("{ty}_TO_DINT({x})"),
+        "REAL" => format!("REAL_TO_LREAL({x})"),
+        _ => x,
+    };
+    let from = |ty: &str, x: String| match ty {
+        "DWORD" | "BYTE" | "INT" => format!("DINT_TO_{ty}({x})"),
+        "REAL" => format!("LREAL_TO_REAL({x})"),
+        _ => x,
+    };
+    out += &format!("PROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
+    for l in &lifted {
+        out += &format!("    {} : {};\n", l.inst, struct_name(l.block));
+    }
+    for (n, t) in pin.iter().chain(&pout) {
+        out += &format!("    {n} : {t};\n");
+    }
+    out += "END_VAR\n";
+    out += "(* The PEA's frame, a cycle: the POL's requests from the structures (the MTP's nodes) and the plant's\n   signals into the block; its states and values back; what the POL wrote as a pulse taken *)\n";
+    let mut args: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().filter(|a| a.kind != Read).map(|a| format!("{} := {}", l.signal(a), into(a.ty, format!("{}.{}", l.inst, a.name))))).collect();
+    args.extend(pin.iter().map(|(n, _)| format!("{n} := {n}")));
+    out += &format!("{ctl}({});\n", args.join(",\n    "));
+    out += &format!("IF NOT {ctl}.Error THEN\n");
+    for l in &lifted {
+        for a in l.block.attrs.iter().filter(|a| a.kind == Read) {
+            out += &format!("    {}.{} := {};\n", l.inst, a.name, from(a.ty, format!("{ctl}.{}", l.signal(a))));
+        }
+    }
+    for (n, _) in &pout {
+        out += &format!("    {n} := {ctl}.{n};\n");
+    }
+    out += "END_IF;\n(* Acknowledged: a pulse once its cycle has taken it; the procedure chosen as its service starts *)\n";
+    for l in &lifted {
+        for a in l.block.attrs.iter().filter(|a| a.kind == Pulse) {
+            out += &format!("{}.{} := {};\n", l.inst, a.name, if a.ty == "BOOL" { "FALSE" } else { "0" });
+        }
+        let acks: Vec<&Attr> = l.block.attrs.iter().filter(|a| a.kind == AckAtStart).collect();
+        if !acks.is_empty() {
+            out += &format!("IF {ctl}.{} = 8 THEN\n", l.signal(l.block.attrs.iter().find(|a| a.name == "StateCur").unwrap()));
+            for a in acks {
+                out += &format!("    {}.{} := 0;\n", l.inst, a.name);
+            }
+            out += "END_IF;\n";
+        }
+    }
+    out + "END_PROGRAM\n"
 }

@@ -126,6 +126,9 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     if !(cycle > 0.0 && cycle.is_finite()) {
         return Err(format!("a cycle time of {cycle} s: it must be above 0"));
     }
+    // (a PEA's MTP blocks: what the POL writes and reads the block's inputs and outputs)
+    let (text, mtp) = super::mtp::lifted(text, dir, libs)?;
+    let text = text.as_str();
     let mut items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(&write(&items)?);
@@ -204,7 +207,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         }).collect(),
         CodeTarget::St | CodeTarget::Plcopen => {
             let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
-            let st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            let mut st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            // (a PEA's: its frame after the block, its structures and the program that holds them)
+            if !mtp.is_empty() {
+                st = format!("{st}\n{}", super::mtp::frame_st(&st, &name, &mtp));
+            }
             if target == CodeTarget::St {
                 vec![(format!("{name}.st"), st)]
             } else {

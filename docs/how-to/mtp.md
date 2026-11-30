@@ -30,4 +30,20 @@ What does not make a PEA is said in **Problems** as you edit: a procedure of no 
 
 Then a folder: fabelica writes `<Model>.mtp`, the MTP proper (an AutomationML file, CAEX 3.0, in an OPC package), and `<Model>.aml` beside it, the same AML alone, for a POL that imports that. Each service, procedure, parameter and attribute has an id of its own that stays the same from export to export, so a recipe that names them stays valid after the diagram changes elsewhere. From the command line: `fabelica --mo-export DosingPEA.mo --to mtp` ([Command line](../reference/command-line.md)).
 
-The MTP describes the PEA's interface; a POL drives it through the OPC UA server the MTP names. Not part of this yet: the PEA's logic on a PLC from fabelica's exported code with the MTP's variables, and fabelica itself as the PEA behind its OPC UA server.
+The MTP describes the PEA's interface; a POL drives it through the OPC UA server the MTP names.
+
+## Run its logic on a PLC
+
+A real PEA: its services and their logic run on a PLC, fabelica simulates the plant around it.
+
+1. **Its logic in a diagram of its own**: the MTP blocks and what their procedures do (sequences, interlocks), the plant's signals its connectors (select them and **Create subsystem**). The blocks' `Ts` is the PLC task's cycle.
+2. **File › Export Code as PLCopen XML…** with that cycle ([Export a controller as code](export-code.md)). For a diagram with MTP blocks the export lifts each block's attributes to the function block's inputs and outputs (`Filling_CommandExt`, `Filling_StateCur`) and adds the PEA's frame:
+    - a data type for each kind of block, its attributes in their MTP types (`MTP_ServiceControl`: CommandExt a DWORD, …);
+    - the program `<Model>_PEA`, in place of the example program: a structure of each block (`Filling.CommandExt`), which are the PEA's attributes for the POL; it calls the function block once a cycle with them and with the plant's signals, converts the types both ways, and acknowledges as the guideline says: a command, an Apply or a mode's request the POL wrote goes back to 0 once the cycle has taken it, the procedure chosen goes back to 0 as its service starts.
+
+    The Structured Text export (`.st`) has the same at its end.
+3. **On the PLC**: import the file, make a cyclic task of the cycle with the program `<Model>_PEA`, map the plant's signals to channels, and give the program's structures to the PLC's OPC UA server, read and written (in CODESYS: the Symbol Configuration). The notes beside the file list these steps.
+4. **Its MTP**: **File › Export MTP…** on the same diagram, the endpoint the PLC's OPC UA server, the node ids as it names the structures' fields, for example `|var|PLC.Application.<Model>_PEA.{instance}.{attribute}`.
+5. **The plant**: a diagram of the plant coupled to the PLC as its OPC UA client ([Couple to a PLC over OPC UA](opc-ua.md)), its signals the PLC's channels.
+
+Not part of this yet: fabelica itself as the PEA, its diagram run behind its own OPC UA server for a POL.

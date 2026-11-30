@@ -598,7 +598,10 @@ blocks' Ts the export's cycle and the PLC task's.
   (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
   own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
   below its service, for a procedure (for D5's list). No CAEX schema check yet (D4).
-- [ ] **3 A real PEA on the PLC:** the blocks' attributes lifted to the FB's inputs and outputs,
+- [ ] **3 A real PEA on the PLC:** (code done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
+  writer's structures and frame program; CODESYS imports and builds it, 0 errors; the frame's acknowledgement
+  tested in C. Its structures as the frame program's variables, not a `GVL_MTP`: a PLCopen file's global
+  variables are each vendor's own; the node template names them. Open: the demo with Recipol.) the blocks' attributes lifted to the FB's inputs and outputs,
   `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on CODESYS, Recipol
   runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
 - [ ] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
