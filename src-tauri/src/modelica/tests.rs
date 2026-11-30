@@ -4006,7 +4006,7 @@ fn a_run_of_a_checked_diagram_compiles_nothing() {
     let p = prepare(&load(text), None, &[], true).unwrap();
     let (all, model) = p.compiled();
     let roots = roots_with_library(&p.root, &[]);
-    let compiled = || check::compile_kept(&roots, p.root.iter(), None, &model, &all, false).unwrap_or_else(|e| panic!("{e:#}"));
+    let compiled = || check::compile_kept(&roots, p.root.iter(), None, &model, &all, &p.source(), false).unwrap_or_else(|e| panic!("{e:#}"));
     // (the last two compiles are kept, and other tests compile beside this one: tried again
     // where theirs came between)
     let taken = (0..6).any(|_| {
@@ -5033,3 +5033,29 @@ fn a_run_reads_its_parts_parameters() {
     assert_eq!(start_telling(&load(world), None, &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap().up, Some([0.0, 0.0, -1.0]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A class of a package opened in its own file there (Open class of an MSL class, and on from it; a
+/// project's package's): checked and run as that file, P.Q.Name, its package's classes by their
+/// short names and its imports found; the editor's text in the file's place.
+#[test]
+fn a_class_of_a_package_in_its_own_file_checks() {
+    let file = msl_dir().join("Modelica 4.1.0/Electrical/Analog/Interfaces/OnePort.mo");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let dir = file.parent().unwrap();
+    assert!(quick_check(&text, Some(dir), &[]).iter().all(|p| p.severity != "error"), "{:?}", quick_check(&text, Some(dir), &[]));
+    assert!(check_model(&text, Some(dir), &[]).is_ok_and(|c| c.summary.starts_with("Modelica.Electrical.Analog.Interfaces.OnePort:")));
+    // (a project's package: B by its short name, its edited text the one compiled)
+    let root = std::env::temp_dir().join(format!("nomosim-package-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let pkg = root.join("P");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("package.mo"), "package P\nend P;\n").unwrap();
+    std::fs::write(pkg.join("B.mo"), "within P;\nmodel B\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend B;\n").unwrap();
+    let a = "within P;\nmodel A\n  B b;\n  Real y = 2*b.x;\nend A;\n";
+    std::fs::write(pkg.join("A.mo"), a).unwrap();
+    let edited = a.replace("2*b.x", "3*b.x");
+    let c = check_model(&edited, Some(&pkg), &[]).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(c.summary.starts_with("P.A: 2 equations, 2 unknowns, 1 of them states"), "{}", c.summary);
+    let _ = std::fs::remove_dir_all(&root);
+}
+

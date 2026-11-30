@@ -162,12 +162,12 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     let stubs = twins_in(&p.stubs, |c| lib.find(&format!("Nomosim.Automation.Sampled.{c}")).is_some());
     let (src, model) = (format!("{prefix}\n{stubs}\n{}", p.src), p.name.clone());
     let roots = roots_of(&p.root, libs);
-    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str_discretized(&src, "diagram.mo", cycle).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str_discretized(&src, &p.source(), cycle).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
     // (a place in the diagram: its line there; in the library: its code)
     let base = prefix.len() + 1 + stubs.len() + 1;
     let place = |name: &str, text: &str, start: usize| {
         let code = |t: &str, o: usize| t[o..].lines().next().unwrap_or("").trim().chars().take(80).collect::<String>();
-        match name.ends_with("diagram.mo") {
+        match name.ends_with("diagram.mo") || p.file.as_ref().is_some_and(|f| std::path::Path::new(name) == f) {
             true if (base..=base + p.src.len()).contains(&start) => format!(" (at line {} of the diagram: {})", p.src[..start - base].matches('\n').count() + 1, code(&p.src, start - base)),
             true if start < prefix.len() => format!(" (in the Nomosim library: {})", code(text, start)),
             _ => format!(" (at {}:{}: {})", std::path::Path::new(name).file_name().map_or(name.into(), |f| f.to_string_lossy()), text[..start].matches('\n').count() + 1, code(text, start)),

@@ -65,6 +65,9 @@ pub(super) struct Prepared {
     added: Vec<(usize, usize)>,
     /// a copy of a library's class: `name` is the library's, compiled without the text
     pub(super) library: bool,
+    /// a class of a package in its own file there (`within P.Q;`, a library's or the project's,
+    /// Open class): compiled as that file, its text in the file's place, by its full name
+    pub(super) file: Option<std::path::PathBuf>,
     /// the bundled Nomosim library, compiled before the rest (none: a library folder has its own)
     pub(super) prefix: &'static str,
     /// the signals that can be forced by hand while it runs: where each goes to, Boolean
@@ -82,14 +85,27 @@ impl Prepared {
     pub(super) fn compiled(&self) -> (String, String) {
         match self.library {
             true => (format!("{}\nmodel NomosimRun\n  extends {};\nend NomosimRun;\n", self.stubs, self.name), "NomosimRun".into()),
+            // (a package's class in its own file: its `within` first, what it needs after it, in its package)
+            false if self.file.is_some() => (format!("{}\n{}", self.src, self.stubs), self.name.clone()),
             false => (format!("{}\n{}", self.stubs, self.src), self.name.clone()),
         }
     }
 
+    /// The name the compiler is given the text by: a package's class's own file's path (its text
+    /// in that file's place, the package's other classes and imports found), else `diagram.mo`.
+    pub(super) fn source(&self) -> String {
+        self.file.as_ref().map_or("diagram.mo".into(), |f| f.to_string_lossy().into_owned())
+    }
+
     /// The same with the Nomosim library's text before it ([roots_of]): for a compile that
     /// changes the library's text (a linearization's cut dead times).
+    // ponytail: a package's class in its own file gets no library text before it (its `within` is
+    // first): a linearization's cut dead times of the Nomosim library not in it
     pub(super) fn compiled_whole(&self) -> (String, String) {
         let (all, model) = self.compiled();
+        if self.file.is_some() {
+            return (all, model);
+        }
         (format!("{}\n{all}", self.prefix), model)
     }
 }
@@ -528,22 +544,29 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (a byte order mark of its file: not in the middle of what is compiled)
     let mut src = write(&kept)?.trim_start_matches('\u{feff}').to_string();
     let mut name = model_name(&src).ok_or("no model in this file")?;
-    // a diagram of a package (`within P.Q;`): run as a model of its own, beside the package's
-    // root folder as a source root (its classes by their full names)
-    // ponytail: a class of its package by a short name is not found; that needs it compiled as P.Q.Name
+    // a diagram of a package (`within P.Q;`): its package's root folder a source root. In its own
+    // file there (Open class of a library's class, the project's package's): compiled as that file,
+    // P.Q.Name, its text in the file's place: its package's classes by their short names, its
+    // imports found. Not saved there yet: run as a model of its own, its `within` blanked
+    // ponytail: the latter finds no class of its package by a short name
     let mut root = None;
+    let mut file = None;
     let scope = scope_of(&src);
     let t = lex(&src);
     if t.first().is_some_and(|t| &src[t.s..t.e] == "within") {
         if let Some(semi) = t.iter().position(|t| &src[t.s..t.e] == ";") {
             let depth = t[1..semi].iter().filter(|t| t.k == Kind::Ident).count();
             root = dir.filter(|d| depth > 0 && d.join("package.mo").is_file()).and_then(|d| d.ancestors().nth(depth)).map(|d| d.to_path_buf());
-            src.replace_range(..t[semi].e, &" ".repeat(t[semi].e));
+            file = root.as_ref().and(dir).map(|d| d.join(format!("{name}.mo"))).filter(|f| f.is_file());
+            match file {
+                Some(_) => name = scope.clone(),
+                None => src.replace_range(..t[semi].e, &" ".repeat(t[semi].e)),
+            }
         }
     }
     // (a copy of a library's class, `within` its package in no folder of it, as Open class makes
     // one: the library's class runs, by its full name)
-    let library = root.is_none() && scope != name && MoLib::for_dir(None, libs).find(&scope).is_some();
+    let library = root.is_none() && file.is_none() && scope != name && MoLib::for_dir(None, libs).find(&scope).is_some();
     if library {
         name = scope;
     }
@@ -566,7 +589,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // stops no other diagram)
     // ponytail: files without a `within` clause; a package of the folder is a library folder
     let mut folder: Vec<(String, String, String)> = vec![]; // (file, model, text)
-    for path in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo"))) {
+    // (a package's folder: its package.mo is the package, a source root already, not a model of the folder's)
+    for path in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")) && !(root.is_some() && p.file_name().is_some_and(|f| f == "package.mo"))) {
         if let Ok(text) = std::fs::read(&path).map(|b| decode(&b)) {
             let text = text.trim_start_matches('\u{feff}');
             let t = lex(text);
@@ -678,7 +702,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, prefix, forces, shaped })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's
@@ -709,8 +733,9 @@ fn unshift(o: usize, added: &[(usize, usize)]) -> usize {
 /// A place rumoca names, in a diagram's text: where it is in `text` (`lead`: its byte order mark);
 /// in another class's text (a library's, the SPICE blocks' stubs): none.
 pub(super) fn placer(p: &Prepared, lead: usize) -> impl Fn(&rumoca_core::Label) -> Option<(usize, usize)> + '_ {
-    let base = p.stubs.len() + 1;
-    let diagram = rumoca_core::SourceId::from_source_name("diagram.mo");
+    // (a package's class in its own file: its text first, by that file's name)
+    let base = if p.file.is_some() { 0 } else { p.stubs.len() + 1 };
+    let diagram = rumoca_core::SourceId::from_source_name(&p.source());
     move |l| (!p.library && l.span.source == diagram && (base..=base + p.src.len()).contains(&l.span.start.0)).then(|| (unshift(l.span.start.0 - base, &p.added) + lead, unshift(l.span.end.0.saturating_sub(base), &p.added) + lead))
 }
 

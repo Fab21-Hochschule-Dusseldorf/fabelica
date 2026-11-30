@@ -292,7 +292,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
 fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool) -> Result<Started, String> {
     phase("read");
     let p = prepare(items, dir, libs, true)?;
-    let (all, model) = p.compiled();
+    let ((all, model), source) = (p.compiled(), p.source());
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
@@ -425,16 +425,16 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (as the check compiled it, or the run before: nothing to compile then; while the check
         // of this text still compiles, that is waited for)
         phase("compile");
-        let mut compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, false);
+        let mut compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, &source, false);
         let mut shaped = shaped;
         // (refused, with what reads its parts' parameters, `shape3d__k = b[1].L` of an empty `b[n]`:
         // compiled without; an error of the model's own is said as that compile says it)
         // ponytail: any error tried again without them (rumoca's says nothing of `shape3d__` there):
         // a broken model of looks compiles twice; a refused text remembered if that is slow
-        let plain = compiled.as_ref().err().and(plain).and_then(|(items, dir)| prepare_with(&items, dir.as_deref(), &libs, true, &LinPlan { plain: true, ..Default::default() }).ok()).map(|p| p.compiled());
-        if let (Err(e), Some((all, model))) = (&compiled, &plain) {
+        let plain = compiled.as_ref().err().and(plain).and_then(|(items, dir)| prepare_with(&items, dir.as_deref(), &libs, true, &LinPlan { plain: true, ..Default::default() }).ok()).map(|p| (p.compiled(), p.source()));
+        if let (Err(e), Some(((all, model), source))) = (&compiled, &plain) {
             let why = said(&format!("{e:#}")).lines().next().unwrap_or_default().to_string();
-            compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), model, all, false);
+            compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), model, all, source, false);
             // (its parts drawn all the same, each of its file's own values; its World's up, `shape3d__n`,
             // the plain text's too)
             if compiled.is_ok() {
