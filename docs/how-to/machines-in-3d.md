@@ -63,6 +63,8 @@ The Modelica Standard Library's own resource files (its engine's DXF parts) are 
 
 Before a run, the 3D view draws the model at its start: a moment after each edit it is run for no time and drawn anew.
 
+![The IndexingStation in the 3D view alone: the rotary table selected on the linear axis's carriage, three arrows on it to drag it by; beside the view its properties, its Position (on axis.frame_b, x y z in metres) and its parameters Diameter, Height, Speed](../img/machines-in-3d/01-move.png)
+
 - **Click a part** in the 3D view: it is selected in the diagram, and its properties are beside the view at once, also with the 3D view alone (**3D only**) and in a window of its own (**Own window**). What you change there goes into the model as any edit does; ++cmd+z++ takes it back.
 - **Move it**: a selected part has arrows. Drag one, and the part moves along it, with what is mounted on it; let go, and the model is changed, once. Its properties' **Position** says where it sits in numbers, x y z in metres, in the axes of the frame that holds it (named above them; the world's, unless that frame is turned): type them, or drag the letter sideways (1 mm a pixel, with ++shift++ 10 mm).
 
@@ -70,6 +72,8 @@ Before a run, the 3D view draws the model at its start: a moment after each edit
 
 - **Change a size**: drag a number parameter's name sideways, a Diameter, a Stroke; the look follows when you let go.
 - **Its start, checked**: a start that does not run is said over the view, the last look that ran still drawn, and the parts the message names are marked orange. A start fixed once too often, a joint's angle fixed where the others decide it, names no part; the view then marks those that fix a start value of theirs (`fixed = true`): one of them less.
+
+![The Modelica Standard Library's Fourbar1 with its slider's start fixed as well: over the view "Its start does not run" and "A start fixed once too often: j1, j2 fix a start value of theirs (fixed = true, marked orange)"; the four-bar drawn as it last ran, the joint j1 at its foot orange](../img/machines-in-3d/02-start.png)
 
 ## Export a run
 
@@ -80,9 +84,13 @@ A run's animation goes out of fabelica as a video or as a 3D scene: right-click 
 - **Frames**: how many a second (10 to 60).
 - **Size** of a video: 1280 × 720, 1920 × 1080, or as the view is.
 
-The camera is the view's as it is now: turn and zoom it first (a glTF has it as its camera, *view*). Each frame is the run at its time, as the playback shows it; a part whose OpenSCAD look is still being made is waited for.
+![The IndexingStation after a run in Simulate: over its 3D view the Export animation panel, a video from 0 to 6 s at 25 frames a second, 1280 × 720; below its Export button "fabelica-docs-IndexingStation.mp4 written; checked: read back: 151 frames (151 written), 6.040 s"](../img/machines-in-3d/03-export.png)
 
-After writing, fabelica reads the file back and checks it. For a video it compares the frames and the length; for a glTF it plays the animation and compares each part's pose at each frame with what the view drew. The result shows below the button, for example *checked: … as drawn, to 0.00006 mm*.
+The camera is the view's as it is now: turn and zoom it first (a glTF has it as its camera, *fabelica-view*); while the export goes, it stays where it is. Each frame is the run at its time, as the playback shows it, also while the playback goes on; a part whose OpenSCAD look is still being made is waited for. The run's end is a frame of its own: 0 to 6 s at 10 frames a second are 61 frames, a video of 6.1 s.
+
+A part whose look changes, a bottle filled, a lamp lit, has a node for each look in a glTF, shown while it is that one; one that changes among more than eight looks keeps its look at the start, and the result says which.
+
+After writing, fabelica reads the file back and checks it. For a video it compares the frames and the length; for a glTF it plays the animation and compares each part's pose and size at each frame with what the view drew. The result shows below the button, for example *checked: … as drawn, to 0.00006 mm*. A system whose web view cannot encode H.264 video says so before it starts; a glTF can be exported there all the same.
 
 ## When something cannot be drawn
 
