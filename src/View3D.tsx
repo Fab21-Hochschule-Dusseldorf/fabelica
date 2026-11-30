@@ -9,7 +9,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { addTrace, commit, dirOf, docDir, movePart, openClass, openFaceplate, useS } from "./store";
+import { addTrace, commit, dirOf, docDir, loadSymbols, movePart, openClass, openFaceplate, useS } from "./store";
 import { fixedFrame, mountOf, movingWith, startFault } from "./place3d";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
@@ -239,6 +239,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const fault = useMemo(() => (docLook.err && !given && storeRun === null ? startFault(docLook.err, items) : null), [docLook.err, given, storeRun, items]);
   const faulty = useRef<(inst: string) => boolean>(() => false);
   faulty.current = (n) => !!fault && [...fault.named, ...fault.fixing].some((x) => inside(n, x));
+  // (the document's own view shown: the FixedTranslation's symbol, which a part moved here may need, loaded now,
+  // a move then made without a wait, before a command chosen after it)
+  useEffect(() => void (!given && loadSymbols([{ t: "sym", sym: "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {})), [given]);
   // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
   const kept = useRef<{ doc: number; zUp: boolean; pos: number[]; target: number[] } | null>(null);
   // (the handles on the part selected, in the scene there is: its arrows to move it by)

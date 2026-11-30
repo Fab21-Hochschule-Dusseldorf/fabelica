@@ -160,10 +160,11 @@ export function installGuards() {
       if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
       forward(id);
     });
-    // (Windows, Linux: no keys of a menu's; the document's keys as App takes them, where no field has them)
-    if (!MAC) window.addEventListener("keydown", (e) => {
+    // (the document's keys as App takes them, where no field has them: Delete everywhere; Windows, Linux, which
+    // have no keys of a menu's, Ctrl's too)
+    window.addEventListener("keydown", (e) => {
       if (textField() || e.repeat) return;
-      const k = e.key.toLowerCase(), id = e.ctrlKey ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run" } as Record<string, string>)[k] : k === "delete" ? "delete" : undefined;
+      const k = e.key.toLowerCase(), id = e.ctrlKey && !MAC ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run" } as Record<string, string>)[k] : !e.ctrlKey && !e.metaKey && (k === "delete" || k === "backspace") ? "delete" : undefined;
       if (id) e.preventDefault(), forward(id);
     });
   }
