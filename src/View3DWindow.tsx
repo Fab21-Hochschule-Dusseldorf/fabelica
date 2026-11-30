@@ -15,9 +15,9 @@ import type { Item } from "./types";
 
 type S = ReturnType<typeof useS.getState>;
 /** What a document sends its 3D window as it changes (its run's progress apart, `3d:mo`). */
-interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"]; /** its 3D window's last edit taken (or refused) */ seq: number }
+interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; view: S["view"]; unwritten: string | null; sim: S["sim"]; /** its 3D window's last edit taken (or refused) */ seq: number }
 // (the document's side: its 3D window's last edit taken or refused; the window's: its last edit sent)
-let applied = 0, sent = 0;
+let applied = 0, sent = 0, sentAt = 0;
 /** The window's edits sent so far: a menu command after them waits for them in the document. */
 export const sentEdits = () => sent;
 // (the document's side: its 3D window's menu commands waiting for the edits sent before them)
@@ -33,7 +33,7 @@ export function relay3dMenu(p: { id: string; after: number }, run: (id: string) 
 }
 const stateOf = (): View3DState => {
   const s = useS.getState();
-  return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
+  return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, view: s.view, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
 };
 
 /** The document's side of its 3D window: whether it is out; sent what it shows as that changes; what
@@ -77,7 +77,7 @@ export function useView3dOut() {
     // `at`, comes to the later listeners first, then the state from before it)
     return useS.subscribe(() => {
       const x = useS.getState();
-      const now = [x.items, x.path, x.libraries, x.sel, x.doc, x.moMode, x.unwritten, x.sim?.run, x.sim?.shapes, x.sim?.up];
+      const now = [x.items, x.path, x.libraries, x.sel, x.doc, x.moMode, x.view, x.unwritten, x.sim?.run, x.sim?.shapes, x.sim?.up, x.sim?.units];
       if (now.some((v, k) => v !== last[k])) (last = now), void emitTo(to, "3d:state", stateOf());
       if (x.mo !== mo) (mo = x.mo), void emitTo(to, "3d:mo", x.mo);
       // (the time cursor by itself: a playback moves it many times a second)
@@ -102,14 +102,16 @@ export function View3DWindow({ parent }: { parent: string }) {
     // again from their files, while the run is the same)
     const same = <T,>(was: T, now: T) => (JSON.stringify(was) === JSON.stringify(now) ? was : now);
     // (a state of the document's from before its last edit here was taken: not over that edit's copy; the next comes)
-    const st = w.listen<View3DState>("3d:state", ({ payload: p }) => p.seq >= sent && useS.setState((s) => ({
+    // (three seconds at most: a document that counts no more as it did, come back, not followed never again)
+    const st = w.listen<View3DState>("3d:state", ({ payload: p }) => (p.seq >= sent || Date.now() - sentAt > 3000) && useS.setState((s) => ({
       items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: same(s.sel, p.sel), doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
-      sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
+      view: p.view,
+      sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? { ...s.sim, units: p.sim?.units ?? s.sim.units } : p.sim,
     })));
     // (a window of the 3D view: its parts' Position among their properties, as beside the diagram's)
     useS.setState({ show3d: true });
     // (a part's properties edited here: into the document, as the 3D view's own edits go)
-    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [], seq: ++sent } satisfies DocAct));
+    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [], seq: ((sentAt = Date.now()), ++sent) } satisfies DocAct));
     // (an edit of its refused, the document changed meanwhile: said here, where it was made)
     const refused = w.listen<string>("3d:refused", ({ payload }) => void message(payload, { title: "fabelica" }));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
@@ -126,7 +128,7 @@ export function View3DWindow({ parent }: { parent: string }) {
   const items = useS((s) => s.items);
   useEffect(() => void loadSymbols(items, undefined, { mo: true }).catch(() => {}), [items]);
   // (a part picked: its properties beside the view at once, as the document's window shows them; not in Real time)
-  const part = useS((s) => s.sel.length === 1 && s.items[s.sel[0]]?.t === "sym" && s.moMode !== "realtime");
+  const part = useS((s) => s.sel.length === 1 && s.items[s.sel[0]]?.t === "sym" && s.moMode !== "realtime" && s.view === "diagram");
   return <div className="flex h-screen bg-surface-panel text-text"><div className="relative min-w-0 flex-1"><View3D detached /></div>{part && <MoInspector />}</div>;
 }
 
