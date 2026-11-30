@@ -142,8 +142,9 @@ export function installGuards() {
       void invoke("quit_answer", { ok, asked: true });
     }
   });
-  // the menu bar's commands, for this window when it is the focused one
-  void getCurrentWebviewWindow().listen<string>("menu", (e) => command(e.payload));
+  // the menu bar's commands, for this window when it is the focused one (the 3D view's window of its own:
+  // its own, which passes them on to its document)
+  if (!getCurrentWebviewWindow().label.startsWith("view3d-")) void getCurrentWebviewWindow().listen<string>("menu", (e) => command(e.payload));
   // Windows: WebView2's own browser keys never act, whatever the page does with the key: Ctrl+R
   // and F5 would reload the page and lose the schematic, Ctrl+P print, Ctrl+F find, Ctrl+N a window
   // (by the key's place, as WebView2 takes them: a Cyrillic layout's Ctrl+К is Ctrl+R; Alt+← → would

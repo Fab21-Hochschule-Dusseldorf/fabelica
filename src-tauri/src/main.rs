@@ -2866,8 +2866,8 @@ fn on_menu(app: &tauri::AppHandle, id: &str) {
 /// a dev build's first window.
 #[tauri::command]
 fn scene(window: tauri::Window) -> Option<(String, String)> {
-    // (the 3D view's window of its own too: a scene's part for it, `<name>.3d.js`, plays there)
-    let name = std::env::var("NOMOSPICE_SCENES").ok().filter(|_| cfg!(debug_assertions) && (window.label() == "main" || window.label().starts_with("view3d-")))?;
+    // (the main window's 3D view in a window of its own too: a scene's part for it, `<name>.3d.js`, plays there)
+    let name = std::env::var("NOMOSPICE_SCENES").ok().filter(|_| cfg!(debug_assertions) && (window.label() == "main" || window.label() == "view3d-main"))?;
     let work = std::env::var("NOMOSPICE_SCENE_WORK").unwrap_or_else(|_| std::env::temp_dir().join("nomospice-scenes").to_string_lossy().into_owned());
     let _ = std::fs::create_dir_all(&work);
     Some((name, work))

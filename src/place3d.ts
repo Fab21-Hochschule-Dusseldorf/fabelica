@@ -18,7 +18,7 @@ const symAt = (items: Item[], inst: string) => items.findIndex((x) => x.t === "s
 /** A modifier's vector of three numbers, `r = {0.4, 0, -1e-3}`; none: not written so. */
 export function vecOf(mods: string, name: string): number[] | null {
   const m = modifiers(mods).map((x) => x.replace(/^(?:(?:each|final)\s+)+/, "")).find((x) => new RegExp(`^${name}\\s*=`).test(x));
-  const v = m && /^\s*\{([^{}]*)\}\s*$/.exec(m.slice(m.indexOf("=") + 1))?.[1].split(",").map((x) => Number(x.trim()));
+  const v = m && /^\s*\{([^{}]*)\}\s*$/.exec(m.slice(m.indexOf("=") + 1))?.[1].split(",").map((x) => (x.trim() ? Number(x.trim()) : NaN));
   return v && v.length === 3 && v.every(Number.isFinite) ? v : null;
 }
 
@@ -43,7 +43,8 @@ export function mountOf(items: Item[], inst: string): Mount {
   const me = `${inst}.frame_a`;
   // (held from that side: it leads to a World, or the model's own frame, not back through the part)
   const { worlds, links } = frameLinks(items);
-  const rooted = (from: string) => [...reach(links, [from], new Set([inst]))].some((c) => c === "" || worlds.has(c));
+  const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => c === "" || worlds.has(c));
+  const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
   const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) ? [[k, c.a === me ? c.b : c.a] as const] : []));
   if (!to.length) return { why: `${me} is connected to nothing: where it is, its start values say` };
@@ -52,13 +53,14 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (k < 0 || other !== `${q}.frame_b` || (items[k] as Sym).sym !== TRANSLATION) continue;
     const r = vecOf((items[k] as Sym).attrs.Modifiers ?? "", "r");
     if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
-    if (!rooted(q)) return { why: loose };
+    // (by its frame_a side, not across it to what else is on its frame_b)
+    if (!rooted(ends(`${q}.frame_a`), [q])) return { why: loose };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it)
   const holder = compOf(to[0][1]);
-  if (holder && !rooted(holder)) return { why: loose };
+  if (holder && !rooted([holder], [])) return { why: loose };
   return { on: to[0][0], frame: to[0][1], holder };
 }
 

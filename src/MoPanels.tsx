@@ -402,7 +402,7 @@ function Row({ label, hint, children }: { label: React.ReactNode; hint?: string;
 
 /** A label dragged sideways: `value` changed by `step` a pixel (shift: ten times), shown beside it and said
  *  as it goes (`onMove`), taken on release (`onDone`). A click without a drag: the label's (its field). */
-function Scrub({ value, step, onMove, onDone, children }: { value: number; step: number; onMove?: (v: number) => void; onDone: (v: number) => void; children: React.ReactNode }) {
+function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: number; step: number; onMove?: (v: number) => void; onDone: (v: number) => void; onCancel?: () => void; children: React.ReactNode }) {
   const [now, setNow] = useState<number | null>(null);
   // (the drag's pointer captured by the label: its moves and its end there, out of the window too; one
   // cancelled, or the label gone, sets nothing)
@@ -423,7 +423,7 @@ function Scrub({ value, step, onMove, onDone, children }: { value: number; step:
     drag.current = null;
     setNow(null);
     dragged.current = d.v !== null;
-    if (d.v !== null) (take ? onDone : onMove)?.(take ? d.v : value);
+    if (d.v !== null) void (take ? onDone(d.v) : onCancel?.());
   };
   return (
     <span onPointerDown={(e) => void (e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, x: e.clientX, at: value, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
@@ -452,7 +452,7 @@ function Position({ inst }: { inst: string }) {
   // look drawn is of the model before it, not of `r`)
   // (the 3D view in a window of its own: none here to draw it, that window's look follows the edit)
   // (a look kept from before drawn: its parts elsewhere than `r` says, none drawn moved on it either)
-  const nudge = (k: number, v: number, done = false) => void ((({ nudge: n, view3dOut, lookStale }) => !n?.done && !view3dOut && !lookStale && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }))(useS.getState()));
+  const nudge = (k: number, v: number, done = false) => void ((({ nudge: n, view3dOut, lookOwn }) => !n?.done && !view3dOut && lookOwn && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }))(useS.getState()));
   const set = (k: number, v: number) => {
     if (v === r[k]) return void useS.setState({ nudge: null });
     nudge(k, v, true);
@@ -464,7 +464,7 @@ function Position({ inst }: { inst: string }) {
     <div className="grid grid-cols-3 gap-1 px-2 py-1">
       {["x", "y", "z"].map((a, k) => (
         <label key={a} className="block min-w-0">
-          <span className="font-mono text-xs text-text-strong"><Scrub value={r[k]} step={0.001} onMove={(v) => nudge(k, v)} onDone={(v) => set(k, v)}>{a}</Scrub></span>
+          <span className="font-mono text-xs text-text-strong"><Scrub value={r[k]} step={0.001} onMove={(v) => nudge(k, v)} onDone={(v) => set(k, v)} onCancel={() => void (!useS.getState().nudge?.done && useS.setState({ nudge: null }))}>{a}</Scrub></span>
           <Field label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => Number.isFinite(x) && set(k, x))(toNumber(v))} />
         </label>
       ))}

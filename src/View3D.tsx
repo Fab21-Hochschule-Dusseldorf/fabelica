@@ -217,7 +217,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         setDocLook((d) => ({ p: d.p, err: String(e) }));
         // (its run let go meanwhile, by a preview asked over after its first sample: none kept, nothing of it to draw or move)
         const kept = lastLook.current;
-        if (kept) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1).map((n) => kept.prefix + n), at: null }).then((v) => void (on && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
+        if (kept?.names.length) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1).map((n) => kept.prefix + n), at: null }).then((v) => void (on && v.length && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
       });
     }, 800);
     return () => {
@@ -898,8 +898,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the handles on the part selected: in the scene there is now, made anew)
   const pending = useS((s) => !!s.nudge?.done);
   useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
-  // (the document's look kept from before, said to its properties: a Position dragged is not drawn on it)
-  useEffect(() => void (!given && useS.setState({ lookStale: stale.current })), [stale.current, given]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (said to its properties: whether a Position dragged is drawn here, on its look at its start as the model
+  // is now; not on a look kept from before, a run's, none)
+  const lookOwn = !given && storeRun === null && !!docLook.p && preview === docLook.p && !stale.current;
+  useEffect(() => {
+    if (given) return;
+    useS.setState({ lookOwn });
+    return () => useS.setState({ lookOwn: false });
+  }, [lookOwn, given]);
 
   return (
     <div ref={host} className="relative h-full w-full overflow-hidden bg-surface-panel">

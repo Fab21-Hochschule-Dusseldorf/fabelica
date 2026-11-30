@@ -107,9 +107,9 @@ export interface State {
   nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean } | null;
   /** The document's 3D view is in a window of its own: none here to draw a part moved by hand. */
   view3dOut: boolean;
-  /** The document's 3D view draws a look kept from before (one being made anew, one that failed): its
-   *  parts not where the model has them now, none drawn moved by hand on it. */
-  lookStale: boolean;
+  /** The document's 3D view here draws its look at its start as the model is now: a part moved by hand
+   *  drawn on it (not on a look kept from before, being made anew or failed, nor on a run's). */
+  lookOwn: boolean;
   /** The time cursor of a Modelica run: the plot's cursor A, which the diagram's symbols, the
    *  faceplates and the 3D view show the run at (null: its latest). Kept by `cursorTime`. */
   at: number | null;
@@ -328,7 +328,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookStale: false, at: null, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -432,7 +432,9 @@ const symbolItems = (items: Item[]) =>
  *  as any; what went wrong, else null. */
 export async function movePart(inst: string, r: number[]): Promise<string | null> {
   // (a FixedTranslation to put between: its symbol, for its connections' way)
-  await loadSymbols([{ t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {});
+  // (there already, as mostly: no wait, which a look coming meanwhile would take the part's nudge in)
+  const probe: Item = { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} };
+  if (!defOf(get().lib, probe)) await loadSymbols([probe], undefined, { mo: true }).catch(() => {});
   const { items, lib } = get(), out = placedAt(items, inst, r, lib);
   if (typeof out === "string") return out;
   // (where it is already, to the micrometre: nothing edited, no look to wait for)
