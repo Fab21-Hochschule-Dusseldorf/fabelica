@@ -817,6 +817,8 @@ fn end_runs_of(owner: u64) {
 
 /// How far a time may be off a recorded one and still be it: a rounding's, relative (a run of
 /// nanosecond steps has its samples apart).
+// ponytail: relative, so a run whose step is below 1e-12 of its time (StartTime 1e7 s, steps under
+// 10 µs) has samples inside it and shows one ahead; bound it by the samples' spacing if such runs come.
 fn near(t: f64) -> f64 {
     1e-12 * t.abs()
 }
