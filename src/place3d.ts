@@ -27,10 +27,11 @@ function frameLinks(items: Item[]) {
   const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
   // (what stands fast: a World, a frame fixed in it, Parts.Fixed; a World written as text, `inner World world`)
   const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Parts\.Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : [])));
-  // (what holds a frame where it is: not a force's frames, a sensor's, a frame_resolve, which leave it free)
-  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /\.MultiBody\.(Forces|Sensors)\./.test(x.sym) ? [x.attrs.InstName] : [])));
+  // (what holds a frame where it is: not a force's frames, a sensor's, a look's, a frame_resolve, which
+  // leave it free)
+  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /\.MultiBody\.(Forces|Sensors|Visualizers)\./.test(x.sym) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
-  return { worlds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
+  return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
 }
 /** The components reached from `from` by frames' connections, not across `not`. */
 function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
@@ -45,12 +46,14 @@ function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
 export function mountOf(items: Item[], inst: string): Mount {
   const me = `${inst}.frame_a`;
   // (held from that side: it leads to a World, or the model's own frame, not back through the part)
-  const { worlds, links } = frameLinks(items);
+  const { worlds, links, holds } = frameLinks(items);
   const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => c === "" || worlds.has(c));
   const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
-  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) ? [[k, c.a === me ? c.b : c.a] as const] : []));
-  if (!to.length) return { why: `${me} is connected to nothing: where it is, its start values say` };
+  // (what holds it there: not a sensor, a force, a look also on its frame_a)
+  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []));
+  if (!to.length) return { why: `${me} is held by nothing: where it is, its start values say` };
+  if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   for (const [, other] of to) {
     const q = compOf(other), k = symAt(items, q);
     // (by its name as written too: `Parts.FixedTranslation` of an import)
@@ -61,7 +64,6 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (!rooted(ends(`${q}.frame_a`), [q])) return { why: loose };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
-  if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it)
   const holder = compOf(to[0][1]);
   if (holder && !rooted([holder], [])) return { why: loose };
@@ -102,7 +104,7 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
  *  hangs on those by their frames' connections. Not what is held from the other side as well (a closed
  *  loop's, a sensor's back to it), nor a World. */
 export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why: string }>): Set<string> {
-  const { worlds, links } = frameLinks(items);
+  const { worlds, links, loose } = frameLinks(items);
   // (a FixedTranslation's: what is on its frame_b, not back across its frame_a; itself not moved, its r longer)
   const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
   const direct = q ? ends(`${q}.frame_b`) : [inst], back = q ? ends(`${q}.frame_a`) : [m.holder];
@@ -110,6 +112,9 @@ export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why:
   // frame_b among them; the part itself moves)
   const fixed = reach(links, [...back, ...worlds], new Set([inst, q]));
   const moving = reach(links, direct.filter((d) => d === inst || !fixed.has(d)), new Set([...fixed, ...worlds, q].filter((x) => x !== inst)));
+  // (a look, a sensor on moving parts alone: along with them; a force to what stays stretches, not drawn moved)
+  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (compOf(x.a) === c || compOf(x.b) === c) ? [compOf(compOf(x.a) === c ? x.b : x.a)] : []));
+  for (const c of loose) if (on(c).length && on(c).every((o) => moving.has(o))) moving.add(c);
   moving.delete("");
   return moving;
 }

@@ -1195,10 +1195,12 @@ impl MoLib {
                     let dflt = comp.binding.as_ref().map(|e| e.to_string()).or_else(|| comp.modifications.get("start").map(|e| e.to_string())).unwrap_or_default();
                     d.params.push((name.clone(), dflt, desc()));
                     d.tabs.extend(tab.map(|t| (name.clone(), t)));
-                    if self.resolve(q, &comp.type_name.to_string()).and_then(|t| self.find(&t)).is_some_and(|t| !t.enum_literals.is_empty()) {
+                    let ty = self.resolve(q, &comp.type_name.to_string()).and_then(|t| self.find(&t));
+                    if ty.is_some_and(|t| !t.enum_literals.is_empty()) {
                         d.enums.push(name.clone());
                     }
-                    if comp.type_name.to_string() == "Integer" {
+                    // (an Integer, or a type of one, `type Count = Integer(min = 1)`)
+                    if comp.type_name.to_string() == "Integer" || ty.is_some_and(|t| t.extends.first().is_some_and(|e| e.base_name.to_string() == "Integer")) {
                         d.ints.push(name.clone());
                     }
                 }

@@ -217,7 +217,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         setDocLook((d) => ({ p: d.p, err: String(e) }));
         // (its run let go meanwhile, by a preview asked over after its first sample: none kept, nothing of it to draw or move)
         const kept = lastLook.current;
-        if (kept?.names.length) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1).map((n) => kept.prefix + n), at: null }).then((v) => void (on && v.length && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
+        // (asked for itself, its last time: none, no record of it)
+        if (kept) void invoke<[unknown[], number | null]>("mo_range", { run: kept.id, names: [], after: null }).then(([, last]) => void (on && last == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
       });
     }, 800);
     return () => {

@@ -225,6 +225,12 @@ console.log("frames-check: ok");
   assert.deepEqual([...movingWith(sib, "table", mountOf(sib, "table") as never)], ["table"], "a sibling on ft's frame_b held by the world too: not drawn moving");
   const sprung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("spring", "Modelica.Mechanics.MultiBody.Forces.Spring"), sym("body", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "spring.frame_a"), conn("spring.frame_b", "body.frame_a")];
   assert.ok("why" in mountOf(sprung, "body"), "held by a spring alone: not held where it is");
+  const seen = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("pos", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("ff", "Modelica.Mechanics.MultiBody.Visualizers.FixedFrame"),
+    conn("world.frame_b", "body.frame_a"), conn("body.frame_a", "pos.frame_a"), conn("body.frame_b", "ff.frame_a")];
+  assert.ok("on" in mountOf(seen, "body"), "a sensor also on its frame_a holds nothing");
+  assert.deepEqual([...movingWith(seen, "body", mountOf(seen, "body") as never)].sort(), ["body", "ff", "pos"], "its look and its sensor along with it");
+  const both = [...items, conn("world.frame_b", "table.frame_a")];
+  assert.ok("why" in mountOf(both, "table"), "on ft's frame_b and the world's: fixed twice, ft's r not offered");
   const lines = items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, attrs: { ...x.attrs, Modifiers: "r = {0.1, 0, 0},\n      animation = false" } } : x));
   assert.equal(((placedAt(lines, "table", [0.2, 0, 0], {}) as Item[])[2] as Extract<Item, { t: "sym" }>).attrs.Modifiers, "r = {0.2, 0, 0},\n      animation = false", "its vector alone changed, its lines kept");
   const short = items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, sym: "Parts.FixedTranslation" } : x));
