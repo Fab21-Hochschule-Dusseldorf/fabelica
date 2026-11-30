@@ -44,6 +44,10 @@ models come from. It ships no files of other simulation or automation products.
 - **Linear analysis**: analysis points on signals, an operating point where the run is (or its
   steady state), Bode, step, Nyquist, poles and zeros, exact through dead times; the matrices for
   other tools.
+- **Machines in 3D**: Modelica's MultiBody parts and the library's Handling assemblies (conveyors,
+  cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
+  them, in looks of OpenSCAD (bundled) or from CAD files. A part is picked, moved and sized in the
+  view, its start checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
 - **Identification**: parameters marked in a diagram are fitted to measured data.
 - **Learned controllers**: a small neural network corrects a controller's output, its weights
   trained on the diagram itself by an evolution strategy (CMA-ES) over scenarios you give; it
