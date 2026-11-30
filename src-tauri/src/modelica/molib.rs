@@ -382,7 +382,6 @@ pub fn set_library_dir(dir: std::path::PathBuf) {
 /// Its name worked out once a process; its files looked at each time (a cache folder cleaned while it
 /// runs: written again), one thread at a time (two wrote one `.part` file at once).
 pub fn fabelica_root() -> std::path::PathBuf {
-    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let dir = library_dir().to_path_buf();
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     for (at, text) in fabelica_files() {
@@ -411,6 +410,7 @@ pub(super) fn library_root(text: &str) -> std::path::PathBuf {
     text.hash(&mut h);
     FABELICA_RESOURCES.hash(&mut h);
     let dir = LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fabelica")).join(format!("library-{:016x}", h.finish()));
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     for (at, own) in fabelica_files() {
         let (file, text) = (dir.join("Fabelica").join(at), if at == "package.mo" { text } else { own });
         if std::fs::metadata(&file).map_or(true, |m| m.len() != text.len() as u64) {
@@ -424,6 +424,10 @@ pub(super) fn library_root(text: &str) -> std::path::PathBuf {
     }
     dir
 }
+
+/// The library's files written one thread at a time ([fabelica_root], [library_root]): two wrote one
+/// `.part` file at once.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Where [fabelica_root] is, its files not looked at.
 fn library_dir() -> &'static std::path::Path {
