@@ -413,7 +413,8 @@ function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: num
     if (!d || e.pointerId !== d.id || (d.v === null && Math.abs(e.clientX - d.x0) < 3)) return;
     d.at += (e.clientX - d.x) * step * (e.shiftKey ? 10 : 1);
     d.x = e.clientX;
-    d.v = +(Math.round(d.at / step) * step).toPrecision(12);
+    // (by whole steps from where it began, not onto a grid of them: back there, as it was)
+    d.v = +(value + Math.round((d.at - value) / step) * step).toPrecision(12);
     setNow(d.v);
     onMove?.(d.v);
   };

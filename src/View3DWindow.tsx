@@ -99,6 +99,8 @@ export function View3DWindow({ parent }: { parent: string }) {
       if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
       if (field && id === "select-all") return field.select();
       if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
+      // (its own field left first, its edit into the document before the command: Save saves it)
+      textField()?.blur();
       void emitTo(parent, "3d:menu", id);
     });
     // (an edit of its refused, the document changed meanwhile: said here, where it was made)

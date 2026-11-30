@@ -499,8 +499,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const turn = (T: number[] | null) => (T && T.length === 9 && T.every(Number.isFinite) ? T : [1, 0, 0, 0, 1, 0, 0, 0, 1]);
     const onNudge = (n: ReturnType<typeof useS.getState>["nudge"]) => {
       if (!preview?.own || preview.saved || given) return; // (a run's, a class's look seen in its properties, the file as saved: not the document's look at its start)
-      if (stale.current) return void ((shift = null), nudged()); // (a look kept from before: not drawn moved on it)
       if (!n) return void ((shift = null), (along = []), nudged());
+      // (a look kept from before: not drawn moved on it, but for the edit it is being made anew for)
+      if (stale.current && !n.done) return void ((shift = null), nudged());
       along = n.moving;
       // (its holder's axes, or a World's which turn nothing; none known: not drawn moved, as no handles are put on)
       const go = () => {
@@ -532,8 +533,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (how far it is dragged, in its holder's frame's axes: T w, to the mm)
     const dragged = (g: NonNullable<typeof grip>) => ((w, R) => [0, 1, 2].map((i) => Math.round((R[3 * i] * w[0] + R[3 * i + 1] * w[1] + R[3 * i + 2] * w[2]) * 1e3) / 1e3))(anchor.position.clone().sub(g.start).toArray(), turn(g.T));
     if (tc) {
+      // (not snapped where it is, to a grid of the world's: how far it is dragged, to the mm, `dragged`)
       scene.add(anchor, tc.getHelper());
-      tc.setTranslationSnap(0.001);
       tc.setSize(0.7);
       // (a scene's: dragged as a hand drags them, their events without the pointer's picking; dev builds)
       if (import.meta.env.DEV) Object.assign(window, { scene3dHandles: { tc, anchor } });
