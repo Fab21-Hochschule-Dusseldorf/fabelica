@@ -743,10 +743,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       byHand = false;
       frame();
     };
-    const ask = () => {
+    // (`at`: a time of its own, an export's, not the cursor's, which a playback moves meanwhile)
+    const ask = (at?: number) => {
       asking = true;
       // (what is drawn as it is asked: sticks added meanwhile are asked for next time)
-      const end = ended.current || paused.current, these = shown.slice(), when = atRef.current;
+      const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
       askedAt = tick.current;
       askedWhen = when;
       return pick(these.flatMap((s) => s.names), when).then((v) => {
@@ -922,9 +923,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       async at(t) {
         still();
         if (!lent) (lent = { byHand }), (byHand = true);
-        atRef.current = t;
         while (asking) await new Promise((r) => setTimeout(r, 5));
-        if (askedWhen !== t) await ask();
+        if (askedWhen !== t) await ask(t);
         still();
       },
       draw(w, h) {
@@ -942,7 +942,6 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       done() {
         if (gone) return;
         if (lent) (byHand = lent.byHand), (lent = null);
-        atRef.current = useS.getState().at;
         renderer.setClearColor(0x000000, 0);
         renderer.setPixelRatio(devicePixelRatio);
         fit();
@@ -973,7 +972,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (nothing to ask for, every part failed: not the run's records locked for it once a frame)
       // (not again of a look kept from before, being made anew: its run may be let go meanwhile, drawn as it
       // was; a scene made anew meanwhile, its first poses all the same)
-      if (!asking && shown.length && (!stale.current || !asked || shown.some((s) => s.ready && !s.posed)) && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
+      // (none of its own while lent to an export: its poses the export's times', not a playback's going on)
+      if (!lent && !asking && shown.length && (!stale.current || !asked || shown.some((s) => s.ready && !s.posed)) && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
       controls.update();
       if (dirty) (dirty = false), renderer.render(scene, camera);
     });
