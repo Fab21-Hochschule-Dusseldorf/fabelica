@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { SymbolDef } from "./types";
 import { dirOf, loadSymbols, placeMo, recentMo, useS } from "./store";
 import { symKey } from "./geom";
-import { rankClasses, type MoClass } from "./catalog";
+import { MULTIBODY_PACKAGE, rankClasses, type MoClass } from "./catalog";
 import { ClassIcon } from "./Schematic";
 import { packageTree, rank, type Pkg } from "./MoPanels";
 import { useMoClasses } from "./moClasses";
@@ -26,7 +26,7 @@ export function MoCatalog() {
   const [q, setQ] = useState("");
   const recent = useMemo(recentMo, []);
   // (open at first: those placed last, the folder's, the Nomosim library and its packages; the MSL's closed)
-  const [open, setOpen] = useState(() => new Set(["recent", "p:This folder", "p:SPICE blocks (this folder)", "p:Nomosim"]));
+  const [open, setOpen] = useState(() => new Set(["recent", "p:This folder", "p:SPICE blocks (this folder)", "p:Nomosim", `p:${MULTIBODY_PACKAGE}`]));
   const [sel, setSel] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const tree = useMemo(() => packageTree(all), [all]);

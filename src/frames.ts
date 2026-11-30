@@ -225,17 +225,59 @@ export function fitDistance(min: number[], max: number[], dir: number[], up: num
 /** The size of a grid that takes in `x`: 1, 2 or 5 times a power of ten. */
 export const niceSize = (x: number) => ((p) => [1, 2, 5, 10].map((k) => k * p).find((v) => v >= x)!)(10 ** Math.floor(Math.log10(Math.max(x, 1e-6))));
 
+/** A MultiBody shape's kind as the 3D view draws it: MSL's shapeType (`pipecylinder` a pipe; a beam as
+ *  a box, a gearwheel as a cylinder), `file` an external one's (`modelica://…`, `file:///…`: STL, OBJ, DXF). */
+export type MslKind = "box" | "cylinder" | "sphere" | "cone" | "pipe" | "beam" | "gearwheel" | "spring" | "file";
+/** A MultiBody shape of a run: its path, its kind, its `extra` (a cone's diameters' ratio, a pipe's
+ *  inner to outer, a spring's windings), an external one's file. */
+export type MslShape = { name: string; kind: MslKind; extra: number; file?: string; /** a shapeType not drawn (a cylinder stands in) */ unknown?: string };
+/** The diagram's part of that name, as the shapes read it: its class, its modifiers (none: not one of the diagram's). */
+export type PartOf = (inst: string) => { cls: string; mods: string } | undefined;
+
+/** The parts whose look's shapeType is a parameter of theirs: their class's end, their shape's own
+ *  name in it, its default (MSL's). */
+const OWN_SHAPE: [RegExp, string, string][] = [
+  [/\.Visualizers\.FixedShape$/, "vis", "box"],
+  [/\.Visualizers\.FixedShape2$/, "shape", "box"],
+  [/\.Parts\.BodyShape$/, "shape1", "cylinder"],
+  [/\.Parts\.FixedTranslation$/, "shape", "cylinder"],
+  [/\.Parts\.FixedRotation$/, "shape", "cylinder"],
+];
+const KINDS = new Set(["box", "cylinder", "sphere", "cone", "pipe", "beam", "gearwheel", "spring"]);
+/** A shapeType as drawn: an external file's, one of MSL's (any other: a cylinder); its `extra`, else MSL's default. */
+function ofType(t: string, extra = NaN): Omit<MslShape, "name"> {
+  if (/^(modelica|file):\/\//i.test(t)) return { kind: "file", extra: 0, file: t };
+  const k = t === "pipecylinder" ? "pipe" : t;
+  if (!KINDS.has(k)) return { kind: "cylinder", extra: 0, unknown: t };
+  return { kind: k as MslKind, extra: Number.isFinite(extra) ? extra : k === "spring" ? 5 : 0 };
+}
+
+/** What a MultiBody shape is (its shapeType, a String of the model's, is no value of the run): as the
+ *  diagram's part it is of says, its `shapeType` and `extra` modifiers or its class's default (a
+ *  FixedShape's, a BodyShape's, a FixedTranslation's); as MSL draws it inside its parts (an arrow's
+ *  head a cone, a Spring's line a spring, a BodyBox's box); else as its name says (a sphere, a box),
+ *  a cylinder. ponytail: one inside a class of the diagram's own, a shapeType set there: by its name. */
+export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslShape, "name"> {
+  const path = name.split("."), top = part(path[0]), sub = path.slice(1).join("."), last = path[path.length - 1];
+  const str = (k: string) => (top ? new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*"([^"]*)"`).exec(top.mods)?.[1] : undefined);
+  const num = (k: string) => (top ? Number(new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)(?![\\w.])`).exec(top.mods)?.[1] ?? NaN) : NaN);
+  const own = top && OWN_SHAPE.find(([re, s]) => re.test(top.cls) && s === sub);
+  if (own) return ofType(str("shapeType") ?? own[2], num("extra"));
+  if (top && /\.Parts\.BodyBox$/.test(top.cls) && sub === "frameTranslation.shape") return ofType("box");
+  if (/(^|\.)lineForce\.lineShape$/.test(name)) return ofType("spring", top && /\.Forces\.Spring$/.test(top.cls) && path.length === 3 ? num("numberOfWindings") : NaN);
+  if (/arrowHead\d?$/.test(last)) return ofType("cone", 0);
+  return ofType(/sphere$|^shape2$/i.test(last) ? "sphere" : /box$/i.test(last) ? "box" : "cylinder");
+}
+
 /** MultiBody's own looks in a run (MSL's Visualizers.Advanced.Shape: a Body's cylinder and sphere, a
- *  joint's box or cylinder, a FixedTranslation's, a BodyShape's): each by its path, its kind by its
- *  name (`sphere`, `box`, else a cylinder; ponytail: a shapeType set by hand, `BodyShape(shapeType =
- *  "sphere")`, not read: it is a String of the model's). The World's own (its axes, their labels) not:
- *  the view has axes of its own (ponytail: by the name `world`, as MultiBody's World asks to be named). */
-export function mslShapes(names: string[], boxes: string[] = []): { name: string; kind: "box" | "cylinder" | "sphere" }[] {
-  const has = new Set(names), FT = ".frameTranslation.shape";
-  // (a BodyShape's `shape2` its sphere; a BodyBox's box its `frameTranslation.shape`, `boxes` the parts that are one)
+ *  joint's box or cylinder, a FixedTranslation's, a BodyShape's, a FixedShape's, a FixedFrame's arrows,
+ *  a Spring's coil): each by its path, what it is by `mslKind`. The World's own (its axes, their labels)
+ *  not: the view has axes of its own (ponytail: by the name `world`, as MultiBody's World asks to be named). */
+export function mslShapes(names: string[], part: PartOf = () => undefined): MslShape[] {
+  const has = new Set(names);
   return names.filter((n) => n.endsWith(".lengthDirection[1]")).map((n) => n.slice(0, -".lengthDirection[1]".length))
     .filter((s) => has.has(`${s}.r_shape[1]`) && has.has(`${s}.R.T[1,1]`) && !s.startsWith("world."))
-    .map((name) => ({ name, kind: /sphere$|\.shape2$/i.test(name) ? "sphere" : /box$/i.test(name) || (name.endsWith(FT) && boxes.includes(name.slice(0, -FT.length))) ? "box" : "cylinder" }));
+    .map((name) => ({ name, ...mslKind(name, part) }));
 }
 
 /** The names a MultiBody shape's place, size and colour are read from, in `mslMatrix`'s order. */
@@ -264,13 +306,14 @@ export function mslMatrix(v: number[]): number[] {
 /** An OpenSCAD file of a model's own look, made of MultiBody's looks as the 3D view drew them: each
  *  body's at its frame (`part`), in mm, coloured as they were, to be made one's own. `bodies`: each
  *  body's frame, its pose then (`frameNames`' values) and its shapes then (`mslShapeNames`' values). */
-export function lookScad(model: string, bodies: { frame: string; pose: number[]; shapes: { kind: string; v: number[] }[] }[]): string {
+export function lookScad(model: string, bodies: { frame: string; pose: number[]; shapes: { kind: string; extra?: number; file?: string; v: number[] }[] }[]): string {
   const f = (x: number) => String(+(Math.abs(x) < 5e-4 ? 0 : x).toFixed(3));
   const out = [
     `// ${model} (mm): its bodies as MultiBody drew them, each at its frame (\`part\`), made of unit shapes: make them your own`,
     `part = ${JSON.stringify(bodies[0]?.frame ?? "")};`,
     `// (along x from 0 to 1, across y and z from -0.5 to 0.5: as MultiBody's shapes are sized)`,
-    `module unit(kind) { if (kind == "box") translate([0, -0.5, -0.5]) cube(1); else if (kind == "sphere") translate([0.5, 0, 0]) sphere(d = 1, $fn = 32); else rotate([0, 90, 0]) cylinder(d = 1, h = 1, $fn = 32); }`,
+    `// (a cone's \`extra\` its end's diameter to its start's, a pipe's its hole's to its own)`,
+    `module unit(kind, extra = 0) { if (kind == "box" || kind == "beam") translate([0, -0.5, -0.5]) cube(1); else if (kind == "sphere") translate([0.5, 0, 0]) sphere(d = 1, $fn = 32); else if (kind == "cone") rotate([0, 90, 0]) cylinder(d1 = 1, d2 = max(0, extra), h = 1, $fn = 32); else if (kind == "pipe") rotate([0, 90, 0]) difference() { cylinder(d = 1, h = 1, $fn = 32); translate([0, 0, -0.01]) cylinder(d = min(0.98, max(0, extra)), h = 1.02, $fn = 32); } else rotate([0, 90, 0]) cylinder(d = 1, h = 1, $fn = 32); }`,
   ];
   for (const b of bodies) {
     const o = b.pose.slice(0, 3), T = [b.pose.slice(3, 6), b.pose.slice(6, 9), b.pose.slice(9, 12)], into = (x: number[]) => T.map((r) => (r[0] * x[0] + r[1] * x[1] + r[2] * x[2]) * 1000);
@@ -279,7 +322,9 @@ export function lookScad(model: string, bodies: { frame: string; pose: number[];
       // (its unit shape into the frame's axes: the world's axes and origin of `mslMatrix`, turned and moved into the frame's)
       const m = mslMatrix(x.v), cols = [into(m.slice(0, 3)), into(m.slice(4, 7)), into(m.slice(8, 11)), into([0, 1, 2].map((k) => m[12 + k] - o[k]))];
       const rows = [0, 1, 2].map((i) => `[${cols.map((c) => f(c[i])).join(", ")}]`);
-      out.push(`  color([${x.v.slice(24, 27).map((c) => f(c / 255)).join(", ")}]) multmatrix([${rows.join(", ")}, [0, 0, 0, 1]]) unit(${JSON.stringify(x.kind)});`);
+      // (an external one: named, not drawn; OpenSCAD imports STL and OBJ, the file as it is in its frame)
+      if (x.kind === "file") out.push(`  // ${x.file}: an external shape, not drawn here (import("…stl") in its frame, in mm)`);
+      else out.push(`  color([${x.v.slice(24, 27).map((c) => f(c / 255)).join(", ")}]) multmatrix([${rows.join(", ")}, [0, 0, 0, 1]]) unit(${JSON.stringify(x.kind)}${x.kind === "cone" || x.kind === "pipe" ? `, ${f(x.extra ?? 0)}` : ""});`);
     }
     out.push("}");
   }
@@ -314,4 +359,27 @@ export function modParts(m: string): { args: string; tail: string } {
     else if (!str && m[j] === ")" && --d === 0) return { args: m.slice(at + 1, j), tail: m.slice(j + 1) };
   }
   return { args: m.slice(at + 1), tail: "" };
+}
+
+/** The triangles of an ASCII DXF file's 3DFACEs (MSL's external shapes: in metres, in the shape's
+ *  frame), their corners one after another; a quad as two triangles, a triangle's fourth corner its
+ *  third. Its other entities are not read. */
+export function dxfFaces(text: string): Float32Array {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()), out: number[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (lines[i] !== "0" || lines[i + 1] !== "3DFACE") continue;
+    // (group codes 10-13, 20-23, 30-33: the corners' x, y, z)
+    const c: number[] = new Array(12).fill(NaN);
+    let j = i + 2;
+    for (; j + 1 < lines.length && lines[j] !== "0"; j += 2) {
+      const code = Number(lines[j]), k = code >= 10 && code <= 13 ? (code - 10) * 3 : code >= 20 && code <= 23 ? (code - 20) * 3 + 1 : code >= 30 && code <= 33 ? (code - 30) * 3 + 2 : -1;
+      if (k >= 0) c[k] = Number(lines[j + 1]);
+    }
+    i = j - 2;
+    if (!c.slice(0, 9).every(Number.isFinite)) continue;
+    const p = (n: number) => c.slice(n * 3, n * 3 + 3);
+    out.push(...p(0), ...p(1), ...p(2));
+    if (c.slice(9).every(Number.isFinite) && c.slice(9).some((x, k) => x !== c[6 + k])) out.push(...p(0), ...p(2), ...p(3));
+  }
+  return new Float32Array(out);
 }

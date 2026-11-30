@@ -1,6 +1,6 @@
 // Self-check of src/frames.ts (the 3D view's bodies and their places): node scripts/frames-check.ts (pnpm check runs it)
 import assert from "node:assert/strict";
-import { autoView, bodies, lookScad, withStart, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
+import { autoView, bodies, dxfFaces, lookScad, withStart, mslKind, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
 import { parseOff } from "../src/scad.ts";
 import { parseMo } from "../src/moexpr.ts";
 
@@ -121,7 +121,27 @@ assert.deepEqual([0.3, 1, 1.7, 2.6, 7, 13].map(niceSize), [0.5, 1, 2, 5, 10, 20]
 const shapeVars = (s: string) => mslShapeNames(s);
 assert.deepEqual(mslShapes([...shapeVars("pend.cylinder"), ...shapeVars("pend.sphere"), ...shapeVars("slide.box"), ...shapeVars("world.x_arrowLine")]).map((x) => [x.name, x.kind]), [["pend.cylinder", "cylinder"], ["pend.sphere", "sphere"], ["slide.box", "box"]]);
 // (a BodyShape's sphere, `shape2`; a BodyBox's box, its frameTranslation's shape, a BodyCylinder's not)
-assert.deepEqual(mslShapes([...shapeVars("arm.shape1"), ...shapeVars("arm.shape2"), ...shapeVars("box.frameTranslation.shape"), ...shapeVars("cyl.frameTranslation.shape")], ["box"]).map((x) => x.kind), ["cylinder", "sphere", "box", "cylinder"]);
+const MB = "Modelica.Mechanics.MultiBody.";
+const diagram: Record<string, { cls: string; mods: string }> = {
+  box: { cls: `${MB}Parts.BodyBox`, mods: "r = {1, 0, 0}" }, cyl: { cls: `${MB}Parts.BodyCylinder`, mods: "" },
+  tip: { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "cone", length = 0.2, extra = 0.25' },
+  tube: { cls: `${MB}Parts.BodyShape`, mods: 'r = {0.5, 0, 0}, shapeType="pipe", extra=0.8' },
+  cad: { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "modelica://MyLib/Resources/piston.stl"' },
+  plain: { cls: `${MB}Visualizers.FixedShape`, mods: "length = 0.1" },
+  coil: { cls: `${MB}Forces.Spring`, mods: "c = 100, numberOfWindings = 8" },
+};
+const part = (n: string) => diagram[n];
+assert.deepEqual(mslShapes([...shapeVars("arm.shape1"), ...shapeVars("arm.shape2"), ...shapeVars("box.frameTranslation.shape"), ...shapeVars("cyl.frameTranslation.shape")], part).map((x) => x.kind), ["cylinder", "sphere", "box", "cylinder"]);
+// a shapeType and extra the diagram's part sets; its class's default; an external file; a Spring's coil, its windings; a FixedFrame's arrows
+assert.deepEqual(["tip.vis", "tube.shape1", "tube.shape2", "plain.vis", "coil.lineForce.lineShape", "frame.x_arrowHead", "frame.x_arrowLine", "a.b.lineForce.lineShape"].map((n) => ((k) => [k.kind, k.extra])(mslKind(n, part))),
+  [["cone", 0.25], ["pipe", 0.8], ["sphere", 0], ["box", 0], ["spring", 8], ["cone", 0], ["cylinder", 0], ["spring", 5]]);
+assert.deepEqual(mslKind("cad.vis", part), { kind: "file", extra: 0, file: "modelica://MyLib/Resources/piston.stl" });
+assert.deepEqual(mslKind("old.vis", () => ({ cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "1"' })), { kind: "cylinder", extra: 0, unknown: "1" }, "a shapeType not drawn: a cylinder stands in, said");
+// a DXF file's 3DFACEs: a triangle (its fourth corner its third) and a quad, as two triangles; other entities not
+const dxf = ["0", "SECTION", "2", "ENTITIES", "0", "3DFACE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "1", "21", "0", "31", "0", "12", "0", "22", "1", "32", "0", "13", "0", "23", "1", "33", "0",
+  "0", "LINE", "10", "5", "20", "5", "30", "5", "11", "6", "21", "6", "31", "6",
+  "0", "3DFACE", "10", "0", "20", "0", "30", "1", "11", "1", "21", "0", "31", "1", "12", "1", "22", "1", "32", "1", "13", "0", "23", "1", "33", "1", "0", "ENDSEC", "0", "EOF"].join("\r\n");
+assert.deepEqual([...dxfFaces(dxf)], [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1]);
 const rot = [0, 1, 0, -1, 0, 0, 0, 0, 1]; // (R.T: the world's y is the frame's x)
 const sm = mslMatrix([1, 2, 3, ...rot, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0.5, 0.02, 0.03, 255, 0, 0]);
 assert.deepEqual([sm.slice(0, 3), sm.slice(4, 7), sm.slice(12, 15)].map((x) => x.map((c) => +c.toFixed(9))), [[0, 0.5, 0], [-0.02, 0, 0], [1, 2, 4]]);

@@ -193,3 +193,18 @@ pub fn splice(copy: &str, file_text: &str, q: &str) -> Result<String, String> {
     let lines: Vec<String> = body.trim().lines().map(|l| if l.trim().is_empty() { String::new() } else { format!("{pad}{l}") }).collect();
     Ok(format!("{bom}{}{}{}", &src[..a], lines.join(nl), &src[b..]))
 }
+
+/// An external shape's file read (MSL's shapeType `modelica://P/x.stl`, `file:///x.stl`; STL, OBJ, DXF
+/// as the 3D view reads them): its bytes. Not a file, or one of more than 64 MB: said.
+pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
+    let path = match uri.strip_prefix("file://") {
+        // (`file:///C:/x`: the drive's, not `/C:/x`)
+        Some(p) => std::path::PathBuf::from(unescape(if p.len() > 3 && p.as_bytes()[0] == b'/' && p.as_bytes()[2] == b':' { &p[1..] } else { p })),
+        None => MoLib::for_dir(dir, libs).uri_path(uri).ok_or_else(|| format!("{uri}: no package of that name read from a folder (modelica://Package/path)"))?,
+    };
+    match std::fs::metadata(&path) {
+        Ok(m) if m.len() > 64 << 20 => Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20)),
+        Ok(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}

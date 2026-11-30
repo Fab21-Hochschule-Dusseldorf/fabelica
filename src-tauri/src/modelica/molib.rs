@@ -703,14 +703,9 @@ impl MoLib {
         }
         // (`modelica://P/x`: in package P's folder, the one its file is in; `P.Sub/x` that folder's Sub/x,
         // however Sub is stored (MLS 13.5); else beside the class's own file)
-        let at = match file.strip_prefix("modelica://") {
-            Some(uri) => uri.split_once('/').and_then(|(pkg, rest)| {
-                let mut subs = pkg.split('.');
-                let mut d = self.file_of(subs.next()?)?.parent()?.to_path_buf();
-                d.extend(subs);
-                Some(d.join(unescape(rest)))
-            }),
-            None => self.file_of(q).and_then(|f| f.parent()).map(|d| d.join(&file)),
+        let at = match file.starts_with("modelica://") {
+            true => self.uri_path(&file),
+            false => self.file_of(q).and_then(|f| f.parent()).map(|d| d.join(&file)),
         };
         // (not the bundled library's own: its copy in the app's cache is the app's, not to edit, never changing)
         let path = at.as_ref().filter(|p| !p.starts_with(library_dir())).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -929,6 +924,16 @@ impl MoLib {
     }
 
     /// The file a class is written in, if it was read from one (the bundled library's: [nomosim_root]'s; not the MSL).
+    /// The file a `modelica://P/x` URI names (MLS 13.5): in package P's folder, the one its file is in;
+    /// `P.Sub/x` that folder's Sub/x, however Sub is stored. None: no package P read from a folder.
+    pub(super) fn uri_path(&self, uri: &str) -> Option<std::path::PathBuf> {
+        let (pkg, rest) = uri.strip_prefix("modelica://")?.split_once('/')?;
+        let mut subs = pkg.split('.');
+        let mut d = self.file_of(subs.next()?)?.parent()?.to_path_buf();
+        d.extend(subs);
+        Some(d.join(unescape(rest)))
+    }
+
     fn file_of(&self, q: &str) -> Option<&std::path::PathBuf> {
         self.found(q).and_then(|(d, _)| self.paths.get(&(std::sync::Arc::as_ptr(d) as usize)))
     }

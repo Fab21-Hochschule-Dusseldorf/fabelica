@@ -435,6 +435,9 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   assert.deepEqual(names("valv", ["Nomosim.Process.Valves.ControlValve"]).slice(0, 2), ["Valve", "ValveLinear"], "the name's start before what was used last");
   assert.deepEqual(names("", ["Nomosim.Process.Pumps.Pump", "gone.Class"]), ["Pump"], "no words: those used last that are there");
   assert.deepEqual(rememberName(["a", "b", "c"], "b", 2), ["b", "a"]);
+  // the common MultiBody parts ranked as the Nomosim library's: before the MSL's others of the same name
+  const springs: MoClass[] = [["Modelica.Mechanics.Translational.Components.Spring", "Linear 1D translational spring", "model"], ["Modelica.Mechanics.MultiBody.Forces.Spring", "Linear translational spring with optional mass", "model"]];
+  assert.deepEqual(rankClasses("spring", springs).map((c) => c[0]), ["Modelica.Mechanics.MultiBody.Forces.Spring", "Modelica.Mechanics.Translational.Components.Spring"]);
 }
 
 // an enumeration's literal in an icon's expression: told by its type's name

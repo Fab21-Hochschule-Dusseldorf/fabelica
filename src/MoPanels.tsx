@@ -37,6 +37,7 @@ const startOfMod = (n: string) => new RegExp(`^(?:each\\s+)?(?:final\\s+)?${n.re
 const INPUT = "h-6 w-full min-w-0 rounded-control border border-border-control bg-surface-panel px-1.5 font-mono text-xs text-text";
 
 import { useMoClasses } from "./moClasses";
+import { MULTIBODY, MULTIBODY_PACKAGE } from "./catalog";
 import { LookPath, lookPreview, View3D, type Preview3D } from "./View3D";
 import { foldDotted, modParts, withStart } from "./frames";
 import { blankComments } from "./moexpr";
@@ -82,7 +83,9 @@ function TreeRow({ depth, open, onToggle, onClick, title, active, drag, children
 
 /** A package tree of class names: packages by their dots, classes the leaves. */
 export interface Pkg { name: string; full: string; pkgs: Map<string, Pkg>; classes: [string, string, string][] }
-export function packageTree(classes: [string, string, string][]): Pkg {
+/** The classes as a tree of packages; `curated`: with the common MultiBody parts in a package of their
+ *  own at the top too (`MULTIBODY`; not in a search's, where they would be listed twice). */
+export function packageTree(classes: [string, string, string][], curated = true): Pkg {
   const root: Pkg = { name: "", full: "", pkgs: new Map(), classes: [] };
   const at = (parent: Pkg, name: string) => {
     let p = parent.pkgs.get(name);
@@ -95,10 +98,12 @@ export function packageTree(classes: [string, string, string][]): Pkg {
     else if (!c[0].includes(".")) at(root, "This folder").classes.push(c);
     else c[0].split(".").slice(0, -1).reduce(at, root).classes.push(c);
   }
+  const by = new Map(classes.map((c) => [c[0], c]));
+  if (curated) for (const [g, names] of MULTIBODY) ((cs) => cs.length && at(at(root, MULTIBODY_PACKAGE), g).classes.push(...cs))(names.flatMap((n) => (by.has(n) ? [by.get(n)!] : [])));
   return root;
 }
 /** The top packages in their order: the folder's, the Nomosim library, the library folders', the MSL last. */
-export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Nomosim" ? 2 : n === "Modelica" ? 9 : 5);
+export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Nomosim" ? 2 : n === MULTIBODY_PACKAGE ? 3 : n === "Modelica" ? 9 : 5);
 
 /** The classes a diagram can place, as a tree of packages: a click places one. */
 function LibraryTree() {
@@ -109,11 +114,12 @@ function LibraryTree() {
   const [look, setLook] = useState<string | null>(null);
   const choose = (name: string) => void placeMo(name).then(() => setLook(useS.getState().lib[symKey(name)]?.shape3d ? name : null), () => setLook(null));
   const hits = useMoClasses(q);
-  const tree = useMemo(() => packageTree(hits), [hits]);
   const searching = !!q.trim();
+  const tree = useMemo(() => packageTree(hits, !searching), [hits, searching]);
   // (open at first: the folder's and the Nomosim library's all through, a library folder's top; the MSL's
   // thousands closed until opened; all that a search finds, open)
-  const isOpen = (p: Pkg, depth: number, top: string) => searching || (shut[p.full] ?? (top !== "Modelica" && (rank(top) < 5 || depth === 0)));
+  // (the common MultiBody parts: their groups' names shown, each opened when wanted)
+  const isOpen = (p: Pkg, depth: number, top: string) => searching || (shut[p.full] ?? (top === MULTIBODY_PACKAGE ? depth === 0 : top !== "Modelica" && (rank(top) < 5 || depth === 0)));
   const rows: React.ReactNode[] = [];
   const walk = (p: Pkg, depth: number, top = "") => {
     const pkgs = [...p.pkgs.values()].sort((a, b) => (depth === 0 ? rank(a.name) - rank(b.name) : 0) || a.name.localeCompare(b.name));

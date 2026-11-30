@@ -113,6 +113,7 @@ nav:
           - Use a circuit in a process diagram: how-to/spice-in-modelica.md
           - Use Modelica libraries: how-to/modelica-libraries.md
           - Draw a diagram's icon: how-to/draw-an-icon.md
+          - Build a machine in 3D: how-to/machines-in-3d.md
       - Circuit simulation:
           - Open schematics, symbols and netlists: how-to/open-files.md
           - Use model libraries: how-to/model-libraries.md

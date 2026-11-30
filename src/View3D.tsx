@@ -6,13 +6,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { addTrace, commit, dirOf, docDir, openClass, openFaceplate, useS } from "./store";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
 import { moScope } from "./geom";
 import { openMenu, type MenuItem } from "./Menu";
 import { cn } from "@/lib/utils";
-import { autoView, bodies, bodyArgs, bodyMod, lookScad, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
+import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
 import { evalMo, moRefs, parseMo, type MoVal } from "./moexpr";
 import { parseOff, scadDefines, scadOwn, scadPart } from "./scad";
 
@@ -121,6 +123,25 @@ export function LookPath({ path, missing, error }: { path: string; missing?: boo
  *  document's (selected, given their masses), else a part's class seen in a corner (nothing written). */
 export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["shapes"]>; up?: number[] | null; note?: string; own?: boolean; /** its run's names before them (`it.`; the document's own run: none) */ prefix: string };
 const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREFIX.length) : n === "it" ? "" : n);
+
+/** An external shape's file (MSL's shapeType `modelica://…`, `file:///…`) as a geometry: STL (binary or
+ *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's). The folder and libraries of the
+ *  document's to find a `modelica://` one in. */
+async function readShape(uri: string): Promise<THREE.BufferGeometry> {
+  const { libraries, path } = useS.getState(), ext = uri.toLowerCase().replace(/[?#].*$/, "").split(".").pop();
+  if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, not .${ext}`);
+  const bytes = await invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
+  // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
+  if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
+  const text = new TextDecoder().decode(bytes);
+  // (an OBJ's meshes as one; a DXF's faces)
+  const pos = ext === "dxf" ? dxfFaces(text) : new Float32Array(new OBJLoader().parse(text).children.flatMap((m) => (m instanceof THREE.Mesh ? [...((m.geometry as THREE.BufferGeometry).toNonIndexed().getAttribute("position").array as Float32Array)] : [])));
+  if (!pos.length) throw new Error(`${uri}: no faces in it`);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** A class's look alone at its start, as `mo_look_preview` makes it (`slot`: whose: one run each). */
 export async function lookPreview(cls: string, mods: string, slot: number, own = false, scope = ""): Promise<Preview3D> {
@@ -278,8 +299,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const whole = !!preview?.prefix && parts.some((p) => !p.inst && !p.error);
   // (MultiBody's own looks, a Body's cylinder and sphere, a joint's box: not inside a part a file draws)
   // (the diagram's BodyBoxes: their box drawn as one; a string, the same from edit to edit)
-  const boxes = useMemo(() => items.flatMap((i) => (i.t === "sym" && /\.BodyBox$/.test(i.sym) ? [i.attrs.InstName ?? ""] : [])).join(" "), [items]);
-  const msl = useMemo(() => (run !== null && names && !whole ? mslShapes(names, boxes.split(" ")).filter((x) => !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(x.name, e))) && !own.some((c) => inside(x.name, c))) : []), [run, names, parts, own, whole, boxes]);
+  // (the diagram's parts that say what their MultiBody looks are, `mslKind`: their class, their modifiers; a
+  // string, the same from edit to edit)
+  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|FixedTranslation|FixedRotation)|Forces\.Spring)$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, i.attrs.Modifiers ?? ""]] : []))), [items]);
+  const partOf = useMemo<PartOf>(() => ((m) => (inst: string) => m.get(inst))(new Map((JSON.parse(shapeParts) as [string, string, string][]).map(([n, cls, mods]) => [n, { cls, mods }]))), [shapeParts]);
+  const msl = useMemo(() => (run !== null && names && !whole ? mslShapes(names, partOf).filter((x) => !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(x.name, e))) && !own.some((c) => inside(x.name, c))) : []), [run, names, parts, own, whole, partOf]);
   // (a body with looks of MultiBody's own: those, not a stick)
   const sticks = useMemo(() => found.filter((b) => !whole && !parts.some((p) => !p.error && p.inst && p.each.some((e) => inside(b.name, e))) && !own.some((c) => inside(b.name, c)) && !msl.some((x) => inside(x.name, b.name))), [found, parts, msl, own, whole]);
   // (a part the run has nothing of, an array of none, is none to draw: the view says so)
@@ -346,17 +370,54 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: boolean; path?: string };
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: MslShape; coiled?: boolean; path?: string };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
-    // (MultiBody's own looks: a unit shape of each kind, placed and sized as the run says, its colour its own)
-    const units = {
-      box: new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0),
-      cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateZ(-Math.PI / 2).translate(0.5, 0, 0),
-      sphere: new THREE.SphereGeometry(0.5, 32, 16).translate(0.5, 0, 0),
+    // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
+    // placed and sized as the run says, its colour its own; one of each kind and extra, made once)
+    const units = new Map<string, THREE.BufferGeometry>();
+    const shapeOf = (kind: MslKind, extra: number, coil = 0.1) => {
+      const key = `${kind} ${kind === "cone" || kind === "pipe" || kind === "spring" ? extra : ""} ${kind === "spring" ? coil : ""}`;
+      let g = units.get(key);
+      if (g) return g;
+      const across = (h: THREE.BufferGeometry) => h.rotateZ(-Math.PI / 2); // (its y along the shape's x)
+      if (kind === "box" || kind === "beam") g = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0);
+      else if (kind === "sphere") g = new THREE.SphereGeometry(0.5, 32, 16).translate(0.5, 0, 0);
+      // (a cone: its start's diameter the shape's width, its end's `extra` of it)
+      else if (kind === "cone") g = across(new THREE.CylinderGeometry(0.5 * Math.max(0, extra), 0.5, 1, 32)).translate(0.5, 0, 0);
+      // (a pipe: its hole `extra` of its diameter)
+      else if (kind === "pipe" && extra > 0) ((ri) => (g = across(new THREE.LatheGeometry([[ri, 0], [0.5, 0], [0.5, 1], [ri, 1], [ri, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 32))))(0.5 * Math.min(0.98, extra));
+      // (a spring: `extra` windings of a wire `coil` of its diameter thick)
+      else if (kind === "spring") {
+        const n = Math.max(1, Math.round(extra)), r = 0.5 - coil;
+        const helix = new THREE.CatmullRomCurve3(Array.from({ length: 16 * n + 1 }, (_, k) => ((t) => new THREE.Vector3(t, r * Math.cos(2 * Math.PI * n * t), r * Math.sin(2 * Math.PI * n * t)))(k / (16 * n))));
+        g = new THREE.TubeGeometry(helix, 32 * n, coil, 8);
+      } else g = across(new THREE.CylinderGeometry(0.5, 0.5, 1, 32)).translate(0.5, 0, 0);
+      units.set(key, g);
+      made.push(g);
+      return g;
     };
-    made.push(...Object.values(units));
-    const mslShown = (x: (typeof msl)[number]): Shown => ({ inst: x.name.slice(0, x.name.lastIndexOf(".")), names: mslShapeNames(x.name), mesh: mesh(units[x.kind], new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 })), scale: 1, ready: true, posed: false, msl: true });
+    const mslShown = (x: (typeof msl)[number]): Shown => {
+      const s: Shown = { inst: x.name.slice(0, x.name.lastIndexOf(".")), names: mslShapeNames(x.name), mesh: mesh(x.kind === "file" ? new THREE.BufferGeometry() : shapeOf(x.kind, x.extra), new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1, side: x.kind === "file" ? THREE.DoubleSide : THREE.FrontSide })), scale: 1, ready: x.kind !== "file", posed: false, msl: x };
+      if (x.unknown) say(`${x.name}: shapeType "${x.unknown}" is not drawn here (MSL's own shapes are, and STL, OBJ and DXF files by modelica:// or file:///): a cylinder of its size stands in`);
+      // (an external file that cannot be read: a pale box of its length, width and height stands in, why said)
+      if (x.file) void readShape(x.file).then((g) => {
+        if (!on) return void g.dispose();
+        made.push(g);
+        s.mesh.geometry = g;
+        s.ready = true;
+        dirty = true;
+      }, (e) => {
+        if (!on) return;
+        say(`${x.name}: ${e instanceof Error ? e.message : String(e)}: a pale box of its length, width and height stands in`);
+        s.msl = { ...x, kind: "box", file: undefined };
+        s.mesh.geometry = shapeOf("box", 0);
+        Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { transparent: true, opacity: 0.35, depthWrite: false });
+        s.ready = true;
+        dirty = true;
+      });
+      return s;
+    };
     for (const x of msl) shown.push(mslShown(x));
     let on = true;
     // (each drawn thing tinted as the selection says)
@@ -385,7 +446,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const others = parts.filter((q) => q.inst === p.inst && q.frame !== p.frame).map((q) => q.frame.replace(/(^|\.)frame_[ab]$/, "")).filter(Boolean);
       const homes = p.inst ? p.each.map((e) => (comp ? `${e}.${comp}` : e)) : [comp];
       // (a class seen alone, its part at its own frame: all of it but what its other parts draw)
-      const inPart = (n: string) => (whole && !p.inst ? !others.some((o) => inside(n, o)) : homes.some((h) => !!h && inside(n, h)) && !(p.inst && !comp && others.some((o) => p.each.some((e) => inside(n, `${e}.${o}`))))), theirs = mslShapes(names ?? [], boxes.split(" ")).filter((x) => inPart(x.name));
+      const inPart = (n: string) => (whole && !p.inst ? !others.some((o) => inside(n, o)) : homes.some((h) => !!h && inside(n, h)) && !(p.inst && !comp && others.some((o) => p.each.some((e) => inside(n, `${e}.${o}`))))), theirs = mslShapes(names ?? [], partOf).filter((x) => inPart(x.name));
       for (const x of theirs) shown.push(mslShown(x));
       for (const b of found) if (inPart(b.name) && !theirs.some((x) => inside(x.name, b.name))) shown.push(stick(b, shown.length));
       tintAll();
@@ -534,10 +595,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         poses.forEach((p, j) => {
           const it = these[j], pose = it.look ? p.slice(0, 12) : p, look = looks[j];
           if (it.msl) {
-            // (sized as the run says, its colour too: a prismatic's box as long as it is out; of no size, not drawn)
-            it.mesh.visible = p.every(Number.isFinite) && p[21] > 1e-9 && p[22] > 1e-9 && p[23] > 1e-9;
+            // (sized as the run says, its colour too: a prismatic's box as long as it is out; of no size, not drawn.
+            // An external file: its coordinates in metres in the shape's frame, MSL's, not sized; a spring: its coil
+            // round, its height (twice its wire) made into the wire's thickness, at its first pose)
+            const file = it.msl.kind === "file", spring = it.msl.kind === "spring";
+            it.mesh.visible = it.ready && p.every(Number.isFinite) && (file || (p[21] > 1e-9 && p[22] > 1e-9 && p[23] > 1e-9));
+            if (spring && it.mesh.visible && !it.coiled) (it.coiled = true), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22]))));
             if (it.mesh.visible) {
-              it.mesh.matrix.fromArray(mslMatrix(p));
+              it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 23), p[22], ...p.slice(24)] : p));
               const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);
               if (!m.color.equals(c)) m.color.copy(c);
               const g = it.mesh.geometry;
@@ -626,7 +691,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
       if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");
       let k = 0;
-      const got = owners.map((b) => ({ frame: `${b.name}.frame_a`, pose: v.slice(k, (k += 12)).map(Number), shapes: of(b).map((x) => ({ kind: x.kind, v: v.slice(k, (k += 27)).map(Number) })) }));
+      const got = owners.map((b) => ({ frame: `${b.name}.frame_a`, pose: v.slice(k, (k += 12)).map(Number), shapes: of(b).map((x) => ({ kind: x.kind, extra: x.extra, file: x.file, v: v.slice(k, (k += 27)).map(Number) })) }));
       const model = (st.path ?? "").split(/[\\/]/).pop()!.replace(/\.mo$/i, "");
       const err = await (lookSink ?? makeLookOn)({ base: st.items, scad: lookScad(model, got), parts: got.map((b) => b.frame) });
       if (err) return say(err);
