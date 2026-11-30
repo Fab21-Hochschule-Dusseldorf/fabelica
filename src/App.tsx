@@ -15,6 +15,7 @@ import type { Item } from "./types";
 import { exportSchematic, Schematic } from "./Schematic";
 import { Measurements, Waveform } from "./Waveform";
 import { PoleZero } from "./PoleZero";
+import { ExampleTree } from "./Examples";
 import { checkForUpdate, installUpdate, useUpdate } from "./updater";
 import { Dialogs } from "./Dialogs";
 import { Activity, Spinner, useActivity } from "./activity";
@@ -366,6 +367,13 @@ const openNamedExample = async (name: string) => {
   // (one with SPICE blocks: in the folder their schematics are written to, still unwritten)
   const dir = await invoke<string | null>("example_dir", { name, dir: null });
   return openExample(items, dir ? `${dir}${dir.includes("\\") ? "\\" : "/"}${name}` : name);
+};
+/** A library's example (the MSL's, the user's), in its class's file as Open class finds it: here
+ *  if this window holds nothing yet. */
+const openLibExample = async (name: string) => {
+  const path = await invoke<string | null>("mo_class_file", { name, dir: null, libraries: useS.getState().libraries, scope: "" });
+  if (!path) return void message(`${name}: no file of it found`, { title: "fabelica" });
+  await openFile(path);
 };
 /** An empty Modelica diagram: a model to place components in. */
 const newDiagram = () => openExample([{ t: "raw", line: "model Untitled\nend Untitled;\n" }], "Untitled.mo");
@@ -868,20 +876,8 @@ export function App() {
                   <button onClick={() => newDiagram()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New Modelica diagram</button>
                   <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open .asc…</button>
                 </div>
-                {/* (by theme, as the manual's Examples have them; the circuits last) */}
-                {examples.map(([theme, list]) => (
-                  <section key={theme} aria-label={theme} className="mt-3">
-                    <div className="mb-1 text-[11px] font-medium text-text-tertiary">{theme}</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {list.map(([name, title]) => (
-                        // (a diagram by its title, its file's name on the pointer; a circuit by its file's)
-                        <button key={name} title={title ? name : undefined} onClick={() => void openNamedExample(name)} className={cn("truncate rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover hover:text-text-strong", !title && "font-mono")}>
-                          {title || `${name}.asc`}
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                <ExampleTree builtIn={examples} openBuiltIn={(name) => void openNamedExample(name)} openClass={(name) => void openLibExample(name)} />
+
               </div>
             </div>
           )}

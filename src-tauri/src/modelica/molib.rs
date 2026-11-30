@@ -731,6 +731,32 @@ impl MoLib {
         }
     }
 
+    /// The libraries' examples, as the MSL has them: the models in a package `Examples` (at any
+    /// depth) that have an experiment (the ones that run; not their utilities): full name, description.
+    pub fn examples(&self) -> Vec<(String, String)> {
+        fn walk(c: &Class, q: String, out: &mut Vec<(String, String)>) {
+            if [".Obsolete", ".Internal", ".UsersGuide"].iter().any(|x| q.contains(x)) {
+                return;
+            }
+            if q.contains(".Examples.") && matches!(c.class_type.as_str(), "model" | "block") && !c.partial && annotation(&c.annotation).get("experiment").is_some() {
+                out.push((q.clone(), c.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ")));
+            }
+            for (name, n) in &c.classes {
+                walk(n, format!("{q}.{name}"), out);
+            }
+        }
+        let mut out = vec![];
+        for d in &self.defs {
+            let within = d.within.as_ref().map(|w| w.to_string()).unwrap_or_default();
+            for (name, c) in &d.classes {
+                walk(c, if within.is_empty() { name.clone() } else { format!("{within}.{name}") }, &mut out);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|c| seen.insert(c.0.clone()));
+        out
+    }
+
     /// The classes a diagram can place: models and blocks that are whole (not partial), and the
     /// signal connectors (a model's own inputs and outputs): full name, description, kind.
     pub fn classes(&self) -> Vec<(String, String, &'static str)> {

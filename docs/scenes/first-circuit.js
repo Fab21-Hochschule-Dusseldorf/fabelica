@@ -2,6 +2,7 @@
 // rc_transient example has it: V1 at the left, R1 across the top, C1 to ground at the right.
 export default async function (app) {
   await app.theme("light");
+  await app.settle(2500); // (the start page's examples of the libraries come a moment later)
   await app.shot("01-start");
 
   // the source, then the resistor turned on its side, then the capacitor
