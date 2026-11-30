@@ -538,7 +538,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         const g = grip, d = dragged(g);
         if (d.every((x) => x === 0)) return void useS.setState({ nudge: null });
         useS.setState({ nudge: { inst: g.inst, frame: g.frame, d, moving: g.moving, done: true } });
-        void movePart(g.inst, g.r.map((x, i) => Math.round((x + d[i]) * 1e6) / 1e6)).then((err) => void (err && (say(err), useS.setState({ nudge: null }))));
+        void movePart(g.inst, (r) => r.map((x, i) => Math.round((x + d[i]) * 1e6) / 1e6)).then((err) => void (err && (say(err), useS.setState({ nudge: null }))));
       });
     }
     let askedFor = 0;

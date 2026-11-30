@@ -444,7 +444,7 @@ const stepOf = (v: number) => 10 ** (Math.floor(Math.log10(Math.abs(v) || 1)) - 
  *  it is dragged, its edit on release, undone as any. */
 function Position({ inst }: { inst: string }) {
   const items = useS((s) => s.items);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(""), [typed, setTyped] = useState(0);
   // (gone mid-drag, the part another selected: its drag's nudge with it)
   useEffect(() => () => void ((n) => n && !n.done && n.inst === inst && useS.setState({ nudge: null }))(useS.getState().nudge), [inst]);
   const m = mountOf(items, inst);
@@ -461,7 +461,7 @@ function Position({ inst }: { inst: string }) {
     if (useS.getState().nudge && !useS.getState().nudge?.done) useS.setState({ nudge: null });
     if (Math.round(v * 1e6) === Math.round(r[k] * 1e6)) return;
     nudge(k, v, true);
-    void movePart(inst, to(k, v)).then((e) => void (setNote(e ?? ""), e && useS.setState({ nudge: null })));
+    void movePart(inst, (now) => now.map((x, i) => (i === k ? v : x))).then((e) => void (setNote(e ?? ""), e && useS.setState({ nudge: null })));
   };
   return (<>
     <div className={cn(HEAD, "pt-3")}>Position</div>
@@ -470,7 +470,8 @@ function Position({ inst }: { inst: string }) {
       {["x", "y", "z"].map((a, k) => (
         <label key={a} className="block min-w-0">
           <span className="font-mono text-xs text-text-strong"><Scrub value={r[k]} step={0.001} onMove={(v) => nudge(k, v)} onDone={(v) => set(k, v)} onCancel={() => void (!useS.getState().nudge?.done && useS.setState({ nudge: null }))}>{a}</Scrub></span>
-          <Field label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => Number.isFinite(x) && set(k, x))(toNumber(v))} />
+          {/* (not a number typed: said, the field as it was again) */}
+          <Field key={typed} label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => (Number.isFinite(x) ? set(k, x) : (setNote(`${a}: ${v} is not a number of metres`), setTyped((n) => n + 1))))(toNumber(v))} />
         </label>
       ))}
     </div>

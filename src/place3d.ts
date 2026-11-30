@@ -26,10 +26,11 @@ export function vecOf(mods: string, name: string): number[] | null {
 function frameLinks(items: Item[]) {
   const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
   // (what stands fast: a World, a frame fixed in it, Parts.Fixed; a World written as text, `inner World world`)
-  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Parts\.Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : [])));
+  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : [])));
   // (what holds a frame where it is: not a force's frames, a sensor's, a look's, a frame_resolve, which
   // leave it free)
-  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /\.MultiBody\.(Forces|Sensors|Visualizers)\./.test(x.sym) ? [x.attrs.InstName] : [])));
+  // (by their names as written too, `Forces.Spring` of an import)
+  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
   return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
 }
@@ -113,7 +114,9 @@ export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why:
   const fixed = reach(links, [...back, ...worlds], new Set([inst, q]));
   const moving = reach(links, direct.filter((d) => d === inst || !fixed.has(d)), new Set([...fixed, ...worlds, q].filter((x) => x !== inst)));
   // (a look, a sensor on moving parts alone: along with them; a force to what stays stretches, not drawn moved)
-  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (compOf(x.a) === c || compOf(x.b) === c) ? [compOf(compOf(x.a) === c ? x.b : x.a)] : []));
+  // (by its frames: a signal that drives it, a force's, from a block that does not move)
+  const own = (ref: string, c: string) => compOf(ref) === c && /(^|\.)frame(_\w+)?$/.test(ref);
+  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [compOf(own(x.a, c) ? x.b : x.a)] : []));
   for (const c of loose) if (on(c).length && on(c).every((o) => moving.has(o))) moving.add(c);
   moving.delete("");
   return moving;

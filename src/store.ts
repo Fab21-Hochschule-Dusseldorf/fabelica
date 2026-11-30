@@ -5,7 +5,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
 import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
 import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
-import { placedAt, TRANSLATION } from "./place3d";
+import { mountOf, placedAt, TRANSLATION } from "./place3d";
 import { ANALYSIS, ANY_ANALYSIS, analysisLineIndex, analysisOptions, continuation, parseAnalysis, stripAnalyses, type Analysis, type FftWindow } from "./spice";
 import { rememberName } from "./catalog";
 import type { Check, Problem } from "./problems";
@@ -428,14 +428,17 @@ const symbolItems = (items: Item[]) =>
     return !x ? [] : same ? [it] : [x];
   });
 
-/** Part `inst` moved to `r` from what holds it, in that frame's axes (`placedAt`): one edit, undone
- *  as any; what went wrong, else null. */
-export async function movePart(inst: string, r: number[]): Promise<string | null> {
+/** Part `inst` moved to `at(r)` from what holds it, in that frame's axes, `r` where it is (`placedAt`):
+ *  one edit, undone as any; what went wrong, else null. Of the model as it is then: another edit made
+ *  meanwhile, its axes kept. */
+export async function movePart(inst: string, at: (r: number[]) => number[]): Promise<string | null> {
   // (a FixedTranslation to put between: its symbol, for its connections' way)
   // (there already, as mostly: no wait, which a look coming meanwhile would take the part's nudge in)
   const probe: Item = { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} };
   if (!defOf(get().lib, probe)) await loadSymbols([probe], undefined, { mo: true }).catch(() => {});
-  const { items, lib } = get(), out = placedAt(items, inst, r, lib);
+  const { items, lib } = get(), m = mountOf(items, inst);
+  if ("why" in m) return m.why;
+  const out = placedAt(items, inst, at("by" in m ? m.r : [0, 0, 0]), lib);
   if (typeof out === "string") return out;
   // (where it is already, to the micrometre: nothing edited, no look to wait for)
   if (JSON.stringify(out) === JSON.stringify(items)) return void set({ nudge: null }), null;

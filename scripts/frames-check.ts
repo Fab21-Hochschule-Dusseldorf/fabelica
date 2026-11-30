@@ -225,6 +225,9 @@ console.log("frames-check: ok");
   assert.deepEqual([...movingWith(sib, "table", mountOf(sib, "table") as never)], ["table"], "a sibling on ft's frame_b held by the world too: not drawn moving");
   const sprung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("spring", "Modelica.Mechanics.MultiBody.Forces.Spring"), sym("body", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "spring.frame_a"), conn("spring.frame_b", "body.frame_a")];
   assert.ok("why" in mountOf(sprung, "body"), "held by a spring alone: not held where it is");
+  assert.ok("why" in mountOf(sprung.map((x) => (x.t === "sym" && x.attrs.InstName === "spring" ? { ...x, sym: "Forces.Spring" } : x)), "body"), "a spring by its name as an import writes it");
+  const pushed = [...items, sym("wf", "Modelica.Mechanics.MultiBody.Forces.WorldForce"), sym("k", "Modelica.Blocks.Sources.Constant"), conn("table.frame_a", "wf.frame_b"), conn("k.y", "wf.force")];
+  assert.ok(movingWith(pushed, "table", mountOf(pushed, "table") as never).has("wf"), "a force on it alone, a block driving it: along with it");
   const seen = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("pos", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("ff", "Modelica.Mechanics.MultiBody.Visualizers.FixedFrame"),
     conn("world.frame_b", "body.frame_a"), conn("body.frame_a", "pos.frame_a"), conn("body.frame_b", "ff.frame_a")];
   assert.ok("on" in mountOf(seen, "body"), "a sensor also on its frame_a holds nothing");
