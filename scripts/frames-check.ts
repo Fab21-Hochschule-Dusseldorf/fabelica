@@ -146,7 +146,7 @@ const more: Record<string, { cls: string; mods: string }> = {
   rod: { cls: `${MB}Parts.BodyCylinder`, mods: "r = {1, 0, 0}, diameter = 0.1, innerDiameter = 0.08" },
   coil2: { cls: `${MB}Forces.Spring`, mods: "c = 10, numberOfWindings = 2*n" },
 };
-assert.deepEqual(["piston.shape1", "ratio.shape1", "tips[2].vis", "rod.frameTranslation.shape", "coil2.lineForce.massShape", "coil2.lineForce.lineShape"].map((n) => ((k) => [k.kind, k.extra])(mslKind(n, (i) => more[i]))),
+assert.deepEqual(["piston.shape1", "ratio.shape1", "tips[2].vis", "rod.frameTranslation.shape", "coil2.lineForce.massShape", "coil2.lineForce.lineShape"].map((n) => ((k) => [k.kind, +k.extra.toFixed(9)])(mslKind(n, (i) => more[i]))),
   [["file", 1], ["pipe", 0], ["cone", 0], ["pipe", 0.8], ["sphere", 0], ["spring", 5]]);
 // a DXF file's 3DFACEs: a triangle (its fourth corner its third) and a quad, as two triangles; other entities not
 const dxf = ["0", "SECTION", "2", "ENTITIES", "0", "3DFACE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "1", "21", "0", "31", "0", "12", "0", "22", "1", "32", "0", "13", "0", "23", "1", "33", "0",
