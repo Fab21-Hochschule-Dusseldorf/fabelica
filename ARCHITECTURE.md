@@ -548,9 +548,13 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
      one that does not run said over the last that did, the parts it names marked, `startFault`);
      changes traceable in the Modelica model: each is a modifier, or a FixedTranslation of its own.
 4. Animations exported:
-   - [ ] a run as a video, its time range, camera and frame rate chosen;
-   - [ ] an exchangeable 3D animation format for further processing;
-   - [ ] the exported animation checked against the playback in fabelica.
+   - [x] a run as a video, its time range, camera and frame rate chosen: each frame posed at its time and
+     drawn at the size asked (`export3d.ts`, the view's `Scene3D`), H.264 by the webview's WebCodecs, MP4 by
+     mediabunny (1.66.0, MPL-2.0), written by `export_bytes` (raw IPC);
+   - [x] an exchangeable 3D animation format for further processing: glTF 2.0 (.glb, three's exporter), each
+     part a node with its mesh, its poses at the frames an animation (scale 0 where it is not drawn);
+   - [x] the exported animation checked against the playback in fabelica: read back, a video's frames and
+     length, a glTF played and its parts' poses compared at each frame with what the view drew.
 
 ## Phases
 

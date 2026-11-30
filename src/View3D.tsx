@@ -3,7 +3,8 @@
 // parameters as the compiled model has them (the run's `shapes`: run.rs, molib.rs shape_asks).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { message } from "@tauri-apps/plugin-dialog";
+import { message, save } from "@tauri-apps/plugin-dialog";
+import { checkGlb, checkMp4, exportGlb, exportMp4, type Scene3D } from "./export3d";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -24,6 +25,7 @@ const COLORS = [0x4f7cac, 0xc0504d, 0x9bbb59, 0xd9a13b, 0x8064a2, 0x4bacc6];
 // (a name inside a part, `frame_a` of `lift`; the model's own look's: the model's, `pendulum.frame_a`)
 const at = (inst: string, n: string) => (inst ? `${inst}.${n}` : n);
 const BUTTON = "rounded-control border border-border-control bg-surface-panel px-2 py-0.5 text-2xs text-text-secondary hover:text-text-strong";
+const EXPORT_FIELD = "h-6 min-w-0 rounded-control border border-border-control bg-surface-panel px-1 text-2xs text-text";
 /** What the 3D view does to its document: from a window of its own, sent to the document's (`3d:do`). */
 export type DocAct = { what: "sel"; sel: number[] } | { what: "commit"; base: Item[]; items: Item[]; sel: number[]; /** the 3D window's edits counted */ seq?: number } | { what: "faceplate"; inst: string } | { what: "edit"; index: number } | { what: "trace"; names: string[]; unit: string };
 /** A look made of the model's bodies' as they are now (`makeLookOn`): of the document's items `base`. */
@@ -246,6 +248,39 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => void (!given && loadSymbols([{ t: "sym", sym: "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {})), [given]);
   // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
   const kept = useRef<{ doc: number; zUp: boolean; pos: number[]; target: number[] } | null>(null);
+  // (an animation's export: the scene there is, lent; its panel, what is asked of it, how it went)
+  const exporter = useRef<Scene3D | null>(null), openExport = useRef<() => void>(() => {});
+  const [exp, setExp] = useState<{ kind: "mp4" | "glb"; from: number; to: number; fps: number; size: "view" | "720" | "1080"; busy?: string; said?: string; ok?: boolean } | null>(null);
+  // (opened: the run's span, as its playback has it; 25 frames a second, 1280 × 720)
+  openExport.current = () => void invoke<[number, number, number] | null>("mo_step", { run: storeRun, at: null, dir: 1 }).then((r) => setExp({ kind: "mp4", from: r ? r[1] : 0, to: r ? r[2] : 1, fps: 25, size: "720" }), () => {});
+  type ExportAsk = NonNullable<typeof exp>;
+  // (the export itself, into `file`: its frames posed and drawn, written, read back and checked)
+  const exportTo = async (e: ExportAsk, file: string) => {
+    const s = exporter.current;
+    if (!s || e.busy || !(e.to > e.from) || !(e.fps > 0)) return;
+    // (the view's size, or a video's usual ones)
+    const [w, h] = e.size === "1080" ? [1920, 1080] : e.size === "720" ? [1280, 720] : [host.current?.clientWidth ?? 1280, host.current?.clientHeight ?? 720];
+    const busy = (k: number, n: number) => setExp((x) => x && { ...x, busy: `frame ${k} of ${n}` });
+    const write = (bytes: ArrayBuffer) => invoke("export_bytes", new Uint8Array(bytes), { headers: { path: encodeURIComponent(file) } });
+    setExp({ ...e, busy: "starting", said: undefined });
+    try {
+      const ask = { from: e.from, to: e.to, fps: e.fps, w, h };
+      const checked = e.kind === "mp4"
+        ? await exportMp4(s, ask, busy).then(async (r) => (await write(r.bytes), checkMp4(r.bytes, r.frames, e.fps)))
+        : await exportGlb(s, ask, busy).then(async (r) => (await write(r.bytes), checkGlb(r.bytes, r.times, r.names, r.poses)));
+      setExp((x) => x && { ...x, busy: undefined, ok: checked.ok, said: `${file.split(/[\\/]/).pop()} written; ${checked.ok ? "checked" : "check failed"}: ${checked.said}` });
+    } catch (err) {
+      setExp((x) => x && { ...x, busy: undefined, ok: false, said: String(err) });
+    }
+  };
+  // (a scene's: into a file of its own, no dialog; dev builds)
+  if (import.meta.env.DEV && !given) Object.assign(window, { scene3dExport: exportTo });
+  const runExport = async () => {
+    if (!exp || exp.busy) return;
+    const ext = exp.kind, model = (path ?? "run").split(/[\\/]/).pop()!.replace(/\.mo$/i, ""), dir = dirOf(path);
+    const target = await save({ defaultPath: `${dir ? `${dir}/` : ""}${model}.${ext}`, filters: [{ name: ext === "mp4" ? "Video (MP4)" : "glTF 3D scene (.glb)", extensions: [ext] }] });
+    if (target) await exportTo(exp, target.toLowerCase().endsWith(`.${ext}`) ? target : `${target}.${ext}`);
+  };
   // (the handles on the part selected, in the scene there is: its arrows to move it by)
   const handles = useRef<(inst: string | null) => void>(() => {});
   const storeNames = useS((s) => s.sim?.run?.vectors);
@@ -713,7 +748,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const end = ended.current || paused.current, these = shown.slice(), when = atRef.current;
       askedAt = tick.current;
       askedWhen = when;
-      pick(these.flatMap((s) => s.names), when).then((v) => {
+      return pick(these.flatMap((s) => s.names), when).then((v) => {
         asking = false;
         if (!on) return;
         // (a look kept from before whose run is let go now: none kept, not an empty view under its note)
@@ -829,10 +864,12 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const menuOf = (s: Shown | undefined, i: number): MenuItem[] => {
       // (the camera on all again, as it was before it was moved by hand: asked once more, a run paused too)
       const all: MenuItem = { label: "Fit all in view", run: () => toView.current("fit") };
+      // (a run's, not a look at its start's: its animation as a video, as a glTF)
+      const exporting: MenuItem[] = preview ? [] : [{ label: "Export animation…", run: () => openExport.current() }];
       // (a look of the model's own, in OpenSCAD, made of MultiBody's as they are now: none yet, the model saved)
       // (of its Bodies' looks: a joint's, a FixedTranslation's alone, none to make it of)
       const make: MenuItem[] = !stale.current && mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
-      if (!s) return [all, ...make];
+      if (!s) return [all, ...exporting, ...make];
       if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, "-", all];
       const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
       const part: MenuItem[] = it?.t !== "sym" ? [] : [
@@ -845,7 +882,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const plot: MenuItem = { label: `Plot ${s.inst}'s position`, run: () => toDoc({ what: "trace", names: s.names.slice(0, 3), unit: "m" }) };
       const mass: MenuItem[] = stale.current ? [] : massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
       const edit: MenuItem[] = s.path ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
-      return [...part, plot, ...mass, ...edit, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...make];
+      return [...part, plot, ...mass, ...edit, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...exporting, ...make];
     };
     // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
     // model, its parts at their frames, the model's annotation naming it)
@@ -865,6 +902,35 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const err = await (lookSink ?? makeLookOn)({ base: st.items, scad: lookScad(model, got), parts: got.map((b) => b.frame) });
       if (err) return say(err);
       setNote({ text: `${model}.scad made beside the model, of its bodies' looks as they are now: run it again to see it drawn from it; edit it, the view follows the file as it is saved.`, path: (st.path ?? "").replace(/\.mo$/i, ".scad") });
+    };
+    // (lent to an animation's export, export3d: posed at a run's time, its camera kept where it is, not
+    // following what its poses show; drawn at a size, one pixel a pixel; as it was again when done)
+    let lent: { byHand: boolean } | null = null;
+    exporter.current = {
+      async at(t) {
+        if (!lent) (lent = { byHand }), (byHand = true);
+        atRef.current = t;
+        while (asking) await new Promise((r) => setTimeout(r, 5));
+        if (askedWhen !== t) await ask();
+      },
+      draw(w, h) {
+        // (on the view's own ground, as it is seen: not the canvas's nothing, which a video makes black)
+        renderer.setClearColor(new THREE.Color().setStyle(getComputedStyle(el).backgroundColor), 1);
+        renderer.setPixelRatio(1);
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.render(scene, camera);
+        return renderer.domElement;
+      },
+      meshes: () => shown.filter((s) => s.ready).map((s) => ({ name: s.inst || "part", mesh: s.mesh })),
+      done() {
+        if (lent) (byHand = lent.byHand), (lent = null);
+        atRef.current = useS.getState().at;
+        renderer.setClearColor(0x000000, 0);
+        renderer.setPixelRatio(devicePixelRatio);
+        fit();
+      },
     };
     let down: { x: number; y: number; menu: boolean } | null = null;
     // (a press on a handle is the handle's: no click on a part, the camera not moved by hand)
@@ -912,6 +978,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (its WebGL context let go now, not at a collection: a context a run, the browser keeps 16)
       renderer.forceContextLoss();
       unNudge();
+      exporter.current = null;
       // (a drag cut short, the scene made anew: what it drew of the part gone, nothing edited)
       if (tc?.dragging && !useS.getState().nudge?.done) useS.setState({ nudge: null });
       tc?.detach();
@@ -973,7 +1040,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       )}
       {/* (its look at its start made anew: the last one's meanwhile, said; not its masses) */}
       {docLook.busy && !!docLook.p && storeRun === null && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
-      {!!masses.length && !massesOpen && !compact && !stale.current && (
+      {!!masses.length && !massesOpen && !compact && !stale.current && !exp && (
         <button type="button" onClick={() => setMassesOpen(true)} title="The mass, centre and inertia of the parts whose look says what they are made of, from their meshes" className={`absolute bottom-2 right-2 ${BUTTON}`}>Masses ({masses.length})</button>
       )}
       {!!masses.length && massesOpen && !stale.current && (
@@ -994,6 +1061,39 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
               </div>
             );
           })}
+        </div>
+      )}
+      {/* (a run's animation exported: what, from when to when, how many frames a second, how big; how it went, checked) */}
+      {exp && (
+        <div className="absolute bottom-2 left-2 z-10 w-[300px] rounded-control border border-border bg-surface-panel p-2 text-2xs text-text-secondary">
+          <button type="button" onClick={() => !exp.busy && setExp(null)} title="Close" className="float-right ml-2 text-text-tertiary hover:text-text-strong">×</button>
+          <div className="mb-1.5 font-medium text-text-strong">Export animation</div>
+          <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
+            <span>As</span>
+            <select aria-label="Export as" value={exp.kind} disabled={!!exp.busy} onChange={(ev) => setExp({ ...exp, kind: ev.target.value as "mp4" | "glb", said: undefined })} className={EXPORT_FIELD}>
+              <option value="mp4">a video (MP4, H.264)</option>
+              <option value="glb">a 3D scene (glTF 2.0, .glb)</option>
+            </select>
+            <span>From</span>
+            <input aria-label="From" type="number" step="any" value={exp.from} disabled={!!exp.busy} onChange={(ev) => setExp({ ...exp, from: Number(ev.target.value) })} className={EXPORT_FIELD} />
+            <span>To</span>
+            <input aria-label="To" type="number" step="any" value={exp.to} disabled={!!exp.busy} onChange={(ev) => setExp({ ...exp, to: Number(ev.target.value) })} className={EXPORT_FIELD} />
+            <span>Frames</span>
+            <select aria-label="Frames a second" value={exp.fps} disabled={!!exp.busy} onChange={(ev) => setExp({ ...exp, fps: Number(ev.target.value) })} className={EXPORT_FIELD}>
+              {[10, 25, 30, 50, 60].map((f) => <option key={f} value={f}>{f} a second</option>)}
+            </select>
+            {exp.kind === "mp4" && (<>
+              <span>Size</span>
+              <select aria-label="Size" value={exp.size} disabled={!!exp.busy} onChange={(ev) => setExp({ ...exp, size: ev.target.value as "view" | "720" | "1080" })} className={EXPORT_FIELD}>
+                <option value="720">1280 × 720</option>
+                <option value="1080">1920 × 1080</option>
+                <option value="view">as the view is</option>
+              </select>
+            </>)}
+          </div>
+          <div className="mt-1 text-text-tertiary">Seen as the view is now; {exp.to > exp.from && exp.fps > 0 ? `${Math.max(1, Math.round((exp.to - exp.from) * exp.fps)) + 1} frames, the run's ${+(exp.to - exp.from).toPrecision(4)} s` : "from before to, please"}.</div>
+          <button type="button" onClick={() => void runExport()} disabled={!!exp.busy || !(exp.to > exp.from)} className={cn(BUTTON, "mt-1.5 disabled:opacity-50")}>{exp.busy ?? "Export…"}</button>
+          {exp.said && <div className={cn("mt-1.5 leading-snug", exp.ok ? "text-text-secondary" : "text-status-danger")}>{exp.said}</div>}
         </div>
       )}
       {/* (nothing of a look, its bodies drawn as blocks: why, not a riddle of cubes) */}

@@ -5,6 +5,7 @@ import { parseOff } from "../src/scad.ts";
 import { parseMo } from "../src/moexpr.ts";
 import { fixedFrame, mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
 import type { Item } from "../src/types.ts";
+import { frameTimes, nodeNames } from "../src/export3d.ts";
 
 const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
 // (RobotR3's names as a run has them: a BodyShape and its inner Body, a joint, a body without frame_b)
@@ -297,5 +298,13 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
   assert.deepEqual(startFault("b10.x and xb1.y are not b1.z", items).named, ["b1"], "a name as a whole");
   assert.deepEqual(startFault("residual row=2 value=1 of axis", [...items, sym("row", "R"), sym("value", "V")]).named, [], "not a word of its prose: by a variable of it, or quoted");
 }
+// export3d: an animation's frames and its glTF nodes' names
+{
+  const t = frameTimes(0, 6, 10);
+  assert.ok(t.length === 61 && t[0] === 0 && t[60] === 6 && Math.abs(t[1] - 0.1) < 1e-12, "0 to 6 s at 10 a second: 61 frames, both ends among them");
+  assert.equal(frameTimes(0, 0.01, 25).length, 2, "less than a frame: its two ends");
+  assert.deepEqual(nodeNames(["axis.carriage", "axis.carriage", "cells[2]", "", "a b:c/d"]), ["axis_carriage", "axis_carriage_2", "cells_2_", "part", "a_b_c_d"], "no track's separators in them, each its own");
+}
 console.log("frames-check: ok");
 console.log("frames-check: place3d ok");
+console.log("frames-check: export3d ok");

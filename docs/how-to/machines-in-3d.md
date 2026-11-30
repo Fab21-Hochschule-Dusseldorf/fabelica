@@ -71,6 +71,19 @@ Before a run, the 3D view draws the model at its start: a moment after each edit
 - **Change a size**: drag a number parameter's name sideways, a Diameter, a Stroke; the look follows when you let go.
 - **Its start, checked**: a start that does not run is said over the view, the last look that ran still drawn, and the parts the message names are marked orange. A start fixed once too often, a joint's angle fixed where the others decide it, names no part; the view then marks those that fix a start value of theirs (`fixed = true`): one of them less.
 
+## Export a run
+
+A run's animation goes out of fabelica as a video or as a 3D scene: right-click the 3D view after a run, **Export animation…**. Choose:
+
+- **As**: a video (MP4, H.264), to show or put in a slide; or a 3D scene (glTF 2.0, `.glb`), for Blender and other 3D programs, each part a node with its mesh and its poses as an animation.
+- **From**, **To**: the run's time span to export (all of the run at first).
+- **Frames**: how many a second (10 to 60).
+- **Size** of a video: 1280 × 720, 1920 × 1080, or as the view is.
+
+The camera is the view's as it is now: turn and zoom it first. Each frame is the run at its time, as the playback shows it.
+
+After writing, fabelica reads the file back and checks it. For a video it compares the frames and the length; for a glTF it plays the animation and compares each part's pose at each frame with what the view drew. The result shows below the button, for example *checked: … as drawn, to 0.00006 mm*.
+
 ## When something cannot be drawn
 
 The 3D view says why below it, and draws a stand-in:

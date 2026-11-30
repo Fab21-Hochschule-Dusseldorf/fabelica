@@ -38,6 +38,12 @@
       "license": "MIT"
     },
     {
+      "name": "Mediabunny",
+      "url": "https://mediabunny.dev",
+      "use": "The 3D view's animation as a video (MP4)",
+      "license": "MPL-2.0"
+    },
+    {
       "name": "OpenSCAD",
       "url": "https://openscad.org",
       "use": "The 3D view: a class's OpenSCAD file made its parts (its WebAssembly build, bundled)",
