@@ -447,8 +447,11 @@ export function commit(items: Item[], sel?: number[]) {
   // as the document makes them, so that the next edit's `base` is the document's)
   if (commitSink) {
     const own = isModelicaDoc(get().path) ? modelicaItems(get().items, items, get().lib) : items;
-    commitSink(get().items, own, sel);
-    return void set({ items: own, ...(sel && own.length === items.length && { sel }) });
+    // (what is selected, as `commit` keeps it: by itself, or its part's name, among the items made)
+    const was = (sel ? sel.map((k) => items[k]) : get().sel.map((k) => get().items[k])).filter(Boolean);
+    const ownSel = was.map((x) => own.findIndex((y) => y === x || (x.t === "sym" && y.t === "sym" && x.attrs.InstName === y.attrs.InstName))).filter((k) => k >= 0);
+    commitSink(get().items, own, ownSel);
+    return void set({ items: own, sel: ownSel });
   }
   const { items: prev, past } = get();
   if (isSymbolDoc(get().path)) {

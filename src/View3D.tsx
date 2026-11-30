@@ -29,12 +29,12 @@ export type DocAct = { what: "sel"; sel: number[] } | { what: "commit"; base: It
 /** A look made of the model's bodies' as they are now (`makeLookOn`): of the document's items `base`. */
 export type LookAct = { base: Item[]; scad: string; parts: string[] };
 let sink: ((a: DocAct) => void) | null = null, lookSink: ((a: LookAct) => Promise<string | null>) | null = null;
-const CHANGED = "The document changed meanwhile: nothing written into it. Do it again.";
+export const CHANGED = "The document changed meanwhile: nothing written into it. Do it again.";
 const changed = (now: Item[], base: Item[]) => now !== base && JSON.stringify(now) !== JSON.stringify(base);
 /** A commit of the 3D view's, made of the document's items `base` (before a pick, or in its window of
  *  its own: its copy): done where the document has them still, else said (not an edit lost). */
-export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }) {
-  if (changed(useS.getState().items, a.base)) return void message(CHANGED, { title: "fabelica" }), false;
+export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }, say = true) {
+  if (changed(useS.getState().items, a.base)) return void (say && message(CHANGED, { title: "fabelica" })), false;
   commit(a.items, a.sel);
   return true;
 }
@@ -194,6 +194,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (no run of the document's, the document a model saved: its own look at its start, made anew as it is saved)
   const path = useS((s) => s.path), items = useS((s) => s.items), storeRun = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null));
   const [docLook, setDocLook] = useState<{ p?: Preview3D; busy?: boolean; err?: string }>({});
+  const lastLook = useRef(docLook.p);
+  lastLook.current = docLook.p;
   // (another document opened: its look not the one before's, nothing of that one's to select or write)
   const docNo = useS((s) => s.doc);
   useEffect(() => setDocLook({}), [docNo]);
@@ -210,7 +212,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     setDocLook((d) => ({ p: d.p, busy: true }));
     const t = setTimeout(() => {
       // (one that does not run: the last one's look kept, what went wrong said over it, the parts it names marked)
-      void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => on && setDocLook((d) => ({ p: d.p, err: String(e) })));
+      void docPreview(1, () => on).then((p) => on && setDocLook({ p }), (e) => {
+        if (!on) return;
+        setDocLook((d) => ({ p: d.p, err: String(e) }));
+        // (its run let go meanwhile, by a preview asked over after its first sample: none kept, nothing of it to draw or move)
+        const kept = lastLook.current;
+        if (kept) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1), at: null }).then((v) => void (on && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
+      });
     }, 800);
     return () => {
       on = false;
@@ -220,9 +228,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const preview = given ?? (storeRun === null ? docLook.p : undefined);
   // (a part moved by hand, its edit made: drawn so until its look comes, then as that look has it)
   const unnudge = () => void (useS.getState().nudge?.done && useS.setState({ nudge: null }));
-  useEffect(unnudge, [docLook.p]);
-  // (or none comes: it failed, or a run is shown instead)
-  useEffect(() => void ((docLook.err || storeRun !== null) && unnudge()), [docLook.err, storeRun]);
+  useEffect(() => void (!given && unnudge()), [docLook.p]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (or none comes: it failed, or a run is shown instead; a class's look seen in its properties: none of it)
+  useEffect(() => void (!given && (docLook.err || storeRun !== null) && unnudge()), [docLook.err, storeRun]); // eslint-disable-line react-hooks/exhaustive-deps
   // (its look made anew, the last one's drawn meanwhile: its masses not offered, none written of the model as it was)
   const stale = useRef(false);
   stale.current = (!!docLook.busy || !!docLook.err) && storeRun === null && preview === docLook.p;
@@ -896,7 +904,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         <div className="flex h-full items-center justify-center px-4 text-center text-xs text-text-tertiary">
           {run !== null ? ((e) => (e ? `No look of its parts to draw: ${e.split("\n")[0]}` : "The model has no MultiBody bodies, no part with a 3D look."))(parts.find((p) => p.error)?.error)
             : docLook.busy ? "Its look at its start…"
-            : docLook.err ? `Its start does not run: ${docLook.err.split("\n")[0]}.${fault?.named.length ? ` That names ${fault.named.join(", ")}.` : ""}${fault?.fixing.length ? ` A start fixed once too often: ${fault.fixing.join(", ")} fix a start value (fixed = true); one of them less.` : ""}`
+            : docLook.err ? `${fault?.start ? "Its start does not run" : "Its look at its start"}: ${docLook.err.split("\n")[0]}.${fault?.named.length ? ` That names ${fault.named.join(", ")}.` : ""}${fault?.fixing.length ? ` A start fixed once too often: ${fault.fixing.join(", ")} fix a start value (fixed = true); one of them less.` : ""}${fault?.start ? "" : " Run the model: its bodies and its parts' 3D looks are then here, as they move."}`
             : "Run the model: its bodies (Modelica.Mechanics.MultiBody) and its parts' 3D looks are then here, as they move."}
           {/* (the 3D view alone and nothing to draw: the way back to the diagram here too) */}
           {only3d && diagramView && !compact && !detached && <button type="button" onClick={() => useS.setState({ only3d: false })} title="The diagram beside the 3D view again" className={cn(BUTTON, "absolute left-2 top-2")}>Diagram too</button>}
@@ -918,7 +926,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       {/* (its start checked before a run: one that does not run said over the last look that did, the parts it names marked) */}
       {fault && run !== null && (
         <div role="alert" className="absolute left-2 right-2 top-10 max-h-[40%] overflow-auto rounded-control border border-status-danger/40 bg-surface-panel p-2 text-2xs leading-snug text-status-danger">
-          <div><span className="font-medium">Its start does not run</span>: {docLook.err!.split("\n")[0]}</div>
+          <div><span className="font-medium">{fault.start ? "Its start does not run" : "It does not run as it is"}</span>: {docLook.err!.split("\n")[0]}</div>
           {fault.named.length > 0 && <div className="mt-1">That names {fault.named.join(", ")} (marked orange).</div>}
           {fault.fixing.length > 0 && <div className="mt-1">A start fixed once too often: {fault.fixing.join(", ")} {fault.fixing.length > 1 ? "fix" : "fixes"} a start value of {fault.fixing.length > 1 ? "theirs" : "its"} (fixed = true, marked orange); one of them less, and the others decide it.</div>}
           <div className="mt-1 text-text-tertiary">{fault.named.length || fault.fixing.length ? "" : "That names none of the diagram's parts. "}Drawn: the last start that ran.</div>

@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { addTrace, loadSymbols, openFaceplate, setCommitSink, useS } from "./store";
 import { MoInspector } from "./MoPanels";
-import { commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
+import { CHANGED, commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
 import { initializeTheme } from "./lib/theme";
 import type { Item } from "./types";
 
@@ -32,7 +32,7 @@ export function useView3dOut() {
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
       // (refused, the document changed meanwhile: the window's copy, which shows its edit already, as the document is)
-      else if (a.what === "commit") void (commitOn(a) || emitTo(to, "3d:state", stateOf()));
+      else if (a.what === "commit") void (commitOn(a, false) || (emitTo(to, "3d:state", stateOf()), emitTo(to, "3d:refused", CHANGED)));
       else if (a.what === "faceplate") openFaceplate(a.inst);
       else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
@@ -81,13 +81,23 @@ export function View3DWindow({ parent }: { parent: string }) {
     // (a window of the 3D view: its parts' Position among their properties, as beside the diagram's)
     useS.setState({ show3d: true });
     // (a part's properties edited here: into the document, as the 3D view's own edits go)
-    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? useS.getState().sel } satisfies DocAct));
+    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [] } satisfies DocAct));
+    // (the menu's commands: a field's of its properties where one has the keys, else the document's)
+    const menu = w.listen<string>("menu", ({ payload: id }) => {
+      const el = document.activeElement, field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+      if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
+      if (field && id === "select-all") return field.select();
+      if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
+      void emitTo(parent, "menu", id);
+    });
+    // (an edit of its refused, the document changed meanwhile: said here, where it was made)
+    const refused = w.listen<string>("3d:refused", ({ payload }) => void message(payload, { title: "fabelica" }));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
     const at = w.listen<number | null>("3d:at", ({ payload }) => useS.setState({ at: payload }));
     void Promise.all([st, mo, at]).then(() => emitTo(parent, "3d:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "3d:closed", me));
     return () => {
-      void Promise.all([st, mo, at, closing]).then((fs) => fs.forEach((f) => f()));
+      void Promise.all([st, mo, at, closing, menu, refused]).then((fs) => fs.forEach((f) => f()));
     };
   }, [parent]);
   useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "fabelica"} — 3D`), [path]);

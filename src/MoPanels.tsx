@@ -406,11 +406,14 @@ function Scrub({ value, step, onMove, onDone, children }: { value: number; step:
   const [now, setNow] = useState<number | null>(null);
   // (the drag's pointer captured by the label: its moves and its end there, out of the window too; one
   // cancelled, or the label gone, sets nothing)
-  const drag = useRef<{ id: number; x0: number; v: number | null } | null>(null), dragged = useRef(false);
+  // (each move by its own distance, ten times with shift as it is then: shift pressed midway changes the rest)
+  const drag = useRef<{ id: number; x0: number; x: number; at: number; v: number | null } | null>(null), dragged = useRef(false);
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id || (d.v === null && Math.abs(e.clientX - d.x0) < 3)) return;
-    d.v = +(Math.round((value + (e.clientX - d.x0) * step * (e.shiftKey ? 10 : 1)) / step) * step).toPrecision(12);
+    d.at += (e.clientX - d.x) * step * (e.shiftKey ? 10 : 1);
+    d.x = e.clientX;
+    d.v = +(Math.round(d.at / step) * step).toPrecision(12);
     setNow(d.v);
     onMove?.(d.v);
   };
@@ -423,7 +426,7 @@ function Scrub({ value, step, onMove, onDone, children }: { value: number; step:
     if (d.v !== null) (take ? onDone : onMove)?.(take ? d.v : value);
   };
   return (
-    <span onPointerDown={(e) => void (e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
+    <span onPointerDown={(e) => void (e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, x: e.clientX, at: value, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
       onPointerMove={move} onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)} onLostPointerCapture={(e) => end(e, false)}
       // (the click after a drag: not its label's, whose field would take the keys then, ⌘Z among them)
       onClickCapture={(e) => void (dragged.current && ((dragged.current = false), e.preventDefault(), e.stopPropagation()))}
@@ -659,7 +662,7 @@ export function MoInspector() {
   };
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
-    {show3d && pins.some((p) => p.name === "frame_a") && <Position inst={inst} />}
+    {show3d && pins.some((p) => p.name === "frame_a") && <Position key={inst} inst={inst} />}
     {!!def?.params?.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
     {(def?.params ?? []).filter(([n]) => !tabOf.has(n)).map(paramRow)}
     {starts.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Initial values</div>}

@@ -228,8 +228,8 @@ console.log("frames-check: ok");
   const sym = (n: string, c: string, mods = ""): Item => ({ t: "sym", sym: c, x: 0, y: 0, rot: "R0", attrs: { InstName: n, Modifiers: mods } });
   const items = [sym("j1", "Modelica.Mechanics.MultiBody.Joints.Revolute", "phi(start = 0.5, fixed = true)"), sym("j2", "Modelica.Mechanics.MultiBody.Joints.Prismatic", "s(fixed = true, start = 0.5)"), sym("b1", "Modelica.Mechanics.MultiBody.Parts.BodyShape"), sym("axis", "Fabelica.Handling.LinearAxis")];
   const surplus = "initial variable projection did not satisfy the complete residual system: max selected residual row=2 original_row=2 owner=surplus-check(every coordinate this row reads is determined elsewhere, so the row is an MLS 3.6 §8.6 consistency check the model does not satisfy) value=-7.000000e-1";
-  assert.deepEqual(startFault(surplus, items), { named: [], fixing: ["j1", "j2"] }, "a start fixed once too often: the parts that fix theirs");
-  assert.deepEqual(startFault("`axis.Strok` is not a parameter of Fabelica.Handling.LinearAxis", items), { named: ["axis"], fixing: [] }, "the parts it names");
+  assert.deepEqual(startFault(surplus, items), { named: [], fixing: ["j1", "j2"], start: true }, "a start fixed once too often: the parts that fix theirs");
+  assert.deepEqual(startFault("`axis.Strok` is not a parameter of Fabelica.Handling.LinearAxis", items), { named: ["axis"], fixing: [], start: false }, "the parts it names; not its start that fails");
   assert.deepEqual(startFault("b10.x and xb1.y are not b1.z", items).named, ["b1"], "a name as a whole");
   assert.deepEqual(startFault("residual row=2 value=1 of axis", [...items, sym("row", "R"), sym("value", "V")]).named, [], "not a word of its prose: by a variable of it, or quoted");
 }

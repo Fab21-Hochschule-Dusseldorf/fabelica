@@ -1587,9 +1587,9 @@ fn focused(app: &tauri::AppHandle) -> Option<String> {
     let ws = app.webview_windows();
     let last = LAST_FOCUSED.lock().map(|l| l.clone()).unwrap_or_default();
     let found = ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| child_of(l).is_none()).cloned());
-    // (a document's plot or 3D view in a window of its own: the document's; its linear analysis's not,
-    // which has fields of its own to undo, select all, paste in)
-    found.map(|l| ["plot-", "view3d-"].iter().find_map(|k| l.strip_prefix(k)).map(str::to_string).unwrap_or(l))
+    // (a document's plot in a window of its own: the document's; its linear analysis's and its 3D view's
+    // not, which have fields of their own to undo, select all, paste in: the 3D view's passes on the rest)
+    found.map(|l| l.strip_prefix("plot-").map(str::to_string).unwrap_or(l))
 }
 
 /// A document's windows of its own (its plot, its linear analysis, its 3D view), by their labels' beginning.
