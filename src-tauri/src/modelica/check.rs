@@ -142,11 +142,13 @@ impl Drop for UnderWay {
 /// of the same text still compiles waits for that and takes its result; a compile of another
 /// text goes into the kept session of these roots (the check's: `wait`, it waits for it) or,
 /// while that is out, by itself.
-pub(super) fn compile_kept<'a>(roots: &[String], changeable: impl Iterator<Item = &'a std::path::PathBuf>, own: Option<&std::path::Path>, model: &str, all: &str, wait: bool) -> Result<Arc<rumoca::CompilationResult>, rumoca::CompilerError> {
+/// `source`: the name the text is compiled by ([Prepared::source]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compile_kept<'a>(roots: &[String], changeable: impl Iterator<Item = &'a std::path::PathBuf>, own: Option<&std::path::Path>, model: &str, all: &str, source: &str, wait: bool) -> Result<Arc<rumoca::CompilationResult>, rumoca::CompilerError> {
     use std::hash::{Hash, Hasher};
     let files = files_of(changeable, own);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (roots, files, model, all).hash(&mut h);
+    (roots, files, model, all, source).hash(&mut h);
     let key = h.finish();
     let _mine = {
         let mut g = COMPILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -162,10 +164,10 @@ pub(super) fn compile_kept<'a>(roots: &[String], changeable: impl Iterator<Item 
         g.under_way.push(key);
         UnderWay(key)
     };
-    let compile = |s: &mut rumoca::Session| rumoca::Compiler::new().model(model).source_roots(roots).compile_str_in(s, all, "diagram.mo");
+    let compile = |s: &mut rumoca::Session| rumoca::Compiler::new().model(model).source_roots(roots).compile_str_in(s, all, source);
     let c = Arc::new(match wait {
         true => with_kept(roots, files, compile),
-        false => with_kept_if_free(roots, files, compile).unwrap_or_else(|| rumoca::Compiler::new().model(model).source_roots(roots).compile_str(all, "diagram.mo")),
+        false => with_kept_if_free(roots, files, compile).unwrap_or_else(|| rumoca::Compiler::new().model(model).source_roots(roots).compile_str(all, source)),
     }?);
     let mut g = COMPILES.lock().unwrap_or_else(|e| e.into_inner());
     g.done.insert(0, (key, c.clone()));
@@ -192,7 +194,7 @@ pub fn quick_check(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     let roots = roots_with_library(&p.root, libs);
     let place = placer(&p, lead);
     let own = dir.map(|d| d.join(format!("{}.mo", p.name.rsplit('.').next().unwrap_or(&p.name))));
-    let Ok(d) = with_kept(&roots, files_of(libs.iter().chain(&p.root), own.as_deref()), |s| rumoca::Compiler::new().model(&model).source_roots(&roots).diagnostics_in(s, &all, "diagram.mo")) else { return vec![] };
+    let Ok(d) = with_kept(&roots, files_of(libs.iter().chain(&p.root), own.as_deref()), |s| rumoca::Compiler::new().model(&model).source_roots(&roots).diagnostics_in(s, &all, &p.source())) else { return vec![] };
     d.diagnostics
         .iter()
         .filter_map(|x| {
@@ -233,7 +235,7 @@ pub fn check_model(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         None => Problem::of(said(message)),
     };
     let own = dir.map(|d| d.join(format!("{}.mo", p.name.rsplit('.').next().unwrap_or(&p.name))));
-    match compile_kept(&roots, libs.iter().chain(&p.root), own.as_deref(), &model, &all, true) {
+    match compile_kept(&roots, libs.iter().chain(&p.root), own.as_deref(), &model, &all, &p.source(), true) {
         Ok(c) => {
             let b = &c.balance_detail;
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });

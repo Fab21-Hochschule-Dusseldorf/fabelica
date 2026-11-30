@@ -26,7 +26,7 @@ pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std
     let p = prepare_with(items, dir, libs, false, &LinPlan { points: vec![], opens, cuts: vec![], extra: vec![] })?;
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);
-    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
     let others = own.into_iter().filter(|o| !names.contains(&o.0)).collect();
     Ok((c, names, others))
 }
@@ -89,7 +89,7 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     let (src, model) = p.compiled_whole();
     let roots = roots_of(&p.root, libs);
-    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
+    let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
     let others = signals(&items)?.into_iter().filter(|s| s.0.input).map(|s| (s.0.name, s.1)).collect();
     Ok((c, others))
 }
@@ -184,7 +184,7 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
         let (src, model) = p.compiled_whole();
         let src = if plan.cuts.is_empty() { src } else { src.replacen("constant Boolean CutDeadTimes = false", "constant Boolean CutDeadTimes = true", 1) };
         let roots = roots_of(&p.root, libs);
-        rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, "diagram.mo").map(|c| c.dae).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))
+        rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map(|c| c.dae).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))
     };
     let opts = |inputs: &[(String, f64)]| rumoca_sim::SimOptions { t_start: t, t_end: t + 1.0, initial_inputs: inputs.to_vec(), solver_mode: rumoca_sim::SimSolverMode::RkLike, ..Default::default() };
     // (rumoca lists every valid name after an unknown one: hundreds; the Variables tree has them)

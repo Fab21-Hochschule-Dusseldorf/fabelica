@@ -179,7 +179,7 @@ pub fn start_telling(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
 fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
     phase("read");
     let p = prepare(items, dir, libs, true)?;
-    let (all, model) = p.compiled();
+    let ((all, model), source) = (p.compiled(), p.source());
     let Prepared { name, src, stubs, used, placed, root, broken, forces, .. } = p;
     let (t_start, stop, dt) = experiment3(&src);
     let solver = solver_mode(&src);
@@ -301,7 +301,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (as the check compiled it, or the run before: nothing to compile then; while the check
         // of this text still compiles, that is waited for)
         phase("compile");
-        let compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, false);
+        let compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), &model, &all, &source, false);
         let session = compiled.map_err(|e| [said(&format!("{e:#}"))].into_iter().chain(broken).collect::<Vec<_>>().join("\n")).and_then(|c| {
             warned.extend(c.warnings.iter().map(|w| format!("warning[{}]: {}", w.code.as_deref().unwrap_or("rumoca"), said(&w.message))));
             phase("build");
