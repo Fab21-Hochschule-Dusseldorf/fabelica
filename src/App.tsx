@@ -174,7 +174,7 @@ export function installGuards() {
   });
 }
 
-const fail = (what: string) => (e: unknown) => message(`${what}: ${e}`, { title: "nomosim", kind: "error" });
+const fail = (what: string) => (e: unknown) => message(`${what}: ${e}`, { title: "fabelica", kind: "error" });
 
 /** A window of its own, opened for `args` (a file, `--restore`, `--new-symbol <folder>`); none: an
  *  empty schematic. */
@@ -219,6 +219,9 @@ async function freeName(base: string, ext: string) {
 /** Open a schematic, or a netlist as a new schematic of it: beside it (its .includes found from
  *  there), never saved over it: name.asc, or name-2.asc … if that is taken. */
 async function openPath(path: string) {
+  // (a project of nomosim's days: its files by fabelica's names on disk first, said once)
+  const converted = isModelicaDoc(path) ? await invoke<string[]>("mo_convert_nomosim", { dir: dirOf(path) ?? "" }).catch(() => []) : [];
+  if (converted.length) void message(`This project was made with nomosim, fabelica's name before. ${converted.length} of its files now use fabelica's names (Nomosim → Fabelica, nomosim.json → fabelica.json):\n\n${converted.map(fileName).join("\n")}\n\nTheir originals are kept in .nomosim-backup beside them.`, { title: "fabelica" });
   const [items, netlist] = await invoke<[Item[], boolean]>("open_asc", { path });
   if (!netlist) return loadDoc(items, path);
   const asc = await freeName(path.replace(/\.[^./\\]*$/, ""), "asc");
@@ -263,7 +266,7 @@ async function saveNow(as: boolean): Promise<boolean> {
   if (/\.(as[cy]|mo)$/i.test(path) && (isSymbolDoc(path) !== isSymbolDoc(prev ?? "") || isModelicaDoc(path) !== isModelicaDoc(prev))) {
     // (a schematic is no symbol or Modelica diagram, nor the other way round: written as one, the other's lines are lost)
     const kind = isModelicaDoc(prev) ? "Modelica diagram saves as .mo" : isSymbolDoc(prev ?? "") ? "symbol saves as .asy" : "schematic saves as .asc";
-    await message(`A ${kind}.`, { title: "nomosim" });
+    await message(`A ${kind}.`, { title: "fabelica" });
     return false;
   }
   // GTK save dialogs do not add the filter's extension, and checked for overwrite without it
@@ -271,10 +274,10 @@ async function saveNow(as: boolean): Promise<boolean> {
   if (bare) path += `.${ext}`;
   // (open in another window: the two would write over each other)
   if ((path !== prev || prev === useS.getState().unwritten) && (await elsewhere(path, false))) { // (a restored copy's first save too)
-    await message(`${fileName(path)} is open in another window: close it there first.`, { title: "nomosim" });
+    await message(`${fileName(path)} is open in another window: close it there first.`, { title: "fabelica" });
     return false;
   }
-  if (bare && (await invoke<boolean>("path_exists", { path })) && !(await ask(`${fileName(path)} already exists. Replace it?`, { title: "nomosim", kind: "warning" }))) return false;
+  if (bare && (await invoke<boolean>("path_exists", { path })) && !(await ask(`${fileName(path)} already exists. Replace it?`, { title: "fabelica", kind: "warning" }))) return false;
   await applyView(); // (the Text view's edits, the Icon view's drawing are the document)
   let items = useS.getState().items;
   // (the Text view's text as saved: typed on during the save, that is not written, nor lost)
@@ -294,11 +297,11 @@ async function saveNow(as: boolean): Promise<boolean> {
   let carry = false;
   if (own.length) {
     const what = isModelicaDoc(prev) ? "The diagram uses models and SPICE blocks" : `The schematic uses ${own.some((f) => /\.asc$/i.test(f)) ? "symbols and block schematics" : "symbols"}`;
-    const r = await message(`${what} from its old folder: ${own.join(", ")}. Copy them to the new folder?${differ}`, { title: "nomosim", buttons: { yes: "Copy", no: "Don't copy", cancel: "Cancel" } });
+    const r = await message(`${what} from its old folder: ${own.join(", ")}. Copy them to the new folder?${differ}`, { title: "fabelica", buttons: { yes: "Copy", no: "Don't copy", cancel: "Cancel" } });
     if (r === "Cancel") return false;
     carry = r === "Copy" || r === "Yes";
   }
-  if (!own.length && clash.length) await message(differ.trim(), { title: "nomosim" });
+  if (!own.length && clash.length) await message(differ.trim(), { title: "fabelica" });
   if (doc !== docId()) return false;
   // (a diagram saved as Tank2.mo is the model Tank2: Modelica finds a class by its file's name;
   // at every save, as an edit that can be undone)
@@ -337,15 +340,15 @@ async function saveNow(as: boolean): Promise<boolean> {
     return false;
   }
 }
-/** A class of the bundled Nomosim library saved (its copy, Open class): the library copied where it is edited
+/** A class of the bundled Fabelica library saved (its copy, Open class): the library copied where it is edited
  *  from then on (the project's Libraries folder, or the user's own library folder), saved there;
  *  else the save's error as it was. */
 async function saveBundled(path: string, items: Item[], e: unknown) {
   if (!String(e).startsWith("bundled:")) throw e;
-  const r = await message("This class is part of the Nomosim library as built into nomosim, which is read only. To edit it, the Nomosim library is copied into a library folder (once): its classes are then used from there.\n\nInto this project: its Libraries folder, for this project only. Into my libraries: ~/Documents/nomosim/Libraries, for every project.",
-    { title: "nomosim", kind: "info", buttons: { yes: "Into this project", no: "Into my libraries", cancel: "Cancel" } });
-  if (r === "Cancel") throw "not saved: the Nomosim library stays as built into nomosim (the change is in this window, unsaved)";
-  await invoke("mo_copy_nomosim_lib", { path, to: r === "Into this project" || r === "Yes" ? "project" : "user" });
+  const r = await message("This class is part of the Fabelica library as built into fabelica, which is read only. To edit it, the Fabelica library is copied into a library folder (once): its classes are then used from there.\n\nInto this project: its Libraries folder, for this project only. Into my libraries: ~/Documents/fabelica/Libraries, for every project.",
+    { title: "fabelica", kind: "info", buttons: { yes: "Into this project", no: "Into my libraries", cancel: "Cancel" } });
+  if (r === "Cancel") throw "not saved: the Fabelica library stays as built into fabelica (the change is in this window, unsaved)";
+  await invoke("mo_copy_fabelica_lib", { path, to: r === "Into this project" || r === "Yes" ? "project" : "user" });
   await refreshLibrarySymbols();
   await invoke("save_asc", { path, items });
 }
@@ -400,18 +403,18 @@ async function blockSymbol() {
   // (saved first: a block runs the file, whose labels its pins must match)
   if (useS.getState().dirty && !(await saveFile())) return;
   const { path, unwritten, items } = useS.getState();
-  if (!path || path === unwritten) return void message("Save the schematic first: its symbol goes beside it.", { title: "nomosim" });
+  if (!path || path === unwritten) return void message("Save the schematic first: its symbol goes beside it.", { title: "fabelica" });
   const name = fileName(path).replace(/\.asc$/i, "");
   try {
     const there = await invoke<string | null>("block_symbol", { path, items, replace: false });
     if (there) {
-      if (!(await ask(`${there} already exists. Replace it with a new block symbol?`, { title: "nomosim", kind: "warning" }))) return;
+      if (!(await ask(`${there} already exists. Replace it with a new block symbol?`, { title: "fabelica", kind: "warning" }))) return;
       await invoke("block_symbol", { path, items, replace: true });
     }
   } catch (e) {
     return void message(String(e), { title: "No block symbol", kind: "warning" });
   }
-  await message(`The block symbol ${name} is written. Place it (Component, ${name}) in a schematic in this folder: it stands for this one, its port labels are the pins.`, { title: "nomosim" });
+  await message(`The block symbol ${name} is written. Place it (Component, ${name}) in a schematic in this folder: it stands for this one, its port labels are the pins.`, { title: "fabelica" });
 }
 
 /** Export code: a Modelica diagram's, its cycle time asked. */
@@ -601,7 +604,7 @@ export function App() {
       if (main || args.includes("--restore")) {
         const rec = await invoke<{ path: string | null; items: Item[]; unwritten?: string | null } | null>("recovery_take");
         // an empty document is a valid snapshot too (the user deleted everything)
-        const restore = Array.isArray(rec?.items) && (await ask(`Restore unsaved changes${rec.path ? ` to ${rec.path}` : ""} from the last session?`, { title: "nomosim", kind: "info" }));
+        const restore = Array.isArray(rec?.items) && (await ask(`Restore unsaved changes${rec.path ? ` to ${rec.path}` : ""} from the last session?`, { title: "fabelica", kind: "info" }));
         await invoke("recovery_resolve", { keep: restore }).catch(() => {}); // restore: becomes this window's recovery file
         if (restore) {
           // (a document never written, an opened netlist's .asc: its first save asks, as it would have;
@@ -664,8 +667,8 @@ export function App() {
     // (a class's copy, Open class: the class, and the file it is saved into)
     void invoke<{ file: string | null; class: string; installed?: boolean } | null>("mo_origin", { path: s.path ?? "" }).catch(() => null).then((o) => {
       if (!on) return;
-      const where = !o ? "" : !o.file ? " — the Nomosim library as built in (read only)" : `${/[\\/]msl[\\/]/.test(o.file) ? " — the MSL (read only)" : o.installed ? " — an installed library (read only)" : ` — in ${fileName(o.file)}`}`;
-      getCurrentWindow().setTitle(`${s.dirty ? "● " : ""}${o ? o.class : fileName(s.path)}${where} — nomosim`).catch(() => {});
+      const where = !o ? "" : !o.file ? " — the Fabelica library as built in (read only)" : `${/[\\/]msl[\\/]/.test(o.file) ? " — the MSL (read only)" : o.installed ? " — an installed library (read only)" : ` — in ${fileName(o.file)}`}`;
+      getCurrentWindow().setTitle(`${s.dirty ? "● " : ""}${o ? o.class : fileName(s.path)}${where} — fabelica`).catch(() => {});
     });
     return () => void (on = false);
   }, [s.path, s.dirty]);
@@ -767,7 +770,7 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <Toolbar className="gap-1 px-2">
-        <span className="mr-3 font-mono text-sm font-medium tracking-tight text-text-strong">nomo<span className="text-selection">sim</span></span>
+        <span className="mr-3 font-mono text-sm font-medium tracking-tight text-text-strong">fab<span className="text-selection">elica</span></span>
         <ToolbarButton label="New window" hotkey="⌘N" icon={<FilePlus />} onClick={() => newWindow()} />
         <ToolbarButton label="Open" hotkey="⌘O" icon={<FolderOpen />} onClick={() => openFile()} />
         <ToolbarButton label="Save" hotkey="⌘S" icon={<Save />} onClick={() => saveFile()} />
@@ -822,7 +825,7 @@ export function App() {
           {/* (Simulate and Real time: the plot in a window of its own, the diagram where it was) */}
           {s.moMode !== "design" && (
           <ToolbarButton label="The plot in a window of its own (the diagram gets the room)" icon={<PictureInPicture2 />} pressable active={plotOut}
-            onClick={() => void invoke("plot_window", { title: `${s.path ? fileName(s.path) : "nomosim"} — plot` })} />
+            onClick={() => void invoke("plot_window", { title: `${s.path ? fileName(s.path) : "fabelica"} — plot` })} />
           )}
           {/* (a snapshot starts a run of either mode: chosen where it applies) */}
           {s.moMode !== "design" && !!s.snapshots.length && (
@@ -1027,7 +1030,7 @@ function UpdateStatus() {
   const { update, busy } = useUpdate();
   if (!update) return null;
   return (
-    <StatusSegment className="text-status-info" onClick={() => void installUpdate()} title={`nomosim ${update.version} is available: click to install and restart`}>
+    <StatusSegment className="text-status-info" onClick={() => void installUpdate()} title={`fabelica ${update.version} is available: click to install and restart`}>
       {busy || `Update ${update.version}`}
     </StatusSegment>
   );
@@ -1104,10 +1107,10 @@ function tfName(n: string, line: string): [string, string] | null {
  *  there is none. A symbol's schematic the other way round is File → Open. */
 async function openSymbolOf() {
   const { path, unwritten } = useS.getState();
-  if (!path || path === unwritten) return void message("Save the schematic first: its symbol goes beside it.", { title: "nomosim" });
+  if (!path || path === unwritten) return void message("Save the schematic first: its symbol goes beside it.", { title: "fabelica" });
   const asy = path.replace(/\.asc$/i, ".asy");
   if (!(await invoke<boolean>("path_exists", { path: asy }))) {
-    if (!(await ask(`${fileName(path)} has no symbol yet. Make its block symbol (its port labels are the pins)?`, { title: "nomosim" }))) return;
+    if (!(await ask(`${fileName(path)} has no symbol yet. Make its block symbol (its port labels are the pins)?`, { title: "fabelica" }))) return;
     const done = await invoke("block_symbol", { path, items: useS.getState().items, replace: false }).then(() => true).catch(async (e) => (await fail("Cannot make the symbol")(e), false));
     if (!done) return;
   }

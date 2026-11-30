@@ -1,6 +1,6 @@
 # Build an inverted pendulum
 
-In this tutorial you build an inverted pendulum of the Modelica Standard Library's MultiBody parts and watch it in 3D: a cart on a slide, a pendulum on a pivot on the cart, and a force that drives the cart. Upright, the pendulum stands, but only just: one push and it falls. You linearize it upright, let nomosim make a state feedback that holds it, and push it again. Finally you give it a look of its own in OpenSCAD. It takes about twenty minutes. You should know [how to build a tank system](process-build.md): placing parts with the quick search and connecting them.
+In this tutorial you build an inverted pendulum of the Modelica Standard Library's MultiBody parts and watch it in 3D: a cart on a slide, a pendulum on a pivot on the cart, and a force that drives the cart. Upright, the pendulum stands, but only just: one push and it falls. You linearize it upright, let fabelica make a state feedback that holds it, and push it again. Finally you give it a look of its own in OpenSCAD. It takes about twenty minutes. You should know [how to build a tank system](process-build.md): placing parts with the quick search and connecting them.
 
 ## Place the parts
 
@@ -16,7 +16,7 @@ Click **New Modelica diagram** on the start page. Double-click an empty spot on 
 
 ![The World selected: its properties on the right, named world; the diagram fitted, the parts in a row: world, prismatic1, revolute1, body2, with body1 above and force1 below](../img/pendulum/02-world.png)
 
-Click the world. nomosim has named it `world`, not `world1`, and declared it `inner`, as its class asks: each MultiBody part finds the world under that name. The other parts are named after their classes: prismatic1, body1, revolute1, body2 and force1.
+Click the world. fabelica has named it `world`, not `world1`, and declared it `inner`, as its class asks: each MultiBody part finds the world under that name. The other parts are named after their classes: prismatic1, body1, revolute1, body2 and force1.
 
 ## Set what they need and connect them
 
@@ -32,7 +32,7 @@ Press ++w++ and connect world's **frame_b** to prismatic1's **frame_a**; prismat
 
 ![The pendulum built: in the diagram push, an input of the diagram's own, to force1's f; on the right the 3D view, the pendulum upright on the cart, as it is at its start](../img/pendulum/03-built.png)
 
-Double-click to the left of the force, type `real input` and take the **RealInput** of Nomosim.Interfaces. Name it `push` in its properties and connect it to force1's **f**. It is an input of the diagram's own: in **Real time** you set it by hand, in newtons.
+Double-click to the left of the force, type `real input` and take the **RealInput** of Fabelica.Interfaces. Name it `push` in its properties and connect it to force1's **f**. It is an input of the diagram's own: in **Real time** you set it by hand, in newtons.
 
 Click the cube in the toolbar. The **3D view** opens beside the diagram and shows the pendulum as it is at its start, before any run: MultiBody's own looks, a cylinder and a sphere for each Body, the cart's sphere at the bottom.
 
@@ -46,9 +46,9 @@ Switch to **Real time**, set **Pacing** to 1× and click **Run**. Nothing moves:
 
 ![The Linear analysis tab: the input push and the output revolute1.phi, the operating point "its start", Poles & zeros: two poles at 0 and two at −5.81 and +5.81; above it the state feedback's note: copied, to be added to push](../img/pendulum/05-linear.png)
 
-Close the 3D view (the cube again) and switch to **Design**. Open the **Linear analysis** tab, add `push` as an input and `revolute1.phi` as an output, and click **its start**: nomosim linearizes the model upright and at rest, where it is at its start. Open **Poles & zeros**. The pole at +5.81 1/s is the fall: on the right of the axis, a mode that grows, by e in a sixth of a second. The two at 0 are the cart, free on its slide; the one at −5.81 a mode that dies away.
+Close the 3D view (the cube again) and switch to **Design**. Open the **Linear analysis** tab, add `push` as an input and `revolute1.phi` as an output, and click **its start**: fabelica linearizes the model upright and at rest, where it is at its start. Open **Poles & zeros**. The pole at +5.81 1/s is the fall: on the right of the axis, a mode that grows, by e in a sixth of a second. The two at 0 are the cart, free on its slide; the one at −5.81 a mode that dies away.
 
-Click **State feedback**. nomosim works out a linear quadratic regulator for the push: the force from the four states that the linearization has, the cart's position and speed and the pendulum's angle and angular speed, each weighed 1 in its unit, the force 1. It copies it as a block to paste:
+Click **State feedback**. fabelica works out a linear quadratic regulator for the push: the force from the four states that the linearization has, the cart's position and speed and the pendulum's angle and angular speed, each weighed 1 in its unit, the force 1. It copies it as a block to paste:
 
 ```
 stateFeedback.y = 1*prismatic1.s + 2.31316*prismatic1.v - 34.0815*revolute1.phi - 7.12293*revolute1.w
@@ -72,10 +72,10 @@ Open the 3D view again, switch to **Real time** and click **Run**; add **prismat
 
 ![The 3D view alone (3D only): the pendulum drawn from its own OpenSCAD file, Pendulum.scad; below it the note that the file was made beside the model, its path, Copy path and Open](../img/pendulum/08-look.png)
 
-Save the model with ++cmd+s++, in a folder of your own: its look will be a file beside it. Right-click an empty spot of the 3D view and choose **Make its look in OpenSCAD**. nomosim writes `Pendulum.scad` beside the model, of its bodies as MultiBody draws them now, each a `part` of the file at its Body's frame, and names it in the model's annotation:
+Save the model with ++cmd+s++, in a folder of your own: its look will be a file beside it. Right-click an empty spot of the 3D view and choose **Make its look in OpenSCAD**. fabelica writes `Pendulum.scad` beside the model, of its bodies as MultiBody draws them now, each a `part` of the file at its Body's frame, and names it in the model's annotation:
 
 ```
-annotation(__nomosim(shape3d(file = "Pendulum.scad", parts = {Part(name = "body1.frame_a", frame = "body1.frame_a"), Part(name = "body2.frame_a", frame = "body2.frame_a")})));
+annotation(__fabelica(shape3d(file = "Pendulum.scad", parts = {Part(name = "body1.frame_a", frame = "body1.frame_a"), Part(name = "body2.frame_a", frame = "body2.frame_a")})));
 ```
 
 Run it again: the pendulum is drawn from its file. The note gives the file's path; **Open** opens it in OpenSCAD (else in your text editor). Change it there, a box for the cart, a thinner rod, and save: the 3D view draws it anew as it runs. The model's properties show the file too, under **3D look**.
@@ -89,4 +89,4 @@ Run it again: the pendulum is drawn from its file. The note gives the file's pat
 - linearized it at an unstable point, read its poles, and made a state feedback (LQR) of it at a button;
 - given the model a look of its own in OpenSCAD.
 
-Next: the example [Stations in 3D](../examples/stations-in-3d.md) is a pick-and-place station of the Nomosim library's Handling parts, each drawn by its own OpenSCAD file from its parameters.
+Next: the example [Stations in 3D](../examples/stations-in-3d.md) is a pick-and-place station of the Fabelica library's Handling parts, each drawn by its own OpenSCAD file from its parameters.

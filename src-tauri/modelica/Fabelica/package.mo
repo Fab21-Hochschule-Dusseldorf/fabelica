@@ -1,6 +1,6 @@
-package Nomosim "Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station's moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+package Fabelica "Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station's moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
-    connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __nomosim(placedWith = "start = 0, min = 0, max = 100"));
+    connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
     connector BooleanInput = input Boolean "Binary signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid)}));
     connector BooleanOutput = output Boolean "Binary signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -394,27 +394,27 @@ package Nomosim "Library for virtual commissioning in six fields: the plant's pr
       end saturationPressure;
       redeclare function extends bubbleEnthalpy
       algorithm
-        hl := Nomosim.Media.R134a.hl(sat.Tsat - 273.15);
+        hl := Fabelica.Media.R134a.hl(sat.Tsat - 273.15);
       end bubbleEnthalpy;
       redeclare function extends dewEnthalpy
       algorithm
-        hv := Nomosim.Media.R134a.hv(sat.Tsat - 273.15);
+        hv := Fabelica.Media.R134a.hv(sat.Tsat - 273.15);
       end dewEnthalpy;
       redeclare function extends bubbleEntropy
       algorithm
-        sl := Nomosim.Media.R134a.sl(sat.Tsat - 273.15);
+        sl := Fabelica.Media.R134a.sl(sat.Tsat - 273.15);
       end bubbleEntropy;
       redeclare function extends dewEntropy
       algorithm
-        sv := Nomosim.Media.R134a.sv(sat.Tsat - 273.15);
+        sv := Fabelica.Media.R134a.sv(sat.Tsat - 273.15);
       end dewEntropy;
       redeclare function extends bubbleDensity
       algorithm
-        dl := Nomosim.Media.R134a.dl(sat.Tsat - 273.15);
+        dl := Fabelica.Media.R134a.dl(sat.Tsat - 273.15);
       end bubbleDensity;
       redeclare function extends dewDensity
       algorithm
-        dv := Nomosim.Media.R134a.dv(sat.Tsat - 273.15);
+        dv := Fabelica.Media.R134a.dv(sat.Tsat - 273.15);
       end dewDensity;
     end R134a;
     package R410A "R410A (difluoromethane and pentafluoroethane, 50/50 % by mass) as a pure fluid, its glide being 0.1 K: simplified for heat pumps and air conditioning as R134a is (saturation after Antoine, saturated liquid and vapour cubic in the saturation temperature, the superheated vapour over its enthalpy above the dew line and ln p); fitted to the pseudo-pure equation of state (Lemmon, as CoolProp has it) from -30 to 60 degC (2.7 to 38 bar) and up to 80 kJ/kg above the dew line, within 0.5 % in pressure and 0.3 kJ/kg in enthalpy; its viscosity at saturation within 2.2 %, the superheated vapour's and the subcooled liquid's within 15 % (near the critical point, 71 degC; scripts/r134a_fit.py R410A --check); IIR reference (h' = 200 kJ/kg, s' = 1 kJ/(kg.K) at 0 degC); states p and h"
@@ -702,33 +702,33 @@ package Nomosim "Library for virtual commissioning in six fields: the plant's pr
       end saturationPressure;
       redeclare function extends bubbleEnthalpy
       algorithm
-        hl := Nomosim.Media.R410A.hl(sat.Tsat - 273.15);
+        hl := Fabelica.Media.R410A.hl(sat.Tsat - 273.15);
       end bubbleEnthalpy;
       redeclare function extends dewEnthalpy
       algorithm
-        hv := Nomosim.Media.R410A.hv(sat.Tsat - 273.15);
+        hv := Fabelica.Media.R410A.hv(sat.Tsat - 273.15);
       end dewEnthalpy;
       redeclare function extends bubbleEntropy
       algorithm
-        sl := Nomosim.Media.R410A.sl(sat.Tsat - 273.15);
+        sl := Fabelica.Media.R410A.sl(sat.Tsat - 273.15);
       end bubbleEntropy;
       redeclare function extends dewEntropy
       algorithm
-        sv := Nomosim.Media.R410A.sv(sat.Tsat - 273.15);
+        sv := Fabelica.Media.R410A.sv(sat.Tsat - 273.15);
       end dewEntropy;
       redeclare function extends bubbleDensity
       algorithm
-        dl := Nomosim.Media.R410A.dl(sat.Tsat - 273.15);
+        dl := Fabelica.Media.R410A.dl(sat.Tsat - 273.15);
       end bubbleDensity;
       redeclare function extends dewDensity
       algorithm
-        dv := Nomosim.Media.R410A.dv(sat.Tsat - 273.15);
+        dv := Fabelica.Media.R410A.dv(sat.Tsat - 273.15);
       end dewDensity;
     end R410A;
   end Media;
 
   package Internal "What the components are made of"
-    constant Boolean CutDeadTimes = false "nomosim sets it for a linearization's compile: every DeadTime is cut open there (it gives what leaves one, lin__w, and reads what enters it, lin__z)";
+    constant Boolean CutDeadTimes = false "fabelica sets it for a linearization's compile: every DeadTime is cut open there (it gives what leaves one, lin__w, and reads what enters it, lin__z)";
     model KvResistance "A flow coefficient Kv in m3/h between two ports (VDI/VDE 2173): m_flow = Kv/3600*sqrt(rho*dp/100), regularized below 100 Pa; rho upstream"
       extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
       input Real Kv(unit = "m3/h") "Flow coefficient";
@@ -1342,7 +1342,7 @@ of the modeller. Increase nPorts to add an additional port.
 
   package Process "The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"
     package Net "Net parametrization and the net's boundaries"
-      model NetMedium "Net parametrization: the medium of its fluid net; nomosim writes it into every component of the net"
+      model NetMedium "Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
         Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
       equation
@@ -1656,7 +1656,7 @@ of the modeller. Increase nPorts to add an additional port.
         Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
         Interfaces.BooleanOutput IsOpen "Its disc lifted: on as it opens past 5 %, off once it is below 1 % again" annotation(Placement(transformation(origin = {50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
         Interfaces.RealOutput m_flow(unit = "kg/s") "Mass flow from A to B in kg/s" annotation(Placement(transformation(origin = {-50, 100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
-        Real Opening(unit = "%") = 100*Nomosim.Internal.ramp((A.p - B.p - OpeningPressure*1e5)/max(OpeningBand*1e5, 100)) "Opening 0..100 %: shut up to OpeningPressure and against the flow, fully open OpeningBand above it";
+        Real Opening(unit = "%") = 100*Fabelica.Internal.ramp((A.p - B.p - OpeningPressure*1e5)/max(OpeningBand*1e5, 100)) "Opening 0..100 %: shut up to OpeningPressure and against the flow, fully open OpeningBand above it";
       protected
         Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
       equation
@@ -1676,7 +1676,7 @@ of the modeller. Increase nPorts to add an additional port.
         Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
         Modelica.Fluid.Interfaces.FluidPort_b B(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
         Interfaces.RealOutput PressureOut(unit = "bar") "Outlet pressure in bar, absolute: its gauge" annotation(Placement(transformation(origin = {60, 80}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
-        Real Opening(unit = "%") = 100*Nomosim.Internal.ramp((SetPressure*1e5 - B.p)/max(ProportionalBand*1e5, 100)) "Opening 0..100 %: closed at SetPressure, fully open ProportionalBand below it";
+        Real Opening(unit = "%") = 100*Fabelica.Internal.ramp((SetPressure*1e5 - B.p)/max(ProportionalBand*1e5, 100)) "Opening 0..100 %: closed at SetPressure, fully open ProportionalBand below it";
         Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
       protected
         Internal.KvResistance resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
@@ -1701,7 +1701,7 @@ of the modeller. Increase nPorts to add an additional port.
         Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
         Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
       protected
-        Internal.PumpCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/NominalMassFlow^2, k0 = 100/1000*(3600/Kv0)^2);
+        Internal.PumpCurve curve(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/NominalMassFlow^2, k0 = 100/1000*(3600/Kv0)^2);
       equation
         assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the pump's pressure rise grows with its flow, and against a head it has no steady flow");
         connect(A, curve.port_a);
@@ -1719,7 +1719,7 @@ of the modeller. Increase nPorts to add an additional port.
         Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
         Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
       protected
-        Internal.DisplacementCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, -1, 1), m0 = NominalMassFlow, r = StallPressure*1e5/NominalMassFlow);
+        Internal.DisplacementCurve curve(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, -1, 1), m0 = NominalMassFlow, r = StallPressure*1e5/NominalMassFlow);
       equation
         assert(StallPressure > 0 and NominalMassFlow > 0, "DisplacementPump: its NominalMassFlow and its StallPressure must be above 0");
         connect(A, curve.port_a);
@@ -1746,7 +1746,7 @@ of the modeller. Increase nPorts to add an additional port.
         // compression's state_a, which is protected there)
         Medium.ThermodynamicState inlet = Medium.setState_phX(A.p, inStream(A.h_outflow), inStream(A.Xi_outflow)) "Its inlet's state";
         Real d_N = Medium.density(inlet)*101325/max(A.p, 1)*Medium.temperature(inlet)/273.15 "Its gas's density at normal conditions (0 degC, 1.01325 bar)";
-        Internal.CompressorCurve compression(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/(NominalVolumeFlow*d_N)^2, k0 = 100/d_N*(3600/max(Kv0, 1e-9))^2, kappa = PolytropicExponent);
+        Internal.CompressorCurve compression(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/(NominalVolumeFlow*d_N)^2, k0 = 100/d_N*(3600/max(Kv0, 1e-9))^2, kappa = PolytropicExponent);
       equation
         assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the compressor's pressure rise grows with its flow, and against a head it has no steady flow");
         connect(A, compression.port_a);
@@ -1831,8 +1831,8 @@ of the modeller. Increase nPorts to add an additional port.
         Real Q_inner(unit = "kW") = 0 "Heat from within (a reactor's reaction) in kW";
         Real T(unit = "degC") = vessel.medium.T - 273.15 "Temperature T";
         Real overflow(unit = "kg/s") = spill.m_flow "Mass flow it spills";
-        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height"));
-        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height"));
+        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height"));
+        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __fabelica(along = "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height"));
         Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow into the liquid in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
       protected
         parameter Real dPort = if PortDiameter > 0 then PortDiameter/1000 else sqrt(4*Volume/(180*2.5*Modelica.Constants.pi)) "Its ports' diameter: PortDiameter, or its volume in 3 min at 2.5 m/s";
@@ -1884,7 +1884,7 @@ of the modeller. Increase nPorts to add an additional port.
         Real p(unit = "bar") = evaporator.p/1e5 "Pressure";
         Real T(unit = "degC") = evaporator.T - 273.15 "Temperature (boiling)";
         Real level(unit = "m") = evaporator.V_l/Volume*ShellLength "Level";
-        Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/ShellLength"));
+        Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "PortHeights/ShellLength"));
         Interfaces.MeasureOut M "Measuring point" annotation(Placement(transformation(extent = {{80, -10}, {100, 10}})));
         Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
       protected
@@ -2206,7 +2206,7 @@ of the modeller. Increase nPorts to add an additional port.
         connect(taken.ports[1], main.port_a);
         connect(out.ports[1], C);
         // (what C gets is taken out of the stream where it enters)
-        out.m_flow_in = Nomosim.Internal.lim(RateA/100, 0, 1)*max(0, inA.m_flow) + Nomosim.Internal.lim(RateB/100, 0, 1)*max(0, -main.m_flow);
+        out.m_flow_in = Fabelica.Internal.lim(RateA/100, 0, 1)*max(0, inA.m_flow) + Fabelica.Internal.lim(RateB/100, 0, 1)*max(0, -main.m_flow);
         taken.m_flow_in = -out.m_flow_in;
         out.h_in = noEvent(if inA.m_flow >= 0 then inStream(A.h_outflow) else inStream(B.h_outflow));
         taken.h_in = out.h_in;
@@ -2215,7 +2215,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Separator;
 
       model Column "Distillation column, shortcut: the feed F (LiquidMixture: A, B, C, D, I) split into distillate D and bottoms B, each component by its boiling point: A the light key (BoilingPointLight), B the heavy key (BoilingPointHeavy), C, D and I at theirs (BoilingPointsOther) between or beyond them; the keys' separation factor from the operating point (DesignDistillateFraction, DesignBottomsFraction) after Fenske, sharper with more reflux, each other component's the keys' to the power of where its boiling point lies; its boil-up from the reboiler's duty (steam HeatingIn to HeatingOut), condensed (cooling water CoolingIn to CoolingOut) into the reflux vessel as far as its condenser can: a component boiling below its cooling water + MinTemperatureDifference is not, nor what its area cannot take; that leaves at I and, where I takes nothing, stays in the reflux vessel; reflux by its pump (RefluxSpeed) and valve (RefluxPosition); temperatures from the composition and the boiling points"
-        replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium of the column: a mixture, A its light boiler (set by the net's NetMedium)";
+        replaceable package Medium = Fabelica.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium of the column: a mixture, A its light boiler (set by the net's NetMedium)";
         replaceable package Medium_CW = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Cooling water of its condenser (set by its net)";
         replaceable package Medium_ST = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Heating medium of its reboiler (set by its net; constant-property water by default: hot water up to 130 degC)";
         parameter Real Diameter(unit = "m") = 2 "Diameter of the column";
@@ -2317,8 +2317,8 @@ of the modeller. Increase nPorts to add an additional port.
         Internal.KvResistance back(redeclare package Medium = Medium, Kv = 1e-6 + 100*Modelica.Fluid.Utilities.regStep(back.dp, 1, 0, 100)) "A check valve: what I does not take into the reflux vessel";
         Modelica.Fluid.Sources.MassFlowSource_T down(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_T_in = true, use_X_in = true) "Its liquid down";
         Modelica.Fluid.Sources.MassFlowSource_T boilUp(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true) "What its reboiler evaporates";
-        Internal.PumpCurve pump(redeclare package Medium = Medium, n = Nomosim.Internal.lim(RefluxSpeed/100, 0, 1), dp0 = RefluxZeroFlowHead*1e5, k = (RefluxZeroFlowHead - RefluxNominalPressure)*1e5/RefluxNominalMassflow^2, k0 = 1e12) "Its reflux pump";
-        Internal.KvResistance valve(redeclare package Medium = Medium, Kv = max(1e-6, RefluxKvs*Nomosim.Internal.lim(RefluxPosition/100, 0, 1))) "Its reflux valve";
+        Internal.PumpCurve pump(redeclare package Medium = Medium, n = Fabelica.Internal.lim(RefluxSpeed/100, 0, 1), dp0 = RefluxZeroFlowHead*1e5, k = (RefluxZeroFlowHead - RefluxNominalPressure)*1e5/RefluxNominalMassflow^2, k0 = 1e12) "Its reflux pump";
+        Internal.KvResistance valve(redeclare package Medium = Medium, Kv = max(1e-6, RefluxKvs*Fabelica.Internal.lim(RefluxPosition/100, 0, 1))) "Its reflux valve";
         Internal.KvResistance cwIn(redeclare package Medium = Medium_CW, Kv = CoolingKvs);
         Modelica.Fluid.Vessels.ClosedVolume cooling(redeclare package Medium = Medium_CW, V = 0.5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial) "Its condenser's cooling side";
         Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow toCooling;
@@ -2387,8 +2387,8 @@ of the modeller. Increase nPorts to add an additional port.
     package Reactors "Reactors"
       type ReactionScheme = enumeration(AB_C "A + B > C", AB_2C "A + B > 2C", A2B_C "A + 2B > C", A2B_2C "A + 2B > 2C", AB_CD "A + B > C + D", AB_C2D "A + B > C + 2D", A2B_CD "A + 2B > C + D", A2B_C2D "A + 2B > C + 2D") "A reactor's reaction scheme";
 
-      model StirredTankReactor "Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Nomosim.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant*xA*xB*exp(-ActivationEnergy/(R*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW"
-        replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium: a mixture of A, B, C, D, I (set by the net's NetMedium)";
+      model StirredTankReactor "Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Fabelica.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant*xA*xB*exp(-ActivationEnergy/(R*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW"
+        replaceable package Medium = Fabelica.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium: a mixture of A, B, C, D, I (set by the net's NetMedium)";
         parameter Real Volume(unit = "m3") = 1.0 "Volume of the tank";
         parameter Real Height(unit = "m") = 1.0 "Height of the reactor";
         parameter Real RateConstant(unit = "kg/(m3.s)") = 30 "Reaction constant of the reaction";
@@ -2411,8 +2411,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Real xI_Start(unit = "kg/kg") = 1.0 "Initial mass fraction of I (inert)";
         parameter Real FreeboardPercent(unit = "%") = 5.0 "Part of the volume it does not fill";
         parameter Real HeelPercent(unit = "%") = 0.5 "Part of the volume that stays when it runs empty";
-        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/Height"));
-        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "MeasuringPointHeights/Height"));
+        Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "PortHeights/Height"));
+        Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __fabelica(along = "MeasuringPointHeights/Height"));
         Interfaces.RealInput Q(unit = "kW", start = 0) "Heat flow into the liquid in kW" annotation(Placement(transformation(origin = {0, -110}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
         Interfaces.RealInput CatalystActivity(unit = "%", start = 100) "Activity of the catalyst 0..100 %" annotation(Placement(transformation(origin = {-50, 110}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
         Real level(unit = "m") = tank.level "Level";
@@ -2423,13 +2423,13 @@ of the modeller. Increase nPorts to add an additional port.
         Real xC(unit = "kg/kg") = tank.X[3] "Mass fraction of C";
         Real xD(unit = "kg/kg") = tank.X[4] "Mass fraction of D";
         Real xI(unit = "kg/kg") = tank.X[5] "Mass fraction of I";
-        Real r(unit = "kg/(m3.s)") = RateConstant*xA*xB*exp(-ActivationEnergy/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) - RateConstantBack*xC*(if d > 0 then xD else 1)*exp(-ActivationEnergyBack/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) "Reaction rate: A converted per volume (the temperature in degC)";
+        Real r(unit = "kg/(m3.s)") = RateConstant*xA*xB*exp(-ActivationEnergy/(R*max(T, 0.1)))*Fabelica.Internal.lim(CatalystActivity/100, 0, 1) - RateConstantBack*xC*(if d > 0 then xD else 1)*exp(-ActivationEnergyBack/(R*max(T, 0.1)))*Fabelica.Internal.lim(CatalystActivity/100, 0, 1) "Reaction rate: A converted per volume (the temperature in degC)";
         Real Q_reaction(unit = "kW") = -ReactionEnthalpy*r*tank.V_liquid "Heat of its reaction";
       protected
         constant Real R = 8.314 "Gas constant of the rate";
-        parameter Real a = if Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 1 "B per A";
-        parameter Real c = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C then 2 else 1 "C per A";
-        parameter Real d = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD then 1 elseif Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_C2D or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 0 "D per A";
+        parameter Real a = if Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_2C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_CD or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 1 "B per A";
+        parameter Real c = if Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_2C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_2C then 2 else 1 "C per A";
+        parameter Real d = if Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_CD or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_CD then 1 elseif Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_C2D or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 0 "D per A";
         // (reactants of one molar mass, products of another: per kg of A, a kg of B; (1 + a)/(c + d) kg per mol share of C and D)
         Vessels.StorageTank tank(redeclare package Medium = Medium, Volume = Volume, ShellLength = Height, Closed = true, PressureStart = PressureStart, NumberOfPorts = NumberOfPorts, PortHeights = PortHeights, NumberOfMeasuringPoints = NumberOfMeasuringPoints, MeasuringPointHeights = MeasuringPointHeights, LevelStart = LevelStart, TemperatureStart = TemperatureStart, XStart = {xA_Start, xB_Start, xC_Start, xD_Start, xI_Start}, FreeboardPercent = FreeboardPercent, HeelPercent = HeelPercent,
           mXi_source = {-1, -a, c*(1 + a)/(c + d), d*(1 + a)/(c + d), 0}*r*tank.V_liquid, Q_inner = Q_reaction) "Its vessel";
@@ -2445,9 +2445,9 @@ of the modeller. Increase nPorts to add an additional port.
       end StirredTankReactor;
     end Reactors;
 
-    package Refrigeration "Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Nomosim.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve)"
+    package Refrigeration "Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Fabelica.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve)"
       model Evaporator "Evaporator of a refrigeration cycle: the refrigerant from P1 (below) to P2 (above) boils and is superheated by the service side (water, brine) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K boiling, KSinglePhase superheated) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it takes up"
-        replaceable package Medium_1 = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
+        replaceable package Medium_1 = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
         replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side: water, brine (set by its net)";
         parameter Integer Nodes = 20 "Cells of each side";
         parameter Real Area(unit = "m2") = 1 "Exchange area";
@@ -2543,7 +2543,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Evaporator;
 
       model Condenser "Condenser of a refrigeration cycle: the refrigerant from P1 (above) to P2 (below) is cooled, condensed and subcooled by the service side (heating water) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K condensing, KSinglePhase superheated or subcooled) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it gives off"
-        replaceable package Medium_1 = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
+        replaceable package Medium_1 = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
         replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side: water, brine (set by its net)";
         parameter Integer Nodes = 20 "Cells of each side";
         parameter Real Area(unit = "m2") = 1 "Exchange area";
@@ -2639,7 +2639,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Condenser;
 
       model Compressor "Refrigerant compressor, of displacement type (reciprocating, scroll): it takes in at A its swept volume flow (NominalVolumeFlow at Speed 100 %) times its volumetric efficiency (from its clearance volume and the pressure ratio) at the density at A, and compresses it to the pressure at B with its isentropic efficiency (Efficiency); P its shaft power"
-        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by the net's NetMedium)";
+        replaceable package Medium = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by the net's NetMedium)";
         parameter Real NominalVolumeFlow(unit = "m3/h") = 10 "Swept volume flow at 100 % speed";
         parameter Real Efficiency(unit = "%") = 80 "Isentropic efficiency";
         parameter Real Clearance(unit = "%") = 4 "Clearance volume, in % of the swept volume (re-expanding polytropic, n = 1.1)";
@@ -2661,7 +2661,7 @@ of the modeller. Increase nPorts to add an additional port.
         inlet = Medium.setState_phX(A.p, inStream(A.h_outflow));
         outlet = Medium.setState_phX(B.p, B.h_outflow);
         A.m_flow + B.m_flow = 0;
-        A.m_flow = Nomosim.Internal.lim(Speed/100, 0, 1)*NominalVolumeFlow/3600*VolumetricEfficiency*Medium.density(inlet);
+        A.m_flow = Fabelica.Internal.lim(Speed/100, 0, 1)*NominalVolumeFlow/3600*VolumetricEfficiency*Medium.density(inlet);
         h_is*1000 = Medium.isentropicEnthalpy(B.p, inlet);
         B.h_outflow = inStream(A.h_outflow) + noEvent(max(h_is*1000 - inStream(A.h_outflow), 0))/max(Efficiency/100, 0.01); // (no work back from a lower pressure at B: it is no turbine)
         A.h_outflow = inStream(B.h_outflow);
@@ -2674,7 +2674,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Compressor;
 
       model SuperheatIndicator "Superheat indicator of a refrigerant (TDI): its temperature above the saturation temperature at its pressure (negative: subcooled), from its measuring point's (Measure) temperature and pressure; PV in K"
-        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
+        replaceable package Medium = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
         parameter String FunctionCode = "TDI" "Its PCE task (DIN EN 62424)";
         Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
         Interfaces.RealOutput PV(unit = "K") "Superheat in K" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
@@ -2685,7 +2685,7 @@ of the modeller. Increase nPorts to add an additional port.
       end SuperheatIndicator;
 
       model SubcoolingIndicator "Subcooling indicator of a refrigerant (TDI): its temperature below the saturation temperature at its pressure (negative: superheated), from its measuring point's (Measure) temperature and pressure; PV in K"
-        replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
+        replaceable package Medium = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant: R134a unless set here (its measuring point's net does not set it: an indicator has no fluid port)";
         parameter String FunctionCode = "TDI" "Its PCE task (DIN EN 62424)";
         Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
         Interfaces.RealOutput PV(unit = "K") "Subcooling in K" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
@@ -2849,7 +2849,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real FuelFlow(unit = "l/h") = Fuel/FuelHeatingValue "Fuel in l/h";
       Real TReturn(unit = "degC") = water.Tn[1] - 273.15 "Temperature of what flows in at A";
       Real T(unit = "degC") = water.Tn[3] - 273.15 "Temperature at its outlet B: the supply's";
-      Real Opening = Nomosim.Internal.lim((TEngine - ThermostatTemperature)/10, 0, 1) "The thermostat's opening, 0..1";
+      Real Opening = Fabelica.Internal.lim((TEngine - ThermostatTemperature)/10, 0, 1) "The thermostat's opening, 0..1";
       Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
     protected
       Real target "Load it goes to, 0..1";
@@ -2860,7 +2860,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(water.port_b, B);
       protection.u = max(TReturn - MaxReturnTemperature, TEngine - MaxEngineTemperature);
       Running = Run and not protection.y;
-      target = if Running then Nomosim.Internal.lim(Load, MinLoad, 100)/100 else 0;
+      target = if Running then Fabelica.Internal.lim(Load, MinLoad, 100)/100 else 0;
       // (up as a first order lag reaching 95 % in RampTime; down within seconds: the fuel is cut)
       der(Rate) = (target - Rate)/noEvent(if target > Rate then max(RampTime/3, 0.01) else 2);
       Fuel = FuelPower*Rate;
@@ -2901,7 +2901,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(A, water.port_a);
       connect(water.port_b, B);
-      der(Firepower) = (if Fire then NominalPower*Nomosim.Internal.lim(Power, 0, 100)/100 - Firepower else -Firepower)/max(if Fire then TIgnition else TBurnout, 0.01);
+      der(Firepower) = (if Fire then NominalPower*Fabelica.Internal.lim(Power, 0, 100)/100 - Firepower else -Firepower)/max(if Fire then TIgnition else TBurnout, 0.01);
       BodyCapacity*der(TBody) = Firepower - QRoom - QWater;
       TWater = T;
       QRoom = UARoom*(TBody - TRoom);
@@ -2942,8 +2942,8 @@ of the modeller. Increase nPorts to add an additional port.
       protection.u = max(T - MaxSupplyTemperature, MinAirTemperature - TAir);
       Running = Run and not protection.y;
       der(Rate) = ((if Running then 1 else 0) - Rate)/noEvent(if Running then max(TStart, 0.01) else 2);
-      Q = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, HeatMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
-      P = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
+      Q = Rate*Fabelica.Internal.interpolate2(TAirPoints, TSupplyPoints, HeatMap, TAir, T, Fabelica.Automation.Control.TableExtrapolation.Linear);
+      P = Rate*Fabelica.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Fabelica.Automation.Control.TableExtrapolation.Linear);
       annotation(Icon(graphics = {Line(points = {{-90, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{90, -40}, {80, -40}}, color = {63, 63, 70}), Line(points = {{-60, 100}, {-60, 80}}, color = {124, 58, 237}), Line(points = {{-100, 40}, {-80, 40}}, color = {37, 99, 235}), Line(points = {{100, 60}, {80, 60}}, color = {124, 58, 237}), Line(points = {{-20, -90}, {-20, -80}}, color = {37, 99, 235}), Line(points = {{40, -90}, {40, -80}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-65, 65}, {5, -5}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Running then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-50, 52}, {-38, 56}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-8, 8}, {-4, 20}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-52, 8}, {-40, 4}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Polygon(points = {{-30, 30}, {-8, 52}, {-20, 56}, {-30, 30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, -30}, {80, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Line(points = {{-100, -40}, {-80, -40}}, color = {63, 63, 70}), Line(points = {{80, -40}, {100, -40}}, color = {63, 63, 70}), Text(extent = {{10, 60}, {78, 30}}, textString = DynamicSelect("", String(Q, format = ".1f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{10, 25}, {78, -5}}, textString = DynamicSelect("", "COP " + String(COP, format = ".2f")), textColor = {37, 99, 235}), Text(extent = {{-150, 154}, {150, 124}}, textString = "%name")}));
     end HeatPump;
 
@@ -3064,7 +3064,7 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanOutput Lo "Pre-limit switch: closed, at LowLimit" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
         Interfaces.BooleanOutput IsClosed "Limit switch: fully closed" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
       equation
-        der(Y) = max(-100/max(TClose, 0.01), min(100/max(TOpen, 0.01), (Nomosim.Internal.lim(Value, 0, 100) - Y)/0.1));
+        der(Y) = max(-100/max(TClose, 0.01), min(100/max(TOpen, 0.01), (Fabelica.Internal.lim(Value, 0, 100) - Y)/0.1));
         IsOpen = Y >= 99.999;
         IsClosed = Y <= 0.001;
         Hi = Y >= HighLimit;
@@ -3085,7 +3085,7 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanOutput AtFullSpeed "Speed feedback: at full speed" annotation(Placement(transformation(extent = {{100, -32}, {120, -12}})));
         Boolean back(start = false) "Turning backwards: Dir as it was when it last stood";
       protected
-        Real target(unit = "%") = (if back then -1 else 1)*(if Run then (if Speed then 100 else Nomosim.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
+        Real target(unit = "%") = (if back then -1 else 1)*(if Run then (if Speed then 100 else Fabelica.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
         parameter Real still = 0.1 "Standing: its speed below this, in %";
       equation
         back = if abs(Y) < still then Dir else pre(back) "(a latch: its direction changes while it stands)";
@@ -3112,7 +3112,7 @@ of the modeller. Increase nPorts to add an additional port.
         Boolean on(start = false, fixed = true) "Running, or running up";
         Boolean back(start = false) "Turning backwards: Dir as it was when it last stood";
       protected
-        Real target(unit = "%") = (if back then -1 else 1)*(if on then (if Speed then 100 else Nomosim.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
+        Real target(unit = "%") = (if back then -1 else 1)*(if on then (if Speed then 100 else Fabelica.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
         parameter Real still = 0.1 "Standing: its speed below this, in %";
       equation
         when edge(Start) then
@@ -3224,8 +3224,8 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.RealOutput Y1(unit = "%") "Output of the lower range: 100 % at U = 0, 0 from Split - DeadBand/2" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
         Interfaces.RealOutput Y2(unit = "%") "Output of the upper range: 0 up to Split + DeadBand/2, 100 % at U = 100" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
       equation
-        Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
-        Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+        Y1 = Fabelica.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+        Y2 = Fabelica.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, -35}, {75, -35}}, color = {63, 63, 70}), Line(points = {{-75, 35}, {-5, -35}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{5, -35}, {75, 35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-45, 55}, {45, 30}}, textString = DynamicSelect("", String(Y1, format = ".0f") + " | " + String(Y2, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end SplitRange;
 
@@ -3287,7 +3287,7 @@ of the modeller. Increase nPorts to add an additional port.
         // (a dead time passes no small change on at once: a linearization has it cut open,
         // Internal.CutDeadTimes set for its compile, gives lin__w and reads lin__z, and closes it again
         // in its analysis)
-        if Nomosim.Internal.CutDeadTimes then
+        if Fabelica.Internal.CutDeadTimes then
           Y = lin__w;
         else
           lin__w = delayed.y;
@@ -3326,8 +3326,8 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.RealInput U "Input" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Interfaces.RealOutput Y "The table's value at U" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       equation
-        assert(Nomosim.Internal.rising(X), "LookupTable1D: its points X must rise (a point twice is a step)");
-        Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
+        assert(Fabelica.Internal.rising(X), "LookupTable1D: its points X must rise (a point twice is a step)");
+        Y = Fabelica.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LookupTable1D;
 
@@ -3340,8 +3340,8 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.RealInput U2 "Second input: along the table's columns" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.RealOutput Y "The table's value at U1 and U2" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       equation
-        assert(Nomosim.Internal.rising(X1) and Nomosim.Internal.rising(X2), "LookupTable2D: its points X1 and X2 must rise");
-        Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
+        assert(Fabelica.Internal.rising(X1) and Fabelica.Internal.rising(X2), "LookupTable2D: its points X1 and X2 must rise");
+        Y = Fabelica.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {70, 0}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, 1] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Line(points = DynamicSelect({{-70, -20}, {70, 20}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, integer((size(X2, 1) + 1)/2)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Line(points = DynamicSelect({{-70, 0}, {70, 40}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, size(X2, 1)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LookupTable2D;
     end Control;
@@ -3573,7 +3573,7 @@ of the modeller. Increase nPorts to add an additional port.
       end Quantizer;
     end Instrumentation;
 
-    package Sampled "The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What nomosim exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these"
+    package Sampled "The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these"
       model PIDController "PID controller: Y = Kp*(e + integral of e/Tn + Tv*de/dt) + FF in %, e = SP - PV, held between YMin and YMax (the integral part does not wind up there: Y leaves a limit as soon as the deviation turns). Y falls as PV rises above SP (heating, a tank's inlet valve); with DirectActing it rises (cooling, a tank's outlet valve). Manual: Y follows YManual, and back in automatic it goes on from there. Hold (a measurement's fault): Y holds what it was as Hold came (YStart, on from the start), the integral part stands, and released Y goes on from the held value with PV as it is then. Manual beats Hold, Hold beats automatic. Sampled every Ts, as a PLC task runs it"
         parameter Real Kp = 1.0 "Gain: % of output per unit of PV";
         parameter Real Tn(unit = "s") = 10.0 "Integral time (0: no integral part, a P or PD controller)";
@@ -3657,8 +3657,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
       equation
         when sample(0, Ts) then
-          Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
-          Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+          Y1 = Fabelica.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+          Y2 = Fabelica.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, -35}, {75, -35}}, color = {63, 63, 70}), Line(points = {{-75, 35}, {-5, -35}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{5, -35}, {75, 35}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-45, 55}, {45, 30}}, textString = DynamicSelect("", String(Y1, format = ".0f") + " | " + String(Y2, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end SplitRange;
@@ -3727,8 +3727,8 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         when sample(0, Ts) then
           first = false;
-          buffer = Nomosim.Internal.shifted(pre(buffer), U, pre(first));
-          Y = if T < Ts/2 then U elseif pre(first) then U else Nomosim.Internal.last(pre(buffer));
+          buffer = Fabelica.Internal.shifted(pre(buffer), U, pre(first));
+          Y = if T < Ts/2 then U elseif pre(first) then U else Fabelica.Internal.last(pre(buffer));
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-80, 40}}, color = {63, 63, 70}), Polygon(points = {{-80, 48}, {-84, 38}, {-76, 38}, {-80, 48}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {72, -40}}, color = {63, 63, 70}), Polygon(points = {{80, -40}, {70, -36}, {70, -44}, {80, -40}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -40}, {-55, -40}, {-55, 25}, {60, 25}}, color = {161, 161, 170}), Line(points = {{-80, -40}, {5, -40}, {5, 25}, {60, 25}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-50, -10}, {0, -10}}, color = {63, 63, 70}), Polygon(points = {{0, -10}, {-9, -6}, {-9, -14}, {0, -10}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{10, 15}, {96, -15}}, textString = DynamicSelect("", String(T, significantDigits = 3) + " s"), textColor = {37, 99, 235}, visible = DynamicSelect(true, true)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end DeadTime;
@@ -3761,7 +3761,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
       equation
         when sample(0, Ts) then
-          Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
+          Y = Fabelica.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U, X[1]), X[size(X, 1)]) - X[1])/max(X[size(X, 1)] - X[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LookupTable1D;
@@ -3777,7 +3777,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
       equation
         when sample(0, Ts) then
-          Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
+          Y = Fabelica.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {-80, 44}}, color = {63, 63, 70}), Polygon(points = {{-80, 52}, {-84, 42}, {-76, 42}, {-80, 52}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-80, -45}, {72, -45}}, color = {63, 63, 70}), Polygon(points = {{80, -45}, {70, -41}, {70, -49}, {80, -45}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = DynamicSelect({{-70, -40}, {70, 0}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, 1] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, true)), Line(points = DynamicSelect({{-70, -20}, {70, 20}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, integer((size(X2, 1) + 1)/2)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Line(points = DynamicSelect({{-70, 0}, {70, 40}}, {{-70 + 140*(X1[i] - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9), -40 + 80*(Table[i, size(X2, 1)] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X1, 1)}), color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) - 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) + 5}, {-70 + 140*(min(max(U1, X1[1]), X1[size(X1, 1)]) - X1[1])/max(X1[size(X1, 1)] - X1[1], 1e-9) + 5, -40 + 80*(min(max(Y, min(Table)), max(Table)) - min(Table))/max(max(Table) - min(Table), 1e-9) - 5}}), lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end LookupTable2D;
@@ -3908,11 +3908,11 @@ of the modeller. Increase nPorts to add an additional port.
         when sample(0, Ts) then
           first = false;
           started = Start;
-          k = Nomosim.Internal.stepAfter(pre(k), Transition, Start and (pre(first) or not pre(started)), Reset);
+          k = Fabelica.Internal.stepAfter(pre(k), Transition, Start and (pre(first) or not pre(started)), Reset);
           done = not Reset and (pre(k) == N and k == 0 or pre(done) and not (Start and not pre(started)));
           Step = pre(k);
           Done = pre(done);
-          Active = Nomosim.Internal.oneHot(pre(k), N);
+          Active = Fabelica.Internal.oneHot(pre(k), N);
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 58}, {0, -58}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-15, 36}, {15, 36}}, {{-15, 60 - 120*1/N}, {15, 60 - 120*1/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 1)), Line(points = DynamicSelect({{-15, 12}, {15, 12}}, {{-15, 60 - 120*2/N}, {15, 60 - 120*2/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 2)), Line(points = DynamicSelect({{-15, -12}, {15, -12}}, {{-15, 60 - 120*3/N}, {15, 60 - 120*3/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 3)), Line(points = DynamicSelect({{-15, -36}, {15, -36}}, {{-15, 60 - 120*4/N}, {15, 60 - 120*4/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 4)), Line(points = DynamicSelect({{-15, -60}, {15, -60}}, {{-15, 60 - 120*5/N}, {15, 60 - 120*5/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 5)), Line(points = DynamicSelect({{-15, -84}, {15, -84}}, {{-15, 60 - 120*6/N}, {15, 60 - 120*6/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 6)), Line(points = DynamicSelect({{-15, -108}, {15, -108}}, {{-15, 60 - 120*7/N}, {15, 60 - 120*7/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 7)), Line(points = DynamicSelect({{-15, -132}, {15, -132}}, {{-15, 60 - 120*8/N}, {15, 60 - 120*8/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 8)), Line(points = DynamicSelect({{-15, -156}, {15, -156}}, {{-15, 60 - 120*9/N}, {15, 60 - 120*9/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 9)), Rectangle(extent = DynamicSelect({{-40, 56.4}, {40, 39.6}}, {{-40, 60 - 120*(1 - 0.5)/N + 42/N}, {40, 60 - 120*(1 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 1)), Rectangle(extent = DynamicSelect({{-40, 32.4}, {40, 15.6}}, {{-40, 60 - 120*(2 - 0.5)/N + 42/N}, {40, 60 - 120*(2 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 2)), Rectangle(extent = DynamicSelect({{-40, 8.4}, {40, -8.4}}, {{-40, 60 - 120*(3 - 0.5)/N + 42/N}, {40, 60 - 120*(3 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 3)), Rectangle(extent = DynamicSelect({{-40, -15.6}, {40, -32.4}}, {{-40, 60 - 120*(4 - 0.5)/N + 42/N}, {40, 60 - 120*(4 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 4 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 4)), Rectangle(extent = DynamicSelect({{-40, -39.6}, {40, -56.4}}, {{-40, 60 - 120*(5 - 0.5)/N + 42/N}, {40, 60 - 120*(5 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 5 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 5)), Rectangle(extent = DynamicSelect({{-40, -63.6}, {40, -80.4}}, {{-40, 60 - 120*(6 - 0.5)/N + 42/N}, {40, 60 - 120*(6 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 6 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 6)), Rectangle(extent = DynamicSelect({{-40, -87.6}, {40, -104.4}}, {{-40, 60 - 120*(7 - 0.5)/N + 42/N}, {40, 60 - 120*(7 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 7 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 7)), Rectangle(extent = DynamicSelect({{-40, -111.6}, {40, -128.4}}, {{-40, 60 - 120*(8 - 0.5)/N + 42/N}, {40, 60 - 120*(8 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 8 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 8)), Rectangle(extent = DynamicSelect({{-40, -135.6}, {40, -152.4}}, {{-40, 60 - 120*(9 - 0.5)/N + 42/N}, {40, 60 - 120*(9 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 9 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 9)), Rectangle(extent = DynamicSelect({{-40, -159.6}, {40, -176.4}}, {{-40, 60 - 120*(10 - 0.5)/N + 42/N}, {40, 60 - 120*(10 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 10 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 10)), Text(extent = {{-90, -66}, {90, -94}}, textString = DynamicSelect("", if Done then "done" elseif Step > 0 then "step " + String(Step) else "idle"), textColor = {37, 99, 235}), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
       end StepChain;
@@ -4644,7 +4644,7 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, -40}, {85, -40}}, color = {63, 63, 70}), Line(points = {{-10, -45}, {-10, 45}}, color = {161, 161, 170}), Line(points = {{-85, -25}, {-60, -20}, {-35, -5}, {-10, 10}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-10, 10}, {20, 22}, {50, 26}, {85, 27}}, color = {37, 99, 235}, thickness = 0.5, pattern = LinePattern.Dash), Line(points = {{-85, 28}, {85, 28}}, color = {63, 63, 70}, pattern = LinePattern.Dot), Text(extent = {{-80, 55}, {-20, 35}}, textString = "MPC"), Text(extent = {{15, 0}, {95, -30}}, textString = DynamicSelect("", String(Y, format = ".0f")), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end MPC;
 
-      model LinearMPC "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: nomosim's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)"
+      model LinearMPC "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: fabelica's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)"
         parameter Integer States = 1 "Number of the model's states";
         parameter Real A[States, States] = -0.1*identity(States) "The model: x' = A x + B (u - U0)";
         parameter Real B[States] = fill(0.1, States) "The model's input vector";
@@ -4727,7 +4727,7 @@ of the modeller. Increase nPorts to add an additional port.
       end LinearMPC;
     end Predictive;
 
-    package Learned "Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"
+    package Learned "Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"
       package Internal "What the learned controllers are made of"
         function squash "tanh(x), written through exp (the code export has no tanh), its argument held within -20..20"
           input Real x;
@@ -4802,7 +4802,7 @@ of the modeller. Increase nPorts to add an additional port.
         end MLPTraining;
       end Internal;
 
-      model MLPController "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+      model MLPController "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
         parameter Integer NIn = 1 "Number of observations, the elements of X";
         parameter Integer H1 = 8 "Neurons of the first hidden layer";
         parameter Integer H2 = 8 "Neurons of the second hidden layer";
@@ -4849,7 +4849,7 @@ of the modeller. Increase nPorts to add an additional port.
       // (a look, as Visualizers.FixedShape: no force, no torque)
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/Conveyor.scad", up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Conveyor.scad", up = {0, 0, 1})));
     end Conveyor;
 
     model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
@@ -4881,7 +4881,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(slide.frame_b, tip.frame_a);
       connect(tip.frame_b, frame_b);
       connect(drive.flange, slide.axis);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-74, 30}, {-68, -30}}, {{-74 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -30}}), lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-68, 5}, {30, -5}}, {{-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 5}, {30 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -5}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-80, -34}, {80, -56}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/Cylinder.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)}, up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-74, 30}, {-68, -30}}, {{-74 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -30}}), lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-68, 5}, {30, -5}}, {{-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 5}, {30 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -5}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-80, -34}, {80, -56}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Cylinder.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)}, up = {0, 0, 1})));
     end Cylinder;
 
     model Swivel "Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
@@ -4912,7 +4912,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(joint.frame_b, reach.frame_a);
       connect(reach.frame_b, frame_b);
       connect(drive.flange, joint.axis);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-50, 30}, {10, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-20, 0}, {70, 0}}, color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = {{62, 8}, {78, -8}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-38, 36}, {-20, 44}, {0, 36}}, color = {63, 63, 70}), Polygon(points = {{4, 32}, {-8, 34}, {-2, 42}, {4, 32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{20, 50}, {98, 28}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/Swivel.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "arm.frame_a", frame = "arm.frame_a", density = 2700)}, up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-50, 30}, {10, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-20, 0}, {70, 0}}, color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = {{62, 8}, {78, -8}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-38, 36}, {-20, 44}, {0, 36}}, color = {63, 63, 70}), Polygon(points = {{4, 32}, {-8, 34}, {-2, 42}, {4, 32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{20, 50}, {98, 28}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Swivel.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "arm.frame_a", frame = "arm.frame_a", density = 2700)}, up = {0, 0, 1})));
     end Swivel;
 
     model Gripper "Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's); it holds nothing yet"
@@ -4941,7 +4941,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(slide2.frame_b, jaw2.frame_a);
       connect(drive.flange, slide1.axis);
       connect(drive.flange, slide2.axis);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 50}, {-10, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, 45}, {60, 30}}, {{-10, 20 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, 5 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, -30}, {60, -45}}, {{-10, -5 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, -20 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/Gripper.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "jaw1.frame_a", frame = "jaw1.frame_a"), Part(name = "jaw2.frame_a", frame = "jaw2.frame_a")}, up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 50}, {-10, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, 45}, {60, 30}}, {{-10, 20 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, 5 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, -30}, {60, -45}}, {{-10, -5 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, -20 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Gripper.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "jaw1.frame_a", frame = "jaw1.frame_a"), Part(name = "jaw2.frame_a", frame = "jaw2.frame_a")}, up = {0, 0, 1})));
     end Gripper;
 
     model LinearAxis "Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
@@ -4970,7 +4970,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(slide.frame_b, top.frame_a);
       connect(top.frame_b, frame_b);
       connect(drive.flange, slide.axis);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700)}, up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700)}, up = {0, 0, 1})));
     end LinearAxis;
 
     model RotaryTable "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
@@ -4999,7 +4999,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(joint.frame_b, plate.frame_a);
       connect(joint.frame_b, frame_b);
       connect(drive.flange, joint.axis);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700)}, up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700)}, up = {0, 0, 1})));
     end RotaryTable;
   end Handling;
 
@@ -5022,7 +5022,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(a.ports[3], eq.A);
       connect(eq.B, b.ports[3]);
       connect(pos.y, eq.Position);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
     end Valve;
 
     model ControlValve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
@@ -5043,7 +5043,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(a.ports[3], eq.A);
       connect(eq.B, b.ports[3]);
       connect(pos.y, eq.Position);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
     end ControlValve;
 
     model AngleValve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
@@ -5064,7 +5064,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(a.ports[3], eq.A);
       connect(eq.B, b.ports[3]);
       connect(pos.y, eq.Position);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Opening characteristic", x = "Position in %", y = "Kv in m³/h at Δp 1 bar", curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608", "Equal %: pos.y, eq.m_flow*3.608"})));
     end AngleValve;
 
     model Pump "Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %"
@@ -5083,7 +5083,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(p75.B, b.ports[2]);
       connect(a.ports[3], p50.A);
       connect(p50.B, b.ports[3]);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Pump curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Pump curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
     end Pump;
 
     model DisplacementPump "Mass flow over the pressure it works against, at Speed 100, 50 and -50 % (StallPressure 10 bar)"
@@ -5102,7 +5102,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(p50.B, b.ports[2]);
       connect(a.ports[3], back50.A);
       connect(back50.B, b.ports[3]);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Displacement pump", x = "Pressure rise in bar", y = "Mass flow in kg/s", curves = {"100 %: (back.y - 1e5)/1e5, p100.m_flow", "50 %: (back.y - 1e5)/1e5, p50.m_flow", "-50 %: (back.y - 1e5)/1e5, back50.m_flow"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Displacement pump", x = "Pressure rise in bar", y = "Mass flow in kg/s", curves = {"100 %: (back.y - 1e5)/1e5, p100.m_flow", "50 %: (back.y - 1e5)/1e5, p50.m_flow", "-50 %: (back.y - 1e5)/1e5, back50.m_flow"})));
     end DisplacementPump;
 
     model Compressor "Compressor curve: pressure rise over mass flow of air at Speed 100, 75, 50 %"
@@ -5121,7 +5121,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(p75.B, b.ports[2]);
       connect(a.ports[3], p50.A);
       connect(p50.B, b.ports[3]);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Compressor curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Compressor curve", x = "Mass flow in kg/s", y = "Pressure rise in bar", curves = {"100 %: p100.m_flow, (back.y - 1e5)/1e5", "75 %: p75.m_flow, (back.y - 1e5)/1e5", "50 %: p50.m_flow, (back.y - 1e5)/1e5"})));
     end Compressor;
 
     model Orifice "Pressure drop over mass flow, for orifices of 40 and 60 mm in a 200 mm pipe"
@@ -5137,7 +5137,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(o40.B, b.ports[1]);
       connect(a.ports[2], o60.A);
       connect(o60.B, b.ports[2]);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Orifice", x = "Mass flow in kg/s", y = "Pressure drop in bar", curves = {"40 mm: -o40.A.m_flow, (back.y - 1e5)/1e5", "60 mm: -o60.A.m_flow, (back.y - 1e5)/1e5"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Orifice", x = "Mass flow in kg/s", y = "Pressure drop in bar", curves = {"40 mm: -o40.A.m_flow, (back.y - 1e5)/1e5", "60 mm: -o60.A.m_flow, (back.y - 1e5)/1e5"})));
     end Orifice;
 
     model StorageTank "Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20"
@@ -5152,28 +5152,28 @@ of the modeller. Increase nPorts to add an additional port.
       connect(vs.B, out.ports[1]);
       connect(lying.N[1], vl.A);
       connect(vl.B, out.ports[2]);
-      annotation(experiment(StopTime = 900, Interval = 5), __nomosim(preview(title = "Draining", x = "Time in s", y = "Level in m", curves = {"standing: time, standing.level", "lying: time, lying.level"})));
+      annotation(experiment(StopTime = 900, Interval = 5), __fabelica(preview(title = "Draining", x = "Time in s", y = "Level in m", curves = {"standing: time, standing.level", "lying: time, lying.level"})));
     end StorageTank;
 
     model StirredTankReactor "A batch: A and B (half each) react to C at 50 degC"
       inner Modelica.Fluid.System system;
       Process.Reactors.StirredTankReactor r(LevelStart = 50, TemperatureStart = 50, xA_Start = 0.5, xB_Start = 0.5, xI_Start = 0, PortHeights = {0, 0}, Q = 0, CatalystActivity = 100);
     equation
-      annotation(experiment(StopTime = 300, Interval = 1), __nomosim(preview(title = "Batch reaction", x = "Time in s", y = "Mass fraction", curves = {"A: time, r.xA", "B: time, r.xB", "C: time, r.xC"})));
+      annotation(experiment(StopTime = 300, Interval = 1), __fabelica(preview(title = "Batch reaction", x = "Time in s", y = "Mass fraction", curves = {"A: time, r.xA", "B: time, r.xB", "C: time, r.xC"})));
     end StirredTankReactor;
 
     model PumpDrive "A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s"
       inner Modelica.Fluid.System system;
       Automation.Drives.PumpDrive d(Run = time > 1 and time < 12, Speed = time < 7, LowSpeed = 40, Dir = false, TUp = 2, TDown = 2);
     equation
-      annotation(experiment(StopTime = 16, Interval = 0.05), __nomosim(preview(title = "Speed", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
+      annotation(experiment(StopTime = 16, Interval = 0.05), __fabelica(preview(title = "Speed", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
     end PumpDrive;
 
     model ValveDrive "A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close"
       inner Modelica.Fluid.System system;
       Automation.Drives.ValveDrive d(Open = time > 1 and time < 12, TOpen = 5, TClose = 8);
     equation
-      annotation(experiment(StopTime = 22, Interval = 0.05), __nomosim(preview(title = "Position", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
+      annotation(experiment(StopTime = 22, Interval = 0.05), __fabelica(preview(title = "Position", x = "Time in s", y = "Y in %", curves = {"Y: time, d.Y"})));
     end ValveDrive;
 
     model PIDController "A set point step to 50 on a lag of 10 s: a P controller (Kp 2) settles a third below, a PI controller (Tn 10 s) reaches it"
@@ -5186,7 +5186,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       10*der(pvP) = p.Y - pvP;
       10*der(pvPI) = pi.Y - pvPI;
-      annotation(experiment(StopTime = 60, Interval = 0.1), __nomosim(preview(title = "Set point step", x = "Time in s", y = "PV", curves = {"SP: time, sp", "P: time, pvP", "PI: time, pvPI"})));
+      annotation(experiment(StopTime = 60, Interval = 0.1), __fabelica(preview(title = "Set point step", x = "Time in s", y = "PV", curves = {"SP: time, sp", "P: time, pvP", "PI: time, pvPI"})));
     end PIDController;
 
     model TwoPointController "PV rising through the band around SP = 5 (Hysteresis 2) and falling back: off above 6, on again below 4"
@@ -5194,21 +5194,21 @@ of the modeller. Increase nPorts to add an additional port.
       Real pv = 10 - abs(time - 10) "PV: up to 10, down again";
       Automation.Control.TwoPointController c(SP = 5, PV = pv, Hysteresis = 2);
     equation
-      annotation(experiment(StopTime = 20, Interval = 0.02), __nomosim(preview(title = "Switching points", x = "PV", y = "Y in %", curves = {"Y: pv, c.Y"})));
+      annotation(experiment(StopTime = 20, Interval = 0.02), __fabelica(preview(title = "Switching points", x = "PV", y = "Y in %", curves = {"Y: pv, c.Y"})));
     end TwoPointController;
 
     model SplitRange "Both outputs over the input, with a dead band of 20 %"
       inner Modelica.Fluid.System system;
       Automation.Control.SplitRange s(U = 10*time, DeadBand = 20);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Split range", x = "U in %", y = "Y1, Y2 in %", curves = {"Y1: s.U, s.Y1", "Y2: s.U, s.Y2"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Split range", x = "U in %", y = "Y1, Y2 in %", curves = {"Y1: s.U, s.Y1", "Y2: s.U, s.Y2"})));
     end SplitRange;
 
     model Selector "The smaller of a constant and a falling signal: the second takes over as it passes the first"
       inner Modelica.Fluid.System system;
       Automation.Control.Selector s(U1 = 50, U2 = 100 - 10*time);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Selector (Min)", x = "Time in s", y = "U1, U2, Y", curves = {"U1: time, s.U1", "U2: time, s.U2", "Y: time, s.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Selector (Min)", x = "Time in s", y = "U1, U2, Y", curves = {"U1: time, s.U1", "U2: time, s.U2", "Y: time, s.Y"})));
     end Selector;
 
     model RatioStation "The output over the input for the ratios 0.5 and 2"
@@ -5216,7 +5216,7 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Control.RatioStation half(U = time, Ratio = 0.5);
       Automation.Control.RatioStation twice(U = time, Ratio = 2);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.1), __nomosim(preview(title = "Ratio", x = "U", y = "Y", curves = {"0.5: half.U, half.Y", "2: twice.U, twice.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.1), __fabelica(preview(title = "Ratio", x = "U", y = "Y", curves = {"0.5: half.U, half.Y", "2: twice.U, twice.Y"})));
     end RatioStation;
 
     model LeadLag "A step through a lead (TLead 10 s, TLag 5 s: it jumps to twice the step) and through a lag (TLead 0)"
@@ -5225,7 +5225,7 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Control.LeadLag lead(U = u, TLead = 10, TLag = 5);
       Automation.Control.LeadLag lag(U = u, TLead = 0, TLag = 5);
     equation
-      annotation(experiment(StopTime = 30, Interval = 0.05), __nomosim(preview(title = "Step response", x = "Time in s", y = "Y", curves = {"U: time, u", "lead: time, lead.Y", "lag: time, lag.Y"})));
+      annotation(experiment(StopTime = 30, Interval = 0.05), __fabelica(preview(title = "Step response", x = "Time in s", y = "Y", curves = {"U: time, u", "lead: time, lead.Y", "lag: time, lag.Y"})));
     end LeadLag;
 
     model DeadTime "A step and a ramp, 3 s later"
@@ -5233,7 +5233,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real u = if time > 1 then 1 + 0.2*(time - 1) else 0 "The input";
       Automation.Control.DeadTime d(U = u, T = 3);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Dead time 3 s", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, d.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Dead time 3 s", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, d.Y"})));
     end DeadTime;
 
     model SetpointRamp "A set point stepping up by 10 and back: followed at 2 a second up, 0.5 a second down"
@@ -5241,7 +5241,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real u = if time > 1 and time < 11 then 10 else 0 "The set point";
       Automation.Control.SetpointRamp r(U = u, RateUp = 2, RateDown = 0.5);
     equation
-      annotation(experiment(StopTime = 35, Interval = 0.05), __nomosim(preview(title = "Set point ramp", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, r.Y"})));
+      annotation(experiment(StopTime = 35, Interval = 0.05), __fabelica(preview(title = "Set point ramp", x = "Time in s", y = "U, Y", curves = {"U: time, u", "Y: time, r.Y"})));
     end SetpointRamp;
 
     model LookupTable1D "A table of four points, read linearly, in steps and by the nearer point; beyond its ends the linear one goes on, the others hold"
@@ -5251,7 +5251,7 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Control.LookupTable1D steps(U = u, X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}, Interpolation = Automation.Control.TableInterpolation.Previous, Extrapolation = Automation.Control.TableExtrapolation.Hold);
       Automation.Control.LookupTable1D near(U = u, X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}, Interpolation = Automation.Control.TableInterpolation.Nearest, Extrapolation = Automation.Control.TableExtrapolation.Hold);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Characteristic curve", x = "U", y = "Y", curves = {"linear: u, lin.Y", "steps: u, steps.Y", "nearest: u, near.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Characteristic curve", x = "U", y = "Y", curves = {"linear: u, lin.Y", "steps: u, steps.Y", "nearest: u, near.Y"})));
     end LookupTable1D;
 
     model LookupTable2D "A map of three by three points over its first input, for the second at 0, 50 and 100"
@@ -5261,7 +5261,7 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Control.LookupTable2D m50(U1 = u, U2 = 50, X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]);
       Automation.Control.LookupTable2D m100(U1 = u, U2 = 100, X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Characteristic map", x = "U1", y = "Y", curves = {"U2 = 0: u, m0.Y", "U2 = 50: u, m50.Y", "U2 = 100: u, m100.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Characteristic map", x = "U1", y = "Y", curves = {"U2 = 0: u, m0.Y", "U2 = 50: u, m50.Y", "U2 = 100: u, m100.Y"})));
     end LookupTable2D;
 
     model LimitSwitch "U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5)"
@@ -5269,7 +5269,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real u = 100 - 10*abs(time - 10) "U: up and down";
       Automation.Logic.LimitSwitch s(U = u, UpperLimit = 80, LowerLimit = 20, Hysteresis = 5);
     equation
-      annotation(experiment(StopTime = 20, Interval = 0.02), __nomosim(preview(title = "Switching points", x = "U", y = "Above, Below", curves = {"Above: u, s.Above", "Below: u, s.Below"})));
+      annotation(experiment(StopTime = 20, Interval = 0.02), __fabelica(preview(title = "Switching points", x = "U", y = "Above, Below", curves = {"Above: u, s.Above", "Below: u, s.Below"})));
     end LimitSwitch;
 
     model Latch "Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set"
@@ -5277,42 +5277,42 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Logic.Latch r(Set = time > 1 and time < 4 or time > 6 and time < 8, Reset = time > 3 and time < 5 or time > 7 and time < 9);
       Automation.Logic.Latch s(Set = time > 1 and time < 4 or time > 6 and time < 8, Reset = time > 3 and time < 5 or time > 7 and time < 9, ResetPriority = false);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Latch", x = "Time in s", y = "Signals", curves = {"Set: time, 6 + r.Set", "Reset: time, 4 + r.Reset", "Q, Reset wins: time, 2 + r.Q", "Q, Set wins: time, s.Q"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Latch", x = "Time in s", y = "Signals", curves = {"Set: time, 6 + r.Set", "Reset: time, 4 + r.Reset", "Q, Reset wins: time, 2 + r.Q", "Q, Set wins: time, s.Q"})));
     end Latch;
 
     model OnDelay "A pulse shorter than T (2 s) passes nothing; a longer one passes, its rise 2 s late"
       inner Modelica.Fluid.System system;
       Automation.Logic.OnDelay d(U = time > 1 and time < 2 or time > 4 and time < 9, T = 2);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "On delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "On delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
     end OnDelay;
 
     model OffDelay "A gap shorter than T (2 s) passes nothing; the fall after it 2 s late"
       inner Modelica.Fluid.System system;
       Automation.Logic.OffDelay d(U = time > 1 and time < 4 or time > 5 and time < 6, T = 2);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Off delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Off delay 2 s", x = "Time in s", y = "U, Y", curves = {"U: time, 2 + d.U", "Y: time, d.Y"})));
     end OffDelay;
 
     model Voter2oo3 "Three channels one after the other: Y from the second to the second last; Discrepancy while they disagree"
       inner Modelica.Fluid.System system;
       Automation.Logic.Voter2oo3 v(U1 = time > 1 and time < 9, U2 = time > 3 and time < 7, U3 = time > 5);
     equation
-      annotation(experiment(StopTime = 12, Interval = 0.02), __nomosim(preview(title = "Two out of three", x = "Time in s", y = "Signals", curves = {"U1: time, 8 + v.U1", "U2: time, 6 + v.U2", "U3: time, 4 + v.U3", "Y: time, 2 + v.Y", "Discrepancy: time, v.Discrepancy"})));
+      annotation(experiment(StopTime = 12, Interval = 0.02), __fabelica(preview(title = "Two out of three", x = "Time in s", y = "Signals", curves = {"U1: time, 8 + v.U1", "U2: time, 6 + v.U2", "U3: time, 4 + v.U3", "Y: time, 2 + v.Y", "Discrepancy: time, v.Discrepancy"})));
     end Voter2oo3;
 
     model EdgeDetector "Pulses of 1 s at U's rise and at its fall"
       inner Modelica.Fluid.System system;
       Automation.Logic.EdgeDetector e(U = time > 2 and time < 6);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Edges", x = "Time in s", y = "Signals", curves = {"U: time, 4 + e.U", "Rising: time, 2 + e.Rising", "Falling: time, e.Falling"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Edges", x = "Time in s", y = "Signals", curves = {"U: time, 4 + e.U", "Rising: time, 2 + e.Rising", "Falling: time, e.Falling"})));
     end EdgeDetector;
 
     model StepChain "Three steps: started at 1 s, on at 3 s and 5 s, done at 8 s"
       inner Modelica.Fluid.System system;
       Automation.Logic.StepChain c(N = 3, Start = time > 1 and time < 1.5, Reset = false, Transition = {time > 3, time > 5, time > 8});
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Step chain", x = "Time in s", y = "Step", curves = {"Step: time, c.Step", "Done: time, c.Done"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Step chain", x = "Time in s", y = "Step", curves = {"Step: time, c.Step", "Done: time, c.Done"})));
     end StepChain;
 
     model SensorLag "A step through one lag of 10 s, and through two of 10 s and 5 s (a sensor in a thermowell): the second starts slowly"
@@ -5321,14 +5321,14 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Instrumentation.SensorLag one(U = u, T1 = 10);
       Automation.Instrumentation.SensorLag two(U = u, Order = Automation.Instrumentation.LagOrder.Second, T1 = 10, T2 = 5);
     equation
-      annotation(experiment(StopTime = 60, Interval = 0.1), __nomosim(preview(title = "Step response", x = "Time in s", y = "U, Y", curves = {"U: time, u", "first order: time, one.Y", "second order: time, two.Y"})));
+      annotation(experiment(StopTime = 60, Interval = 0.1), __fabelica(preview(title = "Step response", x = "Time in s", y = "U, Y", curves = {"U: time, u", "first order: time, one.Y", "second order: time, two.Y"})));
     end SensorLag;
 
     model Transmitter "A measured value rising past both ends of its range 0..20, a wire break from 14 s to 17 s: the current held within 3.8 and 20.5 mA beyond the range, 0 mA in the break, Y holding its last good value"
       inner Modelica.Fluid.System system;
       Automation.Instrumentation.Transmitter t(U = time - 2, RangeLow = 0, RangeHigh = 20, WireBreak = time > 14 and time < 17, ShortCircuit = false);
     equation
-      annotation(experiment(StopTime = 24, Interval = 0.02), __nomosim(preview(title = "4-20 mA, a wire break", x = "Time in s", y = "Current in mA, Y", curves = {"U: time, t.U", "Current: time, t.Current", "Y: time, t.Y"})));
+      annotation(experiment(StopTime = 24, Interval = 0.02), __fabelica(preview(title = "4-20 mA, a wire break", x = "Time in s", y = "Current in mA, Y", curves = {"U: time, t.U", "Current: time, t.Current", "Y: time, t.Y"})));
     end Transmitter;
 
     model Noise "Noise of a standard deviation of 1 and a correlation time of 1 s, by two seeds"
@@ -5336,14 +5336,14 @@ of the modeller. Increase nPorts to add an additional port.
       Automation.Instrumentation.Noise a(U = 0, Seed = 1);
       Automation.Instrumentation.Noise b(U = 0, Seed = 2);
     equation
-      annotation(experiment(StopTime = 30, Interval = 0.05), __nomosim(preview(title = "Noise", x = "Time in s", y = "Y", curves = {"Seed 1: time, a.Y", "Seed 2: time, b.Y"})));
+      annotation(experiment(StopTime = 30, Interval = 0.05), __fabelica(preview(title = "Noise", x = "Time in s", y = "Y", curves = {"Seed 1: time, a.Y", "Seed 2: time, b.Y"})));
     end Noise;
 
     model Quantizer "The input from 0 to 100 through 3 bits: 8 steps, 100/7 apart"
       inner Modelica.Fluid.System system;
       Automation.Instrumentation.Quantizer q(U = 10*time, Bits = 3);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "3 bits", x = "U", y = "Y", curves = {"U: q.U, q.U", "Y: q.U, q.Y"})));
+      annotation(experiment(StopTime = 10, Interval = 0.01), __fabelica(preview(title = "3 bits", x = "U", y = "Y", curves = {"U: q.U, q.U", "Y: q.U, q.Y"})));
     end Quantizer;
 
     model LongPipe "A step of 60 K at the inlet of 100 m of DN 100 at 2 kg/s: its 0.79 m3 of water take 391 s through it; the step arrives then, spread the less, the more cells it is in"
@@ -5366,7 +5366,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(step.y, s100.T_in);
       connect(s100.ports[1], c100.A);
       connect(c100.B, out.ports[3]);
-      annotation(experiment(StopTime = 900, Interval = 2), __nomosim(preview(title = "A step through it", x = "Time in s", y = "Temperature in °C", curves = {"inlet: time, c50.TP[1]", "10 cells: time, c10.T", "50 cells: time, c50.T", "100 cells: time, c100.T"})));
+      annotation(experiment(StopTime = 900, Interval = 2), __fabelica(preview(title = "A step through it", x = "Time in s", y = "Temperature in °C", curves = {"inlet: time, c50.TP[1]", "10 cells: time, c10.T", "50 cells: time, c50.T", "100 cells: time, c100.T"})));
     end LongPipe;
 
     model CheckValve "Flow over the pressure difference A to B, for the opening pressures 0.05 and 0.2 bar: closed against the flow and up to it, opening over its band of 0.05 bar, then by its Kvs"
@@ -5382,7 +5382,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(c05.B, b.ports[1]);
       connect(a.ports[2], c20.A);
       connect(c20.B, b.ports[2]);
-      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "Check valve", x = "Δp in bar", y = "Mass flow in kg/s", curves = {"0.05 bar: (pa.y - 1e5)/1e5, c05.m_flow", "0.2 bar: (pa.y - 1e5)/1e5, c20.m_flow"})));
+      annotation(experiment(StopTime = 10, Interval = 0.01), __fabelica(preview(title = "Check valve", x = "Δp in bar", y = "Mass flow in kg/s", curves = {"0.05 bar: (pa.y - 1e5)/1e5, c05.m_flow", "0.2 bar: (pa.y - 1e5)/1e5, c20.m_flow"})));
     end CheckValve;
 
     model PressureReducer "Outlet pressure over the flow drawn, from 6 bar, SetPressure 3 bar, ProportionalBand 0.5 bar: within the band while it can, below it once fully open (its Kvs, 10, then limits the flow)"
@@ -5395,7 +5395,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(draw.y, b.m_flow_in);
       connect(a.ports[1], r.A);
       connect(r.B, b.ports[1]);
-      annotation(experiment(StopTime = 10, Interval = 0.01), __nomosim(preview(title = "Pressure reducer", x = "Mass flow in kg/s", y = "Outlet pressure in bar", curves = {"outlet: r.m_flow, r.PressureOut", "SetPressure: r.m_flow, r.SetPressure"})));
+      annotation(experiment(StopTime = 10, Interval = 0.01), __fabelica(preview(title = "Pressure reducer", x = "Mass flow in kg/s", y = "Outlet pressure in bar", curves = {"outlet: r.m_flow, r.PressureOut", "SetPressure: r.m_flow, r.SetPressure"})));
     end PressureReducer;
 
     model Filter "2 kg/s of water through a filter of Kvs 20 clogging by 1 per m3: its pressure loss e^(2V) times the clean one after V m3; cleaned at 400 s"
@@ -5406,14 +5406,14 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(a.ports[1], f.A);
       connect(f.B, b.ports[1]);
-      annotation(experiment(StopTime = 600, Interval = 1), __nomosim(preview(title = "Clogging and cleaning", x = "Time in s", y = "dP in bar, Clogging", curves = {"dP: time, f.dP", "Clogging: time, f.Clogging"})));
+      annotation(experiment(StopTime = 600, Interval = 1), __fabelica(preview(title = "Clogging and cleaning", x = "Time in s", y = "dP in bar, Clogging", curves = {"dP: time, f.dP", "Clogging: time, f.Clogging"})));
     end Filter;
 
     model Shaft "A shaft of 10 kg.m2 at 3000 1/min driven by 100 kW: its load dropped from 100 to 50 kW at 2 s, it speeds up (w^2 grows by 2*50 kW/J each second: 118.5 % at 6 s); the load raised to 120 kW, it slows down (111.5 % at 10 s)"
       inner Modelica.Fluid.System system;
       Process.Pumps.Shaft s(Drive = 100, Driven = 0, Load = if time < 2 then 100 else if time < 6 then 50 else 120);
     equation
-      annotation(experiment(StopTime = 10, Interval = 0.02), __nomosim(preview(title = "Speed under a changing load", x = "Time in s", y = "Speed in %, Surplus in kW", curves = {"Speed: time, s.Speed", "Surplus: time, s.Surplus"})));
+      annotation(experiment(StopTime = 10, Interval = 0.02), __fabelica(preview(title = "Speed under a changing load", x = "Time in s", y = "Speed in %, Surplus in kW", curves = {"Speed: time, s.Speed", "Surplus: time, s.Surplus"})));
     end Shaft;
 
     model HeatLoss "Two tanks of 90 l at 80 degC cooling to 20 degC through UA 20 and 50 W/K: exponentially, the time constant m*cp/UA 5.2 h and 2.1 h"
@@ -5428,7 +5428,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(la.Q, a.Q);
       connect(b.M[1], lb.M);
       connect(lb.Q, b.Q);
-      annotation(experiment(StopTime = 86400, Interval = 300), __nomosim(preview(title = "Cooling", x = "Time in h", y = "Temperature in °C", curves = {"UA 20 W/K: hours, a.T", "UA 50 W/K: hours, b.T"})));
+      annotation(experiment(StopTime = 86400, Interval = 300), __fabelica(preview(title = "Cooling", x = "Time in h", y = "Temperature in °C", curves = {"UA 20 W/K: hours, a.T", "UA 50 W/K: hours, b.T"})));
     end HeatLoss;
 
     model WallCapacity "A jacket's 10 kW for 10 min into a wall of 200 kg of steel, through it into 100 kg of water: the wall warms first, the water later, and on after the heat is off"
@@ -5438,7 +5438,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(t.M[1], w.M);
       connect(w.Q, t.Q);
-      annotation(experiment(StopTime = 1500, Interval = 2), __nomosim(preview(title = "Heating through a wall", x = "Time in s", y = "Temperature in °C", curves = {"wall: time, w.T", "contents: time, t.T"})));
+      annotation(experiment(StopTime = 1500, Interval = 2), __fabelica(preview(title = "Heating through a wall", x = "Time in s", y = "Temperature in °C", curves = {"wall: time, w.T", "contents: time, t.T"})));
     end WallCapacity;
 
     model Radiator "Heat output over the supply temperature at its nominal flow (Qn 2 kW at 75/65/20 degC), the room at 20 degC, for the exponents 1.3 and 1.0: Qn both at 75 degC"
@@ -5456,7 +5456,7 @@ of the modeller. Increase nPorts to add an additional port.
       connect(r13.B, out.ports[1]);
       connect(s10.ports[1], r10.A);
       connect(r10.B, out.ports[2]);
-      annotation(experiment(StopTime = 7200, Interval = 20), __nomosim(preview(title = "Heat output", x = "Supply in °C", y = "Q in kW", curves = {"n 1.3: r13.TSupply, r13.Q", "n 1.0: r10.TSupply, r10.Q"})));
+      annotation(experiment(StopTime = 7200, Interval = 20), __fabelica(preview(title = "Heat output", x = "Supply in °C", y = "Q in kW", curves = {"n 1.3: r13.TSupply, r13.Q", "n 1.0: r10.TSupply, r10.Q"})));
     end Radiator;
 
     model Room "A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h"
@@ -5464,7 +5464,7 @@ of the modeller. Increase nPorts to add an additional port.
       Real hours = time/3600 "Time in h";
       Thermal.Room r(C = 2000, UA = 100, TemperatureStart = 0, Q = if time < 43200 then 2 else 0, QGains = 0, TOutside = 0);
     equation
-      annotation(experiment(StopTime = 172800, Interval = 600), __nomosim(preview(title = "Heating and cooling", x = "Time in h", y = "Temperature in °C", curves = {"room: hours, r.T"})));
+      annotation(experiment(StopTime = 172800, Interval = 600), __fabelica(preview(title = "Heating and cooling", x = "Time in h", y = "Temperature in °C", curves = {"room: hours, r.T"})));
     end Room;
 
     model BufferTank "Charging 500 l at 40 degC from the top with water of 70 degC, 0.1 kg/s (12.5 kW): the warm layer grows downwards, the bottom stays cold until the front reaches it"
@@ -5476,7 +5476,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(src.ports[1], t.B);
       connect(t.A, out.ports[1]);
-      annotation(experiment(StopTime = 7200, Interval = 60), __nomosim(preview(title = "Charging from the top", x = "Time in h", y = "Temperature in °C", curves = {"top: hours, t.TTop", "middle: hours, t.T[5]", "bottom: hours, t.TBottom"})));
+      annotation(experiment(StopTime = 7200, Interval = 60), __fabelica(preview(title = "Charging from the top", x = "Time in h", y = "Temperature in °C", curves = {"top: hours, t.TTop", "middle: hours, t.T[5]", "bottom: hours, t.TBottom"})));
     end BufferTank;
 
     model CombinedHeatPower "A start with its return at 50 degC, 0.15 kg/s: the load rises over 10 min, the engine warms to its thermostat first, then its heat reaches the water; stopped after 1 h, the fuel is cut at once"
@@ -5488,7 +5488,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(src.ports[1], c.A);
       connect(c.B, out.ports[1]);
-      annotation(experiment(StopTime = 4800, Interval = 10), __nomosim(preview(title = "Start and stop", x = "Time in min", y = "Power in kW", curves = {"electric: minutes, c.P", "heat to the water: minutes, c.Q", "fuel: minutes, c.Fuel"})));
+      annotation(experiment(StopTime = 4800, Interval = 10), __fabelica(preview(title = "Start and stop", x = "Time in min", y = "Power in kW", curves = {"electric: minutes, c.P", "heat to the water: minutes, c.Q", "fuel: minutes, c.Fuel"})));
     end CombinedHeatPower;
 
     model WoodStove "Three hours of fire, its water jacket at 60 degC (0.2 kg/s): the body warms over an hour, the water gets its 6 kW and the room its 4 kW; then the embers"
@@ -5500,7 +5500,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(src.ports[1], s.A);
       connect(s.B, out.ports[1]);
-      annotation(experiment(StopTime = 18000, Interval = 60), __nomosim(preview(title = "A fire and its embers", x = "Time in h", y = "Power in kW", curves = {"fire: hours, s.Firepower", "to the water: hours, s.QWater", "to the room: hours, s.QRoom"})));
+      annotation(experiment(StopTime = 18000, Interval = 60), __fabelica(preview(title = "A fire and its embers", x = "Time in h", y = "Power in kW", curves = {"fire: hours, s.Firepower", "to the water: hours, s.QWater", "to the room: hours, s.QRoom"})));
     end WoodStove;
 
     model HeatPump "Its heat and power over the air's temperature, -10 to 15 degC, the heating water in at 30 degC, 0.54 kg/s (some 35 degC out): its map, the datasheet's 11.2 kW at 3.05 kW at A2/W35"
@@ -5511,7 +5511,7 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(src.ports[1], hp.A);
       connect(hp.B, out.ports[1]);
-      annotation(experiment(StopTime = 2500, Interval = 5), __nomosim(preview(title = "Over the air's temperature", x = "Air temperature in °C", y = "Power in kW", curves = {"heat: hp.TAir, hp.Q", "electric: hp.TAir, hp.P"})));
+      annotation(experiment(StopTime = 2500, Interval = 5), __fabelica(preview(title = "Over the air's temperature", x = "Air temperature in °C", y = "Power in kW", curves = {"heat: hp.TAir, hp.Q", "electric: hp.TAir, hp.P"})));
     end HeatPump;
 
     model CombustionChamber "Air of 1 kg/s at 20 degC through it, the burner's heat rising to 1000 kW: its outlet temperature"
@@ -5522,8 +5522,8 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       connect(air.ports[1], cc.A);
       connect(cc.B, out.ports[1]);
-      annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
     end CombustionChamber;
   end Previews;
   annotation(version = "0.2.15", uses(Modelica(version = "4.1.0")));
-end Nomosim;
+end Fabelica;

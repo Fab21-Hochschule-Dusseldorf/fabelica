@@ -679,7 +679,7 @@ export const Schematic = memo(function Schematic() {
   // each single step, not every 250 ms)
   const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null)), going = useS((s) => !!s.mo && !s.mo.done && !s.mo.paused);
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
-  // (what is wrong at which part: rumoca's check, nomosim's look at the diagram, a run's errors
+  // (what is wrong at which part: rumoca's check, fabelica's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
   const problems = useProblems();
   const marks = useMemo(() => {
@@ -1043,7 +1043,7 @@ export const Schematic = memo(function Schematic() {
       drag.current = { k: "shape", kind: tool.kind, start: g, end: g, base: items };
     } else if (tool.k === "place") {
       const it = placed(tool.item, g), why = placeable(items, it);
-      if (why) return void (useS.setState({ tool: { k: "select" } }), message(why, { title: "nomosim" }));
+      if (why) return void (useS.setState({ tool: { k: "select" } }), message(why, { title: "fabelica" }));
       commit([...items, it]);
     } else if (tool.k === "paste") {
       const out = pasteNamed.map((it) => shifted(it, g[0], g[1])); // (here, selected)
@@ -1400,7 +1400,7 @@ export const Schematic = memo(function Schematic() {
     await loadSymbols([item]);
     if (moDoc) usedMo(name);
     const now = useS.getState().items, it = placed(item, at), why = placeable(now, it);
-    if (why) return void message(why, { title: "nomosim" });
+    if (why) return void message(why, { title: "fabelica" });
     commit([...now, it], [now.length]);
   };
   // the quick search: a double-click on an empty spot, a part found by
@@ -1671,7 +1671,7 @@ function placeable(items: Item[], it: Item): string | null {
     : null;
 }
 
-export const CLASS_DRAG = "application/x-nomosim-class";
+export const CLASS_DRAG = "application/x-fabelica-class";
 
 /** SPICE parts the quick search offers before anything is typed. */
 const COMMON = ["res", "cap", "ind", "voltage", "current", "diode", "npn", "nmos", "opamp2"];

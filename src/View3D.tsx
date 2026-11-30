@@ -32,7 +32,7 @@ const changed = (now: Item[], base: Item[]) => now !== base && JSON.stringify(no
 /** A commit of the 3D view's, made of the document's items `base` (before a pick, or in its window of
  *  its own: its copy): done where the document has them still, else said (not an edit lost). */
 export function commitOn(a: { base: Item[]; items: Item[]; sel: number[] }) {
-  if (changed(useS.getState().items, a.base)) return void message(CHANGED, { title: "nomosim" });
+  if (changed(useS.getState().items, a.base)) return void message(CHANGED, { title: "fabelica" });
   commit(a.items, a.sel);
 }
 /** The model's look made, in the document's window: its file beside the model and the model's
@@ -787,7 +787,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
               <button key={v} type="button" onClick={() => toView.current(v)} title={title} className={BUTTON}>{label}</button>
             ))}
             {!compact && !detached && diagramView && <button type="button" onClick={() => useS.setState({ only3d: !only3d })} title={only3d ? "The diagram beside the 3D view again" : "The 3D view alone, in the diagram's place"} className={BUTTON}>{only3d ? "Diagram too" : "3D only"}</button>}
-            {!compact && !detached && <button type="button" onClick={() => void invoke("view3d_window", { title: `${path?.split(/[\\/]/).pop() ?? "nomosim"} — 3D` }).catch((e) => setSaid((had) => [...had, String(e)]))} title="The 3D view in a window of its own (another screen, its own size; closed, it comes back here)" className={BUTTON}>Own window ↗</button>}
+            {!compact && !detached && <button type="button" onClick={() => void invoke("view3d_window", { title: `${path?.split(/[\\/]/).pop() ?? "fabelica"} — 3D` }).catch((e) => setSaid((had) => [...had, String(e)]))} title="The 3D view in a window of its own (another screen, its own size; closed, it comes back here)" className={BUTTON}>Own window ↗</button>}
           </div>
           <button type="button" onClick={() => setUp({ doc, z: !zUp })} title="Which axis of the model's world is up (as its World's gravity n says; MSL's examples: y)"
             className={`absolute right-2 top-2 ${BUTTON}`}>{zUp ? "z up" : "y up"}</button>
@@ -820,7 +820,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       {/* (nothing of a look, its bodies drawn as blocks: why, not a riddle of cubes) */}
       {run !== null && !drawable && sticks.length > 0 && !note && !said.length && (
         <div className="pointer-events-none absolute bottom-2 left-2 max-w-[70%] text-2xs text-text-tertiary">
-          Its bodies drawn as blocks: their MultiBody parts draw nothing of their own (animation = false), and no class of them has a look (__nomosim(shape3d(…))).
+          Its bodies drawn as blocks: their MultiBody parts draw nothing of their own (animation = false), and no class of them has a look (__fabelica(shape3d(…))).
         </div>
       )}
       {note && (

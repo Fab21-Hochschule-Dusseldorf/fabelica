@@ -10,7 +10,7 @@ Right-click the connection of an analog signal from an output to an input (a blu
 - **Analysis point: Output measurement (y)**: an output, the signal there;
 - **Analysis point: Loop transfer, opened here (L)**: the loop opened at this connection, for its loop transfer, gain and phase margins and sensitivity peak.
 
-The connection gets a badge, **u**, **y** or **L** (a loop's line broken either side of it). Choose the same item again, or **Remove analysis point**, to take it away. The points are saved with the diagram, in the connection's annotation (`__nomosim(analysis = "loop")`). A binary signal is not linearized.
+The connection gets a badge, **u**, **y** or **L** (a loop's line broken either side of it). Choose the same item again, or **Remove analysis point**, to take it away. The points are saved with the diagram, in the connection's annotation (`__fabelica(analysis = "loop")`). A binary signal is not linearized.
 
 Open the panel: **Linear analysis…** in the same menu (or in the menu of an empty spot), or the bottom panel's **Linear analysis** tab (++cmd+l++).
 
@@ -40,7 +40,7 @@ The model linearized is the diagram as it is now, edits since the run included.
 
 Choose the channel, input → output, in the list at the top right, and a tab:
 
-- **Bode**: magnitude in dB and phase in degrees over ω in rad/s. For a loop (**L**) the line above gives its gain margin, phase margin (each with its frequency) and Ms, the peak of the sensitivity; Ms above 2 is marked as little robustness. nomosim takes the loop as negative feedback.
+- **Bode**: magnitude in dB and phase in degrees over ω in rad/s. For a loop (**L**) the line above gives its gain margin, phase margin (each with its frequency) and Ms, the peak of the sensitivity; Ms above 2 is marked as little robustness. fabelica takes the loop as negative feedback.
 - **Step**: the linear model's response to a unit step of the input, as a deviation from the operating point, with the steady gain.
 - **Nyquist**: the frequency response in the complex plane.
 - **Poles & zeros**: × the model's poles, ○ the channel's zeros; left of the axis is stable. Point at one for its value.
@@ -55,7 +55,7 @@ A channel that has no effect at the operating point (an actuator at its stop, a 
 
 ### Dead times
 
-A **DeadTime** block in the diagram is kept as what it is. Its output answers nothing at once, so nomosim cuts it open for the linearization and closes it again in the analysis:
+A **DeadTime** block in the diagram is kept as what it is. Its output answers nothing at once, so fabelica cuts it open for the linearization and closes it again in the analysis:
 
 - **Bode**, **Nyquist**, a loop's margins and the **Step** response have the dead time as it is: the phase falls by ω·T on and on, the step's answer begins T late. That holds for a dead time in a feedback too.
 - **Poles & zeros**, **Modes**, **Matrices** and a LinearMPC's model need a model of finitely many states: there a Padé approximant of order 3 stands in the dead time's place, with three states named after the block, `dead (Padé 1)` to `(Padé 3)`. It is right in phase up to some 3/T rad/s; its poles and zeros are among those shown.

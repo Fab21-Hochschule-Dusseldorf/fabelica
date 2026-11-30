@@ -1,5 +1,5 @@
 //! modelica.rs's tests: its parser and writer, its symbols, its runs; and, the larger part, the
-//! Nomosim library's blocks and the examples against what they are to do.
+//! Fabelica library's blocks and the examples against what they are to do.
 use super::*;
 
 const TANK: &str = include_str!("../../../examples/TankWithPlc.mo");
@@ -69,7 +69,7 @@ fn pins_of_a_diagram() {
     }
 }
 
-/// Each connection's ends lie on the pins it names, in every example of the Nomosim library: placements,
+/// Each connection's ends lie on the pins it names, in every example of the Fabelica library: placements,
 /// orientations, sizes and the symbols' pins agree.
 /// An unsaved diagram's own classes have their symbols: the pendulum example opened from the start
 /// page, in no folder, its cart and controller written inside it; the MSL's are still found after them.
@@ -80,7 +80,7 @@ fn a_diagram_s_own_classes_have_symbols() {
     let lib = MoLib::for_dir(None, &[]);
     assert!(lib.symbol_in("InvertedPendulum", "CartPendulum").is_none());
     let lib = lib.with_text(&raw);
-    for n in ["CartPendulum", "SwingUpAndBalance", "Modelica.Blocks.Sources.Constant", "Nomosim.Interfaces.RealOutput"] {
+    for n in ["CartPendulum", "SwingUpAndBalance", "Modelica.Blocks.Sources.Constant", "Fabelica.Interfaces.RealOutput"] {
         assert!(lib.symbol_in("InvertedPendulum", n).is_some(), "{n}");
     }
     assert_eq!(lib.symbol_in("InvertedPendulum", "CartPendulum").unwrap().pins.len(), 6);
@@ -145,12 +145,12 @@ fn icons_carry_their_dynamic_graphics() {
     let lib = MoLib::for_dir(None, &[]);
     let bare = |e: &str| e.split_whitespace().collect::<String>();
     // (the tank's level: a fill whose extent follows level/ShellLength, in symbol coordinates by m)
-    let tank = lib.symbol("Nomosim.Process.Vessels.StorageTank").unwrap();
+    let tank = lib.symbol("Fabelica.Process.Vessels.StorageTank").unwrap();
     let fill = tank.mo.iter().find(|s| s.dynamic.iter().any(|(a, _)| a == "extent")).expect("the level's fill");
     assert_eq!((fill.k, fill.p.len(), fill.m.map(|m| (m[0], m[3]))), ("rect", 4, Some((0.8, -0.8))));
     assert!(fill.dynamic.iter().any(|(_, e)| bare(e).contains("level/Height")), "{:?}", fill.dynamic);
     // (the valve's position: an empty text until a run says it; its halves green when open)
-    let v = lib.symbol("Nomosim.Process.Valves.ControlValve").unwrap();
+    let v = lib.symbol("Fabelica.Process.Valves.ControlValve").unwrap();
     assert!(v.mo.iter().any(|s| s.k == "text" && s.text.is_empty() && s.dynamic.iter().any(|(a, e)| a == "textString" && bare(e).contains("String(Position"))));
     assert!(v.mo.iter().filter(|s| s.dynamic.iter().any(|(a, _)| a == "fillColor")).count() == 2);
     // (its ports N and measuring points M: vectors as many as their sizes say, along its walls
@@ -165,7 +165,7 @@ fn icons_carry_their_dynamic_graphics() {
     let el: Vec<_> = tank.mo.iter().filter(|s| s.pin == "N").collect();
     assert!(!el.is_empty() && el.iter().all(|s| s.p.iter().all(|v| v.abs() <= 8.001)), "an element's look about the origin: {el:?}");
     // (a drive's run times: inputs with presets, the properties' placeholders)
-    let d = lib.symbol("Nomosim.Automation.Drives.ValveDrive").unwrap();
+    let d = lib.symbol("Fabelica.Automation.Drives.ValveDrive").unwrap();
     let start = |n: &str| d.pins.iter().find(|p| p.name == n).map(|p| (p.start.clone(), p.dir.clone())).unwrap();
     assert_eq!((start("TOpen"), start("Open"), start("Y")), (("10".to_string(), "in".to_string()), (String::new(), "in".to_string()), (String::new(), "out".to_string())));
 }
@@ -173,22 +173,22 @@ fn icons_carry_their_dynamic_graphics() {
 #[test]
 fn symbols_have_domains() {
     let lib = MoLib::for_dir(None, &[]);
-    let v = lib.symbol("Nomosim.Process.Valves.ControlValve").unwrap();
+    let v = lib.symbol("Fabelica.Process.Valves.ControlValve").unwrap();
     let dom = |n: &str| v.pins.iter().find(|p| p.name == n).map(|p| (p.x, p.y, p.domain.clone()));
     assert_eq!(dom("A"), Some((-80, 0, "fluid".into())));
     assert_eq!(dom("B"), Some((80, 0, "fluid".into())));
     assert_eq!(dom("Position"), Some((0, -64, "real".into())));
     assert!(v.mo.iter().any(|s| s.k == "poly") && v.mo.iter().any(|s| s.text == "%name"));
-    let pump = lib.symbol("Nomosim.Process.Pumps.Pump").unwrap();
+    let pump = lib.symbol("Fabelica.Process.Pumps.Pump").unwrap();
     assert_eq!(pump.pins.iter().find(|p| p.name == "Speed").map(|p| p.domain.as_str()), Some("real"));
-    let input = lib.symbol("Nomosim.Interfaces.RealInput").unwrap();
+    let input = lib.symbol("Fabelica.Interfaces.RealInput").unwrap();
     assert_eq!((input.pins.len(), input.pins[0].domain.as_str()), (1, "real"));
     assert!(!input.mo.is_empty(), "a connector draws its own icon");
-    assert!(lib.symbol("Nomosim.Nothing").is_none());
+    assert!(lib.symbol("Fabelica.Nothing").is_none());
     assert_eq!(v.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["Characteristic", "Kvs", "Kv0", "CharacteristicPoints"], "its parameters");
     let classes = lib.classes();
-    assert!(classes.iter().any(|c| c.0 == "Nomosim.Process.Pumps.Pump" && c.2 == "model") && classes.iter().any(|c| c.0 == "Nomosim.Interfaces.BooleanInput" && c.2 == "signal"));
-    assert!(!classes.iter().any(|c| c.0 == "Nomosim.Interfaces.FluidPort" || c.0 == "Nomosim"));
+    assert!(classes.iter().any(|c| c.0 == "Fabelica.Process.Pumps.Pump" && c.2 == "model") && classes.iter().any(|c| c.0 == "Fabelica.Interfaces.BooleanInput" && c.2 == "signal"));
+    assert!(!classes.iter().any(|c| c.0 == "Fabelica.Interfaces.FluidPort" || c.0 == "Fabelica"));
 }
 
 #[test]
@@ -205,8 +205,8 @@ fn edits_touch_only_their_statement() {
     let out = write(&items).unwrap();
     let changed: Vec<(&str, &str)> = TANK.lines().zip(out.lines()).filter(|(a, b)| a != b).collect();
     assert_eq!(changed.len(), 3, "{changed:#?}");
-    assert!(out.contains("Nomosim.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) \"Feed at 3 bar, 60 degC\" annotation(Placement(transformation(origin = {-102, 30}, extent = {{-10, -10}, {10, 10}})));"), "{out}");
-    assert!(out.contains("Nomosim.Process.Valves.ControlValve v101(Kvs = 4) annotation"));
+    assert!(out.contains("Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) \"Feed at 3 bar, 60 degC\" annotation(Placement(transformation(origin = {-102, 30}, extent = {{-10, -10}, {10, 10}})));"), "{out}");
+    assert!(out.contains("Fabelica.Process.Valves.ControlValve v101(Kvs = 4) annotation"));
     assert!(out.contains("connect(feed.A, v101.A) annotation(Line(points = {{-92, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));"));
     assert_eq!(write(&load(&out)).unwrap(), out);
 }
@@ -214,20 +214,20 @@ fn edits_touch_only_their_statement() {
 #[test]
 fn new_items_go_where_they_belong() {
     let mut items = load(TANK);
-    items.push(Item::Sym { sym: "Nomosim.Process.Valves.ControlValve".into(), x: 0, y: 160, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "v103".into())]), extra: vec![] });
+    items.push(Item::Sym { sym: "Fabelica.Process.Valves.ControlValve".into(), x: 0, y: 160, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "v103".into())]), extra: vec![] });
     items.push(Item::Conn { a: "v102.B".into(), b: "v103.A".into(), p: vec![480, 80, 480, 160], extra: vec![], ap: String::new() });
     let out = write(&items).unwrap();
-    let v103 = out.find("Nomosim.Process.Valves.ControlValve v103 annotation(Placement(transformation(origin = {0, -20}, extent = {{-10, -10}, {10, 10}})));").expect("component written");
+    let v103 = out.find("Fabelica.Process.Valves.ControlValve v103 annotation(Placement(transformation(origin = {0, -20}, extent = {{-10, -10}, {10, 10}})));").expect("component written");
     let conn = out.find("connect(v102.B, v103.A) annotation(Line(points = {{60, -10}, {60, -20}}));").expect("connection written");
     assert!(v103 < out.find("equation").unwrap() && conn > out.rfind("connect(pump_ACT.IsRunning").unwrap() && conn < out.find("annotation(experiment").unwrap());
     let again = load(&out);
     assert_eq!(again.iter().filter(|i| matches!(i, Item::Sym { .. })).count(), 19);
     assert_eq!(write(&again).unwrap(), out);
     // a model without equations gets a section
-    let bare = "model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nend M;\n";
+    let bare = "model M\n  Fabelica.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nend M;\n";
     let mut items = load(bare);
     items.push(Item::Conn { a: "p.A".into(), b: "p.B".into(), p: vec![], extra: vec![], ap: String::new() });
-    assert_eq!(write(&items).unwrap(), "model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(p.A, p.B);\nend M;\n");
+    assert_eq!(write(&items).unwrap(), "model M\n  Fabelica.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(p.A, p.B);\nend M;\n");
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn renames_and_duplicates() {
     let c = items.iter().find(|i| matches!(i, Item::Conn { .. })).unwrap().clone();
     items.push(c);
     let out = write(&items).unwrap();
-    assert!(out.contains(r#"Nomosim.Interfaces.RealInput V101_SET(start = 100, min = 0, max = 100) "PLC: V101 position set point in %" annotation"#), "a rename keeps the modifiers and the description");
+    assert!(out.contains(r#"Fabelica.Interfaces.RealInput V101_SET(start = 100, min = 0, max = 100) "PLC: V101 position set point in %" annotation"#), "a rename keeps the modifiers and the description");
     // (and a connection renamed with it keeps its line as written)
     let mut items2 = load(TANK);
     for it in items2.iter_mut() {
@@ -257,7 +257,7 @@ fn renames_and_duplicates() {
         }
     }
     assert!(write(&items2).unwrap().contains("connect(V101_Y, drive.Value) annotation(Line(points = {{-87.75, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));"));
-    let u1 = out.find("Nomosim.Interfaces.RealInput U1(start = 100, min = 0, max = 100) annotation(Placement(transformation(origin = {-67.75, 51.125}, extent = {{-2, -2}, {2, 2}})));").expect("the duplicate is declared");
+    let u1 = out.find("Fabelica.Interfaces.RealInput U1(start = 100, min = 0, max = 100) annotation(Placement(transformation(origin = {-67.75, 51.125}, extent = {{-2, -2}, {2, 2}})));").expect("the duplicate is declared");
     assert!(u1 < out.find("equation").unwrap());
     assert!(out.trim_end().ends_with("end TankWithPlc;") && out.matches("connect(water.A").count() == 1, "nothing after the end, no connection twice");
 }
@@ -267,7 +267,7 @@ fn refuses_what_it_cannot_write() {
     let mut items = load(TANK);
     items.push(Item::Wire { x1: 0, y1: 0, x2: 16, y2: 0 });
     assert!(write(&items).is_err());
-    let mut items = load(NOMOSIM_LIB);
+    let mut items = load(FABELICA_LIB);
     items.push(Item::Conn { a: "a.p".into(), b: "b.p".into(), p: vec![], extra: vec![], ap: String::new() });
     assert!(write(&items).is_err(), "a package has no place for it");
 }
@@ -287,7 +287,7 @@ fn blocks_hide_no_connections() {
 /// An input's start worked out: arithmetic yes, a parameter's name no (refused, not 0).
 #[test]
 fn input_starts_are_worked_out() {
-    let sym = |m: &str| Item::Sym { sym: "Nomosim.Interfaces.RealInput".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "T_set".into()), ("Modifiers".into(), m.into())]), extra: vec![] };
+    let sym = |m: &str| Item::Sym { sym: "Fabelica.Interfaces.RealInput".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "T_set".into()), ("Modifiers".into(), m.into())]), extra: vec![] };
     assert_eq!(signals(&[sym("start = 273.15 + 60, min = 0")]).unwrap()[0].1, 333.15);
     assert!(signals(&[sym("start = T_nom")]).is_err_and(|e| e.contains("T_nom")));
 }
@@ -295,18 +295,18 @@ fn input_starts_are_worked_out() {
 #[test]
 fn odd_files() {
     // a byte order mark; elements after the equations; an extent that is no round number
-    let src = "\u{feff}model M\n  Nomosim.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-1.4, -1.4}, {1.4, 1.4}})));\nequation\n  connect(p.port_a, p.port_b);\nprotected\n  Real x;\nend M;\n";
+    let src = "\u{feff}model M\n  Fabelica.Process.Pumps.Pump p annotation(Placement(transformation(extent = {{-1.4, -1.4}, {1.4, 1.4}})));\nequation\n  connect(p.port_a, p.port_b);\nprotected\n  Real x;\nend M;\n";
     let mut items = load(src);
     assert_eq!(items.iter().filter(|i| matches!(i, Item::Sym { .. })).count(), 1);
     if let Item::Sym { x, .. } = items.iter_mut().find(|i| matches!(i, Item::Sym { .. })).unwrap() {
         *x += 16;
     }
-    items.push(Item::Sym { sym: "Nomosim.Process.Pumps.Pump".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "q".into())]), extra: vec![] });
+    items.push(Item::Sym { sym: "Fabelica.Process.Pumps.Pump".into(), x: 0, y: 0, rot: "R0".into(), attrs: BTreeMap::from([("InstName".into(), "q".into())]), extra: vec![] });
     items.push(Item::Conn { a: "p.port_b".into(), b: "q.port_a".into(), p: vec![], extra: vec![], ap: String::new() });
     let out = write(&items).unwrap();
     assert!(out.contains("transformation(origin = {2, 0}, extent = {{-1.4, -1.4}, {1.4, 1.4}})"), "{out}");
     // (a new component among the public ones, not in the protected section at the end)
-    assert!(out.contains("{1.4, 1.4}})));\n  Nomosim.Process.Pumps.Pump q annotation") && out.contains("  connect(p.port_a, p.port_b);\n  connect(p.port_b, q.port_a);\nprotected\n  Real x;\nend M;"), "{out}");
+    assert!(out.contains("{1.4, 1.4}})));\n  Fabelica.Process.Pumps.Pump q annotation") && out.contains("  connect(p.port_a, p.port_b);\n  connect(p.port_b, q.port_a);\nprotected\n  Real x;\nend M;"), "{out}");
     assert_eq!(decode(b"model M \"Gr\xf6\xdfe\" end M;"), "model M \"Größe\" end M;");
 }
 
@@ -316,10 +316,10 @@ fn odd_files() {
 /// connectors, its icon; listed once; a library's example run as the library has it.
 #[test]
 fn opens_a_class_alone() {
-    let f = class_file("Nomosim.Process.Vessels.StorageTank", None, &[], "").unwrap();
+    let f = class_file("Fabelica.Process.Vessels.StorageTank", None, &[], "").unwrap();
     let text = std::fs::read_to_string(&f).unwrap();
-    assert!(text.starts_with("within Nomosim.Process.Vessels;\nmodel StorageTank \"Storage tank") && text.ends_with("\nend StorageTank;\n") && text.contains("\n  parameter Real Volume(unit = \"m3\") = 1.0"), "{text}");
-    assert_eq!(scope_of(&text), "Nomosim.Process.Vessels.StorageTank");
+    assert!(text.starts_with("within Fabelica.Process.Vessels;\nmodel StorageTank \"Storage tank") && text.ends_with("\nend StorageTank;\n") && text.contains("\n  parameter Real Volume(unit = \"m3\") = 1.0"), "{text}");
+    assert_eq!(scope_of(&text), "Fabelica.Process.Vessels.StorageTank");
     let dir = f.parent();
     let parts: Vec<String> = load(&text).iter().filter_map(|it| if let Item::Sym { attrs, .. } = it { attrs.get("InstName").cloned() } else { None }).collect();
     // (its ports N and measuring points M, vector connectors: not parts to place, the text keeps them)
@@ -327,18 +327,18 @@ fn opens_a_class_alone() {
     let lib = MoLib::for_dir(dir, &[]);
     assert!(lib.symbol_in(&scope_of(&text), "Interfaces.RealOutput").is_some_and(|s| s.pins.len() == 1) && lib.symbol("Interfaces.RealOutput").is_none());
     assert_eq!(icon(&text, dir, &[]).unwrap().ports.len(), 1);
-    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Nomosim.Process.Vessels.StorageTank").count(), 1);
+    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Fabelica.Process.Vessels.StorageTank").count(), 1);
     // (a name as the class has it: the class it means)
-    let port = class_file("Interfaces.RealOutput", dir, &[], "Nomosim.Process.Vessels.StorageTank").unwrap();
+    let port = class_file("Interfaces.RealOutput", dir, &[], "Fabelica.Process.Vessels.StorageTank").unwrap();
     let t = std::fs::read_to_string(&port).unwrap();
-    assert!(t.starts_with("within Nomosim.Interfaces;\nconnector RealOutput"), "{t}");
+    assert!(t.starts_with("within Fabelica.Interfaces;\nconnector RealOutput"), "{t}");
     // (a connector opened: its icon to see; Modelica.Fluid's, a whole class)
-    let fluid = class_file("Modelica.Fluid.Interfaces.FluidPort_a", dir, &[], "Nomosim.Process.Vessels.StorageTank").unwrap();
+    let fluid = class_file("Modelica.Fluid.Interfaces.FluidPort_a", dir, &[], "Fabelica.Process.Vessels.StorageTank").unwrap();
     let ft = std::fs::read_to_string(&fluid).unwrap();
     assert!(icon(&ft, fluid.parent(), &[]).is_ok_and(|d| !d.bg.is_empty() || !d.shapes.is_empty()), "{ft}");
     // (opened again: the same file, not written anew)
     let when = std::fs::metadata(&f).unwrap().modified().unwrap();
-    assert_eq!(class_file("Nomosim.Process.Vessels.StorageTank", None, &[], ""), Some(f.clone()));
+    assert_eq!(class_file("Fabelica.Process.Vessels.StorageTank", None, &[], ""), Some(f.clone()));
     assert_eq!(std::fs::metadata(&f).unwrap().modified().unwrap(), when);
     // an MSL example: checked and run as the library has it
     let ex = class_file("Modelica.Blocks.Examples.PID_Controller", None, &[], "").unwrap();
@@ -350,7 +350,7 @@ fn opens_a_class_alone() {
 }
 
 /// A class's copy saved back in place of the class in its file (its other classes as they
-/// are there), indented as there; the Nomosim library copied into a library folder stands in for the
+/// are there), indented as there; the Fabelica library copied into a library folder stands in for the
 /// bundled one (its classes, its file to open, what runs).
 #[test]
 fn saves_a_class_back() {
@@ -359,28 +359,28 @@ fn saves_a_class_back() {
     let out = splice(copy, pkg, "P.A").unwrap();
     assert_eq!(out, "within;\npackage P \"p\"\n  model A\n    Real x;\n    Real z = 3;\n  equation\n    x = 1;\n  end A;\n\n  model B\n    Real y = 2;\n  end B;\nend P;\n");
     assert!(splice(copy, &pkg.replace("model A", "model C").replace("end A;", "end C;"), "P.A").is_err());
-    // the Nomosim library in a library folder: it is the one
-    let root = std::env::temp_dir().join(format!("nomosim-lib-copy-{}", std::process::id()));
+    // the Fabelica library in a library folder: it is the one
+    let root = std::env::temp_dir().join(format!("fabelica-lib-copy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let f = copy_nomosim_lib(&root).unwrap();
-    assert_eq!(nomosim_lib_in(&[root.clone()]), Some(f.clone()));
-    std::fs::write(&f, NOMOSIM_LIB.replace("model StorageTank \"Storage tank", "model StorageTank \"Edited storage tank")).unwrap();
+    let f = copy_fabelica_lib(&root).unwrap();
+    assert_eq!(fabelica_lib_in(&[root.clone()]), Some(f.clone()));
+    std::fs::write(&f, FABELICA_LIB.replace("model StorageTank \"Storage tank", "model StorageTank \"Edited storage tank")).unwrap();
     let lib = MoLib::for_dir(None, &[root.clone()]);
-    assert!(lib.classes().iter().any(|c| c.0 == "Nomosim.Process.Vessels.StorageTank" && c.1.starts_with("Edited storage tank")));
-    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Nomosim.Process.Vessels.StorageTank").count(), 1);
+    assert!(lib.classes().iter().any(|c| c.0 == "Fabelica.Process.Vessels.StorageTank" && c.1.starts_with("Edited storage tank")));
+    assert_eq!(lib.classes().iter().filter(|c| c.0 == "Fabelica.Process.Vessels.StorageTank").count(), 1);
     // (Open class: a copy whose origin is that file; saved back into it)
-    let c = class_file("Nomosim.Process.Vessels.StorageTank", Some(&root), &[root.clone()], "").unwrap();
+    let c = class_file("Fabelica.Process.Vessels.StorageTank", Some(&root), &[root.clone()], "").unwrap();
     let o = origin_of(&c).unwrap();
-    assert_eq!((o.file.as_deref(), o.class.as_str()), (Some(f.as_path()), "Nomosim.Process.Vessels.StorageTank"));
+    assert_eq!((o.file.as_deref(), o.class.as_str()), (Some(f.as_path()), "Fabelica.Process.Vessels.StorageTank"));
     let edited = std::fs::read_to_string(&c).unwrap().replace("parameter Real Volume(unit = \"m3\") = 1.0", "parameter Real Volume(unit = \"m3\") = 2.0");
     let back = splice(&edited, &std::fs::read_to_string(&f).unwrap(), &o.class).unwrap();
-    assert!(back.contains("\n        parameter Real Volume(unit = \"m3\") = 2.0 \"Volume V\";") && back.len() == NOMOSIM_LIB.len() + "Edited s".len() - "S".len());
-    // (a diagram of it runs with the library folder's copy of the Nomosim library, not the bundled one twice)
+    assert!(back.contains("\n        parameter Real Volume(unit = \"m3\") = 2.0 \"Volume V\";") && back.len() == FABELICA_LIB.len() + "Edited s".len() - "S".len());
+    // (a diagram of it runs with the library folder's copy of the Fabelica library, not the bundled one twice)
     let r = check_model(TANK, None, &[root.clone()]);
     assert!(r.is_ok(), "{r:?}");
     let _ = std::fs::remove_dir_all(&root);
     // (the bundled one: a copy that says so)
-    let b = class_file("Nomosim.Process.Pumps.Pump", None, &[], "").unwrap();
+    let b = class_file("Fabelica.Process.Pumps.Pump", None, &[], "").unwrap();
     assert!(origin_of(&b).is_some_and(|o| o.file.is_none()));
 }
 
@@ -391,14 +391,14 @@ fn names_and_members() {
     let names = lib.names();
     assert!(names.iter().any(|n| n.0 == "Modelica.Blocks.Continuous.FirstOrder" && n.2 == "block"));
     assert!(names.iter().any(|n| n.0 == "Modelica.Units.SI.Time" && n.2 == "type"));
-    assert!(names.iter().any(|n| n.0 == "Nomosim.Process.Pumps" && n.2 == "package"));
+    assert!(names.iter().any(|n| n.0 == "Fabelica.Process.Pumps" && n.2 == "package"));
     let m = lib.members("", "Modelica.Blocks.Continuous.FirstOrder");
     assert!(m.iter().any(|m| m.0 == "k" && m.3 == "parameter"), "{m:?}");
     assert!(m.iter().any(|m| m.0 == "y" && m.1 == "Modelica.Blocks.Interfaces.RealOutput"), "{m:?}");
 }
 
 /// A tool, not a test: how long a check takes, in a new session and in the kept one
-/// (`cargo test --release --bin nomosim -- --ignored times_checks --nocapture`).
+/// (`cargo test --release --bin fabelica -- --ignored times_checks --nocapture`).
 #[test]
 #[ignore]
 fn times_checks() {
@@ -510,7 +510,7 @@ fn checks_models() {
     assert!(f.contains("\n  Real x;") && syntax(&f).is_empty(), "{f}");
 }
 
-/// MSL media and solvers rumoca's upstream refuses, which nomosim's rumoca branch compiles (see
+/// MSL media and solvers rumoca's upstream refuses, which fabelica's rumoca branch compiles (see
 /// ARCHITECTURE.md): IF97 wet steam (a record result one branch leaves partly unset), Brent's
 /// solver (`error()` and an unbounded `while`), loop binders shadowing locals of their name.
 #[test]
@@ -526,19 +526,19 @@ fn a_tank_overflows() {
     assert!(level.iter().all(|l| *l < 1.95) && *level.last().unwrap() > 1.89 && *spilled.last().unwrap() > 1.0, "{:?} {:?}", level.last(), spilled.last());
 }
 
-/// The Nomosim library's SteamDrum (MSL DrumBoiler's evaporator, IF97 water and steam): fed water by an
+/// The Fabelica library's SteamDrum (MSL DrumBoiler's evaporator, IF97 water and steam): fed water by an
 /// FlowBoundary, heated, its steam through a control valve to a header.
 #[test]
 fn drum_and_heat_exchanger_run() {
     let src = "model Plant
   inner Modelica.Fluid.System system;
-  Nomosim.Process.Net.FlowBoundary feedwater(redeclare package Medium = Modelica.Media.Water.StandardWater, Enthalpy = 533);
-  Nomosim.Process.Vessels.SteamDrum drum(redeclare package Medium = Modelica.Media.Water.StandardWater, Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10);
-  Nomosim.Process.Valves.ControlValve steamvalve(redeclare package Medium = Modelica.Media.Water.StandardWater, Kvs = 30);
-  Nomosim.Process.Net.PressureBoundary header(redeclare package Medium = Modelica.Media.Water.StandardWater, Pressure = 5, Temperature = 177);
-  Nomosim.Interfaces.RealInput F(start = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.RealInput Q(start = 2500) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.RealInput Y(start = 50) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.FlowBoundary feedwater(redeclare package Medium = Modelica.Media.Water.StandardWater, Enthalpy = 533);
+  Fabelica.Process.Vessels.SteamDrum drum(redeclare package Medium = Modelica.Media.Water.StandardWater, Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10);
+  Fabelica.Process.Valves.ControlValve steamvalve(redeclare package Medium = Modelica.Media.Water.StandardWater, Kvs = 30);
+  Fabelica.Process.Net.PressureBoundary header(redeclare package Medium = Modelica.Media.Water.StandardWater, Pressure = 5, Temperature = 177);
+  Fabelica.Interfaces.RealInput F(start = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput Q(start = 2500) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput Y(start = 50) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
 equation
   connect(feedwater.A, drum.N[1]);
   connect(drum.N[2], steamvalve.A);
@@ -633,8 +633,8 @@ fn simulates_the_tank_with_plc() {
     assert_eq!(set_experiment("model M\nend M;\n", 5.0, None).unwrap(), "model M\n  annotation(experiment(StopTime = 5));\nend M;\n");
     // (its other settings stay)
     assert_eq!(set_experiment("model M\n  annotation(experiment(StartTime = 0, StopTime = 1, Tolerance = 1e-6));\nend M;\n", 5.0, Some(0.5)).unwrap(), "model M\n  annotation(experiment(StartTime = 0, StopTime = 5, Tolerance = 1e-6, Interval = 0.5));\nend M;\n");
-    let mut lib = MoLib::new(&[("lib".into(), NOMOSIM_LIB.to_string()), ("d".into(), TANK.to_string())]);
-    lib.defs.extend(msl().iter().cloned()); // (the Nomosim library's connectors are Modelica.Fluid's: their units the MSL's)
+    let mut lib = MoLib::new(&[("lib".into(), FABELICA_LIB.to_string()), ("d".into(), TANK.to_string())]);
+    lib.defs.extend(msl().iter().cloned()); // (the Fabelica library's connectors are Modelica.Fluid's: their units the MSL's)
     let u = lib.units("TankWithPlc");
     let unit = |n: &str| u.get(n).map(String::as_str);
     assert_eq!((unit("tank.level"), unit("tank.T"), unit("lt101.PV"), unit("P101_ON"), unit("pump_ACT.IsRunning"), unit("V101_Y")), (Some("m"), Some("degC"), Some("m"), Some(BINARY), Some(BINARY), None));
@@ -671,7 +671,7 @@ fn live_run_takes_inputs_and_stops() {
     let off = seen.iter().find(|t| t.values[k] == 0.0).expect("the pump stops");
     // (a model that does not compile leaves the run before going)
     let since = std::time::Instant::now();
-    let broken = load(&TANK.replace("Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Pumps.NoSuchPump pump"));
+    let broken = load(&TANK.replace("Fabelica.Process.Pumps.Pump pump", "Fabelica.Process.Pumps.NoSuchPump pump"));
     assert!(start(&broken, None, &[], 0.0, false, None, |_| {}).is_err() && is_live(st.id));
     std::thread::sleep(std::time::Duration::from_millis(300));
     stop_run(st.id);
@@ -721,14 +721,14 @@ fn signals_are_forced_by_hand() {
     assert!(tank.iter().any(|(n, v)| n == "tank.level" && *v > 0.4 && *v < 2.0), "{tank:?}");
 }
 
-/// Every connector of a Nomosim part touches its icon's graphic: its centre within 10 (half a
+/// Every connector of a Fabelica part touches its icon's graphic: its centre within 10 (half a
 /// connector's width and a little) of a line of it, a lead's or the body's; none hangs beside it
 /// (scripts/library.py draws a lead to one placed outside it).
 #[test]
 fn every_connector_touches_its_icon() {
     let lib = MoLib::for_dir(None, &[]);
     let mut loose = vec![];
-    for (q, _, _) in lib.classes().into_iter().filter(|c| c.0.starts_with("Nomosim.") && !c.0.starts_with("Nomosim.Interfaces.")) {
+    for (q, _, _) in lib.classes().into_iter().filter(|c| c.0.starts_with("Fabelica.") && !c.0.starts_with("Fabelica.Interfaces.")) {
         let Some(def) = lib.symbol_in("", &q) else { continue };
         let mo = &def.mo;
         let body: Vec<&MoShape> = mo.iter().filter(|m| m.pin.is_empty() && m.k != "text").collect();
@@ -771,7 +771,7 @@ fn unconnected_inputs_and_bound_values_are_forceable() {
     assert_eq!(mod_parts("x(unit = \")\") = 1").2, Some("1"), "a bracket in a string is none");
     assert_eq!(own_start(&["Position(unit = \"%\", start = 20)".to_string()], "Position"), Some("20".to_string()));
     let lib = MoLib::for_dir(None, &[]);
-    let vals = lib.bound_values("Nomosim.Process.Vessels.StorageTank");
+    let vals = lib.bound_values("Fabelica.Process.Vessels.StorageTank");
     assert!(vals.iter().any(|(n, b, boolean)| n == "level" && b == "vessel.level" && !boolean), "{vals:?}");
     assert!(!vals.iter().any(|(n, ..)| n == "Volume" || n == "N" || n == "vessel"), "no parameters, connectors or protected parts: {vals:?}");
     // (a binding through its class's enclosing packages, `Internal.twice`: spelled from the root,
@@ -785,18 +785,18 @@ fn unconnected_inputs_and_bound_values_are_forceable() {
     let at = |n: &str| vals.iter().find(|v| v.0 == n).map(|v| v.1.replace(' ', "")).unwrap_or_default();
     assert_eq!((at("a"), at("b")), ("P.Internal.twice(x)+P.Internal.twice(Modelica.Constants.pi)".into(), "P.k*C.pi*x+P.Internal.twice(x=P.k)+sum({P.k*iforiin1:3})".into()), "{vals:?}");
     // (a valve whose position is given, not connected: switched where it is given)
-    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Nomosim.Process.Valves.ControlValve v101(", "Nomosim.Process.Valves.ControlValve v101(Position = 80, ");
+    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Fabelica.Process.Valves.ControlValve v101(", "Fabelica.Process.Valves.ControlValve v101(Position = 80, ");
     let p = prepare(&load(&src), None, &[], true).unwrap();
     assert!(p.forces.contains(&("v101.Position".to_string(), false)) && p.forces.contains(&("tank.level".to_string(), false)), "{:?}", p.forces);
-    assert!(p.src.contains("Position = if force__v101__Position then forceval__v101__Position else (80)") && p.src.contains("nomosim_forced_Nomosim_Process_Vessels_StorageTank tank("), "{}", p.src);
-    assert!(p.stubs.contains("extends Nomosim.Process.Vessels.StorageTank(level = if force__level then forceval__level else vessel.level"), "{}", p.stubs);
+    assert!(p.src.contains("Position = if force__v101__Position then forceval__v101__Position else (80)") && p.src.contains("fabelica_forced_Fabelica_Process_Vessels_StorageTank tank("), "{}", p.src);
+    assert!(p.stubs.contains("extends Fabelica.Process.Vessels.StorageTank(level = if force__level then forceval__level else vessel.level"), "{}", p.stubs);
     // (a part that sets a bound value itself: its own, as given; the class's copy, one for every part of it,
     // still switches it, its switch off here)
     let p = prepare(&load(&TANK.replace("StorageTank tank(Volume = 2,", "StorageTank tank(level = 0.5, Volume = 2,")), None, &[], true).unwrap();
     assert!(p.src.contains("tank(level = 0.5, ") && p.src.contains("force__level = false, forceval__level = 0"), "{}", p.src);
     assert!(p.stubs.contains("StorageTank(level = if force__level then"), "{}", p.stubs);
     // (an open input with a modifier of its own, no value: switched in it, its start the value, once)
-    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Nomosim.Process.Valves.ControlValve v101(", "Nomosim.Process.Valves.ControlValve v101(Position(start = 20), ");
+    let src = TANK.replace("connect(v101_ACT.Y, v101.Position)", "// none").replace("Fabelica.Process.Valves.ControlValve v101(", "Fabelica.Process.Valves.ControlValve v101(Position(start = 20), ");
     let p = prepare(&load(&src), None, &[], true).unwrap();
     assert!(p.src.contains("Position(start = 20) = if force__v101__Position then forceval__v101__Position else (20)") && p.src.matches("force__v101__Position then").count() == 1, "{}", p.src);
     // (none given: their class's preset, else 0 or false, by hand too; a run
@@ -870,11 +870,11 @@ fn the_library_s_components_run() {
     let decl = |d: &[&str]| d.iter().map(|d| format!("  {d} {pl};\n")).collect::<String>();
     let eqs = |c: &[&str]| c.iter().map(|c| format!("  connect({c});\n")).collect::<String>();
     let src = format!("model Plant\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.1));\nend Plant;\n",
-        decl(&["Nomosim.Process.Net.PressureBoundary source(Pressure = 2, Temperature = 60)", "Nomosim.Process.Measurements.MeasuringPoint pm", "Nomosim.Process.Measurements.FlowIndicator fi", "Nomosim.Process.Fittings.Pipe pipe(Diameter = 50, Length = 10, Elbows = 2)",
-            "Nomosim.Process.Valves.Valve xv", "Nomosim.Automation.Drives.ValveDrive xv_ACT", "Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2, PortHeights = {0, 0.9}, NumberOfMeasuringPoints = 2, LevelStart = 50)",
-            "Nomosim.Process.Measurements.PressureIndicator pi", "Nomosim.Process.Measurements.TemperatureIndicator ti", "Nomosim.Process.Valves.ControlValve cv", "Nomosim.Process.Net.PressureBoundary sink",
-            "Nomosim.Interfaces.BooleanInput XV_OPEN(start = true)", "Nomosim.Interfaces.RealInput CV_Y(start = 0)",
-            "Nomosim.Interfaces.RealOutput FT", "Nomosim.Interfaces.RealOutput PT", "Nomosim.Interfaces.RealOutput TT", "Nomosim.Interfaces.BooleanOutput ZSO", "Nomosim.Interfaces.BooleanOutput ZSC"]),
+        decl(&["Fabelica.Process.Net.PressureBoundary source(Pressure = 2, Temperature = 60)", "Fabelica.Process.Measurements.MeasuringPoint pm", "Fabelica.Process.Measurements.FlowIndicator fi", "Fabelica.Process.Fittings.Pipe pipe(Diameter = 50, Length = 10, Elbows = 2)",
+            "Fabelica.Process.Valves.Valve xv", "Fabelica.Automation.Drives.ValveDrive xv_ACT", "Fabelica.Process.Vessels.StorageTank tank(NumberOfPorts = 2, PortHeights = {0, 0.9}, NumberOfMeasuringPoints = 2, LevelStart = 50)",
+            "Fabelica.Process.Measurements.PressureIndicator pi", "Fabelica.Process.Measurements.TemperatureIndicator ti", "Fabelica.Process.Valves.ControlValve cv", "Fabelica.Process.Net.PressureBoundary sink",
+            "Fabelica.Interfaces.BooleanInput XV_OPEN(start = true)", "Fabelica.Interfaces.RealInput CV_Y(start = 0)",
+            "Fabelica.Interfaces.RealOutput FT", "Fabelica.Interfaces.RealOutput PT", "Fabelica.Interfaces.RealOutput TT", "Fabelica.Interfaces.BooleanOutput ZSO", "Fabelica.Interfaces.BooleanOutput ZSC"]),
         eqs(&["source.A, pm.A", "pm.B, pipe.A", "pipe.B, xv.A", "xv.B, tank.N[1]", "tank.N[2], cv.A", "cv.B, sink.A", "pm.Measure, fi.Measure", "fi.PV, FT",
             "tank.M[1], pi.Measure", "pi.PV, PT", "tank.M[2], ti.Measure", "ti.PV, TT", "XV_OPEN, xv_ACT.Open", "xv_ACT.Y, xv.Position", "xv_ACT.IsOpen, ZSO", "xv_ACT.IsClosed, ZSC", "CV_Y, cv.Position"]));
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
@@ -889,12 +889,12 @@ fn the_library_s_components_run() {
     assert!((at("PT", 60.0) - (1.0 + 995.586 * 9.80665 * at("tank.level", 60.0) / 1e5)).abs() < 1e-6, "{}", at("PT", 60.0));
     assert!(at("TT", 60.0) > 20.5 && at("TT", 60.0) < 60.0, "{}", at("TT", 60.0));
     let rest = format!("model Rest\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.5));\nend Rest;\n",
-        decl(&["Nomosim.Process.Net.NetMedium net", "Nomosim.Process.Net.PressureBoundary s(Pressure = 3)", "Nomosim.Process.Fittings.Joint j", "Nomosim.Process.Fittings.Orifice o(PipeDiameter = 50, OrificeDiameter = 20)",
-            "Nomosim.Process.Fittings.Nozzle nz(Kvs = 50)", "Nomosim.Process.Valves.StopValve sv(Kvs = 50)", "Nomosim.Process.Valves.ThreeWayValve tw(Kvs = 20)", "Nomosim.Automation.Drives.ValvePositioner tw_ACT(Value = 30)",
-            "Nomosim.Process.HeatExchangers.ElectricHeater eh(Power = 100)", "Nomosim.Process.Valves.AngleValve av", "Nomosim.Automation.Drives.ValveDriveOpenClose av_ACT(Open = time > 1, Close = false)",
-            "Nomosim.Process.Net.PressureBoundary outA", "Nomosim.Process.Net.PressureBoundary outB", "Nomosim.Process.Valves.SafetyValve sfv(OpeningPressure = 1, OpeningTime = 2, Kvs = 5)", "Nomosim.Process.Net.PressureBoundary outC",
-            "Nomosim.Automation.Drives.ValveDrivePulse v3(Open = time > 1, Close = time > 20, Stop = false)", "Nomosim.Automation.Drives.PumpDrivePulse p2(Start = time > 1, Stop = time > 30)",
-            "Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Net.PressureBoundary pin", "Nomosim.Process.Net.PressureBoundary pout"]),
+        decl(&["Fabelica.Process.Net.NetMedium net", "Fabelica.Process.Net.PressureBoundary s(Pressure = 3)", "Fabelica.Process.Fittings.Joint j", "Fabelica.Process.Fittings.Orifice o(PipeDiameter = 50, OrificeDiameter = 20)",
+            "Fabelica.Process.Fittings.Nozzle nz(Kvs = 50)", "Fabelica.Process.Valves.StopValve sv(Kvs = 50)", "Fabelica.Process.Valves.ThreeWayValve tw(Kvs = 20)", "Fabelica.Automation.Drives.ValvePositioner tw_ACT(Value = 30)",
+            "Fabelica.Process.HeatExchangers.ElectricHeater eh(Power = 100)", "Fabelica.Process.Valves.AngleValve av", "Fabelica.Automation.Drives.ValveDriveOpenClose av_ACT(Open = time > 1, Close = false)",
+            "Fabelica.Process.Net.PressureBoundary outA", "Fabelica.Process.Net.PressureBoundary outB", "Fabelica.Process.Valves.SafetyValve sfv(OpeningPressure = 1, OpeningTime = 2, Kvs = 5)", "Fabelica.Process.Net.PressureBoundary outC",
+            "Fabelica.Automation.Drives.ValveDrivePulse v3(Open = time > 1, Close = time > 20, Stop = false)", "Fabelica.Automation.Drives.PumpDrivePulse p2(Start = time > 1, Stop = time > 30)",
+            "Fabelica.Process.Pumps.Pump pump", "Fabelica.Process.Net.PressureBoundary pin", "Fabelica.Process.Net.PressureBoundary pout"]),
         eqs(&["net.A, s.A", "s.A, j.A", "j.B, o.A", "o.B, nz.A", "nz.B, sv.A", "sv.B, tw.AB", "tw.A, eh.A", "eh.B, av.A", "av.B, outA.A", "tw.B, outB.A", "j.C, sfv.A", "sfv.B, outC.A",
             "tw_ACT.Y, tw.Position", "av_ACT.Y, av.Position", "pin.A, pump.A", "pump.B, pout.A", "p2.Y, pump.Speed"]));
     let (id, _, log) = simulate(&load(&rest)).unwrap_or_else(|e| panic!("{e}"));
@@ -919,13 +919,13 @@ fn the_library_s_newer_parts_run() {
     let decl = |d: &[&str]| d.iter().map(|d| format!("  {d} {pl};\n")).collect::<String>();
     let eqs = |c: &[&str]| c.iter().map(|c| format!("  connect({c});\n")).collect::<String>();
     let src = format!("model Newer\n  inner Modelica.Fluid.System system;\n{}equation\n{}  annotation(experiment(StopTime = 60, Interval = 0.5));\nend Newer;\n",
-        decl(&["Nomosim.Process.Net.PressureBoundary feed(Pressure = 3)", "Nomosim.Process.Valves.ControlValve cv(Characteristic = Nomosim.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 50, 10; 100, 100], Kvs = 10, Position = 50)",
-            "Nomosim.Process.Vessels.StorageTank tank(Position = Nomosim.Process.Vessels.TankPosition.Horizontally, Closed = true, Volume = 2, ShellLength = 4, PortHeights = {0}, LevelStart = 30, PressureStart = 1)",
-            "Nomosim.Process.Measurements.PressureIndicator pi(Unit = Nomosim.Process.Measurements.PressureUnit.mbar)", "Nomosim.Process.Measurements.LevelIndicator li(Unit = Nomosim.Process.Measurements.LevelUnit.percent)",
-            "Nomosim.Process.Net.PressureBoundary hot(Pressure = 2, Temperature = 80)", "Nomosim.Process.Vessels.HeatingJacket jacket(Kvs = 5, Area = 5, k = 1)", "Nomosim.Process.Net.PressureBoundary back(Pressure = 1)",
-            "Nomosim.Process.Net.PressureBoundary s(Pressure = 3)", "Nomosim.Process.Measurements.MeasuringPoint pm", "Nomosim.Process.Measurements.FlowIndicator fi(Unit = Nomosim.Process.Measurements.FlowUnit.m3_h)", "Nomosim.Process.Separators.Separator sep(Kvs = 10, RateA = 30)",
-            "Nomosim.Process.Net.PressureBoundary outB", "Nomosim.Process.Net.PressureBoundary outC", "Nomosim.Process.Net.PressureBoundary fuel(Pressure = 2)", "Nomosim.Process.Combustion.Burner b(HeatingValue = 10, Kvs = 0.1, Ignition = time > 1)", "Nomosim.Process.Net.PressureBoundary flue",
-            "Nomosim.Process.Vessels.Agitator ag(Speed = 50)", "Nomosim.Process.Vessels.ElectricJacket ej(Q_In = 5)"]),
+        decl(&["Fabelica.Process.Net.PressureBoundary feed(Pressure = 3)", "Fabelica.Process.Valves.ControlValve cv(Characteristic = Fabelica.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 50, 10; 100, 100], Kvs = 10, Position = 50)",
+            "Fabelica.Process.Vessels.StorageTank tank(Position = Fabelica.Process.Vessels.TankPosition.Horizontally, Closed = true, Volume = 2, ShellLength = 4, PortHeights = {0}, LevelStart = 30, PressureStart = 1)",
+            "Fabelica.Process.Measurements.PressureIndicator pi(Unit = Fabelica.Process.Measurements.PressureUnit.mbar)", "Fabelica.Process.Measurements.LevelIndicator li(Unit = Fabelica.Process.Measurements.LevelUnit.percent)",
+            "Fabelica.Process.Net.PressureBoundary hot(Pressure = 2, Temperature = 80)", "Fabelica.Process.Vessels.HeatingJacket jacket(Kvs = 5, Area = 5, k = 1)", "Fabelica.Process.Net.PressureBoundary back(Pressure = 1)",
+            "Fabelica.Process.Net.PressureBoundary s(Pressure = 3)", "Fabelica.Process.Measurements.MeasuringPoint pm", "Fabelica.Process.Measurements.FlowIndicator fi(Unit = Fabelica.Process.Measurements.FlowUnit.m3_h)", "Fabelica.Process.Separators.Separator sep(Kvs = 10, RateA = 30)",
+            "Fabelica.Process.Net.PressureBoundary outB", "Fabelica.Process.Net.PressureBoundary outC", "Fabelica.Process.Net.PressureBoundary fuel(Pressure = 2)", "Fabelica.Process.Combustion.Burner b(HeatingValue = 10, Kvs = 0.1, Ignition = time > 1)", "Fabelica.Process.Net.PressureBoundary flue",
+            "Fabelica.Process.Vessels.Agitator ag(Speed = 50)", "Fabelica.Process.Vessels.ElectricJacket ej(Q_In = 5)"]),
         eqs(&["feed.A, cv.A", "cv.B, tank.N[1]", "tank.M[1], pi.Measure", "tank.M[1], li.Measure", "hot.A, jacket.A", "jacket.B, back.A", "tank.M[1], jacket.M", "jacket.Q, tank.Q",
             "s.A, pm.A", "pm.B, sep.A", "pm.Measure, fi.Measure", "sep.B, outB.A", "sep.C, outC.A", "fuel.A, b.A", "b.B, flue.A"]));
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
@@ -966,23 +966,23 @@ fn a_compressor_and_a_turbine_run_on_air() {
         let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
         move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] }
     };
-    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Nomosim.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n");
+    let at = run(&format!("  Fabelica.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Fabelica.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Fabelica.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n");
     let d_n = 1.01325e5 / (287.05 * 273.15);
     assert!((at("c.m_flow", 5.0) - 3f64.sqrt() * d_n).abs() < 0.02, "{} {}", at("c.m_flow", 5.0), 3f64.sqrt() * d_n);
     assert!((at("c.T_out", 5.0) - (293.15 * 3f64.powf(0.4 / 1.4) - 273.15)).abs() < 0.5, "{}", at("c.T_out", 5.0));
-    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Nomosim.Process.Pumps.Turbine t {pl};\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
+    let at = run(&format!("  Fabelica.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Fabelica.Process.Pumps.Turbine t {pl};\n  Fabelica.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
     assert!((at("t.m_flow", 5.0) - 5000.0 / 3600.0).abs() < 1e-3 && (at("t.P", 5.0) - 200.0).abs() < 10.0 && at("t.T_out", 5.0) < 400.0, "{} {} {}", at("t.m_flow", 5.0), at("t.P", 5.0), at("t.T_out", 5.0));
-    let at = run(&format!("  Nomosim.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Nomosim.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n  Nomosim.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Nomosim.Process.Pumps.Turbine t {pl};\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
+    let at = run(&format!("  Fabelica.Process.Net.PressureBoundary a(Pressure = 1, Temperature = 20, {air}) {pl};\n  Fabelica.Process.Pumps.Compressor c(Speed = 100) {pl};\n  Fabelica.Process.Net.PressureBoundary b(Pressure = 3, Temperature = 20, {air}) {pl};\n  Fabelica.Process.Net.PressureBoundary hp(Pressure = 15, Temperature = 400, {air}) {pl};\n  Fabelica.Process.Pumps.Turbine t {pl};\n  Fabelica.Process.Net.PressureBoundary o(Pressure = 5, Temperature = 20, {air}) {pl};\n"), "  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(hp.A, t.In);\n  connect(t.Out, o.A);\n");
     assert!((at("c.m_flow", 5.0) - 3f64.sqrt() * d_n).abs() < 0.02 && (at("t.P", 5.0) - 200.0).abs() < 10.0, "together: {} {}", at("c.m_flow", 5.0), at("t.P", 5.0));
 }
 
-/// nomosim's own findings before rumoca: a compressor (air) between water nodes, a reactor in a
+/// fabelica's own findings before rumoca: a compressor (air) between water nodes, a reactor in a
 /// net of water, an open port; TankWithPlc has none but its open ports' warnings, and runs.
 #[test]
 fn a_diagram_is_linted_in_its_own_words() {
     let lib = MoLib::for_dir(None, &[]);
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model L\n  inner Modelica.Fluid.System system {pl};\n  Nomosim.Process.Net.PressureBoundary a {pl};\n  Nomosim.Process.Pumps.Compressor c {pl};\n  Nomosim.Process.Net.PressureBoundary b {pl};\n  Nomosim.Process.Reactors.StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) {pl};\n  Nomosim.Process.Net.PressureBoundary f {pl};\n  Nomosim.Process.Valves.Valve v {pl};\nequation\n  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(f.A, r.N[1]);\nend L;\n");
+    let src = format!("model L\n  inner Modelica.Fluid.System system {pl};\n  Fabelica.Process.Net.PressureBoundary a {pl};\n  Fabelica.Process.Pumps.Compressor c {pl};\n  Fabelica.Process.Net.PressureBoundary b {pl};\n  Fabelica.Process.Reactors.StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) {pl};\n  Fabelica.Process.Net.PressureBoundary f {pl};\n  Fabelica.Process.Valves.Valve v {pl};\nequation\n  connect(a.A, c.A);\n  connect(c.B, b.A);\n  connect(f.A, r.N[1]);\nend L;\n");
     let items = load(&src);
     let found = lint(&items, &lib, "");
     let errors: Vec<_> = found.iter().filter(|f| f.error).map(|f| (f.inst.as_str(), f.message.as_str())).collect();
@@ -993,13 +993,13 @@ fn a_diagram_is_linted_in_its_own_words() {
     let err = prepare(&items, None, &[], false).err().unwrap_or_default();
     assert!(err.contains("one net, one medium"), "{err}");
     // (the reactor with its own mixture, the node feeding it too: fine)
-    let ok = src.replace("StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater)", "StirredTankReactor r").replace(&format!("Nomosim.Process.Net.PressureBoundary f {pl}"), &format!("Nomosim.Process.Net.PressureBoundary f(redeclare package Medium = Nomosim.Media.LiquidMixture) {pl}"));
+    let ok = src.replace("StirredTankReactor r(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater)", "StirredTankReactor r").replace(&format!("Fabelica.Process.Net.PressureBoundary f {pl}"), &format!("Fabelica.Process.Net.PressureBoundary f(redeclare package Medium = Fabelica.Media.LiquidMixture) {pl}"));
     assert!(!lint(&load(&ok), &lib, "").iter().any(|f| f.error && (f.inst == "r" || f.inst == "f")), "{:?}", lint(&load(&ok), &lib, ""));
     for (name, text) in EXAMPLES {
         assert!(!lint(&load(text), &lib, "").iter().any(|f| f.error), "{name}: {:?}", lint(&load(text), &lib, ""));
     }
     // (an Integer into a Real: said by name, the block that converts named)
-    let src = format!("model L\n  Nomosim.Automation.Logic.StepChain c {pl};\n  Nomosim.Interfaces.RealOutput y {pl};\n  Modelica.Blocks.Continuous.FirstOrder f {pl};\n  Modelica.Blocks.Math.IntegerToReal i {pl};\nequation\n  connect(c.Step, y);\n  connect(f.u, c.Step);\n  connect(c.Step, i.u);\nend L;\n");
+    let src = format!("model L\n  Fabelica.Automation.Logic.StepChain c {pl};\n  Fabelica.Interfaces.RealOutput y {pl};\n  Modelica.Blocks.Continuous.FirstOrder f {pl};\n  Modelica.Blocks.Math.IntegerToReal i {pl};\nequation\n  connect(c.Step, y);\n  connect(f.u, c.Step);\n  connect(c.Step, i.u);\nend L;\n");
     let found: Vec<_> = lint(&load(&src), &lib, "").into_iter().filter(|f| f.error).map(|f| (f.inst, f.pin, f.message)).collect();
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().all(|(i, p, m)| i == "c" && p == "Step" && m.contains("c.Step is an Integer") && m.contains("a Real: put a Modelica.Blocks.Math.IntegerToReal between them")) && found.iter().any(|(_, _, m)| m.contains(", y a Real")) && found.iter().any(|(_, _, m)| m.contains(", f.u a Real")), "{found:?}");
@@ -1012,23 +1012,23 @@ fn a_diagram_is_linted_in_its_own_words() {
 #[test]
 fn mixtures_react_and_separate() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let m = "redeclare package Medium = Nomosim.Media.LiquidMixture";
+    let m = "redeclare package Medium = Fabelica.Media.LiquidMixture";
     let run = |parts: String, eqs: &str, stop: f64| {
         let src = format!("model Mix\n  inner Modelica.Fluid.System system;\n{parts}equation\n{eqs}  annotation(experiment(StopTime = {stop}, Interval = 1));\nend Mix;\n");
         let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
         move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] }
     };
-    let feeds = format!("  Nomosim.Process.Net.PressureBoundary fa(Pressure = 3, Temperature = 30, X = {{1, 0, 0, 0, 0}}, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary fb(Pressure = 3, Temperature = 50, X = {{0, 1, 0, 0, 0}}, {m}) {pl};\n  Nomosim.Process.Valves.Valve va(Kvs = 2, Position = 100, {m}) {pl};\n  Nomosim.Process.Valves.Valve vb(Kvs = 2, Position = 100, {m}) {pl};\n");
-    let at = run(format!("{feeds}  Nomosim.Process.Vessels.StorageTank tank(Volume = 4, ShellLength = 2, NumberOfPorts = 2, PortHeights = {{0, 0}}, LevelStart = 25, TemperatureStart = 20, XStart = {{0, 0, 0, 0, 1}}, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, tank.N[1]);\n  connect(vb.B, tank.N[2]);\n", 100.0);
+    let feeds = format!("  Fabelica.Process.Net.PressureBoundary fa(Pressure = 3, Temperature = 30, X = {{1, 0, 0, 0, 0}}, {m}) {pl};\n  Fabelica.Process.Net.PressureBoundary fb(Pressure = 3, Temperature = 50, X = {{0, 1, 0, 0, 0}}, {m}) {pl};\n  Fabelica.Process.Valves.Valve va(Kvs = 2, Position = 100, {m}) {pl};\n  Fabelica.Process.Valves.Valve vb(Kvs = 2, Position = 100, {m}) {pl};\n");
+    let at = run(format!("{feeds}  Fabelica.Process.Vessels.StorageTank tank(Volume = 4, ShellLength = 2, NumberOfPorts = 2, PortHeights = {{0, 0}}, LevelStart = 25, TemperatureStart = 20, XStart = {{0, 0, 0, 0, 1}}, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, tank.N[1]);\n  connect(vb.B, tank.N[2]);\n", 100.0);
     assert!(at("tank.X[5]", 0.0) > 0.999 && at("tank.T", 0.0) > 19.9 && at("tank.T", 0.0) < 20.1, "its start: {} {}", at("tank.X[5]", 0.0), at("tank.T", 0.0));
     assert!(at("tank.X[5]", 100.0) < 0.95 && at("tank.X[1]", 100.0) > 0.01 && at("tank.T", 100.0) > 20.5, "{} {} {}", at("tank.X[5]", 100.0), at("tank.X[1]", 100.0), at("tank.T", 100.0));
     let sum = |at: &dyn Fn(&str, f64) -> f64, p: &str, t: f64| (1..=5).map(|i| at(&format!("{p}[{i}]"), t)).sum::<f64>();
     assert!((sum(&at, "tank.X", 100.0) - 1.0).abs() < 1e-6);
-    let at = run(format!("{feeds}  Nomosim.Process.Reactors.StirredTankReactor rx(Volume = 2, Height = 2, PortHeights = {{1.5, 1.5}}, LevelStart = 20, ReactionEnthalpy = -500, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, rx.N[1]);\n  connect(vb.B, rx.N[2]);\n", 100.0);
+    let at = run(format!("{feeds}  Fabelica.Process.Reactors.StirredTankReactor rx(Volume = 2, Height = 2, PortHeights = {{1.5, 1.5}}, LevelStart = 20, ReactionEnthalpy = -500, {m}) {pl};\n"), "  connect(fa.A, va.A);\n  connect(fb.A, vb.A);\n  connect(va.B, rx.N[1]);\n  connect(vb.B, rx.N[2]);\n", 100.0);
     assert!(at("rx.xC", 0.0).abs() < 1e-9 && at("rx.xC", 100.0) > 0.005 && at("rx.r", 100.0) > 0.0 && at("rx.Q_reaction", 100.0) > 0.0, "{} {} {}", at("rx.xC", 100.0), at("rx.r", 100.0), at("rx.Q_reaction", 100.0));
     assert!((at("rx.xA", 100.0) + at("rx.xB", 100.0) + at("rx.xC", 100.0) + at("rx.xD", 100.0) + at("rx.xI", 100.0) - 1.0).abs() < 1e-6);
     // (a column: A and B its keys, I lighter than both (40 degC): I goes up with A)
-    let column = |x: &str, col: &str, st: &str, tst: f64, more: &str, eqs: &str| run(format!("  Nomosim.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, X = {{{x}}}, {m}) {pl};\n  Nomosim.Process.Valves.Valve vf(Kvs = 15, Position = 100, {m}) {pl};\n  Nomosim.Process.Separators.Column col(RefluxSpeed = 100, RefluxPosition = 100{col}) {pl};\n  Nomosim.Process.Valves.Valve vd(Kvs = 10, Position = 30, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary dist(Pressure = 0.5, {m}) {pl};\n  Nomosim.Process.Valves.Valve vb(Kvs = 10, Position = 40, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary bot(Pressure = 0.5, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary cwi(Pressure = 3, Temperature = 20) {pl};\n  Nomosim.Process.Net.PressureBoundary cwo(Pressure = 1) {pl};\n  Nomosim.Process.Net.PressureBoundary sti(Pressure = 3, Temperature = {tst}{st}) {pl};\n  Nomosim.Process.Net.PressureBoundary sto(Pressure = 1{st}) {pl};\n{more}"),
+    let column = |x: &str, col: &str, st: &str, tst: f64, more: &str, eqs: &str| run(format!("  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 60, X = {{{x}}}, {m}) {pl};\n  Fabelica.Process.Valves.Valve vf(Kvs = 15, Position = 100, {m}) {pl};\n  Fabelica.Process.Separators.Column col(RefluxSpeed = 100, RefluxPosition = 100{col}) {pl};\n  Fabelica.Process.Valves.Valve vd(Kvs = 10, Position = 30, {m}) {pl};\n  Fabelica.Process.Net.PressureBoundary dist(Pressure = 0.5, {m}) {pl};\n  Fabelica.Process.Valves.Valve vb(Kvs = 10, Position = 40, {m}) {pl};\n  Fabelica.Process.Net.PressureBoundary bot(Pressure = 0.5, {m}) {pl};\n  Fabelica.Process.Net.PressureBoundary cwi(Pressure = 3, Temperature = 20) {pl};\n  Fabelica.Process.Net.PressureBoundary cwo(Pressure = 1) {pl};\n  Fabelica.Process.Net.PressureBoundary sti(Pressure = 3, Temperature = {tst}{st}) {pl};\n  Fabelica.Process.Net.PressureBoundary sto(Pressure = 1{st}) {pl};\n{more}"),
         &format!("{eqs}  connect(feed.A, vf.A);\n  connect(vf.B, col.F);\n  connect(col.D, vd.A);\n  connect(vd.B, dist.A);\n  connect(col.B, vb.A);\n  connect(vb.B, bot.A);\n  connect(cwi.A, col.CoolingIn);\n  connect(col.CoolingOut, cwo.A);\n  connect(sti.A, col.HeatingIn);\n  connect(col.HeatingOut, sto.A);\n"), 60.0);
     let at = column("0.4, 0.6, 0, 0, 0", "", "", 125.0, "", "");
     assert!(at("col.xD", 60.0) > 0.6 && at("col.xB", 60.0) < 0.35 && at("col.R", 60.0) > 0.1 && at("col.Q_Reb", 60.0) > 100.0, "{} {} {} {}", at("col.xD", 60.0), at("col.xB", 60.0), at("col.R", 60.0), at("col.Q_Reb", 60.0));
@@ -1037,14 +1037,14 @@ fn mixtures_react_and_separate() {
     assert!(d(1) > b(1) && d(5) > 0.1 && b(5) < 0.1 && d(5) > 2.0*b(5), "A {} {}, I {} {}", d(1), b(1), d(5), b(5));
     assert!(((1..=5).map(d).sum::<f64>() - 1.0).abs() < 1e-6 && ((1..=5).map(b).sum::<f64>() - 1.0).abs() < 1e-6);
     // (I boiling at -20 degC: its condenser (cooling water 20 degC) does not condense it; it leaves at I, open to 0.5 bar)
-    let at = column("0.4, 0.5, 0, 0, 0.1", ", BoilingPointsOther = {100, 100, -20}", "", 125.0, &format!("  Nomosim.Process.Valves.Valve vi(Kvs = 10, Position = 100, {m}) {pl};\n  Nomosim.Process.Net.PressureBoundary vent(Pressure = 0.5, {m}) {pl};\n"), "  connect(col.I, vi.A);\n  connect(vi.B, vent.A);\n");
+    let at = column("0.4, 0.5, 0, 0, 0.1", ", BoilingPointsOther = {100, 100, -20}", "", 125.0, &format!("  Fabelica.Process.Valves.Valve vi(Kvs = 10, Position = 100, {m}) {pl};\n  Fabelica.Process.Net.PressureBoundary vent(Pressure = 0.5, {m}) {pl};\n"), "  connect(col.I, vi.A);\n  connect(vi.B, vent.A);\n");
     assert!(at("col.m_flow_I", 60.0) > 0.05 && (at("col.m_flow_I", 60.0) - at("col.m_flow_gas", 60.0)).abs() < 1e-3 && at("col.X_D[5]", 60.0) < 0.01, "I {} gas {} X_D[5] {}", at("col.m_flow_I", 60.0), at("col.m_flow_gas", 60.0), at("col.X_D[5]", 60.0));
     // (its reboiler heated with IF97 steam, superheated at 3 bar, condensing at 1 bar: two-phase)
     let at = column("0.4, 0.6, 0, 0, 0", ", redeclare package Medium_ST = Modelica.Media.Water.StandardWater", ", redeclare package Medium = Modelica.Media.Water.StandardWater", 150.0, "", "");
     assert!(at("col.Q_Reb", 60.0) > 100.0 && at("col.xD", 60.0) > at("col.xB", 60.0), "{} {} {}", at("col.Q_Reb", 60.0), at("col.xD", 60.0), at("col.xB", 60.0));
 }
 
-/// The component library's previews: each of the Nomosim library's runs and draws what its part does (a
+/// The component library's previews: each of the Fabelica library's runs and draws what its part does (a
 /// valve's Kvs fully open, a pump's head at zero flow, a draining tank's level falling, a batch
 /// making C); an MSL block a step response, a source its output; a fluid part without one of
 /// its own none; the previews are no parts to place.
@@ -1059,47 +1059,47 @@ fn previews_run_and_show_what_a_part_does() {
     let last = |p: &Preview, k: usize| (*p.curves[k].x.last().unwrap(), *p.curves[k].y.last().unwrap());
     let first = |p: &Preview, k: usize| (p.curves[k].x[0], p.curves[k].y[0]);
     for q in ["Valve", "ControlValve", "AngleValve"] {
-        let p = run(&format!("Nomosim.Process.Valves.{q}"));
+        let p = run(&format!("Fabelica.Process.Valves.{q}"));
         assert_eq!(p.curves.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Linear", "Quadratic", "Equal %"]);
         // (fully open: Kvs 10 each; half open: linear 5, quadratic 2.5)
         assert!(p.curves.iter().all(|c| (c.y.last().unwrap() - 10.0).abs() < 0.2), "{q}: {:?}", p.curves.iter().map(|c| c.y.last()).collect::<Vec<_>>());
         let half = |k: usize| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= 50.0).unwrap()];
         assert!((half(0) - 5.0).abs() < 0.3 && (half(1) - 2.5).abs() < 0.3 && half(2) < half(1), "{q}: {} {} {}", half(0), half(1), half(2));
     }
-    let p = run("Nomosim.Process.Pumps.Pump");
+    let p = run("Fabelica.Process.Pumps.Pump");
     // (full speed: 5 bar at no flow, sqrt(5) kg/s at none; 50 %: a quarter of the head)
     assert!((first(&p, 0).0 - 5f64.sqrt()).abs() < 0.05 && p.curves[0].x.iter().zip(&p.curves[0].y).any(|(m, dp)| m.abs() < 0.05 && (dp - 5.0).abs() < 0.15), "{:?}", first(&p, 0));
     assert!((first(&p, 2).0 - 1.25f64.sqrt()).abs() < 0.05, "{:?}", first(&p, 2));
-    let p = run("Nomosim.Process.Pumps.Compressor");
+    let p = run("Fabelica.Process.Pumps.Compressor");
     assert!(p.curves.len() == 3 && first(&p, 0).0 > first(&p, 2).0 && first(&p, 2).0 > 0.0, "{:?} {:?}", first(&p, 0), first(&p, 2));
-    let p = run("Nomosim.Process.Fittings.Orifice");
+    let p = run("Fabelica.Process.Fittings.Orifice");
     assert!(last(&p, 1).0 > last(&p, 0).0 && last(&p, 0).0 > 0.0, "{:?} {:?}", last(&p, 0), last(&p, 1));
-    let p = run("Nomosim.Process.Vessels.StorageTank");
+    let p = run("Fabelica.Process.Vessels.StorageTank");
     assert!(first(&p, 0).1 > 0.85 && last(&p, 0).1 < first(&p, 0).1 - 0.2 && last(&p, 1).1 < first(&p, 1).1, "{:?} {:?} {:?}", first(&p, 0), last(&p, 0), last(&p, 1));
-    let p = run("Nomosim.Process.Reactors.StirredTankReactor");
+    let p = run("Fabelica.Process.Reactors.StirredTankReactor");
     assert!(last(&p, 2).1 > 0.1 && last(&p, 0).1 < 0.45 && first(&p, 2).1.abs() < 1e-9, "{:?} {:?}", last(&p, 0), last(&p, 2));
     // (a buffer charged from the top: its top warm within half an hour, its bottom still cold, at the end
     // warm too; a CHP's 5 kW and 9.5 kW at full load, its fuel cut once stopped; a stove's water
     // jacket 6 kW and its room 4 kW after three hours, the embers dying down)
     let at = |p: &Preview, k: usize, x: f64| p.curves[k].y[p.curves[k].x.iter().position(|v| *v >= x).unwrap()];
-    let p = run("Nomosim.Thermal.BufferTank");
+    let p = run("Fabelica.Thermal.BufferTank");
     assert!(at(&p, 0, 0.5) > 65.0 && at(&p, 2, 0.5) < 41.0 && last(&p, 2).1 > 65.0, "{} {} {:?}", at(&p, 0, 0.5), at(&p, 2, 0.5), last(&p, 2));
-    let p = run("Nomosim.Thermal.CombinedHeatPower");
+    let p = run("Fabelica.Thermal.CombinedHeatPower");
     assert!((at(&p, 0, 55.0) - 5.0).abs() < 0.01 && (at(&p, 1, 55.0) - 9.5).abs() < 0.1 && last(&p, 2).1.abs() < 1e-6, "{} {} {:?}", at(&p, 0, 55.0), at(&p, 1, 55.0), last(&p, 2));
     // (a heat pump's map: the datasheet's 11.2 kW at 3.05 kW at A2/W35)
-    let p = run("Nomosim.Thermal.HeatPump");
+    let p = run("Fabelica.Thermal.HeatPump");
     assert!((at(&p, 0, 2.0) - 11.2).abs() < 0.2 && (at(&p, 1, 2.0) - 3.05).abs() < 0.05 && at(&p, 0, 10.0) > at(&p, 0, -5.0), "{} {} {} {}", at(&p, 0, 2.0), at(&p, 1, 2.0), at(&p, 0, 10.0), at(&p, 0, -5.0));
-    let p = run("Nomosim.Thermal.WoodStove");
+    let p = run("Fabelica.Thermal.WoodStove");
     assert!((5.4..6.1).contains(&at(&p, 1, 2.95)) && (3.6..4.1).contains(&at(&p, 2, 2.95)) && last(&p, 0).1 < 0.5, "{} {} {:?}", at(&p, 1, 2.95), at(&p, 2, 2.95), last(&p, 0));
-    let p = run("Nomosim.Automation.Drives.PumpDrive");
+    let p = run("Fabelica.Automation.Drives.PumpDrive");
     let y = |t: f64| p.curves[0].y[p.curves[0].x.iter().position(|x| *x >= t).unwrap()];
     assert!(y(0.5).abs() < 1e-6 && (y(6.5) - 100.0).abs() < 0.5 && (y(11.5) - 40.0).abs() < 0.5 && y(15.9).abs() < 0.5, "{} {} {} {}", y(0.5), y(6.5), y(11.5), y(15.9));
-    let p = run("Nomosim.Automation.Drives.ValveDrive");
+    let p = run("Fabelica.Automation.Drives.ValveDrive");
     assert!((p.curves[0].y.iter().cloned().fold(0.0, f64::max) - 100.0).abs() < 0.5 && last(&p, 0).1 < 0.5);
     // (the controllers and their blocks, two packages deep: each its own preview by its name.
     // A lag of 10 s behind a P controller of gain 2 settles at 2/3 of the set point 50, behind a
     // PI controller on it)
-    let c = |n: &str| run(&format!("Nomosim.Automation.Control.{n}"));
+    let c = |n: &str| run(&format!("Fabelica.Automation.Control.{n}"));
     let p = c("PIDController");
     assert!((last(&p, 1).1 - 100.0 / 3.0).abs() < 0.05 && (last(&p, 2).1 - 50.0).abs() < 0.05, "{:?} {:?}", last(&p, 1), last(&p, 2));
     // (off above 6 on the way up, on again below 4 on the way down: at 5 both)
@@ -1126,7 +1126,7 @@ fn previews_run_and_show_what_a_part_does() {
     assert!((last(&p, 0).1 - 30.0).abs() < 1e-6 && (last(&p, 1).1 - 80.0).abs() < 1e-6 && (last(&p, 2).1 - 100.0).abs() < 1e-6, "{:?}", last(&p, 1));
     // (the logic blocks, their signals one above the other, 2 apart. The limit switch's Above on
     // above U 80 on the way up, off below 75 on the way down: at 78 both; Below likewise at 22)
-    let l = |n: &str| run(&format!("Nomosim.Automation.Logic.{n}"));
+    let l = |n: &str| run(&format!("Fabelica.Automation.Logic.{n}"));
     let y = |p: &Preview, k: usize, t: f64| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= t).unwrap()];
     let p = l("LimitSwitch");
     let at_u = |k: usize, u: f64| p.curves[k].x.iter().zip(&p.curves[k].y).filter(|(x, _)| (**x - u).abs() < 0.2).map(|(_, y)| *y).collect::<Vec<_>>();
@@ -1149,7 +1149,7 @@ fn previews_run_and_show_what_a_part_does() {
     // (the instrumentation: a step through one lag of 10 s, 63 % at 11 s, through two (10 and 5 s)
     // less; the transmitter's current held at 3.8 and 20.5 mA beyond its range, 0 mA in its break
     // at 15 s, its Y there U as the break came, 12; two seeds, two noises; 3 bits, 8 steps of 100/7)
-    let i = |n: &str| run(&format!("Nomosim.Automation.Instrumentation.{n}"));
+    let i = |n: &str| run(&format!("Fabelica.Automation.Instrumentation.{n}"));
     let p = i("SensorLag");
     assert!((y(&p, 1, 11.0) - (1.0 - (-1f64).exp())).abs() < 0.01 && y(&p, 2, 11.0) < y(&p, 1, 11.0) - 0.1 && first(&p, 1).1 == 0.0, "{} {}", y(&p, 1, 11.0), y(&p, 2, 11.0));
     let p = i("Transmitter");
@@ -1171,7 +1171,7 @@ fn previews_run_and_show_what_a_part_does() {
     // the radiators Qn at 75 degC (their water lagging a little behind the ramp), above it the
     // exponent 1.3 the higher; the room 20*(1 - e^(-43200/20000)) = 17.69 degC after 12 h; 1000
     // kW in 1 kg/s of air some 920 K, cp 1.09 kJ/(kg.K) on the average)
-    let t = |n: &str| run(&format!("Nomosim.Thermal.{n}"));
+    let t = |n: &str| run(&format!("Fabelica.Thermal.{n}"));
     let p = t("HeatLoss");
     assert!((last(&p, 0).1 - (20.0 + 60.0 * (-86400f64 * 20.0 / (0.09 * 995.586 * 4184.0)).exp())).abs() < 0.01 && y(&p, 1, 3.0) < y(&p, 0, 3.0) - 10.0, "{:?}", last(&p, 0));
     let p = t("WallCapacity");
@@ -1188,7 +1188,7 @@ fn previews_run_and_show_what_a_part_does() {
     // by 0.1 kg/s in its rounded corner: 0.0399 of its band, 2.98003 bar; by 6.1 kg/s fully
     // open, 6 - (6.1*360)^2*100/rho Pa = 1.1563 bar. The filter: 0.13017*e^(2*2*399/rho) = 0.6456
     // bar at 399 s, clean again after 400 s)
-    let f = |n: &str| run(&format!("Nomosim.Process.{n}"));
+    let f = |n: &str| run(&format!("Fabelica.Process.{n}"));
     let p = f("Valves.CheckValve");
     let at_dp = |k: usize, d: f64| p.curves[k].y[p.curves[k].x.iter().position(|x| *x >= d - 1e-9).unwrap()];
     assert!((last(&p, 0).1 - 2.1469).abs() < 1e-3 && (last(&p, 1).1 - 2.1469).abs() < 1e-3 && (at_dp(0, 0.15) - 1.0735).abs() < 2e-3 && at_dp(1, 0.15).abs() < 1e-5 && first(&p, 0).1 < 0.0 && first(&p, 0).1 > -1e-6, "{:?} {:?} {}", last(&p, 0), first(&p, 0), at_dp(0, 0.15));
@@ -1196,7 +1196,7 @@ fn previews_run_and_show_what_a_part_does() {
     assert!((first(&p, 0).0 - 0.1).abs() < 1e-9 && (first(&p, 0).1 - 2.98003).abs() < 1e-4 && (last(&p, 0).1 - 1.1563).abs() < 1e-3 && last(&p, 1).1 == 3.0, "{:?} {:?}", first(&p, 0), last(&p, 0));
     let p = f("Fittings.Filter");
     assert!((y(&p, 0, 399.0) - 0.13017 * (4.0f64 * 399.0 / 995.586).exp()).abs() < 1e-3 && y(&p, 0, 410.0) < 0.15 && y(&p, 1, 410.0) < 0.05 && first(&p, 1).1 == 0.0, "{} {}", y(&p, 0, 399.0), y(&p, 0, 410.0));
-    assert!(lib.preview_spec("Modelica.Fluid.Vessels.OpenTank").is_none() && lib.preview_spec("Nomosim.Process.Measurements.LevelIndicator").is_none());
+    assert!(lib.preview_spec("Modelica.Fluid.Vessels.OpenTank").is_none() && lib.preview_spec("Fabelica.Process.Measurements.LevelIndicator").is_none());
 }
 
 /// Gas volumes in our rumoca fork: the MSL's room with CO2 (moist air, a trace substance)
@@ -1215,11 +1215,11 @@ fn a_room_is_aired_of_its_co2() {
 }
 
 /// A part's parameters to estimate from data are kept in its annotation
-/// (`__nomosim(estimate(…))`): set, changed and taken away again, the rest as written.
+/// (`__fabelica(estimate(…))`): set, changed and taken away again, the rest as written.
 #[test]
 fn estimate_marks_are_kept_in_the_annotation() {
     let pl = "annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model M\n  Modelica.Blocks.Continuous.FirstOrder p(k = 2, T = 5) \"a lag\" {pl};\n  Modelica.Blocks.Continuous.FirstOrder q(k = 1) annotation(__nomosim(along = \"x\"), Placement(transformation(origin = {{40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nend M;\n");
+    let src = format!("model M\n  Modelica.Blocks.Continuous.FirstOrder p(k = 2, T = 5) \"a lag\" {pl};\n  Modelica.Blocks.Continuous.FirstOrder q(k = 1) annotation(__fabelica(along = \"x\"), Placement(transformation(origin = {{40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nend M;\n");
     let mark = |items: &mut Vec<Item>, inst: &str, est: &str| {
         for it in items.iter_mut() {
             if let Item::Sym { attrs, .. } = it {
@@ -1234,23 +1234,23 @@ fn estimate_marks_are_kept_in_the_annotation() {
     mark(&mut items, "p", "k(min = 0.5, max = 5), T(min = 1, max = 20)");
     mark(&mut items, "q", "k(min = 0, max = 3)");
     let w = write(&items).unwrap();
-    assert!(w.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})), __nomosim(estimate(k(min = 0.5, max = 5), T(min = 1, max = 20))));"), "{w}");
-    assert!(w.contains("annotation(__nomosim(along = \"x\", estimate(k(min = 0, max = 3))), Placement("), "{w}");
+    assert!(w.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})), __fabelica(estimate(k(min = 0.5, max = 5), T(min = 1, max = 20))));"), "{w}");
+    assert!(w.contains("annotation(__fabelica(along = \"x\", estimate(k(min = 0, max = 3))), Placement("), "{w}");
     let mut back = load(&w);
     assert_eq!((est(&back, "p"), est(&back, "q")), ("k(min = 0.5, max = 5), T(min = 1, max = 20)".to_string(), "k(min = 0, max = 3)".to_string()));
     // (changed, moved; taken away: as it was)
     mark(&mut back, "p", "T(min = 2, max = 9)");
     if let Some(Item::Sym { x, .. }) = back.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").map(String::as_str) == Some("p"))) { *x = 10; }
     let w2 = write(&back).unwrap();
-    assert!(w2.contains("origin = {1.25, 0}") && w2.contains("__nomosim(estimate(T(min = 2, max = 9)))"), "{w2}");
+    assert!(w2.contains("origin = {1.25, 0}") && w2.contains("__fabelica(estimate(T(min = 2, max = 9)))"), "{w2}");
     let mut gone = load(&w2);
     mark(&mut gone, "p", "");
     mark(&mut gone, "q", "");
     let w3 = write(&gone).unwrap();
-    assert!(!w3.contains("estimate") && w3.contains("annotation(__nomosim(along = \"x\"), Placement(") && w3.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {1.25, 0}, extent = {{-10, -10}, {10, 10}})));"), "{w3}");
+    assert!(!w3.contains("estimate") && w3.contains("annotation(__fabelica(along = \"x\"), Placement(") && w3.contains("p(k = 2, T = 5) \"a lag\" annotation(Placement(transformation(origin = {1.25, 0}, extent = {{-10, -10}, {10, 10}})));"), "{w3}");
 }
 
-/// A connection's linear analysis point is kept in its annotation (`__nomosim(analysis = …)`),
+/// A connection's linear analysis point is kept in its annotation (`__fabelica(analysis = …)`),
 /// set, changed and taken away again, the rest of the statement as written; a new connection
 /// carries its own.
 #[test]
@@ -1263,17 +1263,17 @@ fn analysis_points_are_kept_in_their_connections() {
     let items = load(src);
     let conns: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i, Item::Conn { .. })).map(|(k, _)| k).collect();
     let marked = write(&with(&with(&items, conns[0], "loop"), conns[1], "out")).unwrap();
-    assert!(marked.contains("connect(pi.y, plant.u) annotation(Line(points = {{10, 0}, {20, 0}}, color = {0, 0, 127}), __nomosim(analysis = \"loop\"));"), "{marked}");
-    assert!(marked.contains("connect(plant.y, pi.u) annotation(__nomosim(analysis = \"out\"));"), "{marked}");
+    assert!(marked.contains("connect(pi.y, plant.u) annotation(Line(points = {{10, 0}, {20, 0}}, color = {0, 0, 127}), __fabelica(analysis = \"loop\"));"), "{marked}");
+    assert!(marked.contains("connect(plant.y, pi.u) annotation(__fabelica(analysis = \"out\"));"), "{marked}");
     let back = load(&marked);
     let aps: Vec<String> = back.iter().filter_map(|i| if let Item::Conn { ap, .. } = i { Some(ap.clone()) } else { None }).collect();
     assert_eq!(aps, ["loop", "out"]);
     let changed = write(&with(&back, conns[0], "in")).unwrap();
-    assert!(changed.contains("__nomosim(analysis = \"in\")") && !changed.contains("\"loop\""));
+    assert!(changed.contains("__fabelica(analysis = \"in\")") && !changed.contains("\"loop\""));
     assert_eq!(write(&with(&with(&back, conns[0], ""), conns[1], "")).unwrap(), src);
     let mut items = load(src);
     items.push(Item::Conn { a: "pi.y".into(), b: "plant.k".into(), p: vec![], extra: vec![], ap: "in".into() });
-    assert!(write(&items).unwrap().contains("connect(pi.y, plant.k) annotation(__nomosim(analysis = \"in\"));"));
+    assert!(write(&items).unwrap().contains("connect(pi.y, plant.k) annotation(__fabelica(analysis = \"in\"));"));
 }
 
 /// A loop linearized at its analysis points: a P controller of gain 4 around
@@ -1284,7 +1284,7 @@ fn analysis_points_are_kept_in_their_connections() {
 #[test]
 fn a_loop_is_linearized_at_its_analysis_points() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = |ap: &str| format!("model Loop\n  Modelica.Blocks.Sources.Constant r(k = 1) {pl};\n  Modelica.Blocks.Math.Feedback fb {pl};\n  Modelica.Blocks.Math.Gain k(k = 4) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p3(k = 1, T = 1) {pl};\nequation\n  connect(r.y, fb.u1);\n  connect(fb.y, k.u);\n  connect(k.y, p1.u) annotation(__nomosim(analysis = \"{ap}\"));\n  connect(p1.y, p2.u);\n  connect(p2.y, p3.u);\n  connect(p3.y, fb.u2) annotation(__nomosim(analysis = \"out\"));\n  annotation(experiment(StopTime = 10));\nend Loop;\n");
+    let src = |ap: &str| format!("model Loop\n  Modelica.Blocks.Sources.Constant r(k = 1) {pl};\n  Modelica.Blocks.Math.Feedback fb {pl};\n  Modelica.Blocks.Math.Gain k(k = 4) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder p3(k = 1, T = 1) {pl};\nequation\n  connect(r.y, fb.u1);\n  connect(fb.y, k.u);\n  connect(k.y, p1.u) annotation(__fabelica(analysis = \"{ap}\"));\n  connect(p1.y, p2.u);\n  connect(p2.y, p3.u);\n  connect(p3.y, fb.u2) annotation(__fabelica(analysis = \"out\"));\n  annotation(experiment(StopTime = 10));\nend Loop;\n");
     let near = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol * b.abs().max(1.0);
     let out = linearization(&load(&src("loop")), None, &[], &LinAsk::default()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out.lin.inputs, ["k.y → p1.u (L)"]);
@@ -1341,7 +1341,7 @@ fn the_mpc_keeps_its_level_below_its_limit_where_a_pi_controller_passes_it() {
     assert!((at(&mpc, 2000.0) - 1.2).abs() < 0.002, "{}", at(&mpc, 2000.0));
     // (a model of a cost not unimodal: its least at u = 0.02, both first probes of a golden
     // section over 0 to 1 alike; the grid finds it)
-    let bell = "model Bump\n  function Lin\n    extends Nomosim.Automation.Predictive.Derivative;\n  algorithm\n    dxi := u;\n  end Lin;\n  function Bell\n    extends Nomosim.Automation.Predictive.Output;\n  algorithm\n    y := 1 - exp(-1000*(x[1] - 0.02)^2);\n  end Bell;\n  Modelica.Blocks.Sources.Constant zero(k = 0);\n  Nomosim.Automation.Predictive.MPC mpc(redeclare function derivative = Lin, redeclare function controlled = Bell, ModelParameters = {0}, Moves = 1, StepsPerMove = 1, Horizon = 1, Ts = 1, UMin = 0, UMax = 1, MoveWeight = 0, StateGain = {0}, DisturbanceGain = 0);\nequation\n  connect(zero.y, mpc.SP);\n  connect(zero.y, mpc.PV);\n  annotation(experiment(StopTime = 2));\nend Bump;\n";
+    let bell = "model Bump\n  function Lin\n    extends Fabelica.Automation.Predictive.Derivative;\n  algorithm\n    dxi := u;\n  end Lin;\n  function Bell\n    extends Fabelica.Automation.Predictive.Output;\n  algorithm\n    y := 1 - exp(-1000*(x[1] - 0.02)^2);\n  end Bell;\n  Modelica.Blocks.Sources.Constant zero(k = 0);\n  Fabelica.Automation.Predictive.MPC mpc(redeclare function derivative = Lin, redeclare function controlled = Bell, ModelParameters = {0}, Moves = 1, StepsPerMove = 1, Horizon = 1, Ts = 1, UMin = 0, UMax = 1, MoveWeight = 0, StateGain = {0}, DisturbanceGain = 0);\nequation\n  connect(zero.y, mpc.SP);\n  connect(zero.y, mpc.PV);\n  annotation(experiment(StopTime = 2));\nend Bump;\n";
     let (id, _, log) = simulate(&load(bell)).unwrap_or_else(|e| panic!("{e}"));
     let (_, y) = trace("mpc.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
     assert!((y[y.len() / 4] - 0.02).abs() < 1e-3, "{}", y[y.len() / 4]);
@@ -1370,26 +1370,26 @@ fn the_linear_mpc_keeps_its_level_below_its_limit_as_the_nonlinear_one() {
 #[test]
 fn a_linear_mpc_from_the_linear_analysis_holds_its_set_point() {
     let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
-    let plant = format!("model P\n  Modelica.Blocks.Sources.Constant u(k = 1) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5) {};\n  Nomosim.Interfaces.RealOutput y {};\nequation\n  connect(u.y, p1.u) annotation(Line(points = {{{{-49, 0}}, {{-11, 0}}}}), __nomosim(analysis = \"in\"));\n  connect(p1.y, p2.u) annotation(Line(points = {{{{11, 0}}, {{29, 0}}}}));\n  connect(p2.y, y) annotation(Line(points = {{{{51, 0}}, {{80, 0}}}}), __nomosim(analysis = \"out\"));\nend P;\n", place(-60), place(0), place(40), place(80));
+    let plant = format!("model P\n  Modelica.Blocks.Sources.Constant u(k = 1) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5) {};\n  Fabelica.Interfaces.RealOutput y {};\nequation\n  connect(u.y, p1.u) annotation(Line(points = {{{{-49, 0}}, {{-11, 0}}}}), __fabelica(analysis = \"in\"));\n  connect(p1.y, p2.u) annotation(Line(points = {{{{11, 0}}, {{29, 0}}}}));\n  connect(p2.y, y) annotation(Line(points = {{{{51, 0}}, {{80, 0}}}}), __fabelica(analysis = \"out\"));\nend P;\n", place(-60), place(0), place(40), place(80));
     let out = linearization(&load(&plant), None, &[], &LinAsk { trim: true, ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
     let (mods, kept, notes) = crate::linear::linear_mpc(&out.lin, 0, 0, out.u0[0], out.y0[0]).unwrap();
     assert_eq!(mods, "States = 2, A = [-0.05, 0; 0.2, -0.2], B = {0.1, 0}, C = {0, 1}, D = 0, U0 = 1, Y0 = 2, Ts = 5, Horizon = 100", "{kept:?}");
     assert!(notes.is_empty(), "{notes:?}");
-    let run = format!("model L\n  Modelica.Blocks.Sources.Step sp(height = 1, offset = 2, startTime = 20) {};\n  Nomosim.Automation.Predictive.LinearMPC mpc({mods}, UMax = 5) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Sources.Step dist(height = 0.5, startTime = 300) {};\n  Modelica.Blocks.Math.Add pv {};\nequation\n  connect(sp.y, mpc.SP);\n  connect(mpc.Y, p1.u);\n  connect(p1.y, p2.u);\n  connect(p2.y, pv.u1);\n  connect(dist.y, pv.u2);\n  connect(pv.y, mpc.PV);\n  annotation(experiment(StopTime = 600, Interval = 1));\nend L;\n", place(-60), place(-20), place(20), place(40), place(60), place(80));
+    let run = format!("model L\n  Modelica.Blocks.Sources.Step sp(height = 1, offset = 2, startTime = 20) {};\n  Fabelica.Automation.Predictive.LinearMPC mpc({mods}, UMax = 5) {};\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 20, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 5, initType = Modelica.Blocks.Types.Init.SteadyState) {};\n  Modelica.Blocks.Sources.Step dist(height = 0.5, startTime = 300) {};\n  Modelica.Blocks.Math.Add pv {};\nequation\n  connect(sp.y, mpc.SP);\n  connect(mpc.Y, p1.u);\n  connect(p1.y, p2.u);\n  connect(p2.y, pv.u1);\n  connect(dist.y, pv.u2);\n  connect(pv.y, mpc.PV);\n  annotation(experiment(StopTime = 600, Interval = 1));\nend L;\n", place(-60), place(-20), place(20), place(40), place(60), place(80));
     let (id, _, log) = simulate(&load(&run)).unwrap_or_else(|e| panic!("{e}"));
     let (t, y) = trace("pv.y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
     let at = |s: f64| y[t.iter().position(|v| *v >= s - 1e-6).unwrap_or(t.len() - 1)];
     assert!((at(280.0) - 3.0).abs() < 0.01 && (at(600.0) - 3.0).abs() < 0.01, "{} {}", at(280.0), at(600.0));
 }
 
-/// A stiff model on the implicit solver it asks for (`__nomosim_solver = "bdf"`, set and taken
+/// A stiff model on the implicit solver it asks for (`__fabelica_solver = "bdf"`, set and taken
 /// away again as the rest of the experiment stays): Modelica.Fluid's HeatingSystem, its valve
 /// opened at 2000 s, carries 1.6 kW at 0.0133 kg/s, 70 degC forward, 40 degC back.
 #[test]
 fn a_stiff_model_runs_on_its_implicit_solver() {
     let src = "model H\n  extends Modelica.Fluid.Examples.HeatingSystem;\n  annotation(experiment(StopTime = 6000, Interval = 10));\nend H;\n";
     let bdf = set_solver(src, "bdf").unwrap();
-    assert!(bdf.contains("experiment(StopTime = 6000, Interval = 10, __nomosim_solver = \"bdf\")") && solver_of(&bdf) == "bdf" && solver_of(src) == "rk", "{bdf}");
+    assert!(bdf.contains("experiment(StopTime = 6000, Interval = 10, __fabelica_solver = \"bdf\")") && solver_of(&bdf) == "bdf" && solver_of(src) == "rk", "{bdf}");
     assert_eq!(set_solver(&bdf, "rk").unwrap(), src);
     assert_eq!(experiment(&bdf), (6000.0, 10.0));
     let (id, _, log) = simulate(&load(&bdf)).unwrap_or_else(|e| panic!("{e}"));
@@ -1418,14 +1418,14 @@ fn a_loop_is_linearized_where_its_run_is() {
 /// solver's noise at zero drive), the tank drains through its outlet.
 #[test]
 fn a_tank_fed_without_drive_starts_and_drains() {
-    let src = "model Tanks\n  Nomosim.Process.Net.PressureBoundary feed annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Valves.ControlValve v1(Position = 60) annotation(Placement(transformation(origin = {-30, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2) annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Valves.ControlValve v2(Position = 40) annotation(Placement(transformation(origin = {30, -20}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Process.Net.PressureBoundary sink annotation(Placement(transformation(origin = {60, -20}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(feed.A, v1.A);\n  connect(v1.B, tank.N[2]);\n  connect(tank.N[1], v2.A);\n  connect(v2.B, sink.A);\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Tanks;\n";
+    let src = "model Tanks\n  Fabelica.Process.Net.PressureBoundary feed annotation(Placement(transformation(origin = {-60, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Process.Valves.ControlValve v1(Position = 60) annotation(Placement(transformation(origin = {-30, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Process.Vessels.StorageTank tank(NumberOfPorts = 2) annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Process.Valves.ControlValve v2(Position = 40) annotation(Placement(transformation(origin = {30, -20}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Process.Net.PressureBoundary sink annotation(Placement(transformation(origin = {60, -20}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(feed.A, v1.A);\n  connect(v1.B, tank.N[2]);\n  connect(tank.N[1], v2.A);\n  connect(v2.B, sink.A);\n  annotation(experiment(StopTime = 60, Interval = 1));\nend Tanks;\n";
     let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
     let (_, l) = trace("tank.level", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
     assert!(l[0] > 0.029 && l.last().unwrap() < &l[0] && l.last().unwrap() > &0.0, "{} → {}", l[0], l.last().unwrap());
 }
 
 /// TankWithPlc linearized where its run ended (the tank full, spilling): its PLC's set points act on
-/// the level, the feed valve's too though its drive settled a rounding past 100 % (the Nomosim library's
+/// the level, the feed valve's too though its drive settled a rounding past 100 % (the Fabelica library's
 /// lim: the slope from inside, not min/max's none); an unknown name is named without the list.
 #[test]
 fn the_tank_plant_is_linearized_where_its_run_ended() {
@@ -1456,7 +1456,7 @@ fn an_unbalanced_model_names_its_leftovers() {
 /// only once it stands, then it runs backwards (Y negative), its feedbacks alike.
 #[test]
 fn a_pump_drive_turns_backwards_only_from_standstill() {
-    let src = "model D\n  Nomosim.Automation.Drives.PumpDrive d(Run = time > 1 and time < 15 or time > 20, Speed = time < 8, LowSpeed = 40, Dir = time > 5, TUp = 1, TDown = 1);\n  annotation(experiment(StopTime = 30, Interval = 0.1));\nend D;\n";
+    let src = "model D\n  Fabelica.Automation.Drives.PumpDrive d(Run = time > 1 and time < 15 or time > 20, Speed = time < 8, LowSpeed = 40, Dir = time > 5, TUp = 1, TDown = 1);\n  annotation(experiment(StopTime = 30, Interval = 0.1));\nend D;\n";
     let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
     let got = |t: f64| (at("d.Y", t), at("d.IsRunning", t), at("d.AtFullSpeed", t), at("d.IsReverse", t));
@@ -1475,7 +1475,7 @@ fn run_at(src: &str) -> impl Fn(&str, f64) -> f64 {
     assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
     move |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap_or_else(|| panic!("{n} at {t}"))] }
 }
-const CTL: &str = "Nomosim.Automation.Control";
+const CTL: &str = "Fabelica.Automation.Control";
 
 /// The PID controller, each case by hand. P: its bias 20 and 5 %/unit times a deviation of 2.
 /// PI (Kp 10, Tn 10 s, deviation 1): 10 + t %, at its limit of 100 % from 90 s, where the
@@ -1555,7 +1555,7 @@ fn the_pid_controller_holds_and_goes_on_without_a_bump() {
 /// at 2 s.
 #[test]
 fn a_lead_lag_and_a_ramp_behind_a_tank_leave_its_start() {
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {CTL}.LeadLag ll(U = ti.PV, K = 2, TLead = 0, TLag = 10);\n  {CTL}.SetpointRamp r(U = ti.PV);\n  {CTL}.SetpointRamp y(U = ti.PV, RateUp = 2, StartAtInput = false, YStart = 10);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Fabelica.Process.Measurements.TemperatureIndicator ti;\n  {CTL}.LeadLag ll(U = ti.PV, K = 2, TLead = 0, TLag = 10);\n  {CTL}.SetpointRamp r(U = ti.PV);\n  {CTL}.SetpointRamp y(U = ti.PV, RateUp = 2, StartAtInput = false, YStart = 10);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
     let at = run_at(&src);
     assert!(at("tank.T", 0.0) == 50.0 && at("ll.Y", 0.0) == 100.0 && (at("ll.Y", 10.0) - 100.0).abs() < 1e-9, "{} degC, {}", at("tank.T", 0.0), at("ll.Y", 0.0));
     assert!(at("r.Y", 0.0) == 50.0 && (at("r.Y", 10.0) - 50.0).abs() < 1e-9 && at("y.Y", 0.0) == 10.0 && (at("y.Y", 2.0) - 14.0).abs() < 0.03, "{} {} {}", at("r.Y", 0.0), at("y.Y", 0.0), at("y.Y", 2.0));
@@ -1575,7 +1575,7 @@ fn the_control_blocks_do_what_they_say() {
     let src = format!("model M\n  Real pv = 10 - abs(time - 10);\n{}  annotation(experiment(StopTime = 20, Interval = 0.05));\nend M;\n", [
         "TwoPointController heat(SP = 5, PV = pv, Hysteresis = 2)", "TwoPointController cool(SP = 5, PV = pv, Hysteresis = 2, DirectActing = true)",
         "SplitRange s(U = 5*time)", "SplitRange sd(U = 5*time, DeadBand = 20)", "SplitRange so(U = 5*time, DeadBand = -20)",
-        "Selector lo(U1 = 50, U2 = 100 - 5*time)", "Selector hi(U1 = 50, U2 = 100 - 5*time, Select = Nomosim.Automation.Control.Selection.Max)",
+        "Selector lo(U1 = 50, U2 = 100 - 5*time)", "Selector hi(U1 = 50, U2 = 100 - 5*time, Select = Fabelica.Automation.Control.Selection.Max)",
         "RatioStation r(U = time, Ratio = 2.5, Bias = 1)",
         "LeadLag ll(U = if time > 1 then 2 else 0, K = 3, TLead = 10, TLag = 5)", "LeadLag rest(U = 2, K = 3, TLead = 10, TLag = 5)",
         "DeadTime dt(U = time, T = 3)", "SetpointRamp ramp(U = if time > 1 and time < 11 then 10 else 0, RateUp = 2, RateDown = 0.5)",
@@ -1626,7 +1626,7 @@ fn the_lookup_tables_read_their_points() {
     let t1 = "X = {0, 30, 60, 100}, Table = {0, 60, 80, 100}";
     let t2 = "X1 = {0, 50, 100}, X2 = {0, 50, 100}, Table = [0, 10, 40; 20, 50, 70; 30, 80, 100]";
     let w = "redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater";
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Real u = -20 + 10*time;\n{}  Modelica.Fluid.Sources.Boundary_pT a({w}, p = 2e5, T = 293.15, nPorts = 1);\n  Modelica.Fluid.Sources.Boundary_pT b({w}, p = 1e5, T = 293.15, nPorts = 1);\n  Nomosim.Process.Valves.Valve v(Kvs = 10, Characteristic = Nomosim.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 20, 50; 100, 100], Position = 10*time);\nequation\n  connect(a.ports[1], v.A);\n  connect(v.B, b.ports[1]);\n  annotation(experiment(StopTime = 14, Interval = 0.1));\nend M;\n", [
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Real u = -20 + 10*time;\n{}  Modelica.Fluid.Sources.Boundary_pT a({w}, p = 2e5, T = 293.15, nPorts = 1);\n  Modelica.Fluid.Sources.Boundary_pT b({w}, p = 1e5, T = 293.15, nPorts = 1);\n  Fabelica.Process.Valves.Valve v(Kvs = 10, Characteristic = Fabelica.Process.Valves.ValveCharacteristic.Polygon, CharacteristicPoints = [0, 0; 20, 50; 100, 100], Position = 10*time);\nequation\n  connect(a.ports[1], v.A);\n  connect(v.B, b.ports[1]);\n  annotation(experiment(StopTime = 14, Interval = 0.1));\nend M;\n", [
         format!("LookupTable1D lin(U = u, {t1})"), format!("LookupTable1D linx(U = u, {t1}, Extrapolation = {CTL}.TableExtrapolation.Linear)"),
         format!("LookupTable1D steps(U = u, {t1}, Interpolation = {CTL}.TableInterpolation.Previous)"), format!("LookupTable1D near(U = u, {t1}, Interpolation = {CTL}.TableInterpolation.Nearest)"),
         format!("LookupTable2D map(U1 = 10*time, U2 = 25, {t2})"), format!("LookupTable2D on(U1 = 50, U2 = 50, {t2})"),
@@ -1666,7 +1666,7 @@ fn the_lookup_tables_read_their_points() {
     assert_eq!(d.mo.iter().filter(|s| s.dynamic.iter().any(|(a, e)| a == "points" && e.split_whitespace().collect::<String>().contains("Table[i,"))).count(), 3, "its three curves: {:?}", d.mo.iter().map(|s| &s.dynamic).collect::<Vec<_>>());
     let d = lib.symbol(&format!("{CTL}.PIDController")).unwrap();
     assert_eq!(d.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["SP", "PV", "FF", "Manual", "YManual", "Hold", "Y"]);
-    assert_eq!(preview_of(&format!("{CTL}.PIDController")), "Nomosim.Previews.PIDController");
+    assert_eq!(preview_of(&format!("{CTL}.PIDController")), "Fabelica.Previews.PIDController");
 }
 
 /// LevelControlFeedforward as it is: the set point runs from 1 m to 1.2 m at 2 mm/s (1.1 m at 50 s) and the level
@@ -1759,7 +1759,7 @@ fn two_point_temperature_swings_wider_than_its_band_by_the_dead_time() {
 #[test]
 fn a_spice_block_co_simulates() {
     let _s = crate::ngspice::TEST_SIM.lock();
-    let dir = std::env::temp_dir().join(format!("nomosim-cosim-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-cosim-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let asc = crate::schematic::write_asc(&[
         // (`in`, LTspice's usual input label, is a word of Modelica's own: its connector is `in_`)
@@ -1777,7 +1777,7 @@ fn a_spice_block_co_simulates() {
     assert_eq!(sym.pins.iter().map(|p| (p.name.as_str(), p.x, p.domain.as_str())).collect::<Vec<_>>(), [("in_", -88, "real"), ("y", 88, "real")]);
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     // (two blocks of one schematic: one subcircuit, two instances, each with its own input)
-    let src = format!("model Co\n  Filt f {pl};\n  Filt g {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Nomosim.Interfaces.RealOutput Y2 {pl};\nequation\n  f.in_ = if time > 0.1 then 2 else 0;\n  g.in_ = if time > 0.2 then 1 else 0;\n  connect(f.y, Y);\n  connect(g.y, Y2);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend Co;\n");
+    let src = format!("model Co\n  Filt f {pl};\n  Filt g {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Interfaces.RealOutput Y2 {pl};\nequation\n  f.in_ = if time > 0.1 then 2 else 0;\n  g.in_ = if time > 0.2 then 1 else 0;\n  connect(f.y, Y);\n  connect(g.y, Y2);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend Co;\n");
     let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     let (t, y) = trace("Y", id, None).unwrap().unwrap();
     let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
@@ -1795,7 +1795,7 @@ fn a_spice_block_co_simulates() {
 #[test]
 fn a_hostile_spice_block_runs_no_commands() {
     let _s = crate::ngspice::TEST_SIM.lock();
-    let dir = std::env::temp_dir().join(format!("nomosim-hostile-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-hostile-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mark = dir.join("pwned");
     let asc = crate::schematic::write_asc(&[
@@ -1814,7 +1814,7 @@ fn a_hostile_spice_block_runs_no_commands() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// A tool, not a test: each example as nomosim runs it (its open inputs given their presets, no
+/// A tool, not a test: each example as fabelica runs it (its open inputs given their presets, no
 /// switches to force by hand), written to EXPORT_DIR: what another Modelica tool is tried on.
 #[test]
 #[ignore]
@@ -1845,7 +1845,7 @@ fn dump_a_diagram() {
 fn the_sampled_blocks_follow_their_continuous_twins() {
     let pair = |cls: &str, mods: &str| {
         let (g, short) = cls.split_once('.').unwrap();
-        format!("  Nomosim.Automation.{g}.{short} c_{short}({mods});\n  Nomosim.Automation.Sampled.{short} s_{short}({mods}{}Ts = 0.01);\n", if mods.is_empty() { "" } else { ", " })
+        format!("  Fabelica.Automation.{g}.{short} c_{short}({mods});\n  Fabelica.Automation.Sampled.{short} s_{short}({mods}{}Ts = 0.01);\n", if mods.is_empty() { "" } else { ", " })
     };
     let both = |eq: &str| format!("  {};\n  {};\n", eq.replace("#", "c_"), eq.replace("#", "s_"));
     let src = format!("model Twins\n{}{}{}{}{}{}equation\n{}{}{}{}{}{}{}{}{}{}{}{}{}  annotation(experiment(StopTime = 12, Interval = 0.05));\nend Twins;\n",
@@ -1897,14 +1897,14 @@ end UserCtl;
 ";
 
 /// A user's controller of the MSL's continuous blocks, exported as C: discretized by rumoca (its
-/// states an Euler step a cycle, its events at the cycles), it runs as nomosim's continuous run
+/// states an Euler step a cycle, its events at the cycles), it runs as fabelica's continuous run
 /// does, within the step's error; its hysteresis switches as often. (Not without a C compiler.)
 #[test]
 fn a_user_s_controller_of_the_msl_runs_as_c() {
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("nomosim-export-user-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-export-user-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("UserCtl.mo"), USER_CTL).unwrap();
@@ -1935,18 +1935,18 @@ fn a_user_s_controller_of_the_msl_runs_as_c() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
-/// What a user may bring exports: Nomosim's drives and instruments, the MSL's timer, its limited
+/// What a user may bring exports: Fabelica's drives and instruments, the MSL's timer, its limited
 /// PID (a max of a literal matrix), its slew rate limiter (an initial output from its input), its
 /// fixed delay; a table of the MSL's external C functions is refused, said.
 #[test]
 fn what_a_user_brings_is_exported() {
-    let dir = std::env::temp_dir().join(format!("nomosim-export-range-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-export-range-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     let place = "annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})))";
-    for decl in ["Nomosim.Automation.Drives.ValveDrive d", "Nomosim.Automation.Instrumentation.SensorLag l", "Nomosim.Automation.Instrumentation.Transmitter t",
-                 "Nomosim.Automation.Instrumentation.Quantizer q", "Modelica.Blocks.Logical.Timer tm", "Modelica.Blocks.Continuous.LimPID pid(yMax = 1)",
+    for decl in ["Fabelica.Automation.Drives.ValveDrive d", "Fabelica.Automation.Instrumentation.SensorLag l", "Fabelica.Automation.Instrumentation.Transmitter t",
+                 "Fabelica.Automation.Instrumentation.Quantizer q", "Modelica.Blocks.Logical.Timer tm", "Modelica.Blocks.Continuous.LimPID pid(yMax = 1)",
                  "Modelica.Blocks.Nonlinear.SlewRateLimiter sl(Rising = 1)", "Modelica.Blocks.Nonlinear.FixedDelay fd(delayTime = 1)",
-                 "Nomosim.Automation.Predictive.MPC mpc(YMax = 1.75, Ts = 0.1)"] {
+                 "Fabelica.Automation.Predictive.MPC mpc(YMax = 1.75, Ts = 0.1)"] {
         let src = format!("model M\n  {decl} {place};\nend M;\n");
         let files = export_code(&src, None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{decl}: {e}"));
         assert!(std::fs::read_to_string(&files[0]).unwrap().contains("END_FUNCTION_BLOCK"), "{decl}");
@@ -1954,13 +1954,13 @@ fn what_a_user_brings_is_exported() {
     let e = export_code(&format!("model M\n  Modelica.Blocks.Tables.CombiTable1Ds tb(table = [0, 0; 1, 2]) {place};\nend M;\n"), None, &[], CodeTarget::St, 0.1, &dir).unwrap_err();
     assert!(e.starts_with("an external C function"), "{e}");
     // (a Real to an Integer power: its exponent a DINT)
-    let files = export_code("model M\n  Nomosim.Interfaces.RealInput u;\n  Nomosim.Interfaces.RealOutput s;\n  Real x(start = 0);\nequation\n  der(x) = (u - 1)^3 - x;\n  s = x;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{e}"));
+    let files = export_code("model M\n  Fabelica.Interfaces.RealInput u;\n  Fabelica.Interfaces.RealOutput s;\n  Real x(start = 0);\nequation\n  der(x) = (u - 1)^3 - x;\n  s = x;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{e}"));
     assert!(std::fs::read_to_string(&files[0]).unwrap().contains("EXPT((u - 1.0), 3)"));
     // (a controller inside a model of the folder the diagram places: its twin too, at the cycle)
     let folder = dir.join("folder");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("Inner.mo"), "model Inner\n  Nomosim.Interfaces.RealInput sp;\n  Nomosim.Interfaces.RealInput pv;\n  Nomosim.Interfaces.RealOutput y;\n  Nomosim.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1);\nequation\n  connect(sp, pid.SP);\n  connect(pv, pid.PV);\n  connect(pid.Y, y);\n  pid.FF = 0;\n  pid.Manual = false;\n  pid.YManual = 0;\n  pid.Hold = false;\nend Inner;\n").unwrap();
-    let outer = format!("model Outer\n  Nomosim.Interfaces.RealInput SP {place};\n  Nomosim.Interfaces.RealInput PV {place};\n  Nomosim.Interfaces.RealOutput Y {place};\n  Inner c {place};\nequation\n  connect(SP, c.sp);\n  connect(PV, c.pv);\n  connect(c.y, Y);\nend Outer;\n");
+    std::fs::write(folder.join("Inner.mo"), "model Inner\n  Fabelica.Interfaces.RealInput sp;\n  Fabelica.Interfaces.RealInput pv;\n  Fabelica.Interfaces.RealOutput y;\n  Fabelica.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1);\nequation\n  connect(sp, pid.SP);\n  connect(pv, pid.PV);\n  connect(pid.Y, y);\n  pid.FF = 0;\n  pid.Manual = false;\n  pid.YManual = 0;\n  pid.Hold = false;\nend Inner;\n").unwrap();
+    let outer = format!("model Outer\n  Fabelica.Interfaces.RealInput SP {place};\n  Fabelica.Interfaces.RealInput PV {place};\n  Fabelica.Interfaces.RealOutput Y {place};\n  Inner c {place};\nequation\n  connect(SP, c.sp);\n  connect(PV, c.pv);\n  connect(c.y, Y);\nend Outer;\n");
     let files = export_code(&outer, Some(&folder), &[], CodeTarget::St, 0.5, &dir).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&files[0]).unwrap();
     assert!(st.contains("    c_pid_Ts := 0.5;\n") && !st.contains("der_"), "{st}");
@@ -1968,23 +1968,23 @@ fn what_a_user_brings_is_exported() {
     let e = export_code("model M\n  Integer k(start = 0);\n  Real y;\nequation\n  when sample(0, 0.1) then\n    k = mod(pre(k) + 1, 4);\n  end when;\n  y = k;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_err();
     assert!(e.contains("(at line 6 of the diagram: mod(pre(k) + 1, 4);)"), "{e}");
     // (nothing at the cycle: an MPC of 2 s alone, exported at 0.5 s)
-    let e = export_code(&format!("model M\n  Nomosim.Automation.Predictive.MPC mpc {place};\nend M;\n"), None, &[], CodeTarget::C, 0.5, &dir).unwrap_err();
+    let e = export_code(&format!("model M\n  Fabelica.Automation.Predictive.MPC mpc {place};\nend M;\n"), None, &[], CodeTarget::C, 0.5, &dir).unwrap_err();
     assert!(e.starts_with("the code runs every 2 s, not every 0.5 s"), "{e}");
     _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A controller of the sampled blocks, for the export's tests: a PID, an on delay, a step chain.
 const SAMPLED_CTL: &str = "model Ctl \"A controller\"
-  Nomosim.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.BooleanInput START annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.BooleanInput HOLD annotation(Placement(transformation(origin = {-120, -80}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 40}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.BooleanOutput ON annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.IntegerOutput STEP annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1) annotation(Placement(transformation(origin = {0, 40}, extent = {{-20, -12}, {20, 12}})));
-  Nomosim.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));
-  Nomosim.Automation.Sampled.StepChain chain(N = 3, Ts = 0.1) annotation(Placement(transformation(origin = {0, -40}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.BooleanInput START annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.BooleanInput HOLD annotation(Placement(transformation(origin = {-120, -80}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.BooleanOutput ON annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.IntegerOutput STEP annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1) annotation(Placement(transformation(origin = {0, 40}, extent = {{-20, -12}, {20, 12}})));
+  Fabelica.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));
+  Fabelica.Automation.Sampled.StepChain chain(N = 3, Ts = 0.1) annotation(Placement(transformation(origin = {0, -40}, extent = {{-20, -20}, {20, 20}})));
 equation
   connect(SP, pid.SP);
   connect(PV, pid.PV);
@@ -2003,14 +2003,14 @@ equation
 end Ctl;
 ";
 
-/// A controller exported as C runs as nomosim runs it: cycle by cycle its outputs the same (its
+/// A controller exported as C runs as fabelica runs it: cycle by cycle its outputs the same (its
 /// Reals as floats), its inputs driven alike. (Not without a C compiler.)
 #[test]
 fn exported_c_runs_as_its_run_does() {
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("nomosim-export-c-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-export-c-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Ctl.mo"), SAMPLED_CTL).unwrap();
@@ -2039,13 +2039,13 @@ fn exported_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A LinearMPC of two states exported: as C it runs as nomosim runs it, cycle by cycle (its
+/// A LinearMPC of two states exported: as C it runs as fabelica runs it, cycle by cycle (its
 /// observer's covariance in floats too); as Structured Text and as PLCopen XML its functions
 /// are there. (The C part not without a C compiler.)
 #[test]
 fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
-    let ctl = "model Lc\n  Nomosim.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Automation.Predictive.LinearMPC lmpc(States = 2, A = [-0.05, 0; 0.2, -0.2], B = {0.1, 0}, C = {0, 1}, D = 0, U0 = 1, Y0 = 2, Ts = 5, Horizon = 100, UMax = 5) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(SP, lmpc.SP);\n  connect(PV, lmpc.PV);\n  connect(lmpc.Y, Y);\nend Lc;\n";
-    let dir = std::env::temp_dir().join(format!("nomosim-export-lmpc-{}", std::process::id()));
+    let ctl = "model Lc\n  Fabelica.Interfaces.RealInput SP annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput PV annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Predictive.LinearMPC lmpc(States = 2, A = [-0.05, 0; 0.2, -0.2], B = {0.1, 0}, C = {0, 1}, D = 0, U0 = 1, Y0 = 2, Ts = 5, Horizon = 100, UMax = 5) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(SP, lmpc.SP);\n  connect(PV, lmpc.PV);\n  connect(lmpc.Y, Y);\nend Lc;\n";
+    let dir = std::env::temp_dir().join(format!("fabelica-export-lmpc-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Lc.mo"), ctl).unwrap();
@@ -2060,8 +2060,8 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     let c = export_code(ctl, Some(&dir), &[], CodeTarget::C, 5.0, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
     // (every exported file says that it comes without warranty)
     assert!(st.contains("No warranty: ") && xml.contains("No warranty: ") && notes.contains("\nNo warranty\n   This code is generated"), "{notes}");
-    // (and that nomosim's license leaves it free)
-    assert!(st.contains("   Terms: nomosim's license") && xml.contains("Terms: nomosim's license") && notes.contains("\nTerms\n   Nomosim's license") && std::fs::read_to_string(&c[0]).unwrap().contains("code export exception"), "{notes}");
+    // (and that fabelica's license leaves it free)
+    assert!(st.contains("   Terms: fabelica's license") && xml.contains("Terms: fabelica's license") && notes.contains("\nTerms\n   Fabelica's license") && std::fs::read_to_string(&c[0]).unwrap().contains("code export exception"), "{notes}");
     for f in &c {
         let code = f.extension().is_some_and(|e| e == "c" || e == "h");
         assert_eq!(std::fs::read_to_string(f).unwrap().starts_with("/* No warranty: "), code, "{}", f.display());
@@ -2106,7 +2106,7 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
 #[test]
 fn a_learned_controller_computes_its_network() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model T\n  Nomosim.Automation.Learned.MLPController mlp(NIn = 1, H1 = 1, H2 = 1, W1 = {{{{1}}}}, B1 = {{0}}, W2 = {{{{1}}}}, B2 = {{0}}, W3 = {{1}}, B3 = 0, ResidualMax = 2) {pl};\n  Nomosim.Automation.Learned.MLPController zero {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Nomosim.Interfaces.RealOutput Y0 {pl};\nequation\n  mlp.X[1] = 0.5;\n  mlp.Baseline = 1;\n  zero.X[1] = 3;\n  zero.Baseline = sin(time);\n  connect(mlp.Y, Y);\n  connect(zero.Y, Y0);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend T;\n");
+    let src = format!("model T\n  Fabelica.Automation.Learned.MLPController mlp(NIn = 1, H1 = 1, H2 = 1, W1 = {{{{1}}}}, B1 = {{0}}, W2 = {{{{1}}}}, B2 = {{0}}, W3 = {{1}}, B3 = 0, ResidualMax = 2) {pl};\n  Fabelica.Automation.Learned.MLPController zero {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Interfaces.RealOutput Y0 {pl};\nequation\n  mlp.X[1] = 0.5;\n  mlp.Baseline = 1;\n  zero.X[1] = 3;\n  zero.Baseline = sin(time);\n  connect(mlp.Y, Y);\n  connect(zero.Y, Y0);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend T;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let (t, y) = trace("Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
     let want = 1.0 + 2.0 * 0.5f64.tanh().tanh().tanh();
@@ -2115,12 +2115,12 @@ fn a_learned_controller_computes_its_network() {
     assert!(t.iter().zip(&y0).all(|(t, v)| (v - t.sin()).abs() < 1e-9), "{y0:?}");
 }
 
-/// A learned controller exported: as C it runs as nomosim runs it, cycle by cycle; as Structured
+/// A learned controller exported: as C it runs as fabelica runs it, cycle by cycle; as Structured
 /// Text and PLCopen XML its network's functions are there. (The C part not without a C compiler.)
 #[test]
 fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
-    let ctl = "model Lc\n  Nomosim.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\nend Lc;\n";
-    let dir = std::env::temp_dir().join(format!("nomosim-export-mlp-{}", std::process::id()));
+    let ctl = "model Lc\n  Fabelica.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\nend Lc;\n";
+    let dir = std::env::temp_dir().join(format!("fabelica-export-mlp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Lc.mo"), ctl).unwrap();
@@ -2162,9 +2162,9 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
 /// is refused, said.
 #[test]
 fn a_diagram_s_controller_is_exported_as_structured_text() {
-    let ctl = SAMPLED_CTL.replace("Nomosim.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1)", "Nomosim.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80)")
-        .replace("Nomosim.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1)", "Nomosim.Automation.Logic.OnDelay delay(T = 0.5)");
-    let dir = std::env::temp_dir().join(format!("nomosim-export-st-{}", std::process::id()));
+    let ctl = SAMPLED_CTL.replace("Fabelica.Automation.Sampled.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80, Ts = 0.1)", "Fabelica.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1, YMax = 80)")
+        .replace("Fabelica.Automation.Sampled.OnDelay delay(T = 0.5, Ts = 0.1)", "Fabelica.Automation.Logic.OnDelay delay(T = 0.5)");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-st-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     let files = export_code(&ctl, None, &[], CodeTarget::St, 0.05, &dir).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&files[0]).unwrap();
@@ -2184,9 +2184,9 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
     // (no branch without a statement: CODESYS asks for one)
     let lines: Vec<&str> = code.lines().map(str::trim).collect();
     assert!(!lines.windows(2).any(|w| (w[0].ends_with("THEN") || w[0] == "ELSE") && (w[1].starts_with("END_IF") || w[1] == "ELSE" || w[1].starts_with("ELSIF"))), "{st}");
-    let plant = ctl.replace("equation\n", "  Nomosim.Process.Valves.Valve v1 annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n");
+    let plant = ctl.replace("equation\n", "  Fabelica.Process.Valves.Valve v1 annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n");
     let e = export_code(&plant, None, &[], CodeTarget::St, 0.05, &dir).unwrap_err();
-    assert!(e.contains("v1: Nomosim.Process.Valves.Valve is a part of the plant"), "{e}");
+    assert!(e.contains("v1: Fabelica.Process.Valves.Valve is a part of the plant"), "{e}");
     assert!(export_code(&ctl, None, &[], CodeTarget::St, 0.0, &dir).is_err(), "a cycle of 0 s");
     _ = std::fs::remove_dir_all(&dir);
 }
@@ -2198,7 +2198,7 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
 fn dump_the_library_icons() {
     let Ok(to) = std::env::var("ICONS_TO") else { return };
     let lib = MoLib::for_dir(None, &[]);
-    let all: Vec<_> = lib.classes().into_iter().filter(|c| c.0.starts_with("Nomosim.")).filter_map(|(q, _, kind)| lib.symbol_in("", &q).map(|d| serde_json::json!({ "q": q, "kind": kind, "def": d }))).collect();
+    let all: Vec<_> = lib.classes().into_iter().filter(|c| c.0.starts_with("Fabelica.")).filter_map(|(q, _, kind)| lib.symbol_in("", &q).map(|d| serde_json::json!({ "q": q, "kind": kind, "def": d }))).collect();
     std::fs::write(to, serde_json::to_string(&all).unwrap()).unwrap();
 }
 
@@ -2262,7 +2262,7 @@ fn icons_are_read_and_written() {
     assert_eq!(set_icon(bare, &["Ellipse(extent = {{-1, 1}, {1, -1}})".into()]).unwrap(), "model M\n  Real x;\n  annotation(Icon(graphics = {Ellipse(extent = {{-1, 1}, {1, -1}})}));\nend M;\n");
     let empty = "model M\n  annotation(Icon(coordinateSystem(extent = {{-100, -100}, {100, 100}})));\nend M;\n";
     assert!(set_icon(empty, &["Line(points = {{0, 0}, {1, 1}})".into()]).unwrap().contains("Icon(graphics = {Line(points = {{0, 0}, {1, 1}})}, coordinateSystem("));
-    assert!(icon(NOMOSIM_LIB, None, &[]).is_err());
+    assert!(icon(FABELICA_LIB, None, &[]).is_err());
     // moved: written as it was, at its new place
     let moved = Item::Draw { kind: "RECTANGLE".into(), width: "Normal".into(), p: vec![0, 0, 40, 40], style: None };
     assert_eq!(icon_graphic(&moved, Some("Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {1, 2, 3}, pattern = LinePattern.Dash)")).unwrap(), "Rectangle(extent = {{0, 0}, {10, -10}}, lineColor = {1, 2, 3}, pattern = LinePattern.Dash)");
@@ -2272,17 +2272,17 @@ fn icons_are_read_and_written() {
 /// A model of the folder as a component of another diagram: found, drawn by its icon, compiled.
 #[test]
 fn a_folder_s_model_is_a_component() {
-    let dir = std::env::temp_dir().join(format!("nomosim-folder-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-folder-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let pl = |x: i32| format!("annotation(Placement(transformation(extent = {{{{{}, -10}}, {{{}, 10}}}})))", x - 10, x + 10);
-    std::fs::write(dir.join("Gain.mo"), format!("model Gain \"Twice its input\"\n  Nomosim.Interfaces.RealInput u {};\n  Nomosim.Interfaces.RealOutput y {};\nequation\n  y = Twice(u);\n  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}})}}));\nend Gain;\n", pl(-110), pl(110))).unwrap();
+    std::fs::write(dir.join("Gain.mo"), format!("model Gain \"Twice its input\"\n  Fabelica.Interfaces.RealInput u {};\n  Fabelica.Interfaces.RealOutput y {};\nequation\n  y = Twice(u);\n  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}})}}));\nend Gain;\n", pl(-110), pl(110))).unwrap();
     // (a function of the folder, which the folder's model uses: compiled with it)
     // (`within;` of no package, as some tools write it; a byte order mark)
     std::fs::write(dir.join("Twice.mo"), "\u{feff}within ;\nfunction Twice\n  input Real x;\n  output Real y;\nalgorithm\n  y := 2*x;\nend Twice;\n").unwrap();
     let lib = MoLib::for_dir(Some(&dir), &[]);
     assert!(lib.classes().iter().any(|c| c.0 == "Gain" && c.1 == "Twice its input"));
     assert_eq!(lib.symbol("Gain").unwrap().pins.iter().map(|p| (p.name.as_str(), p.x)).collect::<Vec<_>>(), [("u", -88), ("y", 88)]);
-    let top = format!("model Top\n  Gain g {};\n  Nomosim.Interfaces.RealInput U(start = 1.5) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
+    let top = format!("model Top\n  Gain g {};\n  Fabelica.Interfaces.RealInput U(start = 1.5) {};\n  Fabelica.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
     std::fs::write(dir.join("Top.mo"), &top).unwrap(); // (the diagram's own file is there too: not taken twice)
     // (a diagram has no icon: placed elsewhere, a box with its name and connectors)
     let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Top").unwrap();
@@ -2304,7 +2304,7 @@ fn a_folder_s_model_is_a_component() {
 /// A diagram of a package (`within P;`) runs, its package's classes found by their full names.
 #[test]
 fn a_package_s_diagram_runs() {
-    let root = std::env::temp_dir().join(format!("nomosim-within-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fabelica-within-{}", std::process::id()));
     let dir = root.join("P");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("package.mo"), "package P\nend P;\n").unwrap();
@@ -2321,16 +2321,16 @@ fn a_package_s_diagram_runs() {
 /// compiled through rumoca's source roots.
 #[test]
 fn a_library_folder_is_used() {
-    let dir = std::env::temp_dir().join(format!("nomosim-lib-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-lib-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("MyLib")).unwrap();
     std::fs::write(dir.join("MyLib/package.mo"), "package MyLib \"A library of ours\"\nend MyLib;\n").unwrap();
     let pl = |x: i32| format!("annotation(Placement(transformation(extent = {{{{{}, -10}}, {{{}, 10}}}})))", x - 10, x + 10);
-    std::fs::write(dir.join("MyLib/Triple.mo"), format!("within MyLib;\nmodel Triple \"Three times its input\"\n  Nomosim.Interfaces.RealInput u {};\n  Nomosim.Interfaces.RealOutput y(unit = \"V\") {};\nequation\n  y = 3*u;\nend Triple;\n", pl(-110), pl(110))).unwrap();
+    std::fs::write(dir.join("MyLib/Triple.mo"), format!("within MyLib;\nmodel Triple \"Three times its input\"\n  Fabelica.Interfaces.RealInput u {};\n  Fabelica.Interfaces.RealOutput y(unit = \"V\") {};\nequation\n  y = 3*u;\nend Triple;\n", pl(-110), pl(110))).unwrap();
     let libs = vec![dir.clone()];
     let lib = MoLib::for_dir(None, &libs);
     assert!(lib.classes().iter().any(|c| c.0 == "MyLib.Triple" && c.1 == "Three times its input"));
     assert_eq!(lib.symbol("MyLib.Triple").unwrap().pins.len(), 2);
-    let top = format!("model Top\n  MyLib.Triple g {};\n  Nomosim.Interfaces.RealInput U(start = 1.5) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
+    let top = format!("model Top\n  MyLib.Triple g {};\n  Fabelica.Interfaces.RealInput U(start = 1.5) {};\n  Fabelica.Interfaces.RealOutput Y {};\nequation\n  connect(U, g.u);\n  connect(g.y, Y);\nend Top;\n", pl(0), pl(-40), pl(40));
     let st = start(&load(&top), None, &libs, 0.0, false, None, |_| {}).unwrap_or_else(|e| panic!("{e}"));
     stop_run(st.id);
     assert_eq!(trace("Y", st.id, None).unwrap().unwrap().1.last(), Some(&4.5));
@@ -2345,7 +2345,7 @@ fn the_msl_s_classes_are_found_by_index_as_by_search() {
     let lib = MoLib::for_dir(None, &[]);
     let names = lib.names();
     assert!(names.len() > 5000, "{}", names.len());
-    for q in names.iter().step_by(13).map(|n| n.0.as_str()).chain(["Modelica", "Modelica.Blocks", "Modelica.Blocks.Continuous.PI.k", "Modelica.No.Such", "Nomosim.Process.Vessels.StorageTank", "Complex", "ModelicaServices.Machine", ""]) {
+    for q in names.iter().step_by(13).map(|n| n.0.as_str()).chain(["Modelica", "Modelica.Blocks", "Modelica.Blocks.Continuous.PI.k", "Modelica.No.Such", "Fabelica.Process.Vessels.StorageTank", "Complex", "ModelicaServices.Machine", ""]) {
         let by_search = lib.defs.iter().find_map(|d| class_in(d, q));
         assert_eq!(lib.find(q).map(|c| c as *const _), by_search.map(|c| c as *const _), "{q}");
     }
@@ -2370,14 +2370,14 @@ fn the_msl_is_there() {
     let u = lib.units("Modelica.Electrical.Analog.Basic.Resistor");
     assert_eq!((u.get("v").map(String::as_str), u.get("i").map(String::as_str), u.get("p.v").map(String::as_str)), (Some("V"), Some("A"), Some("V")), "{u:?}");
     // (connectors' causality: a pump drive's run command in, its feedback out; a pump's ports none)
-    let drive = lib.symbol("Nomosim.Automation.Drives.PumpDrive").unwrap();
+    let drive = lib.symbol("Fabelica.Automation.Drives.PumpDrive").unwrap();
     let dir = |n: &str| drive.pins.iter().find(|p| p.name == n).map(|p| p.dir.clone()).unwrap();
-    let pump = lib.symbol("Nomosim.Process.Pumps.Pump").unwrap();
+    let pump = lib.symbol("Fabelica.Process.Pumps.Pump").unwrap();
     assert_eq!((dir("Run").as_str(), dir("IsRunning").as_str(), pump.pins.iter().find(|p| p.name == "A").map(|p| p.dir.as_str())), ("in", "out", Some("")));
-    // (a class of a package's file opened: a copy of it alone, the MSL's, the Nomosim library's)
+    // (a class of a package's file opened: a copy of it alone, the MSL's, the Fabelica library's)
     let f = class_file("Modelica.Blocks.Continuous.FirstOrder", None, &[], "").unwrap();
     assert!(std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with("within Modelica.Blocks.Continuous;\nblock FirstOrder")), "{f:?}");
-    assert!(class_file("Nomosim.Process.Pumps.Pump", None, &[], "").is_some_and(|f| std::fs::read_to_string(f).is_ok_and(|t| t.starts_with("within Nomosim.Process.Pumps;\nmodel Pump"))));
+    assert!(class_file("Fabelica.Process.Pumps.Pump", None, &[], "").is_some_and(|f| std::fs::read_to_string(f).is_ok_and(|t| t.starts_with("within Fabelica.Process.Pumps;\nmodel Pump"))));
     // (a rotational Support extends a Flange: mechanical, as the flanges it connects to)
     let g = lib.symbol("Modelica.Mechanics.Rotational.Interfaces.Support").unwrap();
     assert_eq!(g.pins.iter().map(|p| p.domain.as_str()).collect::<Vec<_>>(), ["mech"]);
@@ -2385,7 +2385,7 @@ fn the_msl_is_there() {
     assert_eq!(f.pins.iter().map(|p| (p.name.as_str(), p.domain.as_str())).collect::<Vec<_>>(), [("u", "real"), ("y", "real")]);
     // a first-order lag of a step, and an RC charged through its resistor
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model M\n  Modelica.Blocks.Sources.Step step(startTime = 0.1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 0.1) {pl};\n  Nomosim.Interfaces.RealOutput Y {pl};\n  Modelica.Electrical.Analog.Sources.ConstantVoltage V(V = 10) {pl};\n  Modelica.Electrical.Analog.Basic.Resistor R(R = 1000) {pl};\n  Modelica.Electrical.Analog.Basic.Capacitor C(C = 1e-4) {pl};\n  Modelica.Electrical.Analog.Basic.Ground G {pl};\nequation\n  connect(step.y, lag.u);\n  connect(lag.y, Y);\n  connect(V.p, R.p);\n  connect(R.n, C.p);\n  connect(C.n, G.p);\n  connect(V.n, G.p);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend M;\n");
+    let src = format!("model M\n  Modelica.Blocks.Sources.Step step(startTime = 0.1) {pl};\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 0.1) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Modelica.Electrical.Analog.Sources.ConstantVoltage V(V = 10) {pl};\n  Modelica.Electrical.Analog.Basic.Resistor R(R = 1000) {pl};\n  Modelica.Electrical.Analog.Basic.Capacitor C(C = 1e-4) {pl};\n  Modelica.Electrical.Analog.Basic.Ground G {pl};\nequation\n  connect(step.y, lag.u);\n  connect(lag.y, Y);\n  connect(V.p, R.p);\n  connect(R.n, C.p);\n  connect(C.n, G.p);\n  connect(V.n, G.p);\n  annotation(experiment(StopTime = 0.5, Interval = 0.01));\nend M;\n");
     let t = std::time::Instant::now();
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     eprintln!("compiled and run in {:?}: {log:?}", t.elapsed());
@@ -2401,7 +2401,7 @@ fn the_msl_is_there() {
 fn a_heat_exchanger_exchanges() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     // (Modelica.Media's constant-property water: h = cp (T - 0 degC), cp 4184 J/(kg K))
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.HeatExchanger hx {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Fabelica.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Fabelica.Process.HeatExchangers.HeatExchanger hx {pl};\n  Fabelica.Process.Net.PressureBoundary out1 {pl};\n  Fabelica.Process.Net.PressureBoundary out2 {pl};\n  Fabelica.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     let d = 60.0 / (1.0 + 2.0 * 5000.0 / 4184.0);
@@ -2417,7 +2417,7 @@ fn a_plate_heat_exchanger_meets_the_analytic_solution() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let ntu: f64 = 5000.0 / 4184.0;
     for (arrangement, e) in [("CounterFlow", ntu / (1.0 + ntu)), ("ParallelFlow", (1.0 - (-2.0 * ntu).exp()) / 2.0)] {
-        let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx(Arrangement = Nomosim.Process.HeatExchangers.FlowArrangement.{arrangement}) {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+        let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Fabelica.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Fabelica.Process.HeatExchangers.PlateHeatExchanger hx(Arrangement = Fabelica.Process.HeatExchangers.FlowArrangement.{arrangement}) {pl};\n  Fabelica.Process.Net.PressureBoundary out1 {pl};\n  Fabelica.Process.Net.PressureBoundary out2 {pl};\n  Fabelica.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, hot.MassFlow);\n  connect(F, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
         let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
         let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
         // (the service side's outlet and inlet: at the plate's start in counter flow, at its end in parallel flow)
@@ -2429,7 +2429,7 @@ fn a_plate_heat_exchanger_meets_the_analytic_solution() {
     }
 }
 
-/// The heat pump HeatPump (Nomosim.Process.Refrigeration, Media.R134a) at its expansion valve's 38.4 %: the
+/// The heat pump HeatPump (Fabelica.Process.Refrigeration, Media.R134a) at its expansion valve's 38.4 %: the
 /// lecture's operating point (0 and 45 degC: 2.93 and 11.6 bar; 10 K superheat, 15 K subcooling,
 /// a COP of 5.4), and what the condenser gives is what the evaporator takes plus the compressor's work.
 #[test]
@@ -2453,9 +2453,9 @@ fn a_subsystem_is_made_of_parts() {
     let lib = MoLib::for_dir(None, &[]);
     let insts: Vec<String> = ["boost", "mboost", "tiboost", "thermostat", "element", "pstove", "stoveCtl"].map(String::from).into();
     let (outer, model) = subsystem(&src, &insts, "ReturnBoost", &lib).unwrap();
-    assert!(model.starts_with("model ReturnBoost \"Subsystem: boost, mboost") && model.contains("replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby") && model.contains("Nomosim.Process.Valves.ThreeWayValve boost(Kvs = 4, redeclare package Medium = Medium)"), "{model}");
+    assert!(model.starts_with("model ReturnBoost \"Subsystem: boost, mboost") && model.contains("replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby") && model.contains("Fabelica.Process.Valves.ThreeWayValve boost(Kvs = 4, redeclare package Medium = Medium)"), "{model}");
     assert!(outer.contains("ReturnBoost returnBoost(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) \"Subsystem:") && !outer.contains(" pstove(") && outer.contains("returnBoost."), "{outer}");
-    let dir = std::env::temp_dir().join(format!("nomosim-subsystem-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-subsystem-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("ReturnBoost.mo"), &model).unwrap();
     let ends = |text: &str, dir: Option<&std::path::Path>| {
@@ -2500,7 +2500,7 @@ fn the_air_source_heat_pump_meets_its_nameplate() {
     let (given, taken, work) = (last("e103.Q"), last("e101.Q"), last("v102.P"));
     assert!((given - taken - work).abs() < 0.03, "{given} kW given, {taken} kW taken, {work} kW of work");
 
-    let src = "model X\n  Real p0 = Nomosim.Media.R410A.saturationPressure(273.15)/1e5;\n  Real T = Nomosim.Media.R410A.T_ph(22e5, 460e3) - 273.15;\n  Real d = Nomosim.Media.R410A.d_ph(22e5, 460e3);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend X;\n";
+    let src = "model X\n  Real p0 = Fabelica.Media.R410A.saturationPressure(273.15)/1e5;\n  Real T = Fabelica.Media.R410A.T_ph(22e5, 460e3) - 273.15;\n  Real d = Fabelica.Media.R410A.d_ph(22e5, 460e3);\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend X;\n";
     let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     assert!((last("p0") - 8.007).abs() < 0.04 && (last("T") - 60.5).abs() < 0.3 && (last("d") / 73.5 - 1.0).abs() < 0.01, "{} bar, {} degC, {} kg/m3", last("p0"), last("T"), last("d"));
@@ -2513,8 +2513,8 @@ fn the_air_source_heat_pump_meets_its_nameplate() {
 #[test]
 fn a_refrigerant_net_ends_in_boundaries_and_the_thermal_oil_has_its_heat_capacity() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let r = "redeclare package Medium = Nomosim.Media.R134a";
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary src({r}, Enthalpy = 420) {pl};\n  Nomosim.Process.Valves.ControlValve v({r}, Kvs = 1) {pl};\n  Nomosim.Process.Net.PressureBoundary snk({r}, Pressure = 3) {pl};\n  Nomosim.Interfaces.RealInput F(start = 0.03) {pl};\n  Nomosim.Interfaces.RealInput Y(start = 50) {pl};\n  Real T = src.node.medium.T - 273.15;\nequation\n  connect(F, src.MassFlow);\n  connect(Y, v.Position);\n  connect(src.A, v.A);\n  connect(v.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let r = "redeclare package Medium = Fabelica.Media.R134a";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary src({r}, Enthalpy = 420) {pl};\n  Fabelica.Process.Valves.ControlValve v({r}, Kvs = 1) {pl};\n  Fabelica.Process.Net.PressureBoundary snk({r}, Pressure = 3) {pl};\n  Fabelica.Interfaces.RealInput F(start = 0.03) {pl};\n  Fabelica.Interfaces.RealInput Y(start = 50) {pl};\n  Real T = src.node.medium.T - 273.15;\nequation\n  connect(F, src.MassFlow);\n  connect(Y, v.Position);\n  connect(src.A, v.A);\n  connect(v.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     // (CoolProp: 29.1 degC at 5.04 bar and 420 kJ/kg)
@@ -2522,13 +2522,13 @@ fn a_refrigerant_net_ends_in_boundaries_and_the_thermal_oil_has_its_heat_capacit
 
     // (in a pipe, which asks for its viscosity: liquid of 240 kJ/kg through 10 m of 10 mm; the
     // reference correlation has 0.187 mPa.s there, and Colebrook some 0.02 bar at Re 20000)
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary src({r}, Enthalpy = 240) {pl};\n  Nomosim.Process.Fittings.Pipe pipe({r}, Length = 10, Diameter = 10) {pl};\n  Nomosim.Process.Net.PressureBoundary snk({r}, Pressure = 11) {pl};\n  Nomosim.Interfaces.RealInput F(start = 0.03) {pl};\n  Real drop = (src.A.p - snk.A.p)/1e5;\n  Real eta = pipe.pipe.flowModel.mus[1];\nequation\n  connect(F, src.MassFlow);\n  connect(src.A, pipe.A);\n  connect(pipe.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary src({r}, Enthalpy = 240) {pl};\n  Fabelica.Process.Fittings.Pipe pipe({r}, Length = 10, Diameter = 10) {pl};\n  Fabelica.Process.Net.PressureBoundary snk({r}, Pressure = 11) {pl};\n  Fabelica.Interfaces.RealInput F(start = 0.03) {pl};\n  Real drop = (src.A.p - snk.A.p)/1e5;\n  Real eta = pipe.pipe.flowModel.mus[1];\nequation\n  connect(F, src.MassFlow);\n  connect(src.A, pipe.A);\n  connect(pipe.B, snk.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     assert!((last("eta") / 1.874e-4 - 1.0).abs() < 0.02 && (0.015..0.03).contains(&last("drop")), "{} Pa.s, {} bar", last("eta"), last("drop"));
 
-    let oil = "redeclare package Medium = Nomosim.Media.ThermalOil";
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary cold({oil}, Enthalpy = 44) {pl};\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx(redeclare package Medium_1 = Nomosim.Media.ThermalOil, Area = 4, K = 600) {pl};\n  Nomosim.Process.Net.PressureBoundary out1({oil}) {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, cold.MassFlow);\n  connect(F, hot.MassFlow);\n  connect(cold.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(hot.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let oil = "redeclare package Medium = Fabelica.Media.ThermalOil";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary cold({oil}, Enthalpy = 44) {pl};\n  Fabelica.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Fabelica.Process.HeatExchangers.PlateHeatExchanger hx(redeclare package Medium_1 = Fabelica.Media.ThermalOil, Area = 4, K = 600) {pl};\n  Fabelica.Process.Net.PressureBoundary out1({oil}) {pl};\n  Fabelica.Process.Net.PressureBoundary out2 {pl};\n  Fabelica.Interfaces.RealInput F(start = 1) {pl};\nequation\n  connect(F, cold.MassFlow);\n  connect(F, hot.MassFlow);\n  connect(cold.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(hot.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     let (t_in, t_out, q) = (last("hx.TP[1]"), last("hx.TP[21]"), last("hx.Q"));
@@ -2542,7 +2542,7 @@ fn a_refrigerant_net_ends_in_boundaries_and_the_thermal_oil_has_its_heat_capacit
 #[test]
 fn a_standing_side_exchanges_no_heat_and_a_compressor_gives_no_work_back() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Nomosim.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Nomosim.Process.HeatExchangers.PlateHeatExchanger hx {pl};\n  Nomosim.Process.Net.PressureBoundary out1 {pl};\n  Nomosim.Process.Net.PressureBoundary out2 {pl};\n  Nomosim.Interfaces.RealInput F1(start = 0) {pl};\n  Nomosim.Interfaces.RealInput F2(start = 1) {pl};\nequation\n  connect(F1, hot.MassFlow);\n  connect(F2, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary hot(Enthalpy = 334.72) {pl};\n  Fabelica.Process.Net.FlowBoundary cold(Enthalpy = 83.68) {pl};\n  Fabelica.Process.HeatExchangers.PlateHeatExchanger hx {pl};\n  Fabelica.Process.Net.PressureBoundary out1 {pl};\n  Fabelica.Process.Net.PressureBoundary out2 {pl};\n  Fabelica.Interfaces.RealInput F1(start = 0) {pl};\n  Fabelica.Interfaces.RealInput F2(start = 1) {pl};\nequation\n  connect(F1, hot.MassFlow);\n  connect(F2, cold.MassFlow);\n  connect(hot.A, hx.P1);\n  connect(hx.P2, out1.A);\n  connect(cold.A, hx.S1);\n  connect(hx.S2, out2.A);\n  annotation(experiment(StopTime = 300, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     for k in 2..=21 {
@@ -2558,15 +2558,15 @@ fn a_standing_side_exchanges_no_heat_and_a_compressor_gives_no_work_back() {
     let tp: Vec<f64> = (1..=21).map(|k| last(&format!("hx.TP[{k}]"))).collect();
     assert!(tp.windows(2).all(|w| w[1] <= w[0] + 1e-6) && tp[20] > 20.0 - 1e-6 && tp[20] < 20.5 && (tp[0] - 80.0).abs() < 1e-6, "{tp:?}");
     // (in parallel flow, both sides at 0.03 kg/s: they near each other and never cross)
-    let both = src.replace("F1(start = 0)", "F1(start = 0.03)").replace("F2(start = 1)", "F2(start = 0.03)").replace("PlateHeatExchanger hx ", "PlateHeatExchanger hx(Arrangement = Nomosim.Process.HeatExchangers.FlowArrangement.ParallelFlow) ").replace("StopTime = 300", "StopTime = 3000"); // (each side's 10 l flushed nine times)
+    let both = src.replace("F1(start = 0)", "F1(start = 0.03)").replace("F2(start = 1)", "F2(start = 0.03)").replace("PlateHeatExchanger hx ", "PlateHeatExchanger hx(Arrangement = Fabelica.Process.HeatExchangers.FlowArrangement.ParallelFlow) ").replace("StopTime = 300", "StopTime = 3000"); // (each side's 10 l flushed nine times)
     let (id, _, log) = simulate(&load(&both)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     let (tp, ts): (Vec<f64>, Vec<f64>) = (1..=21).map(|k| (last(&format!("hx.TP[{k}]")), last(&format!("hx.TS[{k}]")))).unzip();
     // (to a millikelvin: the solver's tolerance shows along the plate as some 0.05 mK, which does not grow)
     assert!(tp.windows(2).all(|w| w[1] <= w[0] + 1e-3) && ts.windows(2).all(|w| w[1] >= w[0] - 1e-3) && tp.iter().zip(&ts).all(|(p, s)| p >= &(s - 1e-3)) && (tp[20] - 50.0).abs() < 1e-3, "{tp:?} {ts:?}");
 
-    let r = "redeclare package Medium = Nomosim.Media.R134a";
-    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary a({r}, Pressure = 5, Temperature = 40) {pl};\n  Nomosim.Process.Refrigeration.Compressor v({r}) {pl};\n  Nomosim.Process.Net.PressureBoundary b({r}, Pressure = 3, Temperature = 40) {pl};\n  Nomosim.Interfaces.RealInput S(start = 100) {pl};\nequation\n  connect(S, v.Speed);\n  connect(a.A, v.A);\n  connect(v.B, b.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
+    let r = "redeclare package Medium = Fabelica.Media.R134a";
+    let src = format!("model X\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.PressureBoundary a({r}, Pressure = 5, Temperature = 40) {pl};\n  Fabelica.Process.Refrigeration.Compressor v({r}) {pl};\n  Fabelica.Process.Net.PressureBoundary b({r}, Pressure = 3, Temperature = 40) {pl};\n  Fabelica.Interfaces.RealInput S(start = 100) {pl};\nequation\n  connect(S, v.Speed);\n  connect(a.A, v.A);\n  connect(v.B, b.A);\n  annotation(experiment(StopTime = 5, Interval = 0.5));\nend X;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}")).1.last().unwrap();
     assert!(last("v.m_flow") > 0.01 && last("v.P").abs() < 1e-9 && (last("v.h_out") - last("v.h_in")).abs() < 1e-9, "{} kg/s, {} kW", last("v.m_flow"), last("v.P"));
@@ -2578,23 +2578,23 @@ fn a_standing_side_exchanges_no_heat_and_a_compressor_gives_no_work_back() {
 fn a_refrigeration_part_needs_a_two_phase_medium() {
     let lib = MoLib::for_dir(None, &[]);
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = |medium: &str| format!("model X\n  Nomosim.Process.Net.PressureBoundary a(redeclare package Medium = {medium}) {pl};\n  Nomosim.Process.Refrigeration.Compressor v(redeclare package Medium = {medium}) {pl};\n  Nomosim.Process.Net.PressureBoundary b(redeclare package Medium = {medium}) {pl};\nequation\n  connect(a.A, v.A);\n  connect(v.B, b.A);\nend X;\n");
+    let src = |medium: &str| format!("model X\n  Fabelica.Process.Net.PressureBoundary a(redeclare package Medium = {medium}) {pl};\n  Fabelica.Process.Refrigeration.Compressor v(redeclare package Medium = {medium}) {pl};\n  Fabelica.Process.Net.PressureBoundary b(redeclare package Medium = {medium}) {pl};\nequation\n  connect(a.A, v.A);\n  connect(v.B, b.A);\nend X;\n");
     let found = lint(&load(&src("Modelica.Media.Water.ConstantPropertyLiquidWater")), &lib, "");
     assert!(found.iter().any(|f| f.error && f.inst == "v" && f.message.contains("boils and condenses")), "{found:?}");
     assert!(!found.iter().any(|f| f.inst == "a" || f.inst == "b"), "{found:?}");
-    assert!(!lint(&load(&src("Nomosim.Media.R134a")), &lib, "").iter().any(|f| f.error), "{:?}", lint(&load(&src("Nomosim.Media.R134a")), &lib, ""));
+    assert!(!lint(&load(&src("Fabelica.Media.R134a")), &lib, "").iter().any(|f| f.error), "{:?}", lint(&load(&src("Fabelica.Media.R134a")), &lib, ""));
     let pid = lib.symbol_in("", "Modelica.Blocks.Continuous.LimPID").unwrap();
     assert!(pid.enums.contains(&"controllerType".to_string()) && !pid.enums.contains(&"k".to_string()), "{:?}", pid.enums);
 }
 
-/// Two classes of one name: each its own preview. Pumps.Compressor has Nomosim.Previews.Compressor,
+/// Two classes of one name: each its own preview. Pumps.Compressor has Fabelica.Previews.Compressor,
 /// Refrigeration.Compressor, which that preview does not show, has none.
 #[test]
 fn a_preview_shows_the_class_it_holds_not_another_of_its_name() {
     let lib = MoLib::for_dir(None, &[]);
-    assert!(lib.preview_spec("Nomosim.Process.Pumps.Compressor").is_some_and(|p| p.model.contains("Nomosim.Previews.Compressor")));
-    assert!(lib.preview_spec("Nomosim.Process.Refrigeration.Compressor").is_none());
-    assert!(lib.preview_spec("Nomosim.Process.Valves.ControlValve").is_some());
+    assert!(lib.preview_spec("Fabelica.Process.Pumps.Compressor").is_some_and(|p| p.model.contains("Fabelica.Previews.Compressor")));
+    assert!(lib.preview_spec("Fabelica.Process.Refrigeration.Compressor").is_none());
+    assert!(lib.preview_spec("Fabelica.Process.Valves.ControlValve").is_some());
 }
 
 /// TankWithPlc with its inlet closed: the pump draws the tank down to empty, and no further; the run
@@ -2636,7 +2636,7 @@ fn a_port_above_the_level_lets_nothing_out() {
 #[test]
 fn a_source_as_placed_fills_a_tank() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary source(Pressure = 3) {pl};\n  Nomosim.Process.Valves.Valve valve {pl};\n  Nomosim.Automation.Drives.ValveDrive valve_ACT(Open = true) {pl};\n  Nomosim.Process.Vessels.StorageTank tank(NumberOfPorts = 2, LevelStart = 50) {pl};\n  Nomosim.Process.Pumps.Pump pump {pl};\n  Nomosim.Automation.Drives.PumpDrive pump_ACT(Run = true) {pl};\n  Nomosim.Process.Net.PressureBoundary sink {pl};\nequation\n  connect(source.A, valve.A);\n  connect(valve.B, tank.N[2]);\n  connect(valve_ACT.Y, valve.Position);\n  connect(tank.N[1], pump.A);\n  connect(pump.B, sink.A);\n  connect(pump_ACT.Y, pump.Speed);\n  annotation(experiment(StopTime = 60, Interval = 0.5));\nend M;\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.PressureBoundary source(Pressure = 3) {pl};\n  Fabelica.Process.Valves.Valve valve {pl};\n  Fabelica.Automation.Drives.ValveDrive valve_ACT(Open = true) {pl};\n  Fabelica.Process.Vessels.StorageTank tank(NumberOfPorts = 2, LevelStart = 50) {pl};\n  Fabelica.Process.Pumps.Pump pump {pl};\n  Fabelica.Automation.Drives.PumpDrive pump_ACT(Run = true) {pl};\n  Fabelica.Process.Net.PressureBoundary sink {pl};\nequation\n  connect(source.A, valve.A);\n  connect(valve.B, tank.N[2]);\n  connect(valve_ACT.Y, valve.Position);\n  connect(tank.N[1], pump.A);\n  connect(pump.B, sink.A);\n  connect(pump_ACT.Y, pump.Speed);\n  annotation(experiment(StopTime = 60, Interval = 0.5));\nend M;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")).1.last().unwrap();
     assert!(at("valve.m_flow") > 1.0 && at("pump.m_flow") > 1.0 && at("valve.Position") > 99.0, "{} {} {log:?}", at("valve.m_flow"), at("pump.m_flow"));
@@ -2650,8 +2650,8 @@ fn a_source_as_placed_fills_a_tank() {
 /// (7.84 - 6.17)/995.6 m2 = 1.7 mm a second; at 50 % 3.92 kg/s, less: it falls by 2.25 mm a second.
 #[test]
 fn the_tutorials_tank_falls_once_its_feed_is_throttled() {
-    let src = TANK.replace("Nomosim.Interfaces.RealInput V102_Y(start = 50, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V102_Y = if time < 40 then 50 else 90")
-        .replace("Nomosim.Interfaces.RealInput V101_Y(start = 100, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V101_Y = if time < 100 then 100 else 50")
+    let src = TANK.replace("Fabelica.Interfaces.RealInput V102_Y(start = 50, min = 0, max = 100)", "Fabelica.Interfaces.RealOutput V102_Y = if time < 40 then 50 else 90")
+        .replace("Fabelica.Interfaces.RealInput V101_Y(start = 100, min = 0, max = 100)", "Fabelica.Interfaces.RealOutput V101_Y = if time < 100 then 100 else 50")
         .replace("StopTime = 600, Interval = 0.1", "StopTime = 200, Interval = 0.5");
     let at = run_at(&src);
     let rate = |a: f64, b: f64| (at("tank.level", b) - at("tank.level", a)) / (b - a) * 1000.0;
@@ -2769,7 +2769,7 @@ fn a_table_steps_at_a_doubled_point_and_a_dead_time_of_zero_passes() {
     assert!(said.contains("must rise"), "{said}");
 }
 
-const LOG: &str = "Nomosim.Automation.Logic";
+const LOG: &str = "Fabelica.Automation.Logic";
 
 /// The interlock blocks, each against what it must do. U runs from 0 up to 100 (at 100 s) and
 /// back down: the limit switch at 80 and 20 with a hysteresis of 5 is Above from 80 s until U
@@ -2864,7 +2864,7 @@ fn the_step_chain_runs_through_its_steps() {
 /// the step chain is in step 1 from the start and goes on at 5 s.
 #[test]
 fn a_one_at_the_start_is_a_rise() {
-    let src = format!("model M\n  Nomosim.Interfaces.BooleanInput go(start = true) annotation(Placement(transformation(extent = {{{{-2, -2}}, {{2, 2}}}})));\n  {LOG}.EdgeDetector e(U = go);\n  {LOG}.EdgeDetector f(U = time < 30);\n  {LOG}.StepChain c(N = 2, Start = go, Reset = false, Transition = {{time > 5, time > 10}});\n  {LOG}.StepChain d(N = 2, Start = time < 1, Reset = false, Transition = {{time > 5, time > 10}});\n  annotation(experiment(StopTime = 40, Interval = 0.1));\nend M;\n");
+    let src = format!("model M\n  Fabelica.Interfaces.BooleanInput go(start = true) annotation(Placement(transformation(extent = {{{{-2, -2}}, {{2, 2}}}})));\n  {LOG}.EdgeDetector e(U = go);\n  {LOG}.EdgeDetector f(U = time < 30);\n  {LOG}.StepChain c(N = 2, Start = go, Reset = false, Transition = {{time > 5, time > 10}});\n  {LOG}.StepChain d(N = 2, Start = time < 1, Reset = false, Transition = {{time > 5, time > 10}});\n  annotation(experiment(StopTime = 40, Interval = 0.1));\nend M;\n");
     let at = run_at(&src);
     for n in ["e", "f"] {
         assert_eq!([at(&format!("{n}.Rising"), 0.0), at(&format!("{n}.Rising"), 0.9), at(&format!("{n}.Rising"), 1.1), at(&format!("{n}.Falling"), 0.0)], [1.0, 1.0, 0.0, 0.0], "{n}");
@@ -2893,8 +2893,8 @@ fn a_limit_switch_needs_its_hysteresis() {
 /// feed with A at -1e-12 (within the medium's own tolerance) A at 0.
 #[test]
 fn the_separator_passes_on_the_composition_it_takes() {
-    let m = "redeclare package Medium = Nomosim.Media.LiquidMixture";
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary feed({m}, Pressure = 2, X = {{0.4, 0.6, 0, 0, 0}});\n  Nomosim.Process.Separators.Separator s({m}, RateA = 50, RateB = 0);\n  Nomosim.Process.Net.PressureBoundary sink({m}, Pressure = 1);\n  Nomosim.Process.Vessels.StorageTank tank({m}, Volume = 1, ShellLength = 1, NumberOfPorts = 1, PortHeights = {{0}}, LevelStart = 10, Q = 0);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, tank.N[1]);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend M;\n");
+    let m = "redeclare package Medium = Fabelica.Media.LiquidMixture";
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.PressureBoundary feed({m}, Pressure = 2, X = {{0.4, 0.6, 0, 0, 0}});\n  Fabelica.Process.Separators.Separator s({m}, RateA = 50, RateB = 0);\n  Fabelica.Process.Net.PressureBoundary sink({m}, Pressure = 1);\n  Fabelica.Process.Vessels.StorageTank tank({m}, Volume = 1, ShellLength = 1, NumberOfPorts = 1, PortHeights = {{0}}, LevelStart = 10, Q = 0);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, tank.N[1]);\n  annotation(experiment(StopTime = 100, Interval = 1));\nend M;\n");
     let at = run_at(&src);
     let (c, a, b) = (at("s.m_flow_C", 100.0), at("s.C.Xi_outflow[1]", 100.0), at("s.C.Xi_outflow[2]", 100.0));
     assert!((c - 2.774).abs() < 0.001 && (at("s.m_flow", 100.0) - 2.0 * c).abs() < 1e-6 && (a - 0.4).abs() < 1e-9 && (b - 0.6).abs() < 1e-9, "{c} kg/s out at C: {a} A, {b} B");
@@ -2906,16 +2906,16 @@ fn the_separator_passes_on_the_composition_it_takes() {
     assert!(got[0] == 0.0 && (got.iter().sum::<f64>() - 1.0).abs() < 1e-12 && at("s.m_flow_C", 10.0).abs() < 1e-9, "{got:?}");
     // (the library's mixture of a fixed composition: rumoca takes no modifier of a medium's
     // constants, so its text with them set; its states then of the reference composition)
-    let a = NOMOSIM_LIB.find("    package LiquidMixture ").unwrap();
-    let b = NOMOSIM_LIB.find("    end LiquidMixture;").unwrap() + "    end LiquidMixture;".len();
-    let fixed = NOMOSIM_LIB[a..b].replace("package LiquidMixture ", "package Fixed ").replace("end LiquidMixture;", "end Fixed;").replace("fixedX = false", "fixedX = true").replace("reference_X = {0, 0, 0, 0, 1}", "reference_X = {0.4, 0.6, 0, 0, 0}")
+    let a = FABELICA_LIB.find("    package LiquidMixture ").unwrap();
+    let b = FABELICA_LIB.find("    end LiquidMixture;").unwrap() + "    end LiquidMixture;".len();
+    let fixed = FABELICA_LIB[a..b].replace("package LiquidMixture ", "package Fixed ").replace("end LiquidMixture;", "end Fixed;").replace("fixedX = false", "fixedX = true").replace("reference_X = {0, 0, 0, 0, 1}", "reference_X = {0.4, 0.6, 0, 0, 0}")
         .replace("state := ThermodynamicState(p = p, T = T, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T, X = reference_X) else ThermodynamicState(p = p, T = T, X = X);")
         .replace("state := ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = reference_X) else ThermodynamicState(p = p, T = T0 + h/CpLiquid, X = X);")
         .replace("state := ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = reference_X) else ThermodynamicState(p = p, T = T0*exp(s/CpLiquid), X = X);")
         .replace("state := ThermodynamicState(p = 1e5, T = T, X = X);", "state := if size(X, 1) == 0 then ThermodynamicState(p = 1e5, T = T, X = reference_X) else ThermodynamicState(p = 1e5, T = T, X = X);");
     assert_eq!(fixed.matches("size(X, 1) == 0").count(), 4);
     let f = "redeclare package Medium = Fixed";
-    let src = format!("model M\n{fixed}\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.PressureBoundary feed({f}, Pressure = 2);\n  Nomosim.Process.Separators.Separator s({f}, RateA = 0, RateB = 0);\n  Nomosim.Process.Net.PressureBoundary sink({f}, Pressure = 1);\n  Nomosim.Process.Net.PressureBoundary c({f}, Pressure = 1);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, c.A);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let src = format!("model M\n{fixed}\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.PressureBoundary feed({f}, Pressure = 2);\n  Fabelica.Process.Separators.Separator s({f}, RateA = 0, RateB = 0);\n  Fabelica.Process.Net.PressureBoundary sink({f}, Pressure = 1);\n  Fabelica.Process.Net.PressureBoundary c({f}, Pressure = 1);\nequation\n  connect(feed.A, s.A);\n  connect(s.B, sink.A);\n  connect(s.C, c.A);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
     let at = run_at(&src);
     assert!(x(&at) == [0.4, 0.6, 0.0, 0.0, 0.0] && (at("s.m_flow", 10.0) - 2.77408).abs() < 1e-4 && at("s.m_flow_C", 10.0).abs() < 1e-9, "{:?}", x(&at));
 }
@@ -2999,7 +2999,7 @@ fn the_gas_turbine_set_drives_its_compressor_and_its_load() {
     assert!((compressor / (m * 1.007 * 1.013 * (t2 - 15.0)) - 1.0).abs() < 0.03 && (turbine - compressor - net).abs() < 1e-6 && (net - 100.0).abs() < 0.5, "the compressor {compressor} kW, the turbine {turbine} kW, at the shaft {net} kW");
     assert!(last("b804.burning") == 1.0 && (q - 50000.0 * last("fuel.MassFlow")).abs() < 0.01 && (q / (m * 1.085 * (tit - t2)) - 1.0).abs() < 0.03 && (0.15..0.19).contains(&(net / q)), "the burner: {q} kW at {tit} degC");
     assert!(tit < 800.0 && last("sel804.U2Selected") == 0.0, "the governor has the fuel: {tit} degC");
-    let load = |kw: u32| EXAMPLES[15].1.replace("Nomosim.Interfaces.RealInput G804_LOAD(start = 100, min = 0, max = 150)", &format!("Nomosim.Interfaces.RealOutput G804_LOAD = if time < 30 then 100 else {kw}"));
+    let load = |kw: u32| EXAMPLES[15].1.replace("Fabelica.Interfaces.RealInput G804_LOAD(start = 100, min = 0, max = 150)", &format!("Fabelica.Interfaces.RealOutput G804_LOAD = if time < 30 then 100 else {kw}"));
     let at = run_at(&load(20));
     let peak = (300..400).map(|k| at("SI804_PV", k as f64 / 10.0)).fold(0.0, f64::max);
     assert!((101.0..106.0).contains(&peak) && (at("SI804_PV", 60.0) - 100.0).abs() < 0.1 && (at("JI804_PV", 60.0) - 20.0).abs() < 0.5, "load dropped: a peak of {peak} %, then {} % and {} kW", at("SI804_PV", 60.0), at("JI804_PV", 60.0));
@@ -3014,7 +3014,7 @@ fn the_gas_turbine_set_drives_its_compressor_and_its_load() {
 /// 98696/1e4 = 9.9 s and stays there.
 #[test]
 fn a_shaft_speeds_up_slows_down_and_comes_to_rest() {
-    let src = "model M\n  Nomosim.Process.Pumps.Shaft s(Drive = 100, Driven = 0, Load = if time < 2 then 100 else if time < 6 then 50 else 120);\n  Nomosim.Process.Pumps.Shaft r(Drive = 0, Driven = 0, Load = 50);\n  annotation(experiment(StopTime = 20, Interval = 0.01));\nend M;\n";
+    let src = "model M\n  Fabelica.Process.Pumps.Shaft s(Drive = 100, Driven = 0, Load = if time < 2 then 100 else if time < 6 then 50 else 120);\n  Fabelica.Process.Pumps.Shaft r(Drive = 0, Driven = 0, Load = 50);\n  annotation(experiment(StopTime = 20, Interval = 0.01));\nend M;\n";
     let at = run_at(src);
     assert!((at("s.Speed", 2.0) - 100.0).abs() < 1e-6 && (at("s.Speed", 6.0) - 118.55).abs() < 0.05 && (at("s.Speed", 10.0) - 111.50).abs() < 0.05, "{} % at 6 s, {} % at 10 s", at("s.Speed", 6.0), at("s.Speed", 10.0));
     assert!(at("r.Speed", 9.0) > 0.0 && at("r.Speed", 10.5).abs() < 1e-6 && at("r.Speed", 20.0).abs() < 1e-6 && (at("r.n", 5.0) - 3000.0 * (1.0 - 5e4 / 98696.04f64).sqrt()).abs() < 5.0, "{} % at 9 s, {} % at 20 s, {} 1/min at 5 s", at("r.Speed", 9.0), at("r.Speed", 20.0), at("r.n", 5.0));
@@ -3118,7 +3118,7 @@ fn heater_trip_2oo3_trips_its_heater_two_out_of_three() {
     assert!(at("H715_DISC", a - 0.5) == 0.0 && at("H715_DISC", a + 0.5) == 1.0 && at("H715_OK", a + 0.5) == 1.0 && at("e715.Q", b - 0.5) == 50.0, "the first switch at {a} s");
     assert!(at("H715_OK", b + 0.5) == 0.0 && at("e715.Q", b + 0.5) == 0.0 && at("tz715.Y", b + 1.0) == 0.0 && at("tsh715c.Above", 599.0) == 0.0, "the trip at {b} s");
     assert!(at("H715_DISC", c - 1.0) == 1.0 && at("H715_DISC", c + 1.0) == 0.0 && at("tsh715a.Above", c + 1.0) == 0.0 && at("H715_OK", 599.0) == 0.0 && at("e715.Q", 599.0) == 0.0, "the switches back at {c} s, the trip held");
-    let at = run_at(&EXAMPLES[19].1.replace("Nomosim.Interfaces.BooleanInput H715_ACK(start = false)", "Nomosim.Interfaces.BooleanOutput H715_ACK = time > 400"));
+    let at = run_at(&EXAMPLES[19].1.replace("Fabelica.Interfaces.BooleanInput H715_ACK(start = false)", "Fabelica.Interfaces.BooleanOutput H715_ACK = time > 400"));
     let warm = 20.0 + 60.0 * (-(400.0 - b) / tau).exp();
     let d = 400.0 + heated(warm, 80.0);
     assert!(at("H715_OK", 399.0) == 0.0 && at("H715_OK", 400.5) == 1.0 && at("e715.Q", 400.5) == 50.0 && at("H715_OK", d - 1.0) == 1.0 && at("H715_OK", d + 1.0) == 0.0 && at("H715_OK", 599.0) == 0.0, "acknowledged at 400 s, {warm} degC: the trip again at {d} s");
@@ -3217,7 +3217,7 @@ fn the_filtration_station_rinses_filters_and_holds_its_overflow() {
     assert!(at(&s("kf10.y"), trip) == 0.0 && at(&s("pl1.m_flow"), trip + 2.0).abs() < 1e-3 && at(&s("filter.Step"), 59.0) == 1.0 && s("ve2.overflow").1.iter().all(|m| m.abs() < 1e-9) && (at(&s("ve2.level"), 59.0) / 0.3 - 0.9).abs() < 0.01, "SG11 at {trip} s");
 }
 
-const INS: &str = "Nomosim.Automation.Instrumentation";
+const INS: &str = "Fabelica.Automation.Instrumentation";
 
 /// The mean and the standard deviation of a run's expression from a time on, each sample
 /// weighted by the time to the next (events add samples at their instants: so they weigh none).
@@ -3290,7 +3290,7 @@ fn the_instrumentation_blocks_do_what_they_say() {
         assert!((at("q.Y", time) - y).abs() < 1e-9, "q.Y at {time} s: {} (by hand {y})", at("q.Y", time));
     }
     // (behind a tank's temperature the lags start at it, and leave the tank at its start: 50 degC)
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {INS}.SensorLag well(U = ti.PV, Order = {INS}.LagOrder.Second, T1 = 30, T2 = 5);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Fabelica.Process.Measurements.TemperatureIndicator ti;\n  {INS}.SensorLag well(U = ti.PV, Order = {INS}.LagOrder.Second, T1 = 30, T2 = 5);\nequation\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 10, Interval = 1));\nend M;\n");
     let at = run_at(&src);
     assert!(at("tank.T", 0.0) == 50.0 && at("well.Y", 0.0) == 50.0 && (at("well.Y", 10.0) - 50.0).abs() < 1e-9, "{} {}", at("tank.T", 0.0), at("well.Y", 0.0));
 }
@@ -3431,8 +3431,8 @@ fn level_control_noisy_filters_its_noisy_level() {
     assert!((unfiltered / (200.0 * noise) - 1.0).abs() < 0.1 && filtered < 0.4 * unfiltered && filtered > 200.0 * noise * (1f64 / 11.0).sqrt(), "the valve moves by {filtered} % filtered, {unfiltered} % without");
 }
 
-const TH: &str = "Nomosim.Thermal";
-const FI: &str = "Nomosim.Process.Fittings";
+const TH: &str = "Fabelica.Thermal";
+const FI: &str = "Fabelica.Process.Fittings";
 
 /// The heat loss, the wall and the room, each against a hand reckoning. Water of 0.1 m3 (99.56
 /// kg, 416.55 kJ/K at 4.184 kJ/(kg.K)) at 50 degC losing UA = 100 W/K to 20 degC: Q = -UA*30 =
@@ -3450,8 +3450,8 @@ const FI: &str = "Nomosim.Process.Fittings";
 /// as the tank's) and a room on its temperature leave it at its start.
 #[test]
 fn the_heat_loss_the_wall_and_the_room_follow_their_time_constants() {
-    let tank = |n: &str| format!("  Nomosim.Process.Vessels.StorageTank {n}(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50);\n");
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}  {TH}.HeatLoss loss(UA = 100, TAmbient = 20, Q_In = 0);\n  {TH}.HeatLoss given(UA = 100, TAmbient = 40, Q_In = 2);\n  {TH}.WallCapacity wall(Mass = 100, cp = 0.5, UA_inner = 500, TemperatureStart = 50, Q_In = if time < 2500 then 2 else 0);\n  {TH}.Room room(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0, TOutside = 0);\n  {TH}.Room gains(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0.5, TOutside = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {TH}.Room behind(TOutside = ti.PV, Q = 0, QGains = 0);\nequation\n  connect(t1.M[1], loss.M);\n  connect(loss.Q, t1.Q);\n  connect(t2.M[1], given.M);\n  connect(given.Q, t2.Q);\n  connect(t3.M[1], wall.M);\n  connect(wall.Q, t3.Q);\n  connect(t4.M[1], ti.Measure);\n  annotation(experiment(StopTime = 20000, Interval = 10));\nend M;\n",
+    let tank = |n: &str| format!("  Fabelica.Process.Vessels.StorageTank {n}(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50);\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}  {TH}.HeatLoss loss(UA = 100, TAmbient = 20, Q_In = 0);\n  {TH}.HeatLoss given(UA = 100, TAmbient = 40, Q_In = 2);\n  {TH}.WallCapacity wall(Mass = 100, cp = 0.5, UA_inner = 500, TemperatureStart = 50, Q_In = if time < 2500 then 2 else 0);\n  {TH}.Room room(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0, TOutside = 0);\n  {TH}.Room gains(C = 2000, UA = 100, TemperatureStart = 10, Q = 2, QGains = 0.5, TOutside = 0);\n  Fabelica.Process.Measurements.TemperatureIndicator ti;\n  {TH}.Room behind(TOutside = ti.PV, Q = 0, QGains = 0);\nequation\n  connect(t1.M[1], loss.M);\n  connect(loss.Q, t1.Q);\n  connect(t2.M[1], given.M);\n  connect(given.Q, t2.Q);\n  connect(t3.M[1], wall.M);\n  connect(wall.Q, t3.Q);\n  connect(t4.M[1], ti.Measure);\n  annotation(experiment(StopTime = 20000, Interval = 10));\nend M;\n",
         tank("t1"), tank("t2"), tank("t3"), tank("t4").replace(");", ", Q = 0);"));
     let at = run_at(&src);
     let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
@@ -3493,8 +3493,8 @@ fn the_heat_loss_the_wall_and_the_room_follow_their_time_constants() {
 /// its start.
 #[test]
 fn the_radiator_gives_its_heat_after_en_442() {
-    let flow = |n: &str, h: f64, m: f64, t: f64| format!("  Nomosim.Process.Net.FlowBoundary s{n}(Enthalpy = {h}, MassFlow = {m});\n  {TH}.Radiator {n}(TRoom = 20, TemperatureStart = {t});\n  Nomosim.Process.Net.PressureBoundary o{n}(Pressure = 1.0);\n");
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}{}  Nomosim.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\nequation\n{}  connect(srev.A, rev.B);\n  connect(rev.A, orev.A);\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 3000, Interval = 1));\nend M;\n",
+    let flow = |n: &str, h: f64, m: f64, t: f64| format!("  Fabelica.Process.Net.FlowBoundary s{n}(Enthalpy = {h}, MassFlow = {m});\n  {TH}.Radiator {n}(TRoom = 20, TemperatureStart = {t});\n  Fabelica.Process.Net.PressureBoundary o{n}(Pressure = 1.0);\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}{}  Fabelica.Process.Vessels.StorageTank tank(Volume = 0.2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Fabelica.Process.Measurements.TemperatureIndicator ti;\nequation\n{}  connect(srev.A, rev.B);\n  connect(rev.A, orev.A);\n  connect(tank.M[1], ti.Measure);\n  annotation(experiment(StopTime = 3000, Interval = 1));\nend M;\n",
         flow("full", 313.8, 0.0478011, 65.0), flow("half", 313.8, 0.0239006, 65.0), flow("cold", 4.184 * 18.0, 0.0478011, 45.0), flow("none", 313.8, 0.0, 48.57042280104578 / 2.0 + 20.0),
         flow("rev", 313.8, 0.0478011, 65.0), flow("room", 313.8, 0.0478011, 65.0).replace("TRoom = 20", "TRoom = ti.PV"),
         ["full", "half", "cold", "none", "room"].iter().map(|n| format!("  connect(s{n}.A, {n}.A);\n  connect({n}.B, o{n}.A);\n")).collect::<String>());
@@ -3611,9 +3611,9 @@ fn room_heating_heats_its_room_by_the_heating_curve() {
 #[test]
 fn the_long_pipe_delays_and_loses_heat_as_by_hand() {
     let w = "redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater";
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Modelica.Blocks.Sources.Step step(height = 60, offset = 293.15, startTime = 10);\n  Modelica.Fluid.Sources.MassFlowSource_T s({w}, use_T_in = true, m_flow = 2, nPorts = 1);\n  {FI}.LongPipe p(UAPerMetre = 0, TAmbient = 20);\n  Nomosim.Process.Net.PressureBoundary op;\n{}{}  Modelica.Fluid.Sources.MassFlowSource_T sref({w}, m_flow = 1, T = 353.15, nPorts = 1);\n  {FI}.Pipe ref(Length = 1000, Diameter = 50);\n  Nomosim.Process.Net.PressureBoundary oref;\n  Modelica.Fluid.Sources.MassFlowSource_T slow({w}, m_flow = 0.005, T = 353.15, nPorts = 1);\n  {FI}.LongPipe low(Length = 30, Diameter = 25, UAPerMetre = 0.5, TAmbient = 0, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary olow;\n  Nomosim.Process.Net.PressureBoundary a;\n  {FI}.LongPipe still(UAPerMetre = 1, TAmbient = 20, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary b;\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Measurements.TemperatureIndicator ti;\n  {FI}.LongPipe drain(Length = 50, Diameter = 50, TAmbient = ti.PV);\n  Nomosim.Process.Net.PressureBoundary od;\nequation\n  connect(step.y, s.T_in);\n  connect(s.ports[1], p.A);\n  connect(p.B, op.A);\n  connect(sf.ports[1], f.A);\n  connect(f.B, of.A);\n  connect(sr.ports[1], r.B);\n  connect(r.A, orev.A);\n  connect(sref.ports[1], ref.A);\n  connect(ref.B, oref.A);\n  connect(slow.ports[1], low.A);\n  connect(low.B, olow.A);\n  connect(a.A, still.A);\n  connect(still.B, b.A);\n  connect(tank.M[1], ti.Measure);\n  connect(tank.N[1], drain.A);\n  connect(drain.B, od.A);\n  annotation(experiment(StopTime = 8000, Interval = 1));\nend M;\n",
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Modelica.Blocks.Sources.Step step(height = 60, offset = 293.15, startTime = 10);\n  Modelica.Fluid.Sources.MassFlowSource_T s({w}, use_T_in = true, m_flow = 2, nPorts = 1);\n  {FI}.LongPipe p(UAPerMetre = 0, TAmbient = 20);\n  Fabelica.Process.Net.PressureBoundary op;\n{}{}  Modelica.Fluid.Sources.MassFlowSource_T sref({w}, m_flow = 1, T = 353.15, nPorts = 1);\n  {FI}.Pipe ref(Length = 1000, Diameter = 50);\n  Fabelica.Process.Net.PressureBoundary oref;\n  Modelica.Fluid.Sources.MassFlowSource_T slow({w}, m_flow = 0.005, T = 353.15, nPorts = 1);\n  {FI}.LongPipe low(Length = 30, Diameter = 25, UAPerMetre = 0.5, TAmbient = 0, TemperatureStart = 80);\n  Fabelica.Process.Net.PressureBoundary olow;\n  Fabelica.Process.Net.PressureBoundary a;\n  {FI}.LongPipe still(UAPerMetre = 1, TAmbient = 20, TemperatureStart = 80);\n  Fabelica.Process.Net.PressureBoundary b;\n  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 50, TemperatureStart = 50, Q = 0);\n  Fabelica.Process.Measurements.TemperatureIndicator ti;\n  {FI}.LongPipe drain(Length = 50, Diameter = 50, TAmbient = ti.PV);\n  Fabelica.Process.Net.PressureBoundary od;\nequation\n  connect(step.y, s.T_in);\n  connect(s.ports[1], p.A);\n  connect(p.B, op.A);\n  connect(sf.ports[1], f.A);\n  connect(f.B, of.A);\n  connect(sr.ports[1], r.B);\n  connect(r.A, orev.A);\n  connect(sref.ports[1], ref.A);\n  connect(ref.B, oref.A);\n  connect(slow.ports[1], low.A);\n  connect(low.B, olow.A);\n  connect(a.A, still.A);\n  connect(still.B, b.A);\n  connect(tank.M[1], ti.Measure);\n  connect(tank.N[1], drain.A);\n  connect(drain.B, od.A);\n  annotation(experiment(StopTime = 8000, Interval = 1));\nend M;\n",
         ["f", "r"].iter().map(|n| format!("  Modelica.Fluid.Sources.MassFlowSource_T s{n}({w}, m_flow = 1, T = 353.15, nPorts = 1);\n  {FI}.LongPipe {n}(Length = 1000, Diameter = 50, UAPerMetre = 2, TAmbient = 0, TemperatureStart = 80);\n")).collect::<String>(),
-        "  Nomosim.Process.Net.PressureBoundary of;\n  Nomosim.Process.Net.PressureBoundary orev;\n");
+        "  Fabelica.Process.Net.PressureBoundary of;\n  Fabelica.Process.Net.PressureBoundary orev;\n");
     let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
     assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
     let series = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}"));
@@ -3661,7 +3661,7 @@ fn the_long_pipe_delays_and_loses_heat_as_by_hand() {
         near("drain.T", t, 50.0, 1e-3);
         near("drain.Loss", t, 0.0, 1e-5);
     }
-    let gas = "model G\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.MassFlowSource_T s(redeclare package Medium = Modelica.Media.Air.DryAirNasa, m_flow = 0.1, T = 353.15, nPorts = 1);\n  Nomosim.Process.Fittings.LongPipe duct(redeclare package Medium = Modelica.Media.Air.DryAirNasa, TAmbient = 20);\n  Modelica.Fluid.Sources.Boundary_pT o(redeclare package Medium = Modelica.Media.Air.DryAirNasa, p = 1e5, T = 293.15, nPorts = 1);\nequation\n  connect(s.ports[1], duct.A);\n  connect(duct.B, o.ports[1]);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend G;\n";
+    let gas = "model G\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.MassFlowSource_T s(redeclare package Medium = Modelica.Media.Air.DryAirNasa, m_flow = 0.1, T = 353.15, nPorts = 1);\n  Fabelica.Process.Fittings.LongPipe duct(redeclare package Medium = Modelica.Media.Air.DryAirNasa, TAmbient = 20);\n  Modelica.Fluid.Sources.Boundary_pT o(redeclare package Medium = Modelica.Media.Air.DryAirNasa, p = 1e5, T = 293.15, nPorts = 1);\nequation\n  connect(s.ports[1], duct.A);\n  connect(duct.B, o.ports[1]);\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend G;\n";
     let said = match simulate(&load(gas)) { Err(e) => e, Ok((_, _, log)) => log.join("\n") };
     assert!(said.contains("G.duct: a LongPipe holds a liquid"), "{said}");
 }
@@ -3704,7 +3704,7 @@ fn district_heating_line_holds_its_far_end_through_the_line_s_dead_time() {
     assert!((at("TT771_PV", 600.0) - 70.0).abs() < 0.02 && (plant - 70.0).abs() < 1e-3 && (far - (10.0 + (plant - 10.0) / e)).abs() < 1e-3 && (10.0 + 60.0 / e - 67.986).abs() < 1e-3, "the plant at {plant} ({} at 600 s), the consumer at {far} degC", at("TT771_PV", 600.0));
     assert!((at("line.Loss", 28800.0) / (flow * 4.184 * (plant - far)) - 1.0).abs() < 1e-4, "{} kW", at("line.Loss", 28800.0));
     // (switched: TIC770_FAR given by the time, its value every half second)
-    let (at, _) = run(&ex.replace("Nomosim.Interfaces.BooleanInput TIC770_FAR(start = true)", "Nomosim.Interfaces.BooleanOutput TIC770_FAR = time < 10800 or time > 14400").replace("Interval = 10,", "Interval = 0.5,"));
+    let (at, _) = run(&ex.replace("Fabelica.Interfaces.BooleanInput TIC770_FAR(start = true)", "Fabelica.Interfaces.BooleanOutput TIC770_FAR = time < 10800 or time > 14400").replace("Interval = 10,", "Interval = 0.5,"));
     for t in [10800.0, 14400.0] {
         let (before, after) = (at("sw770.y", t - 0.5), at("sw770.y", t + 0.5));
         assert!((after - before).abs() < 0.1 && at("tic771.Y", t - 0.5) == before && at("tic772.Y", t - 0.5) == before, "at {t} s: {before} % before, {after} % after");
@@ -3732,27 +3732,27 @@ fn series_of(id: u64) -> impl Fn(&str) -> (Vec<f64>, Vec<f64>) {
 fn the_check_valve_opens_at_its_spring_and_holds_a_stopped_pump() {
     let src = r#"model M
   inner Modelica.Fluid.System system;
-  Nomosim.Process.Net.PressureBoundary hi1(Pressure = 1.5);
-  Nomosim.Process.Valves.CheckValve fwd;
-  Nomosim.Process.Net.PressureBoundary lo1(Pressure = 1.0);
-  Nomosim.Process.Net.PressureBoundary lo2(Pressure = 1.0);
-  Nomosim.Process.Valves.CheckValve back;
-  Nomosim.Process.Net.PressureBoundary hi2(Pressure = 1.5);
-  Nomosim.Process.Net.PressureBoundary lo4(Pressure = 1.0);
-  Nomosim.Process.Valves.CheckValve zero(OpeningPressure = 0);
-  Nomosim.Process.Net.PressureBoundary hi4(Pressure = 1.5);
+  Fabelica.Process.Net.PressureBoundary hi1(Pressure = 1.5);
+  Fabelica.Process.Valves.CheckValve fwd;
+  Fabelica.Process.Net.PressureBoundary lo1(Pressure = 1.0);
+  Fabelica.Process.Net.PressureBoundary lo2(Pressure = 1.0);
+  Fabelica.Process.Valves.CheckValve back;
+  Fabelica.Process.Net.PressureBoundary hi2(Pressure = 1.5);
+  Fabelica.Process.Net.PressureBoundary lo4(Pressure = 1.0);
+  Fabelica.Process.Valves.CheckValve zero(OpeningPressure = 0);
+  Fabelica.Process.Net.PressureBoundary hi4(Pressure = 1.5);
   Modelica.Blocks.Sources.Ramp pr(height = 0.2e5, duration = 1000, offset = 1e5);
   Modelica.Fluid.Sources.Boundary_pT src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, use_p_in = true, T = 293.15, nPorts = 1);
-  Nomosim.Process.Valves.CheckValve ramp;
-  Nomosim.Process.Net.PressureBoundary lo3(Pressure = 1.0);
-  Nomosim.Process.Vessels.StorageTank t1(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, TemperatureStart = 50, Q = 0);
-  Nomosim.Process.Pumps.Pump p1(Speed = 0);
-  Nomosim.Process.Valves.CheckValve held(OpeningPressure = 0.2);
-  Nomosim.Process.Vessels.StorageTank t2(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
-  Nomosim.Process.Vessels.StorageTank t3(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, Q = 0);
-  Nomosim.Process.Pumps.Pump p3(Speed = 0);
-  Nomosim.Process.Valves.StopValve plain;
-  Nomosim.Process.Vessels.StorageTank t4(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
+  Fabelica.Process.Valves.CheckValve ramp;
+  Fabelica.Process.Net.PressureBoundary lo3(Pressure = 1.0);
+  Fabelica.Process.Vessels.StorageTank t1(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, TemperatureStart = 50, Q = 0);
+  Fabelica.Process.Pumps.Pump p1(Speed = 0);
+  Fabelica.Process.Valves.CheckValve held(OpeningPressure = 0.2);
+  Fabelica.Process.Vessels.StorageTank t2(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
+  Fabelica.Process.Vessels.StorageTank t3(Volume = 2, ShellLength = 2, PortHeights = {0}, LevelStart = 75, Q = 0);
+  Fabelica.Process.Pumps.Pump p3(Speed = 0);
+  Fabelica.Process.Valves.StopValve plain;
+  Fabelica.Process.Vessels.StorageTank t4(Volume = 2, ShellLength = 2, PortHeights = {1.9}, LevelStart = 10, Q = 0);
 equation
   connect(hi1.A, fwd.A);
   connect(fwd.B, lo1.A);
@@ -3808,9 +3808,9 @@ end M;
 /// tank keeps its start.
 #[test]
 fn the_pressure_reducer_holds_its_outlet_within_its_band() {
-    let reducer = |n: usize, draw: f64, set: &str| format!("  Nomosim.Process.Net.PressureBoundary a{n}(Pressure = 6);\n  Nomosim.Process.Valves.PressureReducer r{n}(SetPressure = {set});\n  Nomosim.Process.Net.FlowBoundary d{n}(MassFlow = -{draw});\n");
+    let reducer = |n: usize, draw: f64, set: &str| format!("  Fabelica.Process.Net.PressureBoundary a{n}(Pressure = 6);\n  Fabelica.Process.Valves.PressureReducer r{n}(SetPressure = {set});\n  Fabelica.Process.Net.FlowBoundary d{n}(MassFlow = -{draw});\n");
     let draw = |p: f64| 10.0 * ((3.0 - p) / 0.5 - 0.02) / 0.96 / 3600.0 * (995.586 * (6.0 - p) * 1000.0).sqrt();
-    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}  Nomosim.Process.Net.PressureBoundary a7(Pressure = 6);\n  Nomosim.Process.Valves.PressureReducer r7(SetPressure = 3);\n  Nomosim.Process.Net.PressureBoundary b7(Pressure = 3);\n  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  Nomosim.Process.Valves.PressureReducer rt(SetPressure = 3);\n  Nomosim.Process.Valves.Valve vt(Kvs = 1, Position = 100);\n  Nomosim.Process.Net.PressureBoundary ot(Pressure = 1);\nequation\n{}  connect(a7.A, r7.A);\n  connect(r7.B, b7.A);\n  connect(tank.N[1], rt.A);\n  connect(rt.B, vt.A);\n  connect(vt.B, ot.A);\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend M;\n",
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n{}{}{}{}{}  Fabelica.Process.Net.PressureBoundary a7(Pressure = 6);\n  Fabelica.Process.Valves.PressureReducer r7(SetPressure = 3);\n  Fabelica.Process.Net.PressureBoundary b7(Pressure = 3);\n  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  Fabelica.Process.Valves.PressureReducer rt(SetPressure = 3);\n  Fabelica.Process.Valves.Valve vt(Kvs = 1, Position = 100);\n  Fabelica.Process.Net.PressureBoundary ot(Pressure = 1);\nequation\n{}  connect(a7.A, r7.A);\n  connect(r7.B, b7.A);\n  connect(tank.N[1], rt.A);\n  connect(rt.B, vt.A);\n  connect(vt.B, ot.A);\n  annotation(experiment(StopTime = 10, Interval = 0.5));\nend M;\n",
         reducer(1, draw(2.9), "3"), reducer(2, draw(2.75), "3"), reducer(3, draw(2.6), "3"), reducer(4, 6.0, "3"), reducer(6, draw(2.75), "if time < 5 then 3 else 3.5"),
         [1, 2, 3, 4, 6].iter().map(|n| format!("  connect(a{n}.A, r{n}.A);\n  connect(r{n}.B, d{n}.A);\n")).collect::<String>());
     assert!((draw(2.9) - 0.91500).abs() < 1e-5 && (draw(2.75) - 2.49832).abs() < 1e-5 && (draw(2.6) - 4.15241).abs() < 1e-5);
@@ -3842,7 +3842,7 @@ fn the_pressure_reducer_holds_its_outlet_within_its_band() {
 /// passes 2 kg/s on its Kv0, 100*(2*3600/1e-6)^2/rho Pa = 5.2070e13 bar.
 #[test]
 fn the_filter_clogs_by_its_law_and_is_cleaned() {
-    let at = run_at(&format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 600.5);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\n  Nomosim.Process.Net.FlowBoundary sb(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter back(Backwash = 0, CloggingRate = 0.5, Clean = false);\n  Nomosim.Process.Net.PressureBoundary ob(Pressure = 1);\n  Nomosim.Process.Net.FlowBoundary s2(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter dirty(Backwash = 0, CloggingStart = 0.5, CloggingRate = 0, Clean = false);\n  Nomosim.Process.Net.PressureBoundary o2(Pressure = 1);\n  Nomosim.Process.Vessels.StorageTank t(Volume = 20, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  {FI}.Filter g(Backwash = 0, CloggingRate = 0.01, Clean = false);\n  Nomosim.Process.Net.PressureBoundary og(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(sb.A, back.B);\n  connect(back.A, ob.A);\n  connect(s2.A, dirty.A);\n  connect(dirty.B, o2.A);\n  connect(t.N[1], g.A);\n  connect(g.B, og.A);\n  annotation(experiment(StopTime = 1000, Interval = 0.5));\nend M;\n"));
+    let at = run_at(&format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 600.5);\n  Fabelica.Process.Net.PressureBoundary o(Pressure = 1);\n  Fabelica.Process.Net.FlowBoundary sb(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter back(Backwash = 0, CloggingRate = 0.5, Clean = false);\n  Fabelica.Process.Net.PressureBoundary ob(Pressure = 1);\n  Fabelica.Process.Net.FlowBoundary s2(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter dirty(Backwash = 0, CloggingStart = 0.5, CloggingRate = 0, Clean = false);\n  Fabelica.Process.Net.PressureBoundary o2(Pressure = 1);\n  Fabelica.Process.Vessels.StorageTank t(Volume = 20, ShellLength = 2, PortHeights = {{0}}, LevelStart = 75, TemperatureStart = 50, Q = 0);\n  {FI}.Filter g(Backwash = 0, CloggingRate = 0.01, Clean = false);\n  Fabelica.Process.Net.PressureBoundary og(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(sb.A, back.B);\n  connect(back.A, ob.A);\n  connect(s2.A, dirty.A);\n  connect(dirty.B, o2.A);\n  connect(t.N[1], g.A);\n  connect(g.B, og.A);\n  annotation(experiment(StopTime = 1000, Interval = 0.5));\nend M;\n"));
     let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
     let dp = |c: f64| 100.0 * (2.0 * 3600.0 / (1e-6 + (20.0 - 1e-6) * (1.0 - c))).powi(2) / 995.586 / 1e5;
     assert!((dp(0.0) - 0.13017).abs() < 1e-5);
@@ -3860,7 +3860,7 @@ fn the_filter_clogs_by_its_law_and_is_cleaned() {
     assert!((dp(0.5) / dp(0.0) - 4.0).abs() < 1e-6);
     // (the tank to its own integration as it drains 2 m3: some 1e-8 K)
     assert!(at("t.T", 0.0) == 50.0 && (at("t.T", 1000.0) - 50.0).abs() < 1e-6 && at("g.Clogging", 1000.0) > 0.01, "{} and {} degC, Clogging {}", at("t.T", 0.0), at("t.T", 1000.0), at("g.Clogging", 1000.0));
-    let at = run_at(&format!("model L\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 1, Clean = false);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  annotation(experiment(StopTime = 100000, Interval = 100));\nend L;\n"));
+    let at = run_at(&format!("model L\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 1, Clean = false);\n  Fabelica.Process.Net.PressureBoundary o(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  annotation(experiment(StopTime = 100000, Interval = 100));\nend L;\n"));
     let full = 100.0 * (2.0f64 * 3600.0 / 1e-6).powi(2) / 995.586 / 1e5;
     assert!((at("f.dP", 100000.0) / full - 1.0).abs() < 1e-6 && (full / 5.2070e13 - 1.0).abs() < 1e-4 && at("f.m_flow", 100000.0) == 2.0, "{} bar", at("f.dP", 100000.0));
 }
@@ -3872,7 +3872,7 @@ fn the_filter_clogs_by_its_law_and_is_cleaned() {
 /// restored: rumoca takes start values for continuous states only.)
 #[test]
 fn fittings_go_on_from_a_snapshot_as_without_one() {
-    let until = |t: &str| format!("model M\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 300.5);\n  Nomosim.Process.Net.PressureBoundary o(Pressure = 1);\n  Nomosim.Process.Net.PressureBoundary la(Pressure = 1);\n  {FI}.LongPipe lp(Cells = 5, UAPerMetre = 10, TAmbient = 20, TemperatureStart = 80);\n  Nomosim.Process.Net.PressureBoundary lb(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(la.A, lp.A);\n  connect(lp.B, lb.A);\n  annotation(experiment(StopTime = {t}, Interval = 1));\nend M;\n");
+    let until = |t: &str| format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.FlowBoundary s(Enthalpy = 83.68, MassFlow = 2);\n  {FI}.Filter f(Backwash = 0, CloggingRate = 0.5, Clean = time > 300.5);\n  Fabelica.Process.Net.PressureBoundary o(Pressure = 1);\n  Fabelica.Process.Net.PressureBoundary la(Pressure = 1);\n  {FI}.LongPipe lp(Cells = 5, UAPerMetre = 10, TAmbient = 20, TemperatureStart = 80);\n  Fabelica.Process.Net.PressureBoundary lb(Pressure = 1);\nequation\n  connect(s.A, f.A);\n  connect(f.B, o.A);\n  connect(la.A, lp.A);\n  connect(lp.B, lb.A);\n  annotation(experiment(StopTime = {t}, Interval = 1));\nend M;\n");
     let at = run_at(&until("1000"));
     let (c, dp, line) = (at("f.Clogging", 1000.0), at("f.dP", 1000.0), at("lp.T", 1000.0));
     let (id, _, log) = simulate(&load(&until("600"))).unwrap_or_else(|e| panic!("{e}"));
@@ -3914,7 +3914,7 @@ fn a_call_the_compiler_leaves_out_is_said() {
 #[test]
 fn a_boundary_s_mass_fractions_are_checked() {
     let m = "redeclare package Medium = Modelica.Media.Air.MoistAir";
-    let model = |x: &str| format!("model PB\n  inner Modelica.Fluid.System system;\n  Nomosim.Process.Net.NetMedium air({m});\n  Nomosim.Process.Net.PressureBoundary feed(Pressure = 2, X = {x}, {m});\n  Nomosim.Process.Valves.ControlValve v(Kvs = 5, {m});\n  Nomosim.Process.Net.PressureBoundary sink(Pressure = 1, {m});\nequation\n  connect(feed.A, v.A);\n  connect(v.B, sink.A);\n  connect(air.A, sink.A);\n  v.Position = 50;\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend PB;\n");
+    let model = |x: &str| format!("model PB\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.NetMedium air({m});\n  Fabelica.Process.Net.PressureBoundary feed(Pressure = 2, X = {x}, {m});\n  Fabelica.Process.Valves.ControlValve v(Kvs = 5, {m});\n  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, {m});\nequation\n  connect(feed.A, v.A);\n  connect(v.B, sink.A);\n  connect(air.A, sink.A);\n  v.Position = 50;\n  annotation(experiment(StopTime = 1, Interval = 0.5));\nend PB;\n");
     let e = simulate(&load(&model("{0.5, 0.2}"))).err().expect("fractions that sum to 0.7 do not start");
     assert!(e.contains("PressureBoundary: its mass fractions X must not be negative and must sum to 1") && e.contains("their sum 0.7"), "{e}");
     let (_, _, log) = simulate(&load(&model("{0.01, 0.99}"))).unwrap_or_else(|e| panic!("{e}"));
@@ -3950,7 +3950,7 @@ fn a_diagram_is_linearized_through_its_dead_time() {
     let want = -(0.2 * ch.w[k]).atan().to_degrees() - (0.16 * ch.w[k]).to_degrees();
     assert!((ch.phase_deg[k] - want).abs() < 1.0 && ch.phase_deg[k] < -330.0, "{} at {} rad/s, not {want}", ch.phase_deg[k], ch.w[k]);
     // (without the block the same channel, less the dead time)
-    let plain = rig.replace("Nomosim.Automation.Control.DeadTime dead(T = 0.16)", "Nomosim.Automation.Control.DeadTime dead(T = 0)");
+    let plain = rig.replace("Fabelica.Automation.Control.DeadTime dead(T = 0.16)", "Fabelica.Automation.Control.DeadTime dead(T = 0)");
     assert!(plain != rig);
     let out0 = linearization(&load(&plain), None, &[], &ask()).unwrap_or_else(|e| panic!("{e}"));
     assert!(out0.lin.states.iter().all(|s| !s.contains("Padé")) && out0.analysis.notes.is_empty() && !out0.analysis.channels[0].none, "{:?} {:?}", out0.lin.states, out0.analysis.notes);
@@ -3961,13 +3961,13 @@ fn a_diagram_is_linearized_through_its_dead_time() {
 /// times, 1 s, and is two lags' from there; the note names them by their paths.
 #[test]
 fn a_dead_time_inside_a_part_is_linearized_through_too() {
-    let dir = std::env::temp_dir().join(format!("nomosim-deadparts-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-deadparts-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let io = "  Nomosim.Interfaces.RealInput u annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\n  Nomosim.Interfaces.RealOutput y annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n";
+    let io = "  Fabelica.Interfaces.RealInput u annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\n  Fabelica.Interfaces.RealOutput y annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n";
     let icon = "  annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));\n";
-    std::fs::write(dir.join("Drive.mo"), format!("model Drive\n{io}  Nomosim.Automation.Control.DeadTime dead(T = 0.5) annotation(Placement(transformation(origin = {{-40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 1) annotation(Placement(transformation(origin = {{20, 0}}, extent = {{{{-6, -6}}, {{6, 6}}}})));\nequation\n  connect(u, dead.U);\n  connect(dead.Y, lag.u);\n  connect(lag.y, y);\n{icon}end Drive;\n")).unwrap();
+    std::fs::write(dir.join("Drive.mo"), format!("model Drive\n{io}  Fabelica.Automation.Control.DeadTime dead(T = 0.5) annotation(Placement(transformation(origin = {{-40, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n  Modelica.Blocks.Continuous.FirstOrder lag(T = 1) annotation(Placement(transformation(origin = {{20, 0}}, extent = {{{{-6, -6}}, {{6, 6}}}})));\nequation\n  connect(u, dead.U);\n  connect(dead.Y, lag.u);\n  connect(lag.y, y);\n{icon}end Drive;\n")).unwrap();
     std::fs::write(dir.join("Station.mo"), format!("model Station\n{io}  Drive drive annotation(Placement(transformation(origin = {{0, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(u, drive.u);\n  connect(drive.y, y);\n{icon}end Station;\n")).unwrap();
-    let top = "model Top\n  Nomosim.Interfaces.RealInput U(start = 1, min = 0, max = 10) annotation(Placement(transformation(origin = {-80, 0}, extent = {{-2, -2}, {2, 2}})));\n  Drive drive annotation(Placement(transformation(origin = {-40, 0}, extent = {{-10, -10}, {10, 10}})));\n  Station station annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Nomosim.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {40, 0}, extent = {{-2, -2}, {2, 2}})));\nequation\n  connect(U, drive.u);\n  connect(drive.y, station.u);\n  connect(station.y, Y);\n  annotation(experiment(StopTime = 12, Interval = 0.05));\nend Top;\n";
+    let top = "model Top\n  Fabelica.Interfaces.RealInput U(start = 1, min = 0, max = 10) annotation(Placement(transformation(origin = {-80, 0}, extent = {{-2, -2}, {2, 2}})));\n  Drive drive annotation(Placement(transformation(origin = {-40, 0}, extent = {{-10, -10}, {10, 10}})));\n  Station station annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {40, 0}, extent = {{-2, -2}, {2, 2}})));\nequation\n  connect(U, drive.u);\n  connect(drive.y, station.u);\n  connect(station.y, Y);\n  annotation(experiment(StopTime = 12, Interval = 0.05));\nend Top;\n";
     let out = linearization(&load(top), Some(&dir), &[], &LinAsk { inputs: vec!["U".into()], outputs: vec!["Y".into()], ..Default::default() });
     _ = std::fs::remove_dir_all(&dir);
     let out = out.unwrap_or_else(|e| panic!("{e}"));
@@ -4039,7 +4039,7 @@ fn times_a_check_and_its_runs() {
 fn the_examples_inputs_declare_their_range() {
     for (name, text) in EXAMPLES {
         // (the diagram's own, at the top: a class inside it, the pendulum's controller, has inputs its connections feed)
-        for line in text.lines().filter(|l| l.starts_with("  Nomosim.Interfaces.RealInput ")) {
+        for line in text.lines().filter(|l| l.starts_with("  Fabelica.Interfaces.RealInput ")) {
             let decl = line.split(" annotation(").next().unwrap_or(line);
             assert!(decl.contains("min = ") && decl.contains("max = "), "{name}: {decl}");
         }
@@ -4181,8 +4181,8 @@ end Stuck;
 /// x^2/0.0768: 4 - 0.5*sqrt(0.0768*2.4394e-7) = 3.99993 bar.
 #[test]
 fn building_water_supply_holds_the_building_s_pressure_within_its_band() {
-    let at = run_at(&EXAMPLES[26].1.replace("Nomosim.Interfaces.RealInput V791_Y(start = 100, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V791_Y = if time < 40 then 100 else 0")
-        .replace("Nomosim.Interfaces.RealInput V792_Y(start = 0, min = 0, max = 100)", "Nomosim.Interfaces.RealOutput V792_Y = if time > 20 and time < 45 then 100 else 0"));
+    let at = run_at(&EXAMPLES[26].1.replace("Fabelica.Interfaces.RealInput V791_Y(start = 100, min = 0, max = 100)", "Fabelica.Interfaces.RealOutput V791_Y = if time < 40 then 100 else 0")
+        .replace("Fabelica.Interfaces.RealInput V792_Y(start = 0, min = 0, max = 100)", "Fabelica.Interfaces.RealOutput V792_Y = if time > 20 and time < 45 then 100 else 0"));
     let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} (by hand {v})", at(n, t));
     near("PI790_PV", 10.0, 3.81608, 1e-5);
     near("v791.m_flow", 10.0, 1.39534, 1e-5);
@@ -4208,7 +4208,7 @@ fn cooling_water_loop_trips_its_filter_alarm_cleans_it_and_holds_while_its_pump_
     let rho = 995.586;
     let at = run_at(&ex.replace("F795_DIRT(start = 0.15", "F795_DIRT(start = 0").replace("StopTime = 1800", "StopTime = 10"));
     assert!((at("FI795_PV", 3.0) - 4.10865).abs() < 1e-4 && (at("PDI795_PV", 3.0) - 0.13734).abs() < 1e-4 && at("CV795_ZSO", 3.0) == 1.0 && (at("cv795.Opening", 3.0) - 64.33).abs() < 0.01, "{} kg/s, {} bar", at("FI795_PV", 3.0), at("PDI795_PV", 3.0));
-    let (id, _, log) = simulate(&load(&ex.replace("Nomosim.Interfaces.BooleanInput F795_CLEAN(start = false)", "Nomosim.Interfaces.BooleanOutput F795_CLEAN = time > 1200.5"))).unwrap_or_else(|e| panic!("{e}"));
+    let (id, _, log) = simulate(&load(&ex.replace("Fabelica.Interfaces.BooleanInput F795_CLEAN(start = false)", "Fabelica.Interfaces.BooleanOutput F795_CLEAN = time > 1200.5"))).unwrap_or_else(|e| panic!("{e}"));
     assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
     let series = series_of(id);
     let (t, m) = series("FI795_PV");
@@ -4231,14 +4231,14 @@ fn cooling_water_loop_trips_its_filter_alarm_cleans_it_and_holds_while_its_pump_
     assert!(at("FI795_PV", 600.0) > 0.8 && at("LI796_PV", 600.0) > 0.53, "a weaker spring: {} kg/s, T796 at {} m", at("FI795_PV", 600.0), at("LI796_PV", 600.0));
 }
 
-/// Every part of the Nomosim library (the models and blocks of its packages: not its connectors, media,
+/// Every part of the Fabelica library (the models and blocks of its packages: not its connectors, media,
 /// internals and previews) is in one of the examples, by its full name.
 #[test]
 fn every_part_is_in_an_example() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
     let examples: String = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mo")).map(|p| std::fs::read_to_string(p).unwrap()).collect();
-    let parts: Vec<String> = MoLib::for_dir(None, &[]).classes().into_iter().filter(|c| (c.2 == "model" || c.2 == "block") && c.0.starts_with("Nomosim.") && c.0.matches('.').count() >= 2 && !c.0.starts_with("Nomosim.Interfaces.")).map(|c| c.0).collect();
-    assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Nomosim.Process.Separators.Column") && parts.iter().any(|p| p == "Nomosim.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
+    let parts: Vec<String> = MoLib::for_dir(None, &[]).classes().into_iter().filter(|c| (c.2 == "model" || c.2 == "block") && c.0.starts_with("Fabelica.") && c.0.matches('.').count() >= 2 && !c.0.starts_with("Fabelica.Interfaces.")).map(|c| c.0).collect();
+    assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Fabelica.Process.Separators.Column") && parts.iter().any(|p| p == "Fabelica.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
     // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a sampled twin
     // not: its continuous twin is, and the_sampled_blocks_follow_their_continuous_twins drives them)
     let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} "))).collect();
@@ -4294,9 +4294,9 @@ fn traces_take_subscripts() {
 
 #[test]
 fn not_a_diagram_stays_text() {
-    let items = load(NOMOSIM_LIB);
+    let items = load(FABELICA_LIB);
     assert_eq!(items.len(), 1);
-    assert_eq!(write(&items).unwrap(), NOMOSIM_LIB);
+    assert_eq!(write(&items).unwrap(), FABELICA_LIB);
 }
 
 /// A tool (scripts/profile.sh): one of the compiler's ways in a loop, to be sampled. PROF = fresh (a
@@ -4377,7 +4377,7 @@ fn a_library_of_github_s_is_named_as_typed_and_as_listed() {
 /// annotation); of two versions side by side the highest is the one read and compiled.
 #[test]
 fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
-    let root = std::env::temp_dir().join(format!("nomosim-libs-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fabelica-libs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let put = |rel: &str, text: &str| {
         let f = root.join(rel);
@@ -4428,12 +4428,12 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     assert_eq!(said(&model.replace("\"2.0.0\"", "\"1.0.0\"")), [(false, "this model is made for Lib 1.0.0; loaded is Lib 2.0.0 (Modelica Libraries…)".to_string())]);
     assert!(said(&model.replace("\"2.0.0\"", "\"1.6.0\"")).is_empty());
     assert_eq!(said(&model.replace("Other(version", "Missing(version")), [(false, "this model uses the library Missing 0.3, which is not among the libraries (Modelica Libraries…)".to_string())]);
-    assert_eq!(said(&model.replace("\"4.1.0\"", "\"3.2.3\"")), [(false, "this model is made for Modelica 3.2.3; this nomosim has Modelica 4.1.0".to_string())]);
-    // (the Nomosim library as built in: a model of an older one reads as it is, of a newer one not)
+    assert_eq!(said(&model.replace("\"4.1.0\"", "\"3.2.3\"")), [(false, "this model is made for Modelica 3.2.3; this fabelica has Modelica 4.1.0".to_string())]);
+    // (the Fabelica library as built in: a model of an older one reads as it is, of a newer one not)
     let ours = env!("CARGO_PKG_VERSION");
-    assert!(said(&format!("model N\n  annotation(uses(Nomosim(version = \"{ours}\")));\nend N;\n")).is_empty());
-    assert!(said("model N\n  annotation(uses(Nomosim(version = \"0.0.1\")));\nend N;\n").is_empty());
-    assert_eq!(said("model N\n  annotation(uses(Nomosim(version = \"99.0.0\")));\nend N;\n").len(), 1);
+    assert!(said(&format!("model N\n  annotation(uses(Fabelica(version = \"{ours}\")));\nend N;\n")).is_empty());
+    assert!(said("model N\n  annotation(uses(Fabelica(version = \"0.0.1\")));\nend N;\n").is_empty());
+    assert_eq!(said("model N\n  annotation(uses(Fabelica(version = \"99.0.0\")));\nend N;\n").len(), 1);
     // (a library without a version: nothing to hold against)
     assert!(said("model N\n  Single.C c;\n  annotation(uses(Single(version = \"1\")));\nend N;\n").is_empty());
     // (a model without an annotation: what a class after it in the file says is not its)
@@ -4445,7 +4445,7 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     std::fs::create_dir_all(old.join("OldLib")).unwrap();
     std::fs::write(old.join("OldLib/package.mo"), "within;\npackage OldLib\n  model A\n    Modelica.SIunits.Length x = 1;\n  end A;\n  annotation(version = \"2.0\", uses(Modelica(version = \"3.2.3\")));\nend OldLib;\n").unwrap();
     let said = library_misfits(&[old.clone(), root.clone()]);
-    assert!(said.len() == 1 && said[0].starts_with("the library OldLib 2.0 is made for the Modelica Standard Library 3.2.3; nomosim brings 4.1.0"), "{said:?}");
+    assert!(said.len() == 1 && said[0].starts_with("the library OldLib 2.0 is made for the Modelica Standard Library 3.2.3; fabelica brings 4.1.0"), "{said:?}");
     let failed = check_model("model M\n  OldLib.A a;\nend M;\n", None, &[old.clone()]).unwrap_err();
     assert!(failed.iter().any(|p| p.message.contains("is made for the Modelica Standard Library 3.2.3")), "{failed:?}");
     assert!(library_problems(&old).iter().any(|p| p.contains("made for the Modelica Standard Library 3.2.3")));
@@ -4458,11 +4458,11 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     assert!(library_problems(&root.join("Other")).is_empty());
     let _ = std::fs::remove_dir_all(&old);
     // the versions a model's text names, written as its `uses` and read back
-    let plain = "model M\n  Lib.A a;\n  Nomosim.Automation.Control.PIDController c;\n  Modelica.Blocks.Sources.Constant k(k = 1);\nend M;\n";
+    let plain = "model M\n  Lib.A a;\n  Fabelica.Automation.Control.PIDController c;\n  Modelica.Blocks.Sources.Constant k(k = 1);\nend M;\n";
     let uses = uses_for(plain, &[root.clone()]);
-    assert_eq!(uses, [s("Lib", "2.0.0"), s("Nomosim", ours), s("Modelica", "4.1.0")]);
+    assert_eq!(uses, [s("Lib", "2.0.0"), s("Fabelica", ours), s("Modelica", "4.1.0")]);
     let with = set_uses(plain, &uses).unwrap();
-    assert!(with.contains(&format!("  annotation(uses(Lib(version = \"2.0.0\"), Nomosim(version = \"{ours}\"), Modelica(version = \"4.1.0\")));\nend M;")), "{with}");
+    assert!(with.contains(&format!("  annotation(uses(Lib(version = \"2.0.0\"), Fabelica(version = \"{ours}\"), Modelica(version = \"4.1.0\")));\nend M;")), "{with}");
     assert_eq!(uses_of(&with), uses);
     // (beside an experiment; set again: replaced, one that is no longer named gone; none: taken out)
     let exp = plain.replace("end M;", "  annotation(experiment(StopTime = 10));\nend M;");
@@ -4497,12 +4497,12 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     // (the loaded Lib says no version: the one of the Lib it hides is not recorded for it)
     assert_eq!(uses_for(plain, &[second.clone(), root.clone()]), uses[1..].to_vec());
     let _ = std::fs::remove_dir_all(&second);
-    // (a Nomosim library in a versioned folder stands in for the bundled one, as the compiler takes it)
-    std::fs::create_dir_all(second.join("Nomosim 99.0.0")).unwrap();
-    std::fs::write(second.join("Nomosim 99.0.0/package.mo"), "within;\npackage Nomosim\n  model Mine\n    Real x = 1;\n  end Mine;\nend Nomosim;\n").unwrap();
-    assert_eq!(nomosim_lib_in(&[root.clone(), second.clone()]), Some(second.join("Nomosim 99.0.0").join("package.mo")));
+    // (a Fabelica library in a versioned folder stands in for the bundled one, as the compiler takes it)
+    std::fs::create_dir_all(second.join("Fabelica 99.0.0")).unwrap();
+    std::fs::write(second.join("Fabelica 99.0.0/package.mo"), "within;\npackage Fabelica\n  model Mine\n    Real x = 1;\n  end Mine;\nend Fabelica;\n").unwrap();
+    assert_eq!(fabelica_lib_in(&[root.clone(), second.clone()]), Some(second.join("Fabelica 99.0.0").join("package.mo")));
     let ours_too = MoLib::for_dir(None, &[second.clone()]);
-    assert!(ours_too.find("Nomosim.Mine").is_some() && ours_too.find("Nomosim.Automation.Control.PIDController").is_none());
+    assert!(ours_too.find("Fabelica.Mine").is_some() && ours_too.find("Fabelica.Automation.Control.PIDController").is_none());
     let _ = std::fs::remove_dir_all(&second);
     // (a class of a library names its own library not; a version is written as a string, whatever is in it)
     assert!(uses_for("within Lib.Sub;\nmodel M\n  Lib.A a;\nend M;\n", &[root.clone()]).is_empty());
@@ -4514,16 +4514,16 @@ fn a_library_folder_s_packages_have_versions_and_the_highest_is_loaded() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The Nomosim library says its version, nomosim's own: scripts/library.py writes it (run it
+/// The Fabelica library says its version, fabelica's own: scripts/library.py writes it (run it
 /// when the version changes).
 #[test]
-fn the_nomosim_library_says_nomosim_s_version() {
-    assert!(NOMOSIM_LIB.contains(&format!("  annotation(version = \"{}\", uses(Modelica(version = \"4.1.0\")));\nend Nomosim;", env!("CARGO_PKG_VERSION"))));
-    let all = libraries_in(&std::env::temp_dir().join("nomosim-no-store"), &[]);
+fn the_fabelica_library_says_fabelica_s_version() {
+    assert!(FABELICA_LIB.contains(&format!("  annotation(version = \"{}\", uses(Modelica(version = \"4.1.0\")));\nend Fabelica;", env!("CARGO_PKG_VERSION"))));
+    let all = libraries_in(&std::env::temp_dir().join("fabelica-no-store"), &[]);
     let builtin: Vec<(String, String)> = all.iter().filter(|l| l.scope == "builtin").flat_map(|l| l.packages.iter().map(|p| (p.name.clone(), p.version.clone()))).collect();
-    // (this computer's own library folder with a copy of the Nomosim library: that one is listed, not the built-in)
-    let copied = nomosim_lib_in(&user_libraries().into_iter().collect::<Vec<_>>()).is_some();
-    assert!(copied || builtin.contains(&("Nomosim".to_string(), env!("CARGO_PKG_VERSION").to_string())), "{builtin:?}");
+    // (this computer's own library folder with a copy of the Fabelica library: that one is listed, not the built-in)
+    let copied = fabelica_lib_in(&user_libraries().into_iter().collect::<Vec<_>>()).is_some();
+    assert!(copied || builtin.contains(&("Fabelica".to_string(), env!("CARGO_PKG_VERSION").to_string())), "{builtin:?}");
     assert!(builtin.contains(&("Modelica".to_string(), "4.1.0".to_string())), "{builtin:?}");
 }
 
@@ -4554,7 +4554,7 @@ fn a_repository_s_archive_is_installed_as_a_library() {
         }
         b.into_inner().unwrap().finish().unwrap()
     }
-    let store = std::env::temp_dir().join(format!("nomosim-store-{}", std::process::id()));
+    let store = std::env::temp_dir().join(format!("fabelica-store-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     let g = github_entry("github:someone/repo@v1").unwrap();
     let lib = "within;\npackage Lib\n  model A\n    Real x = 1;\n  end A;\n  annotation(version = \"1.0.0\");\nend Lib;\n";
@@ -4654,7 +4654,7 @@ fn a_start_tells_its_phases() {
     // (a model that does not compile: told as far as it came)
     said.lock().unwrap().clear();
     let to = said.clone();
-    let broken = load(&TANK.replace("Nomosim.Process.Pumps.Pump pump", "Nomosim.Process.Pumps.NoSuchPump pump"));
+    let broken = load(&TANK.replace("Fabelica.Process.Pumps.Pump pump", "Fabelica.Process.Pumps.NoSuchPump pump"));
     assert!(start_telling(&broken, None, &[], 0.0, false, None, |_| {}, Arc::new(move |p| to.lock().unwrap().push(p))).is_err());
     assert!(said.lock().unwrap().first() == Some(&"read") && !said.lock().unwrap().contains(&"build"), "{:?}", said.lock().unwrap());
 }
@@ -4666,9 +4666,9 @@ fn a_start_tells_its_phases() {
 fn a_class_is_placed_as_its_default_component() {
     let d = MoLib::for_dir(None, &[]).symbol("Modelica.Fluid.System").unwrap();
     assert_eq!((d.default_name.as_str(), d.default_prefixes.as_str()), ("system", "inner"));
-    assert_eq!(MoLib::for_dir(None, &[]).symbol("Nomosim.Process.Vessels.StorageTank").unwrap().default_name, "");
+    assert_eq!(MoLib::for_dir(None, &[]).symbol("Fabelica.Process.Vessels.StorageTank").unwrap().default_name, "");
     // (an analog input of the diagram is placed for 0–100 %, as most are: issue #3)
-    assert_eq!(MoLib::for_dir(None, &[]).symbol("Nomosim.Interfaces.RealInput").unwrap().default_modifiers, "start = 0, min = 0, max = 100");
+    assert_eq!(MoLib::for_dir(None, &[]).symbol("Fabelica.Interfaces.RealInput").unwrap().default_modifiers, "start = 0, min = 0, max = 100");
     let mut items = load("model M\nend M;\n");
     let attrs: std::collections::BTreeMap<String, String> = [("InstName", "system"), ("Prefixes", "inner")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     items.push(Item::Sym { extra: vec![], sym: "Modelica.Fluid.System".into(), x: 0, y: 0, rot: "R0".into(), attrs: attrs.into_iter().collect() });
@@ -4686,16 +4686,16 @@ fn a_class_is_placed_as_its_default_component() {
 /// (`modelica://`), a base's for a class extending it, its frames, its parameters' units.
 #[test]
 fn a_class_s_shape3d() {
-    let root = std::env::temp_dir().join(format!("nomosim-shape3d-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fabelica-shape3d-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (dir, libs) = (root.join("project"), root.join("libs"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir_all(libs.join("P/Resources")).unwrap();
-    std::fs::write(dir.join("Cyl.mo"), "model Cyl\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Modelica.Units.SI.Angle tilt = 0;\n  parameter Real k(unit = \"mm\") = 3;\n  parameter Integer n = 2;\n  annotation(__nomosim(shape3d(file = \"Cyl.scad\", frames = {\"frame_a\", \"rod.frame_a\"})));\nend Cyl;\n").unwrap();
+    std::fs::write(dir.join("Cyl.mo"), "model Cyl\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Modelica.Units.SI.Angle tilt = 0;\n  parameter Real k(unit = \"mm\") = 3;\n  parameter Integer n = 2;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", frames = {\"frame_a\", \"rod.frame_a\"})));\nend Cyl;\n").unwrap();
     std::fs::write(dir.join("Cyl.scad"), "stroke = 200;\ncube(stroke);\n").unwrap();
     std::fs::write(dir.join("Long.mo"), "model Long\n  extends Cyl(stroke = 0.5);\nend Long;\n").unwrap();
-    std::fs::write(dir.join("Lost.mo"), "model Lost\n  annotation(__nomosim(shape3d(file = \"none.scad\")));\nend Lost;\n").unwrap();
-    std::fs::write(libs.join("P/package.mo"), "package P\n  model A\n    annotation(__nomosim(shape3d(file = \"modelica://P/Resources/a.scad\")));\n  end A;\n  package Sub\n    model B\n      annotation(__nomosim(shape3d(file = \"modelica://P.Sub/b.scad\")));\n    end B;\n  end Sub;\nend P;\n").unwrap();
+    std::fs::write(dir.join("Lost.mo"), "model Lost\n  annotation(__fabelica(shape3d(file = \"none.scad\")));\nend Lost;\n").unwrap();
+    std::fs::write(libs.join("P/package.mo"), "package P\n  model A\n    annotation(__fabelica(shape3d(file = \"modelica://P/Resources/a.scad\")));\n  end A;\n  package Sub\n    model B\n      annotation(__fabelica(shape3d(file = \"modelica://P.Sub/b.scad\")));\n    end B;\n  end Sub;\nend P;\n").unwrap();
     std::fs::write(libs.join("P/Resources/a.scad"), "sphere(1);\n").unwrap();
     std::fs::create_dir_all(libs.join("P/Sub")).unwrap();
     std::fs::write(libs.join("P/Sub/b.scad"), "cube(2);\n").unwrap();
@@ -4712,7 +4712,7 @@ fn a_class_s_shape3d() {
     // (modelica://P.Sub/x: P's folder's Sub/x, Sub written inside P's own file, MLS 13.5)
     assert_eq!(lib.symbol("P.Sub.B").and_then(|d| d.shape3d).map(|s| (s.scad, s.error)), Some(("cube(2);\n".to_string(), String::new())));
     // (parts of their own: a name, a frame, what changes as the run goes, a DynamicSelect's dynamic expression)
-    std::fs::write(dir.join("Bottle.mo"), "model Bottle\n  Real level;\n  annotation(__nomosim(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"glass\", frame = \"pose\", opacity = 0.35, visible = DynamicSelect(true, active > 0.5)), Part(name = \"liquid\", frame = \"pose\", scale = {1, 1, DynamicSelect(1, level)})})));\nend Bottle;\n").unwrap();
+    std::fs::write(dir.join("Bottle.mo"), "model Bottle\n  Real level;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"glass\", frame = \"pose\", opacity = 0.35, visible = DynamicSelect(true, active > 0.5)), Part(name = \"liquid\", frame = \"pose\", scale = {1, 1, DynamicSelect(1, level)})})));\nend Bottle;\n").unwrap();
     let b = MoLib::for_dir(Some(&dir), &[]).symbol("Bottle").and_then(|d| d.shape3d).unwrap();
     assert_eq!(b.parts, vec![
         Part3d { name: "glass".into(), frame: "pose".into(), opacity: "0.35".into(), visible: "active > 0.5".into(), ..Default::default() },
@@ -4720,13 +4720,13 @@ fn a_class_s_shape3d() {
     ]);
     // (an expression as written, not only in a DynamicSelect: one of an operator too; its protected
     // parameters with what binds them, their units)
-    std::fs::write(dir.join("Cap.mo"), "model Cap\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  Real k;\n  Boolean hidden;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__nomosim(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"cap\", frame = \"pose\", opacity = 1 - k, visible = not hidden)})));\nend Cap;\n").unwrap();
+    std::fs::write(dir.join("Cap.mo"), "model Cap\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  Real k;\n  Boolean hidden;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"cap\", frame = \"pose\", opacity = 1 - k, visible = not hidden)})));\nend Cap;\n").unwrap();
     let c = MoLib::for_dir(Some(&dir), &[]).symbol("Cap").and_then(|d| d.shape3d).unwrap();
     assert_eq!((c.parts[0].opacity.replace(' ', ""), c.parts[0].visible.as_str()), ("1-k".to_string(), "not hidden"));
     // (what it is made of, for its mass properties: a density or a mass of the class's parameters, its
     // Body: the one at whose frame_a it is drawn, a MultiBody Body; one it names elsewhere none, its
     // mesh's centre and inertia not in that Body's frame_a)
-    std::fs::write(dir.join("Rod.mo"), "model Rod\n  parameter Real rho = 7850;\n  Modelica.Mechanics.MultiBody.Parts.Body rod;\n  Modelica.Mechanics.MultiBody.Parts.Body capBody;\n  annotation(__nomosim(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"rod\", frame = \"rod.frame_a\", density = rho), Part(name = \"cap\", frame = \"frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"cap2\", frame = \"capBody.frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"oil\", frame = \"frame_a\", into = \"V\")})));\nend Rod;\n").unwrap();
+    std::fs::write(dir.join("Rod.mo"), "model Rod\n  parameter Real rho = 7850;\n  Modelica.Mechanics.MultiBody.Parts.Body rod;\n  Modelica.Mechanics.MultiBody.Parts.Body capBody;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"rod\", frame = \"rod.frame_a\", density = rho), Part(name = \"cap\", frame = \"frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"cap2\", frame = \"capBody.frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"oil\", frame = \"frame_a\", into = \"V\")})));\nend Rod;\n").unwrap();
     let r = MoLib::for_dir(Some(&dir), &[]).symbol("Rod").and_then(|d| d.shape3d).unwrap();
     assert_eq!(r.parts.iter().map(|p| (p.density.as_str(), p.mass.as_str(), p.body.as_str(), p.into.as_str())).collect::<Vec<_>>(), [("rho", "", "rod", ""), ("", "0.5", "", ""), ("", "0.5", "capBody", ""), ("", "", "", "V")]);
     assert_eq!(c.hidden, vec![("housing".to_string(), "stroke + 0.06".to_string())]);
@@ -4735,12 +4735,12 @@ fn a_class_s_shape3d() {
     std::fs::write(dir.join("BigCap.mo"), "model BigCap\n  extends Cap(housing = 0.4);\nend BigCap;\n").unwrap();
     assert_eq!(MoLib::for_dir(Some(&dir), &[]).symbol("BigCap").and_then(|d| d.shape3d).map(|s| s.hidden), Some(vec![("housing".to_string(), "0.4".to_string())]));
     // (a `Part(` in its file's name, a call of another name among its parts: each part its own arguments)
-    std::fs::write(dir.join("Odd.mo"), "model Odd\n  Real k;\n  annotation(__nomosim(shape3d(file = \"BodyPart(2).scad\", parts = {Part(name = \"cap\", opacity = 1 - k), Other(name = \"x\", opacity = 0.5)})));\nend Odd;\n").unwrap();
+    std::fs::write(dir.join("Odd.mo"), "model Odd\n  Real k;\n  annotation(__fabelica(shape3d(file = \"BodyPart(2).scad\", parts = {Part(name = \"cap\", opacity = 1 - k), Other(name = \"x\", opacity = 0.5)})));\nend Odd;\n").unwrap();
     let o = MoLib::for_dir(Some(&dir), &[]).symbol("Odd").and_then(|d| d.shape3d).unwrap();
     assert_eq!(o.parts.iter().map(|p| p.opacity.replace(' ', "")).collect::<Vec<_>>(), ["1-k", "0.5"]);
     // (its documentation before it naming shape3d, a name with a quote in it, an array of an
     // expression and a DynamicSelect: each part its own arguments all the same; a constant too)
-    std::fs::write(dir.join("Doc.mo"), "model Doc\n  Real k;\n  constant Real n = 3;\n  annotation(Documentation(info = \"its look: shape3d\"), __nomosim(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"5\\\" (b)\", opacity = 1 - k, scale = {2*k, 1, DynamicSelect(1, k)})})));\nend Doc;\n").unwrap();
+    std::fs::write(dir.join("Doc.mo"), "model Doc\n  Real k;\n  constant Real n = 3;\n  annotation(Documentation(info = \"its look: shape3d\"), __fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"5\\\" (b)\", opacity = 1 - k, scale = {2*k, 1, DynamicSelect(1, k)})})));\nend Doc;\n").unwrap();
     let d = MoLib::for_dir(Some(&dir), &[]).symbol("Doc").and_then(|d| d.shape3d).unwrap();
     assert_eq!((d.parts[0].name.as_str(), d.parts[0].opacity.replace(' ', ""), d.parts[0].scale.replace(' ', "")), ("5\" (b)", "1-k".to_string(), "{2*k,1,(k)}".to_string()), "{d:?}");
     assert_eq!(d.hidden, vec![("n".to_string(), "3".to_string())]);
@@ -4801,13 +4801,13 @@ fn a_pendulum_stands_on_its_state_feedback() {
 /// its parts at its components' frames; the run reads it, and where from; `set_shape3d` writes it in.
 #[test]
 fn a_model_has_a_look_of_its_own() {
-    let dir = std::env::temp_dir().join(format!("nomosim-own-look-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-own-look-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let plain = format!("model Pendulum\n  parameter Real len = 0.5;\n  inner Modelica.Mechanics.MultiBody.World world{PL};\n  Modelica.Mechanics.MultiBody.Joints.Revolute pivot(phi(start = 0.3, fixed = true)){PL};\n  Modelica.Mechanics.MultiBody.Parts.Body pendulum(m = 0.3, r_CM = {{0, len, 0}}){PL};\nequation\n  connect(world.frame_b, pivot.frame_a);\n  connect(pivot.frame_b, pendulum.frame_a);\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Pendulum;\n");
     let text = set_shape3d(&plain, "shape3d(file = \"Pendulum.scad\", parts = {Part(name = \"pendulum.frame_a\", frame = \"pendulum.frame_a\")})").unwrap();
-    assert!(text.contains("__nomosim(shape3d(file = \"Pendulum.scad\", parts = {Part(name = \"pendulum.frame_a\"") && text.contains("experiment(StopTime = 0.1, Interval = 0.05)"), "{text}");
+    assert!(text.contains("__fabelica(shape3d(file = \"Pendulum.scad\", parts = {Part(name = \"pendulum.frame_a\"") && text.contains("experiment(StopTime = 0.1, Interval = 0.05)"), "{text}");
     std::fs::write(dir.join("Pendulum.mo"), &text).unwrap();
     std::fs::write(dir.join("Pendulum.scad"), "len = 500; part = \"pendulum.frame_a\";\ncube([10, len, 10]);\n").unwrap();
     let st = start_telling(&load(&text), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
@@ -4822,12 +4822,12 @@ fn a_model_has_a_look_of_its_own() {
 /// rod where its start puts it; its own parameters, or its defaults where those name the model's.
 #[test]
 fn a_class_s_look_is_seen_alone() {
-    let (id, names, shapes, up, note) = look_preview("Nomosim.Handling.Cylinder", "", "", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (id, names, shapes, up, note) = look_preview("Fabelica.Handling.Cylinder", "", "", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), up, note.as_str()), (vec!["it"], Some([0.0, 0.0, -1.0]), ""));
     assert!(names.iter().any(|n| n == "it.rod.frame_a.r_0[1]") && id > 0, "{names:?}");
-    let (_, _, shapes, _, _) = look_preview("Nomosim.Handling.Cylinder", "", "Stroke = 150", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, shapes, _, _) = look_preview("Fabelica.Handling.Cylinder", "", "Stroke = 150", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(shapes[0].values.contains(&("Stroke".to_string(), 150.0.into())), "{:?}", shapes[0].values);
-    let (_, _, shapes, _, note) = look_preview("Nomosim.Handling.Cylinder", "", "Stroke = 2*len", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, shapes, _, note) = look_preview("Fabelica.Handling.Cylinder", "", "Stroke = 2*len", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(shapes[0].values.contains(&("Stroke".to_string(), 100.0.into())) && note.contains("defaults"), "{note}");
     // (a document's own: itself run for no time, its parts' open inputs set as a run sets them, a
     // step chain's Reset among them; as a part of a model of it alone it would not be balanced)
@@ -4845,12 +4845,12 @@ fn a_class_s_look_is_seen_alone() {
 /// a package of files (`within P;`), as written, not as saved; its class's look alone, in its package.
 #[test]
 fn a_look_survives_what_a_run_makes_of_its_part() {
-    let root = std::env::temp_dir().join(format!("nomosim-look-kept-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fabelica-look-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (dir, pkg) = (root.join("flat"), root.join("P"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir_all(&pkg).unwrap();
-    let boxed = |within: &str| format!("{within}model Box\n  parameter Real L = 1;\n  Real h = L/2;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(__nomosim(shape3d(file = \"Box.scad\")));\nend Box;\n");
+    let boxed = |within: &str| format!("{within}model Box\n  parameter Real L = 1;\n  Real h = L/2;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(__fabelica(shape3d(file = \"Box.scad\")));\nend Box;\n");
     for (d, w) in [(&dir, ""), (&pkg, "within P;\n")] {
         std::fs::write(d.join("Box.mo"), boxed(w)).unwrap();
         std::fs::write(d.join("Box.scad"), "L = 1; cube([L, 1, 1]);\n").unwrap();
@@ -4876,7 +4876,7 @@ fn a_look_survives_what_a_run_makes_of_its_part() {
     assert!(MoLib::for_dir(Some(&dir), &[]).has_world("Station"));
     // (a part's mass into the Body at whose frame_a it is: a MultiBody Body, not a BodyBox; a class of
     // its own World seen alone, its up that World's)
-    std::fs::write(dir.join("Arm.mo"), "model Arm\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Modelica.Mechanics.MultiBody.Parts.Body rod(m = 1);\n  Modelica.Mechanics.MultiBody.Parts.BodyBox box(r = {0.1, 0, 0});\nequation\n  connect(world.frame_b, rod.frame_a);\n  connect(world.frame_b, box.frame_a);\n  annotation(__nomosim(shape3d(file = \"Box.scad\", parts = {Part(name = \"rod.frame_a\", frame = \"rod.frame_a\", density = 1), Part(name = \"box.frame_a\", frame = \"box.frame_a\", density = 1)})));\nend Arm;\n").unwrap();
+    std::fs::write(dir.join("Arm.mo"), "model Arm\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Modelica.Mechanics.MultiBody.Parts.Body rod(m = 1);\n  Modelica.Mechanics.MultiBody.Parts.BodyBox box(r = {0.1, 0, 0});\nequation\n  connect(world.frame_b, rod.frame_a);\n  connect(world.frame_b, box.frame_a);\n  annotation(__fabelica(shape3d(file = \"Box.scad\", parts = {Part(name = \"rod.frame_a\", frame = \"rod.frame_a\", density = 1), Part(name = \"box.frame_a\", frame = \"box.frame_a\", density = 1)})));\nend Arm;\n").unwrap();
     let arm = MoLib::for_dir(Some(&dir), &[]).symbol("Arm").and_then(|d| d.shape3d).unwrap();
     assert_eq!(arm.parts.iter().map(|p| p.body.as_str()).collect::<Vec<_>>(), ["rod", ""]);
     let (_, _, _, up, _) = look_preview("Arm", "", "", 11, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
@@ -4901,7 +4901,7 @@ fn a_look_survives_what_a_run_makes_of_its_part() {
 /// rail, the cart, the pendulum at their frames, the weight at its CenterOfMass; its World's up.
 #[test]
 fn the_inverted_pendulum_has_its_look() {
-    let dir = std::env::temp_dir().join(format!("nomosim-pendulum-look-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-pendulum-look-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for (_, file, text) in EXAMPLE_FILES.iter().filter(|(e, f, _)| *e == "InvertedPendulum" && f.ends_with(".scad")) {
@@ -4924,7 +4924,7 @@ fn a_station_of_handling_parts_runs() {
     let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["swivel", "lift", "gripper", "infeed", "outfeed"]);
     for s in &st.shapes {
-        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Nomosim.Handling."), "{}: {}", s.inst, s.shape.error);
+        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Fabelica.Handling."), "{}: {}", s.inst, s.shape.error);
         // (the bundled library's: no file to edit, none to read again)
         assert!(s.shape.path.is_empty(), "{}", s.shape.path);
     }
@@ -4955,12 +4955,12 @@ fn a_station_of_handling_parts_runs() {
 /// in position then; the table where the carriage took it, on its top; their looks the library's.
 #[test]
 fn a_linear_axis_carries_a_rotary_table() {
-    let text = "model Axes\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Nomosim.Handling.LinearAxis axis(Stroke = 400, Speed = 250, Target = 300);\n  Nomosim.Handling.RotaryTable table(Speed = 90, Target = 90);\nequation\n  connect(world.frame_b, axis.frame_a);\n  connect(axis.frame_b, table.frame_a);\n  annotation(experiment(StopTime = 2, Interval = 0.01));\nend Axes;\n";
+    let text = "model Axes\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Fabelica.Handling.LinearAxis axis(Stroke = 400, Speed = 250, Target = 300);\n  Fabelica.Handling.RotaryTable table(Speed = 90, Target = 90);\nequation\n  connect(world.frame_b, axis.frame_a);\n  connect(axis.frame_b, table.frame_a);\n  annotation(experiment(StopTime = 2, Interval = 0.01));\nend Axes;\n";
     let (end, ended) = std::sync::mpsc::channel();
     let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["axis", "table"]);
     for s in &st.shapes {
-        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Nomosim.Handling."), "{}: {}", s.inst, s.shape.error);
+        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Fabelica.Handling."), "{}: {}", s.inst, s.shape.error);
     }
     assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
     let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
@@ -5001,15 +5001,15 @@ fn an_indexing_station_runs() {
 /// Boolean as a number); not a part a condition leaves out; its World's gravity.
 #[test]
 fn a_run_reads_its_parts_parameters() {
-    let dir = std::env::temp_dir().join(format!("nomosim-shape-values-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fabelica-shape-values-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = |n: &str, t: &str| std::fs::write(dir.join(n), t).unwrap();
-    file("Conveyor.mo", "model Conveyor\n  parameter Modelica.Units.SI.Length L = 1;\n  parameter Modelica.Units.SI.Length B = 0.3;\n  annotation(__nomosim(shape3d(file = \"Conveyor.scad\")));\nend Conveyor;\n");
+    file("Conveyor.mo", "model Conveyor\n  parameter Modelica.Units.SI.Length L = 1;\n  parameter Modelica.Units.SI.Length B = 0.3;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Conveyor;\n");
     file("Conveyor.scad", "L = 1000; B = 300;\ncube([L, B, 10]);\n");
     file("Station.mo", "model Station\n  parameter Real len = 1;\n  Conveyor conv(L = 2*len);\nend Station;\n");
-    file("Cylinder.mo", "model Cylinder\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Boolean plate = true;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__nomosim(shape3d(file = \"Conveyor.scad\")));\nend Cylinder;\n");
-    file("Bottle.mo", "model Bottle\n  type Kind = enumeration(Round, Square);\n  parameter Modelica.Units.SI.Diameter D = 0.07;\n  parameter Kind kind = Kind.Square;\n  parameter String label = \"x\";\n  annotation(__nomosim(shape3d(file = \"Conveyor.scad\")));\nend Bottle;\n");
+    file("Cylinder.mo", "model Cylinder\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Boolean plate = true;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Cylinder;\n");
+    file("Bottle.mo", "model Bottle\n  type Kind = enumeration(Round, Square);\n  parameter Modelica.Units.SI.Diameter D = 0.07;\n  parameter Kind kind = Kind.Square;\n  parameter String label = \"x\";\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Bottle;\n");
     let text = "model Cell\n  parameter Real len = 0.8;\n  parameter Boolean spare = false;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Station station(len = len);\n  Cylinder cyl(stroke = 0.25);\n  Bottle bottle[3](each D = 0.06);\n  Conveyor extra(L = 9) if spare;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Cell;\n";
     file("Cell.mo", text);
     let st = start_telling(&load(text), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
@@ -5045,7 +5045,7 @@ fn a_class_of_a_package_in_its_own_file_checks() {
     assert!(quick_check(&text, Some(dir), &[]).iter().all(|p| p.severity != "error"), "{:?}", quick_check(&text, Some(dir), &[]));
     assert!(check_model(&text, Some(dir), &[]).is_ok_and(|c| c.summary.starts_with("Modelica.Electrical.Analog.Interfaces.OnePort:")));
     // (a project's package: B by its short name, its edited text the one compiled)
-    let root = std::env::temp_dir().join(format!("nomosim-package-file-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("fabelica-package-file-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let pkg = root.join("P");
     std::fs::create_dir_all(&pkg).unwrap();
@@ -5059,3 +5059,43 @@ fn a_class_of_a_package_in_its_own_file_checks() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+
+/// A text of the days fabelica was named nomosim, by the names now: its library as a word, its
+/// annotations; a name that only holds it, as it is.
+#[test]
+fn a_text_of_nomosim_s_days_is_read_by_fabelica_s_names() {
+    let old = "within Nomosim.Process;\nmodel M \"Nomosim's\"\n  Nomosim.Process.Pumps.Pump p annotation(__nomosim(shape3d(file = \"M.scad\")));\n  MyNomosim.X x;\n  NomosimRun r;\n  annotation(experiment(__nomosim_solver = \"bdf\"));\nend M;\n";
+    let new = renamed(old.to_string());
+    assert_eq!(new, "within Fabelica.Process;\nmodel M \"Fabelica's\"\n  Fabelica.Process.Pumps.Pump p annotation(__fabelica(shape3d(file = \"M.scad\")));\n  MyNomosim.X x;\n  NomosimRun r;\n  annotation(experiment(__fabelica_solver = \"bdf\"));\nend M;\n");
+    assert_eq!(renamed("model N\nend N;\n".into()), "model N\nend N;\n");
+    assert_eq!(decode("model A\n  Nomosim.Interfaces.RealInput u;\nend A;\n".as_bytes()), "model A\n  Fabelica.Interfaces.RealInput u;\nend A;\n");
+}
+
+/// A project of nomosim's days converted on disk: its diagram, its package's files, its local library
+/// folder's, its nomosim.json as fabelica.json; each original kept once; nothing more the second time.
+#[test]
+fn a_project_of_nomosim_s_days_is_converted() {
+    let root = std::env::temp_dir().join(format!("fabelica-convert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (dir, lib) = (root.join("project"), root.join("mylib"));
+    std::fs::create_dir_all(dir.join("Pkg")).unwrap();
+    std::fs::create_dir_all(lib.join("L")).unwrap();
+    std::fs::write(dir.join("Plant.mo"), "model Plant\n  Nomosim.Process.Pumps.Pump p;\nend Plant;\n").unwrap();
+    std::fs::write(dir.join("Pkg/package.mo"), "package Pkg\nend Pkg;\n").unwrap();
+    std::fs::write(dir.join("Pkg/Unit.mo"), "within Pkg;\nmodel Unit\n  Nomosim.Interfaces.RealInput u;\nend Unit;\n").unwrap();
+    std::fs::write(dir.join("Clean.mo"), "model Clean\nend Clean;\n").unwrap();
+    std::fs::write(lib.join("L/package.mo"), "package L\n  model V annotation(__nomosim(shape3d(file = \"V.scad\")));\n  end V;\nend L;\n").unwrap();
+    std::fs::write(dir.join("nomosim.json"), "{\"libraries\": [\"../mylib\", \"github:a/b@v1\"]}\n").unwrap();
+    assert_eq!(project_file(&dir), dir.join("nomosim.json"));
+    let canon = |v: Vec<std::path::PathBuf>| { let mut v: Vec<_> = v.into_iter().map(|p| std::fs::canonicalize(p).unwrap()).collect(); v.sort(); v };
+    let changed = canon(convert_nomosim_project(&dir));
+    let want = canon(vec![dir.join("fabelica.json"), dir.join("Plant.mo"), dir.join("Pkg/Unit.mo"), lib.join("L/package.mo")]);
+    assert_eq!(changed, want);
+    assert!(std::fs::read_to_string(dir.join("Plant.mo")).unwrap().contains("Fabelica.Process.Pumps.Pump p;"));
+    assert!(std::fs::read_to_string(lib.join("L/package.mo")).unwrap().contains("__fabelica(shape3d"));
+    assert!(std::fs::read_to_string(dir.join(".nomosim-backup/Plant.mo")).unwrap().contains("Nomosim.Process"));
+    assert!(dir.join(".nomosim-backup/nomosim.json").is_file() && !dir.join("nomosim.json").exists() && project_file(&dir) == dir.join("fabelica.json"));
+    assert!(!dir.join(".nomosim-backup/Clean.mo").exists());
+    assert!(convert_nomosim_project(&dir).is_empty(), "a second time: nothing");
+    let _ = std::fs::remove_dir_all(&root);
+}

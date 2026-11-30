@@ -71,7 +71,7 @@ export interface State {
   traces: Trace[];
   live: boolean;
   panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | null;
-  /** A Modelica document's problems by who found them (problems.tsx): rumoca's check, nomosim's look */
+  /** A Modelica document's problems by who found them (problems.tsx): rumoca's check, fabelica's look */
   problems: { check: Problem[]; lint: Problem[] };
   /** The last model check (problems.tsx) */
   check: Check;
@@ -116,14 +116,14 @@ export interface State {
    *  from (an index; null: from the model's start values). */
   // ponytail: kept while the document is open; a project's folder will hold them
   snapshots: { name: string; snap: { t: number; values: [string, number][] } }[];
-  /** this diagram's training task for its learned controller (its project's nomosim.json, learn) */
+  /** this diagram's training task for its learned controller (its project's fabelica.json, learn) */
   learn: LearnTask | null;
   /** the linear analysis: its operating points' linearizations, the inputs and outputs added */
   linear: { runs: import("./LinearPanel").LinRun[]; inputs: string[]; outputs: string[] };
   /** the linear analysis is in a window of its own */
   linearOut: boolean;
   from: number | null;
-  /** A Modelica run's coupling: nomosim as an OPC UA server (a PLC or HMI connects to its port),
+  /** A Modelica run's coupling: fabelica as an OPC UA server (a PLC or HMI connects to its port),
    *  as a client of a PLC's server (`template`: a signal's node id there, `{name}` its name), or
    *  PROFINET: the signals as channels of the IO device stations a pn-device-sim at `pn` shows a PLC
    *  (`channels`: a signal's `station/channel id`). */
@@ -217,7 +217,7 @@ export const keepCursorTime = () =>
 /** As a server: `host`, the address its endpoints name (none: the default route's network's). */
 export interface Coupling { mode: "off" | "server" | "client" | "profinet"; port: number; url: string; template: string; nodes?: Record<string, string>; user?: string; password?: string; secure?: boolean; host?: string; pn?: string; channels?: Record<string, string> }
 const COUPLING: Coupling = { mode: "off", port: 4840, url: "opc.tcp://192.168.0.1:4840", template: 'ns=3;s="DB_Sim"."{name}"', pn: "http://127.0.0.1:8099" };
-// A project is a folder: its `nomosim.json` holds the coupling and the snapshots of the diagrams
+// A project is a folder: its `fabelica.json` holds the coupling and the snapshots of the diagrams
 // there. A diagram in no folder yet: the coupling last used on this machine (localStorage).
 // A login's password is this session's only (by server and user): never in a file, nor in the
 // browser's storage. (One in a project's file from before is used, and not written again.)
@@ -226,21 +226,21 @@ const withPassword = (c: Coupling): Coupling => ({ ...c, password: passwords.get
 const noPassword = ({ password: _, ...c }: Coupling) => c;
 function savedCoupling(): Coupling {
   try {
-    return withPassword({ ...COUPLING, ...JSON.parse(localStorage.getItem("nomosim.coupling") ?? "{}") });
+    return withPassword({ ...COUPLING, ...JSON.parse(localStorage.getItem("fabelica.coupling") ?? "{}") });
   } catch {
     return COUPLING;
   }
 }
 export function setCoupling(c: Coupling) {
   if (c.password) passwords.set(`${c.url}|${c.user ?? ""}`, c.password);
-  localStorage.setItem("nomosim.coupling", JSON.stringify(noPassword(c)));
+  localStorage.setItem("fabelica.coupling", JSON.stringify(noPassword(c)));
   useS.setState({ coupling: c });
   saveProject("coupling");
 }
 /** The project's settings written to its folder (a document in none: not). */
 /** (writes one after another: each reads what the one before wrote) */
 let projectQueue: Promise<unknown> = Promise.resolve();
-/** What this window changed of its project, written to its folder's nomosim.json: the coupling,
+/** What this window changed of its project, written to its folder's fabelica.json: the coupling,
  *  the library folders, or this diagram's snapshots (under its file name: the other diagrams' of
  *  the folder stay); the rest as the file has it (another window of the folder may have set it). */
 export function saveProject(what: "coupling" | "snapshots" | "learn") {
@@ -273,7 +273,7 @@ export async function adoptProject() {
     for (const add of libraries.filter((l) => !list.includes(l))) list = await invoke<string[]>("mo_project_libraries", { dir, change: { add } });
   } catch (e) {
     // (the folder's settings cannot be written: the window keeps its libraries, and says so)
-    if (same()) await message(`This diagram's libraries could not be written into its folder's nomosim.json, and stay this window's alone: ${e}`, { title: "nomosim", kind: "warning" });
+    if (same()) await message(`This diagram's libraries could not be written into its folder's fabelica.json, and stay this window's alone: ${e}`, { title: "fabelica", kind: "warning" });
     return;
   }
   if (same() && list.join("\n") !== libraries.join("\n")) await setLibraries(list);
@@ -292,7 +292,7 @@ async function readProject(path: string | null): Promise<Pick<State, "coupling" 
   const f = await projectFile(dir), mine = f.snapshots[fileName(path)], task = f.learn[fileName(path)];
   return { coupling: f.coupling ?? savedCoupling(), snapshots: Array.isArray(mine) ? mine : [], libraries: f.libraries, learn: learnTask(task) };
 }
-/** A training task as nomosim.json has it, if it is one (written by hand: its lists lists, its
+/** A training task as fabelica.json has it, if it is one (written by hand: its lists lists, its
  *  block and episode there; else none, the Learn tab starts a task anew). */
 function learnTask(t: unknown): LearnTask | null {
   if (!t || typeof t !== "object" || Array.isArray(t)) return null;
@@ -300,7 +300,7 @@ function learnTask(t: unknown): LearnTask | null {
   const lists = ["cost", "limits", "success", "starts", "parameters"].every((k) => (k === "cost" ? Array.isArray(o[k]) : o[k] === undefined || Array.isArray(o[k])));
   return lists && typeof o.block === "string" && typeof o.episode === "number" ? (o as LearnTask) : null;
 }
-/** A project folder's nomosim.json as written (none, damaged or not ours: empty) and its parts,
+/** A project folder's fabelica.json as written (none, damaged or not ours: empty) and its parts,
  *  each as far as it is what it should be. */
 async function projectFile(dir: string) {
   let raw: Record<string, unknown> = {};
@@ -335,7 +335,7 @@ export const PHASES = ["read", "compile", "build", "spice", "couple"];
 /** What the phases of this diagram's start before took, in ms (none: started for the first time). */
 export function startTimes(path: string | null): Record<string, number> | null {
   try {
-    const t = JSON.parse(localStorage.getItem(`nomosim.start:${path ?? ""}`) ?? "null");
+    const t = JSON.parse(localStorage.getItem(`fabelica.start:${path ?? ""}`) ?? "null");
     return t && typeof t === "object" ? t : null;
   } catch {
     return null;
@@ -347,7 +347,7 @@ function startPhase(phase: string | null, ok = false) {
   const took = s.phase && s.phase !== "wait" ? { ...s.took, [s.phase]: now - s.since } : s.took;
   if (phase) return useStart.setState({ phase, since: now, took });
   // (a start that compiled nothing, its check had done it: seconds less, kept as that all the same)
-  if (ok && Object.keys(took).length) try { localStorage.setItem(`nomosim.start:${s.path ?? ""}`, JSON.stringify(took)); } catch { /* (a convenience) */ }
+  if (ok && Object.keys(took).length) try { localStorage.setItem(`fabelica.start:${s.path ?? ""}`, JSON.stringify(took)); } catch { /* (a convenience) */ }
   useStart.setState({ phase: null, took: {} });
 }
 
@@ -568,7 +568,7 @@ export async function placeMo(name: string) {
   set({ tool: { k: "place", item }, sel: [], dialog: null });
 }
 
-const RECENT_MO = "nomosim.recentMo";
+const RECENT_MO = "fabelica.recentMo";
 /** The Modelica classes placed last, newest first (the component library's and the quick search's). */
 export function recentMo(): string[] {
   try {
@@ -1049,7 +1049,7 @@ export const closeFaceplate = (inst: string) => set({ faceplates: get().faceplat
  *  a library's file as text. Open already: that window comes forward. */
 export async function openClass(name: string) {
   const path = await invoke<string | null>("mo_class_file", { name, dir: dirOf(get().path), libraries: get().libraries, scope: moScope(get().items) });
-  if (!path) return void message(`${name}: no file of it found (a class of the MSL or a library is opened by its package's file)`, { title: "nomosim" });
+  if (!path) return void message(`${name}: no file of it found (a class of the MSL or a library is opened by its package's file)`, { title: "fabelica" });
   if (await invoke<string | null>("doc_window", { path, focus: true, claim: false }).catch(() => null)) return;
   await invoke("new_window", { args: [path] });
 }

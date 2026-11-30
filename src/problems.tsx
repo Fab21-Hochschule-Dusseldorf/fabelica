@@ -1,6 +1,6 @@
 // A Modelica document's problems, kept as an editor's language server keeps them: rumoca's model
 // check, run in the background a moment after each edit (in the diagram and in the text alike);
-// nomosim's own look at the diagram (media, open fluid ports); a run's errors and warnings. The
+// fabelica's own look at the diagram (media, open fluid ports); a run's errors and warnings. The
 // Problems tab lists them and goes to each, the status bar counts them, the diagram marks their
 // parts, the Text view underlines them; the Log says what the last check found.
 import { useMemo } from "react";
@@ -22,7 +22,7 @@ export type Problem = {
   notes: string[];
   /** the diagram's part it is at */
   inst: string | null;
-  /** who found it: rumoca's check, nomosim's look at the diagram, a run */
+  /** who found it: rumoca's check, fabelica's look at the diagram, a run */
   source: "check" | "lint" | "run";
 };
 
@@ -135,7 +135,7 @@ export async function check(force = false) {
   await full();
 }
 
-/** nomosim's own look at the diagram's parts (media of a net, a mixture needed, open fluid ports);
+/** fabelica's own look at the diagram's parts (media of a net, a mixture needed, open fluid ports);
  *  of two under way, the later's result. */
 let lints = 0;
 function lintSoon() {
@@ -154,7 +154,7 @@ function lintSoon() {
 useS.subscribe((s, was) => {
   if (s.path !== was.path) (edits++, shown = -1, shownFull = false);
   if (!isModelicaDoc(s.path)) return;
-  // (nomosim's own look: quick, also in a scene)
+  // (fabelica's own look: quick, also in a scene)
   if (s.path !== was.path || s.libraries !== was.libraries || (s.view === "diagram" && (s.items !== was.items || was.view !== "diagram"))) lintSoon();
   // (the Text view edited: the diagram's findings are of the parts as they were, looked at again back in the diagram)
   // (one under way too: its answer not taken)
@@ -184,7 +184,7 @@ function fromRun(s: Pick<State, "sim" | "items" | "path">): Problem[] {
   });
 }
 
-/** Every problem of the document: the check's, nomosim's, the run's; errors first. */
+/** Every problem of the document: the check's, fabelica's, the run's; errors first. */
 export function useProblems() {
   const problems = useS((s) => s.problems), sim = useS((s) => s.sim), items = useS((s) => (s.view === "icon" && s.icon ? s.icon.stash.items : s.items)), path = useS((s) => s.path);
   return useMemo(() => {
@@ -228,7 +228,7 @@ export function placeOf(p: Problem, text = useS.getState().check.text) {
   return [p.inst, lc && `Ln ${lc[0]}, Col ${lc[1]}`].filter(Boolean).join(" · ");
 }
 
-const WHO: Record<Problem["source"], string> = { check: "rumoca", lint: "nomosim", run: "run" };
+const WHO: Record<Problem["source"], string> = { check: "rumoca", lint: "fabelica", run: "run" };
 
 /** How many of the check's warnings only the Log says. */
 const inLog = (c: Check) => (c.all ?? []).filter((p) => p.severity !== "error" && p.from == null).length;

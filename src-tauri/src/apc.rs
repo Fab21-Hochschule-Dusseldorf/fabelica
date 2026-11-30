@@ -1,4 +1,4 @@
-//! The APC process: `nomosim --apc plant.apc` runs a model predictive controller of a plant's full
+//! The APC process: `fabelica --apc plant.apc` runs a model predictive controller of a plant's full
 //! model beside a PLC (docs/explanation/advanced-process-control.md). Each cycle it steps the model
 //! with what the plant got (its estimate of the plant's state; the measurement less the model an
 //! offset of each controlled variable), linearizes the model there exactly (rumoca), predicts by
@@ -523,7 +523,7 @@ pub fn plan(free: &[Vec<f64>], g: &[Vec<Vec<Vec<f64>>>], start: &[Vec<f64>], bas
     (p, y)
 }
 
-/// `nomosim --apc FILE`: the APC application run beside its PLC until stopped; what it does said
+/// `fabelica --apc FILE`: the APC application run beside its PLC until stopped; what it does said
 /// on stderr, a line a cycle.
 pub fn run(path: &Path) -> Result<(), String> {
     let cfg = Config::read(path)?;
@@ -715,14 +715,14 @@ mod tests {
     use super::*;
 
     /// The operator station reaches an APC process's server: the PLC a stand-in here (two lags
-    /// behind nomosim's server), the APC a process of its own (the built binary, `nomosim --apc`),
+    /// behind fabelica's server), the APC a process of its own (the built binary, `fabelica --apc`),
     /// its server read and a set point written as the APC tab does. A tool, not run with the rest:
     /// it needs the binary built (`cargo build`).
     #[test]
     #[ignore]
     fn the_operator_station_reaches_the_apc_s_server() {
         let _one = crate::opcua::tests::ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("nomosim-apc-op-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fabelica-apc-op-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
         std::fs::write(dir.join("Lags.mo"), format!("model Lags\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 3) {};\nend Lags;\n", place(0))).unwrap();
@@ -731,7 +731,7 @@ mod tests {
         crate::opcua::publish(&[1.0, 0.0]);
         let host = url.trim_start_matches("opc.tcp://").split(':').next().unwrap().to_string();
         std::fs::write(dir.join("op.apc"), format!(r#"{{"model": "Lags.mo", "cycle": 1, "horizon": 10, "mvs": [{{"name": "p1.u", "node": "ns=2;s=V_SP"}}], "cvs": [{{"name": "p1.y", "node": "ns=2;s=PV", "setpoint": 3}}], "plc": {{"endpoint": "opc.tcp://{host}:48425/"}}, "server": 48426}}"#)).unwrap();
-        let mut apc = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/target/debug/nomosim")).arg("--apc").arg(dir.join("op.apc")).stderr(std::fs::File::create(dir.join("apc.log")).unwrap()).spawn().unwrap();
+        let mut apc = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/target/debug/fabelica")).arg("--apc").arg(dir.join("op.apc")).stderr(std::fs::File::create(dir.join("apc.log")).unwrap()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(8));
         let apc_url = format!("opc.tcp://{host}:48426/");
         let got = crate::opcua::browse(&apc_url, None, false, None, 3).map(|n| n.into_iter().filter(|n| n.variable && n.id.contains(";s=")).map(|n| (n.name, n.id)).collect::<Vec<_>>());
@@ -750,14 +750,14 @@ mod tests {
         assert!(read.iter().any(|(n, v)| n == "p1.y.SP" && *v == 2.5) && read.iter().any(|(n, v)| n == "State" && *v == 2.0), "{read:?}\n{log}");
     }
 
-    /// The APC beside a PLC by OPC UA: the PLC a stand-in, nomosim's own server, with two lags
+    /// The APC beside a PLC by OPC UA: the PLC a stand-in, fabelica's own server, with two lags
     /// behind it stepped in real time (its set point V_SP the APC writes, its PV the second lag's
     /// output; its server at this PC's network address, the APC's endpoint `localhost`); 30
     /// cycles of 0.5 s bring PV to its set point, and the heartbeat counts them.
     #[test]
     fn the_apc_runs_beside_a_plc_by_opc_ua() {
         let _one = crate::opcua::tests::ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("nomosim-apc-plc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fabelica-apc-plc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
         let lags = format!("model Lags\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 3) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 1) {};\nequation\n  connect(p1.y, p2.u) annotation(Line(points = {{{{11, 0}}, {{29, 0}}}}));\nend Lags;\n", place(0), place(40));
@@ -817,7 +817,7 @@ mod tests {
     }
 
     fn tank(prediction: &str, cycle: f64) {
-        let dir = std::env::temp_dir().join(format!("nomosim-apc-{prediction}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fabelica-apc-{prediction}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = include_str!("../../examples/LevelLinearMPC.mo");
         // (the plant alone: T201, its feed valve and outlet valve inputs open)

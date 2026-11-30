@@ -7,7 +7,7 @@ model Bottle "A bottle as the 3D view draws it: where it stands, how full it is,
   input Real level "How full, 0..1";
   input Real active "On a belt: 1, else 0";
   Pose pose(r_0 = r, R = Modelica.Mechanics.MultiBody.Frames.nullRotation());
-  annotation(__nomosim(shape3d(file = "Bottle.scad", up = {0, 0, 1}, parts = {
+  annotation(__fabelica(shape3d(file = "Bottle.scad", up = {0, 0, 1}, parts = {
     Part(name = "glass", frame = "pose", density = 2500, into = "mEmpty", opacity = 0.35, visible = DynamicSelect(true, active > 0.5)),
     Part(name = "liquid", frame = "pose", into = "V", scale = {1, 1, DynamicSelect(1, level)}, visible = DynamicSelect(true, active > 0.5 and level > 0.005))})),
     Icon(graphics = {Rectangle(extent = {{-30, 60}, {30, -100}}, lineColor = {0, 0, 0}, fillColor = {170, 210, 180}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-12, 100}, {12, 60}}, lineColor = {0, 0, 0}, fillColor = {170, 210, 180}, fillPattern = FillPattern.Solid)}));

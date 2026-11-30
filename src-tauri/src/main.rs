@@ -106,7 +106,7 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (_, file, text) in files {
-        if *file == "nomosim.json" {
+        if *file == "fabelica.json" {
             // (the folder's settings, the other diagrams' too: the example's task put in, the rest kept)
             let task = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("learn").and_then(|l| l.get(format!("{id}.mo"))).cloned());
             if let Some(task) = task {
@@ -117,6 +117,14 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
         std::fs::write(dir.join(file), text).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
+/// A project of the days fabelica was named nomosim, by the names now on disk (its folder's
+/// diagrams, packages and local library folders, its settings file), before a diagram of it opens:
+/// the files changed, their originals in `.nomosim-backup` beside them.
+#[tauri::command]
+async fn mo_convert_nomosim(dir: String) -> Vec<String> {
+    blocking(move || modelica::convert_nomosim_project(std::path::Path::new(&dir)).iter().map(|p| p.to_string_lossy().into_owned()).collect()).await.unwrap_or_default()
 }
 
 /// Off the main thread: reading an iCloud-evicted or network file can block for a while.
@@ -251,9 +259,9 @@ async fn save_asc(app: tauri::AppHandle, path: String, items: Vec<Item>) -> Resu
         let back = match modelica::is_diagram(&at).then(|| modelica::origin_of(std::path::Path::new(&at))).flatten() {
             None => None,
             Some(mut o) => {
-                // (the bundled Nomosim library: a library folder's, if one has it by now)
+                // (the bundled Fabelica library: a library folder's, if one has it by now)
                 if o.file.is_none() {
-                    o.file = modelica::nomosim_lib_in(&lib_dirs(Some(o.libraries.iter().map(|l| l.to_string_lossy().into_owned()).collect())));
+                    o.file = modelica::fabelica_lib_in(&lib_dirs(Some(o.libraries.iter().map(|l| l.to_string_lossy().into_owned()).collect())));
                     if o.file.is_some() {
                         modelica::set_origin(std::path::Path::new(&at), &o)?;
                     }
@@ -473,7 +481,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     let login_given = login.as_ref().is_some_and(|l| !l.0.is_empty());
     // (a login without its password, after a restart say: refused, not served with an empty one)
     if (opcua.is_some() || client.is_some()) && login.as_ref().is_some_and(|l| !l.0.is_empty() && l.1.is_empty()) {
-        return Err("the coupling's login has no password: type it in the coupling dialog (it is kept until nomosim quits, in no file)".into());
+        return Err("the coupling's login has no password: type it in the coupling dialog (it is kept until fabelica quits, in no file)".into());
     }
     let st = blocking(move || {
         let (coupled, w) = (opcua.is_some() || client.is_some() || profinet.is_some(), window.clone());
@@ -701,7 +709,7 @@ async fn mo_user_libraries(app: tauri::AppHandle, change: modelica::ListChange) 
     Ok(list)
 }
 
-/// A project's libraries changed likewise, in its nomosim.json as it is then (read, changed and
+/// A project's libraries changed likewise, in its fabelica.json as it is then (read, changed and
 /// written under the project's lock: another window's change of the list meanwhile stays); the
 /// list now. Every window's libraries anew.
 #[tauri::command]
@@ -846,7 +854,7 @@ async fn mo_quick_check(text: String, dir: Option<String>, libraries: Option<Vec
     blocking(move || modelica::quick_check(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await.unwrap_or_default()
 }
 
-/// What nomosim finds wrong in a Modelica diagram before rumoca compiles it, by part (the parts it
+/// What fabelica finds wrong in a Modelica diagram before rumoca compiles it, by part (the parts it
 /// marks: media of a net, a mixture needed, open fluid ports).
 #[tauri::command]
 async fn mo_lint(items: Vec<schematic::Item>, dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<modelica::Finding> {
@@ -968,10 +976,10 @@ async fn mo_class_file(name: String, dir: Option<String>, libraries: Option<Vec<
     blocking(move || modelica::class_file(&name, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), scope.as_deref().unwrap_or("")).map(|p| p.to_string_lossy().into_owned())).await.ok().flatten()
 }
 
-/// A project's settings: `nomosim.json` in its folder (None: none there, or unreadable).
+/// A project's settings: `fabelica.json` in its folder (None: none there, or unreadable).
 #[tauri::command]
 async fn project_read(dir: String) -> Option<String> {
-    blocking(move || std::fs::read_to_string(std::path::Path::new(&dir).join("nomosim.json")).ok()).await.ok().flatten()
+    blocking(move || std::fs::read_to_string(modelica::project_file(std::path::Path::new(&dir))).ok()).await.ok().flatten()
 }
 /// A project's settings with one part changed (see `project_update`).
 fn project_merge(mut p: serde_json::Map<String, serde_json::Value>, key: String, value: serde_json::Value, file: Option<String>) -> serde_json::Map<String, serde_json::Value> {
@@ -1014,7 +1022,7 @@ async fn project_update(app: tauri::AppHandle, dir: String, key: String, value: 
 }
 
 /// A folder of a library that is kept as it came (the MSL, a library installed from GitHub): no
-/// project's, nothing of nomosim's is written there.
+/// project's, nothing of fabelica's is written there.
 fn library_own(dir: &std::path::Path) -> bool {
     modelica::installed_file(dir) || modelica::within(dir, modelica::msl_dir())
 }
@@ -1029,9 +1037,9 @@ fn project_change(dir: &std::path::Path, f: impl FnOnce(serde_json::Map<String, 
 fn project_change_if(dir: &std::path::Path, f: impl FnOnce(serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Map<String, serde_json::Value>, String>) -> Result<(), String> {
     static PROJECT: Mutex<()> = Mutex::new(());
     let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
-    let path = dir.join("nomosim.json");
-    // (none, damaged or not ours: written anew)
-    let p = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let path = dir.join("fabelica.json");
+    // (none, damaged or not ours: written anew; a nomosim.json of before read, fabelica.json written)
+    let p = std::fs::read(modelica::project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(f(p)?)).map_err(|e| e.to_string())? + "\n";
     write_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())
 }
@@ -1043,11 +1051,11 @@ async fn mo_origin(path: String) -> Option<modelica::Origin> {
     blocking(move || modelica::origin_of(std::path::Path::new(&path)).map(|o| modelica::Origin { installed: o.file.as_deref().is_some_and(modelica::installed_file), ..o })).await.ok().flatten()
 }
 
-/// The bundled Nomosim library copied to be edited, for the class's copy at `path`: into its project's
+/// The bundled Fabelica library copied to be edited, for the class's copy at `path`: into its project's
 /// Libraries folder (`to` "project", a library folder of that project from then on) or into the
 /// user's own library folder; the copy is saved there from then on. Every window's library anew.
 #[tauri::command]
-async fn mo_copy_nomosim_lib(app: tauri::AppHandle, path: String, to: String) -> Result<(), String> {
+async fn mo_copy_fabelica_lib(app: tauri::AppHandle, path: String, to: String) -> Result<(), String> {
     blocking(move || {
         let path = std::path::Path::new(&path);
         let mut o = modelica::origin_of(path).ok_or("not a library class's copy")?;
@@ -1056,13 +1064,13 @@ async fn mo_copy_nomosim_lib(app: tauri::AppHandle, path: String, to: String) ->
             "project" => o.project.clone().filter(|p| !library_own(p)).ok_or("opened from no project: into your own libraries instead")?.join("Libraries"),
             _ => modelica::user_libraries().ok_or("no home folder for your own libraries")?,
         };
-        o.file = Some(modelica::copy_nomosim_lib(&root)?);
+        o.file = Some(modelica::copy_fabelica_lib(&root)?);
         if to == "project" {
             let lib = serde_json::Value::String(root.to_string_lossy().into_owned());
             project_change(o.project.as_deref().unwrap(), |mut p| {
                 let mut all = p.get("libraries").and_then(|v| v.as_array().cloned()).unwrap_or_default();
                 if !all.contains(&lib) {
-                    all.insert(0, lib); // (first: before other library folders' copies of the Nomosim library)
+                    all.insert(0, lib); // (first: before other library folders' copies of the Fabelica library)
                 }
                 p.insert("libraries".into(), serde_json::Value::Array(all));
                 p
@@ -1869,7 +1877,7 @@ async fn library_search(query: String, kind: Option<String>, limit: usize) -> Ve
     .unwrap_or_default()
 }
 
-/// A process of this program's own (`nomosim --curve`, `--mo-preview`): `req` on its stdin, its
+/// A process of this program's own (`fabelica --curve`, `--mo-preview`): `req` on its stdin, its
 /// stdout back; killed after `limit` (said as `slow`).
 fn child(arg: &str, req: &[u8], limit: std::time::Duration, slow: &str) -> Result<Vec<u8>, String> {
     use std::io::{Read, Write};
@@ -1907,7 +1915,7 @@ fn child(arg: &str, req: &[u8], limit: std::time::Duration, slow: &str) -> Resul
     Ok(out)
 }
 
-/// A library model's characteristic curves (curves.rs), run by a `nomosim --curve` process of its
+/// A library model's characteristic curves (curves.rs), run by a `fabelica --curve` process of its
 /// own (at most 10 s): the app's ngspice and its results stay as they are.
 #[tauri::command]
 async fn model_curve(name: String) -> Result<curves::Curves, String> {
@@ -1997,7 +2005,7 @@ fn learn_stop(of: u64, abandon: Option<bool>) {
 /// variables (name, node id).
 static APC_SERVER: std::sync::Mutex<Option<(String, opcua::Client, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
 
-/// An APC process's server (`nomosim --apc`) as its operator station reads it: each variable's
+/// An APC process's server (`fabelica --apc`) as its operator station reads it: each variable's
 /// name and value (browsed the first time, the session kept; a failed read drops it).
 #[tauri::command]
 async fn apc_read(url: String) -> Result<Vec<(String, f64)>, String> {
@@ -2036,7 +2044,7 @@ async fn apc_write(url: String, name: String, value: f64) -> Result<(), String> 
     }).await?
 }
 
-/// An APC process started from this window (`nomosim --apc FILE`), and its last lines.
+/// An APC process started from this window (`fabelica --apc FILE`), and its last lines.
 static APC_PROCESS: std::sync::Mutex<Option<(std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<String>>>)>> = std::sync::Mutex::new(None);
 
 /// Runs an APC file as a process of this PC's (the one started before stopped); what it says is
@@ -2071,7 +2079,7 @@ fn apc_start(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Stops the APC process started here (also when nomosim quits); its lines stay.
+/// Stops the APC process started here (also when fabelica quits); its lines stay.
 #[tauri::command]
 fn apc_stop() {
     if let Some((c, _)) = APC_PROCESS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -2193,7 +2201,7 @@ async fn mo_state_feedback(lin: linear::Lin, input: usize, x0: Vec<(String, f64)
     blocking(move || linear::state_feedback(&lin, input, &x0, u0)).await?
 }
 
-/// What a `nomosim --mo-preview` process runs: a class's preview experiment, where.
+/// What a `fabelica --mo-preview` process runs: a class's preview experiment, where.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PreviewRequest {
     spec: modelica::PreviewSpec,
@@ -2203,7 +2211,7 @@ struct PreviewRequest {
 }
 
 /// A Modelica class's preview for the component library (modelica.rs `preview_spec`): its short
-/// experiment run by a `nomosim --mo-preview` process of its own (the window's run stays), one at
+/// experiment run by a `fabelica --mo-preview` process of its own (the window's run stays), one at
 /// a time, at most 2 min; kept on disk by what it runs (the experiment, the class's and its
 /// preview's definitions, this version), a failure too: asked again, it is there at once.
 #[tauri::command]
@@ -2411,8 +2419,8 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
     let libraries = || it("libraries", if diagram { "Modelica Libraries…" } else { "Model Libraries…" }, Some("CmdOrCtrl+,"));
 
     #[cfg(target_os = "macos")]
-    let app_menu = sub("nomosim", vec![
-        it("about", "About nomosim", None)?,
+    let app_menu = sub("fabelica", vec![
+        it("about", "About fabelica", None)?,
         it("check-updates", "Check for Updates…", None)?,
         sep()?,
         libraries()?,
@@ -2423,7 +2431,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         Box::new(P::hide_others(app, None)?),
         Box::new(P::show_all(app, None)?),
         sep()?,
-        it("quit", "Quit nomosim", Some("CmdOrCtrl+Q"))?,
+        it("quit", "Quit fabelica", Some("CmdOrCtrl+Q"))?,
     ])?;
 
     let mut f: Items = vec![it("new", "New Window", Some("CmdOrCtrl+N"))?];
@@ -2521,9 +2529,9 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
 
     #[cfg(target_os = "macos")]
     let window = Submenu::with_id_and_items(app, tauri::menu::WINDOW_SUBMENU_ID, "Window", true, &[&P::minimize(app, None)?, &P::maximize(app, None)?])?;
-    let mut h: Items = vec![it("manual", "nomosim Manual", None)?, it("help", "Quick Reference", None)?];
+    let mut h: Items = vec![it("manual", "fabelica Manual", None)?, it("help", "Quick Reference", None)?];
     if !cfg!(target_os = "macos") {
-        h.extend([sep()?, it("check-updates", "Check for Updates…", None)?, it("about", "About nomosim", None)?]);
+        h.extend([sep()?, it("check-updates", "Check for Updates…", None)?, it("about", "About fabelica", None)?]);
     }
     let help = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &h.iter().map(|i| &**i).collect::<Vec<_>>())?;
     let mut bar: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![];
@@ -2606,7 +2614,7 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
         .into_iter()
         .flatten()
         .find(|d| d.join("index.html").is_file())
-        .ok_or("This build has no manual. Build it with mkdocs build (docs/documentation.md), or read it at fab21-hochschule-dusseldorf.github.io/nomosim.")?;
+        .ok_or("This build has no manual. Build it with mkdocs build (docs/documentation.md), or read it at fab21-hochschule-dusseldorf.github.io/fabelica.")?;
     // (a page of the manual's, by a path inside it: not one that leaves it)
     let inside = |p: &str| !p.is_empty() && p.ends_with(".html") && p.split('/').all(|s| !s.is_empty() && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
     let index = page.filter(|p| inside(p)).map(|p| dir.join(p)).filter(|f| f.is_file()).unwrap_or_else(|| dir.join("index.html"));
@@ -2624,7 +2632,7 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 /// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
 /// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
 /// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
-/// nomosim.json keeps for it (learn → its file name), each generation said on stderr; --write puts
+/// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
 /// the weights found into the file.
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
@@ -2682,7 +2690,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             return Ok(serde_json::json!({ "files": files }));
         }
         if mode == "--mo-learn" {
-            // (its task: the project's nomosim.json, learn → the diagram's file name)
+            // (its task: the project's fabelica.json, learn → the diagram's file name)
             let task = learn::task_of(&file)?;
             // (its project's library folders too, as the app takes them)
             let mut libs = libs.clone();
@@ -2905,10 +2913,52 @@ fn config_dir() -> Option<std::path::PathBuf> {
     } else {
         std::env::var_os("XDG_CONFIG_HOME").map(Into::into).unwrap_or(home.join(".config"))
     };
-    Some(base.join("de.nomosim.app"))
+    Some(base.join("de.fabelica.app"))
+}
+
+/// The folders of fabelica's data as nomosim, `de.nomosim.app` (its settings, its libraries, the
+/// webview's storage, its caches), moved to fabelica's, `de.fabelica.app`, where fabelica has none
+/// yet: its first start after the update. One that cannot be moved is left, fabelica starts afresh.
+fn migrate_nomosim_data() {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let bases: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") {
+        ["Application Support", "Caches", "WebKit"].iter().map(|d| home.join("Library").join(d)).collect()
+    } else if cfg!(windows) {
+        [env("APPDATA"), env("LOCALAPPDATA")].into_iter().flatten().collect()
+    } else {
+        [env("XDG_DATA_HOME").unwrap_or(home.join(".local/share")), env("XDG_CONFIG_HOME").unwrap_or(home.join(".config")), env("XDG_CACHE_HOME").unwrap_or(home.join(".cache"))].into()
+    };
+    for base in bases {
+        let (old, new) = (base.join("de.nomosim.app"), base.join("de.fabelica.app"));
+        if old.is_dir() && !new.exists() {
+            _ = std::fs::rename(&old, &new);
+        }
+    }
+}
+
+/// fabelica updated from nomosim on macOS: the update replaced its bundle's contents in place, the
+/// bundle still named nomosim.app. Renamed fabelica.app (where there is none beside it) and started
+/// from there, this process gone; one that cannot be renamed runs as it is.
+#[cfg(target_os = "macos")]
+fn rename_nomosim_bundle() {
+    // (…/nomosim.app/Contents/MacOS/fabelica)
+    let Some(bundle) = std::env::current_exe().ok().and_then(|e| e.ancestors().nth(3).map(|p| p.to_path_buf())) else { return };
+    if bundle.file_name().is_none_or(|n| n != "nomosim.app") {
+        return;
+    }
+    let to = bundle.with_file_name("fabelica.app");
+    if to.exists() || std::fs::rename(&bundle, &to).is_err() {
+        return;
+    }
+    if std::process::Command::new("open").arg("-n").arg(&to).arg("--args").args(std::env::args().skip(1)).spawn().is_ok() {
+        std::process::exit(0);
+    }
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    rename_nomosim_bundle();
     // a panic fails only its command; no console on Windows, so keep it for bug reports
     let log = config_dir().map(|d| d.join("panic.log"));
     let default_hook = std::panic::take_hook();
@@ -2917,7 +2967,7 @@ fn main() {
             let _ = std::fs::create_dir_all(p.parent().unwrap());
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
                 use std::io::Write;
-                let _ = writeln!(f, "nomosim {}: {info}", env!("CARGO_PKG_VERSION"));
+                let _ = writeln!(f, "fabelica {}: {info}", env!("CARGO_PKG_VERSION"));
             }
         }
         default_hook(info);
@@ -2925,11 +2975,13 @@ fn main() {
     let started_in = std::env::current_dir().unwrap_or_default();
     let args = std::env::args().skip(1).map(|a| std::fs::canonicalize(&a).map_or(a, |p| p.display().to_string()));
     ARGS.set(args.collect()).ok();
-    // (a library store named from where nomosim was started, `NOMOSIM_LIBRARIES=libs`: there, as
+    // (a library store named from where fabelica was started, `FABELICA_LIBRARIES=libs`: there, as
     // `--lib DIR` is, not in the home folder gone to below)
-    if let Some(d) = std::env::var_os("NOMOSIM_LIBRARIES").map(std::path::PathBuf::from).filter(|d| d.is_relative() && !d.as_os_str().is_empty()) {
-        std::env::set_var("NOMOSIM_LIBRARIES", started_in.join(d));
+    if let Some(d) = std::env::var_os("FABELICA_LIBRARIES").or_else(|| std::env::var_os("NOMOSIM_LIBRARIES")).map(std::path::PathBuf::from).filter(|d| d.is_relative() && !d.as_os_str().is_empty()) {
+        std::env::set_var("FABELICA_LIBRARIES", started_in.join(d));
     }
+    // (the data of the days fabelica was named nomosim: moved to its folders now, before anything reads them)
+    migrate_nomosim_data();
     // ngspice reads `.spiceinit` from the working directory on init; a folder you merely opened a
     // project from must not be able to inject commands. (ngSpice_nospiceinit() segfaults in ngspice-47.)
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
@@ -2946,9 +2998,9 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: nomosim [file] [--run]  open a schematic or diagram (and run it)\n       nomosim --mcp           MCP server on standard input and output\n       nomosim --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       nomosim --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       nomosim --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       nomosim --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       nomosim --mo-learn MODEL.mo [--lib DIR]... [--write]\n       nomosim --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       nomosim --apc PLANT.apc\n       nomosim -V | --version\n       nomosim -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
-        let _ = writeln!(std::io::stdout(), "nomosim {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
+        let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
     }
     if std::env::args().any(|a| a == "--curve") {
@@ -2982,7 +3034,7 @@ fn main() {
     // (the APC process: beside its PLC until stopped)
     if let Some(k) = std::env::args().position(|a| a == "--apc") {
         let Some(file) = std::env::args().nth(k + 1) else {
-            eprintln!("usage: nomosim --apc FILE.apc");
+            eprintln!("usage: fabelica --apc FILE.apc");
             std::process::exit(2)
         };
         if let Err(e) = apc::run(&started_in.join(file)) {
@@ -2994,7 +3046,7 @@ fn main() {
     if let Some(k) = std::env::args().position(|a| a == "--lib-install") {
         // a library of GitHub's installed for `--lib github:owner/repo@version` and the app's projects
         let got = tauri::async_runtime::block_on(async {
-            let g = modelica::github_entry_for(&std::env::args().nth(k + 1).ok_or("usage: nomosim --lib-install OWNER/REPO[@VERSION]")?).await?;
+            let g = modelica::github_entry_for(&std::env::args().nth(k + 1).ok_or("usage: fabelica --lib-install OWNER/REPO[@VERSION]")?).await?;
             let dir = modelica::github_install(&modelica::library_store(), &g).await?;
             // (read once as the compiler reads it: a library that is installed and does not read is said now)
             Ok::<_, String>(serde_json::json!({ "entry": g.entry(), "folder": dir, "packages": modelica::packages_in(&dir), "problems": modelica::library_problems(&dir) }))
@@ -3025,7 +3077,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
-            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_nomosim_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
+            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
             library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
@@ -3083,8 +3135,8 @@ fn main() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("error while running nomosim")
-        // (an APC process started from a window ends with nomosim)
+        .expect("error while running fabelica")
+        // (an APC process started from a window ends with fabelica)
         .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop() });
 }
 
@@ -3093,13 +3145,13 @@ mod tests {
     /// A project's settings changed under their lock; a change that is refused writes nothing.
     #[test]
     fn a_refused_project_change_leaves_the_file_as_it_is() {
-        let dir = std::env::temp_dir().join(format!("nomosim-project-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fabelica-project-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("nomosim.json");
+        let file = dir.join("fabelica.json");
         super::project_change(&dir, |mut p| { p.insert("libraries".into(), serde_json::json!(["/a"])); p }).unwrap();
         let was = std::fs::read_to_string(&file).unwrap();
         assert!(was.contains("/a"));
-        // (as written by hand, not as nomosim would write it: a refusal does not rewrite it)
+        // (as written by hand, not as fabelica would write it: a refusal does not rewrite it)
         std::fs::write(&file, "{ \"libraries\": [\"/a\"],   \"mine\": 1 }").unwrap();
         let refused = super::project_change_if(&dir, |_| Err("no".into()));
         assert_eq!(refused, Err("no".to_string()));

@@ -5,13 +5,13 @@ This documentation follows the [Diátaxis](https://diataxis.fr) framework: **tut
 ## Build the website
 
 ```sh
-scripts/docs-serve.sh             # preview at http://127.0.0.1:8000/nomosim/, rebuilt on every change
+scripts/docs-serve.sh             # preview at http://127.0.0.1:8000/fabelica/, rebuilt on every change
                                   # (the first time it makes .venv with MkDocs)
 .venv/bin/mkdocs build --strict   # the site in site/
 python3 scripts/check-docs.py site
 ```
 
-The app brings the built site along: **Help › nomosim Manual** opens it from disk in the browser, so it works offline (the `offline` plugin makes search work from `file://`). `scripts/macos-release.sh` builds it into the app; a development build opens the source tree's `site/`.
+The app brings the built site along: **Help › fabelica Manual** opens it from disk in the browser, so it works offline (the `offline` plugin makes search work from `file://`). `scripts/macos-release.sh` builds it into the app; a development build opens the source tree's `site/`.
 
 `check-docs.py` checks that every picture and link resolves, that every picture is used, and that the built site fetches nothing from third parties (no web fonts, no scripts from elsewhere). CI runs the same.
 
@@ -23,11 +23,11 @@ The site is served by GitHub Pages from the branch `gh-pages`, which only ever h
 .venv/bin/mkdocs gh-deploy --strict    # builds, commits the site to gh-pages and pushes it
 ```
 
-It is at <https://fab21-hochschule-dusseldorf.github.io/nomosim/> a minute later.
+It is at <https://fab21-hochschule-dusseldorf.github.io/fabelica/> a minute later.
 
 ## Screenshots
 
-Every picture comes from the real app, played by a **scene**: `docs/scenes/<name>.js` drives a development build of nomosim as a user would, pressing keys, clicking the schematic and filling in dialogs, and every `shot(id)` saves a picture of the window as `docs/img/<name>/<id>.png`.
+Every picture comes from the real app, played by a **scene**: `docs/scenes/<name>.js` drives a development build of fabelica as a user would, pressing keys, clicking the schematic and filling in dialogs, and every `shot(id)` saves a picture of the window as `docs/img/<name>/<id>.png`.
 
 ```sh
 scripts/docs-shots.sh                    # every scene (macOS)
@@ -51,7 +51,7 @@ export default async function (app) {
 
 Other helpers: `move`, `rightClick`, `type` (into a field by selector), `press` (a button, tab or menu item by its text), `clickAt` and `menuAt` (an element by selector), `load` (a schematic as items, saved in the scene's own folder), `example` (one of the app's examples), `command` (a menu bar command by its id), `setPlot` (cursors, zoom), `useS` (the app's state) and `invoke` (a backend command). See `src/scenes.ts`.
 
-With pngquant installed, the pictures are stored with a palette of their own, a quarter of the size. The app runs under its own identifier, so the installed app's settings and recovery files are not touched, and git commits a scene makes are signed by *nomosim docs*. Change the app, run the scenes again, and the pictures are current.
+With pngquant installed, the pictures are stored with a palette of their own, a quarter of the size. The app runs under its own identifier, so the installed app's settings and recovery files are not touched, and git commits a scene makes are signed by *fabelica docs*. Change the app, run the scenes again, and the pictures are current.
 
 A scene stops at its first failure: a step that throws (a button it does not find), a picture that cannot be taken, or a window that draws nothing for 20 seconds (hidden, or behind a locked screen), so that no picture shows a state from before. `docs-shots.sh` then names the scene and what failed, keeps the window as it was in `ERROR.png` where it can be taken, and exits with 1. The scene's folder holds only what it took before: run it again, or put the old pictures back with git.
 

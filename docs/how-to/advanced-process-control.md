@@ -1,15 +1,15 @@
 # Run an APC beside a PLC
 
-An APC process is nomosim without its window, running a model predictive controller of a plant's full model beside the PLC that runs the plant. It reads the plant's measurements from the PLC by OPC UA, computes the moves of its manipulated variables, and writes them back: as set points of the PLC's controllers, or as positions. Why it is built that way is in [Advanced process control](../explanation/advanced-process-control.md).
+An APC process is fabelica without its window, running a model predictive controller of a plant's full model beside the PLC that runs the plant. It reads the plant's measurements from the PLC by OPC UA, computes the moves of its manipulated variables, and writes them back: as set points of the PLC's controllers, or as positions. Why it is built that way is in [Advanced process control](../explanation/advanced-process-control.md).
 
 ## What it needs
 
-- **The plant's model**: a diagram, as you would simulate it. Its manipulated variables (MVs) and measured disturbances (DVs) are inputs of it: the diagram's own inputs (`Nomosim.Interfaces.RealInput`), or open inputs of its parts (`v201.Position`, unconnected). Its controlled variables (CVs) are any of its variables (`LT201_PV`, `t201.level`).
+- **The plant's model**: a diagram, as you would simulate it. Its manipulated variables (MVs) and measured disturbances (DVs) are inputs of it: the diagram's own inputs (`Fabelica.Interfaces.RealInput`), or open inputs of its parts (`v201.Position`, unconnected). Its controlled variables (CVs) are any of its variables (`LT201_PV`, `t201.level`).
 - **The PLC's OPC UA server**, with a variable for each MV (what the APC writes), each CV and DV (what it reads), and, if the PLC watches it, a heartbeat and an enable switch.
 
 ## The APC file
 
-An APC application is a JSON file beside the model, `plant.apc`. You write it yourself, in a text editor: nomosim runs it, but does not make it. The example [A tank for an APC](../examples/tanks-and-levels.md#apctank) comes with one, [ApcTank.apc](../examples/ApcTank.apc){ download="ApcTank.apc" }, to start from:
+An APC application is a JSON file beside the model, `plant.apc`. You write it yourself, in a text editor: fabelica runs it, but does not make it. The example [A tank for an APC](../examples/tanks-and-levels.md#apctank) comes with one, [ApcTank.apc](../examples/ApcTank.apc){ download="ApcTank.apc" }, to start from:
 
 ```json
 {
@@ -24,7 +24,7 @@ An APC application is a JSON file beside the model, `plant.apc`. You write it yo
 }
 ```
 
-It controls the level LT201_PV of the diagram ApcTank.mo beside it by the feed valve's position V201_POS, and measures the outlet valve's V202_POS, which it does not move. Its PLC is nomosim's own OPC UA server on this PC, for a [test against nomosim](#test-it-against-nomosim-first); for a real PLC, its endpoint and nodes are the PLC's, and it has a heartbeat and an enable switch: `"plc": {"endpoint": "opc.tcp://192.168.0.10:4840/", "heartbeat": "ns=4;s=APC.Heartbeat", "enable": "ns=4;s=APC.Enable"}`.
+It controls the level LT201_PV of the diagram ApcTank.mo beside it by the feed valve's position V201_POS, and measures the outlet valve's V202_POS, which it does not move. Its PLC is fabelica's own OPC UA server on this PC, for a [test against fabelica](#test-it-against-fabelica-first); for a real PLC, its endpoint and nodes are the PLC's, and it has a heartbeat and an enable switch: `"plc": {"endpoint": "opc.tcp://192.168.0.10:4840/", "heartbeat": "ns=4;s=APC.Heartbeat", "enable": "ns=4;s=APC.Enable"}`.
 
 | Field | What it sets |
 |---|---|
@@ -46,7 +46,7 @@ It controls the level LT201_PV of the diagram ApcTank.mo beside it by the feed v
 ## Run it
 
 ```
-nomosim --apc plant.apc
+fabelica --apc plant.apc
 ```
 
 It runs until stopped, and says what it does, a line a cycle: its state (on, standby), the moves it sent, what it could not read or write. Each cycle it:
@@ -60,31 +60,31 @@ On an industrial PC it runs as a service (systemd, a Windows service), started a
 
 ## Operate it
 
-In nomosim, open a diagram and the bottom panel's **APC** tab, enter the APC's server (`opc.tcp://<its PC's address>:4850/`, on the same PC `opc.tcp://localhost:4850/`) and **Connect**:
+In fabelica, open a diagram and the bottom panel's **APC** tab, enter the APC's server (`opc.tcp://<its PC's address>:4850/`, on the same PC `opc.tcp://localhost:4850/`) and **Connect**:
 
 - its state: **on** (it writes), **standby** (it computes, the PLC has not enabled it), **off**;
 - **On**: switches it on and off;
 - each CV: measured, the model's, the offset, its set point and limits (to set), the prediction at the horizon, its trend;
 - each MV: its value, the next move, its limits (to set), its trend.
 
-**Start an APC file…** in the same tab runs an APC file as a process of this PC's, as `nomosim --apc` would, and connects to it once its server is up; its last lines are shown below the tables. **Stop the APC** ends it, and so does quitting nomosim.
+**Start an APC file…** in the same tab runs an APC file as a process of this PC's, as `fabelica --apc` would, and connects to it once its server is up; its last lines are shown below the tables. **Stop the APC** ends it, and so does quitting fabelica.
 
 A control system's HMI can do the same through the same server: the variables `State`, `On`, `Heartbeat`, `<CV>.PV`, `.Model`, `.Offset`, `.SP`, `.Min`, `.Max`, `.Predicted`, `<MV>.Value`, `.Next`, `.Min`, `.Max`, as `ns=2;s=<name>`.
 
-## Test it against nomosim first
+## Test it against fabelica first
 
-Before the real PLC, let nomosim be the plant. With the example:
+Before the real PLC, let fabelica be the plant. With the example:
 
 1. Open the example **A tank for an APC**, ApcTank, and save it in a folder of your own as `ApcTank.mo`.
 2. Put its APC file beside it: download [ApcTank.apc](../examples/ApcTank.apc){ download="ApcTank.apc" } into that folder, or save the file above there under that name.
-3. Choose **Real time**, the OPC UA server coupling on port 4840, and click **Run**. The diagram's inputs and outputs are now variables of nomosim's server, `ns=2;s=V201_POS` and so on: the nodes of the APC file.
-4. In the bottom panel's **APC** tab, click **Start an APC file…** and choose `ApcTank.apc`. The APC starts as a process of this PC's, connects to nomosim's server as to a PLC, and the tab connects to the APC's own server.
+3. Choose **Real time**, the OPC UA server coupling on port 4840, and click **Run**. The diagram's inputs and outputs are now variables of fabelica's server, `ns=2;s=V201_POS` and so on: the nodes of the APC file.
+4. In the bottom panel's **APC** tab, click **Start an APC file…** and choose `ApcTank.apc`. The APC starts as a process of this PC's, connects to fabelica's server as to a PLC, and the tab connects to the APC's own server.
 
 ![The APC tab connected to the APC: its state on, the controlled variable LT201_PV at its set point of 1.5 m with its limit of 1.75 m and its trend, the manipulated variable V201_POS with its next move, the APC's last lines below](../img/apc/01-operator.png)
 
 The APC opens the feed valve, brings the level from 1 m to its set point of 1.5 m and holds it there. Change the set point or the limit in the tab, or open the outlet valve V202_POS in the **Signals** tab, a disturbance the APC measures, and watch it. **Stop the APC** ends it.
 
-For your own plant it is the same: your diagram, an APC file beside it with your diagram's inputs and outputs as nodes, `ns=2;s=<signal>`, and `"endpoint": "opc.tcp://localhost:4840/"` (on another PC, this one's address on its network, which the coupling's button shows). This is the APC's virtual commissioning; with the PLC in the loop (nomosim coupled to the PLC by PROFINET or OPC UA, the APC to the PLC), the PLC's program is tested with it.
+For your own plant it is the same: your diagram, an APC file beside it with your diagram's inputs and outputs as nodes, `ns=2;s=<signal>`, and `"endpoint": "opc.tcp://localhost:4840/"` (on another PC, this one's address on its network, which the coupling's button shows). This is the APC's virtual commissioning; with the PLC in the loop (fabelica coupled to the PLC by PROFINET or OPC UA, the APC to the PLC), the PLC's program is tested with it.
 
 ## Give the PLC's LinearMPC its model
 

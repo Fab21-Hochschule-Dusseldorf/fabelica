@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The regression corpus: every model runs as it ran when its reference was recorded.
 
-Each model's experiment runs headless (`nomosim --mo-run MODEL --signals --digest --samples 20`): its
+Each model's experiment runs headless (`fabelica --mo-run MODEL --signals --digest --samples 20`): its
 own signals in the middle of each of 20 parts of the run, and every other variable as its mean over
 those (a controller holds its signal whatever changed behind it: its valve tells). `record` keeps them as the reference,
 tests/corpus/<Model>.json; `check` runs again and says what differs: a value, a model that no
@@ -22,7 +22,7 @@ Before a release, after a sync of the rumoca fork, and after a change of the lib
 difference that is meant (a model changed, a block corrected) is recorded anew, the model named, and
 its reference's diff reviewed as the change it is.
 
-NOMOSIM_BIN: the program (default src-tauri/target/release/nomosim); NGSPICE_LIB as it needs it.
+FABELICA_BIN: the program (default src-tauri/target/release/fabelica); NGSPICE_LIB as it needs it.
 """
 import argparse, concurrent.futures, json, math, os, re, subprocess, sys, tempfile, time
 
@@ -166,7 +166,7 @@ def main():
     ap.add_argument("--repeat", type=int, default=1, help="run each model this often: one that does not run alike each time is said (UNSTEADY)")
     a = ap.parse_args()
     ref_dir = a.ref or os.path.join(ROOT, "tests", "corpus")
-    binary = os.environ.get("NOMOSIM_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "nomosim"))
+    binary = os.environ.get("FABELICA_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "fabelica"))
     models = sorted(f[:-3] for f in os.listdir(a.models) if f.endswith(".mo") and (not a.names or any(n in f for n in a.names)))
     refs = {}
     for m in models:

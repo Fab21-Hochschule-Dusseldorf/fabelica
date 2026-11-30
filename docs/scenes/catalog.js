@@ -47,19 +47,19 @@ export default async function (app) {
   await until(() => app.useS.getState().items.length === n0 + 1, 10000);
   const a = app.useS.getState().items[n0];
   const near = (it, s) => Math.abs(it.x - s[0]) <= 16 && Math.abs(it.y - s[1]) <= 16 && it.x % 16 === 0 && it.y % 16 === 0;
-  want.quickPlaced = a?.sym === "Nomosim.Process.Pumps.Pump" && near(a, spots[0]) && /^pump\d+$/.test(a.attrs.InstName ?? "");
+  want.quickPlaced = a?.sym === "Fabelica.Process.Pumps.Pump" && near(a, spots[0]) && /^pump\d+$/.test(a.attrs.InstName ?? "");
   want.quickClosed = !document.querySelector("[aria-label='Quick insert']");
 
   // a class dragged from the library panel onto the diagram
   const dt = new DataTransfer();
-  dt.setData("application/x-nomosim-class", "Nomosim.Process.Valves.ControlValve");
+  dt.setData("application/x-fabelica-class", "Fabelica.Process.Valves.ControlValve");
   const c = new DOMPoint(spots[1][0], spots[1][1]).matrixTransform(g.getScreenCTM());
   for (const type of ["dragenter", "dragover", "drop"]) svg.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y, dataTransfer: dt }));
   await until(() => app.useS.getState().items.length === n0 + 2, 10000);
   const b = app.useS.getState().items[n0 + 1];
   const carries = new DragEvent("drop", { dataTransfer: dt }).dataTransfer === dt;
   await app.invoke("scene_log", { message: `DROP carries=${carries} n=${app.useS.getState().items.length - n0} b=${JSON.stringify(b && [b.sym, b.x, b.y])}` });
-  want.dropped = !carries || (b?.sym === "Nomosim.Process.Valves.ControlValve" && near(b, spots[1]));
+  want.dropped = !carries || (b?.sym === "Fabelica.Process.Valves.ControlValve" && near(b, spots[1]));
   await app.shot("5-placed");
   // a SPICE schematic: the quick search finds its symbols
   await app.example("ce_amplifier");

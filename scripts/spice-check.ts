@@ -417,9 +417,9 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
 { // finding a Modelica class (catalog.ts rankClasses): its own name first, then its path, then its description
   const cs: MoClass[] = [
     ["Modelica.Fluid.Valves.ValveLinear", "Valve for water/steam flows with linear pressure drop", "model"],
-    ["Nomosim.Process.Valves.ControlValve", "Control valve with diaphragm actuator", "model"],
-    ["Nomosim.Process.Valves.Valve", "Valve, cock, flap or gate valve", "model"],
-    ["Nomosim.Process.Pumps.Pump", "Pump: pressure rise", "model"],
+    ["Fabelica.Process.Valves.ControlValve", "Control valve with diaphragm actuator", "model"],
+    ["Fabelica.Process.Valves.Valve", "Valve, cock, flap or gate valve", "model"],
+    ["Fabelica.Process.Pumps.Pump", "Pump: pressure rise", "model"],
     ["Modelica.Blocks.Continuous.FirstOrder", "First order transfer function block (= 1 pole)", "model"],
     ["MyLib.Drives.Actuator", "Valve drive", "model"], // (found by its description alone)
     ["Modelica.Fluid.Machines.BaseClasses.PumpMonitoring.PumpMonitoringBase", "Interface for pump monitoring", "model"],
@@ -431,11 +431,11 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   assert.deepEqual(names("pump"), ["Pump", "ControlledPump", "PumpMonitoringBase"], "a library's base classes after its parts");
   assert.deepEqual(names("first order"), ["FirstOrder"], "each word");
   assert.deepEqual(names("pole"), ["FirstOrder"], "its description");
-  assert.deepEqual(names("pump nomosim"), ["Pump"], "a word of its path");
-  assert.deepEqual(names("valv", ["Nomosim.Process.Valves.ControlValve"]).slice(0, 2), ["Valve", "ValveLinear"], "the name's start before what was used last");
-  assert.deepEqual(names("", ["Nomosim.Process.Pumps.Pump", "gone.Class"]), ["Pump"], "no words: those used last that are there");
+  assert.deepEqual(names("pump fabelica"), ["Pump"], "a word of its path");
+  assert.deepEqual(names("valv", ["Fabelica.Process.Valves.ControlValve"]).slice(0, 2), ["Valve", "ValveLinear"], "the name's start before what was used last");
+  assert.deepEqual(names("", ["Fabelica.Process.Pumps.Pump", "gone.Class"]), ["Pump"], "no words: those used last that are there");
   assert.deepEqual(rememberName(["a", "b", "c"], "b", 2), ["b", "a"]);
-  // the common MultiBody parts ranked as the Nomosim library's: before the MSL's others of the same name
+  // the common MultiBody parts ranked as the Fabelica library's: before the MSL's others of the same name
   const springs: MoClass[] = [["Modelica.Mechanics.Translational.Components.Spring", "Linear 1D translational spring", "model"], ["Modelica.Mechanics.MultiBody.Forces.Spring", "Linear translational spring with optional mass", "model"]];
   assert.deepEqual(rankClasses("spring", springs).map((c) => c[0]), ["Modelica.Mechanics.MultiBody.Forces.Spring", "Modelica.Mechanics.Translational.Components.Spring"]);
 }
@@ -444,7 +444,7 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
 {
   const { enumLiteral } = await import("../src/moexpr.ts");
   assert.equal(enumLiteral("FlowArrangement.ParallelFlow"), "ParallelFlow");
-  assert.equal(enumLiteral("Nomosim.Process.Measurements.PressureUnit.mbar"), "mbar");
+  assert.equal(enumLiteral("Fabelica.Process.Measurements.PressureUnit.mbar"), "mbar");
   assert.equal(enumLiteral("Modelica.Constants.pi"), undefined, "a constant is no text in an expression");
   // a part's enumeration parameter is its literal, the run's number for it is not taken (the library says which are)
   const { paramsOf } = await import("../src/moexpr.ts");
@@ -473,7 +473,7 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   const get = (n: string) => ({ a: [3, 1, 2], m: [[1, 2, 3], [4, 5, 6]] })[n];
   assert.deepEqual(["a[2]", "m[2, 3]", "size(a, 1)", "size(m, 2)", "min(a)", "max(m)", "max(a[1], 7)"].map((e) => evalMo(parseMo(e)!, get)), [1, 6, 3, 3, 1, 6, 7]);
   assert.equal(evalMo(parseMo("a[4]")!, get), undefined);
-  const lib = readFileSync(new URL("../src-tauri/modelica/Nomosim/package.mo", import.meta.url), "utf8");
+  const lib = readFileSync(new URL("../src-tauri/modelica/Fabelica/package.mo", import.meta.url), "utf8");
   // (the DynamicSelects of a class's icon: attribute, expression)
   const dyn = (cls: string) => {
     const text = lib.slice(lib.indexOf(`model ${cls} "`, lib.indexOf("package Control")), lib.indexOf(`end ${cls};`, lib.indexOf("package Control")));
@@ -505,8 +505,8 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
 // a coupling signal's kind by its connector (the core's rule): a step chain's Integer apart from Real
 {
   const { signalOf, signalKind } = await import("../src/geom.ts");
-  assert.deepEqual(["Nomosim.Interfaces.IntegerOutput", "Nomosim.Interfaces.BooleanInput", "Nomosim.Interfaces.RealOutput"].map((c) => signalKind(signalOf(c)!)), ["Integer", "Bool", "Real"]);
-  assert.equal(signalOf("Nomosim.Interfaces.IntegerOutput")!.input, false);
+  assert.deepEqual(["Fabelica.Interfaces.IntegerOutput", "Fabelica.Interfaces.BooleanInput", "Fabelica.Interfaces.RealOutput"].map((c) => signalKind(signalOf(c)!)), ["Integer", "Bool", "Real"]);
+  assert.equal(signalOf("Fabelica.Interfaces.IntegerOutput")!.input, false);
 }
 
 console.log("spice-check: ok");

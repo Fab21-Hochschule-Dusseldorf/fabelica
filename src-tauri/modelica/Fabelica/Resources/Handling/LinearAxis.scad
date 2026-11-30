@@ -1,4 +1,4 @@
-// Nomosim.Handling.LinearAxis (mm): its rail along x from frame_a, its carriage at carriage.frame_a (Travel along x)
+// Fabelica.Handling.LinearAxis (mm): its rail along x from frame_a, its carriage at carriage.frame_a (Travel along x)
 Stroke = 500; Height = 60; part = "frame_a";
 w = 80; // (the rail's width, the carriage's length)
 if (part == "frame_a") {

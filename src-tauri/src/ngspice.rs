@@ -244,7 +244,7 @@ fn load() -> Result<Api, String> {
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
 static HOLDING: AtomicU64 = AtomicU64::new(0);
 /// What the run and the next caller are told while a stuck step holds the engine.
-pub const STUCK: &str = "ngspice is held by an earlier run's SPICE blocks, whose step or loading did not come back; restart nomosim to run SPICE again";
+pub const STUCK: &str = "ngspice is held by an earlier run's SPICE blocks, whose step or loading did not come back; restart fabelica to run SPICE again";
 
 /// The run's watchdog gives up on co-simulation `id`'s step: holding the engine, it is asked to
 /// halt (its wait sends ngspice's bg_halt), and meanwhile whoever wants the engine is refused;

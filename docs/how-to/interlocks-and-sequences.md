@@ -1,6 +1,6 @@
 # Build interlocks and sequences
 
-The package `Nomosim.Automation.Logic` holds the blocks interlocks and sequences are built of: Boolean signals in and out. They sit beside the drives and the controllers in the group **Automation** of the Component Library. Built of them, a trip or a batch sequence runs in the simulation itself, without a PLC: to try a scheme, or to stand in for a part of the plant's own automation that the PLC under test does not have.
+The package `Fabelica.Automation.Logic` holds the blocks interlocks and sequences are built of: Boolean signals in and out. They sit beside the drives and the controllers in the group **Automation** of the Component Library. Built of them, a trip or a batch sequence runs in the simulation itself, without a PLC: to try a scheme, or to stand in for a part of the plant's own automation that the PLC under test does not have.
 
 ## Which block for what
 
@@ -33,16 +33,16 @@ A pump draws a tank down; below 0.3 m, held for 5 s, it trips, and runs again on
 ```modelica
 model DryRun "A pump's dry-run trip: off 5 s after the level falls below 0.3 m, on again only once acknowledged"
   inner Modelica.Fluid.System system;
-  Nomosim.Process.Net.PressureBoundary feed(Pressure = 2) "Feed at 2 bar";
-  Nomosim.Process.Valves.Valve v1(Kvs = 5, Position = 100) "Feed valve";
-  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, Q = 0) "2 m high, 1 m2";
-  Nomosim.Process.Pumps.Pump p1(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 3) "The pump";
-  Nomosim.Automation.Drives.PumpDrive m1(Dir = false, Speed = true, LowSpeed = 50, TUp = 1, TDown = 1) "Its motor";
-  Nomosim.Process.Net.PressureBoundary header(Pressure = 3) "Header at 3 bar";
-  Nomosim.Process.Measurements.LevelIndicator lt "The level in m";
-  Nomosim.Automation.Logic.LimitSwitch lsl(UseUpperLimit = false, LowerLimit = 0.3, Hysteresis = 0.1) "Low level: below 0.3 m, until above 0.4 m";
-  Nomosim.Automation.Logic.OnDelay low(T = 5) "Low for 5 s: a short dip does not trip";
-  Nomosim.Automation.Logic.Latch ok(InitialState = true, Set = ack) "Permissive: the trip resets it, an acknowledgement sets it; the trip wins";
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 2) "Feed at 2 bar";
+  Fabelica.Process.Valves.Valve v1(Kvs = 5, Position = 100) "Feed valve";
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, Q = 0) "2 m high, 1 m2";
+  Fabelica.Process.Pumps.Pump p1(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 3) "The pump";
+  Fabelica.Automation.Drives.PumpDrive m1(Dir = false, Speed = true, LowSpeed = 50, TUp = 1, TDown = 1) "Its motor";
+  Fabelica.Process.Net.PressureBoundary header(Pressure = 3) "Header at 3 bar";
+  Fabelica.Process.Measurements.LevelIndicator lt "The level in m";
+  Fabelica.Automation.Logic.LimitSwitch lsl(UseUpperLimit = false, LowerLimit = 0.3, Hysteresis = 0.1) "Low level: below 0.3 m, until above 0.4 m";
+  Fabelica.Automation.Logic.OnDelay low(T = 5) "Low for 5 s: a short dip does not trip";
+  Fabelica.Automation.Logic.Latch ok(InitialState = true, Set = ack) "Permissive: the trip resets it, an acknowledgement sets it; the trip wins";
   Boolean run = true "The run command";
   Boolean ack = false "The acknowledgement";
 equation

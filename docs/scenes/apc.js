@@ -1,5 +1,5 @@
-// How-to "Run an APC beside a PLC", its test against nomosim: the example ApcTank in Real time,
-// nomosim's OPC UA server the PLC's stand-in (port 4840); its APC file, examples/ApcTank.apc,
+// How-to "Run an APC beside a PLC", its test against fabelica: the example ApcTank in Real time,
+// fabelica's OPC UA server the PLC's stand-in (port 4840); its APC file, examples/ApcTank.apc,
 // started from the APC tab (what Start an APC file… does after its file dialog); the tab, its
 // operator station, once the APC has brought the level to its set point.
 export default async function (app) {

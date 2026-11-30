@@ -1,14 +1,14 @@
-# rumoca and nomosim's fork
+# rumoca and fabelica's fork
 
-nomosim does not simulate Modelica itself. It hands every diagram to **rumoca**, an open-source Modelica compiler and simulator written in Rust by the CogniPilot project, under the Apache-2.0 license. rumoca parses Modelica, compiles a model into a DAE, lowers it to machine code and integrates it; nomosim uses it as a library, in the same process, through its stepping sessions (see [How a diagram runs](how-a-diagram-runs.md)).
+fabelica does not simulate Modelica itself. It hands every diagram to **rumoca**, an open-source Modelica compiler and simulator written in Rust by the CogniPilot project, under the Apache-2.0 license. rumoca parses Modelica, compiles a model into a DAE, lowers it to machine code and integrates it; fabelica uses it as a library, in the same process, through its stepping sessions (see [How a diagram runs](how-a-diagram-runs.md)).
 
-rumoca is young and in active development; its own README warns of bugs and rough edges. A process plant built on Modelica.Fluid and Modelica.Media exercises corners of Modelica that few other models reach: media packages redeclared through several levels, functions with loops and records, volumes whose states are chosen by the medium. nomosim therefore builds against a **fork** of rumoca, `github.com/mprotogerakis/rumoca`, branch `nomosim`.
+rumoca is young and in active development; its own README warns of bugs and rough edges. A process plant built on Modelica.Fluid and Modelica.Media exercises corners of Modelica that few other models reach: media packages redeclared through several levels, functions with loops and records, volumes whose states are chosen by the medium. fabelica therefore builds against a **fork** of rumoca, `github.com/mprotogerakis/rumoca`, branch `nomosim`.
 
 ## Why a fork
 
-nomosim needs what rumoca does not yet do, now: water and steam after IF97, gases and moist air, volumes that initialize, a linearization with exact derivatives. Each fix that gets a model of the Standard Library running is a change to rumoca's compiler or solver, and nomosim cannot wait for each to be released.
+fabelica needs what rumoca does not yet do, now: water and steam after IF97, gases and moist air, volumes that initialize, a linearization with exact derivatives. Each fix that gets a model of the Standard Library running is a change to rumoca's compiler or solver, and fabelica cannot wait for each to be released.
 
-The fork stays close to upstream: it is rumoca's `main` as of 29 November 2026 (commit `c4450c80`, 16 commits past upstream's version 0.11.0) with 62 commits of its own. nomosim names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; nomosim's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
+The fork stays close to upstream: it is rumoca's `main` as of 29 November 2026 (commit `c4450c80`, 16 commits past upstream's version 0.11.0) with 62 commits of its own. fabelica names rumoca by its release tag and redirects every rumoca crate to the fork's branch with a `[patch]` in `src-tauri/Cargo.toml`. The fork's commits name, as a rule, the Standard Library model or the rule of the Modelica Language Specification they are about, and what failed before; fabelica's own tests (`msl_media_and_solvers_compute`, among others) run models that need them.
 
 ## What it fixed
 
@@ -35,15 +35,15 @@ A Modelica.Fluid volume works best with the states its medium prefers, pressure 
 
 With these, steam and gas volumes initialize, the Standard Library's CO₂ room runs, and its HeatingSystem initializes and runs on the implicit solver.
 
-One more commit belongs here in effect: the implicit BDF solver depends on corrections in a maintenance fork of Diffsol, which rumoca applied only to builds inside its own workspace. An application that uses rumoca as a git dependency, as nomosim does, got the uncorrected Diffsol, and BDF runs stopped with a "sampler state … disagreement". The fork makes the corrected Diffsol a direct dependency.
+One more commit belongs here in effect: the implicit BDF solver depends on corrections in a maintenance fork of Diffsol, which rumoca applied only to builds inside its own workspace. An application that uses rumoca as a git dependency, as fabelica does, got the uncorrected Diffsol, and BDF runs stopped with a "sampler state … disagreement". The fork makes the corrected Diffsol a direct dependency.
 
 ### Diagnostics that name what is wrong
 
-An unbalanced model used to report only its counts of equations and unknowns. It now names the unknowns left without an equation, or the equations left over, at most eight, each with its place in the source; an input of a part that is neither connected nor given a value is named as such, `` `col.RefluxSpeed` is an input of `col` with no connection and no binding``. A failure of the compiler's own bookkeeping says that it is a defect of rumoca, not of the model, and names the part of the model it was building. In nomosim these messages appear in the Check and mark the parts they name.
+An unbalanced model used to report only its counts of equations and unknowns. It now names the unknowns left without an equation, or the equations left over, at most eight, each with its place in the source; an input of a part that is neither connected nor given a value is named as such, `` `col.RefluxSpeed` is an input of `col` with no connection and no binding``. A failure of the compiler's own bookkeeping says that it is a defect of rumoca, not of the model, and names the part of the model it was building. In fabelica these messages appear in the Check and mark the parts they name.
 
 ### Results that were wrong without a word
 
-Two errors gave a run that looked right and was not. nomosim's regression corpus found the first: one build ran the same example with one of two results.
+Two errors gave a run that looked right and was not. fabelica's regression corpus found the first: one build ran the same example with one of two results.
 
 - **Two gases, each its own data.** Two media of one base package in one model, air (`DryAirNasa`) beside methane (`SingleGases.CH4`), both read one gas's molar mass and gas constant, which of the two changing from run to run: the compiler looked a record constant's member up by the record's declaration, which the two share. Each component reads its own package's record now.
 - **A condition of time at a sample's instant.** `b = time > 6` beside `when sample(0, 2)` became true at 8, the next tick, not at 6: the condition's time event and the tick were handled as one event at the instant itself, where `6 > 6` is false, and nothing looked at the condition again. It is read just past the instant now, after the tick's own work.
@@ -56,7 +56,7 @@ Three more were found by comparing the examples with another tool ([Checked agai
 
 ### Linearization and trim
 
-Two commits give rumoca the [linearization](linearization.md) nomosim's linear analysis rests on: `linearize_dae`, the matrices A, B, C and D at an operating point between named inputs and outputs, each column one forward pass of automatic differentiation through the full algebraic solution; and `trim_dae`, the search for a steady state by Newton and Levenberg–Marquardt steps on that exact Jacobian.
+Two commits give rumoca the [linearization](linearization.md) fabelica's linear analysis rests on: `linearize_dae`, the matrices A, B, C and D at an operating point between named inputs and outputs, each column one forward pass of automatic differentiation through the full algebraic solution; and `trim_dae`, the search for a steady state by Newton and Levenberg–Marquardt steps on that exact Jacobian.
 
 ### What released libraries write
 
@@ -91,8 +91,8 @@ The fork sends no pull requests. What it found is reported to rumoca as issues, 
 | [#772](https://github.com/CogniPilot/rumoca/issues/772) | A modifier of `n` also sets a parameter `N` | open |
 | [#773](https://github.com/CogniPilot/rumoca/issues/773) | A `FirstOrder` started in `SteadyState` beside a tank takes the tank's start temperature away | open; fixed in the fork |
 
-A modification inside a class redeclaration, `redeclare model M = Base(a = 4)`, reaches its class now (#684). #688 is why nomosim reads all of a run's values once per step instead of asking for them one by one, which in the fork's base still computes all of them for every name.
+A modification inside a class redeclaration, `redeclare model M = Base(a = 4)`, reaches its class now (#684). #688 is why fabelica reads all of a run's values once per step instead of asking for them one by one, which in the fork's base still computes all of them for every name.
 
-Also open, in the fork as upstream: **a function called in an equation for its checks alone**, `check(x);` with no result, is left out without a word, and its assertions with it. The Standard Library's sources call `Modelica.Fluid.Utilities.checkBoundary` so: a boundary whose mass fractions do not sum to 1 runs as if they did. Write a check as an `assert` equation, or give the function a result and use it (`ok = check(x)`): these are evaluated. nomosim's check marks such an equation of a diagram's own text with a warning; one inside a library's class it does not see, which is why the Nomosim library's PressureBoundary checks its mass fractions itself. A `terminate(..)` went the same way and ends the run now ([#753](https://github.com/CogniPilot/rumoca/issues/753)): where the branch of an if-equation it stands in comes to hold, nested if-equations included, and at the run's start where it stands under no condition or its branch holds from the start. Only inside a for-equation it is still left out, and marked. The run's end says so: "ended by the model at 12 s" and the terminate's message; a model that ends at its start does not start, refused by that message.
+Also open, in the fork as upstream: **a function called in an equation for its checks alone**, `check(x);` with no result, is left out without a word, and its assertions with it. The Standard Library's sources call `Modelica.Fluid.Utilities.checkBoundary` so: a boundary whose mass fractions do not sum to 1 runs as if they did. Write a check as an `assert` equation, or give the function a result and use it (`ok = check(x)`): these are evaluated. fabelica's check marks such an equation of a diagram's own text with a warning; one inside a library's class it does not see, which is why the Fabelica library's PressureBoundary checks its mass fractions itself. A `terminate(..)` went the same way and ends the run now ([#753](https://github.com/CogniPilot/rumoca/issues/753)): where the branch of an if-equation it stands in comes to hold, nested if-equations included, and at the run's start where it stands under no condition or its branch holds from the start. Only inside a for-equation it is still left out, and marked. The run's end says so: "ended by the model at 12 s" and the terminate's message; a model that ends at its start does not start, refused by that message.
 
-What upstream fixes on its own reaches nomosim when the fork moves to a newer upstream. Until then, the fork is where nomosim's fixes to rumoca live, and its log (`git log c4450c80..nomosim`) is the full list.
+What upstream fixes on its own reaches fabelica when the fork moves to a newer upstream. Until then, the fork is where fabelica's fixes to rumoca live, and its log (`git log c4450c80..nomosim`) is the full list.

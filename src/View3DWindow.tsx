@@ -84,9 +84,9 @@ export function View3DWindow({ parent }: { parent: string }) {
       void Promise.all([st, mo, at, closing]).then((fs) => fs.forEach((f) => f()));
     };
   }, [parent]);
-  useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "nomosim"} — 3D`), [path]);
+  useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "fabelica"} — 3D`), [path]);
   return <div className="h-screen bg-surface-panel text-text"><View3D detached /></div>;
 }
 
 /** The document's 3D view to a window of its own, or that one forward. */
-export const view3dWindow = () => void invoke("view3d_window", { title: `${useS.getState().path?.split(/[\\/]/).pop() ?? "nomosim"} — 3D` }).catch((e) => void message(String(e), { title: "nomosim" }));
+export const view3dWindow = () => void invoke("view3d_window", { title: `${useS.getState().path?.split(/[\\/]/).pop() ?? "fabelica"} — 3D` }).catch((e) => void message(String(e), { title: "fabelica" }));

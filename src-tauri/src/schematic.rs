@@ -54,7 +54,7 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         extra: Vec<String>,
         /// a linear analysis point on it: "in" an input perturbation, "out" an
-        /// output measurement, "loop" the loop opened there (`__nomosim(analysis = "loop")`)
+        /// output measurement, "loop" the loop opened there (`__fabelica(analysis = "loop")`)
         #[serde(default, skip_serializing_if = "String::is_empty")]
         ap: String,
     },
@@ -152,7 +152,7 @@ pub struct SymbolDef {
     /// those of its parameters that are of an enumeration (their values literals: shown by their own name)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enums: Vec<String>,
-    /// a Modelica class's look in 3D: an OpenSCAD file beside it (`__nomosim(shape3d(...))`)
+    /// a Modelica class's look in 3D: an OpenSCAD file beside it (`__fabelica(shape3d(...))`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape3d: Option<crate::modelica::Shape3d>,
     /// a Modelica class's `defaultComponentName` and `defaultComponentPrefixes` (MLS 18.2): the
@@ -162,7 +162,7 @@ pub struct SymbolDef {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_prefixes: String,
     /// the modifiers a component of it is placed with in a diagram, as the class says
-    /// (`__nomosim(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
+    /// (`__fabelica(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_modifiers: String,
     /// a Modelica class's variables whose start value its dialog shows (`phi(start = 0)` of a

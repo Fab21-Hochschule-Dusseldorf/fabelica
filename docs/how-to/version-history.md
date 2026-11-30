@@ -1,6 +1,6 @@
 # Keep a version history
 
-If a schematic lies in a git repository, nomosim shows its state and keeps a history of it. You need git installed.
+If a schematic lies in a git repository, fabelica shows its state and keeps a history of it. You need git installed.
 
 ## See the state
 

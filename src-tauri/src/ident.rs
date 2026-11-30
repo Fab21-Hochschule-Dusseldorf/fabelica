@@ -1,5 +1,5 @@
 //! Grey-box identification (the Identification tab): a diagram's parameters marked to estimate
-//! (`__nomosim(estimate(Kvs(min = 5, max = 40)))` in a part's annotation), fitted to measured
+//! (`__fabelica(estimate(Kvs(min = 5, max = 40)))` in a part's annotation), fitted to measured
 //! data. The diagram is the model: it is simulated with the data's inputs, its outputs compared with
 //! the data's, and the parameters moved (Levenberg–Marquardt) until they agree best. A dead time
 //! has many valleys in the cost, so it starts where a coarse grid over its bounds finds the lowest,
@@ -609,7 +609,7 @@ mod tests {
     #[ignore]
     fn times_an_evaluation() {
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
-        let src = format!("model Plant\n  Nomosim.Interfaces.RealInput U(start = 0) {};\n  Modelica.Blocks.Continuous.FirstOrder p(k = 2, T = 6) {};\n  Nomosim.Automation.Control.DeadTime d(T = 1.5) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, p.u);\n  connect(p.y, d.U);\n  connect(d.Y, Y);\nend Plant;\n", place(-60), place(0), place(40), place(80));
+        let src = format!("model Plant\n  Fabelica.Interfaces.RealInput U(start = 0) {};\n  Modelica.Blocks.Continuous.FirstOrder p(k = 2, T = 6) {};\n  Fabelica.Automation.Control.DeadTime d(T = 1.5) {};\n  Fabelica.Interfaces.RealOutput Y {};\nequation\n  connect(U, p.u);\n  connect(p.y, d.U);\n  connect(d.Y, Y);\nend Plant;\n", place(-60), place(0), place(40), place(80));
         let items = modelica::load(&src);
         let ask = Ask { unknowns: vec![Unknown { name: "p.k".into(), start: 2.0, min: 0.1, max: 5.0, delay: false }], inputs: vec![("U".into(), "U".into())], outputs: vec![("Y".into(), "Y".into())], at_rest: false };
         let t0 = std::time::Instant::now();
@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn a_twin_s_parameters_are_found_again() {
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
-        let diagram = |k: f64, t: f64, d: f64| format!("model Plant\n  Nomosim.Interfaces.RealInput U(start = 0) {};\n  Modelica.Blocks.Continuous.FirstOrder p(k = {k}, T = {t}) {};\n  Nomosim.Automation.Control.DeadTime d(T = {d}) {};\n  Nomosim.Interfaces.RealOutput Y {};\nequation\n  connect(U, p.u);\n  connect(p.y, d.U);\n  connect(d.Y, Y);\n  annotation(experiment(StopTime = 60, Interval = 0.25));\nend Plant;\n", place(-60), place(0), place(40), place(80));
+        let diagram = |k: f64, t: f64, d: f64| format!("model Plant\n  Fabelica.Interfaces.RealInput U(start = 0) {};\n  Modelica.Blocks.Continuous.FirstOrder p(k = {k}, T = {t}) {};\n  Fabelica.Automation.Control.DeadTime d(T = {d}) {};\n  Fabelica.Interfaces.RealOutput Y {};\nequation\n  connect(U, p.u);\n  connect(p.y, d.U);\n  connect(d.Y, Y);\n  annotation(experiment(StopTime = 60, Interval = 0.25));\nend Plant;\n", place(-60), place(0), place(40), place(80));
         // the twin: a step of the input at 5 s, recorded
         let n = 241;
         let t: Vec<f64> = (0..n).map(|k| k as f64 * 0.25).collect();

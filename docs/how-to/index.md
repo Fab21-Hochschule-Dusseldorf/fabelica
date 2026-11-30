@@ -44,4 +44,4 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Keep a version history](version-history.md)
 - [Recover unsaved work](recover-work.md)
 - [Export diagrams, plots and results](export.md)
-- [Let an AI assistant use nomosim](ai-assistant.md)
+- [Let an AI assistant use fabelica](ai-assistant.md)

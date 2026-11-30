@@ -3,16 +3,16 @@ model PickAndPlace "Pick and place in 3D, by a step chain: a swivel arm carries 
   Modelica.Blocks.Sources.BooleanExpression turn(y = chain.Active[4] or chain.Active[5] or chain.Active[6] or chain.Active[7]) "Turned: in steps 4 to 7" annotation(Placement(transformation(origin = {-150, 40}, extent = {{-55, -12}, {55, 12}})));
   Modelica.Blocks.Sources.BooleanExpression lower(y = chain.Active[1] or chain.Active[2] or chain.Active[5] or chain.Active[6]) "Lowered: in steps 1, 2, 5, 6" annotation(Placement(transformation(origin = {-150, 20}, extent = {{-55, -12}, {55, 12}})));
   Modelica.Blocks.Sources.BooleanExpression grip(y = chain.Active[2] or chain.Active[3] or chain.Active[4] or chain.Active[5]) "Gripped: in steps 2 to 5" annotation(Placement(transformation(origin = {-150, 0}, extent = {{-55, -12}, {55, 12}})));
-  Nomosim.Handling.Swivel swivel(Angle = 180, Reach = 250, Height = 450, TTurn = 1) "The swivel drive on its column at the floor's origin, its arm 450 mm up" annotation(Placement(transformation(origin = {-60, 0}, extent = {{-12, -12}, {12, 12}})));
-  Nomosim.Handling.Cylinder lift(Stroke = 100, TExtend = 0.5, TRetract = 0.5) "Hangs from the arm's end: lifts the gripper by 100 mm" annotation(Placement(transformation(origin = {0, 0}, extent = {{-12, -12}, {12, 12}})));
-  Nomosim.Handling.Gripper gripper(Stroke = 10, Gap = 20, T = 0.2) "At the rod's end" annotation(Placement(transformation(origin = {60, 0}, extent = {{-12, -12}, {12, 12}})));
-  Nomosim.Automation.Logic.StepChain chain(N = 8) "The sequence: 1 lower, 2 grip, 3 raise, 4 turn, 5 lower, 6 release, 7 raise, 8 turn back" annotation(Placement(transformation(origin = {140, 10}, extent = {{-30, -30}, {30, 30}})));
+  Fabelica.Handling.Swivel swivel(Angle = 180, Reach = 250, Height = 450, TTurn = 1) "The swivel drive on its column at the floor's origin, its arm 450 mm up" annotation(Placement(transformation(origin = {-60, 0}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Cylinder lift(Stroke = 100, TExtend = 0.5, TRetract = 0.5) "Hangs from the arm's end: lifts the gripper by 100 mm" annotation(Placement(transformation(origin = {0, 0}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Gripper gripper(Stroke = 10, Gap = 20, T = 0.2) "At the rod's end" annotation(Placement(transformation(origin = {60, 0}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Automation.Logic.StepChain chain(N = 8) "The sequence: 1 lower, 2 grip, 3 raise, 4 turn, 5 lower, 6 release, 7 raise, 8 turn back" annotation(Placement(transformation(origin = {140, 10}, extent = {{-30, -30}, {30, 30}})));
   Modelica.Blocks.Sources.BooleanExpression start(y = time < 0.5 or chain.Done) "Starts at once, and again when done" annotation(Placement(transformation(origin = {70, 34}, extent = {{-30, -6}, {30, 6}})));
-  Nomosim.Interfaces.IntegerOutput STEP "PLC: the step (0: idle)" annotation(Placement(transformation(origin = {185, 34}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.IntegerOutput STEP "PLC: the step (0: idle)" annotation(Placement(transformation(origin = {185, 34}, extent = {{-2, -2}, {2, 2}})));
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toInfeed(r = {0.25, -0.65, 0}, n = {0, 0, 1}, angle = 90) "The infeed: along y, its end below the arm at home" annotation(Placement(transformation(origin = {-20, -60}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Handling.Conveyor infeed(Length = 700, Width = 100, Height = 80, Run = true) "Infeed conveyor" annotation(Placement(transformation(origin = {20, -60}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Conveyor infeed(Length = 700, Width = 100, Height = 80, Run = true) "Infeed conveyor" annotation(Placement(transformation(origin = {20, -60}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toOutfeed(r = {-0.25, -0.05, 0}, n = {0, 0, 1}, angle = 90) "The outfeed: along y, its start below the arm turned" annotation(Placement(transformation(origin = {60, -60}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Handling.Conveyor outfeed(Length = 700, Width = 100, Height = 80, Run = true) "Outfeed conveyor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-12, -12}, {12, 12}})));
+  Fabelica.Handling.Conveyor outfeed(Length = 700, Width = 100, Height = 80, Run = true) "Outfeed conveyor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-12, -12}, {12, 12}})));
 equation
   connect(world.frame_b, swivel.frame_a) annotation(Line(points = {{-50, -40}, {-48.5, -40}, {-48.5, -16}, {-67.25, -16}, {-67.25, -7.25}}));
   connect(swivel.frame_b, lift.frame_a) annotation(Line(points = {{-52.75, -7.25}, {-52.75, -12}, {-7.25, -12}, {-7.25, -7.25}}));

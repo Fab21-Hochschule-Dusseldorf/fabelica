@@ -15,7 +15,7 @@ export const DOMAINS: Record<string, { label: string; color: string; width: numb
 // (each color through --dom-<domain>: a sheet's main domain is drawn in the symbols' ink, see inkVars)
 const STYLE = Object.fromEntries(Object.entries(DOMAINS).map(([k, s]) => [k, { ...s, color: `var(--dom-${k}, ${s.color})` }]));
 export const domainStyle = (d: string) => STYLE[d] ?? STYLE.other;
-/** The domain of a Modelica icon's color, if it is one's (a pipe's line of the Nomosim library: fluid). */
+/** The domain of a Modelica icon's color, if it is one's (a pipe's line of the Fabelica library: fluid). */
 export const domainOfColor = new Map(Object.entries(DOMAINS).map(([k, s]) => [s.color, k]));
 
 /** A sheet's main domain: the physical one (not a signal's) most of its connections are of, as a

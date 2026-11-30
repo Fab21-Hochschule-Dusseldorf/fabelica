@@ -12,7 +12,7 @@ On macOS, *Window → Merge All Windows* turns the windows into tabs of one wind
 
 ## Copy parts between schematics
 
-Select parts, press ++cmd+c++ (or ++cmd+x++), go to the other window and press ++cmd+v++. The parts follow the mouse until you click to place them. Built-in and library symbols are found there too; a symbol from the first schematic's own folder must be in the other's folder as well. The same works between two running copies of nomosim, and the Edit menu's Cut, Copy and Paste do the same as the keys.
+Select parts, press ++cmd+c++ (or ++cmd+x++), go to the other window and press ++cmd+v++. The parts follow the mouse until you click to place them. Built-in and library symbols are found there too; a symbol from the first schematic's own folder must be in the other's folder as well. The same works between two running copies of fabelica, and the Edit menu's Cut, Copy and Paste do the same as the keys.
 
 ## Close and quit
 
@@ -21,4 +21,4 @@ Select parts, press ++cmd+c++ (or ++cmd+x++), go to the other window and press +
 
 ## Simulate in several windows
 
-Every window simulates on its own, and its Halt stops only its own run. All windows share one ngspice, which holds the results of the latest run only. If another window ran in between, nomosim runs again when you add a trace or export results. See [One ngspice, many windows](../explanation/windows-and-engine.md).
+Every window simulates on its own, and its Halt stops only its own run. All windows share one ngspice, which holds the results of the latest run only. If another window ran in between, fabelica runs again when you add a trace or export results. See [One ngspice, many windows](../explanation/windows-and-engine.md).

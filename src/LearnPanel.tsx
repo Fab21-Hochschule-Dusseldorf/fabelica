@@ -1,6 +1,6 @@
-// The bottom panel's Learn tab: a learned controller of the diagram (Nomosim.Automation.Learned.
+// The bottom panel's Learn tab: a learned controller of the diagram (Fabelica.Automation.Learned.
 // MLPController) trained on the diagram by CMA-ES. The task (what an episode costs, its limits,
-// the scenarios it is tried in, the search) is kept in the project's nomosim.json under the
+// the scenarios it is tried in, the search) is kept in the project's fabelica.json under the
 // diagram's file name; the training runs the diagram compiled once, each candidate's weights set
 // into sessions kept per scenario; the result is checked on scenarios of their own against the
 // baseline alone; Apply writes the weights into the block's parameters.
@@ -58,7 +58,7 @@ useS.subscribe((s, was) => {
 /** A task to start from: the first learned controller, its output as the cost. */
 const fresh = (block: string): LearnTask => ({ block, episode: 10, cost: [{ variable: `${block}.Y`, target: 0, weight: 1 }], limits: [], success: [], starts: [], parameters: [], scenarios: 4, validation: 8, generations: 100, population: 0, sigma: 0.5, seed: 0 });
 
-/** The task changed: the store's, and its project's nomosim.json (a diagram in a folder). */
+/** The task changed: the store's, and its project's fabelica.json (a diagram in a folder). */
 function setTask(task: LearnTask) {
   useS.setState({ learn: task });
   saveProject("learn");
@@ -145,7 +145,7 @@ export function LearnPanel() {
   // (the block's sizes and whether its weights are set, as its modifiers say them)
   const sizes = (inst: string) => {
     const it = items.find((x) => x.t === "sym" && x.attrs.InstName === inst);
-    if (it?.t !== "sym") return "not in the diagram: place a Nomosim.Automation.Learned.MLPController of this name, or choose another";
+    if (it?.t !== "sym") return "not in the diagram: place a Fabelica.Automation.Learned.MLPController of this name, or choose another";
     const m = it.attrs.Modifiers ?? "", n = (k: string, d: number) => Number(new RegExp(`\\b${k}\\s*=\\s*(\\d+)`).exec(m)?.[1] ?? d);
     const [nin, h1, h2] = [n("NIn", 1), n("H1", 8), n("H2", 8)];
     return `${nin} observations, ${h1} and ${h2} neurons: ${h1 * nin + h1 + h2 * h1 + h2 + h2 + 1} weights, ${/\bW1\s*=/.test(m) ? "trained (the training starts from them)" : "at 0 (the baseline alone)"}`;
@@ -203,7 +203,7 @@ export function LearnPanel() {
   if (!task)
     return (
       <div className="flex max-w-[44rem] flex-col gap-2 font-sans text-xs text-text-tertiary">
-        <p>A training trains a learned controller of this diagram: place one, <span className="font-mono">Nomosim.Automation.Learned.MLPController</span> (Library: Nomosim › Automation › Learned), between a controller's output and what it drives: Baseline the controller's output, X[1] .. X[NIn] what it is to see, Y in the controller's output's place. Its weights are then trained here, on this diagram.</p>
+        <p>A training trains a learned controller of this diagram: place one, <span className="font-mono">Fabelica.Automation.Learned.MLPController</span> (Library: Fabelica › Automation › Learned), between a controller's output and what it drives: Baseline the controller's output, X[1] .. X[NIn] what it is to see, Y in the controller's output's place. Its weights are then trained here, on this diagram.</p>
         <div>{MANUAL}</div>
       </div>
     );
@@ -218,7 +218,7 @@ export function LearnPanel() {
       <div className="flex w-[27rem] shrink-0 flex-col gap-3 overflow-auto pr-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-1.5">
-            <span className="w-24 shrink-0 text-text-tertiary" title="The learned controller this diagram has, a Nomosim.Automation.Learned.MLPController, whose weights the training sets">Block</span>
+            <span className="w-24 shrink-0 text-text-tertiary" title="The learned controller this diagram has, a Fabelica.Automation.Learned.MLPController, whose weights the training sets">Block</span>
             <select aria-label="The learned controller" value={task.block} disabled={off} onChange={(e) => edit({ block: e.target.value })} className={INPUT}>
               {[...new Set([task.block, ...blocks])].map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
@@ -250,7 +250,7 @@ export function LearnPanel() {
             : <button type="button" disabled={!task.cost.length || !(task.episode > 0)} onClick={() => void train()} className="h-7 rounded-control bg-selection px-3 text-xs font-medium text-white disabled:opacity-40">Train</button>}
           {busy && <span className="text-2xs text-text-tertiary">{progress.length ? `generation ${progress[progress.length - 1].generation} of ${progress[progress.length - 1].generations}, ${progress[progress.length - 1].episodes} episodes, ${Math.round(progress[progress.length - 1].seconds)} s` : "compiling, making the sessions"} …</span>}
         </div>
-        {!busy && (!path || path === unwritten) && <p className="text-2xs text-text-tertiary">Save the diagram to keep its task: it is kept in nomosim.json beside it.</p>}
+        {!busy && (!path || path === unwritten) && <p className="text-2xs text-text-tertiary">Save the diagram to keep its task: it is kept in fabelica.json beside it.</p>}
         {error && <div className="text-2xs whitespace-pre-wrap text-status-danger">{error}</div>}
       </div>
       <div ref={area} className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto">

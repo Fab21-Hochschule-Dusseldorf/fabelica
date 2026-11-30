@@ -1,19 +1,19 @@
 model PressureReducingStation "Pressure reducing station: control valve PCV501 from 10 bar, the pressure behind it indicated (PI501, high at 5 bar), a consumer's hand valve HV501; safety valve PSV501 opens at 6 bar to the atmosphere, closes again at 5"
   inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 56}, extent = {{-4, -4}, {4, 4}})));
-  Nomosim.Process.Net.PressureBoundary supply(Pressure = 10, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Supply at 10 bar" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Valves.ControlValve pcv501(Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Automation.Drives.ValvePositioner pcv501_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
-  Nomosim.Process.Measurements.MeasuringPoint pm501(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-40, 30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Measurements.PressureIndicator pi501(UseUpperLimit = true, UpperLimit = 5) annotation(Placement(transformation(origin = {-40, 54}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Fittings.Joint j501(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-10, 30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Valves.Valve hv501(Position = 50, Kvs = 8, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Consumer, its hand valve half open" annotation(Placement(transformation(origin = {20, 30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Net.PressureBoundary consumer(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {50, 30}, extent = {{10, -10}, {-10, 10}})));
-  Nomosim.Process.Valves.SafetyValve psv501(OpeningPressure = 5, Blowdown = 1, OpeningTime = 1, Kvs = 6, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Opens at 6 bar (5 over the atmosphere), closes at 5" annotation(Placement(transformation(origin = {0, 10}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Net.PressureBoundary atmosphere(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {40, -10}, extent = {{10, -10}, {-10, 10}})));
-  Nomosim.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {35, 42}, extent = {{-6, -6}, {6, 6}})));
-  Nomosim.Interfaces.RealInput PCV501_Y(start = 30, min = 0, max = 100) "PLC: PCV501 set point in %" annotation(Placement(transformation(origin = {-87.75, 51.125}, extent = {{-2, -2}, {2, 2}})));
-  Nomosim.Interfaces.RealOutput PI501_PV "PLC: pressure in bar" annotation(Placement(transformation(origin = {-21, 62}, extent = {{-2, -2}, {2, 2}})));
-  Nomosim.Interfaces.BooleanOutput PSH501 "PLC: pressure high" annotation(Placement(transformation(origin = {-21, 54}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Process.Net.PressureBoundary supply(Pressure = 10, Temperature = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Supply at 10 bar" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve pcv501(Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner pcv501_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Measurements.MeasuringPoint pm501(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-40, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.PressureIndicator pi501(UseUpperLimit = true, UpperLimit = 5) annotation(Placement(transformation(origin = {-40, 54}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Fittings.Joint j501(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {-10, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.Valve hv501(Position = 50, Kvs = 8, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Consumer, its hand valve half open" annotation(Placement(transformation(origin = {20, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary consumer(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {50, 30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Valves.SafetyValve psv501(OpeningPressure = 5, Blowdown = 1, OpeningTime = 1, Kvs = 6, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Opens at 6 bar (5 over the atmosphere), closes at 5" annotation(Placement(transformation(origin = {0, 10}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary atmosphere(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {40, -10}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {35, 42}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Interfaces.RealInput PCV501_Y(start = 30, min = 0, max = 100) "PLC: PCV501 set point in %" annotation(Placement(transformation(origin = {-87.75, 51.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput PI501_PV "PLC: pressure in bar" annotation(Placement(transformation(origin = {-21, 62}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.BooleanOutput PSH501 "PLC: pressure high" annotation(Placement(transformation(origin = {-21, 54}, extent = {{-2, -2}, {2, 2}})));
 equation
   connect(supply.A, pcv501.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
   connect(pcv501.B, pm501.A) annotation(Line(points = {{-60, 30}, {-50, 30}}, color = {168, 123, 0}, thickness = 1));

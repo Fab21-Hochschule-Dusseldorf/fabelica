@@ -1,4 +1,4 @@
-// Nomosim.Handling.RotaryTable (mm): its housing up from frame_a, its plate at plate.frame_a (turning, its top there)
+// Fabelica.Handling.RotaryTable (mm): its housing up from frame_a, its plate at plate.frame_a (turning, its top there)
 Diameter = 300; Height = 120; part = "frame_a";
 if (part == "frame_a") {
   color("lightsteelblue") cylinder(d = Diameter * 0.8, h = Height - 20, $fn = 64);

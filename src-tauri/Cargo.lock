@@ -1779,6 +1779,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "fabelica"
+version = "0.2.15"
+dependencies = [
+ "async-opcua",
+ "faer",
+ "flate2",
+ "futures",
+ "libloading 0.8.9",
+ "mimalloc",
+ "objc2",
+ "reqwest",
+ "rumoca",
+ "rumoca-compile",
+ "rumoca-core",
+ "rumoca-ir-ast",
+ "rumoca-phase-parse",
+ "rumoca-sim",
+ "rumoca-tool-fmt",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tar",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+ "tokio",
+ "z3",
+]
+
+[[package]]
 name = "faer"
 version = "0.24.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3787,38 +3819,6 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
-]
-
-[[package]]
-name = "nomosim"
-version = "0.2.15"
-dependencies = [
- "async-opcua",
- "faer",
- "flate2",
- "futures",
- "libloading 0.8.9",
- "mimalloc",
- "objc2",
- "reqwest",
- "rumoca",
- "rumoca-compile",
- "rumoca-core",
- "rumoca-ir-ast",
- "rumoca-phase-parse",
- "rumoca-sim",
- "rumoca-tool-fmt",
- "rustls",
- "serde",
- "serde_json",
- "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-process",
- "tauri-plugin-updater",
- "tokio",
- "z3",
 ]
 
 [[package]]

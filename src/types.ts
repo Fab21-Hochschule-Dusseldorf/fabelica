@@ -50,13 +50,13 @@ export interface SymbolDef {
   /** a Modelica class's `defaultComponentName` and `defaultComponentPrefixes`: what a component of it is placed as */
   default_name?: string;
   default_prefixes?: string;
-  /** the modifiers a component of it is placed with, as the class says (`__nomosim(placedWith = …)`) */
+  /** the modifiers a component of it is placed with, as the class says (`__fabelica(placedWith = …)`) */
   default_modifiers?: string;
   /** a Modelica class's variables whose start value its dialog shows (name, start, description); the
    *  dialog's tab of a parameter or start value not on its first */
   starts?: [string, string, string][];
   tabs?: [string, string][];
-  /** a Modelica class's look in 3D (`__nomosim(shape3d(...))`): its OpenSCAD file's text, its parts
+  /** a Modelica class's look in 3D (`__fabelica(shape3d(...))`): its OpenSCAD file's text, its parts
    *  (OpenSCAD's `part`, the frame it is drawn at, its scale, opacity and whether it is drawn as
    *  expressions of the class's parameters and variables), its parameters' units; why there is no text */
   shape3d?: { scad: string; parts: { name: string; frame: string; scale?: string; opacity?: string; visible?: string; density?: string; mass?: string; body?: string; into?: string }[]; units: [string, string][]; hidden?: [string, string][]; error?: string; /** the file it was read from */ path?: string };
@@ -205,7 +205,7 @@ export interface Trace {
   pane?: string;
 }
 
-/** A learned controller's training task (learn.rs's Task): the project's nomosim.json keeps it
+/** A learned controller's training task (learn.rs's Task): the project's fabelica.json keeps it
  *  under `learn`, by the diagram's file name. */
 export type LearnTask = {
   block: string;

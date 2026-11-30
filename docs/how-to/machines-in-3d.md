@@ -1,10 +1,10 @@
 # Build a machine in 3D
 
-A machine in nomosim is Modelica's MultiBody: bodies, joints and the forces between them, connected at their frames. The 3D view (the cube in the toolbar) draws it as it moves. For a first one step by step, see the tutorial [Build an inverted pendulum](../tutorial/pendulum.md).
+A machine in fabelica is Modelica's MultiBody: bodies, joints and the forces between them, connected at their frames. The 3D view (the cube in the toolbar) draws it as it moves. For a first one step by step, see the tutorial [Build an inverted pendulum](../tutorial/pendulum.md).
 
 ## Find the parts
 
-The library has a group of its own, **MultiBody 3D**, at its top, beside the Nomosim library. It holds the parts a machine is mostly made of:
+The library has a group of its own, **MultiBody 3D**, at its top, beside the Fabelica library. It holds the parts a machine is mostly made of:
 
 | Group | Parts |
 |---|---|
@@ -57,7 +57,7 @@ Set a FixedShape's or a BodyShape's `shapeType` to a file:
 
 STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is. With `extra = 1` the file is sized instead: its x by `length`, its y by `width`, its z by `height`.
 
-The Modelica Standard Library's own resource files (its engine's DXF parts) are not part of nomosim: copy such a file beside your model and name it by your package or by `file:///`.
+The Modelica Standard Library's own resource files (its engine's DXF parts) are not part of fabelica: copy such a file beside your model and name it by your package or by `file:///`.
 
 ## When something cannot be drawn
 
@@ -69,4 +69,4 @@ The 3D view says why below it, and draws a stand-in:
 
 ## Give a part a look of its own
 
-A class can have its own look: an OpenSCAD file beside it, made with the part's parameters, its pieces following the class's frames (`__nomosim(shape3d(...))`). The library's Handling parts are made so; see [Stations in 3D](../examples/stations-in-3d.md). **Make its look in OpenSCAD**, in the 3D view's menu (right-click it), starts one from what the view draws of a saved model.
+A class can have its own look: an OpenSCAD file beside it, made with the part's parameters, its pieces following the class's frames (`__fabelica(shape3d(...))`). The library's Handling parts are made so; see [Stations in 3D](../examples/stations-in-3d.md). **Make its look in OpenSCAD**, in the 3D view's menu (right-click it), starts one from what the view draws of a saved model.

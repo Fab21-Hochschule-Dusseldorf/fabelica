@@ -1,10 +1,10 @@
 //! Library classes as the editor shows them: a class's symbol drawn from its Icon annotation, and MoLib,
-//! the classes a diagram can name (the Nomosim library, the MSL, its folder, the project's library folders):
+//! the classes a diagram can name (the Fabelica library, the MSL, its folder, the project's library folders):
 //! found, resolved, their members and units. The parsed MSL and library files are kept by path and time.
 
 use super::*;
 
-/// A class's look in 3D, `annotation(__nomosim(shape3d(file = "Conveyor.scad", frames = {"frame_a",
+/// A class's look in 3D, `annotation(__fabelica(shape3d(file = "Conveyor.scad", frames = {"frame_a",
 /// "rod.frame_a"})))` or `parts = {Part(name = "liquid", frame = "pose", scale = {1, 1,
 /// DynamicSelect(1, level)})}`: its OpenSCAD file's text (beside the class's file, or
 /// `modelica://Package/Resources/...`, MLS 13.5), run once a part with `part` its name and the
@@ -370,23 +370,23 @@ pub fn set_msl_dir(dir: std::path::PathBuf) {
 
 static LIBRARY_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-/// Where the bundled Nomosim library is kept as a file ([nomosim_root]): the app's cache folder.
+/// Where the bundled Fabelica library is kept as a file ([fabelica_root]): the app's cache folder.
 pub fn set_library_dir(dir: std::path::PathBuf) {
     _ = LIBRARY_DIR.set(dir);
 }
 
-/// The folder that holds the bundled Nomosim library as files, `Nomosim/package.mo` and its
+/// The folder that holds the bundled Fabelica library as files, `Fabelica/package.mo` and its
 /// resources: a source root of a check's and a run's compile, read into their session once like the
 /// MSL (as the beginning of every compile's text, its half megabyte was parsed and resolved each
 /// time). Written when it is not there; a folder per version of the library.
 /// Its name worked out once a process; its files looked at each time (a cache folder cleaned while it
 /// runs: written again), one thread at a time (two wrote one `.part` file at once).
-pub fn nomosim_root() -> std::path::PathBuf {
+pub fn fabelica_root() -> std::path::PathBuf {
     static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let dir = library_dir().to_path_buf();
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    for (at, text) in nomosim_files() {
-        let file = dir.join("Nomosim").join(at);
+    for (at, text) in fabelica_files() {
+        let file = dir.join("Fabelica").join(at);
         if std::fs::metadata(&file).map_or(true, |m| m.len() != text.len() as u64) {
             // (written beside it and moved there: another window's compile reads no half of it)
             let part = file.with_extension(format!("{}.part", std::process::id()));
@@ -399,15 +399,15 @@ pub fn nomosim_root() -> std::path::PathBuf {
     dir
 }
 
-/// Where [nomosim_root] is, its files not looked at.
+/// Where [fabelica_root] is, its files not looked at.
 fn library_dir() -> &'static std::path::Path {
     static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        NOMOSIM_LIB.hash(&mut h);
-        NOMOSIM_RESOURCES.hash(&mut h);
-        LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("nomosim")).join(format!("library-{:016x}", h.finish()))
+        FABELICA_LIB.hash(&mut h);
+        FABELICA_RESOURCES.hash(&mut h);
+        LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fabelica")).join(format!("library-{:016x}", h.finish()))
     })
 }
 
@@ -495,7 +495,7 @@ pub struct MoLib {
     /// [msl_index] (none: a library without the MSL, or one put together by hand)
     msl: Option<usize>,
     /// the file each of `defs` was read from, by its address (the bundled library's, the MSL's: none);
-    /// a class's sidecars (`__nomosim(shape3d(file = ...))`) are beside it
+    /// a class's sidecars (`__fabelica(shape3d(file = ...))`) are beside it
     paths: std::collections::HashMap<usize, std::path::PathBuf>,
 }
 
@@ -581,13 +581,13 @@ impl MoLib {
     /// `.mo` files of a folder, the MSL.
     pub fn for_dir(dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Self {
         static NOMO: std::sync::OnceLock<Vec<std::sync::Arc<rumoca_ir_ast::StoredDefinition>>> = std::sync::OnceLock::new();
-        // (a library folder's copy of the Nomosim library, made there to be edited, instead of the bundled one)
-        let bundled = if nomosim_lib_in(libs).is_some() { vec![] } else { NOMO.get_or_init(|| MoLib::new(&[("Nomosim/package.mo".to_string(), NOMOSIM_LIB.to_string())]).defs).clone() };
+        // (a library folder's copy of the Fabelica library, made there to be edited, instead of the bundled one)
+        let bundled = if fabelica_lib_in(libs).is_some() { vec![] } else { NOMO.get_or_init(|| MoLib::new(&[("Fabelica/package.mo".to_string(), FABELICA_LIB.to_string())]).defs).clone() };
         let mut lib = MoLib { defs: bundled, msl: None, paths: Default::default() };
-        // (its file, so that its resources are found: `modelica://Nomosim/Resources/…`)
+        // (its file, so that its resources are found: `modelica://Fabelica/Resources/…`)
         if let Some(d) = lib.defs.first() {
             // (its files there, written where they are missing: its looks' files read before any compile)
-            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, nomosim_root().join("Nomosim").join("package.mo"));
+            lib.paths.insert(std::sync::Arc::as_ptr(d) as usize, fabelica_root().join("Fabelica").join("package.mo"));
         }
         // ponytail: the folder's SPICE blocks are read and netlisted at every request (small files)
         lib.defs.extend(MoLib::new(&spice_blocks(dir).iter().map(|b| (b.path.to_string_lossy().into_owned(), b.stub())).collect::<Vec<_>>()).defs);
@@ -657,13 +657,13 @@ impl MoLib {
     /// The 3D look of class `q`, its own `shape3d` or a base's (see [Shape3d]; its units not yet).
     fn shape3d(&self, q: &str, depth: usize) -> Option<Shape3d> {
         let c = self.find(q).filter(|_| depth < 16)?;
-        let Some(s) = annotation(&c.annotation).get("__nomosim").and_then(|n| n.get("shape3d")).cloned() else {
+        let Some(s) = annotation(&c.annotation).get("__fabelica").and_then(|n| n.get("shape3d")).cloned() else {
             return c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.shape3d(&b, depth + 1)));
         };
         // (its parts' arguments as written, in their order: a DynamicSelect's dynamic one from [`V`];
-        // from `__nomosim(…)` itself, not a Documentation before it that names shape3d, and from its
+        // from `__fabelica(…)` itself, not a Documentation before it that names shape3d, and from its
         // `shape3d(` on, not a `Part(` of another of its entries before it)
-        let own = c.annotation.iter().map(|e| e.to_string()).find(|t| t.starts_with("__nomosim(") && t.contains("shape3d")).unwrap_or_default();
+        let own = c.annotation.iter().map(|e| e.to_string()).find(|t| t.starts_with("__fabelica(") && t.contains("shape3d")).unwrap_or_default();
         let raw = part_args(own.find("shape3d(").map_or(&own[..], |i| &own[i..]));
         let file = match s.get("file") { Some(V::Str(f)) => f.clone(), _ => String::new() };
         let text = |p: &V, k: &str| match p.get(k) { Some(V::Str(x)) => Some(x.clone()), _ => None };
@@ -937,7 +937,7 @@ impl MoLib {
         Some(d.join(unescape(rest)))
     }
 
-    /// The file a class is written in, if it was read from one (the bundled library's: [nomosim_root]'s; not the MSL).
+    /// The file a class is written in, if it was read from one (the bundled library's: [fabelica_root]'s; not the MSL).
     fn file_of(&self, q: &str) -> Option<&std::path::PathBuf> {
         self.found(q).and_then(|(d, _)| self.paths.get(&(std::sync::Arc::as_ptr(d) as usize)))
     }
@@ -1047,8 +1047,8 @@ impl MoLib {
 
     /// A binding of class `q` as it reads outside it, in the `extends` modifier of a class at the top
     /// level (a run's forceable copy of a part): a class or function its class finds in its
-    /// enclosing packages (`Internal.lim` in `Nomosim.Thermal`) spelled from the root
-    /// (`Nomosim.Internal.lim`); its own components and member classes (`Medium`) as they are.
+    /// enclosing packages (`Internal.lim` in `Fabelica.Thermal`) spelled from the root
+    /// (`Fabelica.Internal.lim`); its own components and member classes (`Medium`) as they are.
     fn rooted(&self, q: &str, text: &str) -> String {
         let t = lex(text);
         let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
@@ -1107,7 +1107,7 @@ impl MoLib {
     }
 
     /// A connector's domain: what its connections are drawn as.
-    // ponytail: by the connector's name (the MSL's and the Nomosim library's), then its base type; a project
+    // ponytail: by the connector's name (the MSL's and the Fabelica library's), then its base type; a project
     // setting may map more connectors later
     pub(super) fn domain(&self, q: &str, c: &Class) -> &'static str {
         self.domain_of(q, c, 0)
@@ -1218,7 +1218,7 @@ impl MoLib {
                 (vec![], String::new())
             } else {
                 let ((x1, y1), (x2, y2)) = if h >= w { (at.ap((0.0, -100.0)), at.ap((0.0, 100.0))) } else { (at.ap((-100.0, 0.0)), at.ap((100.0, 0.0))) };
-                let along = match annotation(&comp.annotation).get("__nomosim").and_then(|n| n.get("along")) { Some(V::Str(e)) => e.clone(), _ => String::new() };
+                let along = match annotation(&comp.annotation).get("__fabelica").and_then(|n| n.get("along")) { Some(V::Str(e)) => e.clone(), _ => String::new() };
                 (vec![x1, y1, x2, y2].into_iter().map(|v| (v * 1e6).round() / 1e6).collect(), along)
             };
             let el = Tf { a: w.min(h) / 200.0, b: 0.0, c: 0.0, d: w.min(h) / 200.0, e: 0.0, f: 0.0 }.then(tf);
@@ -1451,7 +1451,7 @@ impl MoLib {
     }
 
     /// The symbol of a class by its name as used inside class `scope` (a library class's copy:
-    /// `Interfaces.FluidPort` of Nomosim.Vessels.OpenTank).
+    /// `Interfaces.FluidPort` of Fabelica.Vessels.OpenTank).
     pub fn symbol_in(&self, scope: &str, name: &str) -> Option<SymbolDef> {
         let q = self.resolve(scope, name)?;
         let c = self.find(&q)?;
@@ -1461,7 +1461,7 @@ impl MoLib {
         let own = parse_value(&format!("annotation({})", c.annotation.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", ")));
         let text = |k: &str| match own.get(k) { Some(V::Str(s)) => s.clone(), _ => String::new() };
         (d.default_name, d.default_prefixes) = (text("defaultComponentName"), text("defaultComponentPrefixes"));
-        if let Some(V::Str(m)) = own.get("__nomosim").and_then(|n| n.get("placedWith")) {
+        if let Some(V::Str(m)) = own.get("__fabelica").and_then(|n| n.get("placedWith")) {
             d.default_modifiers = m.clone();
         }
         self.draw(&q, &ROOT, &mut d, 0);

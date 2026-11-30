@@ -1,18 +1,20 @@
-# nomosim
+# fabelica
 
-**nomosim simulates process plants for virtual commissioning, and circuits.** You draw a plant from
+*fabelica was called nomosim until version 0.2.15. An installed nomosim updates itself to fabelica; a project of nomosim's is converted when one of its diagrams is opened (its originals kept in `.nomosim-backup`).*
+
+**fabelica simulates process plants for virtual commissioning, and circuits.** You draw a plant from
 tanks, valves, pumps, drives, heat exchangers, reactors and columns, run it in real time, operate it
 by hand or couple it to a PLC over OPC UA or PROFINET, analyze its control loops, and export its
 controllers as code for a PLC. A plant is a Modelica model, compiled and run by
 [rumoca](https://github.com/CogniPilot/rumoca); a circuit is a schematic in the `.asc` format, run
 by ngspice. The app is a Rust core with a React frontend (Tauri 2).
 
-> **📖 Documentation: <https://fab21-hochschule-dusseldorf.github.io/nomosim/>**: tutorials, examples,
+> **📖 Documentation: <https://fab21-hochschule-dusseldorf.github.io/fabelica/>**: tutorials, examples,
 > how-to guides and a reference, with pictures made by the app itself.
-> **⬇ Download:** [latest release](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/releases/latest)
+> **⬇ Download:** [latest release](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/releases/latest)
 > (macOS on Apple Silicon, Windows x64).
 
-nomosim grew out of the circuit simulator [nomospice](https://github.com/mprotogerakis/nomospice) and
+fabelica grew out of the circuit simulator [nomospice](https://github.com/mprotogerakis/nomospice) and
 is developed independently. The third-party components it contains (among them ngspice, rumoca and
 the Modelica Standard Library) are listed with their licenses in [NOTICE.md](NOTICE.md) and
 [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt); NOTICE.md also says where its own symbols and
@@ -26,14 +28,14 @@ models come from. It ships no files of other simulation or automation products.
   double-click, or by dragging them from the library panel; each shows its connectors and, for many,
   what it does (a valve's characteristic, a pump's curve). Connections take their color from what
   they carry: fluid, analog or binary signals. A diagram is a `.mo` file any Modelica tool reads.
-- **The Nomosim library**, bundled: process parts on `Modelica.Fluid` (vessels, valves, pumps,
+- **The Fabelica library**, bundled: process parts on `Modelica.Fluid` (vessels, valves, pumps,
   pipes, heat exchangers, separators, reactors, a column, combustion, refrigeration), heat (walls,
   radiators, rooms), drives, controllers, interlocks, step chains and measurement chains, and the
   media of a net. Its parameters and signals are in plant units (bar, °C, %, m³/h, mm, kW).
 - **Three modes.** *Design* to draw, *Simulate* to run the experiment and plot it, *Real time* to
   run it paced, with live values and faceplates on the diagram and its inputs at hand; snapshots to
   start a run from.
-- **A PLC in the loop.** nomosim is an OPC UA server for a PLC, or a client of one, each coupling
+- **A PLC in the loop.** fabelica is an OPC UA server for a PLC, or a client of one, each coupling
   signal a node; or it is the plant behind a PLC's PROFINET IO devices, simulated by pn-device-sim.
 - **Controllers as code.** A diagram of controllers and logic exports as C for a microcontroller or
   as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
@@ -72,15 +74,15 @@ models come from. It ships no files of other simulation or automation products.
 
 One document per window, a menu bar that shows the items of what the window holds, version history
 with git, crash recovery for unsaved work, light and dark theme, automatic updates, and an MCP
-server for AI assistants (`nomosim --mcp`). The command line runs, linearizes and exports a diagram
+server for AI assistants (`fabelica --mcp`). The command line runs, linearizes and exports a diagram
 without a window.
 
 ## What it does not do yet
 
-nomosim is young, and so is its Modelica engine. Know this before you depend on it:
+fabelica is young, and so is its Modelica engine. Know this before you depend on it:
 
 - **Not every Modelica model compiles.** rumoca does not cover everything the Modelica Standard
-  Library and other libraries use. The bundled examples and the Nomosim library run; a model of your
+  Library and other libraries use. The bundled examples and the Fabelica library run; a model of your
   own may stop with a compiler message, and many third-party libraries do not compile yet. The
   manual's [page on rumoca](docs/explanation/rumoca.md) says what is known.
 - **A model that does not start is hard to diagnose.** A failed initialization is reported in the
@@ -90,7 +92,7 @@ nomosim is young, and so is its Modelica engine. Know this before you depend on 
   after 30 seconds and said.
 - **Results are checked against one other tool, and one difference is open.** 38 of the examples (all
   but the inverted pendulum and the circuit in a plant) were compared with OpenModelica: all translate there, and the plants' steady and smooth behaviour
-  agrees to a thousandth of a signal's scale. The comparison found four defects of nomosim's at
+  agrees to a thousandth of a signal's scale. The comparison found four defects of fabelica's at
   events and dead times; three are fixed since 0.2.11, one is open (a level that reaches an
   overflow's edge chatters for two seconds on the explicit solver). The manual's
   [account of the comparison](docs/explanation/openmodelica.md) has the numbers. Nothing beyond those
@@ -103,18 +105,18 @@ nomosim is young, and so is its Modelica engine. Know this before you depend on 
 - **Libraries from GitHub** are taken from public repositories only.
 - **Exported code** is not verified or certified, and not made for safety functions.
 
-Problems and wishes: the [issues](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/issues).
+Problems and wishes: the [issues](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues).
 
 ## Documentation
 
-**<https://fab21-hochschule-dusseldorf.github.io/nomosim/>**: tutorials, examples, how-to guides, a
+**<https://fab21-hochschule-dusseldorf.github.io/fabelica/>**: tutorials, examples, how-to guides, a
 reference and explanations ([Diátaxis](https://diataxis.fr)), with screenshots made by the app itself
 (sources in [`docs/`](docs/index.md), see [How this documentation is made](docs/documentation.md)).
-The app brings the manual along: **Help → nomosim Manual**.
+The app brings the manual along: **Help → fabelica Manual**.
 
 ## Download
 
-[Releases](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim/releases): a macOS app (Apple
+[Releases](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/releases): a macOS app (Apple
 Silicon, macOS 13.3 or later) and a Windows installer (x64), built by this repository's workflow.
 Both include ngspice, the Modelica Standard Library and the manual; [Install](docs/install.md) says
 how to open them the first time. The app looks for a newer release at startup (status
@@ -149,15 +151,15 @@ NOTES_FILE=notes.md scripts/publish-release.sh        # a release of the workflo
 ## Command line and MCP
 
 ```sh
-nomosim plant.mo --run                        # open a diagram and run it
-nomosim --mo-run plant.mo tank.Level          # run it without a window, print values as JSON
-nomosim --mo-lin plant.mo --in U --out Y      # linearize it
-nomosim --mo-export plant.mo --to st          # export its controllers as Structured Text
-nomosim --lib-install owner/repository        # install a Modelica library from GitHub
+fabelica plant.mo --run                        # open a diagram and run it
+fabelica --mo-run plant.mo tank.Level          # run it without a window, print values as JSON
+fabelica --mo-lin plant.mo --in U --out Y      # linearize it
+fabelica --mo-export plant.mo --to st          # export its controllers as Structured Text
+fabelica --lib-install owner/repository        # install a Modelica library from GitHub
 ```
 
 ```json
-{ "mcpServers": { "nomosim": { "command": "/path/to/nomosim", "args": ["--mcp"] } } }
+{ "mcpServers": { "fabelica": { "command": "/path/to/fabelica", "args": ["--mcp"] } } }
 ```
 
 The MCP tools read, write, netlist and simulate schematics and search the model libraries
@@ -174,15 +176,15 @@ The code that the code export writes from a model is not under the AGPL: use it 
 terms of your choice ([EXPORT-EXCEPTION.md](EXPORT-EXCEPTION.md), an additional permission under the
 license's section 7; what comes from others in it keeps their terms).
 
-nomosim comes without warranty of any kind, as its license says (sections 15 and 16). It is a tool
+fabelica comes without warranty of any kind, as its license says (sections 15 and 16). It is a tool
 for teaching, study and engineering work; neither the program nor its library is verified or
 certified. What a simulation shows, and the code the code export writes, is yours to check before
 anything depends on it, and it is not made for safety functions.
 
-nomosim was written with the help of AI coding assistants, directed, reviewed and tested by its
+fabelica was written with the help of AI coding assistants, directed, reviewed and tested by its
 author.
 
 LTspice is a trademark of Analog Devices, Inc.; Micro-Cap is a trademark of Spectrum Software; MATLAB
-is a registered trademark of The MathWorks, Inc. nomosim is an independent project, not affiliated
+is a registered trademark of The MathWorks, Inc. fabelica is an independent project, not affiliated
 with or endorsed by them, and ships none of their files. It may read and write the LTspice file
 formats for compatibility and import the Micro-Cap library.

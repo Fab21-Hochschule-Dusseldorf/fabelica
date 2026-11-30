@@ -1,8 +1,8 @@
 # Diagram files and annotations
 
-A nomosim diagram is a Modelica file, `.mo`: one model, its components and their `connect()` equations. The file is the model itself; nothing is generated from it, and rumoca compiles it as it is. Other Modelica tools open it too.
+A fabelica diagram is a Modelica file, `.mo`: one model, its components and their `connect()` equations. The file is the model itself; nothing is generated from it, and rumoca compiles it as it is. Other Modelica tools open it too.
 
-## What nomosim reads
+## What fabelica reads
 
 The diagram is the first class of the file: a `model`, `block`, `class`, `connector` or `record`, after an optional `within …;`. A file whose first class is a package, a function or a short class (`model A = B(…)`) has no diagram: its text is kept whole (the Text view shows it), and nothing can be placed in it.
 
@@ -21,7 +21,7 @@ The diagram is the first class of the file: a `model`, `block`, `class`, `connec
 
 A file that is not UTF-8 (an old Latin-1 one) is read byte for byte and saved as UTF-8.
 
-## What nomosim writes
+## What fabelica writes
 
 Saving writes every statement as it was written unless it changed, so a `git diff` after moving one part shows one line.
 
@@ -48,25 +48,25 @@ The model's `annotation(experiment(…))` is what Simulate runs. The Properties 
 | `StartTime` | the run's start | 0 |
 | `StopTime` | where a run in Simulate stops (Real time runs until stopped) | 1 |
 | `Interval` | the step: the run's cycle, the values recorded, a SPICE block's exchange | (StopTime − StartTime) / 500 |
-| `__nomosim_solver` | `"bdf"`: implicit (BDF), for stiff models; `"auto"`: rumoca chooses | the explicit solver (`"rk"`, written as no argument) |
+| `__fabelica_solver` | `"bdf"`: implicit (BDF), for stiff models; `"auto"`: rumoca chooses | the explicit solver (`"rk"`, written as no argument) |
 | any other (`Tolerance` …) | kept as written, not used | |
 
 ```modelica
-annotation(experiment(StopTime = 600, Interval = 0.1, __nomosim_solver = "bdf"));
+annotation(experiment(StopTime = 600, Interval = 0.1, __fabelica_solver = "bdf"));
 ```
 
 Setting StopTime alone keeps the model's Interval; the Interval must be above 0 and at most the StopTime. With no experiment at all, setting one adds it (and the annotation, if the model has none).
 
-## nomosim's own annotations
+## fabelica's own annotations
 
 Modelica lets a tool keep its own annotations under a name starting with `__`; other tools ignore them.
 
-### `__nomosim(analysis = …)` on a connection
+### `__fabelica(analysis = …)` on a connection
 
 A connection's [linear analysis point](linear-analysis.md#analysis-points), beside its `Line`:
 
 ```modelica
-connect(pi.y, valve.Position) annotation(Line(points = {{10, 0}, {20, 0}}), __nomosim(analysis = "loop"));
+connect(pi.y, valve.Position) annotation(Line(points = {{10, 0}, {20, 0}}), __fabelica(analysis = "loop"));
 ```
 
 | Value | Point | Canvas badge |
@@ -77,13 +77,13 @@ connect(pi.y, valve.Position) annotation(Line(points = {{10, 0}, {20, 0}}), __no
 
 Removing the point removes the annotation, and an annotation left empty with it.
 
-### `__nomosim(along = …)` on a vector connector
+### `__fabelica(along = …)` on a vector connector
 
 For library authors: where the elements of a vector connector, `N[NumberOfPorts]`, sit along its placement. It goes into the connector's declaration in the class:
 
 ```modelica
 Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam"
-  annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/ShellLength"));
+  annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "PortHeights/ShellLength"));
 ```
 
 | | |
@@ -95,12 +95,12 @@ Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Mediu
 
 The elements are connected by their index, `tank.N[2]`. A part given fewer elements loses the connections of those gone.
 
-### `__nomosim(preview(…))` on a library's preview
+### `__fabelica(preview(…))` on a library's preview
 
-For library authors: what the Component Library draws for class `<Top>.<…>.<Name>` is the experiment `<Top>.Previews.<Name>`, a model of the library's own (of two classes of one name in different packages: of the one it holds a part of) (the Nomosim library's are listed with its [parts](library.md)). Its annotation says what to draw:
+For library authors: what the Component Library draws for class `<Top>.<…>.<Name>` is the experiment `<Top>.Previews.<Name>`, a model of the library's own (of two classes of one name in different packages: of the one it holds a part of) (the Fabelica library's are listed with its [parts](library.md)). Its annotation says what to draw:
 
 ```modelica
-annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title = "Opening characteristic",
+annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Opening characteristic",
   x = "Position in %", y = "Kv in m³/h at Δp 1 bar",
   curves = {"Linear: pos.y, lin.m_flow*3.608", "Quadratic: pos.y, quad.m_flow*3.608"})));
 ```
@@ -114,9 +114,9 @@ annotation(experiment(StopTime = 10, Interval = 0.05), __nomosim(preview(title =
 
 The preview runs once in a process of its own, at most 2 minutes, one at a time; its curves (or its failure) are kept in the config folder's `previews/`. A class without such a preview that has signal connectors alone shows its outputs after a step on its first input. Classes under a `Previews` package are not offered as parts, nor those under `Examples`, `UsersGuide`, `Internal`, `Obsolete` or a `Media` package.
 
-## Annotations of classes nomosim draws
+## Annotations of classes fabelica draws
 
-What nomosim takes from a library class to draw it (the MSL's, the Nomosim library's, your own):
+What fabelica takes from a library class to draw it (the MSL's, the Fabelica library's, your own):
 
 | Annotation | Used for |
 |---|---|
@@ -126,9 +126,9 @@ What nomosim takes from a library class to draw it (the MSL's, the Nomosim libra
 | `DynamicSelect(static, expression)` for `fillColor`, `lineColor`, `color`, `textColor`, `textString`, `extent`, `points` | in Real time, worked out from the run's values about four times a second (a valve's opening, a tank's level) |
 | `visible = DynamicSelect(static, expression)` | shown as each part's own parameters say, in the design too (a tank lying or standing) |
 
-## The project file, `nomosim.json`
+## The project file, `fabelica.json`
 
-A project is a folder: its diagrams share the `nomosim.json` beside them. nomosim writes it when a setting changes, read and changed under one lock so that two windows of the folder lose neither's change; keys it does not know stay. A damaged or missing file counts as empty. A diagram not yet saved in a folder keeps its settings in the window (its coupling: the one last used on this computer). Saved into a folder for the first time, or into another one, it takes the folder's coupling (or writes its own where the folder has none), adds its library folders to the folder's and writes its snapshots there.
+A project is a folder: its diagrams share the `fabelica.json` beside them. fabelica writes it when a setting changes, read and changed under one lock so that two windows of the folder lose neither's change; keys it does not know stay. A damaged or missing file counts as empty. A diagram not yet saved in a folder keeps its settings in the window (its coupling: the one last used on this computer). Saved into a folder for the first time, or into another one, it takes the folder's coupling (or writes its own where the folder has none), adds its library folders to the folder's and writes its snapshots there.
 
 ```json
 {
@@ -146,7 +146,7 @@ A project is a folder: its diagrams share the `nomosim.json` beside them. nomosi
 | `libraries` | the project's libraries in lookup order, set in **Modelica Libraries…** ([Use Modelica libraries](../how-to/modelica-libraries.md)): a folder of Modelica packages as its absolute path (each package a folder with a `package.mo`, or a `.mo` file), or a library of GitHub's as `github:owner/repository@version` (a tag, branch or commit), installed once on the computer |
 | `snapshots` | by diagram file name: its snapshots, each a `name` (`Snapshot` and the run's time as h:mm:ss.s) and `snap`: `t`, the time in s, and `values`, every recorded variable's value then as name and value (a run started from it takes the states' values as its start values). A diagram with none has no entry |
 
-Beside the project's libraries, every diagram also uses your libraries for every project (the list in `libraries.json` of the library store, see [Files](files.md#where-nomosim-keeps-its-things)) and `~/Documents/nomosim/Libraries` where it exists (neither in the project's file). A library folder that holds a `Nomosim` library (`Nomosim/package.mo` or `Nomosim.mo`) is used instead of the bundled one.
+Beside the project's libraries, every diagram also uses your libraries for every project (the list in `libraries.json` of the library store, see [Files](files.md#where-fabelica-keeps-its-things)) and `~/Documents/fabelica/Libraries` where it exists (neither in the project's file). A library folder that holds a `Fabelica` library (`Fabelica/package.mo` or `Fabelica.mo`) is used instead of the bundled one.
 
 ## What a diagram compiles with
 
@@ -154,8 +154,8 @@ Beside the project's libraries, every diagram also uses your libraries for every
 |---|---|
 | the diagram's own folder | its other `.mo` files: a class there is placed by its name |
 | the folder's SPICE blocks | see below |
-| the project's libraries, then yours for every project, then `~/Documents/nomosim/Libraries` | each folder's packages (a folder with a `package.mo` or a `.mo` file at its top, and one level below where the top holds no package folder), up to 3000 `.mo` files a package; the first folder that has a package is the one it is loaded from, of a folder's `Name 1.0.0` and `Name 2.0.0` the higher |
-| the Nomosim library | bundled, unless a library folder holds one |
+| the project's libraries, then yours for every project, then `~/Documents/fabelica/Libraries` | each folder's packages (a folder with a `package.mo` or a `.mo` file at its top, and one level below where the top holds no package folder), up to 3000 `.mo` files a package; the first folder that has a package is the one it is loaded from, of a folder's `Name 1.0.0` and `Name 2.0.0` the higher |
+| the Fabelica library | bundled, unless a library folder holds one |
 | the Modelica Standard Library 4.1.0 | bundled |
 
 ## SPICE blocks of the folder

@@ -25,7 +25,7 @@ Click the plus beside the Transient tab to add an analysis.
 
 ![The AC form: a sweep of 100 points per decade from 10 Hz to 1 MHz](../img/frequency-response/04-ac.png)
 
-Choose AC. The form suggests a sweep of 100 points per decade from 10 hertz to 1 megahertz, which suits this filter. Click OK. nomosim writes the new analysis under the transient one as a comment, so the schematic's own analysis stays as it is, and gives it a result tab of its own, which opens and runs at once.
+Choose AC. The form suggests a sweep of 100 points per decade from 10 hertz to 1 megahertz, which suits this filter. Click OK. fabelica writes the new analysis under the transient one as a comment, so the schematic's own analysis stays as it is, and gives it a result tab of its own, which opens and runs at once.
 
 ## Read the Bode plot
 

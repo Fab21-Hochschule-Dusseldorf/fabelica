@@ -1,6 +1,6 @@
 # Tutorials
 
-Lessons that build on each other: four on process simulation, four on circuits, and one in 3D. Do each group in order; each lesson takes ten to twenty minutes and ends with what you have learned. You need nomosim [installed](../install.md). The tutorials use the macOS keys; on Windows and Linux press ++ctrl++ where they say ++cmd++.
+Lessons that build on each other: four on process simulation, four on circuits, and one in 3D. Do each group in order; each lesson takes ten to twenty minutes and ends with what you have learned. You need fabelica [installed](../install.md). The tutorials use the macOS keys; on Windows and Linux press ++ctrl++ where they say ++cmd++.
 
 ## Process simulation
 

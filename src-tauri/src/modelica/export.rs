@@ -46,16 +46,16 @@ fn rumoca_said(e: &(dyn std::error::Error + Send + Sync + 'static), otherwise: S
     }
 }
 
-/// `text` with Nomosim's control and logic blocks (by their full names) as their sampled twins,
+/// `text` with Fabelica's control and logic blocks (by their full names) as their sampled twins,
 /// where `twin` says there is one (an import of one by its full name too).
-/// ponytail: a package's import (`import Nomosim.Automation.Control;`, `.*`) not followed: its
+/// ponytail: a package's import (`import Fabelica.Automation.Control;`, `.*`) not followed: its
 /// blocks discretized; resolve the folder's component types if users write those
 fn twins_in(text: &str, twin: impl Fn(&str) -> bool) -> String {
     let (mut out, mut rest) = (String::new(), text);
-    while let Some((k, n)) = ["Nomosim.Automation.Control.", "Nomosim.Automation.Logic."].iter().filter_map(|p| rest.find(p).map(|k| (k, p.len()))).min() {
+    while let Some((k, n)) = ["Fabelica.Automation.Control.", "Fabelica.Automation.Logic."].iter().filter_map(|p| rest.find(p).map(|k| (k, p.len()))).min() {
         let cls: String = rest[k + n..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         out += &rest[..k];
-        out += if twin(&cls) { "Nomosim.Automation.Sampled." } else { &rest[k..k + n] };
+        out += if twin(&cls) { "Fabelica.Automation.Sampled." } else { &rest[k..k + n] };
         rest = &rest[k + n..];
     }
     out + rest
@@ -82,8 +82,8 @@ fn export_hint(e: &str, words: &str) -> String {
 /// A target directory of rumoca's that renders the GALEC algorithm code as JSON, for st.rs.
 const GALEC_JSON_TARGET: &str = r#"version = 1
 ir = "algorithm-code"
-name = "nomosim-galec-json"
-description = "The GALEC algorithm code as JSON (nomosim's Structured Text)"
+name = "fabelica-galec-json"
+description = "The GALEC algorithm code as JSON (fabelica's Structured Text)"
 execution_mode = "compiled"
 deployment_class = "cpu"
 readiness_level = 0
@@ -116,12 +116,12 @@ template = "model.json.jinja"
 
 /// A diagram as code that a PLC or a microcontroller runs every `cycle` seconds, written into the
 /// folder `out` (the files written): its own connectors the code's inputs and outputs, its open
-/// inputs as their properties give them; Nomosim's control and logic blocks as their sampled twins
-/// (Nomosim.Automation.Sampled, Ts the cycle), whatever else continuous discretized by rumoca (its
+/// inputs as their properties give them; Fabelica's control and logic blocks as their sampled twins
+/// (Fabelica.Automation.Sampled, Ts the cycle), whatever else continuous discretized by rumoca (its
 /// states one explicit Euler step a cycle, its events and time seen at the cycles); through
-/// rumoca's GALEC algorithm code (eFMI). Nomosim's fluid and heat parts are refused, said, and
+/// rumoca's GALEC algorithm code (eFMI). Fabelica's fluid and heat parts are refused, said, and
 /// what GALEC refuses is said with what to do.
-// ponytail: the diagram's own Nomosim blocks swapped; in a model it places they are discretized
+// ponytail: the diagram's own Fabelica blocks swapped; in a model it places they are discretized
 pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], target: CodeTarget, cycle: f64, out: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
     if !(cycle > 0.0 && cycle.is_finite()) {
         return Err(format!("a cycle time of {cycle} s: it must be above 0"));
@@ -133,11 +133,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let Some(q) = lib.resolve(&scope, sym) else { continue };
-        let Some(rest) = q.strip_prefix("Nomosim.") else { continue };
+        let Some(rest) = q.strip_prefix("Fabelica.") else { continue };
         let group: Vec<&str> = rest.split('.').collect();
         match group.as_slice() {
             ["Automation", "Control" | "Logic", cls] => {
-                let twin = format!("Nomosim.Automation.Sampled.{cls}");
+                let twin = format!("Fabelica.Automation.Sampled.{cls}");
                 if lib.find(&twin).is_none() {
                     return Err(format!("{inst}: {q} has no sampled twin to export"));
                 }
@@ -153,13 +153,13 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     }
     let p = prepare(&items, dir, libs, false)?;
     if p.library {
-        return Err(format!("{} is a class of the Nomosim library: place it in a diagram of your own and export that", p.name));
+        return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
     }
-    // (the folder's models the diagram places: their Nomosim control and logic blocks the twins
-    // too, a twin's Ts the cycle by its default; a library folder's own Nomosim: its default)
+    // (the folder's models the diagram places: their Fabelica control and logic blocks the twins
+    // too, a twin's Ts the cycle by its default; a library folder's own Fabelica: its default)
     let twin_ts = "= 0.1 \"Cycle time: the period of the PLC task it runs in\"";
     let prefix = p.prefix.replace(twin_ts, &twin_ts.replace("0.1", &num(cycle)));
-    let stubs = twins_in(&p.stubs, |c| lib.find(&format!("Nomosim.Automation.Sampled.{c}")).is_some());
+    let stubs = twins_in(&p.stubs, |c| lib.find(&format!("Fabelica.Automation.Sampled.{c}")).is_some());
     let (src, model) = (format!("{prefix}\n{stubs}\n{}", p.src), p.name.clone());
     let roots = roots_of(&p.root, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str_discretized(&src, &p.source(), cycle).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken.clone()).collect::<Vec<_>>().join("\n"))?;
@@ -169,7 +169,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         let code = |t: &str, o: usize| t[o..].lines().next().unwrap_or("").trim().chars().take(80).collect::<String>();
         match name.ends_with("diagram.mo") || p.file.as_ref().is_some_and(|f| std::path::Path::new(name) == f) {
             true if (base..=base + p.src.len()).contains(&start) => format!(" (at line {} of the diagram: {})", p.src[..start - base].matches('\n').count() + 1, code(&p.src, start - base)),
-            true if start < prefix.len() => format!(" (in the Nomosim library: {})", code(text, start)),
+            true if start < prefix.len() => format!(" (in the Fabelica library: {})", code(text, start)),
             _ => format!(" (at {}:{}: {})", std::path::Path::new(name).file_name().map_or(name.into(), |f| f.to_string_lossy()), text[..start].matches('\n').count() + 1, code(text, start)),
         }
     };
@@ -181,7 +181,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     let name = model.rsplit('.').next().unwrap_or(&model).to_string();
     // the algorithm code (a target folder of its own, as exports may run at once; removed after)
     static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tdir = std::env::temp_dir().join(format!("nomosim-galec-json-{}-{}", std::process::id(), EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let tdir = std::env::temp_dir().join(format!("fabelica-galec-json-{}-{}", std::process::id(), EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let json = (|| {
         std::fs::create_dir_all(&tdir).map_err(|e| format!("{}: {e}", tdir.display()))?;
         std::fs::write(tdir.join("target.toml"), GALEC_JSON_TARGET).map_err(|e| e.to_string())?;

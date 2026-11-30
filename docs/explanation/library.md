@@ -1,14 +1,14 @@
-# The Nomosim library
+# The Fabelica library
 
-The **Nomosim library** is nomosim's own Modelica library: the plant's pipes, valves, pumps, tanks, indicators, heat exchangers, reactors and columns, its heat, and the drives, controllers and interlocks that run it. It is made for virtual commissioning, where a model of the plant stands in for the real one while the PLC program is tested against it. Its aim is therefore not dynamic process simulation for designing plants, but physically plausible values in pipe networks, simple to parametrize and stable in edge cases.
+The **Fabelica library** is fabelica's own Modelica library: the plant's pipes, valves, pumps, tanks, indicators, heat exchangers, reactors and columns, its heat, and the drives, controllers and interlocks that run it. It is made for virtual commissioning, where a model of the plant stands in for the real one while the PLC program is tested against it. Its aim is therefore not dynamic process simulation for designing plants, but physically plausible values in pipe networks, simple to parametrize and stable in edge cases.
 
 The library is built on Modelica.Fluid and Modelica.Media of the Modelica Standard Library and simulated by rumoca. Its components have the connectors, parameters and units of plant engineering. Underneath, the equations are Modelica, readable as text, and the parts connect to the Standard Library's own.
 
-The library is bundled with nomosim and read only. It is generated: `scripts/library.py` writes `src-tauri/modelica/Nomosim/package.mo`. A copy of it in a library folder takes its place. This page is its overview: its fields, its conventions, and how it is built. The [reference](../reference/library.md) lists every part with its connectors and parameters, and the [examples](../examples/index.md) show the parts at work in small plants.
+The library is bundled with fabelica and read only. It is generated: `scripts/library.py` writes `src-tauri/modelica/Fabelica/package.mo`. A copy of it in a library folder takes its place. This page is its overview: its fields, its conventions, and how it is built. The [reference](../reference/library.md) lists every part with its connectors and parameters, and the [examples](../examples/index.md) show the parts at work in small plants.
 
 ## Its six fields
 
-A part's full name runs through its field and package: `Nomosim.Process.Valves.ControlValve`, `Nomosim.Thermal.Room`, `Nomosim.Automation.Control.PIDController`, `Nomosim.Handling.Cylinder`. In the Component Library the fields are the groups of the tree.
+A part's full name runs through its field and package: `Fabelica.Process.Valves.ControlValve`, `Fabelica.Thermal.Room`, `Fabelica.Automation.Control.PIDController`, `Fabelica.Handling.Cylinder`. In the Component Library the fields are the groups of the tree.
 
 | Field | What is in it | How-to guides |
 |---|---|---|
@@ -49,11 +49,11 @@ What gives heat its losses and delays: HeatLoss (UA in W/K to the surroundings a
 ## Its conventions
 
 - **Plant units.** bar, °C, %, m³/h, mm, kW, kg/s, s: values from a data sheet go in as they are, and the parts convert to SI inside. A pressure is absolute, the ambient 1 bar; where a part takes a pressure difference instead, its description says so (a CheckValve's or a SafetyValve's OpeningPressure, from A to B).
-- **Signals.** Analog signals are `Nomosim.Interfaces.RealInput` and `RealOutput`, binary ones `BooleanInput` and `BooleanOutput`, a step number `IntegerOutput`. A controller's set point and process value are in the measured unit, its output in %, to a valve's Position, a positioner's Value or a pump's Speed. An input left open takes its preset, or the value set in its properties. The diagram's own inputs and outputs at its top level are what a PLC writes and reads over [OPC UA](../how-to/opc-ua.md).
+- **Signals.** Analog signals are `Fabelica.Interfaces.RealInput` and `RealOutput`, binary ones `BooleanInput` and `BooleanOutput`, a step number `IntegerOutput`. A controller's set point and process value are in the measured unit, its output in %, to a valve's Position, a positioner's Value or a pump's Speed. An input left open takes its preset, or the value set in its properties. The diagram's own inputs and outputs at its top level are what a PLC writes and reads over [OPC UA](../how-to/opc-ua.md).
 - **Connectors.** A and B at a line's ends, `N[i]` for a tank's ports and `M[i]` for its measuring points, Position for a valve, Speed for a pump, Measure, PV, Above and Below for an indicator, Q for heat in kW.
-- **A net's medium.** Each fluid net has one medium, set by a NetMedium placed anywhere in it; nomosim writes it into every part of the net (see [Media and nets](#media-and-nets)). A heat exchanger's two sides are two nets.
-- **Previews.** Each main part has a preview, `Nomosim.Previews.<Name>`: a short experiment the Component Library runs and draws when the part is chosen (a valve's opening characteristic, a pump's curve, a controller's step response). A library of your own can have them too: [Give your classes preview curves](../how-to/modelica-libraries.md#give-your-classes-preview-curves).
-- **Symbols.** The icons follow DIN EN ISO 10628-2 for equipment and DIN EN 62424 for PCE tasks, drawn for nomosim, and in Real time they show their state: a valve's opening, a pump running, a tank's level.
+- **A net's medium.** Each fluid net has one medium, set by a NetMedium placed anywhere in it; fabelica writes it into every part of the net (see [Media and nets](#media-and-nets)). A heat exchanger's two sides are two nets.
+- **Previews.** Each main part has a preview, `Fabelica.Previews.<Name>`: a short experiment the Component Library runs and draws when the part is chosen (a valve's opening characteristic, a pump's curve, a controller's step response). A library of your own can have them too: [Give your classes preview curves](../how-to/modelica-libraries.md#give-your-classes-preview-curves).
+- **Symbols.** The icons follow DIN EN ISO 10628-2 for equipment and DIN EN 62424 for PCE tasks, drawn for fabelica, and in Real time they show their state: a valve's opening, a pump running, a tank's level.
 - **Parameters.** Kvs, Kv0, Characteristic, ShutoffPressure, NominalPressure, NominalMassFlow, NumberOfPorts, PortHeights, LevelStart and the others: named as on a data sheet, each with its unit and description.
 
 ## The examples by theme
@@ -75,7 +75,7 @@ Each part's entry in the [reference](../reference/library.md) names the examples
 
 Inside, each component holds the Standard Library component it corresponds to: a PressureBoundary a `Boundary_pT`, a FlowBoundary a `MassFlowSource_h`, a Pipe a `StaticPipe` (a LongPipe a Pipe and its water in cells), a tank a vessel after Modelica.Fluid's `OpenTank`, the SteamDrum the evaporator of Modelica.Fluid's DrumBoiler. Valves, the nozzle and the orifice are a flow coefficient after VDI/VDE 2173, ṁ = Kv/3600 · √(ρ·Δp/100) with Δp in Pa, with linear, quadratic, equal-percentage or polygon characteristics and a leakage Kv0 when closed. A pump follows a curve that is quadratic in the flow and scaled by the speed squared, with a check valve against the flow; standing, it lets flow through forwards, as a real one does, and a CheckValve behind it holds a head below its OpeningPressure.
 
-The fluid ports are Modelica.Fluid's `FluidPort_a` and `FluidPort_b`, so a tank of the Nomosim library can feed a Modelica.Fluid pipe and a Modelica.Fluid source can feed one of its valves. Heat goes as a heat flow Q in kW on a signal: a heating jacket's or a burner's Q to a tank's Q. A diagram with fluid parts needs `inner Modelica.Fluid.System system` for the ambient pressure and temperature and gravity, as Modelica.Fluid requires in any tool.
+The fluid ports are Modelica.Fluid's `FluidPort_a` and `FluidPort_b`, so a tank of the Fabelica library can feed a Modelica.Fluid pipe and a Modelica.Fluid source can feed one of its valves. Heat goes as a heat flow Q in kW on a signal: a heating jacket's or a burner's Q to a tank's Q. A diagram with fluid parts needs `inner Modelica.Fluid.System system` for the ambient pressure and temperature and gravity, as Modelica.Fluid requires in any tool.
 
 ## Media and nets
 
@@ -91,7 +91,7 @@ The medium is also the largest single cost of a model. With water and steam afte
 
 ## Mixtures
 
-`Nomosim.Media.LiquidMixture` is a liquid of the components A, B, C, D and I (inert). It has one density and one heat capacity for all of them, and it keeps the mass fraction of each. The composition travels with the flow. What a PressureBoundary feeds is its `X`, a tank starts with its `XStart`, tanks mix what they receive, the reactor converts it and the column separates it.
+`Fabelica.Media.LiquidMixture` is a liquid of the components A, B, C, D and I (inert). It has one density and one heat capacity for all of them, and it keeps the mass fraction of each. The composition travels with the flow. What a PressureBoundary feeds is its `X`, a tank starts with its `XStart`, tanks mix what they receive, the reactor converts it and the column separates it.
 
 The **StirredTankReactor** is a closed tank whose reaction is a source in its substance balances and a source of heat. It has eight schemes from A + B > C to A + 2B > C + 2D, a rate of first order in each reactant, `RateConstant·xA·xB·exp(−ActivationEnergy/(R·T))` with the temperature in °C, a back reaction, the catalyst's activity and the reaction enthalpy per kilogram of A. Modelica.Fluid's vessels have no term for a reaction, so the library's tanks are built on a copy of Modelica.Fluid's `PartialLumpedVessel` (MSL 4.1.0, BSD-3) with a source added to its substance balances.
 
@@ -108,7 +108,7 @@ A part that needs a mixture, a reactor or a column, declares its medium as a mix
 
 ## What follows from Modelica
 
-- **One equation system.** nomosim compiles the whole diagram (process, drives, controllers, signals) into one system of equations, and flows, pressures and enthalpies follow from Modelica.Fluid's balances and stream connectors. There is no flow-network solver beside it. What stores mass and energy is what does so in Modelica.Fluid: tanks and volumes, not pipes. The price is that the diagram is an ordinary model, stiff or not, so the choice of [solver](how-a-diagram-runs.md#the-solvers) matters.
+- **One equation system.** fabelica compiles the whole diagram (process, drives, controllers, signals) into one system of equations, and flows, pressures and enthalpies follow from Modelica.Fluid's balances and stream connectors. There is no flow-network solver beside it. What stores mass and energy is what does so in Modelica.Fluid: tanks and volumes, not pipes. The price is that the diagram is an ordinary model, stiff or not, so the choice of [solver](how-a-diagram-runs.md#the-solvers) matters.
 - **Initial values are start values.** The library's components start from their start values rather than fixed initial equations, so a [snapshot](how-a-diagram-runs.md#snapshots) can restore them. The boiler drum is the exception.
-- **The library is open.** The Nomosim library is Modelica text: a class can be read, copied and changed, and a project can carry its own copy of the library.
+- **The library is open.** The Fabelica library is Modelica text: a class can be read, copied and changed, and a project can carry its own copy of the library.
 - **Not every component is there.** The library lacks, among others, a rupture disc, a shell-and-tube heat exchanger, a centrifuge, piston pumps and indicators for differential pressure and weight. The Standard Library's own components fill some of these gaps.

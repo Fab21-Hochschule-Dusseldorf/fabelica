@@ -1,4 +1,4 @@
-// Nomosim.Handling.Cylinder (mm): its housing along x from frame_a, its rod and piston at rod.frame_a (Travel along x)
+// Fabelica.Handling.Cylinder (mm): its housing along x from frame_a, its rod and piston at rod.frame_a (Travel along x)
 Stroke = 100; Bore = 32; RodDiameter = 12; Housing = 160; RodOut = 15; part = "frame_a";
 w = Bore + 14;
 if (part == "frame_a") {

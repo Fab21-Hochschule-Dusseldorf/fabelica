@@ -1,5 +1,5 @@
-# Nomosim, nomosim's own Modelica library (the plant's process parts, heat, automation, their media
-# and signal connectors): the generator of src-tauri/modelica/Nomosim/package.mo. Parameters and
+# Fabelica, fabelica's own Modelica library (the plant's process parts, heat, automation, their media
+# and signal connectors): the generator of src-tauri/modelica/Fabelica/package.mo. Parameters and
 # signals in plant units (bar, degC, %, m3/h, mm, kW, kg/s); inside, Modelica.Fluid and Modelica.Media in SI.
 import math, re, sys
 
@@ -80,7 +80,7 @@ GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and bounda
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
-'''    model NetMedium "Net parametrization: the medium of its fluid net; nomosim writes it into every component of the net"
+'''    model NetMedium "Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net"
       replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the net";
       Modelica.Fluid.Interfaces.FluidPort_a A(redeclare package Medium = Medium) annotation(Placement(transformation(extent = {{-10, -110}, {10, -90}})));
     equation
@@ -307,7 +307,7 @@ parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
 + par("Real", "OpeningBand", "0.05", "bar", "It opens fully this far above OpeningPressure (its spring's travel; 0.001 bar at least)")
 + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True)
 + rout("IsOpen", "{{40, 90}, {60, 110}}", "", "Its disc lifted: on as it opens past 5 %, off once it is below 1 % again", boolean=True, rot=90)
-+ rout("m_flow", "{{-60, 90}, {-40, 110}}", "kg/s", "Mass flow from A to B in kg/s", rot=90) + '''      Real Opening(unit = "%%") = 100*Nomosim.Internal.ramp((A.p - B.p - OpeningPressure*1e5)/max(OpeningBand*1e5, 100)) "Opening 0..100 %%: shut up to OpeningPressure and against the flow, fully open OpeningBand above it";
++ rout("m_flow", "{{-60, 90}, {-40, 110}}", "kg/s", "Mass flow from A to B in kg/s", rot=90) + '''      Real Opening(unit = "%%") = 100*Fabelica.Internal.ramp((A.p - B.p - OpeningPressure*1e5)/max(OpeningBand*1e5, 100)) "Opening 0..100 %%: shut up to OpeningPressure and against the flow, fully open OpeningBand above it";
     protected
       %s resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
     equation
@@ -324,7 +324,7 @@ parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
 + par("Real", "ProportionalBand", "0.5", "bar", "Fully open this far below SetPressure (0.001 bar at least): the outlet's fall from no flow to its full opening")
 + rin("SetPressure", "{{-10, 70}, {10, 90}}", "bar", "Outlet pressure it holds, absolute, in bar: a signal, or, open, its value in the properties", start="3", rot=-90)
 + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True)
-+ rout("PressureOut", "{{50, 70}, {70, 90}}", "bar", "Outlet pressure in bar, absolute: its gauge", rot=90) + '''      Real Opening(unit = "%%") = 100*Nomosim.Internal.ramp((SetPressure*1e5 - B.p)/max(ProportionalBand*1e5, 100)) "Opening 0..100 %%: closed at SetPressure, fully open ProportionalBand below it";
++ rout("PressureOut", "{{50, 70}, {70, 90}}", "bar", "Outlet pressure in bar, absolute: its gauge", rot=90) + '''      Real Opening(unit = "%%") = 100*Fabelica.Internal.ramp((SetPressure*1e5 - B.p)/max(ProportionalBand*1e5, 100)) "Opening 0..100 %%: closed at SetPressure, fully open ProportionalBand below it";
       Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
     protected
       %s resistance(redeclare package Medium = Medium, Kv = Kv0 + (Kvs - Kv0)*Opening/100);
@@ -345,7 +345,7 @@ parts["Pumps"] = ('"Pumps; their drives: Automation.Drives"', [
 ''' + MEDIUM + par("Real", "ShutoffPressure", "5.0", "bar", "Pressure rise at zero flow (the shut-off head), the whole of it: larger than NominalPressure, or the pressure rise would grow with the flow") + par("Real", "NominalPressure", "4.0", "bar", "Pressure rise at NominalMassFlow") + par("Real", "NominalMassFlow", "1.0", "kg/s", "Mass flow at the nominal point") + par("Real", "Kv0", "0.001", "m3/h", "Flow coefficient against the flow (a check valve)") + rin("Speed", "{{-10, 90}, {10, 110}}", "%", "Speed 0..100 % (from its drive's Y, above it)", start="0", rot=-90) + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
       Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
     protected
-      Internal.PumpCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/NominalMassFlow^2, k0 = 100/1000*(3600/Kv0)^2);
+      Internal.PumpCurve curve(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/NominalMassFlow^2, k0 = 100/1000*(3600/Kv0)^2);
     equation
       assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the pump's pressure rise grows with its flow, and against a head it has no steady flow");
       connect(A, curve.port_a);
@@ -358,7 +358,7 @@ parts["Pumps"] = ('"Pumps; their drives: Automation.Drives"', [
 ''' + MEDIUM + par("Real", "NominalMassFlow", "1.0", "kg/s", "Mass flow at Speed 100 %, against no pressure") + par("Real", "StallPressure", "10.0", "bar", "Pressure rise that takes all of the flow at Speed 100 %: its slip grows with the pressure, linearly; above 0") + rin("Speed", "{{-10, 90}, {10, 110}}", "%", "Speed -100..100 %: forwards above 0, backwards below", start="0", rot=-90) + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
       Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
     protected
-      Internal.DisplacementCurve curve(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, -1, 1), m0 = NominalMassFlow, r = StallPressure*1e5/NominalMassFlow);
+      Internal.DisplacementCurve curve(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, -1, 1), m0 = NominalMassFlow, r = StallPressure*1e5/NominalMassFlow);
     equation
       assert(StallPressure > 0 and NominalMassFlow > 0, "DisplacementPump: its NominalMassFlow and its StallPressure must be above 0");
       connect(A, curve.port_a);
@@ -389,8 +389,8 @@ parts["Vessels"] = ('"Tanks and drums, and what a tank carries: jackets and an a
       Real Q_inner(unit = "kW") = 0 "Heat from within (a reactor's reaction) in kW";
       Real T(unit = "degC") = vessel.medium.T - 273.15 "Temperature T";
       Real overflow(unit = "kg/s") = spill.m_flow "Mass flow it spills";
-      Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height"));
-      Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height"));
+      Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "if Position == TankPosition.Horizontally then 0.5 + (PortHeights/Height - 0.5)*110/180 else PortHeights/Height"));
+      Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __fabelica(along = "if Position == TankPosition.Horizontally then 0.5 + (MeasuringPointHeights/Height - 0.5)*110/180 else MeasuringPointHeights/Height"));
 ''' + rin("Q", "{{-10, -120}, {10, -100}}", "kW", "Heat flow into the liquid in kW", start="0", rot=90) + '''    protected
       parameter Real dPort = if PortDiameter > 0 then PortDiameter/1000 else sqrt(4*Volume/(180*2.5*Modelica.Constants.pi)) "Its ports' diameter: PortDiameter, or its volume in 3 min at 2.5 m/s";
       parameter Real heights[NumberOfPorts + 1] = cat(1, PortHeights, {(1 - FreeboardPercent/100)*Height}) "The ports' and the spill's (rumoca: not in the record's modifier)";
@@ -444,7 +444,7 @@ parts["Vessels"] = ('"Tanks and drums, and what a tank carries: jackets and an a
       Real p(unit = "bar") = evaporator.p/1e5 "Pressure";
       Real T(unit = "degC") = evaporator.T - 273.15 "Temperature (boiling)";
       Real level(unit = "m") = evaporator.V_l/Volume*ShellLength "Level";
-      Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/ShellLength"));
+      Modelica.Fluid.Interfaces.FluidPort_b N[2](redeclare each package Medium = Medium) "Feed water, steam" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "PortHeights/ShellLength"));
       Interfaces.MeasureOut M "Measuring point" annotation(Placement(transformation(extent = {{80, -10}, {100, 10}})));
 ''' + rin("Q", "{{-10, -120}, {10, -100}}", "kW", "Heat flow in kW", start="0", rot=90) + '''    protected
       Modelica.Fluid.Examples.DrumBoiler.BaseClasses.EquilibriumDrumBoiler evaporator(redeclare package Medium = Medium, m_D = m_D, cp_D = cp_D, V_t = Volume, V_l_start = LevelStart/100*Volume, p_start = PressureStart*1e5, energyDynamics = Modelica.Fluid.Types.Dynamics.FixedInitial, massDynamics = Modelica.Fluid.Types.Dynamics.FixedInitial) "(fixed initial values, as in Modelica.Fluid's DrumBoiler: free ones start from no water)";
@@ -781,7 +781,7 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       Real FuelFlow(unit = "l/h") = Fuel/FuelHeatingValue "Fuel in l/h";
       Real TReturn(unit = "degC") = water.Tn[1] - 273.15 "Temperature of what flows in at A";
       Real T(unit = "degC") = water.Tn[3] - 273.15 "Temperature at its outlet B: the supply's";
-      Real Opening = Nomosim.Internal.lim((TEngine - ThermostatTemperature)/10, 0, 1) "The thermostat's opening, 0..1";
+      Real Opening = Fabelica.Internal.lim((TEngine - ThermostatTemperature)/10, 0, 1) "The thermostat's opening, 0..1";
       Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
     protected
       Real target "Load it goes to, 0..1";
@@ -792,7 +792,7 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       connect(water.port_b, B);
       protection.u = max(TReturn - MaxReturnTemperature, TEngine - MaxEngineTemperature);
       Running = Run and not protection.y;
-      target = if Running then Nomosim.Internal.lim(Load, MinLoad, 100)/100 else 0;
+      target = if Running then Fabelica.Internal.lim(Load, MinLoad, 100)/100 else 0;
       // (up as a first order lag reaching 95 %% in RampTime; down within seconds: the fuel is cut)
       der(Rate) = (target - Rate)/noEvent(if target > Rate then max(RampTime/3, 0.01) else 2);
       Fuel = FuelPower*Rate;
@@ -831,7 +831,7 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
     equation
       connect(A, water.port_a);
       connect(water.port_b, B);
-      der(Firepower) = (if Fire then NominalPower*Nomosim.Internal.lim(Power, 0, 100)/100 - Firepower else -Firepower)/max(if Fire then TIgnition else TBurnout, 0.01);
+      der(Firepower) = (if Fire then NominalPower*Fabelica.Internal.lim(Power, 0, 100)/100 - Firepower else -Firepower)/max(if Fire then TIgnition else TBurnout, 0.01);
       BodyCapacity*der(TBody) = Firepower - QRoom - QWater;
       TWater = T;
       QRoom = UARoom*(TBody - TRoom);
@@ -870,8 +870,8 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       protection.u = max(T - MaxSupplyTemperature, MinAirTemperature - TAir);
       Running = Run and not protection.y;
       der(Rate) = ((if Running then 1 else 0) - Rate)/noEvent(if Running then max(TStart, 0.01) else 2);
-      Q = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, HeatMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
-      P = Rate*Nomosim.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Nomosim.Automation.Control.TableExtrapolation.Linear);
+      Q = Rate*Fabelica.Internal.interpolate2(TAirPoints, TSupplyPoints, HeatMap, TAir, T, Fabelica.Automation.Control.TableExtrapolation.Linear);
+      P = Rate*Fabelica.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Fabelica.Automation.Control.TableExtrapolation.Linear);
       %s;
     end HeatPump;
 ''' % icon(rect("{{-80, 80}, {80, -80}}"), 'Ellipse(extent = {{-65, 65}, {5, -5}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, dynfill("if Running then %s else %s" % (G, W))),
@@ -939,7 +939,7 @@ def pdrive(cls, desc, cmds, on, extra="", extra_eq=""):
     return ('''    model %s "%s"
 ''' % (cls, desc) + ins + outs + extra + '''      Boolean back(start = false) "Turning backwards: Dir as it was when it last stood";
     protected
-      Real target(unit = "%%") = (if back then -1 else 1)*(if %s then (if Speed then 100 else Nomosim.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
+      Real target(unit = "%%") = (if back then -1 else 1)*(if %s then (if Speed then 100 else Fabelica.Internal.lim(LowSpeed, 0, 100)) else 0) "Where it runs to";
       parameter Real still = 0.1 "Standing: its speed below this, in %%";
     equation
 ''' % on + extra_eq + '''      back = if abs(Y) < still then Dir else pre(back) "(a latch: its direction changes while it stands)";
@@ -962,7 +962,7 @@ parts["Drives"] = ('"Drives of valves and pumps (ValveDrive, ValveDriveOpenClose
             extra="      Integer dir(start = 0, fixed = true) \"Moving: 1 opening, -1 closing, 0 still\";\n",
             extra_eq="      when edge(Open) then\n        dir = 1;\n      elsewhen edge(Close) then\n        dir = -1;\n      elsewhen edge(Stop) then\n        dir = 0;\n      end when;\n"),
     vdrive2("ValvePositioner", "Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow", rin("Value", "{{-120, 35}, {-100, 55}}", "%", "Position set point 0..100 %", start="0"),
-            "max(-%s, min(%s, (Nomosim.Internal.lim(Value, 0, 100) - Y)/0.1))" % (DOWN, UP)),
+            "max(-%s, min(%s, (Fabelica.Internal.lim(Value, 0, 100) - Y)/0.1))" % (DOWN, UP)),
     pdrive("PumpDrive", "Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen", [("Run", "1: run, 0: stop")], "Run"),
     pdrive("PumpDrivePulse", "Pump drive with start and stop pulses: a rising edge of Start runs it, of Stop stops it; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen", [("Start", "Start (rising edge)"), ("Stop", "Stop (rising edge)")], "on",
            extra="      Boolean on(start = false, fixed = true) \"Running, or running up\";\n",
@@ -984,10 +984,10 @@ def block(cls, desc, decls, eqs, ic, protected=""):
 ACTS = "(if DirectActing then -1 else 1)"
 REVERSE = "false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve)"
 U_IN = rin("U", pin_l(0), "", "Input")
-# (a graphic its part's parameters shape: nomosim works a symbol's DynamicSelects out in the design
+# (a graphic its part's parameters shape: fabelica works a symbol's DynamicSelects out in the design
 # too where one of them is its `visible`)
 BY_PARAMETERS = 'visible = DynamicSelect(true, true)'
-def by_parameters(graphic): return graphic[:-1] + ", " + BY_PARAMETERS + ")"  # (worked out in the design too: nomosim does that for an icon with a visible = DynamicSelect)
+def by_parameters(graphic): return graphic[:-1] + ", " + BY_PARAMETERS + ")"  # (worked out in the design too: fabelica does that for an icon with a visible = DynamicSelect)
 # (the tables' icons: the curve itself from the parameters, the map's as its first, middle and last
 # column over U1; the point they are at, live. In an icon's frame of -70..70 by -40..40)
 def scaled(v, lo, hi, a, b): return "%s + %s*(min(max(%s, %s), %s) - %s)/max(%s - %s, 1e-9)" % (a, b - a, v, lo, hi, lo, hi, lo)
@@ -1069,8 +1069,8 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
     block("SplitRange", "Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above)",
           par("Real", "Split", "50.0", "%", "Where the one range ends and the other begins") + par("Real", "DeadBand", "0.0", "%", "Around Split neither output moves; negative: the ranges overlap by it")
           + rin("U", pin_l(0), "%", "Input 0..100 % (a controller's Y)") + rout("Y1", pin_r(40), "%", "Output of the lower range: 100 % at U = 0, 0 from Split - DeadBand/2") + rout("Y2", pin_r(-40), "%", "Output of the upper range: 0 up to Split + DeadBand/2, 100 % at U = 100"),
-          '''      Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
-      Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+          '''      Y1 = Fabelica.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+      Y2 = Fabelica.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
 ''',
           block_ic(line([(-75, -35), (75, -35)]), line([(-75, 35), (-5, -35)], thick="0.5"), line([(5, -35), (75, 35)], thick="0.5"), live("{{-45, 55}, {45, 30}}", 'String(Y1, format = ".0f") + " | " + String(Y2, format = ".0f") + " %"'))),
     block("Selector", "Selector: the smaller (Select Min) or the larger (Max) of its two inputs goes through, for an override control; U2Selected tells which",
@@ -1098,7 +1098,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
     block("DeadTime", "Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start",
           par("Real", "T", "1.0", "s", "Dead time") + U_IN + rout("Y", pin_r(0), "", "The input, T earlier")
           + '      Real lin__w "What leaves it (as it runs: its delayed input; a linearization cuts the dead time open here and gives it)";\n      Real lin__z = U "What enters it (a linearization reads it)";\n',
-          "      delayed.u = U;\n      // (a dead time passes no small change on at once: a linearization has it cut open,\n      // Internal.CutDeadTimes set for its compile, gives lin__w and reads lin__z, and closes it again\n      // in its analysis)\n      if Nomosim.Internal.CutDeadTimes then\n        Y = lin__w;\n      else\n        lin__w = delayed.y;\n        Y = delayed.y;\n      end if;\n",
+          "      delayed.u = U;\n      // (a dead time passes no small change on at once: a linearization has it cut open,\n      // Internal.CutDeadTimes set for its compile, gives lin__w and reads lin__z, and closes it again\n      // in its analysis)\n      if Fabelica.Internal.CutDeadTimes then\n        Y = lin__w;\n      else\n        lin__w = delayed.y;\n        Y = delayed.y;\n      end if;\n",
           block_ic(*axes(-80, -40, 80, 48), line([(-80, -40), (-55, -40), (-55, 25), (60, 25)], color="{161, 161, 170}"), line([(-80, -40), (5, -40), (5, 25), (60, 25)], thick="0.5"),
                    line([(-50, -10), (0, -10)]), poly([(0, -10), (-9, -6), (-9, -14), (0, -10)], fill=C), by_parameters(live("{{10, 15}, {96, -15}}", 'String(T, significantDigits = 3) + " s"'))),
           protected="      Modelica.Blocks.Nonlinear.FixedDelay delayed(delayTime = max(T, 1e-6)) \"(none, T = 0: a microsecond, the delay asks for one above 0)\";\n"),
@@ -1114,7 +1114,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
           + par("TableInterpolation", "Interpolation", "TableInterpolation.Linear", "", "Between two points: linear, the point before (steps) or the nearer point")
           + par("TableExtrapolation", "Extrapolation", "TableExtrapolation.Hold", "", "Beyond the ends: the end's value, or the end segment's line on")
           + U_IN + rout("Y", pin_r(0), "", "The table's value at U"),
-          "      assert(Nomosim.Internal.rising(X), \"LookupTable1D: its points X must rise (a point twice is a step)\");\n      Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);\n",
+          "      assert(Fabelica.Internal.rising(X), \"LookupTable1D: its points X must rise (a point twice is a step)\");\n      Y = Fabelica.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);\n",
           block_ic(*axes(-80, -45, 80, 52),
                    vis('Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = %s, thickness = 0.5)' % C, BY_PARAMETERS),
                    'Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX1, PY, PX1, PY, BLUE, BLUE))),
@@ -1123,7 +1123,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
           + par("Real", "Table[size(X1, 1), size(X2, 1)]", "[0, 50; 50, 100]", "", "Y at each pair of points")
           + par("TableExtrapolation", "Extrapolation", "TableExtrapolation.Hold", "", "Beyond the edges: the edge's value, or the edge cell's surface on")
           + rin("U1", pin_l(40), "", "First input: along the table's rows") + rin("U2", pin_l(-40), "", "Second input: along the table's columns") + rout("Y", pin_r(0), "", "The table's value at U1 and U2"),
-          "      assert(Nomosim.Internal.rising(X1) and Nomosim.Internal.rising(X2), \"LookupTable2D: its points X1 and X2 must rise\");\n      Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);\n",
+          "      assert(Fabelica.Internal.rising(X1) and Fabelica.Internal.rising(X2), \"LookupTable2D: its points X1 and X2 must rise\");\n      Y = Fabelica.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);\n",
           block_ic(*axes(-80, -45, 80, 52),
                    vis(MAP_LINE % ("{{-70, -40}, {70, 0}}", "1"), BY_PARAMETERS), MAP_LINE % ("{{-70, -20}, {70, 20}}", "integer((size(X2, 1) + 1)/2)"), MAP_LINE % ("{{-70, 0}, {70, 40}}", "size(X2, 1)"),
                    'Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX2, PY, PX2, PY, BLUE, BLUE))),
@@ -1256,7 +1256,7 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
 # Sampled -----------------------------------------------------------------------------------------
 # The control and logic blocks as a PLC's cyclic task runs them: every Ts its inputs read, its state
 # one cycle on (integrals and lags by Euler, times by counting cycles), its outputs held until the
-# next cycle. Their parameters, connectors and icons are their continuous twins'. What nomosim
+# next cycle. Their parameters, connectors and icons are their continuous twins'. What fabelica
 # exports as C and as IEC 61131-3 Structured Text (rumoca's GALEC, eFMI's algorithm code): state
 # only in `when sample`, pre() only of what it sets, arrays only in functions.
 CONTROL_TYPES = ("Selection", "TableInterpolation", "TableExtrapolation")
@@ -1315,15 +1315,15 @@ PID_PROTECTED = """      parameter Real Kaw(unit = "1/s") = if Tn > 0 then 1/Tn 
       discrete Real hand(unit = "%", start = 0) "The manual output within the limits";
       discrete Real held(unit = "%", start = 0) "The output held";
 """
-parts["Sampled"] = ('"The controllers and logic blocks sampled every Ts, as a PLC\'s cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins\' parameters and connectors, and a cycle time Ts. What nomosim exports as C and as IEC 61131-3 Structured Text; a diagram\'s continuous blocks are exported as these"', [
+parts["Sampled"] = ('"The controllers and logic blocks sampled every Ts, as a PLC\'s cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins\' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram\'s continuous blocks are exported as these"', [
     twin("Control", "PIDController", PID_EQS, public=PID_PUBLIC, protected=PID_PROTECTED),
     twin("Control", "TwoPointController", """
 On = sgn*PV < sgn*SP - Hysteresis/2 or pre(On) and sgn*PV < sgn*SP + Hysteresis/2;
 Y = if On then 100.0 else 0.0;
 """, protected=SGN),
     twin("Control", "SplitRange", """
-Y1 = Nomosim.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
-Y2 = Nomosim.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
+Y1 = Fabelica.Internal.lim(100*(1 - U/max(Split - DeadBand/2, 1e-6)), 0, 100);
+Y2 = Fabelica.Internal.lim(100*(U - Split - DeadBand/2)/max(100 - Split - DeadBand/2, 1e-6), 0, 100);
 """),
     twin("Control", "Selector", """
 ahead = if Select == Control.Selection.Min then U1 - U2 else U2 - U1;
@@ -1340,16 +1340,16 @@ Y = K*(L + TLead*(U - L)/max(TLag, 1e-6));
 """, protected=FIRST + '      discrete Real L(start = 0) "U through the lag";\n'),
     twin("Control", "DeadTime", """
 first = false;
-buffer = Nomosim.Internal.shifted(pre(buffer), U, pre(first));
-Y = if T < Ts/2 then U elseif pre(first) then U else Nomosim.Internal.last(pre(buffer));
+buffer = Fabelica.Internal.shifted(pre(buffer), U, pre(first));
+Y = if T < Ts/2 then U elseif pre(first) then U else Fabelica.Internal.last(pre(buffer));
 """, protected='      parameter Integer N = max(1, integer(T/Ts + 0.5)) "Its buffer: T in cycles (set before a run)";\n' + FIRST
      + '      discrete Real buffer[N](each start = 0) "U of the last N cycles, newest first";\n'),
     twin("Control", "SetpointRamp", """
 first = false;
 Y = if pre(first) then (if StartAtInput then U else YStart) else pre(Y) + max(-RateDown*Ts, min(RateUp*Ts, U - pre(Y)));
 """, protected=FIRST),
-    twin("Control", "LookupTable1D", "Y = Nomosim.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);\n"),
-    twin("Control", "LookupTable2D", "Y = Nomosim.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);\n"),
+    twin("Control", "LookupTable1D", "Y = Fabelica.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);\n"),
+    twin("Control", "LookupTable2D", "Y = Fabelica.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);\n"),
     twin("Logic", "LimitSwitch", """
 Above = if UseUpperLimit then (if U > UpperLimit then true elseif U < UpperLimit - Hysteresis then false else pre(Above)) else false;
 Below = if UseLowerLimit then (if U < LowerLimit then true elseif U > LowerLimit + Hysteresis then false else pre(Below)) else false;
@@ -1386,11 +1386,11 @@ Falling = f > 0;
     twin("Logic", "StepChain", """
 first = false;
 started = Start;
-k = Nomosim.Internal.stepAfter(pre(k), Transition, Start and (pre(first) or not pre(started)), Reset);
+k = Fabelica.Internal.stepAfter(pre(k), Transition, Start and (pre(first) or not pre(started)), Reset);
 done = not Reset and (pre(k) == N and k == 0 or pre(done) and not (Start and not pre(started)));
 Step = pre(k);
 Done = pre(done);
-Active = Nomosim.Internal.oneHot(pre(k), N);
+Active = Fabelica.Internal.oneHot(pre(k), N);
 """, protected=FIRST + """      discrete Boolean started(start = false) "Start as this cycle saw it";
       discrete Boolean done(start = false) "Done, as this cycle leaves it";
       discrete Integer k(start = 0) "The step this cycle leaves active (0: idle)";
@@ -2217,13 +2217,13 @@ parts["Predictive"] = ('"Model predictive control: a controller that each cycle 
     PRED_FUNCTIONS,
     block("MPC", "Model predictive controller: each cycle the plan of Moves moves of its manipulated variable over the horizon whose predicted controlled variable (its model: derivative, controlled) stays nearest the set point, within YMin..YMax, with little movement; the first move out. An observer corrects the model's state by the measurement and estimates an unmeasured disturbance, so that it holds the set point without offset",
           MPC_DECLS, MPC_EQS, MPC_ICON, protected=MPC_PROTECTED),
-    block("LinearMPC", "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: nomosim's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)",
+    block("LinearMPC", "Linear model predictive controller: its model x' = A x + B (u - U0), y = Y0 + C x + D (u - U0) around an operating point (a linearization of the plant: fabelica's linear analysis gives one), discretized exactly; each cycle the plan of Moves moves of its manipulated variable over the horizon whose prediction (the free response and the moves' step responses) stays nearest the set point, within YMin..YMax, with little movement, a quadratic problem solved in a fixed number of sweeps; the first move out. An observer (a Kalman filter) starts the model where the measurement is and estimates a disturbance beside the manipulated variable, so that it holds the set point without offset though the plant differs from its model; its matrices may be set while it runs (by an APC above it)",
           LMPC_DECLS, LMPC_EQS, LMPC_ICON, protected=LMPC_PROTECTED),
 ])
 
 # Learned ------------------------------------------------------------------------------------------
 # A controller learned on its plant: a small neural network (two hidden layers of tanh) whose weights
-# are parameters, trained by nomosim (--mo-learn, the Learn tab) on the diagram it is placed in. A
+# are parameters, trained by fabelica (--mo-learn, the Learn tab) on the diagram it is placed in. A
 # correction of another controller's output, Baseline + Residual: with its weights at 0 it passes the
 # baseline. Internal.MLPTraining is its twin with the weights as inputs, which a training sets for
 # each run without compiling the model again.
@@ -2302,13 +2302,13 @@ def node(x, y): return ell("{{%s, %s}, {%s, %s}}" % (fmt(x - 7), fmt(y + 7), fmt
 MLP_COLS = [(-62, [30, 0, -30]), (-14, [36, 12, -12, -36]), (30, [36, 12, -12, -36]), (70, [0])]
 MLP_LINES = [line([(x0 + 7, y0), (x1 - 7, y1)], thick="0.25") for (x0, ys0), (x1, ys1) in zip(MLP_COLS, MLP_COLS[1:]) for y0 in ys0 for y1 in ys1]
 MLP_ICON = block_ic(*MLP_LINES, *[node(x, y) for x, ys in MLP_COLS for y in ys])
-MLP_DESC = "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which nomosim trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+MLP_DESC = "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
 # (the observations copied whole each cycle, then handed to the network: the C export takes a
 # discrete array as a function's argument, not an array of inputs)
 MLP_X = '      discrete Real x[NIn](each start = 0) "The observations as this cycle read them";\n'
 MLP_TRAINING = block("MLPTraining", "MLPController with its weights as inputs: what a training compiles once and runs with each candidate's weights",
     mlp_decls(re.sub(r'parameter Real (\S+(?: \S+)?) = [^"]+ "', r'input Real \1 "', MLP_WEIGHTS)), MLP_EQS.replace("Internal.", ""), MLP_ICON, protected=MLP_X)
-parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by nomosim on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
+parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
     LEARNED_FUNCTIONS % "".join("  " + l if l.strip() else l for l in MLP_TRAINING.splitlines(True)),
     block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, MLP_ICON, protected=MLP_X),
 ])
@@ -2425,7 +2425,7 @@ parts["Pumps"] = ('"Pumps, compressors and turbines; their drives: Automation.Dr
       // compression's state_a, which is protected there)
       Medium.ThermodynamicState inlet = Medium.setState_phX(A.p, inStream(A.h_outflow), inStream(A.Xi_outflow)) "Its inlet's state";
       Real d_N = Medium.density(inlet)*101325/max(A.p, 1)*Medium.temperature(inlet)/273.15 "Its gas's density at normal conditions (0 degC, 1.01325 bar)";
-      Internal.CompressorCurve compression(redeclare package Medium = Medium, n = Nomosim.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/(NominalVolumeFlow*d_N)^2, k0 = 100/d_N*(3600/max(Kv0, 1e-9))^2, kappa = PolytropicExponent);
+      Internal.CompressorCurve compression(redeclare package Medium = Medium, n = Fabelica.Internal.lim(Speed/100, 0, 1), dp0 = ShutoffPressure*1e5, k = (ShutoffPressure - NominalPressure)*1e5/(NominalVolumeFlow*d_N)^2, k0 = 100/d_N*(3600/max(Kv0, 1e-9))^2, kappa = PolytropicExponent);
     equation
       assert(ShutoffPressure > NominalPressure, "ShutoffPressure, the pressure rise at zero flow, must be larger than NominalPressure: else the compressor's pressure rise grows with its flow, and against a head it has no steady flow");
       connect(A, compression.port_a);
@@ -2557,7 +2557,7 @@ parts["Separators"] = ('"Separators"', [
       connect(taken.ports[1], main.port_a);
       connect(out.ports[1], C);
       // (what C gets is taken out of the stream where it enters)
-      out.m_flow_in = Nomosim.Internal.lim(RateA/100, 0, 1)*max(0, inA.m_flow) + Nomosim.Internal.lim(RateB/100, 0, 1)*max(0, -main.m_flow);
+      out.m_flow_in = Fabelica.Internal.lim(RateA/100, 0, 1)*max(0, inA.m_flow) + Fabelica.Internal.lim(RateB/100, 0, 1)*max(0, -main.m_flow);
       taken.m_flow_in = -out.m_flow_in;
       out.h_in = noEvent(if inA.m_flow >= 0 then inStream(A.h_outflow) else inStream(B.h_outflow));
       taken.h_in = out.h_in;
@@ -2571,8 +2571,8 @@ parts["Separators"] = ('"Separators"', [
 
 parts["Reactors"] = ('"Reactors"', [
     'type ReactionScheme = enumeration(AB_C "A + B > C", AB_2C "A + B > 2C", A2B_C "A + 2B > C", A2B_2C "A + 2B > 2C", AB_CD "A + B > C + D", AB_C2D "A + B > C + 2D", A2B_CD "A + 2B > C + D", A2B_C2D "A + 2B > C + 2D") "A reactor\'s reaction scheme";\n',
-'''    model StirredTankReactor "Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Nomosim.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant*xA*xB*exp(-ActivationEnergy/(R*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW"
-      replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium: a mixture of A, B, C, D, I (set by the net's NetMedium)";
+'''    model StirredTankReactor "Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Fabelica.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant*xA*xB*exp(-ActivationEnergy/(R*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW"
+      replaceable package Medium = Fabelica.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium: a mixture of A, B, C, D, I (set by the net's NetMedium)";
 ''' + par("Real", "Volume", "1.0", "m3", "Volume of the tank") + par("Real", "Height", "1.0", "m", "Height of the reactor") + par("Real", "RateConstant", "30", "kg/(m3.s)", "Reaction constant of the reaction") + par("Real", "RateConstantBack", "0", "kg/(m3.s)", "Reaction constant of the back reaction (0: none)")
 + par("ReactionScheme", "Reaction", "ReactionScheme.AB_C", "", "Reaction scheme") + par("Integer", "NumberOfPorts", "2", "", "Number of ports N") + par("Real", "PortHeights[NumberOfPorts]", "zeros(NumberOfPorts)", "m", "Height of each port over the bottom")
 + par("Integer", "NumberOfMeasuringPoints", "1", "", "Number of measuring points M") + par("Real", "MeasuringPointHeights[NumberOfMeasuringPoints]", "zeros(NumberOfMeasuringPoints)", "m", "Height of each measuring point over the bottom")
@@ -2580,8 +2580,8 @@ parts["Reactors"] = ('"Reactors"', [
 + par("Real", "TemperatureStart", "20.0", "degC", "Initial temperature") + par("Real", "PressureStart", "1.0", "bar", "Initial pressure of its gas cushion") + par("Real", "LevelStart", "20.0", "%", "Initial level")
 + par("Real", "xA_Start", "0.0", "kg/kg", "Initial mass fraction of A") + par("Real", "xB_Start", "0.0", "kg/kg", "Initial mass fraction of B") + par("Real", "xC_Start", "0.0", "kg/kg", "Initial mass fraction of C") + par("Real", "xD_Start", "0.0", "kg/kg", "Initial mass fraction of D") + par("Real", "xI_Start", "1.0", "kg/kg", "Initial mass fraction of I (inert)")
 + par("Real", "FreeboardPercent", "5.0", "%", "Part of the volume it does not fill") + par("Real", "HeelPercent", "0.5", "%", "Part of the volume that stays when it runs empty")
-+ '''      Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __nomosim(along = "PortHeights/Height"));
-      Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __nomosim(along = "MeasuringPointHeights/Height"));
++ '''      Modelica.Fluid.Interfaces.FluidPort_b N[NumberOfPorts](redeclare each package Medium = Medium) "Ports, at their heights" annotation(Placement(transformation(extent = {{-100, -90}, {-80, 90}})), __fabelica(along = "PortHeights/Height"));
+      Interfaces.MeasureOut M[NumberOfMeasuringPoints] "Measuring points, at their heights" annotation(Placement(transformation(extent = {{80, -90}, {100, 90}})), __fabelica(along = "MeasuringPointHeights/Height"));
 ''' + rin("Q", "{{-10, -120}, {10, -100}}", "kW", "Heat flow into the liquid in kW", start="0", rot=90) + rin("CatalystActivity", "{{-60, 100}, {-40, 120}}", "%", "Activity of the catalyst 0..100 %", start="100", rot=-90) + '''      Real level(unit = "m") = tank.level "Level";
       Real T(unit = "degC") = tank.T "Temperature";
       Real p_gas(unit = "bar") = tank.p_gas "Pressure of its gas cushion";
@@ -2590,13 +2590,13 @@ parts["Reactors"] = ('"Reactors"', [
       Real xC(unit = "kg/kg") = tank.X[3] "Mass fraction of C";
       Real xD(unit = "kg/kg") = tank.X[4] "Mass fraction of D";
       Real xI(unit = "kg/kg") = tank.X[5] "Mass fraction of I";
-      Real r(unit = "kg/(m3.s)") = RateConstant*xA*xB*exp(-ActivationEnergy/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) - RateConstantBack*xC*(if d > 0 then xD else 1)*exp(-ActivationEnergyBack/(R*max(T, 0.1)))*Nomosim.Internal.lim(CatalystActivity/100, 0, 1) "Reaction rate: A converted per volume (the temperature in degC)";
+      Real r(unit = "kg/(m3.s)") = RateConstant*xA*xB*exp(-ActivationEnergy/(R*max(T, 0.1)))*Fabelica.Internal.lim(CatalystActivity/100, 0, 1) - RateConstantBack*xC*(if d > 0 then xD else 1)*exp(-ActivationEnergyBack/(R*max(T, 0.1)))*Fabelica.Internal.lim(CatalystActivity/100, 0, 1) "Reaction rate: A converted per volume (the temperature in degC)";
       Real Q_reaction(unit = "kW") = -ReactionEnthalpy*r*tank.V_liquid "Heat of its reaction";
     protected
       constant Real R = 8.314 "Gas constant of the rate";
-      parameter Real a = if Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 1 "B per A";
-      parameter Real c = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_2C or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_2C then 2 else 1 "C per A";
-      parameter Real d = if Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_CD or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_CD then 1 elseif Reaction == Nomosim.Process.Reactors.ReactionScheme.AB_C2D or Reaction == Nomosim.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 0 "D per A";
+      parameter Real a = if Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_2C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_CD or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 1 "B per A";
+      parameter Real c = if Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_2C or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_2C then 2 else 1 "C per A";
+      parameter Real d = if Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_CD or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_CD then 1 elseif Reaction == Fabelica.Process.Reactors.ReactionScheme.AB_C2D or Reaction == Fabelica.Process.Reactors.ReactionScheme.A2B_C2D then 2 else 0 "D per A";
       // (reactants of one molar mass, products of another: per kg of A, a kg of B; (1 + a)/(c + d) kg per mol share of C and D)
       Vessels.StorageTank tank(redeclare package Medium = Medium, Volume = Volume, ShellLength = Height, Closed = true, PressureStart = PressureStart, NumberOfPorts = NumberOfPorts, PortHeights = PortHeights, NumberOfMeasuringPoints = NumberOfMeasuringPoints, MeasuringPointHeights = MeasuringPointHeights, LevelStart = LevelStart, TemperatureStart = TemperatureStart, XStart = {xA_Start, xB_Start, xC_Start, xD_Start, xI_Start}, FreeboardPercent = FreeboardPercent, HeelPercent = HeelPercent,
         mXi_source = {-1, -a, c*(1 + a)/(c + d), d*(1 + a)/(c + d), 0}*r*tank.V_liquid, Q_inner = Q_reaction) "Its vessel";
@@ -2619,7 +2619,7 @@ parts["Reactors"] = ('"Reactors"', [
 
 parts["Separators"][1].append(
 '''    model Column "Distillation column, shortcut: the feed F (LiquidMixture: A, B, C, D, I) split into distillate D and bottoms B, each component by its boiling point: A the light key (BoilingPointLight), B the heavy key (BoilingPointHeavy), C, D and I at theirs (BoilingPointsOther) between or beyond them; the keys' separation factor from the operating point (DesignDistillateFraction, DesignBottomsFraction) after Fenske, sharper with more reflux, each other component's the keys' to the power of where its boiling point lies; its boil-up from the reboiler's duty (steam HeatingIn to HeatingOut), condensed (cooling water CoolingIn to CoolingOut) into the reflux vessel as far as its condenser can: a component boiling below its cooling water + MinTemperatureDifference is not, nor what its area cannot take; that leaves at I and, where I takes nothing, stays in the reflux vessel; reflux by its pump (RefluxSpeed) and valve (RefluxPosition); temperatures from the composition and the boiling points"
-      replaceable package Medium = Nomosim.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium of the column: a mixture, A its light boiler (set by the net's NetMedium)";
+      replaceable package Medium = Fabelica.Media.LiquidMixture constrainedby Modelica.Media.Interfaces.PartialMixtureMedium "Medium of the column: a mixture, A its light boiler (set by the net's NetMedium)";
       replaceable package Medium_CW = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Cooling water of its condenser (set by its net)";
       replaceable package Medium_ST = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Heating medium of its reboiler (set by its net; constant-property water by default: hot water up to 130 degC)";
 ''' + par("Real", "Diameter", "2", "m", "Diameter of the column") + par("Integer", "Trays", "10", "", "Number of trays") + par("Integer", "FeedTray", "5", "", "Feed tray")
@@ -2695,8 +2695,8 @@ parts["Separators"][1].append(
       Internal.KvResistance back(redeclare package Medium = Medium, Kv = 1e-6 + 100*Modelica.Fluid.Utilities.regStep(back.dp, 1, 0, 100)) "A check valve: what I does not take into the reflux vessel";
       Modelica.Fluid.Sources.MassFlowSource_T down(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true, use_T_in = true, use_X_in = true) "Its liquid down";
       Modelica.Fluid.Sources.MassFlowSource_T boilUp(redeclare package Medium = Medium, nPorts = 1, use_m_flow_in = true) "What its reboiler evaporates";
-      Internal.PumpCurve pump(redeclare package Medium = Medium, n = Nomosim.Internal.lim(RefluxSpeed/100, 0, 1), dp0 = RefluxZeroFlowHead*1e5, k = (RefluxZeroFlowHead - RefluxNominalPressure)*1e5/RefluxNominalMassflow^2, k0 = 1e12) "Its reflux pump";
-      Internal.KvResistance valve(redeclare package Medium = Medium, Kv = max(1e-6, RefluxKvs*Nomosim.Internal.lim(RefluxPosition/100, 0, 1))) "Its reflux valve";
+      Internal.PumpCurve pump(redeclare package Medium = Medium, n = Fabelica.Internal.lim(RefluxSpeed/100, 0, 1), dp0 = RefluxZeroFlowHead*1e5, k = (RefluxZeroFlowHead - RefluxNominalPressure)*1e5/RefluxNominalMassflow^2, k0 = 1e12) "Its reflux pump";
+      Internal.KvResistance valve(redeclare package Medium = Medium, Kv = max(1e-6, RefluxKvs*Fabelica.Internal.lim(RefluxPosition/100, 0, 1))) "Its reflux valve";
       Internal.KvResistance cwIn(redeclare package Medium = Medium_CW, Kv = CoolingKvs);
       Modelica.Fluid.Vessels.ClosedVolume cooling(redeclare package Medium = Medium_CW, V = 0.5, nPorts = 2, use_portsData = false, use_HeatTransfer = true, energyDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial, massDynamics = Modelica.Fluid.Types.Dynamics.DynamicFreeInitial) "Its condenser's cooling side";
       Modelica.Thermal.HeatTransfer.Sources.PrescribedHeatFlow toCooling;
@@ -2765,9 +2765,9 @@ parts["Separators"][1].append(
            text("{{-40, -60}, {40, -90}}", None, BLUE, 'String(xD, format = ".2f")'), name("{{-150, 165}, {150, 130}}")))
 
 # ---- the package -----------------------------------------------------------------------------
-HEAD = '''package Nomosim "Library for virtual commissioning in six fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+HEAD = '''package Fabelica "Library for virtual commissioning in six fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
-    connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __nomosim(placedWith = "start = 0, min = 0, max = 100"));
+    connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
     connector BooleanInput = input Boolean "Binary signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {124, 58, 237}, fillPattern = FillPattern.Solid)}));
     connector BooleanOutput = output Boolean "Binary signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {124, 58, 237}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -2793,7 +2793,7 @@ HEAD = '''package Nomosim "Library for virtual commissioning in six fields: the 
   end Interfaces;
 
   package Internal "What the components are made of"
-    constant Boolean CutDeadTimes = false "nomosim sets it for a linearization's compile: every DeadTime is cut open there (it gives what leaves one, lin__w, and reads what enters it, lin__z)";
+    constant Boolean CutDeadTimes = false "fabelica sets it for a linearization's compile: every DeadTime is cut open there (it gives what leaves one, lin__w, and reads what enters it, lin__z)";
     model KvResistance "A flow coefficient Kv in m3/h between two ports (VDI/VDE 2173): m_flow = Kv/3600*sqrt(rho*dp/100), regularized below 100 Pa; rho upstream"
       extends Modelica.Fluid.Interfaces.PartialTwoPortTransport(redeclare replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater);
       input Real Kv(unit = "m3/h") "Flow coefficient";
@@ -3179,7 +3179,7 @@ def reacting_vessel():
     # (indented as Internal's classes)
     return "\n".join(l[2:] if l.startswith("  ") else l for l in body.splitlines()) + "\n    end PartialReactingVessel;\n\n"
 # Refrigeration ----------------------------------------------------------------------------------
-# Refrigerants (Nomosim.Media.R134a, R410A) and the parts of a heat pump's or chiller's cycle: an evaporator
+# Refrigerants (Fabelica.Media.R134a, R410A) and the parts of a heat pump's or chiller's cycle: an evaporator
 # and a condenser in cells, a displacement compressor, superheat and subcooling indicators; its
 # expansion valve a Valves.ControlValve.
 # The medium's fits (scripts/r134a_fit.py, to CoolProp's R134a; t in degC, p in bar, kJ/kg, kJ/(kg.K)):
@@ -3441,27 +3441,27 @@ def refrigerant(R, lo=0.5, hi=30, tlo=-40, thi=80):
       end saturationPressure;
       redeclare function extends bubbleEnthalpy
       algorithm
-        hl := Nomosim.Media.R134a.hl(sat.Tsat - 273.15);
+        hl := Fabelica.Media.R134a.hl(sat.Tsat - 273.15);
       end bubbleEnthalpy;
       redeclare function extends dewEnthalpy
       algorithm
-        hv := Nomosim.Media.R134a.hv(sat.Tsat - 273.15);
+        hv := Fabelica.Media.R134a.hv(sat.Tsat - 273.15);
       end dewEnthalpy;
       redeclare function extends bubbleEntropy
       algorithm
-        sl := Nomosim.Media.R134a.sl(sat.Tsat - 273.15);
+        sl := Fabelica.Media.R134a.sl(sat.Tsat - 273.15);
       end bubbleEntropy;
       redeclare function extends dewEntropy
       algorithm
-        sv := Nomosim.Media.R134a.sv(sat.Tsat - 273.15);
+        sv := Fabelica.Media.R134a.sv(sat.Tsat - 273.15);
       end dewEntropy;
       redeclare function extends bubbleDensity
       algorithm
-        dl := Nomosim.Media.R134a.dl(sat.Tsat - 273.15);
+        dl := Fabelica.Media.R134a.dl(sat.Tsat - 273.15);
       end bubbleDensity;
       redeclare function extends dewDensity
       algorithm
-        dv := Nomosim.Media.R134a.dv(sat.Tsat - 273.15);
+        dv := Fabelica.Media.R134a.dv(sat.Tsat - 273.15);
       end dewDensity;
     end R134a;
 ''' % (g(R['hl'][0]), g(R['hl'][1]), g(R['hl'][1]), g(2*R['hl'][2]), g(3*R['hl'][3]), g(R['A']), g(R['B']), g(R['C']), g(R['A']), g(R['B']), g(R['C']))).replace("@muvs", g(R['muvs'][0])).replace("@tlo", g(tlo)).replace("@thi", g(thi))
@@ -3474,7 +3474,7 @@ MEDIA_R410A = refrigerant(R410A, 2.6, 40, -30, 60).replace(R134A_HEAD, '''    pa
       constant Modelica.Media.Interfaces.Types.TwoPhase.FluidConstants[1] r410aConstants(each chemicalFormula = "CH2F2 + CHF2CF3", each structureFormula = "difluoromethane and pentafluoroethane, 50/50 %% by mass", each iupacName = "R410A", each casRegistryNumber = "75-10-5 + 354-33-6",
         each molarMass = 0.0725854, each criticalMolarVolume = 0.0725854/459.03, each criticalTemperature = 344.494, each criticalPressure = 4.9012e6, each triplePointTemperature = 200, each triplePointPressure = 29160,
         each meltingPoint = 200, each normalBoilingPoint = 221.708, each acentricFactor = 0.296, each dipoleMoment = 0, each hasCriticalData = true);
-''' % ()).replace("a net of R134a", "a net of R410A").replace("MM = 0.102032;", "MM = 0.0725854;").replace("Nomosim.Media.R134a.", "Nomosim.Media.R410A.").replace("    end R134a;", "    end R410A;")
+''' % ()).replace("a net of R134a", "a net of R410A").replace("MM = 0.102032;", "MM = 0.0725854;").replace("Fabelica.Media.R134a.", "Fabelica.Media.R410A.").replace("    end R134a;", "    end R410A;")
 # (R134a's text made R410A's: none of it left, else Media had two R134a)
 assert "package R134a" not in MEDIA_R410A and "end R134a;" not in MEDIA_R410A and "Media.R134a." not in MEDIA_R410A, "R410A: R134a's text not replaced"
 MEDIA = MEDIA.replace("  end Media;\n", MEDIA_R134A + MEDIA_R410A + "  end Media;\n")
@@ -3513,12 +3513,12 @@ RADIATOR_EXCESS = '''    function radiatorExcess "A radiator's reference excess 
     end radiatorExcess;
 '''
 HEAD = HEAD.replace("  end Internal;\n", RADIATOR_EXCESS + "  end Internal;\n", 1)
-REFRIG = '      replaceable package Medium = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by the net\'s NetMedium)";\n'
+REFRIG = '      replaceable package Medium = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by the net\'s NetMedium)";\n'
 NO_X = ''.join('      %s.%s_outflow = inStream(%s.%s_outflow);\n' % (a, k, b, k) for a, b in [("@1", "@2"), ("@2", "@1")] for k in ("Xi", "C"))
 def refrigerant_hx(cls, desc, sign, outlet, ports, q_out, graphics, A, K, Ks, p0, h0, T0):
     """Both sides in Nodes cells, in counterflow: refrigerant cell i (from P1) against service cell Nodes + 1 - i (from S1)."""
     return ('''    model %s "%s"
-      replaceable package Medium_1 = Nomosim.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
+      replaceable package Medium_1 = Fabelica.Media.R134a constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Refrigerant (set by its net)";
       replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side: water, brine (set by its net)";
 ''' % (cls, desc) + par("Integer", "Nodes", "20", "", "Cells of each side") + par("Real", "Area", A, "m2", "Exchange area") + par("Real", "K", K, "W/(m2.K)", "Heat transfer coefficient where the refrigerant boils or condenses") + par("Real", "KSinglePhase", Ks, "W/(m2.K)", "Heat transfer coefficient where it is vapour or liquid")
     + par("Real", "VolumeP", "2", "l", "Volume of the refrigerant side") + par("Real", "VolumeS", "5", "l", "Volume of the service side") + par("Real", "ServiceKvs", "10", "m3/h", "Flow coefficient of the service side")
@@ -3608,7 +3608,7 @@ def sh_indicator(cls, what, expr):
       %s;
     end %s;
 ''' % (expr[0], bubble("TDI", 'String(PV, format = ".1f") + " K"'), cls))
-parts["Refrigeration"] = ('"Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Nomosim.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve)"', [
+parts["Refrigeration"] = ('"Refrigeration and heat pump cycles: evaporator, compressor, condenser (their refrigerant Fabelica.Media.R134a or R410A, as the NetMedium sets it; the expansion valve a Valves.ControlValve)"', [
     refrigerant_hx("Evaporator", "Evaporator of a refrigeration cycle: the refrigerant from P1 (below) to P2 (above) boils and is superheated by the service side (water, brine) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K boiling, KSinglePhase superheated) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it takes up",
                    "", ("Superheat", "T[Nodes] - TSat", "Superheat at its outlet"),
                    [("P1", "a", 1, "Refrigerant in", "{{-10, -110}, {10, -90}}"), ("P2", "b", 1, "Refrigerant out", "{{-10, 90}, {10, 110}}"), ("S1", "a", 2, "Service side in", "{{-70, 40}, {-50, 60}}"), ("S2", "b", 2, "Service side out", "{{-70, -60}, {-50, -40}}")],
@@ -3637,7 +3637,7 @@ parts["Refrigeration"] = ('"Refrigeration and heat pump cycles: evaporator, comp
       inlet = Medium.setState_phX(A.p, inStream(A.h_outflow));
       outlet = Medium.setState_phX(B.p, B.h_outflow);
       A.m_flow + B.m_flow = 0;
-      A.m_flow = Nomosim.Internal.lim(Speed/100, 0, 1)*NominalVolumeFlow/3600*VolumetricEfficiency*Medium.density(inlet);
+      A.m_flow = Fabelica.Internal.lim(Speed/100, 0, 1)*NominalVolumeFlow/3600*VolumetricEfficiency*Medium.density(inlet);
       h_is*1000 = Medium.isentropicEnthalpy(B.p, inlet);
       B.h_outflow = inStream(A.h_outflow) + noEvent(max(h_is*1000 - inStream(A.h_outflow), 0))/max(Efficiency/100, 0.01); // (no work back from a lower pressure at B: it is no turbine)
       A.h_outflow = inStream(B.h_outflow);
@@ -3656,13 +3656,13 @@ MEDIA_X = 'X = %s'
 
 
 # Previews ---------------------------------------------------------------------------------------
-# The component library's short experiments (nomosim's catalog draws them): `Previews.<Class>` for
-# a part's class `<Class>`, what it draws in its __nomosim(preview(...)): title, axes, curves as
+# The component library's short experiments (fabelica's catalog draws them): `Previews.<Class>` for
+# a part's class `<Class>`, what it draws in its __fabelica(preview(...)): title, axes, curves as
 # "label: x, y" (expressions of its variables, as a plot's traces). Not parts: the library hides them.
 W = "Modelica.Media.Water.ConstantPropertyLiquidWater"
 def preview(cls, desc, body, eqs, stop, dt, title, x, y, curves):
     return ("    model %s \"%s\"\n      inner Modelica.Fluid.System system;\n%s    equation\n%s"
-            "      annotation(experiment(StopTime = %s, Interval = %s), __nomosim(preview(title = \"%s\", x = \"%s\", y = \"%s\", curves = {%s})));\n    end %s;\n"
+            "      annotation(experiment(StopTime = %s, Interval = %s), __fabelica(preview(title = \"%s\", x = \"%s\", y = \"%s\", curves = {%s})));\n    end %s;\n"
             % (cls, desc, "".join("      %s;\n" % b for b in body), "".join("      %s;\n" % e for e in eqs), stop, dt, title, x, y, ", ".join('"%s"' % c for c in curves), cls))
 
 def valve_preview(cls):
@@ -3864,9 +3864,9 @@ def frame(n, x, desc, b=False):
     return '      %sInterfaces.Frame_%s %s "%s" annotation(Placement(transformation(extent = {{%s, -72}, {%s, -48}})));\n' % (MB, "b" if b else "a", n, desc, fmt(x - 12), fmt(x + 12))
 def look(ic, cls, parts=None):
     """The icon's annotation with the class's look: Resources/Handling/<cls>.scad, its parts at their frames."""
-    at = 'file = "modelica://Nomosim/Resources/Handling/%s.scad"' % cls
+    at = 'file = "modelica://Fabelica/Resources/Handling/%s.scad"' % cls
     # (z up, as OpenSCAD's: a look of the class alone stands so)
-    return ic[:-1] + ", __nomosim(shape3d(%s%s, up = {0, 0, 1})))" % (at, ", parts = {%s}" % ", ".join(parts) if parts else "")
+    return ic[:-1] + ", __fabelica(shape3d(%s%s, up = {0, 0, 1})))" % (at, ", parts = {%s}" % ", ".join(parts) if parts else "")
 def part(frame, density=None): return 'Part(name = "%s", frame = "%s"%s)' % (frame, frame, ", density = %s" % density if density else "")
 # (a drive's way at a steady speed, held at its ends: x from 0 to `to` while `on`, back while not)
 def steady(x, on, to, t_on, t_off):
@@ -4141,9 +4141,9 @@ for pkg, (desc, classes) in parts.items():
     elif group not in grouped:
         grouped.add(group)
         out += "\n  package %s %s\n" % (group, GROUPS[group][0]) + "\n".join(deeper(package(m, *parts[m])).lstrip("\n") for m in GROUPS[group][1]) + "  end %s;\n" % group
-# (its version is nomosim's: what a diagram's `uses` annotation names, and the libraries' list shows)
+# (its version is fabelica's: what a diagram's `uses` annotation names, and the libraries' list shows)
 VERSION = __import__("json").load(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "..", "src-tauri", "tauri.conf.json")))["version"]
-out += '  annotation(version = "%s", uses(Modelica(version = "4.1.0")));\nend Nomosim;\n' % VERSION
+out += '  annotation(version = "%s", uses(Modelica(version = "4.1.0")));\nend Fabelica;\n' % VERSION
 # (an array's unit for each of its elements, as Modelica asks: `PortHeights[N](each unit = "m")`)
 out = re.sub(r'(\[[^\]\n]*\])\(unit = "', r'\1(each unit = "', out)
 open(OUT, "w").write(out)

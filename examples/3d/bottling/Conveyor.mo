@@ -7,5 +7,5 @@ equation
   // (a look only, as Visualizers.FixedShape: no force, no torque)
   frame_a.f = zeros(3);
   frame_a.t = zeros(3);
-  annotation(__nomosim(shape3d(file = "Conveyor.scad", up = {0, 0, 1})), Icon(graphics = {Rectangle(extent = {{-100, 20}, {100, -20}}, lineColor = {0, 0, 0}, fillColor = {200, 200, 200}, fillPattern = FillPattern.Solid), Text(extent = {{-100, 70}, {100, 30}}, textString = "%name")}));
+  annotation(__fabelica(shape3d(file = "Conveyor.scad", up = {0, 0, 1})), Icon(graphics = {Rectangle(extent = {{-100, 20}, {100, -20}}, lineColor = {0, 0, 0}, fillColor = {200, 200, 200}, fillPattern = FillPattern.Solid), Text(extent = {{-100, 70}, {100, 30}}, textString = "%name")}));
 end Conveyor;

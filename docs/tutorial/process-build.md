@@ -8,13 +8,13 @@ Click **New Modelica diagram** on the start page. You get an empty model in **De
 
 ## Place the parts
 
-![The quick search open where the diagram was double-clicked: "control valve" typed, the Nomosim library's ControlValve first, with its icon](../img/process-build/02-quick.png)
+![The quick search open where the diagram was double-clicked: "control valve" typed, the Fabelica library's ControlValve first, with its icon](../img/process-build/02-quick.png)
 
 Double-click an empty spot on the left of the diagram. A search opens right there. Type `pressure boundary` and press ++enter++: a PressureBoundary, a boundary of the plant at a fixed pressure and temperature, lands where you clicked. Double-click to its right, type `control valve` and press ++enter++. The search ranks a class's own name first, so a few letters are enough: `cv` finds the ControlValve too.
 
 ![The parts placed: a PressureBoundary, a control valve, a storage tank, a second control valve, a second PressureBoundary turned to face left, and a NetMedium](../img/process-build/03-placed.png)
 
-Place a **storage tank** to the right of the valve, a second **control valve** below and to the right of the tank, a second **pressure boundary** for the outlet, and a **net medium** below the outlet. To turn the outlet's PressureBoundary to face the line, select it and press ++ctrl+e++ (mirror). The NetMedium sets the medium of the fluid net it is connected to; its default is water. nomosim names each part after its class: pressureBoundary1, controlValve1, storageTank1, and so on.
+Place a **storage tank** to the right of the valve, a second **control valve** below and to the right of the tank, a second **pressure boundary** for the outlet, and a **net medium** below the outlet. To turn the outlet's PressureBoundary to face the line, select it and press ++ctrl+e++ (mirror). The NetMedium sets the medium of the fluid net it is connected to; its default is water. fabelica names each part after its class: pressureBoundary1, controlValve1, storageTank1, and so on.
 
 !!! tip "Other ways to place a part"
     ++p++ opens the Component Library, where every class shows its icon, its connectors, its parameters and, for many, what it does. You can also drag a class from the Library panel onto the diagram. See [Place components](../how-to/place-components.md).
@@ -47,7 +47,7 @@ A valve's **Position** is an input. Left unconnected it takes the value you give
 
 Click an empty spot and set the model's **StopTime** to `600` seconds. Switch to **Simulate** and click **Run**. In the **Model · Variables** tree, open storageTank1 and tick **level**. The tank fills: the feed at 60 % brings in more than the outlet at 40 % can take, until the tank spills at 95 % of its height.
 
-Before a run nomosim checks the diagram: if a part is marked with a red **!**, point at it to read what is wrong, such as two media in one net.
+Before a run fabelica checks the diagram: if a part is marked with a red **!**, point at it to read what is wrong, such as two media in one net.
 
 ## What you have done
 

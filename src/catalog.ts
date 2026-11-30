@@ -66,7 +66,7 @@ export type MoClass = [string, string, string];
 
 /** The MSL's parts a machine in 3D is mostly made of (MultiBody's, and the 1D drives of a joint's
  *  axis): a package of their own at the top of the library, `MULTIBODY_PACKAGE`, and ranked in a
- *  search as the Nomosim library's, not among the MSL's thousands. */
+ *  search as the Fabelica library's, not among the MSL's thousands. */
 export const MULTIBODY_PACKAGE = "MultiBody 3D";
 const MB: [string, string[]][] = [
   ["Bodies", ["MultiBody.World", "MultiBody.Parts.Body", "MultiBody.Parts.BodyBox", "MultiBody.Parts.BodyCylinder", "MultiBody.Parts.BodyShape", "MultiBody.Parts.PointMass", "MultiBody.Parts.Fixed", "MultiBody.Parts.FixedTranslation", "MultiBody.Parts.FixedRotation"]],
@@ -88,7 +88,7 @@ function wordStart(own: string, w: string) {
 
 /** The classes `q` finds, best first: each of its words in the class's own name (exactly, at its
  *  start, at a word of it or its initials, inside it), in its package's path or in its description;
- *  a library's base classes after the rest; then those used last, the Nomosim library's, the folder's and
+ *  a library's base classes after the rest; then those used last, the Fabelica library's, the folder's and
  *  the common MultiBody parts before the MSL's, the shorter name. No `q`:
  *  those used last. */
 export function rankClasses(q: string, all: MoClass[], recent: string[] = [], max = Infinity): MoClass[] {

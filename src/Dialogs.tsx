@@ -344,7 +344,7 @@ function PartsDialog({ replace, kind0, libraries }: { replace?: number; kind0?: 
   const pick = async (e = cur) => {
     if (!e) return row && toggle(row); // (a group: Enter opens or closes it)
     if (!e.symbol) return; // a model type without a symbol (switch, core ...): stay open
-    if (isSymbolDoc(useS.getState().path) && replace == null) return void message("A symbol holds no parts: open a schematic to place one.", { title: "nomosim" });
+    if (isSymbolDoc(useS.getState().path) && replace == null) return void message("A symbol holds no parts: open a schematic to place one.", { title: "fabelica" });
     try {
       localStorage.setItem(RECENT, JSON.stringify(remember(readRecent(), e))); // (those not shown now kept: a library switched on again)
     } catch { /* (no storage: no list) */ }
@@ -387,7 +387,7 @@ function PartsDialog({ replace, kind0, libraries }: { replace?: number; kind0?: 
       {srcs && !srcs.some((s) => s.enabled) && (
         <div className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface-panel p-2 text-xs text-text-secondary">
           <span className="min-w-0 flex-1">
-            No model library in use: besides the symbols, only nomosim's default models (1N4148, 2N3904, 2N3906, switches) are here.
+            No model library in use: besides the symbols, only fabelica's default models (1N4148, 2N3904, 2N3906, switches) are here.
             {srcs.length > 0 && ` Listed but switched off: ${[...new Set(srcs.map((s) => s.name))].join(", ")}. Switch them on under Libraries… (their own license terms apply).`}
           </span>
           {!srcs.some((s) => /micro-cap/i.test(s.name)) && <Button type="button" size="sm" onClick={() => setUp("microcap")}>Micro-Cap 12 from mc12cd.zip…</Button>}
@@ -853,7 +853,7 @@ function CouplingSignals({ c, nodes, setNodes }: { c: Coupling; nodes: Record<st
   );
 }
 
-/** A Modelica run's coupling: off, nomosim as an OPC UA server, as a client of a PLC, or PROFINET
+/** A Modelica run's coupling: off, fabelica as an OPC UA server, as a client of a PLC, or PROFINET
  *  (the stations of a pn-device-sim). */
 function CouplingDialog() {
   const [c, setC] = useState(useS.getState().coupling);
@@ -866,11 +866,11 @@ function CouplingDialog() {
     : c.mode === "profinet" && !pnAddress(c.pn?.trim() ?? "") ? "an address like http://127.0.0.1:8099" : undefined;
   return (
     <Modal title="Coupling" wide="xl" onSubmit={() => !bad && (setCoupling({ ...c, port, url: c.url.trim(), template: c.template.trim(), nodes: trimmed(nodes), pn: c.pn?.trim(), channels: trimmed(channels) }), close())}>
-      <Field label="Mode" hint={c.mode === "server" ? "a PLC, a PLC simulator or an HMI connects to nomosim; the signals are ns=2;s=<name>" : c.mode === "client" ? "nomosim connects to the PLC's server: reads the model's inputs from it and writes the model's outputs to it, every 100 ms" : c.mode === "profinet" ? "the PLC's IO devices are stations of a pn-device-sim (run on its own); nomosim reads their outputs into the model's inputs and sets their inputs to the model's outputs, every 50 ms" : "a run is not coupled"}>
+      <Field label="Mode" hint={c.mode === "server" ? "a PLC, a PLC simulator or an HMI connects to fabelica; the signals are ns=2;s=<name>" : c.mode === "client" ? "fabelica connects to the PLC's server: reads the model's inputs from it and writes the model's outputs to it, every 100 ms" : c.mode === "profinet" ? "the PLC's IO devices are stations of a pn-device-sim (run on its own); fabelica reads their outputs into the model's inputs and sets their inputs to the model's outputs, every 50 ms" : "a run is not coupled"}>
         <select className={FIELD} value={c.mode} onChange={(e) => setC({ ...c, mode: e.target.value as typeof c.mode })}>
           <option value="off">Off</option>
-          <option value="server">Server: clients connect to nomosim</option>
-          <option value="client">Client: nomosim connects to a PLC</option>
+          <option value="server">Server: clients connect to fabelica</option>
+          <option value="client">Client: fabelica connects to a PLC</option>
           <option value="profinet">PROFINET: stations of a pn-device-sim</option>
         </select>
       </Field>
@@ -885,11 +885,11 @@ function CouplingDialog() {
           <Field label="User" hint={c.mode === "server" ? "a client must log in as this user; empty: anonymous" : "empty: anonymous"}>
             <input className={FIELD} value={c.user ?? ""} onChange={(e) => setC({ ...c, user: e.target.value })} spellCheck={false} autoComplete="off" />
           </Field>
-          <Field label="Password" hint="kept until nomosim quits: in no file">
+          <Field label="Password" hint="kept until fabelica quits: in no file">
             <input type="password" disabled={!c.user} className={FIELD} value={c.password ?? ""} onChange={(e) => setC({ ...c, password: e.target.value })} autoComplete="off" />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-xs text-text"><input type="checkbox" checked={!!c.secure} onChange={(e) => setC({ ...c, secure: e.target.checked })} />{c.mode === "server" ? "Signed and encrypted connections only (Basic256Sha256, nomosim's own certificate)" : "Signed and encrypted (Basic256Sha256)"}; the other side's certificate is trusted as it comes</label>
+        <label className="flex items-center gap-2 text-xs text-text"><input type="checkbox" checked={!!c.secure} onChange={(e) => setC({ ...c, secure: e.target.checked })} />{c.mode === "server" ? "Signed and encrypted connections only (Basic256Sha256, fabelica's own certificate)" : "Signed and encrypted (Basic256Sha256)"}; the other side's certificate is trusted as it comes</label>
         {!!c.user && !c.secure && <p className="text-2xs text-status-danger">Without encryption the password crosses the network readable: turn it on where the PLC can.</p>}
       </>}
       {c.mode === "client" && <>
@@ -901,7 +901,7 @@ function CouplingDialog() {
         <Field label="pn-device-sim address" hint={bad?.startsWith("an address") ? bad : "its page's address; the PLC connects to its stations as to IO devices"}><input className={FIELD} value={c.pn ?? ""} onChange={(e) => setC({ ...c, pn: e.target.value })} spellCheck={false} /></Field>
         <CouplingSignals c={c} nodes={channels} setNodes={setChannels} />
       </>}
-      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: certificates are not checked. The coupling starts with the next run; it is kept in the diagram's folder (nomosim.json).</p>
+      <p className="text-2xs text-text-tertiary">For a simulation on a lab network: certificates are not checked. The coupling starts with the next run; it is kept in the diagram's folder (fabelica.json).</p>
     </Modal>
   );
 }
@@ -1015,7 +1015,7 @@ function SubsystemDialog({ insts }: { insts: string[] }) {
 
 /** Export code: the cycle time it runs at (a PLC task's, a microcontroller's timer), then its folder. */
 function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
-  const [cycle, setCycle] = useState(() => { try { return localStorage.getItem("nomosim:export-cycle") ?? "0.1"; } catch { return "0.1"; } });
+  const [cycle, setCycle] = useState(() => { try { return localStorage.getItem("fabelica:export-cycle") ?? "0.1"; } catch { return "0.1"; } });
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const ts = spiceNum(cycle), bad = ts == null || !(ts > 0) ? "a time above 0, in s" : null;
   const what = target === "c" ? "C (C99: a state struct, its startup and dostep; floats, no malloc)" : target === "st" ? "IEC 61131-3 Structured Text (a FUNCTION_BLOCK; LREAL)"
@@ -1026,7 +1026,7 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
     const path = useS.getState().path;
     const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the code into" });
     if (typeof out !== "string") return setBusy(false);
-    try { localStorage.setItem("nomosim:export-cycle", cycle); } catch { /* (a convenience) */ }
+    try { localStorage.setItem("fabelica:export-cycle", cycle); } catch { /* (a convenience) */ }
     exportCode(target, ts!, out).then((files) => {
       close();
       void message(`${files.map(fileName).join(", ")}: written into ${out}.`, { title: "Code exported" });
@@ -1034,7 +1034,7 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
   };
   return (
     <Modal title={target === "c" ? "Export Code as C" : target === "st" ? "Export Code as Structured Text" : "Export Code as PLCopen XML"} onSubmit={submit}>
-      <p className="text-2xs text-text-secondary">The diagram as {what}, run once a cycle: its connectors the code's inputs and outputs; Nomosim's control and logic blocks as their sampled twins, whatever else continuous discretized (a state an Euler step a cycle, events and time seen once a cycle); its open inputs as their properties give them. Fluid and heat parts are not exported. Files of the same name in the folder are replaced (an earlier export of it).</p>
+      <p className="text-2xs text-text-secondary">The diagram as {what}, run once a cycle: its connectors the code's inputs and outputs; Fabelica's control and logic blocks as their sampled twins, whatever else continuous discretized (a state an Euler step a cycle, events and time seen once a cycle); its open inputs as their properties give them. Fluid and heat parts are not exported. Files of the same name in the folder are replaced (an earlier export of it).</p>
       <p className="text-2xs text-text-secondary">The code comes without warranty: it is not verified or certified, and not made for safety functions. Review and test it before it controls anything.</p>
       <NumField label="Cycle time" value={cycle} set={setCycle} unit="s" autofocus />
       {(bad || err) && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {bad ?? err}</p>}
@@ -1133,17 +1133,17 @@ const HELP: [string, [string, string][]][] = [
     ["⌥⌘[ · ⌥⌘] · ⇧⌘M", "fold · unfold (the toolbar: every annotation) · the problems as a list"],
     ["⌘D · ⌥-drag", "the next occurrence too · a rectangle: cursors on several lines"],
   ]],
-  ["Process diagrams (the Nomosim library)", [
-    ["Nomosim", "the bundled library: process parts on Modelica.Fluid (Process: tanks, valves, pumps, pipes, drum, heat exchanger), heat (Thermal), drives, controllers, interlocks, transmitters (Automation); they connect to the MSL's"],
-    ["Nomosim", "its parameters and signals in plant units (bar, °C, %, m³/h, mm, kW); its drives (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse) take the PLC's commands, their Y to a valve's Position, a pump's Speed"],
-    ["Controllers", "Nomosim.Automation.Control, beside the drives (Automation.Drives): PIDController (output in %, manual, hold, feedforward; DirectActing: the output rises with PV), TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D and 2D"],
-    ["Instrumentation", "Nomosim.Automation.Instrumentation: SensorLag (first or second order: a thermowell), Transmitter (4–20 mA, NE 43: WireBreak, ShortCircuit, Fault; Y held or at an end), Noise (Sigma, Tc, Seed), Quantizer (an analog input's bits); a Fault on a PIDController's Hold keeps its output"],
-    ["Heat", "Nomosim.Thermal: HeatLoss (UA in W/K, TAmbient: a signal or its open value), WallCapacity (a vessel's wall: Mass, cp, UA_inner; TemperatureStart as the tank's), Radiator (EN 442 on its water in Cells cells: Qn at 75/65/20 °C, n), Room (C, UA; T and M), CombustionChamber (a gas line, a Burner's Q); heat as Q in kW, Q_In passes a heater's on"],
-    ["Fittings", "Nomosim.Process.Valves: CheckValve (OpeningPressure, OpeningBand; IsOpen, m_flow; behind a pump it holds a head below its OpeningPressure), PressureReducer (SetPressure absolute, ProportionalBand, Kvs; PressureOut); Nomosim.Process.Fittings.Filter (Kvs, CloggingRate per m³, Clean; dP to a LimitSwitch)"],
-    ["Machine sets", "Nomosim.Process.Pumps.Shaft: a turbine's P to Drive, a compressor's P to Driven, a generator's Load; its Speed in % (Inertia, NominalSpeed) to the compressor's Speed. A compressor's P is the power it takes"],
-    ["Long lines", "Nomosim.Process.Fittings.LongPipe: a liquid line that holds its contents (Length, Diameter in mm, Cells): what enters arrives TransportTime s later (at the present flow, at most TransportTimeMax), UAPerMetre in W/(m·K) lost to TAmbient (Loss in kW), T the outlet's, TP along it"],
-    ["Interlocks", "Nomosim.Automation.Logic: LimitSwitch (with hysteresis), Latch (ResetPriority), OnDelay and OffDelay, Voter2oo3, EdgeDetector (pulses for pulse drives), StepChain (Start, Transition[i], Reset; Step, Active[i], Done); a trip is fail-safe: a permissive latch, the trip on its Reset"],
-    ["NetMedium", "Nomosim.Process.Net.NetMedium in a fluid net: its medium (in its properties) goes into every part of that net"],
+  ["Process diagrams (the Fabelica library)", [
+    ["Fabelica", "the bundled library: process parts on Modelica.Fluid (Process: tanks, valves, pumps, pipes, drum, heat exchanger), heat (Thermal), drives, controllers, interlocks, transmitters (Automation); they connect to the MSL's"],
+    ["Fabelica", "its parameters and signals in plant units (bar, °C, %, m³/h, mm, kW); its drives (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse) take the PLC's commands, their Y to a valve's Position, a pump's Speed"],
+    ["Controllers", "Fabelica.Automation.Control, beside the drives (Automation.Drives): PIDController (output in %, manual, hold, feedforward; DirectActing: the output rises with PV), TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D and 2D"],
+    ["Instrumentation", "Fabelica.Automation.Instrumentation: SensorLag (first or second order: a thermowell), Transmitter (4–20 mA, NE 43: WireBreak, ShortCircuit, Fault; Y held or at an end), Noise (Sigma, Tc, Seed), Quantizer (an analog input's bits); a Fault on a PIDController's Hold keeps its output"],
+    ["Heat", "Fabelica.Thermal: HeatLoss (UA in W/K, TAmbient: a signal or its open value), WallCapacity (a vessel's wall: Mass, cp, UA_inner; TemperatureStart as the tank's), Radiator (EN 442 on its water in Cells cells: Qn at 75/65/20 °C, n), Room (C, UA; T and M), CombustionChamber (a gas line, a Burner's Q); heat as Q in kW, Q_In passes a heater's on"],
+    ["Fittings", "Fabelica.Process.Valves: CheckValve (OpeningPressure, OpeningBand; IsOpen, m_flow; behind a pump it holds a head below its OpeningPressure), PressureReducer (SetPressure absolute, ProportionalBand, Kvs; PressureOut); Fabelica.Process.Fittings.Filter (Kvs, CloggingRate per m³, Clean; dP to a LimitSwitch)"],
+    ["Machine sets", "Fabelica.Process.Pumps.Shaft: a turbine's P to Drive, a compressor's P to Driven, a generator's Load; its Speed in % (Inertia, NominalSpeed) to the compressor's Speed. A compressor's P is the power it takes"],
+    ["Long lines", "Fabelica.Process.Fittings.LongPipe: a liquid line that holds its contents (Length, Diameter in mm, Cells): what enters arrives TransportTime s later (at the present flow, at most TransportTimeMax), UAPerMetre in W/(m·K) lost to TAmbient (Loss in kW), T the outlet's, TP along it"],
+    ["Interlocks", "Fabelica.Automation.Logic: LimitSwitch (with hysteresis), Latch (ResetPriority), OnDelay and OffDelay, Voter2oo3, EdgeDetector (pulses for pulse drives), StepChain (Start, Transition[i], Reset; Step, Active[i], Done); a trip is fail-safe: a permissive latch, the trip on its Reset"],
+    ["NetMedium", "Fabelica.Process.Net.NetMedium in a fluid net: its medium (in its properties) goes into every part of that net"],
     ["system", "a diagram with fluid parts has inner Modelica.Fluid.System system: ambient pressure and temperature, gravity"],
     ["tank", "spills over its height; its outlet closes as it runs dry"],
     ["water and steam", "a net set to IF97 boils (a drum's steam): it runs slower than constant-property water"],
@@ -1152,10 +1152,10 @@ const HELP: [string, [string, string][]][] = [
     ["Open inputs", "a component's input not connected: its value in its properties (a preset, 0.5), none given: 0 or false; no source needed to run, by hand in Real time (its faceplate)"],
     ["Main domain", "the physical domain most of a sheet's connections are of (mostly Fluid) is drawn black or white, as the theme; signals keep their colors"],
     ["Resize", "Design: a selected component's corners: drag them, it grows or shrinks about its centre (tenths); its connections follow, its connectors keep their size"],
-    ["Mixtures", "Nomosim.Media.LiquidMixture: a liquid of A, B, C, D and I; a PressureBoundary feeds its X, a tank starts with its XStart; set it by a NetMedium in the net"],
-    ["Reactor", "Nomosim.Process.Reactors.StirredTankReactor: Reaction A + B > C … A + 2B > C + 2D, first order in each, its catalyst's activity, ReactionEnthalpy as its heat; its liquid a LiquidMixture"],
-    ["Column", "Nomosim.Process.Separators.Column: a shortcut model for all five components: A the light key, B the heavy key, C, D and I by their boiling points (BoilingPointsOther); reflux vessel and sump as tanks, the keys' separation after the operating point (DesignDistillateFraction, DesignBottomsFraction), sharper with more reflux; boil-up from the reboiler's duty; what its condenser cannot condense (boiling below the cooling water + MinTemperatureDifference, or beyond its area) leaves at I, or stays in the reflux vessel when I takes nothing"],
-    ["Checks", "before a run nomosim checks a Modelica diagram itself: one medium per fluid net, a mixture where a part needs one; a part with a problem is marked red (its message on hover), a run stops with it; a failed run's errors mark the parts they name"],
+    ["Mixtures", "Fabelica.Media.LiquidMixture: a liquid of A, B, C, D and I; a PressureBoundary feeds its X, a tank starts with its XStart; set it by a NetMedium in the net"],
+    ["Reactor", "Fabelica.Process.Reactors.StirredTankReactor: Reaction A + B > C … A + 2B > C + 2D, first order in each, its catalyst's activity, ReactionEnthalpy as its heat; its liquid a LiquidMixture"],
+    ["Column", "Fabelica.Process.Separators.Column: a shortcut model for all five components: A the light key, B the heavy key, C, D and I by their boiling points (BoilingPointsOther); reflux vessel and sump as tanks, the keys' separation after the operating point (DesignDistillateFraction, DesignBottomsFraction), sharper with more reflux; boil-up from the reboiler's duty; what its condenser cannot condense (boiling below the cooling water + MinTemperatureDifference, or beyond its area) leaves at I, or stays in the reflux vessel when I takes nothing"],
+    ["Checks", "before a run fabelica checks a Modelica diagram itself: one medium per fluid net, a mixture where a part needs one; a part with a problem is marked red (its message on hover), a run stops with it; a failed run's errors mark the parts they name"],
     ["Component Library", "P (or F2, ⌘K): the classes as a tree of packages, those placed last first; typed words find a class by its name, its package or its description (cv: ControlValve), Enter places the best; the class chosen is drawn with its connectors and parameters, and what it does: a short experiment's curves (a valve's characteristics, a pump's curve, a block's step response), computed once and kept"],
     ["Linear analysis", "right-click a signal's connection for an analysis point (u an input perturbation, y an output measurement, L the loop opened there: its gain and phase margins and the sensitivity peak Ms); in the Linear analysis panel add an open input or any variable; linearize at the run's state now (drive the plant there in Real time), a snapshot, its start, or the steady state; Bode, step, Nyquist, poles and zeros, the modes (which states carry each), the matrices A, B, C, D to copy for MATLAB, Python or Modelica; exact derivatives (rumoca's automatic differentiation), several operating points overlaid"],
     ["Connector names", "in the design every part's connectors are named, small, beside each (above where a connection leaves it): where to connect what; not in Real time nor in an export"],
@@ -1199,7 +1199,7 @@ function HelpDialog() {
         ))}
         <p className="col-span-2 text-2xs text-text-tertiary">
           Tutorials, how-to guides and the reference are in the{" "}
-          <button type="button" className="underline hover:text-text-strong" onClick={() => void invoke("open_manual").catch((e) => message(String(e), { kind: "error" }))}>nomosim manual</button> (Help menu).
+          <button type="button" className="underline hover:text-text-strong" onClick={() => void invoke("open_manual").catch((e) => message(String(e), { kind: "error" }))}>fabelica manual</button> (Help menu).
         </p>
       </div>
     </Modal>
@@ -1228,13 +1228,13 @@ function AboutDialog() {
     </table>
   );
   return (
-    <Modal title="About nomosim" wide="xl" ok="Close" cancel={false} onSubmit={close}>
+    <Modal title="About fabelica" wide="xl" ok="Close" cancel={false} onSubmit={close}>
       <div className="flex max-h-[70vh] flex-col gap-3 overflow-auto pr-1 text-xs">
         <p className="leading-5 text-text-secondary">
-          <span className="font-medium text-text-strong">nomosim {version}</span> is free software under the GNU Affero General
+          <span className="font-medium text-text-strong">fabelica {version}</span> is free software under the GNU Affero General
           Public License v3.0 or later, and comes without warranty of any kind (the license's sections 15 and 16): what a
           simulation shows and what the code export writes is yours to check before anything depends on it. The code it exports is free of the license's conditions (the
-          code export exception, among the license texts). Source code: <span className="select-text font-mono">https://github.com/Fab21-Hochschule-Dusseldorf/nomosim</span>
+          code export exception, among the license texts). Source code: <span className="select-text font-mono">https://github.com/Fab21-Hochschule-Dusseldorf/fabelica</span>
         </p>
         <Button type="button" className="self-start" onClick={() => void checkForUpdate(true)}>Check for updates</Button>
         <h3 className="font-medium text-text-strong">Built with</h3>
@@ -1243,7 +1243,7 @@ function AboutDialog() {
         {table(thirdParty.external)}
         <p className="leading-5 text-text-tertiary">{thirdParty.notice}</p>
         {texts == null ? (
-          <Button type="button" className="self-start" onClick={() => Promise.all([import("../LICENSE?raw"), import("../THIRD-PARTY-LICENSES.txt?raw"), import("../EXPORT-EXCEPTION.md?raw")]).then(([own, third, exported]) => setTexts(`${exported.default}\n\n${"=".repeat(80)}\n\n${third.default}\n\n${"=".repeat(80)}\nnomosim - GNU Affero General Public License v3.0\n${"=".repeat(80)}\n\n${own.default}`))}>
+          <Button type="button" className="self-start" onClick={() => Promise.all([import("../LICENSE?raw"), import("../THIRD-PARTY-LICENSES.txt?raw"), import("../EXPORT-EXCEPTION.md?raw")]).then(([own, third, exported]) => setTexts(`${exported.default}\n\n${"=".repeat(80)}\n\n${third.default}\n\n${"=".repeat(80)}\nfabelica - GNU Affero General Public License v3.0\n${"=".repeat(80)}\n\n${own.default}`))}>
             Show full license texts
           </Button>
         ) : (

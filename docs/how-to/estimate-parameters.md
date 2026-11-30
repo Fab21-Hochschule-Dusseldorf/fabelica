@@ -1,6 +1,6 @@
 # Estimate a diagram's parameters from measured data
 
-Sketch the plant as a diagram whose structure is right but some of whose parameters are not known, a valve's Kvs, a heat transfer coefficient, a measurement's dead time, and let nomosim find them from a test on the plant. The diagram is the model: nomosim simulates it with the test's inputs and moves the unknown parameters until its outputs agree best with the measured ones.
+Sketch the plant as a diagram whose structure is right but some of whose parameters are not known, a valve's Kvs, a heat transfer coefficient, a measurement's dead time, and let fabelica find them from a test on the plant. The diagram is the model: fabelica simulates it with the test's inputs and moves the unknown parameters until its outputs agree best with the measured ones.
 
 ![IdentTank's diagram with ≈ on its two valves and on the measurement's dead time; the feed valve's Properties with Kvs marked ≈, estimated between 5 and 80](../img/identify/01-marked.png)
 
@@ -8,7 +8,7 @@ Sketch the plant as a diagram whose structure is right but some of whose paramet
 
 Select a part and click **≈** beside a parameter in its Properties. Its value now is where the estimate starts; below it, the bounds it is estimated between (a factor of four either way to begin with, a dead time from 0). The part shows ≈ in the diagram. Click ≈ again to hold the parameter at its value.
 
-The marks are kept in the part's annotation, `__nomosim(estimate(Kvs(min = 5, max = 80)))`, which other Modelica tools pass over: the diagram simulates everywhere as before.
+The marks are kept in the part's annotation, `__fabelica(estimate(Kvs(min = 5, max = 80)))`, which other Modelica tools pass over: the diagram simulates everywhere as before.
 
 ## Bring the measured data
 
@@ -28,7 +28,7 @@ Tick **at rest at the first sample** if the plant was in its steady state when t
 
 ![The Identification tab after the fit: v201.Kvs 17.00, v202.Kvs 22.01 and d201.T 8.13 s with their 95 % intervals; the fit of the level 99.6 %, the measured level and the model's before and after over the test](../img/identify/02-fitted.png)
 
-nomosim simulates the diagram with the data's inputs, a run for each guess, and moves the marked parameters between their bounds until its outputs agree best (least squares, Levenberg–Marquardt; each output weighed by its spread). A dead time first: a coarse grid over its bounds, the others fitted a little at each of its points, else a time constant would stand in for it. The runs go on all cores. A small model takes seconds, the examples' tank under a minute; what it is doing shows beside the button.
+fabelica simulates the diagram with the data's inputs, a run for each guess, and moves the marked parameters between their bounds until its outputs agree best (least squares, Levenberg–Marquardt; each output weighed by its spread). A dead time first: a coarse grid over its bounds, the others fitted a little at each of its points, else a time constant would stand in for it. The runs go on all cores. A small model takes seconds, the examples' tank under a minute; what it is doing shows beside the button.
 
 The result:
 
@@ -68,7 +68,7 @@ The same diagram is ready for a test of the level. Mark V2's **Kvs** and the mea
 
 ## What to look at
 
-- **A dead time is known to a sample's time.** An input's change takes effect at the sample that first shows it (exact for a run of nomosim, a source's step as an input set by hand during the run; up to a sample late for a logger's), and a dead time is never estimated below one sample.
+- **A dead time is known to a sample's time.** An input's change takes effect at the sample that first shows it (exact for a run of fabelica, a source's step as an input set by hand during the run; up to a sample late for a logger's), and a dead time is never estimated below one sample.
 - **Large intervals**: two parameters that act alike (a valve's Kvs and the pressure in front of it) cannot both be told from the data. Hold one of them.
 - **Noise** widens the intervals but does not shift the estimates; a test that moves the plant little against its noise tells little.
 - **A wrong structure** shows as a fit that stays well below 100 % and residuals with a pattern: no parameter values make up for a part the plant has and the diagram lacks.

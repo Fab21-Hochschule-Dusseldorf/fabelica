@@ -30,12 +30,12 @@ impl SpiceBlock {
         let mut texts = String::new();
         for (k, p) in self.ins.iter().enumerate() {
             let y = y(k, self.ins.len());
-            s += &format!("  Nomosim.Interfaces.RealInput {} annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", port_name(p), y - 10, y + 10);
+            s += &format!("  Fabelica.Interfaces.RealInput {} annotation(Placement(transformation(extent = {{{{-120, {}}}, {{-100, {}}}}})));\n", port_name(p), y - 10, y + 10);
             texts += &format!(", Text(extent = {{{{-95, {}}}, {{-5, {}}}}}, textString = \"{p}\", horizontalAlignment = TextAlignment.Left)", y + 12, y - 12);
         }
         for (k, p) in self.outs.iter().enumerate() {
             let y = y(k, self.outs.len());
-            s += &format!("  Nomosim.Interfaces.RealOutput {} annotation(Placement(transformation(extent = {{{{100, {}}}, {{120, {}}}}})));\n  Nomosim.Interfaces.RealInput {p}_spice \"from ngspice\";\n", port_name(p), y - 10, y + 10);
+            s += &format!("  Fabelica.Interfaces.RealOutput {} annotation(Placement(transformation(extent = {{{{100, {}}}, {{120, {}}}}})));\n  Fabelica.Interfaces.RealInput {p}_spice \"from ngspice\";\n", port_name(p), y - 10, y + 10);
             texts += &format!(", Text(extent = {{{{5, {}}}, {{95, {}}}}}, textString = \"{p}\", horizontalAlignment = TextAlignment.Right)", y + 12, y - 12);
         }
         s += "equation\n";
@@ -85,7 +85,7 @@ impl SpiceBlock {
 /// source on each input net, a transient to `horizon` (the finest of the blocks' own `.tran`
 /// steps, else `dt`/50).
 pub(super) fn cosim_deck(placed: &[(String, SpiceBlock)], dt: f64, horizon: f64) -> Result<String, String> {
-    let (mut deck, mut done, mut step) = (vec!["* nomosim co-simulation".to_string()], vec![], dt / 50.0);
+    let (mut deck, mut done, mut step) = (vec!["* fabelica co-simulation".to_string()], vec![], dt / 50.0);
     for (_, b) in placed {
         if !done.contains(&b.class) {
             let (sub, own) = b.subckt()?;

@@ -57,17 +57,17 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     Modelica.Blocks.Sources.RealExpression angularVelocityMeasurement(y = pivot.w)
       annotation(Placement(transformation(origin = {70, -10}, extent = {{-10, -10}, {10, 10}})));
 
-    Nomosim.Interfaces.RealInput Voltage(start = 0) "Servo command in V"
+    Fabelica.Interfaces.RealInput Voltage(start = 0) "Servo command in V"
       annotation(Placement(transformation(origin = {-100, -85}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Position "Cart position in m"
+    Fabelica.Interfaces.RealOutput Position "Cart position in m"
       annotation(Placement(transformation(origin = {100, 50}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 60}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Velocity "Cart velocity in m/s"
+    Fabelica.Interfaces.RealOutput Velocity "Cart velocity in m/s"
       annotation(Placement(transformation(origin = {100, 30}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 30}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Angle "Pendulum angle in rad, zero upright"
+    Fabelica.Interfaces.RealOutput Angle "Pendulum angle in rad, zero upright"
       annotation(Placement(transformation(origin = {100, 10}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput AngularVelocity "Pendulum angular speed in rad/s"
+    Fabelica.Interfaces.RealOutput AngularVelocity "Pendulum angular speed in rad/s"
       annotation(Placement(transformation(origin = {100, -10}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -30}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput AppliedForce "The servo's force in N, after the voltage limit, before the cart's friction"
+    Fabelica.Interfaces.RealOutput AppliedForce "The servo's force in N, after the voltage limit, before the cart's friction"
       annotation(Placement(transformation(origin = {100, -30}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -60}, extent = {{-3, -3}, {3, 3}})));
   equation
     connect(world.frame_b, slide.frame_a)
@@ -113,7 +113,7 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
       Rectangle(extent = {{-24, -30}, {24, -10}}, lineColor = {40, 80, 120}, fillColor = {120, 175, 210}, fillPattern = FillPattern.Solid),
       Line(points = {{0, -10}, {0, 70}}, color = {30, 80, 130}, thickness = 2),
       Ellipse(extent = {{-8, 62}, {8, 78}}, fillColor = {30, 80, 130}, fillPattern = FillPattern.Solid)}),
-      __nomosim(shape3d(file = "InvertedPendulum.scad", frames = {"world.frame_b", "slide.frame_b", "pivot.frame_b"})));
+      __fabelica(shape3d(file = "InvertedPendulum.scad", frames = {"world.frame_b", "slide.frame_b", "pivot.frame_b"})));
   end CartPendulum;
 
   block EnergySwingUp "Swings the pendulum up by its energy, E = J w^2/2 + m g l (cos(angle) - 1), toward zero, upright; keeps the cart off the rail's ends"
@@ -125,19 +125,19 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     parameter Real CartVelocityGain(unit = "V.s/m") = 2;
     parameter Modelica.Units.SI.Voltage SwingLimit = 10;
     parameter Modelica.Units.SI.Position SoftTravelLimit = 0.55 "Where the cart is sent back, its position looked ahead by 0.15 s";
-    Nomosim.Interfaces.RealInput Position(start = 0)
+    Fabelica.Interfaces.RealInput Position(start = 0)
       annotation(Placement(transformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Velocity(start = 0)
+    Fabelica.Interfaces.RealInput Velocity(start = 0)
       annotation(Placement(transformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Angle(start = 0)
+    Fabelica.Interfaces.RealInput Angle(start = 0)
       annotation(Placement(transformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput AngularVelocity(start = 0)
+    Fabelica.Interfaces.RealInput AngularVelocity(start = 0)
       annotation(Placement(transformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput TargetPosition(start = 0)
+    Fabelica.Interfaces.RealInput TargetPosition(start = 0)
       annotation(Placement(transformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Voltage
+    Fabelica.Interfaces.RealOutput Voltage
       annotation(Placement(transformation(origin = {100, 40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Energy "Energy relative to upright in J"
+    Fabelica.Interfaces.RealOutput Energy "Energy relative to upright in J"
       annotation(Placement(transformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}})));
   equation
     Energy = 0.5*PivotInertia*AngularVelocity^2
@@ -157,17 +157,17 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
   block StateFeedbackCatch "Catches the pendulum near upright: a feedback of the four states (cart position and speed, angle and angular speed), the gains of a 30 ms state feedback for this cart, scaled"
     parameter Real FeedbackScale = 0.65 "Scale of the gains: tuned on this model";
     parameter Real AmplifierGain(unit = "N/V") = 7.5;
-    Nomosim.Interfaces.RealInput Position(start = 0)
+    Fabelica.Interfaces.RealInput Position(start = 0)
       annotation(Placement(transformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Velocity(start = 0)
+    Fabelica.Interfaces.RealInput Velocity(start = 0)
       annotation(Placement(transformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Angle(start = 0)
+    Fabelica.Interfaces.RealInput Angle(start = 0)
       annotation(Placement(transformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput AngularVelocity(start = 0)
+    Fabelica.Interfaces.RealInput AngularVelocity(start = 0)
       annotation(Placement(transformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput TargetPosition(start = 0)
+    Fabelica.Interfaces.RealInput TargetPosition(start = 0)
       annotation(Placement(transformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Voltage "Voltage command before the friction feedforward"
+    Fabelica.Interfaces.RealOutput Voltage "Voltage command before the friction feedforward"
       annotation(Placement(transformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}})));
   equation
     Voltage = FeedbackScale*(61.83*(Position - TargetPosition) + 68.0*Velocity
@@ -180,19 +180,19 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
   end StateFeedbackCatch;
 
   block BalanceSignal "The LinearMPC's one process value: the angle less an angle target that brings the cart back, -0.5 (position - target) - 0.3 velocity"
-    Nomosim.Interfaces.RealInput Position(start = 0)
+    Fabelica.Interfaces.RealInput Position(start = 0)
       annotation(Placement(transformation(origin = {-100, 70}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 70}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Velocity(start = 0)
+    Fabelica.Interfaces.RealInput Velocity(start = 0)
       annotation(Placement(transformation(origin = {-100, 35}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 35}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Angle(start = 0)
+    Fabelica.Interfaces.RealInput Angle(start = 0)
       annotation(Placement(transformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput TargetPosition(start = 0)
+    Fabelica.Interfaces.RealInput TargetPosition(start = 0)
       annotation(Placement(transformation(origin = {-100, -35}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -35}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.BooleanInput BalanceMode
+    Fabelica.Interfaces.BooleanInput BalanceMode
       annotation(Placement(transformation(origin = {-100, -70}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -70}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput PV
+    Fabelica.Interfaces.RealOutput PV
       annotation(Placement(transformation(origin = {100, 40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput AngleTarget
+    Fabelica.Interfaces.RealOutput AngleTarget
       annotation(Placement(transformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}})));
   equation
     AngleTarget = -0.5*(Position - TargetPosition) - 0.3*Velocity;
@@ -208,11 +208,11 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     parameter Real AmplifierGain(unit = "N/V") = 7.5;
     parameter Modelica.Units.SI.Velocity FrictionSmoothingSpeed = 0.01;
     parameter Modelica.Units.SI.Voltage VoltageLimit = 10;
-    Nomosim.Interfaces.RealInput CommandVoltage(start = 0)
+    Fabelica.Interfaces.RealInput CommandVoltage(start = 0)
       annotation(Placement(transformation(origin = {-100, 50}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 50}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Velocity(start = 0)
+    Fabelica.Interfaces.RealInput Velocity(start = 0)
       annotation(Placement(transformation(origin = {-100, -50}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -50}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Voltage
+    Fabelica.Interfaces.RealOutput Voltage
       annotation(Placement(transformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}})));
   equation
     Voltage = max(-VoltageLimit, min(VoltageLimit, CommandVoltage +
@@ -245,34 +245,34 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     parameter Modelica.Units.SI.Position QuietPosition = 0.05;
     parameter Modelica.Units.SI.Velocity QuietVelocity = 0.06;
 
-    Nomosim.Interfaces.RealInput Position(start = 0) "Cart position in m"
+    Fabelica.Interfaces.RealInput Position(start = 0) "Cart position in m"
       annotation(Placement(transformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Velocity(start = 0) "Cart speed in m/s"
+    Fabelica.Interfaces.RealInput Velocity(start = 0) "Cart speed in m/s"
       annotation(Placement(transformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput Angle(start = 0) "Pendulum angle in rad, zero upright"
+    Fabelica.Interfaces.RealInput Angle(start = 0) "Pendulum angle in rad, zero upright"
       annotation(Placement(transformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, 0}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput AngularVelocity(start = 0) "Pendulum speed in rad/s"
+    Fabelica.Interfaces.RealInput AngularVelocity(start = 0) "Pendulum speed in rad/s"
       annotation(Placement(transformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput TargetPosition(start = 0) "Cart position to hold in m"
+    Fabelica.Interfaces.RealInput TargetPosition(start = 0) "Cart position to hold in m"
       annotation(Placement(transformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Voltage "Servo command in V"
+    Fabelica.Interfaces.RealOutput Voltage "Servo command in V"
       annotation(Placement(transformation(origin = {100, 80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealInput SwingCommand(start = 0) "The swing-up's command as sent, in V: SwingVoltage, or a learned controller's correction of it"
+    Fabelica.Interfaces.RealInput SwingCommand(start = 0) "The swing-up's command as sent, in V: SwingVoltage, or a learned controller's correction of it"
       annotation(Placement(transformation(origin = {-100, -100}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {-100, -100}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput SwingVoltage "The swing-up's command in V"
+    Fabelica.Interfaces.RealOutput SwingVoltage "The swing-up's command in V"
       annotation(Placement(transformation(origin = {100, 50}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 50}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput BalanceVoltage "The catch's or the LinearMPC's command in V"
+    Fabelica.Interfaces.RealOutput BalanceVoltage "The catch's or the LinearMPC's command in V"
       annotation(Placement(transformation(origin = {100, 20}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, 20}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput Energy "Pendulum energy relative to upright in J"
+    Fabelica.Interfaces.RealOutput Energy "Pendulum energy relative to upright in J"
       annotation(Placement(transformation(origin = {100, -10}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -10}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput AngleTarget "The angle target that brings the cart back, in rad"
+    Fabelica.Interfaces.RealOutput AngleTarget "The angle target that brings the cart back, in rad"
       annotation(Placement(transformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput BalanceActive "1 while the catch or the LinearMPC holds it"
+    Fabelica.Interfaces.RealOutput BalanceActive "1 while the catch or the LinearMPC holds it"
       annotation(Placement(transformation(origin = {100, -80}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -80}, extent = {{-3, -3}, {3, 3}})));
-    Nomosim.Interfaces.RealOutput LMPCActive "1 while the LinearMPC holds it"
+    Fabelica.Interfaces.RealOutput LMPCActive "1 while the LinearMPC holds it"
       annotation(Placement(transformation(origin = {100, -100}, extent = {{-3, -3}, {3, 3}}), iconTransformation(origin = {100, -100}, extent = {{-3, -3}, {3, 3}})));
 
-    Nomosim.Automation.Predictive.LinearMPC lmpc(
+    Fabelica.Automation.Predictive.LinearMPC lmpc(
       States = 4,
       A = [0, 1, 0, 0;
            0, -1.589667643, -0.650404395, 0.002858974;
@@ -425,23 +425,23 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
     annotation(Placement(transformation(origin = {-55, 20}, extent = {{-22, -22}, {22, 22}})));
   SwingUpAndBalance control "Swing-up, catch, LinearMPC, every 20 ms"
     annotation(Placement(transformation(origin = {55, 20}, extent = {{-25, -25}, {25, 25}})));
-  Nomosim.Automation.Learned.MLPController learned(NIn = 6, H1 = 8, H2 = 8, XScale = {0.5, 1, 1, 1, 5, 3}, ResidualMax = if UseLearned then 2 else 0, YMin = -10, YMax = 10, Ts = 0.02, W1 = {{-0.468068, -0.229871, 1.57145, -0.338273, 1.85061, -1.93933}, {-0.317226, -2.10993, 0.851713, -0.661324, 0.908726, -0.627993}, {2.12753, 0.629753, 0.421156, -2.80028, -2.08935, -0.0181801}, {0.752274, -0.296401, 0.417033, -1.34662, -0.045102, -0.0352575}, {-0.572491, 1.93738, 0.741146, 0.0708335, 0.615983, -1.29753}, {-0.129113, -0.0819528, 1.25868, -1.18869, 0.867286, -1.12532}, {-0.236853, 0.982456, 3.30402, 0.887442, 0.374997, 0.471637}, {-0.626999, -2.13596, -0.0755833, -0.968147, 0.276286, -0.771648}}, B1 = {1.81941, -0.258518, -1.21197, 1.23877, 0.147142, -0.485178, -0.633355, -1.36016}, W2 = {{0.447126, -0.218509, -0.571254, 0.379346, -1.46385, -1.30508, 1.33305, -2.03223}, {-0.643579, 0.143244, 1.76521, -1.90816, 0.989912, -0.142167, -0.767913, -1.96898}, {-0.422687, -0.785669, -1.48737, 1.69826, -2.28664, -0.534357, 0.348663, -2.72217}, {-0.069943, -0.492541, 3.10758, -0.325688, -0.68677, 0.00240517, 1.47011, 0.554613}, {-1.1694, 1.46197, -0.823211, -1.04402, -0.551318, 0.467174, -2.27215, -0.787288}, {-0.725196, 0.996673, -0.019331, 0.359461, 1.01878, -0.740534, 0.0549658, 0.170477}, {1.13436, -0.912077, 0.317519, -0.558961, -0.24879, 0.455128, -2.45658, -0.663425}, {0.450552, 0.897134, 0.143481, -0.52381, -0.329671, -0.840425, 0.192592, 0.682468}}, B2 = {0.65298, 0.494735, 1.5002, -1.38966, 2.14442, 0.699132, -0.300845, 0.035101}, W3 = {1.05838, 1.41049, 2.54128, -1.64385, 0.442581, 0.857888, -1.04928, -0.41385}, B3 = -0.948848) "A learned correction of the swing-up's command, at most 2 V either way: its weights trained by nomosim on this diagram (Learn); it sees the cart's position and speed, the angle's sine and cosine, its speed and the energy"
+  Fabelica.Automation.Learned.MLPController learned(NIn = 6, H1 = 8, H2 = 8, XScale = {0.5, 1, 1, 1, 5, 3}, ResidualMax = if UseLearned then 2 else 0, YMin = -10, YMax = 10, Ts = 0.02, W1 = {{-0.468068, -0.229871, 1.57145, -0.338273, 1.85061, -1.93933}, {-0.317226, -2.10993, 0.851713, -0.661324, 0.908726, -0.627993}, {2.12753, 0.629753, 0.421156, -2.80028, -2.08935, -0.0181801}, {0.752274, -0.296401, 0.417033, -1.34662, -0.045102, -0.0352575}, {-0.572491, 1.93738, 0.741146, 0.0708335, 0.615983, -1.29753}, {-0.129113, -0.0819528, 1.25868, -1.18869, 0.867286, -1.12532}, {-0.236853, 0.982456, 3.30402, 0.887442, 0.374997, 0.471637}, {-0.626999, -2.13596, -0.0755833, -0.968147, 0.276286, -0.771648}}, B1 = {1.81941, -0.258518, -1.21197, 1.23877, 0.147142, -0.485178, -0.633355, -1.36016}, W2 = {{0.447126, -0.218509, -0.571254, 0.379346, -1.46385, -1.30508, 1.33305, -2.03223}, {-0.643579, 0.143244, 1.76521, -1.90816, 0.989912, -0.142167, -0.767913, -1.96898}, {-0.422687, -0.785669, -1.48737, 1.69826, -2.28664, -0.534357, 0.348663, -2.72217}, {-0.069943, -0.492541, 3.10758, -0.325688, -0.68677, 0.00240517, 1.47011, 0.554613}, {-1.1694, 1.46197, -0.823211, -1.04402, -0.551318, 0.467174, -2.27215, -0.787288}, {-0.725196, 0.996673, -0.019331, 0.359461, 1.01878, -0.740534, 0.0549658, 0.170477}, {1.13436, -0.912077, 0.317519, -0.558961, -0.24879, 0.455128, -2.45658, -0.663425}, {0.450552, 0.897134, 0.143481, -0.52381, -0.329671, -0.840425, 0.192592, 0.682468}}, B2 = {0.65298, 0.494735, 1.5002, -1.38966, 2.14442, 0.699132, -0.300845, 0.035101}, W3 = {1.05838, 1.41049, 2.54128, -1.64385, 0.442581, 0.857888, -1.04928, -0.41385}, B3 = -0.948848) "A learned correction of the swing-up's command, at most 2 V either way: its weights trained by fabelica on this diagram (Learn); it sees the cart's position and speed, the angle's sine and cosine, its speed and the energy"
     annotation(Placement(transformation(origin = {20, -100}, extent = {{-20, -12}, {20, 12}})));
   Modelica.Blocks.Math.Sin sinAngle annotation(Placement(transformation(origin = {-30, -88}, extent = {{-6, -6}, {6, 6}})));
   Modelica.Blocks.Math.Cos cosAngle annotation(Placement(transformation(origin = {-30, -108}, extent = {{-6, -6}, {6, 6}})));
   Modelica.Blocks.Sources.Constant target(k = 0) "Cart position to hold in m"
     annotation(Placement(transformation(origin = {-110, -70}, extent = {{-8, -8}, {8, 8}})));
-  Nomosim.Interfaces.RealOutput Position "Cart position in m"
+  Fabelica.Interfaces.RealOutput Position "Cart position in m"
     annotation(Placement(transformation(origin = {100, 80}, extent = {{-3, -3}, {3, 3}})));
-  Nomosim.Interfaces.RealOutput Angle "Pendulum angle in rad, zero upright, pi hanging"
+  Fabelica.Interfaces.RealOutput Angle "Pendulum angle in rad, zero upright, pi hanging"
     annotation(Placement(transformation(origin = {100, 40}, extent = {{-3, -3}, {3, 3}})));
-  Nomosim.Interfaces.RealOutput Voltage "Servo command in V"
+  Fabelica.Interfaces.RealOutput Voltage "Servo command in V"
     annotation(Placement(transformation(origin = {100, 0}, extent = {{-3, -3}, {3, 3}})));
-  Nomosim.Interfaces.RealOutput Energy "Pendulum energy relative to upright in J"
+  Fabelica.Interfaces.RealOutput Energy "Pendulum energy relative to upright in J"
     annotation(Placement(transformation(origin = {100, -40}, extent = {{-3, -3}, {3, 3}})));
-  Nomosim.Interfaces.RealOutput BalanceActive "1 while the catch or the LinearMPC holds it"
+  Fabelica.Interfaces.RealOutput BalanceActive "1 while the catch or the LinearMPC holds it"
     annotation(Placement(transformation(origin = {100, -80}, extent = {{-3, -3}, {3, 3}})));
-  Nomosim.Interfaces.RealOutput LMPCActive "1 while the LinearMPC holds it"
+  Fabelica.Interfaces.RealOutput LMPCActive "1 while the LinearMPC holds it"
     annotation(Placement(transformation(origin = {100, -100}, extent = {{-3, -3}, {3, 3}})));
 equation
   connect(plant.Position, control.Position)

@@ -1,4 +1,4 @@
-// Builds THIRD-PARTY-LICENSES.txt: every third-party component in nomosim with its license text.
+// Builds THIRD-PARTY-LICENSES.txt: every third-party component in fabelica with its license text.
 // Needs cargo-about (`cargo install cargo-about --locked`). Run after changing dependencies:
 //   node scripts/licenses.mjs
 import { execFileSync } from "node:child_process";
@@ -11,15 +11,15 @@ const third = (f) => readFileSync(join(root, "scripts/third-party", f), "utf8").
 const rule = (title) => `\n\n${"=".repeat(80)}\n${title}\n${"=".repeat(80)}\n`;
 const item = (title, text) => `\n${"-".repeat(80)}\n${title}\n${"-".repeat(80)}\n\n${text.trim()}\n`;
 
-let out = `nomosim - third-party software and licenses
+let out = `fabelica - third-party software and licenses
 
-nomosim is free software under the GNU Affero General Public License v3.0 or later (LICENSE);
-source code: https://github.com/Fab21-Hochschule-Dusseldorf/nomosim (a fork of https://github.com/mprotogerakis/nomospice). It contains the software listed below.
+fabelica is free software under the GNU Affero General Public License v3.0 or later (LICENSE);
+source code: https://github.com/Fab21-Hochschule-Dusseldorf/fabelica (a fork of https://github.com/mprotogerakis/nomospice). It contains the software listed below.
 Each component keeps its own license, reproduced here.`;
 
-out += rule("1. Code adapted into nomosim");
+out += rule("1. Code adapted into fabelica");
 out += item("OpenPCB - design tokens, theme handling, UI primitives (src/index.css, src/lib, src/ui)\nhttps://github.com/OpenPCB-app/OpenPCB - Copyright OpenPCB contributors - AGPL-3.0-or-later",
-  "The license text is the GNU Affero General Public License v3.0, the same as nomosim's (see LICENSE).");
+  "The license text is the GNU Affero General Public License v3.0, the same as fabelica's (see LICENSE).");
 out += item("SwiftFlow - canvas interaction (viewport, zoom, MiniMap, Controls, selection box)\nhttps://github.com/aaurelions/SwiftFlow - MIT", third("swiftflow.txt"));
 
 out += rule("2. Bundled binaries, loaded at runtime");
@@ -53,7 +53,7 @@ for (const [text, users] of texts) out += item(users.join("\n"), text);
 const about = JSON.parse(run("cargo", ["about", "generate", "--format", "json", "--locked"], join(root, "src-tauri")));
 out += rule("4. Rust crates (compiled into the app)");
 for (const l of about.licenses) {
-  const users = l.used_by.map((u) => u.crate).filter((c) => c.name !== "nomosim");
+  const users = l.used_by.map((u) => u.crate).filter((c) => c.name !== "fabelica");
   if (users.length) out += item(`${l.name} (${l.id}) - used by:\n${users.map((c) => `${c.name} ${c.version}`).join(", ")}`, l.text);
 }
 
@@ -64,7 +64,7 @@ const parts = JSON.parse(readFileSync(join(root, "src/third-party.json"), "utf8"
 const table = (list) => ["| Component | Used for | License |", "|---|---|---|", ...list.map((c) => `| ${c.url ? `[${c.name}](${c.url})` : c.name} | ${c.use} | ${c.license} |`)].join("\n");
 writeFileSync(join(root, "NOTICE.md"), `# Third-party software
 
-nomosim is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)).
+fabelica is licensed under the GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)).
 It is built on the software below. The full license texts of every component, including all
 Rust crates and JavaScript packages, are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt);
 the app shows them under About (the ⓘ button in the toolbar).

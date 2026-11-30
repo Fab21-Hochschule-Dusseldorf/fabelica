@@ -409,7 +409,7 @@ pub fn set_experiment(src: &str, stop: f64, interval: Option<f64>) -> Result<Str
 
 /// The model's solver set (see [`solver_of`]; "rk", the default, written as none).
 pub fn set_solver(src: &str, solver: &str) -> Result<String, String> {
-    experiment_with(src, &[("__nomosim_solver", (solver == "bdf" || solver == "auto").then(|| format!("\"{solver}\"")))], true)
+    experiment_with(src, &[("__fabelica_solver", (solver == "bdf" || solver == "auto").then(|| format!("\"{solver}\"")))], true)
 }
 
 /// The model's `uses` annotation set to `uses` (library, version), as Modelica tools read it:
@@ -447,10 +447,10 @@ pub fn set_uses(src: &str, uses: &[(String, String)]) -> Result<String, String> 
     Ok(out)
 }
 
-/// The model's 3D look set: `call` its `shape3d(file = …, parts = {…})` in `__nomosim(…)` (one
+/// The model's 3D look set: `call` its `shape3d(file = …, parts = {…})` in `__fabelica(…)` (one
 /// there before replaced).
 pub fn set_shape3d(src: &str, call: &str) -> Result<String, String> {
-    annotation_with(src, "__nomosim", &[("shape3d", Some(call.to_string()))], false, false)
+    annotation_with(src, "__fabelica", &[("shape3d", Some(call.to_string()))], false, false)
 }
 
 /// The model's experiment with arguments `edits` set (`remove`: a None taken out; else left).

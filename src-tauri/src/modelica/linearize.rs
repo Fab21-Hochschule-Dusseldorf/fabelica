@@ -31,7 +31,7 @@ pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std
     Ok((c, names, others))
 }
 
-/// The weights of a learned controller, Nomosim.Automation.Learned.MLPController, in the order a
+/// The weights of a learned controller, Fabelica.Automation.Learned.MLPController, in the order a
 /// training's vector has them (each row-major), with their dimensions for NIn, H1 and H2.
 pub fn weight_shapes(nin: usize, h1: usize, h2: usize) -> [(&'static str, Vec<usize>); 6] {
     [("W1", vec![h1, nin]), ("B1", vec![h1]), ("W2", vec![h2, h1]), ("B2", vec![h2]), ("W3", vec![h2]), ("B3", vec![])]
@@ -68,7 +68,7 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     let Some(Item::Sym { sym, attrs, .. }) = items.iter_mut().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == block))) else {
         return Err(format!("{block}: no component of that name at the diagram's top level"));
     };
-    *sym = "Nomosim.Automation.Learned.Internal.MLPTraining".into();
+    *sym = "Fabelica.Automation.Learned.Internal.MLPTraining".into();
     let shapes = weight_shapes(sizes.0, sizes.1, sizes.2);
     let given = attrs.get("Modifiers").cloned().unwrap_or_default();
     let kept: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !m.is_empty() && !shapes.iter().any(|(w, _)| mod_parts(m).0 == *w)).collect();

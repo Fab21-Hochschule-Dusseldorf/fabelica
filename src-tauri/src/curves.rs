@@ -1,6 +1,6 @@
 //! A model's characteristic curves for the component library's preview: a diode's I(V), a bipolar
 //! transistor's Ic(Vce) per base current, a MOSFET's or JFET's Id(Vds) per gate voltage. Run in a
-//! process of its own (`nomosim --curve`): its ngspice is not the app's, so a simulation's results
+//! process of its own (`fabelica --curve`): its ngspice is not the app's, so a simulation's results
 //! stay as they are.
 
 use serde::{Deserialize, Serialize};

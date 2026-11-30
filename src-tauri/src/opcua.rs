@@ -3,7 +3,7 @@
 //!
 //! And the client coupling to a PLC's server: node ids by template or per signal, browsing.
 //! Both with a login or anonymous, signed and encrypted (Basic256Sha256) or not; keys and
-//! certificates of nomosim's own in the app's data folder, the other side's trusted as it comes.
+//! certificates of fabelica's own in the app's data folder, the other side's trusted as it comes.
 
 use crate::modelica::Signal;
 use opcua::server::address_space::VariableBuilder;
@@ -13,7 +13,7 @@ use opcua::server::{ServerBuilder, ServerHandle};
 use opcua::types::{DataTypeId, DataValue, NodeId, StatusCode, Variant};
 use std::sync::{Arc, Mutex};
 
-const NAMESPACE: &str = "urn:nomosim:signals";
+const NAMESPACE: &str = "urn:fabelica:signals";
 
 struct Srv {
     signals: Vec<Signal>,
@@ -81,14 +81,14 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
         use opcua::server::{ServerEndpoint, ServerUserToken, ANONYMOUS_USER_TOKEN_ID};
         let token = if login.is_some() { "user" } else { ANONYMOUS_USER_TOKEN_ID };
         let endpoint = if secure { ServerEndpoint::new_basic256sha256_sign_encrypt("/", &[token.to_string()]) } else { ServerEndpoint::new_none("/", &[token.to_string()]) };
-        let mut builder = ServerBuilder::new().application_name("nomosim").add_endpoint("signals", endpoint).discovery_urls(vec!["/".to_owned()])
+        let mut builder = ServerBuilder::new().application_name("fabelica").add_endpoint("signals", endpoint).discovery_urls(vec!["/".to_owned()])
             .create_sample_keypair(secure).trust_client_certs(true);
         if let Some((user, pass)) = &login {
             builder = builder.add_user_token("user", ServerUserToken::user_pass(user.as_str(), pass.as_str()));
         }
         let (server, handle) = builder
-            .application_uri("urn:nomosim")
-            .product_uri("urn:nomosim")
+            .application_uri("urn:fabelica")
+            .product_uri("urn:fabelica")
             .host(host.clone())
             .port(port)
             .pki_dir(pki("server"))
@@ -146,7 +146,7 @@ pub fn set_pki_dir(dir: std::path::PathBuf) {
     _ = PKI.set(dir);
 }
 fn pki(of: &str) -> std::path::PathBuf {
-    PKI.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("nomosim-pki")).join(of)
+    PKI.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fabelica-pki")).join(of)
 }
 
 /// Stop serving.
@@ -222,10 +222,10 @@ fn typed(like: Option<&Variant>, v: f64) -> Variant {
 /// `keep`: reconnected as long as it takes once it was there (a coupling: a PLC restarted is coupled
 /// again); else a few tries.
 fn open(url: &str, login: Option<(String, String)>, secure: bool, keep: bool) -> Result<Arc<Session>, String> {
-    // (localhost may be ::1 first, where a server of IPv4 only, as nomosim's, is not)
+    // (localhost may be ::1 first, where a server of IPv4 only, as fabelica's, is not)
     let url = url.trim().replacen("://localhost:", "://127.0.0.1:", 1);
     tauri::async_runtime::block_on(async {
-        let mut client = ClientBuilder::new().application_name("nomosim").application_uri("urn:nomosim:client").pki_dir(pki("client"))
+        let mut client = ClientBuilder::new().application_name("fabelica").application_uri("urn:fabelica:client").pki_dir(pki("client"))
             .trust_server_certs(true).create_sample_keypair(secure).session_retry_limit(if keep { -1 } else { 3 })
             // (a request answered within 5 s, else given up by both sides: a run's write never lands after the next
             // run's start has waited for it, crate::coupling::hold)
@@ -352,7 +352,7 @@ pub fn browse_end() {
 /// `nodes`: the node ids of signals that the template does not give (name → node id).
 ///
 /// `login`: a user name and password (None: anonymous). `secure`: signed and encrypted
-/// (Basic256Sha256, with a certificate of nomosim's own; the server's is trusted as it comes).
+/// (Basic256Sha256, with a certificate of fabelica's own; the server's is trusted as it comes).
 pub fn connect(url: &str, template: &str, nodes: &std::collections::HashMap<String, String>, login: Option<(String, String)>, secure: bool, signals: &[Signal], run: u64, cycle_ms: u64, write: impl Fn(&str, f64) + Send + 'static, say: impl Fn(String) + Send + 'static) -> Result<(), String> {
     if signals.is_empty() {
         return Err("OPC UA client: the diagram has no signals to couple (top-level inputs and outputs)".into());
@@ -571,7 +571,7 @@ pub(crate) mod tests {
         serve(48417, None, None, false, &signals, move |n, v| w.lock().unwrap().push((n.to_string(), v))).unwrap();
         publish(&[52.5, 1.0, 0.25]);
         tauri::async_runtime::block_on(async {
-            let mut client = ClientBuilder::new().application_name("test").application_uri("urn:test").pki_dir(std::env::temp_dir().join("nomosim-pki-client"))
+            let mut client = ClientBuilder::new().application_name("test").application_uri("urn:test").pki_dir(std::env::temp_dir().join("fabelica-pki-client"))
                 .trust_server_certs(true).create_sample_keypair(false).session_retry_limit(1).client().unwrap();
             let (session, event_loop) = client
                 .connect_to_matching_endpoint(("opc.tcp://127.0.0.1:48417/", SecurityPolicy::None.to_str(), MessageSecurityMode::None, UserTokenPolicy::anonymous()), IdentityToken::Anonymous)

@@ -1,5 +1,5 @@
 // The Modelica Libraries dialog: the libraries a diagram's classes are looked up in (the
-// project's, the user's for every project, what comes with nomosim), each with its packages and
+// project's, the user's for every project, what comes with fabelica), each with its packages and
 // their versions; folders and libraries of GitHub's added, their version changed, and the
 // diagram's `uses` annotation held against what is loaded (src-tauri/src/modelica/libs.rs).
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -57,7 +57,7 @@ export function MoLibrariesDialog() {
   }, []);
   useEffect(() => void load().catch((e) => setErr(String(e))), [load, libraries, items]);
 
-  /** One of the two lists changed: the project's (its nomosim.json), the user's for every project.
+  /** One of the two lists changed: the project's (its fabelica.json), the user's for every project.
    *  The core changes the list as it is kept then, under its lock, and tells what it is now: a
    *  change another window made meanwhile stays, as does an entry this dialog does not show (one
    *  the user's list has that the project lists too). A diagram not saved yet has no project: its
@@ -200,12 +200,12 @@ export function MoLibrariesDialog() {
         of two versions in one folder the higher. A library of GitHub's is downloaded once, at the version chosen, and kept on this computer.
       </p>
       {inProject
-        ? section("This project", `(${dirOf(path!)}: kept in its nomosim.json)`, ["project"], "project")
+        ? section("This project", `(${dirOf(path!)}: kept in its fabelica.json)`, ["project"], "project")
         // (a diagram not saved yet that has some: a recovered copy, an example of a folder with them)
         : libraries.length ? section("This window", "(a project's once the diagram is saved)", ["project"], "project")
         : <p className="text-xs text-text-tertiary">This project: save the diagram first. A project is the diagram's folder, and its libraries are kept there.</p>}
       {section("Every project", "(yours, on this computer)", ["user", "folder"], "user")}
-      {section("With nomosim", "", ["builtin"])}
+      {section("With fabelica", "", ["builtin"])}
       {isModelicaDoc(path) && (
         <section className="flex flex-col gap-1">
           <h3 className="text-xs font-medium text-text-strong">This diagram's versions <span className="font-normal text-text-tertiary">(its <code>uses</code> annotation, as every Modelica tool reads it)</span></h3>
@@ -215,7 +215,7 @@ export function MoLibrariesDialog() {
                 <li key={u.name} className="flex items-baseline gap-3 px-2 py-1 text-xs">
                   <span className="w-48 shrink-0 truncate text-text-strong">{u.name} <span className="font-mono text-2xs text-text-secondary">{u.wanted}</span></span>
                   <span className={cn("min-w-0 flex-1", u.mismatch ? "text-status-warning" : "text-text-secondary")}>
-                    {!u.found ? "⚠ no such library in the lists above" : u.mismatch ? `⚠ loaded is ${u.loaded}${u.builtin ? " (this nomosim's)" : ": change the library's version above, or record the loaded one"}` : u.loaded && u.loaded !== u.wanted ? `loaded is ${u.loaded}, which stands in for it` : "loaded"}
+                    {!u.found ? "⚠ no such library in the lists above" : u.mismatch ? `⚠ loaded is ${u.loaded}${u.builtin ? " (this fabelica's)" : ": change the library's version above, or record the loaded one"}` : u.loaded && u.loaded !== u.wanted ? `loaded is ${u.loaded}, which stands in for it` : "loaded"}
                   </span>
                 </li>
               ))}

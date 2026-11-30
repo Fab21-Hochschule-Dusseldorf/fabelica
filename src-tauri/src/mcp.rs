@@ -84,7 +84,7 @@ fn schematic_at(base: &Path, args: &Value) -> Result<(Vec<schematic::Item>, Opti
             }
             // (its runs are rumoca's, not ngspice's; its text is the model, as a file to read)
             if crate::modelica::is_diagram(&path.to_string_lossy()) {
-                return Err(format!("{}: a Modelica diagram, not a SPICE schematic: read it as text, run it in nomosim", path.display()));
+                return Err(format!("{}: a Modelica diagram, not a SPICE schematic: read it as text, run it in fabelica", path.display()));
             }
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok((schematic::load(&path.to_string_lossy(), &bytes).0, Some(path))) // (a netlist too)
@@ -239,7 +239,7 @@ fn handle(base: &Path, msg: &Value) -> Option<Value> {
         "initialize" => Ok(json!({
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "nomosim", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "fabelica", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Circuit simulation with ngspice on LTspice-compatible .asc schematics. Start with `examples` to see the format, `library_search` for part models, then `simulate` with traces."
         })),
         "ping" => Ok(json!({})),
@@ -333,7 +333,7 @@ mod tests {
         let _s = crate::ngspice::TEST_SIM.lock();
         let base = std::env::temp_dir();
         let init = handle(&base, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
-        assert_eq!(init["result"]["serverInfo"]["name"], "nomosim");
+        assert_eq!(init["result"]["serverInfo"]["name"], "fabelica");
         assert!(handle(&base, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
         let list = handle(&base, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "simulate"));

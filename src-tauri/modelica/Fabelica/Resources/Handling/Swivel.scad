@@ -1,4 +1,4 @@
-// Nomosim.Handling.Swivel (mm): its column on frame_a, z up, its drive at the top; its arm at arm.frame_a (Height up, turned about z), Reach out along x; frame_b at the arm's end, at its underside
+// Fabelica.Handling.Swivel (mm): its column on frame_a, z up, its drive at the top; its arm at arm.frame_a (Height up, turned about z), Reach out along x; frame_b at the arm's end, at its underside
 Height = 400; Reach = 200; part = "frame_a";
 if (part == "frame_a") {
   color("gainsboro") translate([-80, -80, 0]) cube([160, 160, 10]);

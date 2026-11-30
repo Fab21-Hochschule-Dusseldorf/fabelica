@@ -1,5 +1,5 @@
 // A part's parameters to estimate from measured data (the Identification tab): its annotation's
-// `__nomosim(estimate(Kvs(min = 5, max = 40), T(min = 0, max = 120)))`, kept as the item's
+// `__fabelica(estimate(Kvs(min = 5, max = 40), T(min = 0, max = 120)))`, kept as the item's
 // attrs.Estimate (the text inside `estimate(…)`). Its modifier stays its value, the start of a fit.
 import type { Item } from "./types";
 

@@ -1,4 +1,4 @@
-// Nomosim.Handling.Conveyor (mm): its belt along x from frame_a, the belt's top at Height, frame_a on the floor
+// Fabelica.Handling.Conveyor (mm): its belt along x from frame_a, the belt's top at Height, frame_a on the floor
 Length = 1000; Width = 100; Height = 300; r = 20; t = 3;
 module profile2d() difference() { square([30, 50], center = true); translate([11, 0]) square([6, 6], center = true); }
 module side(y) translate([0, y, Height - t - r]) rotate([90, 0, 90]) linear_extrude(Length) profile2d();

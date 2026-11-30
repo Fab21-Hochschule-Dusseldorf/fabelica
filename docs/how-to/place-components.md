@@ -1,6 +1,6 @@
 # Place components
 
-A Modelica diagram's parts are classes: the Nomosim library's, the Modelica Standard Library's (MSL), those of your [library folders](modelica-libraries.md), the other diagrams of the same folder and its [SPICE blocks](spice-in-modelica.md). Place them in **Design** mode in one of three ways: the Component Library, the quick search on the diagram, or the Library panel.
+A Modelica diagram's parts are classes: the Fabelica library's, the Modelica Standard Library's (MSL), those of your [library folders](modelica-libraries.md), the other diagrams of the same folder and its [SPICE blocks](spice-in-modelica.md). Place them in **Design** mode in one of three ways: the Component Library, the quick search on the diagram, or the Library panel.
 
 ## Find a class in the Component Library
 
@@ -10,9 +10,9 @@ A Modelica diagram's parts are classes: the Nomosim library's, the Modelica Stan
 2. Type a few words, such as `valve`, `pump`, `first order` or `PID`. Each word must be found; the classes are ranked:
     - a word that is a class's own name, or begins it, first; then one that begins a word of it, or its initials (`cv` finds **ControlValve**); then one inside its name, in its package's path, in its description;
     - a library's base classes, interfaces and icons after the parts made of them;
-    - among equals, the classes you placed last, then the Nomosim library's and the folder's before the MSL's, then the shorter name.
+    - among equals, the classes you placed last, then the Fabelica library's and the folder's before the MSL's, then the shorter name.
 
-    Without words the dialog shows a tree: **Recently used**, **This folder**, **SPICE blocks (this folder)**, **Nomosim**, your library folders' packages, and the **Modelica Standard Library** (closed at first). ++arrow-up++ and ++arrow-down++ choose, ++arrow-right++ and ++arrow-left++ open and close a package.
+    Without words the dialog shows a tree: **Recently used**, **This folder**, **SPICE blocks (this folder)**, **Fabelica**, your library folders' packages, and the **Modelica Standard Library** (closed at first). ++arrow-up++ and ++arrow-down++ choose, ++arrow-right++ and ++arrow-left++ open and close a package.
 3. Look at the class on the right:
     - its full name, where it is from, and the name a placed part gets (`controlValve1`);
     - its icon and its connectors: a filled triangle is an input, a hollow one an output, a dot a port, each in its domain's color. Point at a connector in the list to find it in the icon;
@@ -39,7 +39,7 @@ In a SPICE schematic the same double-click finds symbols. Before you type, it of
 
 ## Place from the Library panel
 
-In **Design**, the left panel's **Library** tab lists the classes as a tree of packages: the folder's own and the Nomosim library's open, the MSL's closed until you open them. The **Search …** field above it narrows the tree to the classes whose name or description has what you type. Point at a class for its full name and description.
+In **Design**, the left panel's **Library** tab lists the classes as a tree of packages: the folder's own and the Fabelica library's open, the MSL's closed until you open them. The **Search …** field above it narrows the tree to the classes whose name or description has what you type. Point at a class for its full name and description.
 
 - Click a class: it follows the pointer, as when placed from the Component Library.
 - Drag a class onto the diagram: it lands where you drop it.
@@ -59,7 +59,7 @@ A group of parts that belong together, a heating circuit's return boost or a pum
 1. Select the parts (shift-drag a box round them, or shift-click them), right-click one of them and choose **Create subsystem…**.
 2. Name the new model, for example `ReturnBoost`, and press ++enter++.
 
-nomosim writes `ReturnBoost.mo` beside the diagram: the parts as they were set, the connections among them, and a connector for each connection that left them, of the inner connector's type (a fluid port, a signal's input or output, a measuring point's). Its fluid parts take its own replaceable `Medium`, by default the one they had. In its icon, inputs sit on the left, outputs on the right, fluid ports on the side of what they connect to. In the diagram, one `ReturnBoost` part takes their place and the connections that left them now end at its connectors, routed anew. Open it with **Open class** to arrange it; its icon is drawn in its **Icon** view.
+fabelica writes `ReturnBoost.mo` beside the diagram: the parts as they were set, the connections among them, and a connector for each connection that left them, of the inner connector's type (a fluid port, a signal's input or output, a measuring point's). Its fluid parts take its own replaceable `Medium`, by default the one they had. In its icon, inputs sit on the left, outputs on the right, fluid ports on the side of what they connect to. In the diagram, one `ReturnBoost` part takes their place and the connections that left them now end at its connectors, routed anew. Open it with **Open class** to arrange it; its icon is drawn in its **Icon** view.
 
-A part that is named outside its connections, in an equation or another part's modifier, is not moved: nomosim refuses and says where. ++cmd+z++ takes the diagram back; the new model's file stays.
+A part that is named outside its connections, in an equation or another part's modifier, is not moved: fabelica refuses and says where. ++cmd+z++ takes the diagram back; the new model's file stays.
 

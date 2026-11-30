@@ -15,13 +15,13 @@ import { defaultBounds, isDelay, parseEstimate, setMark, toNumber } from "./esti
 import { Hand } from "lucide-react";
 
 /** The media a net element offers (Modelica.Media's; any other package can be written in the Text
- *  view): Modelica.Fluid's components and the Nomosim library's compute with each of these in rumoca. */
+ *  view): Modelica.Fluid's components and the Fabelica library's compute with each of these in rumoca. */
 const MEDIA: [string, string][] = [
   ["Modelica.Media.Water.ConstantPropertyLiquidWater", "Water, constant properties"],
   ["Modelica.Media.Water.StandardWater", "Water and steam (IF97)"],
-  ["Nomosim.Media.LiquidMixture", "Liquid mixture of A, B, C, D, I (Nomosim: reactors, columns)"],
-  ["Nomosim.Media.ThermalOil", "Thermal oil, constant properties (Nomosim)"],
-  ["Nomosim.Media.R134a", "Refrigerant R134a, simplified (Nomosim: refrigeration cycles)"],
+  ["Fabelica.Media.LiquidMixture", "Liquid mixture of A, B, C, D, I (Fabelica: reactors, columns)"],
+  ["Fabelica.Media.ThermalOil", "Thermal oil, constant properties (Fabelica)"],
+  ["Fabelica.Media.R134a", "Refrigerant R134a, simplified (Fabelica: refrigeration cycles)"],
   ["Modelica.Media.Air.SimpleAir", "Air (ideal gas, constant properties)"],
   ["Modelica.Media.Air.DryAirNasa", "Dry air (ideal gas)"],
   ["Modelica.Media.IdealGases.SingleGases.N2", "Nitrogen"],
@@ -102,8 +102,8 @@ export function packageTree(classes: [string, string, string][], curated = true)
   if (curated) for (const [g, names] of MULTIBODY) ((cs) => cs.length && at(at(root, MULTIBODY_PACKAGE), g).classes.push(...cs))(names.flatMap((n) => (by.has(n) ? [by.get(n)!] : [])));
   return root;
 }
-/** The top packages in their order: the folder's, the Nomosim library, the library folders', the MSL last. */
-export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Nomosim" ? 2 : n === MULTIBODY_PACKAGE ? 3 : n === "Modelica" ? 9 : 5);
+/** The top packages in their order: the folder's, the Fabelica library, the library folders', the MSL last. */
+export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Fabelica" ? 2 : n === MULTIBODY_PACKAGE ? 3 : n === "Modelica" ? 9 : 5);
 
 /** The classes a diagram can place, as a tree of packages: a click places one. */
 function LibraryTree() {
@@ -116,7 +116,7 @@ function LibraryTree() {
   const hits = useMoClasses(q);
   const searching = !!q.trim();
   const tree = useMemo(() => packageTree(hits, !searching), [hits, searching]);
-  // (open at first: the folder's and the Nomosim library's all through, a library folder's top; the MSL's
+  // (open at first: the folder's and the Fabelica library's all through, a library folder's top; the MSL's
   // thousands closed until opened; all that a search finds, open)
   // (the common MultiBody parts: their groups' names shown, each opened when wanted)
   const isOpen = (p: Pkg, depth: number, top: string) => searching || (shut[p.full] ?? (top === MULTIBODY_PACKAGE ? depth === 0 : top !== "Modelica" && (rank(top) < 5 || depth === 0)));
@@ -305,14 +305,14 @@ export function MoBrowser() {
  *  it), there or not, its path to copy, opened in its program. */
 function ModelLook() {
   const { items, path } = useS(useShallow((s) => ({ items: s.items, path: s.path })));
-  // (shape3d among __nomosim's entries, its file among its own arguments, `shape3d(up = {0, 0, 1}, file = …)`;
+  // (shape3d among __fabelica's entries, its file among its own arguments, `shape3d(up = {0, 0, 1}, file = …)`;
   // not in a comment; its parenthesis matched with its strings blanked, `Part(name = "a (b)")`)
   const file = useMemo(() => {
     const text = blankComments(items.flatMap((x) => (x.t === "raw" ? [x.line] : [])).join("\n")), bare = blankComments(text, true);
     // (the model's own: its annotation is its last element, after its classes' ends, `end Bottle;`)
     const own = /^\s*(?:(?:partial|encapsulated)\s+)*(?:model|block|class)\s+([A-Za-z_]\w*)/m.exec(bare)?.[1];
     const after = Math.max(0, ...[...bare.matchAll(/\bend\s+([A-Za-z_]\w*)\s*;/g)].filter((e) => e[1] !== own && !/^(if|for|when|while)$/.test(e[1])).map((e) => e.index + e[0].length));
-    const m = [...bare.slice(after).matchAll(/__nomosim\s*\([\s\S]*?\bshape3d\s*\(/g)].pop(), at = m ? after + m.index + m[0].length : -1;
+    const m = [...bare.slice(after).matchAll(/__fabelica\s*\([\s\S]*?\bshape3d\s*\(/g)].pop(), at = m ? after + m.index + m[0].length : -1;
     return m ? /\bfile\s*=\s*"([^"]+)"/.exec(text.slice(at, at + modParts(bare.slice(at - 1)).args.length))?.[1] : undefined;
   }, [items]);
   // (beside the model, in the folder a run takes, an example's unwritten too; one of no folder: its file as named)
@@ -425,7 +425,7 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
     const s = useS.getState(), k = s.sim?.signals?.findIndex((g) => g.name === conn) ?? -1;
     const signal = k >= 0 && s.mo && s.mo.id === s.sim?.run?.id ? s.mo.values[k] : undefined;
     const now = signal ?? (s.mo ? ((await invoke<(number | null)[]>("mo_pick", { run: s.mo.id, names: [conn], at: null }).catch(() => []))[0] ?? undefined) : undefined);
-    if (now === undefined) return void message(`${conn} not forced: its present value could not be read.`, { title: "nomosim" });
+    if (now === undefined) return void message(`${conn} not forced: its present value could not be read.`, { title: "fabelica" });
     moForce(conn, boolean ? (now ? 1 : 0) : (now ?? 0));
   };
   return (
@@ -612,7 +612,7 @@ export function MoInspector() {
           </select>
         </Row>
       ) : (
-        <Row key={p} label={p} hint={now ? "set by its net's net element (or by hand in the Text view)" : "its class's: place a NetMedium (Nomosim.Process.Net) in its net to set it"}>
+        <Row key={p} label={p} hint={now ? "set by its net's net element (or by hand in the Text view)" : "its class's: place a NetMedium (Fabelica.Process.Net) in its net to set it"}>
           <span className="font-mono text-xs text-text-strong" title={now}>{now ? mediumName(now) : "default"}</span>
         </Row>
       );

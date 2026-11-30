@@ -1,16 +1,16 @@
 # On the Windows build machine (scripts/windows-release.sh runs it over ssh): the source it sent
-# unpacked to C:\b\nomosim, what earlier builds left (target, node_modules, ngspice) kept; the
+# unpacked to C:\b\fabelica, what earlier builds left (target, node_modules, ngspice) kept; the
 # manual beside it; ngspice's DLLs fetched once, as the installer bundles them.
 $ErrorActionPreference = "Stop"
-$root = "C:\b\nomosim"
+$root = "C:\b\fabelica"
 if (Test-Path $root) {
   Get-ChildItem $root -Force | Where-Object { $_.Name -notin @("node_modules", "src-tauri") } | Remove-Item -Recurse -Force
   Get-ChildItem "$root\src-tauri" -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin @("target", "ngspice") } | Remove-Item -Recurse -Force
 }
 New-Item -ItemType Directory -Force $root | Out-Null
-tar -xzf C:\b\nomosim-src.tar.gz -C $root
+tar -xzf C:\b\fabelica-src.tar.gz -C $root
 if ($LASTEXITCODE -ne 0) { throw "the source did not unpack" }
-tar -xzf C:\b\nomosim-manual.tar.gz -C "$root\src-tauri"
+tar -xzf C:\b\fabelica-manual.tar.gz -C "$root\src-tauri"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$root\src-tauri\manual\index.html")) { throw "the manual did not unpack" }
 if (-not (Test-Path "$root\src-tauri\ngspice\dll-vs\ngspice.dll")) {
   $z = "C:\Program Files\7-Zip\7z.exe"

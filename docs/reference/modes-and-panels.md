@@ -41,7 +41,7 @@ A run under way goes on when the mode changes, at its own pace; the next run is 
 - Connect: the Connection tool (++w++) from a connector over corners to a connector. Connecting two domains is refused. A connection is drawn in its domain's color (fluid thick, signals thin, binary dashed); the sheet's main physical domain in black or white; the legend at the top left lists the domains used.
 - Every part's connectors are named, small, beside each; a signal connector nothing connects or sets shows only on the part selected or under the pointer, and while a connection is drawn.
 - A selected part is resized by its corners (in tenths of its size); its connections follow.
-- Before a run nomosim checks the diagram (one medium per fluid net, a mixture where a part needs one): a part with a problem is marked red, its message on hover; a failed run's errors mark the parts they name.
+- Before a run fabelica checks the diagram (one medium per fluid net, a mixture where a part needs one): a part with a problem is marked red, its message on hover; a failed run's errors mark the parts they name.
 
 ### Simulate
 
@@ -76,7 +76,7 @@ The Icon view's Properties:
 
 | Tab | Mode | Shows |
 |---|---|---|
-| Library | Design | every class the diagram can place, as a tree of packages: this folder's, its SPICE blocks, Nomosim (the bundled library), the library folders, then the MSL as *Modelica (MSL)* (closed until opened). The search field narrows it. Hover a class: its full name and description. Click: place it; drag: drop it on the diagram. At its foot **Libraries…** opens the Modelica Libraries dialog: the project's libraries and yours, folders and libraries from GitHub, their versions ([Use Modelica libraries](../how-to/modelica-libraries.md)) |
+| Library | Design | every class the diagram can place, as a tree of packages: this folder's, its SPICE blocks, Fabelica (the bundled library), the library folders, then the MSL as *Modelica (MSL)* (closed until opened). The search field narrows it. Hover a class: its full name and description. Click: place it; drag: drop it on the diagram. At its foot **Libraries…** opens the Modelica Libraries dialog: the project's libraries and yours, folders and libraries from GitHub, their versions ([Use Modelica libraries](../how-to/modelica-libraries.md)) |
 | Model | Design | the diagram's parts by name; a click selects one. Open, a part lists its parameters (set, else its class's default in grey) and its connectors with what they are connected to (→ input, ← output, ◆ port) |
 | Model · variables | Simulate | the same; after a run each part's variables as a tree by their names, its own first: a tick plots one, its value and unit beside it while a run goes, a hand to force it where it can be |
 
@@ -98,7 +98,7 @@ The Icon view's Properties:
 | Values | during a run, the part's other values |
 | Other modifiers | the rest of its modifiers as Modelica writes them (`start = 1, min = 0`) |
 
-A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media a `NetMedium` offers: water with constant properties (the default), water and steam (IF97), air (ideal gas, constant properties), dry air (ideal gas), nitrogen, oxygen, carbon dioxide, glycol 47 % (tables), the liquid mixture of A, B, C, D and I, thermal oil with constant properties and the refrigerant R134a (the Nomosim library); another package, written in the Text view, shows as its name.
+A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media a `NetMedium` offers: water with constant properties (the default), water and steam (IF97), air (ideal gas, constant properties), dry air (ideal gas), nitrogen, oxygen, carbon dioxide, glycol 47 % (tables), the liquid mixture of A, B, C, D and I, thermal oil with constant properties and the refrigerant R134a (the Fabelica library); another package, written in the Text view, shows as its name.
 
 ## The bottom panel
 
@@ -107,7 +107,7 @@ A field takes its edit on ++enter++ or when left; ++esc++ restores it. The media
 | Tab | When | Shows |
 |---|---|---|
 | Log | always | what the last model check found (when, how long it took, the model's equations, unknowns and states, rumoca's warnings, also those about the libraries' insides) and the run's messages: the compiler's, the run's, the coupling's; errors red, warnings amber. A failed run opens it |
-| Problems | a Modelica diagram | the diagram's errors and warnings, errors first: rumoca's (checked by itself after each edit, in the diagram and in the text: a quick check of names and types at once, about a second; the full check, as a run compiles the model, a moment after the last edit, a few seconds), nomosim's own (media of a net, open fluid ports) and a run's errors; each with who says so, rumoca's code, the part and the line and column, rumoca's notes. A click goes there: the part selected in the diagram, the place in the text. The tab counts them, and so does the status bar (✗ errors, ⚠ warnings, a click opens the tab) |
+| Problems | a Modelica diagram | the diagram's errors and warnings, errors first: rumoca's (checked by itself after each edit, in the diagram and in the text: a quick check of names and types at once, about a second; the full check, as a run compiles the model, a moment after the last edit, a few seconds), fabelica's own (media of a net, open fluid ports) and a run's errors; each with who says so, rumoca's code, the part and the line and column, rumoca's notes. A click goes there: the part selected in the diagram, the place in the text. The tab counts them, and so does the status bar (✗ errors, ⚠ warnings, a click opens the tab) |
 | Signals | a run with signals | the diagram's own input and output connectors (the [coupling signals](opc-ua.md#signals)): name, direction, type (Real, Bool), OPC UA node (with PROFINET: channel), value; while the run goes, a field (a checkbox for a Bool) to set an input and *By hand* to force a signal |
 | Variables | after a Modelica run | its variables, those of the selected part or connection (else all), narrowed by a filter; a tick plots one; at most 400 listed |
 | Linear analysis | a Modelica diagram | analysis points, operating points and results: [Linear analysis](linear-analysis.md) |

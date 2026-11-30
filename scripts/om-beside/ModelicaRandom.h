@@ -1,5 +1,5 @@
 /* The prototypes of the random number functions in the simulation runtime's external C library
-   (the MSL's Resources/C-Sources/ModelicaRandom.h has them; nomosim's MSL brings no Resources). */
+   (the MSL's Resources/C-Sources/ModelicaRandom.h has them; fabelica's MSL brings no Resources). */
 #ifndef MODELICA_RANDOM_H_
 #define MODELICA_RANDOM_H_
 #include <stdlib.h>

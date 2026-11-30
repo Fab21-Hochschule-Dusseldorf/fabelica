@@ -5,7 +5,7 @@ model Pendulum "An inverted pendulum on a cart of MSL's MultiBody parts, as the 
   Modelica.Mechanics.MultiBody.Joints.Revolute revolute1 annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.MultiBody.Parts.Body body2(r_CM = {0, 0.5, 0}, m = 0.3) annotation(Placement(transformation(origin = {26, 0}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.Translational.Sources.Force force1 annotation(Placement(transformation(origin = {-24, -30}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Interfaces.RealInput push annotation(Placement(transformation(origin = {-70, -36}, extent = {{-3, -3}, {3, 3}})));
+  Fabelica.Interfaces.RealInput push annotation(Placement(transformation(origin = {-70, -36}, extent = {{-3, -3}, {3, 3}})));
   Modelica.Blocks.Math.Add add1 annotation(Placement(transformation(origin = {-46, -30}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Sources.RealExpression stateFeedback(y = 1*prismatic1.s + 2.31316*prismatic1.v - 34.0815*revolute1.phi - 7.12293*revolute1.w) annotation(Placement(transformation(origin = {-96, -24}, extent = {{-35, -10}, {35, 10}})));
 equation

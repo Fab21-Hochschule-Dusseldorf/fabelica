@@ -1,5 +1,5 @@
 [package]
-name = "nomosim"
+name = "fabelica"
 version = "0.2.15"
 edition = "2021"
 license = "AGPL-3.0-or-later"
@@ -42,7 +42,7 @@ rumoca-ir-ast = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" 
 rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-tool-fmt = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 
-# rumoca with nomosim's fixes (MSL media, volumes' initialization, diagnostics, linearization and
+# rumoca with fabelica's fixes (MSL media, volumes' initialization, diagnostics, linearization and
 # trim, the corrected Diffsol): the branch `nomosim` of our fork (upstream main and its commits);
 # to work on it locally, a path to a clone of it instead
 [patch."https://github.com/CogniPilot/rumoca"]

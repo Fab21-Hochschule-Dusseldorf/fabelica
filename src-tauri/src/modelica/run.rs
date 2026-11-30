@@ -199,7 +199,7 @@ pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option
     // (in the document's package: a class of a package of files, `within` it, found from its root)
     let within = scope.rsplit_once('.').map(|(p, _)| format!("within {p};\n")).unwrap_or_default();
     let text = |mods: &str| {
-        let mut t = format!("{within}model NomosimLookPreview\n");
+        let mut t = format!("{within}model FabelicaLookPreview\n");
         if !world {
             let n = up.map(|u| format!("(n = {{{}, {}, {}}})", -u[0], -u[1], -u[2])).unwrap_or_default();
             t += &format!("  inner Modelica.Mechanics.MultiBody.World world{n}{};\n", pl(-40));
@@ -208,7 +208,7 @@ pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option
         if frame && !world {
             t += "  connect(world.frame_b, it.frame_a);\n";
         }
-        t + "  annotation(experiment(StopTime = 0.001, Interval = 0.001));\nend NomosimLookPreview;\n"
+        t + "  annotation(experiment(StopTime = 0.001, Interval = 0.001));\nend FabelicaLookPreview;\n"
     };
     let go = |text: String| -> Result<Started, String> {
         let (end, ended) = std::sync::mpsc::channel();
@@ -566,7 +566,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 log.push(w);
             }
         }
-        // (the inputs a part or signal is forced by by hand: nomosim's own, not said)
+        // (the inputs a part or signal is forced by by hand: fabelica's own, not said)
         log.extend(inputs.iter().filter(|(n, _)| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__"))).map(|(n, v)| format!("input {n} = {}", num(*v))));
         void(ready.send(Ok((names, log, shapes, up))));
 
@@ -747,7 +747,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     live.done.store(true, Ordering::SeqCst);
                     LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| l.id != id);
-                    return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until nomosim is restarted)", num(limit)));
+                    return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until fabelica is restarted)", num(limit)));
                 }
             }
         }

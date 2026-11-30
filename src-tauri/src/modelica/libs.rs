@@ -6,7 +6,7 @@
 //! A listed entry is a folder of packages, or `github:owner/repo@ref`: that repository at that
 //! tag, branch or commit, installed into the library store (once for every project). The lookup
 //! order is the list's: the project's entries, the user's for every project, the user's library
-//! folder, the bundled Nomosim library, the MSL. The first that has a package is the one loaded;
+//! folder, the bundled Fabelica library, the MSL. The first that has a package is the one loaded;
 //! of a folder's `Name 1.0.0` and `Name 2.0.0` the highest.
 
 use super::*;
@@ -73,11 +73,12 @@ pub fn github_source(input: &str) -> Result<(String, String, Option<String>), St
 }
 
 /// Where installed libraries are kept, and the list of those for every project: in the app's
-/// data folder (not Documents: thousands of files a cloud folder would sync; not `nomosim` on
+/// data folder (not Documents: thousands of files a cloud folder would sync; not `fabelica` on
 /// Windows: the program's own folder there, which its uninstaller takes), the same for the app
-/// and the command line. `NOMOSIM_LIBRARIES` names another.
+/// and the command line. `FABELICA_LIBRARIES` names another.
 pub fn library_store() -> PathBuf {
-    if let Some(d) = std::env::var_os("NOMOSIM_LIBRARIES").filter(|d| !d.is_empty()) {
+    // (NOMOSIM_LIBRARIES: its name of before)
+    if let Some(d) = std::env::var_os("FABELICA_LIBRARIES").or_else(|| std::env::var_os("NOMOSIM_LIBRARIES")).filter(|d| !d.is_empty()) {
         return d.into();
     }
     let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
@@ -88,7 +89,61 @@ pub fn library_store() -> PathBuf {
     } else {
         std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".local").join("share"), PathBuf::from)
     };
-    data.join("de.nomosim.app").join("modelica-libraries")
+    data.join("de.fabelica.app").join("modelica-libraries")
+}
+
+/// A project's settings file: `fabelica.json` in its folder, else one of the days fabelica was
+/// named nomosim, `nomosim.json`, where only that is there (read so; a change writes fabelica.json).
+pub fn project_file(dir: &Path) -> PathBuf {
+    let now = dir.join("fabelica.json");
+    let before = dir.join("nomosim.json");
+    if !now.is_file() && before.is_file() { before } else { now }
+}
+
+/// A project of the days fabelica was named nomosim, by the names now, on disk: its folder's `.mo`
+/// files, its packages' there (a folder with a package.mo, all of it), its local library folders'
+/// (as its settings list them, not a library installed from GitHub); its `nomosim.json` as
+/// `fabelica.json` ([renamed]). Each file changed kept as it was in `.nomosim-backup` beside it, once.
+/// The files changed; none where it has nothing of nomosim's (what a project opened again finds).
+pub fn convert_nomosim_project(dir: &Path) -> Vec<PathBuf> {
+    let keep = |p: &Path| {
+        let Some(at) = p.parent().map(|d| d.join(".nomosim-backup")) else { return };
+        let to = at.join(p.file_name().unwrap_or_default());
+        if !to.exists() && std::fs::create_dir_all(&at).is_ok() {
+            _ = std::fs::copy(p, to);
+        }
+    };
+    let mut changed = vec![];
+    let (before, now) = (dir.join("nomosim.json"), dir.join("fabelica.json"));
+    if before.is_file() && !now.is_file() {
+        keep(&before);
+        if std::fs::rename(&before, &now).is_ok() {
+            changed.push(now.clone());
+        }
+    }
+    // (the folder's own, not its other folders': a model in the home folder converts not all of it)
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let packages: Vec<PathBuf> = files.iter().filter(|p| p.join("package.mo").is_file()).cloned().collect();
+    files.retain(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")));
+    let settings = std::fs::read(project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let local: Vec<PathBuf> = settings.as_ref().and_then(|v| v.get("libraries")?.as_array().cloned()).unwrap_or_default().iter()
+        .filter_map(|l| l.as_str()).filter(|l| !l.contains("://") && !l.starts_with("github:")).filter_map(|l| std::fs::canonicalize(dir.join(l)).ok()).filter(|p| p.is_dir()).collect();
+    for d in packages.iter().chain(&local) {
+        mo_files(d, &mut files, 0, 3000);
+    }
+    // (not the originals kept before)
+    for f in files.into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".nomosim-backup")) {
+        let Ok(text) = std::fs::read(&f).map(String::from_utf8) else { continue };
+        let Ok(text) = text else { continue };
+        let new = renamed(text.clone());
+        if new != text {
+            keep(&f);
+            if std::fs::write(&f, new).is_ok() {
+                changed.push(f);
+            }
+        }
+    }
+    changed
 }
 
 /// The libraries listed for every project (`libraries.json` in the store).
@@ -176,7 +231,7 @@ pub fn github_folder(entry: &str) -> Option<PathBuf> {
 /// `libraries`): one not installed is said, with what installs it.
 pub fn github_installed(entry: &str) -> Result<Option<PathBuf>, String> {
     match github_folder(entry) {
-        Some(f) if !f.is_dir() => Err(format!("{entry} is not installed on this computer: nomosim --lib-install {}", entry.trim_start_matches("github:"))),
+        Some(f) if !f.is_dir() => Err(format!("{entry} is not installed on this computer: fabelica --lib-install {}", entry.trim_start_matches("github:"))),
         // (meant as one of GitHub's and not understood, its version left out: said, not taken for a folder of that name)
         None if entry.starts_with("github:") => Err(format!("{entry}: not a library of GitHub's (github:owner/repository@version)")),
         f => Ok(f),
@@ -322,7 +377,7 @@ pub(super) fn loaded_roots(folders: &[PathBuf]) -> Vec<PathBuf> {
 /// A library as the libraries' list shows it.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct LibraryInfo {
-    /// as listed (a folder's path, `github:owner/repo@ref`); "" for what comes with nomosim
+    /// as listed (a folder's path, `github:owner/repo@ref`); "" for what comes with fabelica
     pub entry: String,
     /// "project", "user" (for every project), "folder" (the user's library folder), "builtin"
     pub scope: &'static str,
@@ -338,7 +393,7 @@ pub struct LibraryInfo {
     pub hidden: Vec<String>,
 }
 
-/// Every library of a project in lookup order, what comes with nomosim last.
+/// Every library of a project in lookup order, what comes with fabelica last.
 pub fn libraries(project: &[String]) -> Vec<LibraryInfo> {
     libraries_in(&library_store(), project)
 }
@@ -366,8 +421,8 @@ pub fn libraries_in(store: &Path, project: &[String]) -> Vec<LibraryInfo> {
     }
     let folders: Vec<PathBuf> = out.iter().filter_map(|l| l.path.clone()).collect();
     let builtin = |packages| LibraryInfo { entry: String::new(), scope: "builtin", path: None, source: None, reference: None, missing: false, packages, hidden: vec![] };
-    if nomosim_lib_in(&folders).is_none() {
-        out.push(builtin(vec![bundled_nomosim()]));
+    if fabelica_lib_in(&folders).is_none() {
+        out.push(builtin(vec![bundled_fabelica()]));
     }
     out.push(builtin(packages_in(msl_dir())));
     // (the first in the order that has a package is the one loaded; of a folder's versions the highest)
@@ -387,24 +442,24 @@ pub fn libraries_in(store: &Path, project: &[String]) -> Vec<LibraryInfo> {
     out
 }
 
-/// The Nomosim library as built into nomosim, as a package.
-fn bundled_nomosim() -> Package {
+/// The Fabelica library as built into fabelica, as a package.
+fn bundled_fabelica() -> Package {
     static ONE: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
     ONE.get_or_init(|| {
-        let root = nomosim_root();
-        package_at(&root.join("Nomosim")).unwrap_or(Package { name: "Nomosim".into(), version: String::new(), path: root, none_from: vec![], uses: vec![] })
+        let root = fabelica_root();
+        package_at(&root.join("Fabelica")).unwrap_or(Package { name: "Fabelica".into(), version: String::new(), path: root, none_from: vec![], uses: vec![] })
     })
     .clone()
 }
 
 /// The package named `name` that is loaded with library folders `folders`: theirs first (the
-/// first that has it, its highest version), then what comes with nomosim.
+/// first that has it, its highest version), then what comes with fabelica.
 fn loaded(name: &str, folders: &[PathBuf]) -> Option<(Package, bool)> {
     let of = |ps: Vec<Package>| ps.into_iter().find(|p| p.name == name);
     if let Some(p) = folders.iter().find_map(|f| of(packages_in(f))) {
         return Some((p, false));
     }
-    (name == "Nomosim").then(bundled_nomosim).or_else(|| of(packages_in(msl_dir()))).map(|p| (p, true))
+    (name == "Fabelica").then(bundled_fabelica).or_else(|| of(packages_in(msl_dir()))).map(|p| (p, true))
 }
 
 /// What a model's `uses` annotation asks for: each library with its version.
@@ -428,7 +483,7 @@ pub struct Use {
     pub loaded: String,
     /// the library is there
     pub found: bool,
-    /// one of nomosim's own (the Nomosim library as built in, the MSL)
+    /// one of fabelica's own (the Fabelica library as built in, the MSL)
     pub builtin: bool,
     /// they differ, and the loaded one does not say it stands in for the wanted one
     pub mismatch: bool,
@@ -445,8 +500,8 @@ pub fn uses_against(src: &str, folders: &[PathBuf], known: &dyn Fn(&str) -> bool
         }
         let (have, builtin) = l.as_ref().map_or((String::new(), false), |(p, b)| (p.version.clone(), *b));
         let stands_in = l.as_ref().is_some_and(|(p, _)| p.none_from.contains(&wanted));
-        // (nomosim's own library, newer than the model's: read as it is)
-        let older_of_ours = builtin && name == "Nomosim" && version_key(&wanted) < version_key(&have);
+        // (fabelica's own library, newer than the model's: read as it is)
+        let older_of_ours = builtin && name == "Fabelica" && version_key(&wanted) < version_key(&have);
         let mismatch = l.is_none() || (!have.is_empty() && have != wanted && !stands_in && !older_of_ours);
         Use { name, wanted, loaded: have, found: l.is_some(), builtin, mismatch }
     }).collect()
@@ -461,13 +516,13 @@ pub fn version_findings(src: &str, folders: &[PathBuf], known: &dyn Fn(&str) -> 
         error: false,
         message: match (u.found, u.builtin) {
             (false, _) => format!("this model uses the library {} {}, which is not among the libraries (Modelica Libraries…)", u.name, u.wanted),
-            (true, true) => format!("this model is made for {} {}; this nomosim has {} {}", u.name, u.wanted, u.name, u.loaded),
+            (true, true) => format!("this model is made for {} {}; this fabelica has {} {}", u.name, u.wanted, u.name, u.loaded),
             (true, false) => format!("this model is made for {} {}; loaded is {} {} (Modelica Libraries…)", u.name, u.wanted, u.name, u.loaded),
         },
     }).collect()
 }
 
-/// The loaded libraries that say they are made for another Standard Library than the one nomosim
+/// The loaded libraries that say they are made for another Standard Library than the one fabelica
 /// brings, by its first number (`uses(Modelica(version = "3.2.3"))` against 4.1.0): between those
 /// the Standard Library renamed what every library uses (`Modelica.SIunits` is
 /// `Modelica.Units.SI`), so such a library's classes do not compile, and what the compiler then
@@ -478,7 +533,7 @@ pub fn library_misfits(folders: &[PathBuf]) -> Vec<String> {
     loaded_roots(folders).iter().filter_map(|r| package_at(r)).filter_map(|p| {
         let made_for = p.uses.iter().find(|(n, _)| n == "Modelica").map(|(_, v)| v.clone())?;
         (major(&made_for).is_some() && major(&made_for) != major(&ours)).then(|| {
-            format!("the library {}{} is made for the Modelica Standard Library {made_for}; nomosim brings {ours}, in which many of the names it uses are others: its classes will not compile (a version of it for the Standard Library {} is needed)",
+            format!("the library {}{} is made for the Modelica Standard Library {made_for}; fabelica brings {ours}, in which many of the names it uses are others: its classes will not compile (a version of it for the Standard Library {} is needed)",
                 p.name, if p.version.is_empty() { String::new() } else { format!(" {}", p.version) }, major(&ours).map_or(ours.clone(), |m| m.to_string()))
         })
     }).collect()
@@ -531,8 +586,8 @@ pub fn uses_for(src: &str, folders: &[PathBuf]) -> Vec<(String, String)> {
     let own = scope_of(src);
     let own = own.split('.').next().unwrap_or_default();
     let mut all: Vec<Package> = folders.iter().flat_map(|f| packages_in(f)).collect();
-    if nomosim_lib_in(folders).is_none() {
-        all.push(bundled_nomosim());
+    if fabelica_lib_in(folders).is_none() {
+        all.push(bundled_fabelica());
     }
     all.extend(packages_in(msl_dir()));
     // (the first of a name is the one loaded: where that says no version, a later one's is not the model's)
@@ -672,7 +727,7 @@ fn http() -> Result<reqwest::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default(); // (there already: the updater's, the same)
     // (GitHub's API answers no client without a name; nothing of the user's goes along)
     // (no answer for a minute: given up; no limit on the whole, a large library's download takes what its line gives)
-    reqwest::Client::builder().user_agent("nomosim").connect_timeout(std::time::Duration::from_secs(30)).read_timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())
+    reqwest::Client::builder().user_agent("fabelica").connect_timeout(std::time::Duration::from_secs(30)).read_timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())
 }
 
 async fn api(http: &reqwest::Client, path: &str) -> Result<serde_json::Value, String> {

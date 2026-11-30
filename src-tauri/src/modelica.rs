@@ -48,25 +48,25 @@ pub use libs::*;
 const K: f64 = 8.0;
 
 /// The bundled process library.
-pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
+pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
-/// The bundled library's files beside its package.mo (`modelica://Nomosim/Resources/…`): the looks
+/// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts.
-pub const NOMOSIM_RESOURCES: [(&str, &str); 6] = [
-    ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Nomosim/Resources/Handling/Conveyor.scad")),
-    ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Nomosim/Resources/Handling/Cylinder.scad")),
-    ("Resources/Handling/Swivel.scad", include_str!("../modelica/Nomosim/Resources/Handling/Swivel.scad")),
-    ("Resources/Handling/Gripper.scad", include_str!("../modelica/Nomosim/Resources/Handling/Gripper.scad")),
-    ("Resources/Handling/LinearAxis.scad", include_str!("../modelica/Nomosim/Resources/Handling/LinearAxis.scad")),
-    ("Resources/Handling/RotaryTable.scad", include_str!("../modelica/Nomosim/Resources/Handling/RotaryTable.scad")),
+pub const FABELICA_RESOURCES: [(&str, &str); 6] = [
+    ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
+    ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cylinder.scad")),
+    ("Resources/Handling/Swivel.scad", include_str!("../modelica/Fabelica/Resources/Handling/Swivel.scad")),
+    ("Resources/Handling/Gripper.scad", include_str!("../modelica/Fabelica/Resources/Handling/Gripper.scad")),
+    ("Resources/Handling/LinearAxis.scad", include_str!("../modelica/Fabelica/Resources/Handling/LinearAxis.scad")),
+    ("Resources/Handling/RotaryTable.scad", include_str!("../modelica/Fabelica/Resources/Handling/RotaryTable.scad")),
 ];
 
 /// The bundled library's files, package.mo first, by their paths in its folder.
-pub fn nomosim_files() -> impl Iterator<Item = (&'static str, &'static str)> {
-    std::iter::once(("package.mo", NOMOSIM_LIB)).chain(NOMOSIM_RESOURCES)
+pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    std::iter::once(("package.mo", FABELICA_LIB)).chain(FABELICA_RESOURCES)
 }
 
-/// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
+/// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
 pub const EXAMPLES: [(&str, &str); 42] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
@@ -118,7 +118,7 @@ pub const EXAMPLES: [(&str, &str); 42] = [
 /// project's settings (a learned controller's training task).
 pub const EXAMPLE_FILES: [(&str, &str, &str); 3] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
-    ("InvertedPendulum", "nomosim.json", include_str!("../../examples/nomosim.json")),
+    ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
 ];
 

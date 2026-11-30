@@ -1,6 +1,6 @@
 # Mixtures and reactions
 
-Plants on the Nomosim library's liquid mixture of A, B, C, D and I: a reactor dosed, heated and drained, and a distillation column. See [Simulate mixtures and reactions](../how-to/mixtures-and-reactions.md).
+Plants on the Fabelica library's liquid mixture of A, B, C, D and I: a reactor dosed, heated and drained, and a distillation column. See [Simulate mixtures and reactions](../how-to/mixtures-and-reactions.md).
 
 ## Semi-batch reactor {#semibatchreactor}
 

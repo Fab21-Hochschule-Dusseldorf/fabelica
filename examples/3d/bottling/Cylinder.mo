@@ -24,5 +24,5 @@ equation
   tip = housing + rodOut + 0.01 + slide.s;
   extended = slide.s > stroke - 0.002;
   retracted = slide.s < 0.002;
-  annotation(__nomosim(shape3d(file = "Cylinder.scad", up = {0, 0, 1}, parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)})), Icon(graphics = {Rectangle(extent = {{-100, 30}, {60, -30}}, lineColor = {0, 0, 0}, fillColor = {176, 196, 222}, fillPattern = FillPattern.Solid), Rectangle(extent = {{60, 6}, {100, -6}}, lineColor = {0, 0, 0}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid), Text(extent = {{-100, 80}, {100, 40}}, textString = "%name")}));
+  annotation(__fabelica(shape3d(file = "Cylinder.scad", up = {0, 0, 1}, parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)})), Icon(graphics = {Rectangle(extent = {{-100, 30}, {60, -30}}, lineColor = {0, 0, 0}, fillColor = {176, 196, 222}, fillPattern = FillPattern.Solid), Rectangle(extent = {{60, 6}, {100, -6}}, lineColor = {0, 0, 0}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid), Text(extent = {{-100, 80}, {100, 40}}, textString = "%name")}));
 end Cylinder;

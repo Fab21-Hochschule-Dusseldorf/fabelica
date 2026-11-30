@@ -12,7 +12,7 @@ The fluid lines are drawn black, the analog signals blue and the binary ones das
 
 ![The tank selected: the Properties panel shows its class, its description and its parameters](../img/process-first/02-properties.png)
 
-Click the tank. The **Properties** panel on the right shows what it is (Nomosim.Process.Vessels.StorageTank), what it does, and its parameters: a volume of 2 m³ and a height of 2 m, two ports, a level of 25 % at the start. A grey value is the class's default; a black one is set in this diagram. Click an empty spot to deselect it.
+Click the tank. The **Properties** panel on the right shows what it is (Fabelica.Process.Vessels.StorageTank), what it does, and its parameters: a volume of 2 m³ and a height of 2 m, two ports, a level of 25 % at the start. A grey value is the class's default; a black one is set in this diagram. Click an empty spot to deselect it.
 
 ## Run it to its end
 

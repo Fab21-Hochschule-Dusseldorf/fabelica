@@ -1,4 +1,4 @@
-// Nomosim.Handling.Gripper (mm): its body along x from frame_a (its flange), its jaws at jaw1.frame_a and jaw2.frame_a (out along +y and -y), their fingers beyond the body
+// Fabelica.Handling.Gripper (mm): its body along x from frame_a (its flange), its jaws at jaw1.frame_a and jaw2.frame_a (out along +y and -y), their fingers beyond the body
 Stroke = 10; Gap = 20; part = "frame_a";
 o = Gap / 2 + Stroke + 10;
 module jaw() {

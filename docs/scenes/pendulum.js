@@ -90,7 +90,7 @@ export default async function (app) {
   await log(`CONNS ${JSON.stringify(S().items.filter((it) => it.t === "conn").map((c) => `${c.a}-${c.b}`))}`);
 
   // the hand's push: an input of the diagram's own, to the force
-  const hand = await place([-560, 288], "real input", /Nomosim\.Interfaces$/);
+  const hand = await place([-560, 288], "real input", /Fabelica\.Interfaces$/);
   await set(hand, "Name", "push");
   await connect([[["push", ""], [force, "f"]]]);
   // the 3D view: its look at its start, before any run

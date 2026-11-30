@@ -22,7 +22,7 @@ pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
                     let mut c = Calc { src: e, t: lex(e), i: 0, rec: &none, from: 0 };
                     match c.sum() {
                         Ok(Val::Num(x)) if c.i == c.t.len() => Ok(x),
-                        _ => Err(format!("input {name}: its start `{e}` is no number nomosim can work out: write it as one")),
+                        _ => Err(format!("input {name}: its start `{e}` is no number fabelica can work out: write it as one")),
                     }
                 }
             };
@@ -68,7 +68,7 @@ pub(super) struct Prepared {
     /// a class of a package in its own file there (`within P.Q;`, a library's or the project's,
     /// Open class): compiled as that file, its text in the file's place, by its full name
     pub(super) file: Option<std::path::PathBuf>,
-    /// the bundled Nomosim library, compiled before the rest (none: a library folder has its own)
+    /// the bundled Fabelica library, compiled before the rest (none: a library folder has its own)
     pub(super) prefix: &'static str,
     /// the signals that can be forced by hand while it runs: where each goes to, Boolean
     pub(super) forces: Vec<(String, bool)>,
@@ -81,10 +81,10 @@ impl Prepared {
     /// the model in it that is run. A library class's copy: a model extending the library's class
     /// (rumoca builds a model of the text it compiles only), its variables named as the class's.
     /// What a check and a run compile, and the model's name in it: the stubs and the diagram; the
-    /// Nomosim library comes as a source root ([roots_with_library]).
+    /// Fabelica library comes as a source root ([roots_with_library]).
     pub(super) fn compiled(&self) -> (String, String) {
         match self.library {
-            true => (format!("{}\nmodel NomosimRun\n  extends {};\nend NomosimRun;\n", self.stubs, self.name), "NomosimRun".into()),
+            true => (format!("{}\nmodel FabelicaRun\n  extends {};\nend FabelicaRun;\n", self.stubs, self.name), "FabelicaRun".into()),
             // (a package's class in its own file: its `within` first, what it needs after it, in its package)
             false if self.file.is_some() => (format!("{}\n{}", self.src, self.stubs), self.name.clone()),
             false => (format!("{}\n{}", self.stubs, self.src), self.name.clone()),
@@ -97,10 +97,10 @@ impl Prepared {
         self.file.as_ref().map_or("diagram.mo".into(), |f| f.to_string_lossy().into_owned())
     }
 
-    /// The same with the Nomosim library's text before it ([roots_of]): for a compile that
+    /// The same with the Fabelica library's text before it ([roots_of]): for a compile that
     /// changes the library's text (a linearization's cut dead times).
     // ponytail: a package's class in its own file gets no library text before it (its `within` is
-    // first): a linearization's cut dead times of the Nomosim library not in it
+    // first): a linearization's cut dead times of the Fabelica library not in it
     pub(super) fn compiled_whole(&self) -> (String, String) {
         let (all, model) = self.compiled();
         if self.file.is_some() {
@@ -152,7 +152,7 @@ fn wired(items: &[Item]) -> std::collections::HashSet<String> {
     }).collect()
 }
 
-/// What nomosim finds wrong in a diagram before rumoca compiles it, in its own words and at the part
+/// What fabelica finds wrong in a diagram before rumoca compiles it, in its own words and at the part
 /// (`pin`: its connector, if one is meant): an error stops a run, a warning is shown.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct Finding {
@@ -264,10 +264,10 @@ pub fn lint(items: &[Item], lib: &MoLib, scope: &str) -> Vec<Finding> {
     }
     for ((inst, _), (medium, constraint)) in &media {
         if constraint.as_deref().is_some_and(|c| lib.is_mixture(c, 0)) && !lib.is_mixture(medium, 0) {
-            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a mixture (its components: Nomosim.Media.LiquidMixture), its net has the pure medium {}", short(medium)) });
+            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a mixture (its components: Fabelica.Media.LiquidMixture), its net has the pure medium {}", short(medium)) });
         }
         if constraint.as_deref().is_some_and(|c| lib.is_two_phase(c, 0)) && !lib.is_two_phase(medium, 0) {
-            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a medium that boils and condenses (water and steam: Modelica.Media.Water.StandardWater; a refrigerant: Nomosim.Media.R134a), its net has {}", short(medium)) });
+            out.push(Finding { inst: inst.clone(), pin: String::new(), error: true, message: format!("{inst} needs a medium that boils and condenses (water and steam: Modelica.Media.Water.StandardWater; a refrigerant: Fabelica.Media.R134a), its net has {}", short(medium)) });
         }
     }
     // (a connection from an Integer connector to a Real one: rumoca's type mismatch, said here in
@@ -461,7 +461,7 @@ fn forceable_values(kept: &mut [Item], items: &[Item], lib: &MoLib, scope: &str)
         let values = bound.entry(q.clone()).or_insert_with(|| lib.bound_values(&q)).clone();
         if !values.is_empty() {
             // (its name taken by another class's copy, A_B.C's beside A.B_C's: an underscore more)
-            let mut class = format!("nomosim_forced_{}", q.replace('.', "_"));
+            let mut class = format!("fabelica_forced_{}", q.replace('.', "_"));
             while made.get(&class).is_some_and(|o| *o != q) {
                 class.push('_');
             }
@@ -528,7 +528,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let lib = force.then_some(&all);
     let text0 = write(items)?;
     let scope0 = scope_of(&text0);
-    // (what nomosim can say in its own words before rumoca says it in its own: it stops here)
+    // (what fabelica can say in its own words before rumoca says it in its own: it stops here)
     let errors: Vec<String> = lint(items, &all, &scope0).into_iter().filter(|f| f.error).map(|f| f.message).collect();
     if !errors.is_empty() {
         return Err(errors.join("\n"));
@@ -603,7 +603,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
             }
         }
     }
-    // (by its own name: `Nomosim.Process.Pumps.Pump` is no use of the folder's Pump)
+    // (by its own name: `Fabelica.Process.Pumps.Pump` is no use of the folder's Pump)
     let uses = |text: &str, m: &str| {
         let t = lex(text);
         (0..t.len()).any(|k| t[k].k == Kind::Ident && &text[t[k].s..t[k].e] == m && (k == 0 || &text[t[k - 1].s..t[k - 1].e] != "."))
@@ -697,7 +697,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     decls.extend(shaped.decls.iter().cloned());
     let added = insert(&mut src, &decls, &eqs)?;
-    let prefix = if nomosim_lib_in(libs).is_some() { "" } else { NOMOSIM_LIB };
+    let prefix = if fabelica_lib_in(libs).is_some() { "" } else { FABELICA_LIB };
     let forces = forces.into_iter().map(|(_, to, b)| (to, b)).chain(value_forces.into_iter().filter(|_| !library)).collect();
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
@@ -707,7 +707,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's
 /// --mo-text: what another tool is given to compile the same model): the classes it needs and the
-/// diagram, its open inputs given their values; the Nomosim library and the MSL are not in it.
+/// diagram, its open inputs given their values; the Fabelica library and the MSL are not in it.
 /// `force`: with the switches that force signals by hand, as a run has them (off, they change
 /// nothing); without: as a quick check compiles it.
 pub fn compiled_text(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<(String, String), String> {
@@ -745,18 +745,18 @@ pub(super) fn roots_of(root: &Option<std::path::PathBuf>, libs: &[std::path::Pat
     loaded_roots(libs).iter().chain(root).chain(std::iter::once(&msl_dir().to_path_buf())).map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
-/// [roots_of] with the bundled Nomosim library as a root ([nomosim_root]; not where a library
+/// [roots_of] with the bundled Fabelica library as a root ([fabelica_root]; not where a library
 /// folder has a copy of it, which is a root already): for [Prepared::compiled].
 pub(super) fn roots_with_library(root: &Option<std::path::PathBuf>, libs: &[std::path::PathBuf]) -> Vec<String> {
-    let bundled = nomosim_lib_in(libs).is_none().then(nomosim_root);
+    let bundled = fabelica_lib_in(libs).is_none().then(fabelica_root);
     loaded_roots(libs).iter().chain(root).chain(&bundled).chain(std::iter::once(&msl_dir().to_path_buf())).map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
 /// What the compiler said, a place in the bundled library named by the library's file alone
-/// (`Nomosim/package.mo:12:3`), not by the cache folder it is kept in.
+/// (`Fabelica/package.mo:12:3`), not by the cache folder it is kept in.
 pub(super) fn said(message: &str) -> String {
     match message.contains("package.mo") {
-        true => message.replace(&format!("{}{}", nomosim_root().display(), std::path::MAIN_SEPARATOR), ""),
+        true => message.replace(&format!("{}{}", fabelica_root().display(), std::path::MAIN_SEPARATOR), ""),
         false => message.to_string(),
     }
 }

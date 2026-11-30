@@ -1,6 +1,6 @@
 # OPC UA coupling
 
-A Modelica run in **Real time** can be coupled to a PLC, a PLC simulator or an HMI over OPC UA: nomosim either serves the model's signals or connects to the PLC's server. One coupling at a time; it is kept in the project.
+A Modelica run in **Real time** can be coupled to a PLC, a PLC simulator or an HMI over OPC UA: fabelica either serves the model's signals or connects to the PLC's server. One coupling at a time; it is kept in the project.
 
 ## Where it is set
 
@@ -14,7 +14,7 @@ A run in Design or Simulate is never coupled, whatever the dialog says.
 
 ## Signals
 
-The coupling signals are the diagram's own connectors: every component drawn in the diagram (one with a `Placement`; not those inside a part) whose class name ends in `Input` or `Output`, such as `Modelica.Blocks.Interfaces.RealInput` or `Nomosim.Interfaces.BooleanOutput`. Its instance name is the signal's name.
+The coupling signals are the diagram's own connectors: every component drawn in the diagram (one with a `Placement`; not those inside a part) whose class name ends in `Input` or `Output`, such as `Modelica.Blocks.Interfaces.RealInput` or `Fabelica.Interfaces.BooleanOutput`. Its instance name is the signal's name.
 
 | Connector class | Direction | Type | OPC UA data type (server) |
 |---|---|---|---|
@@ -32,7 +32,7 @@ The coupling signals are the diagram's own connectors: every component drawn in 
 
 ## Modes
 
-| Mode | nomosim | Each cycle |
+| Mode | fabelica | Each cycle |
 |---|---|---|
 | Off | not coupled | |
 | Server | an OPC UA server; a PLC, a PLC simulator or an HMI connects to it | the signals' values published with every report of the run (at most every 50 ms), subscribers told of changes; a client's write to an input goes to the model before its next step |
@@ -57,7 +57,7 @@ The endpoint is `opc.tcp://<address>:<port>/`. Its address space:
 | an input signal | `ns=2;s=<name>` | `<name>` | read, write |
 | an output signal | `ns=2;s=<name>` | `<name>` | read |
 
-Namespace 2 is `urn:nomosim:signals`; application name `nomosim`, application and product URI `urn:nomosim`. A variable starts at 0 or false and takes the model's value with the run's first report; values that are not finite are not published. A write to an input takes Boolean, Double, Float, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64 and UInt64 (a Boolean as 1 or 0); any other type is answered `BadTypeMismatch`. A port just freed by the run before is waited for up to 1 s.
+Namespace 2 is `urn:fabelica:signals`; application name `fabelica`, application and product URI `urn:fabelica`. A variable starts at 0 or false and takes the model's value with the run's first report; values that are not finite are not published. A write to an input takes Boolean, Double, Float, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64 and UInt64 (a Boolean as 1 or 0); any other type is answered `BadTypeMismatch`. A port just freed by the run before is waited for up to 1 s.
 
 ## Client
 
@@ -90,15 +90,15 @@ An input's value read from the PLC reaches the model as it changes, and again on
 |---|---|
 | encryption | Basic256Sha256 with Sign & Encrypt, or none; chosen per coupling |
 | login | user name and password, or anonymous |
-| nomosim's certificates and keys | created when first needed for an encrypted connection, in the data folder: `pki/server` and `pki/client` in `~/Library/Application Support/de.nomosim.app` (macOS), `%APPDATA%\de.nomosim.app` (Windows), `~/.local/share/de.nomosim.app` (Linux) |
+| fabelica's certificates and keys | created when first needed for an encrypted connection, in the data folder: `pki/server` and `pki/client` in `~/Library/Application Support/de.fabelica.app` (macOS), `%APPDATA%\de.fabelica.app` (Windows), `~/.local/share/de.fabelica.app` (Linux) |
 | the other side's certificate | trusted as it comes, not checked: for a simulation on a lab network |
-| the password | kept in memory until nomosim quits: in no file and not in the web view's storage. After a restart, a run with a login and no password is refused until it is typed again |
+| the password | kept in memory until fabelica quits: in no file and not in the web view's storage. After a restart, a run with a login and no password is refused until it is typed again |
 
 With a login and without encryption the dialog warns that the password crosses the network readable.
 
 ## The project file
 
-The coupling is the `coupling` entry of `nomosim.json` in the diagram's folder (shared by the diagrams there), written whenever the dialog is closed with OK:
+The coupling is the `coupling` entry of `fabelica.json` in the diagram's folder (shared by the diagrams there), written whenever the dialog is closed with OK:
 
 | Key | Value |
 |---|---|
