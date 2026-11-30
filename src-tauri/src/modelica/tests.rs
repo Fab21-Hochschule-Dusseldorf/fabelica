@@ -5103,7 +5103,13 @@ fn a_library_s_circuits_are_examples() {
     let plain = root.join("circuits");
     std::fs::create_dir_all(plain.join("Examples")).unwrap();
     std::fs::write(plain.join("Examples/Filter.asc"), "Version 4\n").unwrap();
-    let got = asc_examples(&[lib.clone(), tagged.clone(), both.clone(), plain.clone()]);
+    // (a repository with its package in src/ and circuits of no package beside it)
+    let mixed = root.join("course");
+    std::fs::create_dir_all(mixed.join("src/MyLib")).unwrap();
+    std::fs::write(mixed.join("src/MyLib/package.mo"), "package MyLib\nend MyLib;\n").unwrap();
+    std::fs::create_dir_all(mixed.join("circuits/Examples")).unwrap();
+    std::fs::write(mixed.join("circuits/Examples/Diode.asc"), "Version 4\n").unwrap();
+    let got = asc_examples(&[lib.clone(), tagged.clone(), both.clone(), plain.clone(), mixed.clone()]);
     assert_eq!(
         got,
         vec![
@@ -5111,6 +5117,7 @@ fn a_library_s_circuits_are_examples() {
             ("Circuits2.Examples.Buck.asc".to_string(), tagged.join("Examples/Buck.asc")),
             ("Lib.Examples.Amp.asc".to_string(), both.join("Lib 2.0/Examples/Amp.asc")),
             ("circuits.Examples.Filter.asc".to_string(), plain.join("Examples/Filter.asc")),
+            ("course.circuits.Examples.Diode.asc".to_string(), mixed.join("circuits/Examples/Diode.asc")),
         ]
     );
     let _ = std::fs::remove_dir_all(&root);
