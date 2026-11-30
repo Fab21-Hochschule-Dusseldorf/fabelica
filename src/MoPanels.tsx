@@ -402,7 +402,7 @@ function Row({ label, hint, children }: { label: React.ReactNode; hint?: string;
 
 /** A label dragged sideways: `value` changed by `step` a pixel (shift: ten times), shown beside it and said
  *  as it goes (`onMove`), taken on release (`onDone`). A click without a drag: the label's (its field). */
-function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: number; step: number; onMove?: (v: number) => void; onDone: (v: number) => void; onCancel?: () => void; children: React.ReactNode }) {
+function Scrub({ value, step, min, onMove, onDone, onCancel, children }: { value: number; step: number; /** not below it */ min?: number; onMove?: (v: number) => void; onDone: (v: number) => void; onCancel?: () => void; children: React.ReactNode }) {
   const [now, setNow] = useState<number | null>(null);
   // (the drag's pointer captured by the label: its moves and its end there, out of the window too; one
   // cancelled, or the label gone, sets nothing)
@@ -413,7 +413,7 @@ function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: num
     if (!d || e.pointerId !== d.id || (d.v === null && Math.abs(e.clientX - d.x0) < 3)) return;
     d.at += (e.clientX - d.x) * step * (e.shiftKey ? 10 : 1);
     d.x = e.clientX;
-    d.v = +(Math.round(d.at / step) * step).toPrecision(12);
+    d.v = Math.max(min ?? -Infinity, +(Math.round(d.at / step) * step).toPrecision(12));
     setNow(d.v);
     onMove?.(d.v);
   };
@@ -423,7 +423,8 @@ function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: num
     drag.current = null;
     setNow(null);
     dragged.current = d.v !== null;
-    if (d.v !== null) void (take ? onDone(d.v) : onCancel?.());
+    // (back where it began: nothing edited)
+    if (d.v !== null) void (take && d.v !== value ? onDone(d.v) : onCancel?.());
   };
   return (
     <span onPointerDown={(e) => void (e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, x: e.clientX, at: value, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
@@ -447,6 +448,8 @@ function Position({ inst }: { inst: string }) {
   const m = mountOf(items, inst);
   if ("why" in m) return (<><div className={cn(HEAD, "pt-3")}>Position</div><div className="px-2 text-2xs leading-snug text-text-tertiary">{m.why}</div></>);
   const r = "by" in m ? m.r : [0, 0, 0], moving = [...movingWith(items, inst, m)];
+  // (gone mid-drag, the part another selected: its drag's nudge with it)
+  useEffect(() => () => void ((n) => n && !n.done && n.inst === inst && useS.setState({ nudge: null }))(useS.getState().nudge), [inst]);
   const to = (k: number, v: number) => r.map((x, i) => (i === k ? v : x));
   // (an edit's look not come yet, its part drawn where it went: that one kept, this one's edit made without; the
   // look drawn is of the model before it, not of `r`)
@@ -454,7 +457,9 @@ function Position({ inst }: { inst: string }) {
   // (a look kept from before drawn: its parts elsewhere than `r` says, none drawn moved on it either)
   const nudge = (k: number, v: number, done = false) => void ((({ nudge: n, view3dOut, lookOwn }) => !n?.done && !view3dOut && lookOwn && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }))(useS.getState()));
   const set = (k: number, v: number) => {
-    if (v === r[k]) return void useS.setState({ nudge: null });
+    // (its drag's nudge gone first: drawn moved no more where this one cannot be drawn; another's edit's kept)
+    if (useS.getState().nudge && !useS.getState().nudge?.done) useS.setState({ nudge: null });
+    if (Math.round(v * 1e6) === Math.round(r[k] * 1e6)) return;
     nudge(k, v, true);
     void movePart(inst, to(k, v)).then((e) => void (setNote(e ?? ""), e && useS.setState({ nudge: null })));
   };
@@ -641,7 +646,7 @@ export function MoInspector() {
     const mark_ = (m: { min: number; max: number } | null) => commit(setMark(items, idx, n, m), [idx]);
     return (
       <Fragment key={n}>
-        <Row label={<>{Number.isFinite(v) ? <Scrub value={v} step={def?.ints?.includes(n) ? Math.max(1, stepOf(v)) : stepOf(v)} onDone={(x) => setMods({ ...vals, [n]: String(x) }, rest)}>{n}</Scrub> : n}{live(n)}</>} hint={desc}>
+        <Row label={<>{Number.isFinite(v) ? <Scrub value={v} step={def?.ints?.includes(n) ? Math.max(1, stepOf(v)) : stepOf(v)} min={v > 0 ? 0 : undefined} onDone={(x) => setMods({ ...vals, [n]: String(x) }, rest)}>{n}</Scrub> : n}{live(n)}</>} hint={desc}>
           <span className="flex items-center gap-1">
             <Field label={n} value={vals[n] ?? ""} placeholder={dflt} onDone={(v) => setMods({ ...vals, [n]: v }, rest)} />
             <button type="button" aria-label={`Estimate ${n} from measured data`} aria-pressed={!!mark} disabled={!mark && !Number.isFinite(v)}

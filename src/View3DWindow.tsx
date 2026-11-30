@@ -37,9 +37,15 @@ export function useView3dOut() {
       else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
     });
+    // (the menu's commands of its 3D view's window, not of a field: the document's, not of a field here that
+    // kept the keys while that window was in front)
+    const menu = me.listen<string>("3d:menu", ({ payload }) => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      void emitTo(me.label, "menu", payload);
+    });
     // (its look made here, where the document is: what went wrong answered)
     const look = me.listen<LookAct & { id: string }>("3d:look", ({ payload: a }) => void makeLookOn(a).then((err) => emitTo(to, "3d:looked", { id: a.id, err })));
-    return () => void Promise.all([hello, closed, did, look]).then((fs) => fs.forEach((f) => f()));
+    return () => void Promise.all([hello, closed, did, look, menu]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
     if (!out) return;
@@ -88,7 +94,7 @@ export function View3DWindow({ parent }: { parent: string }) {
       if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
       if (field && id === "select-all") return field.select();
       if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
-      void emitTo(parent, "menu", id);
+      void emitTo(parent, "3d:menu", id);
     });
     // (an edit of its refused, the document changed meanwhile: said here, where it was made)
     const refused = w.listen<string>("3d:refused", ({ payload }) => void message(payload, { title: "fabelica" }));

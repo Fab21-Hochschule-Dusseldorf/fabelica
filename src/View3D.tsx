@@ -224,7 +224,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       on = false;
       clearTimeout(t);
     };
-  }, [given, storeRun, path, modelKey]);
+  }, [given, storeRun, path, modelKey, docNo]);
   const preview = given ?? (storeRun === null ? docLook.p : undefined);
   // (a part moved by hand, its edit made: drawn so until its look comes, then as that look has it)
   const unnudge = () => void (useS.getState().nudge?.done && useS.setState({ nudge: null }));

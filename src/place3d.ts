@@ -67,7 +67,8 @@ export function mountOf(items: Item[], inst: string): Mount {
 const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
 /** A name no part of `items` has: `base`, else `base2` … */
 const free = (items: Item[], base: string) => {
-  const taken = new Set(items.flatMap((x) => (x.t === "sym" ? [x.attrs.InstName] : [])));
+  // (a part's, and any name the model's text has, a component written there among them)
+  const taken = new Set(items.flatMap((x) => (x.t === "sym" ? [x.attrs.InstName] : x.t === "raw" ? x.line.match(/[A-Za-z_]\w*/g) ?? [] : [])));
   let n = base;
   for (let k = 2; taken.has(n); k++) n = `${base}${k}`;
   return n;
