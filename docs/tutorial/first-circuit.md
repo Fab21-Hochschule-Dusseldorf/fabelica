@@ -9,9 +9,9 @@ In this tutorial you draw an RC low-pass filter, feed it a sine wave and look at
     </video>
     The same tutorial [on YouTube](https://youtu.be/-3EyIGVwpOI). Its narrator's voice is synthetic.
 
-![nomosim at its start: an empty schematic and a list of examples](../img/first-circuit/01-start.png)
+![fabelica at its start: an empty schematic and a list of examples](../img/first-circuit/01-start.png)
 
-When nomosim starts, it shows an empty schematic and a list of examples. You will start from scratch.
+When fabelica starts, it shows an empty schematic and a list of examples. You will start from scratch.
 
 ## Place the parts
 
@@ -21,7 +21,7 @@ Press ++v++ to pick up a voltage source. It follows the mouse. Click to put it d
 
 ![The voltage source, a resistor on its side and a capacitor](../img/first-circuit/03-parts.png)
 
-Press ++r++ for a resistor, and ++ctrl+r++ to turn it on its side before you click. Then press ++c++ for a capacitor. Press ++esc++ when you are done placing, and the space bar to fit the view. nomosim names the parts V1, R1 and C1 and gives each a default value.
+Press ++r++ for a resistor, and ++ctrl+r++ to turn it on its side before you click. Then press ++c++ for a capacitor. Press ++esc++ when you are done placing, and the space bar to fit the view. fabelica names the parts V1, R1 and C1 and gives each a default value.
 
 ## Wire them up
 
@@ -41,7 +41,7 @@ Name the other net out in the same way. Named nets are easier to find in the res
 
 ![The capacitor's dialog with the value 100n](../img/first-circuit/07-capacitor.png)
 
-Double-click the capacitor and type 100n. Next to the field, nomosim shows how SPICE reads it: 100 nanofarads.
+Double-click the capacitor and type 100n. Next to the field, fabelica shows how SPICE reads it: 100 nanofarads.
 
 !!! warning "1M is not a megohm"
     SPICE ignores case, so `1M` means one *milli*. Write `1Meg` for a million. The dialog warns you and offers the fix.

@@ -1,12 +1,12 @@
 //! A class's own file: the file to open a class in a window of its own, a copy of its text alone where
-//! it shares its file with others (the Nomosim library's, most of the MSL's), where a copy came from, and
-//! its edits written back into the file it is from; the Nomosim library as a folder of the user's.
+//! it shares its file with others (the Fabelica library's, most of the MSL's), where a copy came from, and
+//! its edits written back into the file it is from; the Fabelica library as a folder of the user's.
 
 use super::*;
 
 /// The file to open class `name` (as named inside class `scope`) in a window of its own: the
 /// folder's model's own file, a library's file that is the class alone; a class that shares its
-/// file with others (the Nomosim library's, a package's, most of the MSL's): a copy of its text alone,
+/// file with others (the Fabelica library's, a package's, most of the MSL's): a copy of its text alone,
 /// `within` its package, in a folder of its own (a diagram of the class, not of its package).
 pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], scope: &str) -> Option<std::path::PathBuf> {
     let full = MoLib::for_dir(dir, libs).resolve(scope, name).unwrap_or_else(|| name.to_string());
@@ -19,8 +19,8 @@ pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         libraries: libs.iter().map(|l| l.as_path()).chain(root).filter(|l| !user.iter().any(|u| u == l) && *l != msl_dir()).fold(vec![], |mut v: Vec<std::path::PathBuf>, l| { if !v.iter().any(|x| x == l) { v.push(l.to_path_buf()) } v }),
         ..Default::default()
     };
-    if segs[0] == "Nomosim" && nomosim_lib_in(libs).is_none() {
-        return class_copy(&full, NOMOSIM_LIB, origin(None));
+    if segs[0] == "Fabelica" && fabelica_lib_in(libs).is_none() {
+        return class_copy(&full, FABELICA_LIB, origin(None));
     }
     // (the folder's own models: a file of their name, or one that holds that model)
     if segs.len() == 1 {
@@ -73,7 +73,7 @@ fn own_or_copy(q: &str, file: &std::path::Path, origin: Origin) -> Option<std::p
 // ------------------------------------------------------------------------------ class copies
 
 /// Where a class's copy (Open class of a class that shares its file) comes from: the file it is
-/// saved back into (none: the bundled Nomosim library, read only), the class, the project it was opened
+/// saved back into (none: the bundled Fabelica library, read only), the class, the project it was opened
 /// from (a library copied for it goes there), the library folders it was opened with.
 #[derive(Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct Origin {
@@ -86,8 +86,8 @@ pub struct Origin {
     pub installed: bool,
 }
 
-/// A save of the bundled Nomosim library's class: the frontend asks where the Nomosim library goes to be edited.
-pub const BUNDLED: &str = "bundled: the Nomosim library is built into nomosim and read only";
+/// A save of the bundled Fabelica library's class: the frontend asks where the Fabelica library goes to be edited.
+pub const BUNDLED: &str = "bundled: the Fabelica library is built into fabelica and read only";
 
 /// The origin of a class's copy at `path` (None: not a copy), beside it in its folder.
 pub fn origin_of(path: &std::path::Path) -> Option<Origin> {
@@ -98,33 +98,33 @@ pub fn set_origin(path: &std::path::Path, o: &Origin) -> Result<(), String> {
     let dir = path.parent().ok_or("no folder")?;
     std::fs::write(dir.join(".origin.json"), serde_json::to_vec_pretty(o).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     // (the copy's window: the library folders it was opened with, as its project's)
-    let pj = dir.join("nomosim.json");
-    let mut p = std::fs::read(&pj).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let pj = dir.join("fabelica.json");
+    let mut p = std::fs::read(project_file(dir)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     p.insert("libraries".into(), o.libraries.iter().map(|l| serde_json::Value::String(l.to_string_lossy().into_owned())).collect());
     std::fs::write(pj, serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
-/// The user's own library folder, a library folder of every project: ~/Documents/nomosim/Libraries.
+/// The user's own library folder, a library folder of every project: ~/Documents/fabelica/Libraries.
 pub fn user_libraries() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| std::path::PathBuf::from(h).join("Documents").join("nomosim").join("Libraries"))
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| std::path::PathBuf::from(h).join("Documents").join("fabelica").join("Libraries"))
 }
 
-/// The Nomosim library of a library folder (the first of `libs` that has one), which stands in for the
+/// The Fabelica library of a library folder (the first of `libs` that has one), which stands in for the
 /// bundled one: copied there to be edited.
-pub fn nomosim_lib_in(libs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
-    // (as it is loaded, [packages_in]: also `Nomosim 1.2.3`, and one a level below the folder's top)
-    libs.iter().flat_map(|l| packages_in(l)).find(|p| p.name == "Nomosim").map(|p| if p.path.is_dir() { p.path.join("package.mo") } else { p.path })
+pub fn fabelica_lib_in(libs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    // (as it is loaded, [packages_in]: also `Fabelica 1.2.3`, and one a level below the folder's top)
+    libs.iter().flat_map(|l| packages_in(l)).find(|p| p.name == "Fabelica").map(|p| if p.path.is_dir() { p.path.join("package.mo") } else { p.path })
 }
 
-/// The bundled Nomosim library copied into library folder `root` to be edited there (one there already:
+/// The bundled Fabelica library copied into library folder `root` to be edited there (one there already:
 /// kept as it is); its file.
-pub fn copy_nomosim_lib(root: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    if let Some(f) = nomosim_lib_in(&[root.to_path_buf()]) {
+pub fn copy_fabelica_lib(root: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    if let Some(f) = fabelica_lib_in(&[root.to_path_buf()]) {
         return Ok(f);
     }
-    let f = root.join("Nomosim").join("package.mo");
+    let f = root.join("Fabelica").join("package.mo");
     std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&f, NOMOSIM_LIB).map_err(|e| e.to_string())?;
+    std::fs::write(&f, FABELICA_LIB).map_err(|e| e.to_string())?;
     Ok(f)
 }
 
@@ -158,12 +158,12 @@ fn class_copy(q: &str, src: &str, origin: Origin) -> Option<std::path::PathBuf> 
         Some((pkg, _)) => format!("within {pkg};\n{}\n", body.join("\n")),
         None => format!("{}\n", body.join("\n")),
     };
-    // (a folder of its own per class and file: the bundled Nomosim library's tank and a project's edited
+    // (a folder of its own per class and file: the bundled Fabelica library's tank and a project's edited
     // one are two copies)
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     origin.file.hash(&mut h);
-    let to = std::env::temp_dir().join("nomosim-classes").join(format!("{q}-{:08x}", h.finish() as u32));
+    let to = std::env::temp_dir().join("fabelica-classes").join(format!("{q}-{:08x}", h.finish() as u32));
     std::fs::create_dir_all(&to).ok()?;
     let file = to.join(format!("{}.mo", q.rsplit('.').next()?));
     if std::fs::read(&file).ok().map(|b| decode(&b)).as_deref() != Some(out.as_str()) {

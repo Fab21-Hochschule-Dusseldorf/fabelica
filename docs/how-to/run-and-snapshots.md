@@ -14,7 +14,7 @@ A Modelica diagram runs in one of two modes, chosen with the toolbar's **Design 
 1. In **Design** or **Simulate**, click an empty spot so that nothing is selected. The Properties panel shows **Model**.
 2. Set **StopTime**, the simulated seconds a run in **Simulate** goes, and **Interval**, the step of a run: how often it records its values, steps in **Real time** and exchanges values with a [SPICE block](spice-in-modelica.md). Press ++enter++ or leave the field.
 
-nomosim writes them into the model's annotation, `annotation(experiment(StopTime = 1800, Interval = 0.5))`; its other settings stay as written. A model without them runs to 1 s in 500 steps. A new StopTime alone keeps the Interval; the Interval must be above 0 and at most the StopTime.
+fabelica writes them into the model's annotation, `annotation(experiment(StopTime = 1800, Interval = 0.5))`; its other settings stay as written. A model without them runs to 1 s in 500 steps. A new StopTime alone keeps the Interval; the Interval must be above 0 and at most the StopTime.
 
 ## Choose the solver
 
@@ -24,7 +24,7 @@ Below them, **Solver** chooses how rumoca integrates the model:
 - **implicit BDF (stiff models)**: for a model that crawls or stops with the explicit one, such as one with a fast controller or a heating loop;
 - **automatic**: rumoca chooses.
 
-The choice is written into the experiment annotation as `__nomosim_solver = "bdf"` (or `"auto"`); the explicit solver writes nothing. Other Modelica tools ignore it. Not every plant runs with every solver: if a run stops with one, try another.
+The choice is written into the experiment annotation as `__fabelica_solver = "bdf"` (or `"auto"`); the explicit solver writes nothing. Other Modelica tools ignore it. Not every plant runs with every solver: if a run stops with one, try another.
 
 ## Run in Simulate
 
@@ -36,7 +36,7 @@ The choice is written into the experiment annotation as `__nomosim_solver = "bdf
     | Phase | What happens |
     |---|---|
     | Reading the diagram | the diagram becomes Modelica text; its classes and units are looked up |
-    | Compiling the model | rumoca compiles it. The first time after nomosim's start it reads the libraries too, which takes the longest; a model its check has compiled already takes no time here |
+    | Compiling the model | rumoca compiles it. The first time after fabelica's start it reads the libraries too, which takes the longest; a model its check has compiled already takes no time here |
     | Building the simulation | the compiled model becomes a simulation and takes its start values |
     | Loading the SPICE blocks | ngspice loads the deck of a diagram's SPICE blocks (only where it has some) |
     | Making the coupling | a coupled run in **Real time** connects to its server or stations, or starts its own server |
@@ -66,7 +66,7 @@ The clock shows the simulated time as h:mm:ss.s. A **!** after it means that ste
 
 In **Real time**, while a run goes or after it, click **Snapshot** (the camera) in the toolbar. It keeps the state of the run now, every variable's value, named by its time: *Snapshot 0:12:30.0*.
 
-The snapshots are kept per diagram in its folder's `nomosim.json`, once the diagram is saved there; a diagram not saved yet keeps them until its first save.
+The snapshots are kept per diagram in its folder's `fabelica.json`, once the diagram is saved there; a diagram not saved yet keeps them until its first save.
 
 ## Start a run from a snapshot
 

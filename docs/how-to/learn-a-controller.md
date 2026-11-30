@@ -1,18 +1,18 @@
 # Train a learned controller
 
-A learned controller corrects another controller's output by a small neural network whose weights nomosim trains on the diagram itself: the plant as it is drawn, run again and again in scenarios you give, each run judged by a cost you give. What comes out is an ordinary block of the diagram, its weights its parameters: it runs in Simulate and Real time, and the code export writes it as C, Structured Text or PLCopen XML like any other controller.
+A learned controller corrects another controller's output by a small neural network whose weights fabelica trains on the diagram itself: the plant as it is drawn, run again and again in scenarios you give, each run judged by a cost you give. What comes out is an ordinary block of the diagram, its weights its parameters: it runs in Simulate and Real time, and the code export writes it as C, Structured Text or PLCopen XML like any other controller.
 
 It is meant for what a controller designed by hand does not reach everywhere: a swing-up that should work from more start positions, a loop that should hold across a plant's spread of parameters. It does not replace a controller you understand: it corrects one, by at most what you allow.
 
 In short:
 
-1. **Place the block** in the diagram: a training trains a learned controller the diagram already has, a `Nomosim.Automation.Learned.MLPController` between a controller and what it drives. Without one the Learn tab has nothing to train and says so.
+1. **Place the block** in the diagram: a training trains a learned controller the diagram already has, a `Fabelica.Automation.Learned.MLPController` between a controller and what it drives. Without one the Learn tab has nothing to train and says so.
 2. **Say what is good** in the bottom panel's **Learn** tab: a cost over the diagram's variables, limits, and the scenarios a candidate is tried in.
 3. **Train**, watch the cost fall, **read the validation** against the baseline alone, and **Apply** the weights to the block.
 
 ## Place the block
 
-Place **Nomosim.Automation.Learned.MLPController** between a controller and what it drives:
+Place **Fabelica.Automation.Learned.MLPController** between a controller and what it drives:
 
 - **Baseline**: the controller's output, the one corrected;
 - **Y**: what goes on in its place, `Baseline + Residual`, within YMin..YMax;
@@ -28,7 +28,7 @@ Its parameters:
 
 ## Say what is good
 
-Open the bottom panel's **Learn** tab (View › Learn). It holds the training's task, which is kept with the diagram's project, in the nomosim.json beside it (save a new diagram first). Its link at the top leads here; every field's name says what it means when the pointer rests on it.
+Open the bottom panel's **Learn** tab (View › Learn). It holds the training's task, which is kept with the diagram's project, in the fabelica.json beside it (save a new diagram first). Its link at the top leads here; every field's name says what it means when the pointer rests on it.
 
 **Block** is the learned controller the training trains, one of the diagram's MLPControllers. Under it: how many observations and neurons it has, how many weights that makes, and whether they are trained (a training starts from them) or at 0 (the baseline alone).
 
@@ -61,7 +61,7 @@ A cost says what to optimize; it is not a safety limit. The block keeps its corr
 
 A diagram with [SPICE blocks](spice-in-modelica.md) cannot be trained yet: their circuits run with ngspice beside a run, not in a training's runs.
 
-Click **Train**. nomosim compiles the diagram once, with the block's weights as inputs of the model, and makes a run session for each scenario on each core; each candidate's weights are set into them and the run started again, which costs a millisecond where compiling costs seconds. CMA-ES, an evolution strategy, draws the candidates of each generation around its mean, ranks them by their cost and moves the mean, its step and the shape of its distribution toward the better ones. It needs no gradient: saturation, friction, switching and events, which a plant is full of, do not stop it.
+Click **Train**. fabelica compiles the diagram once, with the block's weights as inputs of the model, and makes a run session for each scenario on each core; each candidate's weights are set into them and the run started again, which costs a millisecond where compiling costs seconds. CMA-ES, an evolution strategy, draws the candidates of each generation around its mean, ranks them by their cost and moves the mean, its step and the shape of its distribution toward the better ones. It needs no gradient: saturation, friction, switching and events, which a plant is full of, do not stop it.
 
 ![The Learn tab after a short training of the inverted pendulum's correction: the task on the left (episode, scenarios, generations, the cost's terms), the cost by generation on the right, best so far and each generation's median falling; under it Apply to the diagram, the cost from 0.835 to 0.346 in the training's scenarios, and the validation in 8 scenarios of its own, learned against the baseline alone](../img/learn/1-trained.png)
 
@@ -75,7 +75,7 @@ The result is run in the validation's scenarios, which the training never saw, a
 
 ## From the command line
 
-`nomosim --mo-learn plant.mo` trains by the task of plant.mo's project (its nomosim.json, under `learn`, by the file's name), saying each generation on stderr, and prints the result as JSON; `--write` puts the weights into the file. The task in nomosim.json:
+`fabelica --mo-learn plant.mo` trains by the task of plant.mo's project (its fabelica.json, under `learn`, by the file's name), saying each generation on stderr, and prints the result as JSON; `--write` puts the weights into the file. The task in fabelica.json:
 
 ```json
 {

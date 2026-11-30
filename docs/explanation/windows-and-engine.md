@@ -1,13 +1,13 @@
 # One ngspice, many windows
 
-Each window of nomosim is its own document: its schematic, its undo history, its results, zoom and cursors. Some things are shared by all windows of the app.
+Each window of fabelica is its own document: its schematic, its undo history, its results, zoom and cursors. Some things are shared by all windows of the app.
 
 ## Shared: the engine
 
-ngspice runs inside nomosim as a library, once. It can run one simulation at a time and holds the results of the latest run only. So:
+ngspice runs inside fabelica as a library, once. It can run one simulation at a time and holds the results of the latest run only. So:
 
 - When two windows run at the same moment, the second waits for the first.
-- When window B runs after window A, A's results are no longer in ngspice. A's plot is unaffected: what is drawn has been copied out. But adding a trace or exporting in A needs the results again, and nomosim runs A's analysis once more first.
+- When window B runs after window A, A's results are no longer in ngspice. A's plot is unaffected: what is drawn has been copied out. But adding a trace or exporting in A needs the results again, and fabelica runs A's analysis once more first.
 - Halt stops only the run of its own window, and closing a window stops its run.
 
 ## Shared: libraries and symbols

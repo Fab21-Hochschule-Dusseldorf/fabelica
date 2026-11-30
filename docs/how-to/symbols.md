@@ -1,6 +1,6 @@
 # Draw and edit symbols
 
-A symbol (`.asy`) is how a part looks in a schematic and where its pins are. nomosim edits symbols on the same canvas as schematics.
+A symbol (`.asy`) is how a part looks in a schematic and where its pins are. fabelica edits symbols on the same canvas as schematics.
 
 ## Open a symbol
 

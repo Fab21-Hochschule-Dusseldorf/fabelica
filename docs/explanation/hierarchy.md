@@ -8,7 +8,7 @@ A symbol is a block when a schematic of the same name lies beside it, and the sy
 
 ## What runs
 
-When a schematic uses a block, nomosim netlists the block's schematic as a subcircuit, `.subckt`, with the ports as its connections, and places it with an `X` line. A block inside a block works the same way. Nets inside a block are its own: a label `mid` inside does not connect to a `mid` outside, except through a port. The ground `0` is everywhere the same ground.
+When a schematic uses a block, fabelica netlists the block's schematic as a subcircuit, `.subckt`, with the ports as its connections, and places it with an `X` line. A block inside a block works the same way. Nets inside a block are its own: a label `mid` inside does not connect to a `mid` outside, except through a port. The ground `0` is everywhere the same ground.
 
 A block's schematic keeps what it needs as a subcircuit: its parts, its `.param`, `.model` and `.include` directives, and its `.ic`. Its analyses and `.meas` directives are its own business when you open it on its own, and are left out of the subcircuit.
 
@@ -24,4 +24,4 @@ So a block can be configured where it is placed, have a sensible default, or sim
 
 ## What is refused
 
-Some things cannot be a subcircuit, and nomosim says so in the warnings instead of netlisting something wrong: a block that places itself (directly or through others), a schematic that lacks a label for one of the symbol's pins, a port on ground, two ports on the same net, or a schematic that cannot be read.
+Some things cannot be a subcircuit, and fabelica says so in the warnings instead of netlisting something wrong: a block that places itself (directly or through others), a schematic that lacks a label for one of the symbol's pins, a port on ground, two ports on the same net, or a schematic that cannot be read.

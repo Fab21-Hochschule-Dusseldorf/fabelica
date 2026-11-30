@@ -58,7 +58,7 @@ jobs:
           7z e ngspice-console.7z Spice64/bin/sndfile.dll Spice64/bin/samplerate.dll -o"ngspice-tmp/Spice64_dll/dll-vs" | Out-Null
           Move-Item ngspice-tmp/Spice64_dll src-tauri/ngspice
           "NGSPICE_LIB=$PWD/src-tauri/ngspice/dll-vs/ngspice.dll" | Out-File -FilePath $env:GITHUB_ENV -Append
-      # the manual, offline in the installer (Help > nomosim Manual), as scripts/windows-release.sh brings it
+      # the manual, offline in the installer (Help > fabelica Manual), as scripts/windows-release.sh brings it
       - uses: actions/setup-python@v5
         if: runner.os == 'Windows'
         with: { python-version: "3.12" }
@@ -79,7 +79,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: cargo test --release
-      # (rumoca's parse cache keyed by rumoca's revision: an update of nomosim alone finds the last one's)
+      # (rumoca's parse cache keyed by rumoca's revision: an update of fabelica alone finds the last one's)
       - name: rumoca's cache key
         shell: bash
         run: echo "RUMOCA_CACHE_KEY=$(grep -o 'rumoca?branch=nomosim#[0-9a-f]*' src-tauri/Cargo.lock | head -1 | cut -d'#' -f2)" >> "$GITHUB_ENV"
@@ -91,7 +91,7 @@ jobs:
         run: SKIP_CORPUS=1 scripts/macos-release.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: nomosim-${{ matrix.os }}
+          name: fabelica-${{ matrix.os }}
           path: |
             src-tauri/target/**/release/bundle/**/*.msi
             src-tauri/target/**/release/bundle/**/*.exe

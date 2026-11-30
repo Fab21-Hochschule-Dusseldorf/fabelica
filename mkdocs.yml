@@ -1,5 +1,5 @@
-site_name: nomosim
-site_url: https://fab21-hochschule-dusseldorf.github.io/nomosim/
+site_name: fabelica
+site_url: https://fab21-hochschule-dusseldorf.github.io/fabelica/
 site_description: >-
   Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps,
   drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis;
@@ -123,10 +123,10 @@ nav:
           - Keep a version history: how-to/version-history.md
           - Recover unsaved work: how-to/recover-work.md
           - Export diagrams, plots and results: how-to/export.md
-          - Let an AI assistant use nomosim: how-to/ai-assistant.md
+          - Let an AI assistant use fabelica: how-to/ai-assistant.md
   - Reference:
       - Overview: reference/index.md
-      - The Nomosim library: reference/library.md
+      - The Fabelica library: reference/library.md
       - Diagram files and annotations: reference/diagram-files.md
       - Modes, views and panels: reference/modes-and-panels.md
       - OPC UA coupling: reference/opc-ua.md
@@ -140,7 +140,7 @@ nav:
   - Explanation:
       - Overview: explanation/index.md
       - How a diagram runs: explanation/how-a-diagram-runs.md
-      - The Nomosim library, an overview: explanation/library.md
+      - The Fabelica library, an overview: explanation/library.md
       - Linearization: explanation/linearization.md
       - Advanced process control: explanation/advanced-process-control.md
       - rumoca, the Modelica engine: explanation/rumoca.md

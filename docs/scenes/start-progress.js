@@ -9,7 +9,7 @@ export default async function (app) {
   app.useS.setState({ coupling: { mode: "off", port: 4840, url: "", template: "" }, moMode: "simulate" });
   await app.settle(800);
   // (as after a start before: the bar has its times to go by; the picture is taken while it compiles)
-  localStorage.setItem(`nomosim.start:${app.useS.getState().path}`, JSON.stringify({ read: 300, compile: 2400, build: 500 }));
+  localStorage.setItem(`fabelica.start:${app.useS.getState().path}`, JSON.stringify({ read: 300, compile: 2400, build: 500 }));
   const seen = [];
   const off = useStart.subscribe((s) => s.phase && seen[seen.length - 1] !== s.phase && seen.push(s.phase));
   const run = app.simulate();
@@ -22,7 +22,7 @@ export default async function (app) {
   off();
   want.order = seen.join(",") === "wait,read,compile,build";
   want.over = useStart.getState().phase === null && !document.querySelector("[role=progressbar]");
-  const kept = JSON.parse(localStorage.getItem(`nomosim.start:${app.useS.getState().path}`) ?? "null");
+  const kept = JSON.parse(localStorage.getItem(`fabelica.start:${app.useS.getState().path}`) ?? "null");
   want.kept = !!kept && kept.compile > 0 && kept.build > 0 && kept.compile !== 2400;
   await app.invoke("scene_log", { message: `START ${JSON.stringify(want)} ${seen.join(",")} ${JSON.stringify(kept)}` });
   const bad = Object.entries(want).filter(([, ok]) => !ok).map(([k]) => k);

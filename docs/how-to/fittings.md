@@ -1,6 +1,6 @@
 # Use check valves, pressure reducers and filters
 
-Some fittings act by themselves, without a drive or a signal: a check valve opens when the pressure pushes it, a pressure reducer throttles until its outlet is at its set pressure, a filter's pressure loss grows as it collects dirt. The Nomosim library has them as **CheckValve** and **PressureReducer** in `Process.Valves` and **Filter** in `Process.Fittings`. The [reference](../reference/library.md#processvalves) lists every parameter and connector, and each part's preview in the Component Library shows what it does.
+Some fittings act by themselves, without a drive or a signal: a check valve opens when the pressure pushes it, a pressure reducer throttles until its outlet is at its set pressure, a filter's pressure loss grows as it collects dirt. The Fabelica library has them as **CheckValve** and **PressureReducer** in `Process.Valves` and **Filter** in `Process.Fittings`. The [reference](../reference/library.md#processvalves) lists every parameter and connector, and each part's preview in the Component Library shows what it does.
 
 | Part | What it does | Connect |
 |---|---|---|
@@ -20,7 +20,7 @@ A **DisplacementPump**, a gear, piston, diaphragm or hose pump, holds a head whe
 
 ## Pressure reducers
 
-A **PressureReducer** throttles by itself: closed while the pressure at its outlet B is at **SetPressure** or above, fully open at SetPressure − **ProportionalBand** and below, in proportion between. The more is drawn behind it, the further the outlet falls below the set pressure, within the band; once it is fully open, its **Kvs** limits the flow and the outlet falls further. Pressures are absolute, as everywhere in the Nomosim library: 4 bar is about 3 bar on a gauge.
+A **PressureReducer** throttles by itself: closed while the pressure at its outlet B is at **SetPressure** or above, fully open at SetPressure − **ProportionalBand** and below, in proportion between. The more is drawn behind it, the further the outlet falls below the set pressure, within the band; once it is fully open, its **Kvs** limits the flow and the outlet falls further. Pressures are absolute, as everywhere in the Fabelica library: 4 bar is about 3 bar on a gauge.
 
 **SetPressure** is an input: leave it open and set its value in the properties (3 bar unless you do), or connect a signal to change it in a run. **PressureOut** gives the outlet's pressure in bar.
 

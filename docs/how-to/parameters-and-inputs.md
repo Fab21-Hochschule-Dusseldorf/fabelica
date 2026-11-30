@@ -8,7 +8,7 @@ The **Properties** panel on the right shows the selected part: its name, paramet
 2. Under **Parameters**, type a value into the field. The grey text in an empty field is the class's default, the line below the parameter's description.
 3. Press ++enter++ or leave the field: the value is taken. ++esc++ brings back the one before.
 
-Leave a field empty for the default. A value is Modelica, in the parameter's unit: the Nomosim library takes plant units (bar, degC, %, m3/h, mm, kW), so values from a data sheet go in as they are. An array is written in braces: **PortHeights** `{1.5, 0}`.
+Leave a field empty for the default. A value is Modelica, in the parameter's unit: the Fabelica library takes plant units (bar, degC, %, m3/h, mm, kW), so values from a data sheet go in as they are. An array is written in braces: **PortHeights** `{1.5, 0}`.
 
 **Name** renames the part; the connections and the model's text that name it follow. **Other modifiers** takes anything else Modelica allows in the part's modifiers, as it writes them: `start = 1`, `x(min = 0)`. What cannot be taken (a name in use, unbalanced brackets) is said in red below.
 

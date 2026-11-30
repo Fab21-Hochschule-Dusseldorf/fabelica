@@ -40,12 +40,12 @@ fi
 
 # 2. the app; ngspice goes into Contents/Frameworks (searched first), code models into Frameworks/ngspice
 #    (rumoca's cache of the parsed libraries keyed by rumoca's revision, not by this build: an
-#    update of nomosim alone finds the one the last version wrote, instead of a minute's parsing)
+#    update of fabelica alone finds the one the last version wrote, instead of a minute's parsing)
 RUMOCA_CACHE_KEY=$(grep -o 'rumoca?branch=nomosim#[0-9a-f]*' src-tauri/Cargo.lock | head -1 | cut -d'#' -f2)
 [ -n "$RUMOCA_CACHE_KEY" ] || { echo "no rumoca revision in Cargo.lock" >&2; exit 1; }
 export RUMOCA_CACHE_KEY
 pnpm tauri build --bundles app
-APP=src-tauri/target/release/bundle/macos/nomosim.app
+APP=src-tauri/target/release/bundle/macos/fabelica.app
 mkdir -p "$APP/Contents/Frameworks/ngspice"
 cp "$NGLIB/libngspice.0.dylib" "$APP/Contents/Frameworks/libngspice.dylib"
 cp "$NGLIB"/ngspice/*.cm "$APP/Contents/Frameworks/ngspice/"
@@ -56,11 +56,11 @@ cp "$NGLIB"/ngspice/*.cm "$APP/Contents/Frameworks/ngspice/"
 if [ -z "${SKIP_CORPUS:-}" ]; then
   NGSPICE_LIB="$NGLIB/libngspice.0.dylib" python3 scripts/corpus.py check --repeat 3 \
     || { echo "the corpus differs: see above (scripts/corpus.py)" >&2; exit 1; }
-  COURSE=${COURSE:-$PWD/../plt-nomosim}
+  COURSE=${COURSE:-$PWD/../plt-fabelica}
   [ ! -d "$COURSE/corpus" ] || NGSPICE_LIB="$NGLIB/libngspice.0.dylib" python3 scripts/corpus.py check --repeat 3 --models "$COURSE/docs/models" --ref "$COURSE/corpus" \
     || { echo "the course's models differ: see above (scripts/corpus.py check --models $COURSE/docs/models --ref $COURSE/corpus)" >&2; exit 1; }
 fi
-# the manual, offline (Help > nomosim Manual opens it from here)
+# the manual, offline (Help > fabelica Manual opens it from here)
 [ -x .venv/bin/mkdocs ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements-docs.txt; }
 .venv/bin/mkdocs build --strict -q -d "$PWD/$APP/Contents/Resources/manual"
 
@@ -79,8 +79,8 @@ fi
 
 # 4. disk image with an Applications link (with a certificate: signed, notarized, stapled)
 STAGE=$(mktemp -d) && cp -R "$APP" "$STAGE/" && ln -s /Applications "$STAGE/Applications"
-DMG=$OUT/nomosim_${VERSION}_aarch64.dmg
-hdiutil create -quiet -volname nomosim -srcfolder "$STAGE" -ov -format UDZO "$DMG" && rm -rf "$STAGE"
+DMG=$OUT/fabelica_${VERSION}_aarch64.dmg
+hdiutil create -quiet -volname fabelica -srcfolder "$STAGE" -ov -format UDZO "$DMG" && rm -rf "$STAGE"
 if [ "$ID" != - ]; then
   codesign --force --timestamp --sign "$ID" "$DMG"
   notarize "$DMG"
@@ -90,7 +90,7 @@ fi
 
 # 5. the in-app updater's archive of the app, with the updater's signature where its key is here
 #    (scripts/publish-release.sh uploads it, and signs what a build elsewhere left unsigned)
-COPYFILE_DISABLE=1 tar -czf "$OUT/nomosim_${VERSION}_aarch64.app.tar.gz" -C "$(dirname "$APP")" nomosim.app
-[ ! -f "${UPDATER_KEY:-$HOME/.tauri/nomospice-updater.key}" ] || scripts/sign-update.sh "$OUT/nomosim_${VERSION}_aarch64.app.tar.gz"
+COPYFILE_DISABLE=1 tar -czf "$OUT/fabelica_${VERSION}_aarch64.app.tar.gz" -C "$(dirname "$APP")" fabelica.app
+[ ! -f "${UPDATER_KEY:-$HOME/.tauri/nomospice-updater.key}" ] || scripts/sign-update.sh "$OUT/fabelica_${VERSION}_aarch64.app.tar.gz"
 echo "$FROM" > "$OUT/built-from" # publish-release.sh checks the release is this commit
 echo "$DMG"

@@ -1,6 +1,6 @@
-# The fits of Nomosim.Media.R134a and R410A (scripts/library.py: R134A, R410A) to the reference
+# The fits of Fabelica.Media.R134a and R410A (scripts/library.py: R134A, R410A) to the reference
 # equations of state as CoolProp has them, and their accuracy. Needs CoolProp, numpy, scipy;
-# not needed to build the Nomosim library (its coefficients are written into library.py).
+# not needed to build the Fabelica library (its coefficients are written into library.py).
 #   python3 scripts/r134a_fit.py [R410A]           the coefficients, as library.py has them
 #   python3 scripts/r134a_fit.py [R410A] --check   the medium against CoolProp at the lecture's points
 import sys, numpy as np, CoolProp.CoolProp as CP

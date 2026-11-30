@@ -11,7 +11,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 : "${NOTES_FILE:?release notes in markdown}"
-REPO=${REPO:-Fab21-Hochschule-Dusseldorf/nomosim}
+REPO=${REPO:-Fab21-Hochschule-Dusseldorf/fabelica}
 VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
 # (the updater takes the first endpoint that answers, whatever its version: once that repository
 # holds a release, a newer one published elsewhere alone is never seen)
@@ -19,8 +19,8 @@ FIRST=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.endpoint
 [ "$REPO" = "$FIRST" ] || echo "note: the app's updater asks $FIRST first; this release goes to $REPO (publish there too once $FIRST holds a release)" >&2
 TAG=v$VERSION SHA=$(git rev-parse HEAD)
 OUT=src-tauri/target/release/bundle/release
-DMG=$OUT/nomosim_${VERSION}_aarch64.dmg
-MAC=$OUT/nomosim_${VERSION}_aarch64.app.tar.gz
+DMG=$OUT/fabelica_${VERSION}_aarch64.dmg
+MAC=$OUT/fabelica_${VERSION}_aarch64.app.tar.gz
 [ "$(git rev-parse "@{u}")" = "$SHA" ] || { echo "push $SHA first" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "the tree has changes: a release is of a commit" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -39,9 +39,9 @@ ci() {
 
 # macOS: the app built here from this commit (scripts/macos-release.sh), else the workflow's
 if [ "$(cat "$OUT/built-from" 2>/dev/null)" != "$SHA" ] || [ ! -f "$DMG" ] || [ ! -f "$MAC" ]; then
-  ci nomosim-macos-latest "$TMP/mac"
-  D=$(find "$TMP/mac" -name "nomosim_${VERSION}_aarch64.dmg" | head -1)
-  A=$(find "$TMP/mac" -name "nomosim_${VERSION}_aarch64.app.tar.gz" | head -1)
+  ci fabelica-macos-latest "$TMP/mac"
+  D=$(find "$TMP/mac" -name "fabelica_${VERSION}_aarch64.dmg" | head -1)
+  A=$(find "$TMP/mac" -name "fabelica_${VERSION}_aarch64.app.tar.gz" | head -1)
   [ -n "$D" ] && [ -n "$A" ] || { echo "the workflow's run has no $VERSION macOS app" >&2; exit 1; }
   cp "$D" "$DMG" && cp "$A" "$MAC" && rm -f "$MAC.sig"
 fi
@@ -50,12 +50,12 @@ fi
 
 # Windows: the installers scripts/windows-release.sh built from this commit, else the workflow's
 WIN_FILES=
-EXE=$OUT/nomosim_${VERSION}_x64-setup.exe MSI=$OUT/nomosim_${VERSION}_x64_en-US.msi
+EXE=$OUT/fabelica_${VERSION}_x64-setup.exe MSI=$OUT/fabelica_${VERSION}_x64_en-US.msi
 if [ -z "${MAC_ONLY:-}" ]; then
   if [ "$(cat "$OUT/built-from-windows" 2>/dev/null)" != "$SHA" ] || [ ! -f "$EXE" ] || [ ! -f "$MSI" ]; then
-    ci nomosim-windows-latest "$TMP/win"
-    E=$(find "$TMP/win" -name "nomosim_${VERSION}_x64-setup.exe" | head -1)
-    M=$(find "$TMP/win" -name "nomosim_${VERSION}_x64_*.msi" | head -1)
+    ci fabelica-windows-latest "$TMP/win"
+    E=$(find "$TMP/win" -name "fabelica_${VERSION}_x64-setup.exe" | head -1)
+    M=$(find "$TMP/win" -name "fabelica_${VERSION}_x64_*.msi" | head -1)
     [ -n "$E" ] && [ -n "$M" ] || { echo "the workflow's run has no $VERSION Windows installers" >&2; exit 1; }
     MSI=$OUT/$(basename "$M")
     cp "$E" "$EXE" && cp "$M" "$MSI"
@@ -81,6 +81,6 @@ VERSION=$VERSION NOTES=$(cat "$NOTES_FILE") node -e '
     "darwin-aarch64": { signature: e.MAC_SIG, url: `${e.URL}/${e.MAC_NAME}` }, ...win,
   } }, null, 2));' > "$OUT/latest.json"
 
-gh release create "$TAG" -R $REPO --target "$SHA" --title "nomosim $VERSION" --notes-file "$NOTES_FILE" \
-  "$OUT/nomosim_${VERSION}_aarch64.dmg" "$MAC" "$MAC.sig" $WIN_FILES "$OUT/latest.json"
+gh release create "$TAG" -R $REPO --target "$SHA" --title "fabelica $VERSION" --notes-file "$NOTES_FILE" \
+  "$OUT/fabelica_${VERSION}_aarch64.dmg" "$MAC" "$MAC.sig" $WIN_FILES "$OUT/latest.json"
 echo "published https://github.com/$REPO/releases/tag/$TAG"

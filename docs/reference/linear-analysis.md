@@ -1,6 +1,6 @@
 # Linear analysis
 
-nomosim linearizes a Modelica diagram at an operating point: x' = A x + B u, y = C x + D u, between the diagram's analysis points and the inputs and outputs added in the panel. The derivatives are exact (rumoca's automatic differentiation, no finite differences). Open it from the bottom panel's **Linear analysis** tab (Modelica diagrams only), or **Linear analysis…** in the canvas' or a signal connection's context menu.
+fabelica linearizes a Modelica diagram at an operating point: x' = A x + B u, y = C x + D u, between the diagram's analysis points and the inputs and outputs added in the panel. The derivatives are exact (rumoca's automatic differentiation, no finite differences). Open it from the bottom panel's **Linear analysis** tab (Modelica diagrams only), or **Linear analysis…** in the canvas' or a signal connection's context menu.
 
 ## Analysis points
 
@@ -8,15 +8,15 @@ An analysis point sits on a connection of an analog signal (a Real output to a R
 
 | Menu item | Badge | Kept in the file as | In the linearized model | Adds |
 |---|---|---|---|---|
-| Analysis point: Input perturbation (u) | u | `__nomosim(analysis = "in")` | the connection becomes `to = from + u` | an input, named `from → to` |
-| Analysis point: Output measurement (y) | y | `__nomosim(analysis = "out")` | unchanged; `from` is measured | an output, named `from` |
-| Analysis point: Loop transfer, opened here (L) | L, the line broken either side | `__nomosim(analysis = "loop")` | the connection becomes `to = u` (the loop opened); `from` is measured | an input `from → to (L)` and an output `from (L)` |
+| Analysis point: Input perturbation (u) | u | `__fabelica(analysis = "in")` | the connection becomes `to = from + u` | an input, named `from → to` |
+| Analysis point: Output measurement (y) | y | `__fabelica(analysis = "out")` | unchanged; `from` is measured | an output, named `from` |
+| Analysis point: Loop transfer, opened here (L) | L, the line broken either side | `__fabelica(analysis = "loop")` | the connection becomes `to = u` (the loop opened); `from` is measured | an input `from → to (L)` and an output `from (L)` |
 | Remove analysis point | | the annotation removed | | |
 
 `from` is the signal's output end, `to` its input end. Choosing the ticked kind again removes it. The annotation is written into the `connect` statement's annotation, beside its `Line`:
 
 ```modelica
-connect(k.y, p1.u) annotation(Line(points = {{10, 0}, {20, 0}}), __nomosim(analysis = "loop"));
+connect(k.y, p1.u) annotation(Line(points = {{10, 0}, {20, 0}}), __fabelica(analysis = "loop"));
 ```
 
 A linearization refuses an analysis point on a connection that is not a Real signal from an output to an input, and on a Boolean signal.

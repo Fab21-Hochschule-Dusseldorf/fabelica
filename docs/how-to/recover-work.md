@@ -1,10 +1,10 @@
 # Recover unsaved work
 
-nomosim keeps a copy of every window's unsaved changes, written shortly after each change. A normal close or quit asks you about unsaved changes and removes the copy. If nomosim ends any other way (a crash, a forced quit, the computer turned off), the copy stays.
+fabelica keeps a copy of every window's unsaved changes, written shortly after each change. A normal close or quit asks you about unsaved changes and removes the copy. If fabelica ends any other way (a crash, a forced quit, the computer turned off), the copy stays.
 
 ## Restore after a crash
 
-Start nomosim again. It asks:
+Start fabelica again. It asks:
 
 > Restore unsaved changes to *file* from the last session?
 
@@ -15,4 +15,4 @@ If several windows had unsaved changes, each is offered in a window of its own. 
 
 ## Where the copies are
 
-In nomosim's data folder: `~/Library/Application Support/de.nomosim.app` on macOS, `%APPDATA%\de.nomosim.app` on Windows, `~/.local/share/de.nomosim.app` on Linux. They are named `recovery-…json`. You do not need to touch them.
+In fabelica's data folder: `~/Library/Application Support/de.fabelica.app` on macOS, `%APPDATA%\de.fabelica.app` on Windows, `~/.local/share/de.fabelica.app` on Linux. They are named `recovery-…json`. You do not need to touch them.

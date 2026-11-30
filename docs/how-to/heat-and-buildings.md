@@ -1,6 +1,6 @@
 # Model heat losses, walls, radiators and rooms
 
-A tank that never cools, a jacket that heats the contents the instant it is switched on, a room without walls: a plant model without these looks fine until the PLC program meets the real plant. The package `Nomosim.Thermal` holds the parts that give heat its delays and its losses: **HeatLoss**, **WallCapacity**, **Radiator**, **Room** and **CombustionChamber**. They are in the Component Library beside Tanks and HeatExchangers. A long line, whose water takes its time to get through and cools on the way, is a **LongPipe**, in Fittings beside the Pipe: see [Long lines](#long-lines-transport-time-and-heat-loss).
+A tank that never cools, a jacket that heats the contents the instant it is switched on, a room without walls: a plant model without these looks fine until the PLC program meets the real plant. The package `Fabelica.Thermal` holds the parts that give heat its delays and its losses: **HeatLoss**, **WallCapacity**, **Radiator**, **Room** and **CombustionChamber**. They are in the Component Library beside Tanks and HeatExchangers. A long line, whose water takes its time to get through and cools on the way, is a **LongPipe**, in Fittings beside the Pipe: see [Long lines](#long-lines-transport-time-and-heat-loss).
 
 ## How heat is wired
 

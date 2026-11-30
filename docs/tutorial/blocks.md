@@ -21,7 +21,7 @@ The labels are how the block connects to the outside. Double-click the label in 
 
 ![The canvas menu with Create block symbol](../img/blocks/03-canvas-menu.png)
 
-Right-click an empty spot of the canvas and choose Create block symbol. nomosim writes rcfilter.asy beside the schematic: a box with the inputs on the left and the outputs on the right.
+Right-click an empty spot of the canvas and choose Create block symbol. fabelica writes rcfilter.asy beside the schematic: a box with the inputs on the left and the outputs on the right.
 
 ## Use the block
 
@@ -44,7 +44,7 @@ Right-click a block. Its menu can open the block's schematic and edit its symbol
 
 ![The block's schematic, with the way back in the status bar](../img/blocks/07-inside.png)
 
-Open its schematic: nomosim shows rcfilter.asc in place of the schematic above, and the status bar shows the way back up. Click it to return.
+Open its schematic: fabelica shows rcfilter.asc in place of the schematic above, and the status bar shows the way back up. Click it to return.
 
 ![The symbol editor with the block's box and its two pins](../img/blocks/08-symbol.png)
 

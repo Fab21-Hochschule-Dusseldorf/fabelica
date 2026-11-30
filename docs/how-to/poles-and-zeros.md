@@ -17,6 +17,6 @@ The root locus shows how the poles move while one value changes. In the panel on
 - **Parameter**: a `.param` name or a resistor, capacitor or inductor (such as `R1`),
 - **From**, **To** and the number of **Steps**, spaced logarithmically or linearly,
 
-and click *Draw root locus*. nomosim runs one `.pz` analysis per step and draws each pole's path, from a dot at the start to a square at the end. Halt stops it; *Clear* removes it.
+and click *Draw root locus*. fabelica runs one `.pz` analysis per step and draws each pole's path, from a dot at the start to a square at the end. Halt stops it; *Clear* removes it.
 
 Drag to pan the map, use the wheel to zoom, double-click to fit it again.

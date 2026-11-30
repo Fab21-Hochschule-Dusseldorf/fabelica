@@ -6,7 +6,7 @@ In this tutorial a PI controller holds a tank's level. You raise its set point w
 
 Open the example **Level control loop** (LevelControl). The tank is the one of TankWithPlc, without pump and heater: water comes in through the feed valve v101 and leaves through the outlet valve v102 by gravity. The level indicator lt101 measures the level, and the controller lic101, a PI controller from the Modelica Standard Library (`Modelica.Blocks.Continuous.LimPID`, gain 200 %/m, integral time 200 s, output limited to 0…100 %), sets the feed valve's position so that the level follows its set point LIC101_SP. The outlet valve's position V102_Y is the disturbance.
 
-The small orange **L** on the line from the controller to the feed valve is a linear analysis point: there nomosim will open the loop to measure it. You put one on any signal's connection with a right-click, **Analysis point**: **u** perturbs the signal, **y** measures it, **L** does both with the loop opened there.
+The small orange **L** on the line from the controller to the feed valve is a linear analysis point: there fabelica will open the loop to measure it. You put one on any signal's connection with a right-click, **Analysis point**: **u** perturbs the signal, **y** measures it, **L** does both with the loop opened there.
 
 ## Raise the set point
 
@@ -18,7 +18,7 @@ Switch to **Real time**, set **Pacing** to 50× and click **Run**. The level sta
 
 ![The Linear analysis tab: linearized at the steady state; the loop's Bode diagram, its gain margin infinite, its phase margin 74.4 degrees at 0.0165 rad/s](../img/level-loop/03-bode.png)
 
-Open the **Linear analysis** tab and add `tank.level` as an output (**+ output**). Then click **steady state**: nomosim searches the steady state from where the run is (all derivatives 0, the set point held), and linearizes the model there between its analysis points and the outputs added. This takes a second or two. With the loop opened at the L point, the first channel is the loop transfer L itself, from the point back to the point.
+Open the **Linear analysis** tab and add `tank.level` as an output (**+ output**). Then click **steady state**: fabelica searches the steady state from where the run is (all derivatives 0, the set point held), and linearizes the model there between its analysis points and the outputs added. This takes a second or two. With the loop opened at the L point, the first channel is the loop transfer L itself, from the point back to the point.
 
 The line above the chart says how robust the loop is: no gain margin limit (the phase never reaches −180°, so no gain makes it unstable), a phase margin of 74.4° at the crossover frequency of 0.0165 rad/s, and a sensitivity peak Ms of about 1. A phase margin above 45° and an Ms below 2 are a well-damped loop. The Bode diagram shows why: below the crossover the controller's integral action and the tank make L fall at 20 dB per decade, and the phase dips only briefly towards −150°.
 

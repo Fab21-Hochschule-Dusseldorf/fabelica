@@ -1,11 +1,11 @@
-nomosim - third-party software and licenses
+fabelica - third-party software and licenses
 
-nomosim is free software under the GNU Affero General Public License v3.0 or later (LICENSE);
-source code: https://github.com/Fab21-Hochschule-Dusseldorf/nomosim (a fork of https://github.com/mprotogerakis/nomospice). It contains the software listed below.
+fabelica is free software under the GNU Affero General Public License v3.0 or later (LICENSE);
+source code: https://github.com/Fab21-Hochschule-Dusseldorf/fabelica (a fork of https://github.com/mprotogerakis/nomospice). It contains the software listed below.
 Each component keeps its own license, reproduced here.
 
 ================================================================================
-1. Code adapted into nomosim
+1. Code adapted into fabelica
 ================================================================================
 
 --------------------------------------------------------------------------------
@@ -13,7 +13,7 @@ OpenPCB - design tokens, theme handling, UI primitives (src/index.css, src/lib, 
 https://github.com/OpenPCB-app/OpenPCB - Copyright OpenPCB contributors - AGPL-3.0-or-later
 --------------------------------------------------------------------------------
 
-The license text is the GNU Affero General Public License v3.0, the same as nomosim's (see LICENSE).
+The license text is the GNU Affero General Public License v3.0, the same as fabelica's (see LICENSE).
 
 --------------------------------------------------------------------------------
 SwiftFlow - canvas interaction (viewport, zoom, MiniMap, Controls, selection box)

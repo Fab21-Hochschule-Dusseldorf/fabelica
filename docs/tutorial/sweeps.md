@@ -1,6 +1,6 @@
 # Sweeps and measurements
 
-In this tutorial you run the RC low-pass for three capacitor values at once and let nomosim measure the corner frequency of each. At the end you see the same idea used for tolerances: a Monte Carlo analysis.
+In this tutorial you run the RC low-pass for three capacitor values at once and let fabelica measure the corner frequency of each. At the end you see the same idea used for tolerances: a Monte Carlo analysis.
 
 !!! tip "As a video"
     <video controls preload="none" poster="../img/sweeps/06-measured.png" style="width: 100%">

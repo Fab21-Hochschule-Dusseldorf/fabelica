@@ -1,10 +1,10 @@
 # Test an exported controller on a PLC
 
-A controller designed in nomosim can run on the PLC as [exported code](export-code.md), while its plant stays in nomosim, coupled to the PLC's inputs and outputs. The PLC's program then meets the simulated plant before it meets the real one: its virtual commissioning. This page goes through it with the model predictive controller of [LevelMPC](../examples/tanks-and-levels.md#levelmpc): exported as Structured Text, run on a soft PLC, it holds the level of a tank in nomosim through an analog input and an analog output module of a [PROFINET station of pn-device-sim](profinet.md).
+A controller designed in fabelica can run on the PLC as [exported code](export-code.md), while its plant stays in fabelica, coupled to the PLC's inputs and outputs. The PLC's program then meets the simulated plant before it meets the real one: its virtual commissioning. This page goes through it with the model predictive controller of [LevelMPC](../examples/tanks-and-levels.md#levelmpc): exported as Structured Text, run on a soft PLC, it holds the level of a tank in fabelica through an analog input and an analog output module of a [PROFINET station of pn-device-sim](profinet.md).
 
 ## What it needs
 
-- **nomosim** and **pn-device-sim** on the PC. The station has an analog input module of 4-20 mA channels and an analog output module of 4-20 mA channels.
+- **fabelica** and **pn-device-sim** on the PC. The station has an analog input module of 4-20 mA channels and an analog output module of 4-20 mA channels.
 - **A PLC** with a PROFINET IO controller, programmable in IEC 61131-3 Structured Text. A soft PLC on the same PC (in a virtual machine) will do. Its project has the station as an IO device, with the same modules in the same slots.
 
 ## Split the plant and its controller
@@ -13,10 +13,10 @@ The controller becomes a diagram of its own, which is exported: three connectors
 
 ```modelica
 model TankController "The tank's model predictive level controller alone: what goes onto the PLC"
-  Nomosim.Interfaces.RealInput SP "Level set point in m";
-  Nomosim.Interfaces.RealInput PV "Level in m";
-  Nomosim.Interfaces.RealOutput Y "Feed valve position in %";
-  Nomosim.Automation.Predictive.MPC mpc(YMax = 1.75) "Model predictive level controller";
+  Fabelica.Interfaces.RealInput SP "Level set point in m";
+  Fabelica.Interfaces.RealInput PV "Level in m";
+  Fabelica.Interfaces.RealOutput Y "Feed valve position in %";
+  Fabelica.Automation.Predictive.MPC mpc(YMax = 1.75) "Model predictive level controller";
 equation
   connect(SP, mpc.SP);
   connect(PV, mpc.PV);
@@ -46,7 +46,7 @@ VAR
     LT201 AT %IW4 : INT;  (* analog input, channel 0, 4-20 mA: the level, 0..2 m *)
     SP201 AT %IW6 : INT;  (* analog input, channel 2, 4-20 mA: the set point, 0..2 m *)
     V201 AT %QW2 : INT;   (* analog output, channel 1, 4-20 mA: the feed valve, 0..100 % *)
-    lic201 : TankController;  (* the controller nomosim exported, called every 2 s *)
+    lic201 : TankController;  (* the controller fabelica exported, called every 2 s *)
     level : LREAL;
     setpoint : LREAL;
 END_VAR
@@ -71,7 +71,7 @@ END_IF
 
 Download the program and start the PLC (a cold start). It reads 4 mA on every input and waits.
 
-## Couple nomosim to the station
+## Couple fabelica to the station
 
 Open LevelMPCPlant, choose **Real time** and [couple it over PROFINET](profinet.md#give-the-signals-their-channels), each signal to its channel (the station here `rio-1`):
 
@@ -81,7 +81,7 @@ Open LevelMPCPlant, choose **Real time** and [couple it over PROFINET](profinet.
 | `SP201_MA` | `rio-1/3.1.in.2` | analog input, channel 2 |
 | `V201_MA` | `rio-1/4.1.out.1` | analog output, channel 1 |
 
-The channels' ranges, 4-20 mA, are the PLC's: its project's module parameters, which the station takes when the PLC connects. nomosim writes and reads milliamperes.
+The channels' ranges, 4-20 mA, are the PLC's: its project's module parameters, which the station takes when the PLC connects. fabelica writes and reads milliamperes.
 
 ## Run it
 
@@ -89,21 +89,21 @@ Run at a pacing of 1×: the PLC's clock is the wall's, and the plant must keep i
 
 ![LevelMPCPlant after its ten minutes in Real time, coupled over PROFINET: the plot in mA of the level LT201_MA, the set point SP201_MA and the feed valve V201_MA, which the PLC's controller writes; the diagram with the tank, its transmitters and the valve's positioner input](../img/plc-in-the-loop/1-run.png)
 
-On the step to 1.7 m the PLC opens the feed valve fully, eases it as the level comes near and holds the level below the limit of 1.75 m; when the outlet opens it opens the feed valve further, and on the step down it closes it until the level is near 1.2 m. The same test with the controller in nomosim (LevelMPC's, in a diagram of the tank without the PLC) gives:
+On the step to 1.7 m the PLC opens the feed valve fully, eases it as the level comes near and holds the level below the limit of 1.75 m; when the outlet opens it opens the feed valve further, and on the step down it closes it until the level is near 1.2 m. The same test with the controller in fabelica (LevelMPC's, in a diagram of the tank without the PLC) gives:
 
-| | On the PLC | In nomosim |
+| | On the PLC | In fabelica |
 |---|---|---|
 | highest level | 1.6998 m | 1.6998 m |
 | within 2 cm of 1.7 m from | 210 s | 209 s |
 | feed valve at 180 s, 300 s, 420 s | 33.7 %, 15.0 %, 25.9 % | 33.1 %, 14.9 %, 26.0 % |
 | level at 700 s | 1.214 m | 1.215 m |
 
-The level differs by 2 mm at most: the PLC's cycles are not those of nomosim's run (its task started earlier, its 2 s fall anywhere in nomosim's), the values pass the bus as 16-bit numbers, and the coupling adds its 50 ms. The controller is the same.
+The level differs by 2 mm at most: the PLC's cycles are not those of fabelica's run (its task started earlier, its 2 s fall anywhere in fabelica's), the values pass the bus as 16-bit numbers, and the coupling adds its 50 ms. The controller is the same.
 
 ## What to look at
 
 - **The scaling, three times alike**: the transmitter's range in the diagram, the conversion in the PLC's program, the module's range in its parameters. A wrong one shows as a level held at the wrong height.
 - **The cycle**: the PLC's task runs at the cycle the code was exported for. At another, the controller's prediction and its moves are off by that factor.
-- **Its start**: a controller that holds a state (an estimate, an integral) is started with the plant, or it starts from what idle inputs read. Between two runs, set the station's inputs back to 4 mA in its page (nomosim leaves them at their last values when it stops) and start the PLC cold.
+- **Its start**: a controller that holds a state (an estimate, an integral) is started with the plant, or it starts from what idle inputs read. Between two runs, set the station's inputs back to 4 mA in its page (fabelica leaves them at their last values when it stops) and start the PLC cold.
 - **Real time only**: with a PLC in the loop the plant cannot run faster than the PLC's clock.
 - **A soft PLC in a virtual machine** sends its cycles unevenly, the more so while the virtual machine is not in front, and the station ends the connection when they stay away longer than its data hold time. The station's page says how often and what helps. Here 16 ms a cycle and a watchdog of 3 cycles (48 ms) lost the connection now and then; 32 ms and 10 cycles (320 ms), plenty for a task of 2 s, did not.

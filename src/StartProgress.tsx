@@ -9,7 +9,7 @@ import { cn } from "./lib/utils";
 const LABEL: Record<string, string> = {
   wait: "Starting", read: "Reading the diagram", compile: "Compiling the model", build: "Building the simulation", spice: "Loading the SPICE blocks", couple: "Making the coupling",
 };
-const HINT = "Before a run steps: the diagram is read, rumoca compiles the model (the first time after nomosim's start it reads the libraries too), the simulation is built from it, ngspice loads a diagram's SPICE blocks, and a coupled run's coupling is made. The bar goes by this model's start before.";
+const HINT = "Before a run steps: the diagram is read, rumoca compiles the model (the first time after fabelica's start it reads the libraries too), the simulation is built from it, ngspice loads a diagram's SPICE blocks, and a coupled run's coupling is made. The bar goes by this model's start before.";
 
 /** The phase's name as the status bar says it. */
 export function useStartPhase() {

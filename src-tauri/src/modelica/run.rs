@@ -401,7 +401,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 log.push(w);
             }
         }
-        // (the inputs a part or signal is forced by by hand: nomosim's own, not said)
+        // (the inputs a part or signal is forced by by hand: fabelica's own, not said)
         log.extend(inputs.iter().filter(|(n, _)| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__"))).map(|(n, v)| format!("input {n} = {}", num(*v))));
         void(ready.send(Ok((names, log))));
 
@@ -582,7 +582,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     live.done.store(true, Ordering::SeqCst);
                     LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| l.id != id);
-                    return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until nomosim is restarted)", num(limit)));
+                    return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until fabelica is restarted)", num(limit)));
                 }
             }
         }

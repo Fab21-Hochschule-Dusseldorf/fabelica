@@ -1,4 +1,4 @@
-// The operator station of an APC process (`nomosim --apc plant.apc`): its OPC UA server read every
+// The operator station of an APC process (`fabelica --apc plant.apc`): its OPC UA server read every
 // second, its state, each controlled variable (measured, the model's, the offset, set point, limits,
 // the prediction at the horizon) and manipulated variable (its value, next move, limits) with their
 // trends; On, the set points and the limits written back. An APC file can also be run here, as a
@@ -55,7 +55,7 @@ function Trend({ lines }: { lines: number[][] }) {
 }
 
 export function ApcPanel() {
-  const [url, setUrl] = useState(() => { try { return localStorage.getItem("nomosim:apc-url") ?? ""; } catch { return ""; } });
+  const [url, setUrl] = useState(() => { try { return localStorage.getItem("fabelica:apc-url") ?? ""; } catch { return ""; } });
   const [on, setOn] = useState(false), [error, setError] = useState("");
   const [vals, setVals] = useState<Record<string, number>>({});
   const hist = useRef<Record<string, number[]>>({});
@@ -90,7 +90,7 @@ export function ApcPanel() {
         const at = p[1] && p[0] !== joined ? p[2].map((l) => /^apc: its server at (\S+)/.exec(l)?.[1]).find(Boolean) : undefined;
         if (at) {
           joined = p[0];
-          try { localStorage.setItem("nomosim:apc-url", at); } catch { /* (a convenience) */ }
+          try { localStorage.setItem("fabelica:apc-url", at); } catch { /* (a convenience) */ }
           hist.current = {};
           setVals({});
           setUrl(at);
@@ -111,7 +111,7 @@ export function ApcPanel() {
   };
   const write = (name: string, value: number) => void invoke("apc_write", { url, name, value }).catch((e) => setError(String(e)));
   const connect = () => {
-    try { localStorage.setItem("nomosim:apc-url", url); } catch { /* (a convenience) */ }
+    try { localStorage.setItem("fabelica:apc-url", url); } catch { /* (a convenience) */ }
     hist.current = {};
     setVals({});
     setOn(!on);
@@ -138,7 +138,7 @@ export function ApcPanel() {
         )}
       </div>
       {error && <p className="mb-1 text-2xs whitespace-pre-wrap text-status-danger">{error}</p>}
-      {!on && <p className="text-2xs text-text-tertiary">An APC process runs beside a PLC (<code>nomosim --apc plant.apc</code>, or <b>Start an APC file…</b> here: a process of this PC's, connected to once its server is up); its server, at the port its file gives, is its operator station's. Connect to watch it and set it.</p>}
+      {!on && <p className="text-2xs text-text-tertiary">An APC process runs beside a PLC (<code>fabelica --apc plant.apc</code>, or <b>Start an APC file…</b> here: a process of this PC's, connected to once its server is up); its server, at the port its file gives, is its operator station's. Connect to watch it and set it.</p>}
       {cvs.length > 0 && (
         <table className="mb-2 text-2xs">
           <thead><tr>{["Controlled", "PV", "Model", "Offset", "SP", "Min", "Max", "Predicted", "PV, SP"].map((t) => <th key={t} className={TH}>{t}</th>)}</tr></thead>

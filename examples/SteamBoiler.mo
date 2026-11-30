@@ -1,20 +1,20 @@
 model SteamBoiler "Steam boiler (water and steam, IF97): feed water through control valve FV401 into the drum B401, heated by the burner, its steam through control valve PV401 to the 5 bar header; its pressure and level indicated"
   inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
-  Nomosim.Process.Net.PressureBoundary feedwater(Pressure = 20, Temperature = 120, redeclare package Medium = Modelica.Media.Water.StandardWater) "Feed water at 20 bar, 120 degC" annotation(Placement(transformation(origin = {-100, 3}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Valves.ControlValve fv401(Kvs = 5, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {-70, 3}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Automation.Drives.ValvePositioner fv401_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 21}, extent = {{-7, -7}, {7, 7}})));
-  Nomosim.Process.Vessels.SteamDrum b401(Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10, redeclare package Medium = Modelica.Media.Water.StandardWater) "Drum: 10 m3" annotation(Placement(transformation(origin = {-20, 21}, extent = {{-20, -20}, {20, 20}})));
-  Nomosim.Process.Measurements.PressureIndicator pi401 annotation(Placement(transformation(origin = {20, 33}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Measurements.LevelIndicator li401 annotation(Placement(transformation(origin = {70, 33}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Process.Valves.ControlValve pv401(Kvs = 30, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {35, 60}, extent = {{-10, -10}, {10, 10}})));
-  Nomosim.Automation.Drives.ValvePositioner pv401_ACT "Its positioner" annotation(Placement(transformation(origin = {35, 78}, extent = {{-7, -7}, {7, 7}})));
-  Nomosim.Process.Net.PressureBoundary header(Pressure = 5, Temperature = 160, redeclare package Medium = Modelica.Media.Water.StandardWater) "Steam header at 5 bar" annotation(Placement(transformation(origin = {95, 60}, extent = {{10, -10}, {-10, 10}})));
-  Nomosim.Process.Net.NetMedium steam(redeclare package Medium = Modelica.Media.Water.StandardWater) "Water and steam, IF97" annotation(Placement(transformation(origin = {-50, 12}, extent = {{-6, -6}, {6, 6}})));
-  Nomosim.Interfaces.RealInput FV401_Y(start = 25, min = 0, max = 100) "PLC: feed water valve set point in %" annotation(Placement(transformation(origin = {-87.75, 24.125}, extent = {{-2, -2}, {2, 2}})));
-  Nomosim.Interfaces.RealInput B401_Q(start = 2425, min = 0, max = 5000) "PLC: burner heat in kW" annotation(Placement(transformation(origin = {-20, -10}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
-  Nomosim.Interfaces.RealInput PV401_Y(start = 80, min = 0, max = 100) "PLC: steam valve set point in %" annotation(Placement(transformation(origin = {17.25, 81.125}, extent = {{-2, -2}, {2, 2}})));
-  Nomosim.Interfaces.RealOutput PI401_PV "PLC: drum pressure in bar" annotation(Placement(transformation(origin = {39, 37}, extent = {{-2, -2}, {2, 2}})));
-  Nomosim.Interfaces.RealOutput LI401_PV "PLC: drum level in m" annotation(Placement(transformation(origin = {89, 37}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Process.Net.PressureBoundary feedwater(Pressure = 20, Temperature = 120, redeclare package Medium = Modelica.Media.Water.StandardWater) "Feed water at 20 bar, 120 degC" annotation(Placement(transformation(origin = {-100, 3}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve fv401(Kvs = 5, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {-70, 3}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner fv401_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 21}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Vessels.SteamDrum b401(Volume = 10, ShellLength = 2, LevelStart = 50, PressureStart = 10, redeclare package Medium = Modelica.Media.Water.StandardWater) "Drum: 10 m3" annotation(Placement(transformation(origin = {-20, 21}, extent = {{-20, -20}, {20, 20}})));
+  Fabelica.Process.Measurements.PressureIndicator pi401 annotation(Placement(transformation(origin = {20, 33}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.LevelIndicator li401 annotation(Placement(transformation(origin = {70, 33}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve pv401(Kvs = 30, redeclare package Medium = Modelica.Media.Water.StandardWater) annotation(Placement(transformation(origin = {35, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner pv401_ACT "Its positioner" annotation(Placement(transformation(origin = {35, 78}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Net.PressureBoundary header(Pressure = 5, Temperature = 160, redeclare package Medium = Modelica.Media.Water.StandardWater) "Steam header at 5 bar" annotation(Placement(transformation(origin = {95, 60}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium steam(redeclare package Medium = Modelica.Media.Water.StandardWater) "Water and steam, IF97" annotation(Placement(transformation(origin = {-50, 12}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Interfaces.RealInput FV401_Y(start = 25, min = 0, max = 100) "PLC: feed water valve set point in %" annotation(Placement(transformation(origin = {-87.75, 24.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput B401_Q(start = 2425, min = 0, max = 5000) "PLC: burner heat in kW" annotation(Placement(transformation(origin = {-20, -10}, extent = {{-2, -2}, {2, 2}}, rotation = 90)));
+  Fabelica.Interfaces.RealInput PV401_Y(start = 80, min = 0, max = 100) "PLC: steam valve set point in %" annotation(Placement(transformation(origin = {17.25, 81.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput PI401_PV "PLC: drum pressure in bar" annotation(Placement(transformation(origin = {39, 37}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput LI401_PV "PLC: drum level in m" annotation(Placement(transformation(origin = {89, 37}, extent = {{-2, -2}, {2, 2}})));
 equation
   connect(feedwater.A, fv401.A) annotation(Line(points = {{-90, 3}, {-80, 3}}, color = {168, 123, 0}, thickness = 1));
   connect(fv401.B, b401.N[1]) annotation(Line(points = {{-60, 3}, {-38, 3}}, color = {168, 123, 0}, thickness = 1));

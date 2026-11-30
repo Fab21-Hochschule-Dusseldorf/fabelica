@@ -1,6 +1,6 @@
 # Keys and menus
 
-The keys are the macOS ones. On Windows and Linux press ++ctrl++ for ++cmd++. In nomosim, ++question++ or ++f1++ shows a short version of this page. A Modelica diagram has keys and menus of its own besides these: see [Modelica diagrams](#modelica-diagrams).
+The keys are the macOS ones. On Windows and Linux press ++ctrl++ for ++cmd++. In fabelica, ++question++ or ++f1++ shows a short version of this page. A Modelica diagram has keys and menus of its own besides these: see [Modelica diagrams](#modelica-diagrams).
 
 ## Drawing
 
@@ -65,16 +65,16 @@ The menu bar shows the items of what the window in front holds: a schematic, a M
 
 | Menu | A schematic | A Modelica diagram | A symbol |
 |---|---|---|---|
-| nomosim (macOS) | About nomosim · Check for Updates… · Model Libraries… · Services · Hide · Hide Others · Show All · Quit nomosim | the same, with **Modelica Libraries…** for Model Libraries… | as a schematic |
+| fabelica (macOS) | About fabelica · Check for Updates… · Model Libraries… · Services · Hide · Hide Others · Show All · Quit fabelica | the same, with **Modelica Libraries…** for Model Libraries… | as a schematic |
 | File | New Window · New Symbol · Open… · Close · Save · Save As… · Create Block Symbol… · Export Schematic as SVG… · Export Plot as SVG… · Export Results as .raw… | New Window · Open… · Close · Save · Save As… · Export Diagram as SVG… · Export Plot as SVG… · Export Results as .raw… · Export Code as C… · Export Code as Structured Text… · Export Code as PLCopen XML… | New Window · New Symbol · Open… · Close · Save · Save As… · Export Symbol as SVG… |
 | Edit | Undo · Redo · Cut · Copy · Paste · Duplicate · Delete · Select All · Rotate · Mirror · Find… | the same | the same without Rotate and Mirror |
 | Place | Wire · Ground · Net Label… · Resistor · Capacitor · Inductor · Diode · Voltage Source · Current Source · Component… · Comment… · SPICE Directive… · Select · Move · Delete Mode | Connection · Component… · Select · Move · Delete Mode | Line · Net Label… · Comment… · Select · Move · Delete Mode |
 | Simulate | Run · Halt · Edit Simulation Command… · Live Mode · Add Trace… | Run · Halt · Check Model · Design · Simulate · Real Time (the modes) · Coupling (OPC UA, PROFINET)… · Take a Snapshot · Add Trace… | (none) |
 | View | Fit to Window · Zoom In · Zoom Out · Schematic · Symbol · Netlist · Log & Netlist · Version History · Light or Dark Theme · Back to the Schematic Above · Enter Full Screen (macOS) | Fit to Window · Zoom In · Zoom Out · Diagram · Icon · Text (Design's views) · Log & Problems · Linear Analysis · Identification · APC · Version History · Light or Dark Theme · Back to the Diagram Above | Fit to Window · Zoom In · Zoom Out · Symbol · Netlist · Log & Netlist · Version History · Light or Dark Theme |
 | Window (macOS) | Minimize · Zoom · the open windows · Merge All Windows | the same | the same |
-| Help | nomosim Manual (this manual, offline, in the browser) · Quick Reference | the same | the same |
+| Help | fabelica Manual (this manual, offline, in the browser) · Quick Reference | the same | the same |
 
-On Windows and Linux, File ends with the libraries item and Exit, and Help with Check for Updates… and About nomosim. ++cmd+comma++ opens the libraries of what the window holds: the model libraries of a schematic, the Modelica libraries of a diagram.
+On Windows and Linux, File ends with the libraries item and Exit, and Help with Check for Updates… and About fabelica. ++cmd+comma++ opens the libraries of what the window holds: the model libraries of a schematic, the Modelica libraries of a diagram.
 
 On Windows and Linux the menus show the keys but leave them to the window, so a key never runs twice.
 

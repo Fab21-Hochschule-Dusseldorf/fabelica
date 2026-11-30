@@ -1,11 +1,11 @@
-# nomosim architecture
+# fabelica architecture
 
-nomosim extends nomospice's editor (canvas, symbols, plots, git, MCP) with Modelica diagrams
+fabelica extends nomospice's editor (canvas, symbols, plots, git, MCP) with Modelica diagrams
 simulated by [rumoca](https://github.com/CogniPilot/rumoca), typed connectors per physical domain,
 a process library and a real-time mode coupled over OPC UA. Co-simulation of ngspice and Modelica comes last but needs
 nothing beyond the signal bus below.
 
-nomosim is developed independently. The third-party components it contains (among them ngspice, rumoca and the Modelica Standard Library) are listed with their licences in [NOTICE.md](NOTICE.md) and [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt); NOTICE.md also says where its own symbols and models come from. It ships no files of other simulation or automation products; model libraries found on the computer are used only once the user switches them on.
+fabelica is developed independently. The third-party components it contains (among them ngspice, rumoca and the Modelica Standard Library) are listed with their licences in [NOTICE.md](NOTICE.md) and [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt); NOTICE.md also says where its own symbols and models come from. It ships no files of other simulation or automation products; model libraries found on the computer are used only once the user switches them on.
 
 ## Code
 
@@ -27,7 +27,7 @@ before it:
 | `modelica/run.rs` | the run: its state, start, watchdog, control, results and traces |
 | `modelica/class_file.rs` | a class's own file, class copies |
 | `modelica/linearize.rs`, `export.rs`, `preview.rs` | linearization, the code export, previews |
-| `modelica/tests.rs` | its tests, and the Nomosim library's and the examples' |
+| `modelica/tests.rs` | its tests, and the Fabelica library's and the examples' |
 
 A part's private items are `pub(super)` where another part uses them. Runs are kept by whose they
 are (`run.rs`: `LIVE`, `RUN`): the app has one run at a time, whatever the window, as its couplings
@@ -36,17 +36,17 @@ beside others, so the tests run beside each other.
 
 ## Tests and the corpus
 
-- `cargo test --release --bin nomosim` in `src-tauri` (NGSPICE_LIB set): some 220 tests in six
+- `cargo test --release --bin fabelica` in `src-tauri` (NGSPICE_LIB set): some 220 tests in six
   minutes, beside each other. `modelica/tests.rs` holds the module's own and, the larger part, the
-  Nomosim library's blocks and the examples against what they are to do by hand calculation.
+  Fabelica library's blocks and the examples against what they are to do by hand calculation.
 - `scripts/corpus.py`: every example (and with `--models`, `--ref` the course's models) runs as
   its reference in `tests/corpus/` has it: its signals at 20 instants, every other variable's mean.
   It finds what no assertion asks for: a result that moved, a model that stops or no longer ends,
   and with `--repeat N` a model that does not run alike each time. Run it after a change of the
   library, after every update of the rumoca fork, and before a release (`scripts/macos-release.sh`
   does, three times each). A difference that is meant: `record --force Name`, said in the commit.
-- `scripts/om-check.py`: every example against OpenModelica (in Docker): the text nomosim compiles
-  for it (`nomosim --mo-text`), built and run there with the Nomosim library and the MSL nomosim
+- `scripts/om-check.py`: every example against OpenModelica (in Docker): the text fabelica compiles
+  for it (`fabelica --mo-text`), built and run there with the Fabelica library and the MSL fabelica
   brings, and both results compared at the corpus' instants, the signals and every variable both
   name. It tells what the corpus cannot: a result that is the same every time and wrong. Slow
   (a quarter of an hour); after a change of the solver's or the events' handling, and of the library's
@@ -71,14 +71,14 @@ One window, three modes (mockups: variant D/D2 of the GUI canvas):
 - **Live symbols**: an icon's `DynamicSelect(static, expr)` is parsed
   in `modelica.rs` (`MoShape.dyn`, with the icon-to-symbol map `m` for a dynamic extent or points);
   in Real time the diagram polls the names the expressions read (`mo_pick`, 4 per second) and
-  `moexpr.ts` works them out. The Nomosim library's icons follow DIN EN ISO 10628-2 (equipment) and
+  `moexpr.ts` works them out. The Fabelica library's icons follow DIN EN ISO 10628-2 (equipment) and
   DIN EN 62424 (PCE tasks) and use it for a valve's opening, a pump running, a tank's level.
 - **Vector connectors** (a tank with its ports at heights of their own): a connector
   `N[NumberOfPorts]` is one pin of its class with its size (`dim`), the long axis of its
-  placement (`seg`) and, from `__nomosim(along = "…")`, its elements' fractions along it;
+  placement (`seg`) and, from `__fabelica(along = "…")`, its elements' fractions along it;
   `geom.ts` `instPins` lays the elements out per placed part from its parameters (`moexpr.ts`
   works `NumberOfPorts`, `PortHeights/ShellLength` out), and connections name them,
-  `tank.N[2]`. Fewer elements: the connections to those gone go. The Nomosim library's tank passes the
+  `tank.N[2]`. Fewer elements: the connections to those gone go. The Fabelica library's tank passes the
   heights to Modelica.Fluid's OpenTank (`use_portsData`: above the level a port only takes in).
 - **Size**: a part's extent against the standard ±10 is its `MoScale`; in the design a selected
   Modelica part is resized by its corners (tenths), its connections follow; the looks of its
@@ -103,7 +103,7 @@ One window, three modes (mockups: variant D/D2 of the GUI canvas):
 | `.mo`: one model per file, a Modelica diagram | rumoca | `connect()` equations |
 
 A `.mo` diagram is the model itself: nothing is netlisted, rumoca compiles the file with its
-source roots (the file's folder, the bundled `Nomosim` library, the Modelica Standard Library
+source roots (the file's folder, the bundled `Fabelica` library, the Modelica Standard Library
 4.1.0 bundled in `src-tauri/msl`, the project's library folders). A diagram of a package
 (`within P;`) runs as a model of its own beside the package's root folder.
 
@@ -128,7 +128,7 @@ shows one line.
 rumoca parses library classes (`rumoca_phase_parse::parse_to_ast`): a class's `Icon` graphics
 and its connectors' `Placement`s, merged along `extends`, become a `SymbolDef`. Shapes keep their
 Modelica colors; `%name` and `%param` texts are substituted. Each pin carries its connector's type
-(`Nomosim.Interfaces.FluidPort`, `Modelica.Blocks.Interfaces.RealInput`, …).
+(`Fabelica.Interfaces.FluidPort`, `Modelica.Blocks.Interfaces.RealInput`, …).
 
 ## Connector types (domains)
 
@@ -137,7 +137,7 @@ One table maps connector types to a domain with a color and a legend entry:
 | Domain | Color | Connectors |
 |---|---|---|
 | electrical (SPICE) | brown | every pin of an `.asc` schematic |
-| fluid | yellow | `Nomosim.Interfaces.FluidPort` |
+| fluid | yellow | `Fabelica.Interfaces.FluidPort` |
 | analog signal | blue | `RealInput` / `RealOutput` |
 | binary signal | violet | `BooleanInput` / `BooleanOutput` |
 | heat | red | `HeatPort` |
@@ -148,14 +148,14 @@ outputs on one net are an error. The legend lists the domains used in the diagra
 the color into `Line(color=...)`, so other Modelica tools show the same.
 
 A graphic with `visible = DynamicSelect(static, expression)` is shown as each part's own
-parameters say, in the design too (`designShapes`): the Nomosim library's tank lying or standing, a closed
+parameters say, in the design too (`designShapes`): the Fabelica library's tank lying or standing, a closed
 one's roof. modelica.rs keeps a graphic hidden by its class (`off`) when it has such a dynamic
 `visible`; moexpr reads an enumeration's literal as a string (`TankPosition.Horizontally`).
 
 A sheet's main domain, the physical one (not a signal's) most of its connections are of, is
 drawn in the symbols' ink instead, black or white with the theme, as a P&ID draws its process
 lines: its connections, its connectors' looks, its junction dots, an icon's lines in the domain's
-color (a Nomosim library pipe's) and its legend entry. Each domain's color goes through a CSS variable
+color (a Fabelica library pipe's) and its legend entry. Each domain's color goes through a CSS variable
 `--dom-<domain>`, which the canvas sets for the main one only (`mainDomain`, `inkVars` in
 domains.ts).
 
@@ -179,13 +179,13 @@ each cycle:  couplings read → model inputs → step Δt → model outputs → 
   `SimOptions.start_overrides` from it (rumoca cannot set a running session's state).
 
 **OPC UA** (`async-opcua`, MPL-2.0): a coupling is a signal table (name, NodeId, type,
-direction) plus a mode: *server* (a PLC, a PLC simulator or an HMI connects to nomosim) or *client*
-(nomosim reads a PLC's outputs and writes its inputs). As a client, the server's address space is
+direction) plus a mode: *server* (a PLC, a PLC simulator or an HMI connects to fabelica) or *client*
+(fabelica reads a PLC's outputs and writes its inputs). As a client, the server's address space is
 browsed and its variables assigned to the diagram's signals (by hand or by matching names);
 both modes take a login and Basic256Sha256 encryption.
 
 **PROFINET** (`profinet.rs`): the signals are channels of the IO device stations a pn-device-sim
-(our PROFINET IO device simulator, a program of its own) shows the PLC; nomosim is a client of its
+(our PROFINET IO device simulator, a program of its own) shows the PLC; fabelica is a client of its
 HTTP API (`reqwest`, the updater's), reads the output channels and sets the input channels every
 50 ms. It is a client coupling as the OPC UA client's: the same flag ends it, the same published
 values feed it; `simulate_mo` takes it by its `profinet` argument (the simulator's address).
@@ -196,10 +196,10 @@ stop, snapshot, all by the run's id), and closing it stops the run and its coupl
 **Co-simulation** (later): another participant on the same bus, e.g. ngspice through its
 synchronization callbacks (`ngSpice_Init_Sync`, external sources) or an FMU.
 
-## The Nomosim library
+## The Fabelica library
 
-Our Modelica library on Modelica.Fluid and Modelica.Media (`src-tauri/modelica/Nomosim`,
-written by `scripts/library.py`: `python3 scripts/library.py src-tauri/modelica/Nomosim/package.mo`), in the terms of plant
+Our Modelica library on Modelica.Fluid and Modelica.Media (`src-tauri/modelica/Fabelica`,
+written by `scripts/library.py`: `python3 scripts/library.py src-tauri/modelica/Fabelica/package.mo`), in the terms of plant
 simulators: its fields Process (System, Fittings, Valves, Pumps, Tanks, Measurements, HeatExchangers,
 Burner, Separators, Reactors, Refrigeration), Thermal and Automation, beside Media and Interfaces,
 its components' names, connectors (`A`, `B`, `N[i]`, `M[i]`, `Position`, `Speed`, `Measure`,
@@ -212,7 +212,7 @@ SetpointRamp, LookupTable1D/2D) in Automation.Control, interlocks and sequences 
 EdgeDetector, StepChain) in Automation.Logic, the measurement as the PLC sees it (SensorLag, Transmitter, Noise, Quantizer) in
 Automation.Instrumentation, heat's losses and delays (HeatLoss, WallCapacity, Radiator, Room, CombustionChamber) in Thermal; Process and Automation are packages of packages (the generator's `GROUPS`).
 Its fluid ports are Modelica.Fluid's `FluidPort_a/b`, its heat ports Modelica.Thermal's, so
-the Nomosim library and the MSL connect. A component holds the MSL one it is (protected): PressureBoundary
+the Fabelica library and the MSL connect. A component holds the MSL one it is (protected): PressureBoundary
 (`Boundary_pT`), FlowBoundary (`MassFlowSource_h`), Pipe (`StaticPipe`), LongPipe (a Pipe and its water in
 `Internal.HeatExchangerChannel`'s cells, each losing heat to TAmbient), StorageTank (`OpenTank`
 with its ports' heights; empty, a port lets nothing out; full, it spills to the ambient: Modelica.
@@ -231,7 +231,7 @@ needs `inner Modelica.Fluid.System system` (gravity; Modelica.Fluid asks for it 
 
 **Nets**: a fluid net is what connections join through each component's medium
 package (a pin carries it, `Medium`; a heat exchanger's sides `Medium_1`, `Medium_2`). A net
-element (`Nomosim.Process.Net.NetMedium`; a port without flow, like Modelica.Fluid's absolute sensors) in a net
+element (`Fabelica.Process.Net.NetMedium`; a port without flow, like Modelica.Fluid's absolute sensors) in a net
 sets its medium: the editor writes `redeclare package Medium = …` into every component of that
 net with each edit (`netMedia` in geom.ts; undone with it), so the file is plain Modelica. Two net
 elements in one net: the one edited, else the first, sets both. Water and steam (IF97) costs: TankWithPlc
@@ -239,7 +239,7 @@ runs at about 10 times real time with it, against thousands with constant-proper
 A run reads all its values once a step (`state()`): rumoca's `get` works them all out for each
 name it is asked.
 
-**Mixtures, reactors, columns:** `Nomosim.Media.LiquidMixture` is a liquid of the
+**Mixtures, reactors, columns:** `Fabelica.Media.LiquidMixture` is a liquid of the
 components A, B, C, D and I (one density, one heat capacity; `reducedX = false`), what a PressureBoundary
 feeds is its `X`, a tank's start its `XStart`. Tanks are the library's `Internal.Vessel` on
 `Internal.PartialReactingVessel`: Modelica.Fluid's `PartialLumpedVessel` (MSL 4.1.0, BSD-3),
@@ -258,7 +258,7 @@ a check valve puts it into the reflux vessel, so an open I keeps the mass balanc
 tray's holdup and flooding not modelled.
 
 **Linear analysis** (LinearPanel.tsx, modelica.rs `linearization`, linear.rs): analysis points on
-signal connections (`__nomosim(analysis = "in" | "out" | "loop")` in the connect's annotation, the
+signal connections (`__fabelica(analysis = "in" | "out" | "loop")` in the connect's annotation, the
 canvas's u/y/L badges). The linearized model is the diagram prepared with a `LinPlan`: a point's
 connection replaced by `to = from + u` (an input perturbation) or `to = u` (a loop opened), an open
 input it varies by `inst.p = u`. The operating point: a run's snapshot (Real time: where the plant
@@ -271,7 +271,7 @@ zeros (the Rosenbrock pencil's finite generalized eigenvalues), frequency respon
 response (the augmented matrix exponential), steady gain (H(jω→0)), a loop's gain and phase margins
 and Ms (L = −H at its point: negative feedback); a channel without effect there said, not drawn.
 
-**Learned controllers** (LearnPanel.tsx, learn.rs, `--mo-learn`): Nomosim.Automation.Learned.
+**Learned controllers** (LearnPanel.tsx, learn.rs, `--mo-learn`): Fabelica.Automation.Learned.
 MLPController, Y = Baseline + ResidualMax tanh(a network of two tanh layers), its weights parameters;
 its twin Internal.MLPTraining has them as inputs. A training compiles the diagram once with the twin
 (`compile_learning`: a `LinPlan`'s `extra` declarations `input Real learn__W1[..]` and equations
@@ -285,7 +285,7 @@ its eigendecomposition by faer; a seeded SplitMix64) on the mean cost over the t
 Scenarios draw states' start values (start overrides) and parameters (parameter overrides: set when
 a session is made, lowered with it; a parameter that only sets a start value is folded at compile
 time and does not count). The result runs in scenarios of another seed beside the baseline (weights
-at 0). The task is the project's nomosim.json's `learn`, by file name. The block exports as GALEC
+at 0). The task is the project's fabelica.json's `learn`, by file name. The block exports as GALEC
 does: its observations are copied into a discrete array each cycle (an array of inputs as a
 function's argument is refused by the C export, EL007), tanh is written through exp.
 
@@ -294,10 +294,10 @@ a tree of packages, the ones placed last first (localStorage), a search ranking 
 own name, its package path, its description (a library's base classes after its parts). The class
 chosen is drawn by `ClassIcon` (Schematic.tsx) with its connectors (their descriptions from the
 backend's `Pin.desc`) and parameters, and what it does: `mo_preview` runs its short experiment in a
-`nomosim --mo-preview` process of its own (the window's run stays; one at a time, 2 min at most) and
+`fabelica --mo-preview` process of its own (the window's run stays; one at a time, 2 min at most) and
 keeps the curves (or the failure) in the config folder's `previews/`, by what it ran. The
-experiment is the library's own, `<Top>.Previews.<Class>` (the Nomosim library's from scripts/library.py:
-valves, pumps, compressor, orifice, tank, reactor, drives), its `__nomosim(preview(title, x, y,
+experiment is the library's own, `<Top>.Previews.<Class>` (the Fabelica library's from scripts/library.py:
+valves, pumps, compressor, orifice, tank, reactor, drives), its `__fabelica(preview(title, x, y,
 curves = {"label: x, y"}))` saying what to draw; else, for a block of signals alone, a step on its
 first input and its outputs over time. The same ranking serves the quick search (a double-click on
 an empty spot of the canvas: the part placed there), and a class dragged
@@ -314,7 +314,7 @@ mark the parts they name. Open fluid ports are warnings.
 2. ✅ `.mo` diagrams: lossless open and save, Modelica symbols, colored connections, legend;
    placing (library panel, dialog), connections, inspector, copy and paste with connections.
    Views of the open element: Diagram, Icon (drawn, written as the Icon annotation), Text.
-3. ✅ The Nomosim library on Modelica.Fluid (boundary, mass flow source, pipe, control and on/off valve with
+3. ✅ The Fabelica library on Modelica.Fluid (boundary, mass flow source, pipe, control and on/off valve with
    actuator, pump, tank, drum, heater, heat exchanger, transmitters), media per net (net
    element); runs with rumoca; plots in panes by unit, a Variables panel, arithmetic in traces. A
    diagram compiles with its folder's other models, the MSL and the project's library folders.
@@ -324,15 +324,15 @@ mark the parts they name. Open fluid ports are warnings.
    input connectors, snapshots. Open: a recorded run as a result tab of its own.
 5. ✅ OPC UA server and client, both with login and encryption; the client browses the server
    and assigns its variables to signals; node ids by template and per signal; all in the
-   project's `nomosim.json`. Open: server and client at once. ✅ PROFINET through pn-device-sim's
-   stations (channels assigned per signal); open: starting pn-device-sim from nomosim.
+   project's `fabelica.json`. Open: server and client at once. ✅ PROFINET through pn-device-sim's
+   stations (channels assigned per signal); open: starting pn-device-sim from fabelica.
 6. ✅ The window's modes (Design, Simulate, Real time) with library and inspector panels.
 7. ✅ Co-simulation: a SPICE schematic with port labels is a block in a diagram, stepped by
    ngspice with the model (signals in and out; several blocks as subcircuits of one deck). Open:
    electrical connectors across the solvers.
 
 Solvers: a run takes the explicit solver (rk, the fastest) unless its model's experiment asks
-for another, `experiment(__nomosim_solver = "bdf")` (or "auto"), set in the model's
+for another, `experiment(__fabelica_solver = "bdf")` (or "auto"), set in the model's
 properties: a stiff model (a fast controller, MSL's HeatingSystem, RoomCO2WithControls) needs
 the implicit BDF. Known limits: rumoca reproduces only part of the MSL (its blocks run, Fluid partly,
 see Build); icons are edited as lines, rectangles and ellipses (moved ones keep their colors); a

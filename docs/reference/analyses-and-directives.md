@@ -1,6 +1,6 @@
 # Analyses and directives
 
-nomosim runs ngspice. Directives are SPICE dot commands written as text in the schematic (press ++s++). Most of them can be written with forms that show the line they write; typing SPICE directly works everywhere.
+fabelica runs ngspice. Directives are SPICE dot commands written as text in the schematic (press ++s++). Most of them can be written with forms that show the line they write; typing SPICE directly works everywhere.
 
 ## Analyses
 

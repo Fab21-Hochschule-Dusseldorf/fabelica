@@ -188,7 +188,7 @@ function binop(op: string, a: MoVal, b: MoVal): MoVal | undefined {
   return undefined;
 }
 /** An enumeration's literal by its name, as a string (`TankPosition.Horizontally`,
- *  `Nomosim.Process.Measurements.PressureUnit.mbar`: "Horizontally", "mbar"), compared as one.
+ *  `Fabelica.Process.Measurements.PressureUnit.mbar`: "Horizontally", "mbar"), compared as one.
  *  ponytail: told by its type's name (…Unit, …Position, …Characteristic, …Value, …Arrangement); read the
  *  library's enumerations when another names its own otherwise */
 export const enumLiteral = (name: string) => /^(?:\w+\.)*[A-Z]\w*(?:Unit|Position|Characteristic|Value|Arrangement)\.(\w+)$/.exec(name)?.[1];

@@ -54,7 +54,7 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         extra: Vec<String>,
         /// a linear analysis point on it: "in" an input perturbation, "out" an
-        /// output measurement, "loop" the loop opened there (`__nomosim(analysis = "loop")`)
+        /// output measurement, "loop" the loop opened there (`__fabelica(analysis = "loop")`)
         #[serde(default, skip_serializing_if = "String::is_empty")]
         ap: String,
     },
@@ -153,7 +153,7 @@ pub struct SymbolDef {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_prefixes: String,
     /// the modifiers a component of it is placed with in a diagram, as the class says
-    /// (`__nomosim(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
+    /// (`__fabelica(placedWith = "start = 0, min = 0, max = 100")`: an analog input of 0–100 %)
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default_modifiers: String,
 }

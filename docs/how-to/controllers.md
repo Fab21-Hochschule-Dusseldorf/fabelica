@@ -1,6 +1,6 @@
 # Build a control loop
 
-The package `Nomosim.Automation.Control` holds controllers and the blocks a loop is built of. They sit beside the drives (`Nomosim.Automation.Drives`) in the group **Automation** of the Component Library. A loop built of them runs in the simulation itself, without a PLC: to try a control scheme, to tune it, or to stand in for a controller the PLC under test does not have.
+The package `Fabelica.Automation.Control` holds controllers and the blocks a loop is built of. They sit beside the drives (`Fabelica.Automation.Drives`) in the group **Automation** of the Component Library. A loop built of them runs in the simulation itself, without a PLC: to try a control scheme, to tune it, or to stand in for a controller the PLC under test does not have.
 
 ## Which block for what
 
@@ -19,9 +19,9 @@ The package `Nomosim.Automation.Control` holds controllers and the blocks a loop
 
 The [reference](../reference/library.md#automationcontrol) lists every parameter and connector. In the Component Library each block's preview shows what it does.
 
-A controller that predicts the plant by a model, with limits of both variables, is the model predictive controller of `Nomosim.Automation.Predictive` ([Use a model predictive controller](model-predictive-control.md)).
+A controller that predicts the plant by a model, with limits of both variables, is the model predictive controller of `Fabelica.Automation.Predictive` ([Use a model predictive controller](model-predictive-control.md)).
 
-Each block has a sampled twin in `Nomosim.Automation.Sampled`, computed once a cycle as a PLC runs it: a loop built of them shows what the PLC's cycle does to it, and exports as C or Structured Text ([Export a controller as code](export-code.md)).
+Each block has a sampled twin in `Fabelica.Automation.Sampled`, computed once a cycle as a PLC runs it: a loop built of them shows what the PLC's cycle does to it, and exports as C or Structured Text ([Export a controller as code](export-code.md)).
 
 ## The conventions
 
@@ -41,13 +41,13 @@ Place a **PIDController** from Automation › Control, connect a level indicator
 ```modelica
 model LevelLoop "A tank's level held by a PI controller on its feed valve"
   inner Modelica.Fluid.System system;
-  Nomosim.Process.Net.PressureBoundary feed(Pressure = 3) "Feed at 3 bar";
-  Nomosim.Process.Valves.ControlValve v1(Kvs = 20) "Feed valve";
-  Nomosim.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, Q = 0) "2 m high, 1 m2";
-  Nomosim.Process.Valves.Valve v2(Kvs = 20, Position = 50) "Outlet valve, half open";
-  Nomosim.Process.Net.PressureBoundary sink(Pressure = 1) "Outlet at 1 bar";
-  Nomosim.Process.Measurements.LevelIndicator lt "The level in m";
-  Nomosim.Automation.Control.PIDController lic(Kp = 200, Tn = 200, SP = 1.2, FF = 0, Manual = false, YManual = 0, Hold = false) "Level controller: 200 % a m, 200 s";
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3) "Feed at 3 bar";
+  Fabelica.Process.Valves.ControlValve v1(Kvs = 20) "Feed valve";
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.5, 0}, LevelStart = 50, Q = 0) "2 m high, 1 m2";
+  Fabelica.Process.Valves.Valve v2(Kvs = 20, Position = 50) "Outlet valve, half open";
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1) "Outlet at 1 bar";
+  Fabelica.Process.Measurements.LevelIndicator lt "The level in m";
+  Fabelica.Automation.Control.PIDController lic(Kp = 200, Tn = 200, SP = 1.2, FF = 0, Manual = false, YManual = 0, Hold = false) "Level controller: 200 % a m, 200 s";
 equation
   connect(feed.A, v1.A);
   connect(v1.B, tank.N[1]);

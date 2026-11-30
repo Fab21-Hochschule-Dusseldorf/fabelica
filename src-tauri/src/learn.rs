@@ -1,4 +1,4 @@
-//! Learned controllers: a diagram's MLPController (Nomosim.Automation.Learned) trained on its
+//! Learned controllers: a diagram's MLPController (Fabelica.Automation.Learned) trained on its
 //! plant by CMA-ES. The diagram is compiled once with the block's twin, whose weights are inputs
 //! of the model; each worker keeps a session per scenario it runs and resets it for each episode
 //! (a session costs seconds to make, a reset a millisecond). An episode's cost is what the task
@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use crate::modelica;
 use crate::schematic::Item;
 
-/// What is learned and how it is judged: the project's nomosim.json keeps it under `learn`, by
+/// What is learned and how it is judged: the project's fabelica.json keeps it under `learn`, by
 /// the diagram's file name.
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Task {
@@ -256,8 +256,8 @@ impl Block {
             return Err(format!("{inst}: no component of that name at the diagram's top level"));
         };
         // (the library's block alone: a training runs its twin, not a class of its own)
-        if !(sym == "Nomosim.Automation.Learned.MLPController" || sym.ends_with(".Automation.Learned.MLPController") || sym == "Automation.Learned.MLPController" || sym == "Learned.MLPController") {
-            return Err(format!("{inst} is a {sym}: a training trains a Nomosim.Automation.Learned.MLPController"));
+        if !(sym == "Fabelica.Automation.Learned.MLPController" || sym.ends_with(".Automation.Learned.MLPController") || sym == "Automation.Learned.MLPController" || sym == "Learned.MLPController") {
+            return Err(format!("{inst} is a {sym}: a training trains a Fabelica.Automation.Learned.MLPController"));
         }
         let mods = modelica::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         // (its sizes as numbers: they size the training's inputs)
@@ -785,23 +785,23 @@ pub fn train(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::P
     Ok(Learned { block: block.inst.clone(), modifiers: block.modifiers(&best), cost: best_cost.1, failed: best_cost.0, start_cost, judged: !task.success.is_empty(), theta: best, history, validation: valid, learned: runs.next().unwrap(), baseline: runs.next().unwrap(), episodes, seconds: t0.elapsed().as_secs_f64(), stopped: was_stopped })
 }
 
-/// A diagram's project's library folders, as its nomosim.json lists them (none: none).
+/// A diagram's project's library folders, as its fabelica.json lists them (none: none).
 pub fn project_libraries(path: &std::path::Path) -> Vec<String> {
     let read = || -> Option<Vec<String>> {
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path.parent()?.join("nomosim.json")).ok()?).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(crate::modelica::project_file(path.parent()?)).ok()?).ok()?;
         Some(v.get("libraries")?.as_array()?.iter().filter_map(|l| l.as_str().map(str::to_string)).collect())
     };
     read().unwrap_or_default()
 }
 
-/// A diagram's training task as its project's nomosim.json keeps it (`learn`, by its file name).
+/// A diagram's training task as its project's fabelica.json keeps it (`learn`, by its file name).
 pub fn task_of(path: &std::path::Path) -> Result<Task, String> {
     let dir = path.parent().ok_or("the diagram's folder")?;
     let file = path.file_name().and_then(|f| f.to_str()).ok_or("the diagram's file name")?;
-    let project = std::fs::read_to_string(dir.join("nomosim.json")).map_err(|_| format!("no nomosim.json beside {file}: its task is kept there, under learn"))?;
-    let v: serde_json::Value = serde_json::from_str(&project).map_err(|e| format!("nomosim.json: {e}"))?;
-    let t = v.get("learn").and_then(|l| l.get(file)).ok_or_else(|| format!("nomosim.json has no task for {file} (learn → {file})"))?;
-    serde_json::from_value(t.clone()).map_err(|e| format!("nomosim.json, the task of {file}: {e}"))
+    let project = std::fs::read_to_string(crate::modelica::project_file(dir)).map_err(|_| format!("no fabelica.json beside {file}: its task is kept there, under learn"))?;
+    let v: serde_json::Value = serde_json::from_str(&project).map_err(|e| format!("fabelica.json: {e}"))?;
+    let t = v.get("learn").and_then(|l| l.get(file)).ok_or_else(|| format!("fabelica.json has no task for {file} (learn → {file})"))?;
+    serde_json::from_value(t.clone()).map_err(|e| format!("fabelica.json, the task of {file}: {e}"))
 }
 
 #[cfg(test)]
@@ -855,7 +855,7 @@ mod tests {
     fn a_reset_session_runs_as_a_new_one() {
         // (x integrates a hold that samples the block's output at the start: downstream of it,
         // sampled logic sees the candidate's first value too)
-        let src = format!("model Hold\n  Real x(start = 0, fixed = true);\n  discrete Real held(start = 0, fixed = true);\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 1, H2 = 1, ResidualMax = 1, Ts = 0.1) {PL};\nequation\n  net.X[1] = 1;\n  net.Baseline = 0;\n  when sample(0, 0.1) then\n    held = net.Y;\n  end when;\n  der(x) = held;\n  annotation(experiment(StopTime = 1, Interval = 0.02));\nend Hold;\n");
+        let src = format!("model Hold\n  Real x(start = 0, fixed = true);\n  discrete Real held(start = 0, fixed = true);\n  Fabelica.Automation.Learned.MLPController net(NIn = 1, H1 = 1, H2 = 1, ResidualMax = 1, Ts = 0.1) {PL};\nequation\n  net.X[1] = 1;\n  net.Baseline = 0;\n  when sample(0, 0.1) then\n    held = net.Y;\n  end when;\n  der(x) = held;\n  annotation(experiment(StopTime = 1, Interval = 0.02));\nend Hold;\n");
         let t = task(r#"{"block": "net", "episode": 0.3, "step": 0.02, "cost": [{"variable": "x"}]}"#);
         let (model, block, _) = prepare(&crate::modelica::load(&src), None, &[], &t).unwrap_or_else(|e| panic!("{e}"));
         let a = vec![0.0; block.len()];
@@ -879,7 +879,7 @@ mod tests {
     /// new weights runs as a new one).
     #[test]
     fn a_training_learns_a_mapping() {
-        let src = format!("model Fit\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 3, H2 = 3, ResidualMax = 2, Ts = 0.05) {PL};\n  Nomosim.Interfaces.RealOutput E {PL};\nequation\n  net.X[1] = sin(time);\n  net.Baseline = 0;\n  E = net.Y - 0.8*sin(time);\n  annotation(experiment(StopTime = 6.3, Interval = 0.05));\nend Fit;\n");
+        let src = format!("model Fit\n  Fabelica.Automation.Learned.MLPController net(NIn = 1, H1 = 3, H2 = 3, ResidualMax = 2, Ts = 0.05) {PL};\n  Fabelica.Interfaces.RealOutput E {PL};\nequation\n  net.X[1] = sin(time);\n  net.Baseline = 0;\n  E = net.Y - 0.8*sin(time);\n  annotation(experiment(StopTime = 6.3, Interval = 0.05));\nend Fit;\n");
         let items = crate::modelica::load(&src);
         let t = task(r#"{"block": "net", "episode": 6.3, "cost": [{"variable": "E"}], "scenarios": 1, "validation": 2, "generations": 250, "seed": 1}"#);
         let r = train(&items, None, &[], &t, 0, &|_| {}).unwrap_or_else(|e| panic!("{e}"));
@@ -898,7 +898,7 @@ mod tests {
     /// x^2 + 0.1 u^2 (the best linear law u = -3.16 x); the baseline, u = 0, leaves x where it starts.
     #[test]
     fn a_training_learns_to_control_an_integrator() {
-        let src = format!("model Integ\n  Real x(start = 0.5, fixed = true);\n  Nomosim.Automation.Learned.MLPController net(NIn = 1, H1 = 4, H2 = 4, ResidualMax = 5, Ts = 0.05) {PL};\n  Nomosim.Interfaces.RealOutput U {PL};\nequation\n  der(x) = net.Y;\n  net.X[1] = x;\n  net.Baseline = 0;\n  U = net.Y;\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Integ;\n");
+        let src = format!("model Integ\n  Real x(start = 0.5, fixed = true);\n  Fabelica.Automation.Learned.MLPController net(NIn = 1, H1 = 4, H2 = 4, ResidualMax = 5, Ts = 0.05) {PL};\n  Fabelica.Interfaces.RealOutput U {PL};\nequation\n  der(x) = net.Y;\n  net.X[1] = x;\n  net.Baseline = 0;\n  U = net.Y;\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Integ;\n");
         let items = crate::modelica::load(&src);
         let t = task(r#"{"block": "net", "episode": 5, "cost": [{"variable": "x"}, {"variable": "U", "weight": 0.1}], "starts": [{"name": "x", "min": -1, "max": 1}], "scenarios": 6, "validation": 8, "generations": 250, "seed": 2}"#);
         let r = train(&items, None, &[], &t, 0, &|_| {}).unwrap_or_else(|e| panic!("{e}"));

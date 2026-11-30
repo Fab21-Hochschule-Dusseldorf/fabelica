@@ -569,7 +569,7 @@ export function editorCommand(id: string) {
 /** The editor in view (the scenes drive it). */
 export const activeEditor = () => active;
 
-const ANNOTATIONS = "nomosim.editor.annotations";
+const ANNOTATIONS = "fabelica.editor.annotations";
 const pref = () => { try { return localStorage.getItem(ANNOTATIONS) !== "shown"; } catch { return true; } };
 
 /** A note of the editor's own (the formatter's), until the next edit. */

@@ -95,7 +95,7 @@ export function LinearWindow({ parent }: { parent: string }) {
       void closing.then((f) => f());
     };
   }, [parent]);
-  useEffect(() => void getCurrentWindow().setTitle(`${path ? fileName(path) : "nomosim"} — linear analysis`), [path]);
+  useEffect(() => void getCurrentWindow().setTitle(`${path ? fileName(path) : "fabelica"} — linear analysis`), [path]);
   return <div className="h-screen bg-surface-panel p-3 text-text"><LinearPanel detached /></div>;
 }
 
@@ -147,7 +147,7 @@ export function LinearPanel({ detached }: { detached?: boolean } = {}) {
     setError("");
     try {
       const [mods, kept, notes] = await invoke<[string, string[], string[]]>("mo_linear_mpc", { lin: ref.lin, input: i, output: o, u0: ref.u0?.[i] ?? 0, y0: ref.y0?.[o] ?? 0 });
-      await copyItems([{ t: "sym", sym: "Nomosim.Automation.Predictive.LinearMPC", x: 0, y: 0, rot: "R0", attrs: { InstName: "lmpc", Modifiers: mods, MoScale: "1.6 1" } }]);
+      await copyItems([{ t: "sym", sym: "Fabelica.Automation.Predictive.LinearMPC", x: 0, y: 0, rot: "R0", attrs: { InstName: "lmpc", Modifiers: mods, MoScale: "1.6 1" } }]);
       setInfo([`A LinearMPC of ${cur[1]} by ${cur[0]}, its model linearized at ${ref.label} (its states: ${kept.join(", ")}), copied: paste it into the diagram (⌘V) and connect it.`, ...notes].join(" "));
     } catch (e) {
       setError(String(e));
@@ -232,7 +232,7 @@ export function LinearPanel({ detached }: { detached?: boolean } = {}) {
             <button type="button" className={BTN} title="A LinearMPC of this channel, its model this linearization (the states between its input and output, its operating point): copied, to paste into a diagram (⌘V)" onClick={() => void linearMpc()}>LinearMPC</button>
           )}
           {!detached && (
-            <button type="button" title="The linear analysis in a window of its own (its charts get the room; closed, it comes back here)" onClick={() => void invoke("linear_window", { title: `${path ? fileName(path) : "nomosim"} — linear analysis` })}
+            <button type="button" title="The linear analysis in a window of its own (its charts get the room; closed, it comes back here)" onClick={() => void invoke("linear_window", { title: `${path ? fileName(path) : "fabelica"} — linear analysis` })}
               className={cn("flex h-6 items-center gap-1 rounded-control px-1.5 text-2xs text-text-secondary hover:bg-surface-hover hover:text-text-strong", !(pairs.length > 0 && tab !== "Modes" && tab !== "Matrices") && "ml-auto")}>
               <ExternalLink className="h-3.5 w-3.5" />own window
             </button>

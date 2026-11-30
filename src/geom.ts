@@ -831,9 +831,9 @@ export function unwiredPins(items: Item[], lib: Lib): Map<string, Set<string>> {
   return out;
 }
 
-/** The Nomosim library's net element: the medium of every component in its fluid net. */
-export const NET = "Nomosim.Process.Net.NetMedium";
-/** What a net without its own medium has: the Nomosim library's default. */
+/** The Fabelica library's net element: the medium of every component in its fluid net. */
+export const NET = "Fabelica.Process.Net.NetMedium";
+/** What a net without its own medium has: the Fabelica library's default. */
 export const NET_MEDIUM = "Modelica.Media.Water.ConstantPropertyLiquidWater";
 const redeclared = (p: string) => new RegExp(`^redeclare\\s+(?:replaceable\\s+)?package\\s+${p}\\s*=\\s*`);
 /** The package a component's modifiers redeclare `p` to (`redeclare package Medium = …`). */

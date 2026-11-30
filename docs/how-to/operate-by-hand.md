@@ -17,7 +17,7 @@ While the run goes, the symbols show what their icons say: a valve's opening, a 
 The diagram's own input connectors (a `RealInput` or `BooleanInput` placed in the diagram: what a PLC sets) have a control beside them while the run goes:
 
 - a binary input a switch: click it to turn it on or off;
-- an analog input a slider from its **min** to its **max** (set as the connector's modifiers, such as `min = 0, max = 100`, or `min = -10, max = 10` for a voltage; a `Nomosim.Interfaces.RealInput` newly placed has `start = 0, min = 0, max = 100`, the range of a valve's or a drive's setpoint in %: change them in its Properties for another quantity; without them from 0 to its start value, to 1 at least, which suits few inputs: give an input you steer by hand its range): drag it or click where you want it.
+- an analog input a slider from its **min** to its **max** (set as the connector's modifiers, such as `min = 0, max = 100`, or `min = -10, max = 10` for a voltage; a `Fabelica.Interfaces.RealInput` newly placed has `start = 0, min = 0, max = 100`, the range of a valve's or a drive's setpoint in %: change them in its Properties for another quantity; without them from 0 to its start value, to 1 at least, which suits few inputs: give an input you steer by hand its range): drag it or click where you want it.
 
 The bottom panel's **Signals** tab (++cmd+l++) lists all of the diagram's signals: name, direction, type, OPC UA node (with PROFINET: channel) and value. For an input, type a value under **Set** and press ++enter++, or tick a binary one.
 

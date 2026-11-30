@@ -1,10 +1,10 @@
 # Examples
 
-nomosim comes with 40 examples, each a small Modelica diagram that runs as it opens, most of them of the [Nomosim library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones nomosim's own tests check, worked out by hand, so a plot that shows them is right.
+fabelica comes with 40 examples, each a small Modelica diagram that runs as it opens, most of them of the [Fabelica library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones fabelica's own tests check, worked out by hand, so a plot that shows them is right.
 
 **Open one in the app** from the start page: a new window (++cmd+n++) lists them by theme. It opens as an unsaved diagram; its first save asks where. Every example has its inputs at the edge of the diagram, with start values, so it runs as it is; in **Real time** you change them in the **Signals** tab, as a PLC would (see [Operate a plant by hand](../how-to/operate-by-hand.md)), and in **Design** you change a part's parameters in its properties.
 
-**Download one** from its entry: a `.mo` file that nomosim opens as it is. It is plain Modelica: another tool reads it with the Modelica Standard Library 4.1.0 and the Nomosim library, which nomosim's source has in `src-tauri/modelica/Nomosim/package.mo`.
+**Download one** from its entry: a `.mo` file that fabelica opens as it is. It is plain Modelica: another tool reads it with the Modelica Standard Library 4.1.0 and the Fabelica library, which fabelica's source has in `src-tauri/modelica/Fabelica/package.mo`.
 
 ## Tanks and levels
 

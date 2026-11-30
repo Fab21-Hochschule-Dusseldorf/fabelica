@@ -73,7 +73,7 @@ function wordStart(own: string, w: string) {
 
 /** The classes `q` finds, best first: each of its words in the class's own name (exactly, at its
  *  start, at a word of it or its initials, inside it), in its package's path or in its description;
- *  a library's base classes after the rest; then those used last, the Nomosim library's and the folder's before
+ *  a library's base classes after the rest; then those used last, the Fabelica library's and the folder's before
  *  the MSL's, the shorter name. No `q`:
  *  those used last. */
 export function rankClasses(q: string, all: MoClass[], recent: string[] = [], max = Infinity): MoClass[] {

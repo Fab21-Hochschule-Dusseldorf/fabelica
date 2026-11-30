@@ -49,7 +49,7 @@ impl MoLib {
     }
 
     /// The experiment that shows class `q` in the component library: its library's own
-    /// (`<Top>.Previews.<Name>`, drawn as its `__nomosim(preview(title, x, y, curves))` says), else
+    /// (`<Top>.Previews.<Name>`, drawn as its `__fabelica(preview(title, x, y, curves))` says), else
     /// for a block of signals alone a step on its first input and its outputs over time (a source:
     /// its outputs). None: a class shown by its icon alone.
     pub fn preview_spec(&self, q: &str) -> Option<PreviewSpec> {
@@ -63,7 +63,7 @@ impl MoLib {
         };
         if let Some(c) = self.find(&own).filter(|c| own != q && !another(c)) {
             let a = annotation(&c.annotation);
-            let p = a.get("__nomosim").and_then(|n| n.get("preview"))?;
+            let p = a.get("__fabelica").and_then(|n| n.get("preview"))?;
             let s = |k: &str| match p.get(k) {
                 Some(V::Str(t)) => t.clone(),
                 _ => String::new(),

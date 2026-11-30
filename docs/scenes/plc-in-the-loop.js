@@ -3,8 +3,8 @@
 // How-to "Test an exported controller on a PLC": LevelMPCPlant in Real time, coupled over PROFINET
 // (the PLC's analog input channels 0 and 2, its analog output channel 1), its ten minutes' test run
 // with the PLC's controller; the plot as the PLC sees it, in mA. Its signals each second go to the
-// log (SERIES), to compare with LevelMPC's controller run in nomosim.
-//   NOMOSIM_SCENE_LIMIT=1200 scripts/docs-shots.sh plc-in-the-loop
+// log (SERIES), to compare with LevelMPC's controller run in fabelica.
+//   FABELICA_SCENE_LIMIT=1200 scripts/docs-shots.sh plc-in-the-loop
 export default async function (app) {
   const st = await import("/src/store.ts");
   const until = async (f, ms = 60000) => { for (let i = 0; i < ms / 100 && !f(); i++) await app.sleep(100); return !!f(); };

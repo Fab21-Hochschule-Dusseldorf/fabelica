@@ -48,9 +48,9 @@ pub use libs::*;
 const K: f64 = 8.0;
 
 /// The bundled process library.
-pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
+pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
-/// The Nomosim library's examples, examples/*.mo, in the order they came (the tests index them so;
+/// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
 pub const EXAMPLES: [(&str, &str); 40] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
@@ -100,7 +100,7 @@ pub const EXAMPLES: [(&str, &str); 40] = [
 /// project's settings (a learned controller's training task).
 pub const EXAMPLE_FILES: [(&str, &str, &str); 2] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
-    ("InvertedPendulum", "nomosim.json", include_str!("../../examples/nomosim.json")),
+    ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

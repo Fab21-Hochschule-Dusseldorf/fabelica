@@ -17,12 +17,12 @@ cd "$(dirname "$0")/.."
 : "${NGSPICE_LIB:=$PWD/src-tauri/target/ngspice-macos/out/opt/nomospice-ngspice/lib/libngspice.0.dylib}"
 export NGSPICE_LIB
 # (commits a scene makes: not the author's own name in the pictures)
-export GIT_AUTHOR_NAME="nomosim docs" GIT_AUTHOR_EMAIL="docs@nomosim.invalid" GIT_COMMITTER_NAME="nomosim docs" GIT_COMMITTER_EMAIL="docs@nomosim.invalid"
+export GIT_AUTHOR_NAME="fabelica docs" GIT_AUTHOR_EMAIL="docs@fabelica.invalid" GIT_COMMITTER_NAME="fabelica docs" GIT_COMMITTER_EMAIL="docs@fabelica.invalid"
 # (every scene but those that need a setup of their own, a PLC: a line `// by name only` in them)
 [ $# -gt 0 ] || set -- $(for f in docs/scenes/*.js; do grep -q '^// by name only' "$f" || basename "$f" .js; done)
 work=$(mktemp -d)
 # (a port of its own: an app under development beside it keeps running)
-port=${NOMOSIM_SCENE_PORT:-1429}
+port=${FABELICA_SCENE_PORT:-1429}
 k=0
 app= dog=
 # (interrupted: the scene's app and its watchdog end too, each a process group of its own)
@@ -51,13 +51,13 @@ for n in "$@"; do
   mkdir -p "$work/$k-$n" && cp examples/*.apc "$work/$k-$n/"
   # (its own port: a `pnpm tauri dev` of one's own may hold 1420; vite reads NOMOSPICE_PORT)
   # (a library store of its own: a scene installs none into the user's, and shows none of theirs)
-  NOMOSIM_LIBRARIES=$work/$k-$n-libraries \
+  FABELICA_LIBRARIES=$work/$k-$n-libraries \
   NOMOSPICE_SCENES=$file NOMOSPICE_SHOTS=$img NOMOSPICE_SCENE_WORK=$work/$k-$n NOMOSPICE_PORT=$port \
     pnpm tauri dev --config "{\"identifier\":\"de.nomospice.docs\",\"build\":{\"devUrl\":\"http://localhost:$port\"}}" >"$log" 2>&1 &
   app=$!
   # (a scene stuck, say on a native dialog it cannot answer: ended after 10 minutes, or
-  # NOMOSIM_SCENE_LIMIT s for a scene that runs longer; a group of its own too, so its sleep ends with it)
-  ( sleep "${NOMOSIM_SCENE_LIMIT:-600}"; echo "scene $n: timed out" >>"$log"; kill -- -$app ) 2>/dev/null &
+  # FABELICA_SCENE_LIMIT s for a scene that runs longer; a group of its own too, so its sleep ends with it)
+  ( sleep "${FABELICA_SCENE_LIMIT:-600}"; echo "scene $n: timed out" >>"$log"; kill -- -$app ) 2>/dev/null &
   dog=$!
   set +m
   ok=0; wait $app || ok=$?

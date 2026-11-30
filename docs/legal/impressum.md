@@ -46,6 +46,6 @@ Rechtsverletzungen werden entsprechende Links entfernt.
 ## Urheberrecht
 
 Die auf dieser Website veröffentlichten Inhalte und Werke unterliegen dem
-deutschen Urheberrecht. Der Quellcode von nomosim steht unter der
-AGPL-3.0-or-later, wie im [Repository](https://github.com/Fab21-Hochschule-Dusseldorf/nomosim)
+deutschen Urheberrecht. Der Quellcode von fabelica steht unter der
+AGPL-3.0-or-later, wie im [Repository](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica)
 angegeben; diese geht dieser Angabe für den Code vor.

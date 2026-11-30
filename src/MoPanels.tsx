@@ -14,13 +14,13 @@ import { defaultBounds, isDelay, parseEstimate, setMark, toNumber } from "./esti
 import { Hand } from "lucide-react";
 
 /** The media a net element offers (Modelica.Media's; any other package can be written in the Text
- *  view): Modelica.Fluid's components and the Nomosim library's compute with each of these in rumoca. */
+ *  view): Modelica.Fluid's components and the Fabelica library's compute with each of these in rumoca. */
 const MEDIA: [string, string][] = [
   ["Modelica.Media.Water.ConstantPropertyLiquidWater", "Water, constant properties"],
   ["Modelica.Media.Water.StandardWater", "Water and steam (IF97)"],
-  ["Nomosim.Media.LiquidMixture", "Liquid mixture of A, B, C, D, I (Nomosim: reactors, columns)"],
-  ["Nomosim.Media.ThermalOil", "Thermal oil, constant properties (Nomosim)"],
-  ["Nomosim.Media.R134a", "Refrigerant R134a, simplified (Nomosim: refrigeration cycles)"],
+  ["Fabelica.Media.LiquidMixture", "Liquid mixture of A, B, C, D, I (Fabelica: reactors, columns)"],
+  ["Fabelica.Media.ThermalOil", "Thermal oil, constant properties (Fabelica)"],
+  ["Fabelica.Media.R134a", "Refrigerant R134a, simplified (Fabelica: refrigeration cycles)"],
   ["Modelica.Media.Air.SimpleAir", "Air (ideal gas, constant properties)"],
   ["Modelica.Media.Air.DryAirNasa", "Dry air (ideal gas)"],
   ["Modelica.Media.IdealGases.SingleGases.N2", "Nitrogen"],
@@ -84,8 +84,8 @@ export function packageTree(classes: [string, string, string][]): Pkg {
   }
   return root;
 }
-/** The top packages in their order: the folder's, the Nomosim library, the library folders', the MSL last. */
-export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Nomosim" ? 2 : n === "Modelica" ? 9 : 5);
+/** The top packages in their order: the folder's, the Fabelica library, the library folders', the MSL last. */
+export const rank = (n: string) => (n === "This folder" ? 0 : n.startsWith("SPICE") ? 1 : n === "Fabelica" ? 2 : n === "Modelica" ? 9 : 5);
 
 /** The classes a diagram can place, as a tree of packages: a click places one. */
 function LibraryTree() {
@@ -95,7 +95,7 @@ function LibraryTree() {
   const hits = useMoClasses(q);
   const tree = useMemo(() => packageTree(hits), [hits]);
   const searching = !!q.trim();
-  // (open at first: the folder's and the Nomosim library's all through, a library folder's top; the MSL's
+  // (open at first: the folder's and the Fabelica library's all through, a library folder's top; the MSL's
   // thousands closed until opened; all that a search finds, open)
   const isOpen = (p: Pkg, depth: number, top: string) => searching || (shut[p.full] ?? (top !== "Modelica" && (rank(top) < 5 || depth === 0)));
   const rows: React.ReactNode[] = [];
@@ -447,7 +447,7 @@ export function MoInspector() {
           </select>
         </Row>
       ) : (
-        <Row key={p} label={p} hint={now ? "set by its net's net element (or by hand in the Text view)" : "its class's: place a NetMedium (Nomosim.Process.Net) in its net to set it"}>
+        <Row key={p} label={p} hint={now ? "set by its net's net element (or by hand in the Text view)" : "its class's: place a NetMedium (Fabelica.Process.Net) in its net to set it"}>
           <span className="font-mono text-xs text-text-strong" title={now}>{now ? mediumName(now) : "default"}</span>
         </Row>
       );

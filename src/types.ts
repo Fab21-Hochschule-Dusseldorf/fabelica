@@ -47,7 +47,7 @@ export interface SymbolDef {
   /** a Modelica class's `defaultComponentName` and `defaultComponentPrefixes`: what a component of it is placed as */
   default_name?: string;
   default_prefixes?: string;
-  /** the modifiers a component of it is placed with, as the class says (`__nomosim(placedWith = …)`) */
+  /** the modifiers a component of it is placed with, as the class says (`__fabelica(placedWith = …)`) */
   default_modifiers?: string;
 }
 
@@ -188,7 +188,7 @@ export interface Trace {
   pane?: string;
 }
 
-/** A learned controller's training task (learn.rs's Task): the project's nomosim.json keeps it
+/** A learned controller's training task (learn.rs's Task): the project's fabelica.json keeps it
  *  under `learn`, by the diagram's file name. */
 export type LearnTask = {
   block: string;

@@ -1,18 +1,18 @@
 # Command line and MCP
 
-## Starting nomosim
+## Starting fabelica
 
 ```sh
-nomosim [file] [--run]
-nomosim --mcp
-nomosim --mo-run model.mo [--lib DIR]… [--at T,T…|--every DT|--samples N] [EXPR…|--signals] [--digest]
-nomosim --mo-lin model.mo [--lib DIR]… [--in NAME]… [--out NAME]… [--trim] [--from-run] [--full]
-nomosim --mo-export model.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]…
-nomosim --mo-text model.mo [--lib DIR]… [--unforced]
-nomosim --mo-learn model.mo [--lib DIR]… [--write]
-nomosim --apc plant.apc
-nomosim -V | --version
-nomosim -h | --help
+fabelica [file] [--run]
+fabelica --mcp
+fabelica --mo-run model.mo [--lib DIR]… [--at T,T…|--every DT|--samples N] [EXPR…|--signals] [--digest]
+fabelica --mo-lin model.mo [--lib DIR]… [--in NAME]… [--out NAME]… [--trim] [--from-run] [--full]
+fabelica --mo-export model.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]…
+fabelica --mo-text model.mo [--lib DIR]… [--unforced]
+fabelica --mo-learn model.mo [--lib DIR]… [--write]
+fabelica --apc plant.apc
+fabelica -V | --version
+fabelica -h | --help
 ```
 
 | Argument | Does |
@@ -23,25 +23,25 @@ nomosim -h | --help
 | `--mo-run` | runs a Modelica diagram's experiment without a window and prints, as JSON, each expression's value (a variable, or arithmetic over them as in a plot: `tank.T - 273.15`) at the times `--at` lists, every `--every` seconds, in the middle of each of `--samples` equal parts of the run, or at its end. `--signals` in place of expressions: the diagram's own variables, its connectors at the boundary (a model without any: its first 30 by name). `--digest` adds every other variable as its mean over those times. A run that stops before its end (an assertion, a solver that cannot go on) prints what it has with `error` and exits with 1 |
 | `--mo-lin` | linearizes a Modelica diagram without a window between its analysis points, the open inputs `--in` names and the variables `--out` names; at its start, where its run ends (`--from-run`), or at the steady state searched from there (`--trim`). Prints the operating point, A, B, C, D, the modes and each channel's steady gain and margins as JSON; `--full` adds the curves |
 | `--mo-export` | exports a Modelica diagram as code run once a cycle, without a window ([Export a controller as code](../how-to/export-code.md)): `--to c` as C, `--to st` as IEC 61131-3 Structured Text, `--to plcopen` as a PLCopen XML project of that Structured Text with an example program and notes, run every `--cycle` seconds (0.1 by default), into the folder `--into` (the diagram's by default; files of the same name there are replaced). Prints the files written as JSON |
-| `--mo-text` | prints, as JSON, the Modelica text nomosim compiles for a diagram (`text`) and the name of the model in it (`model`): the diagram with its open inputs given their values and the classes of its folder it places, to give another Modelica tool the same model (beside the Nomosim library and the Modelica Standard Library, which are not in it). A run's text has switches that force signals by hand (inputs named `force__…`, off unless set); `--unforced` leaves them out |
-| `--mo-learn` | trains a diagram's learned controller by the task its project's nomosim.json keeps for it (`learn`, by the file's name), without a window ([Train a learned controller](../how-to/learn-a-controller.md)): each generation on stderr, the result as JSON (the weights, as the block's modifiers too, the validation against the baseline); `--write` puts the weights into the file |
+| `--mo-text` | prints, as JSON, the Modelica text fabelica compiles for a diagram (`text`) and the name of the model in it (`model`): the diagram with its open inputs given their values and the classes of its folder it places, to give another Modelica tool the same model (beside the Fabelica library and the Modelica Standard Library, which are not in it). A run's text has switches that force signals by hand (inputs named `force__…`, off unless set); `--unforced` leaves them out |
+| `--mo-learn` | trains a diagram's learned controller by the task its project's fabelica.json keeps for it (`learn`, by the file's name), without a window ([Train a learned controller](../how-to/learn-a-controller.md)): each generation on stderr, the result as JSON (the weights, as the block's modifiers too, the validation against the baseline); `--write` puts the weights into the file |
 | `--apc` | runs an APC application beside its PLC until stopped ([Run an APC beside a PLC](../how-to/advanced-process-control.md)): a line a cycle on stderr |
-| `--lib DIR` | a library folder for the diagram, as the project's (a `Nomosim` library in it replaces the one nomosim brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `nomosim.json`, not your list for every project (but `--mo-learn`, which takes its task from the project's `nomosim.json`, takes the libraries as the app does: the project's, yours for every project, and those given) |
+| `--lib DIR` | a library folder for the diagram, as the project's (a `Fabelica` library in it replaces the one fabelica brings); `--lib github:owner/repository@version`: a library of GitHub's as installed. The command line takes the libraries it is given: not a project's `fabelica.json`, not your list for every project (but `--mo-learn`, which takes its task from the project's `fabelica.json`, takes the libraries as the app does: the project's, yours for every project, and those given) |
 | `--lib-install OWNER/REPO[@VERSION]` | downloads a Modelica library from GitHub and installs it (without a version: its latest release) for `--lib github:…` and the app's projects; prints its entry, folder and packages as JSON, and under `problems` what stands in the way of using it (it is read once as the compiler reads it) |
 | `--version` (`-V`), `--help` (`-h`) | print the version or a short usage and exit, without a window |
 
-On macOS the program is `nomosim.app/Contents/MacOS/nomosim`.
+On macOS the program is `fabelica.app/Contents/MacOS/fabelica`.
 
 ## Environment
 
 | Variable | Does |
 |---|---|
 | `NGSPICE_LIB` | the ngspice shared library to load, instead of the one next to the program or the system's |
-| `NOMOSIM_LIBRARIES` | the folder Modelica libraries from GitHub are installed in and looked for, instead of the user's own ([Files](files.md#where-nomosim-keeps-its-things)) |
+| `FABELICA_LIBRARIES` | the folder Modelica libraries from GitHub are installed in and looked for, instead of the user's own ([Files](files.md#where-fabelica-keeps-its-things)) |
 
 ## MCP tools
 
-The MCP server offers these tools to an AI assistant (see [Let an AI assistant use nomosim](../how-to/ai-assistant.md)). Each takes a schematic as `path` (an `.asc` or a netlist; absolute, or relative to where nomosim was started) or as `asc` text.
+The MCP server offers these tools to an AI assistant (see [Let an AI assistant use fabelica](../how-to/ai-assistant.md)). Each takes a schematic as `path` (an `.asc` or a netlist; absolute, or relative to where fabelica was started) or as `asc` text.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -50,5 +50,5 @@ The MCP server offers these tools to an AI assistant (see [Let an AI assistant u
 | `read_schematic` | `path` or `asc` | parts (instance, symbol, value, pin nets), net labels, directives |
 | `write_schematic` | `path`, `asc`, `overwrite` | writes the file; an existing one only with `overwrite` |
 | `library_search` | `query`, `kind` (a model type or `SUBCKT`), `limit` | matching models and subcircuits |
-| `library_get` | `name` | the part's kind, pins, library and symbol; the `.model` text only of nomosim's built-in models (a model library's text stays on the computer: in the netlist a comment line stands in its place, and for a circuit using one, or a file it includes, `simulate` passes on neither ngspice's log nor the warnings about the deck) |
+| `library_get` | `name` | the part's kind, pins, library and symbol; the `.model` text only of fabelica's built-in models (a model library's text stays on the computer: in the netlist a comment line stands in its place, and for a circuit using one, or a file it includes, `simulate` passes on neither ngspice's log nor the warnings about the deck) |
 | `examples` | | the example schematics as `.asc` text |

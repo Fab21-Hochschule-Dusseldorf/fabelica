@@ -1,4 +1,4 @@
-// by name only (the fit of the examples' tank takes minutes in a debug build: NOMOSIM_SCENE_LIMIT=1800)
+// by name only (the fit of the examples' tank takes minutes in a debug build: FABELICA_SCENE_LIMIT=1800)
 // How-to "Estimate a diagram's parameters from measured data": IdentTankTwin run in Simulate, its
 // run saved as CSV; IdentTank, its marks (≈) and the feed valve's Properties; the data loaded (what
 // Load CSV… does after its file dialog) and fitted: the Identification tab's result.

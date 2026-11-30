@@ -22,7 +22,7 @@ Water heated, cooled and mixed: heat exchangers between two nets, a mixing valve
 
 **The plant.** Thermal oil (90 °C, 4 bar) runs through a plate heat exchanger (5 m², 800 W/(m²·K)), the measuring point TI805 and the hand valve HV805, half open. Its cooling water comes from the river (12 °C): the river pump P805, at full speed (6 bar at no flow, 2 bar at 2 kg/s), sends it through the sand separator S805, whose underflow, S805_Y of what enters (5 %), goes back to the river with the sand, then through the control valve TV805 and the exchanger, in counter flow.
 
-**What it shows.** A cooler worked out by its number of transfer units: the oil's and the water's heat capacity flows, K·A, and the effectiveness of counter flow. A pump on its curve, which delivers more only at less pressure, so that what the separator takes is missing at the cooler. And the [thermal oil](../reference/library.md#thermaloil), a medium of the Nomosim library.
+**What it shows.** A cooler worked out by its number of transfer units: the oil's and the water's heat capacity flows, K·A, and the effectiveness of counter flow. A pump on its curve, which delivers more only at less pressure, so that what the separator takes is missing at the cooler. And the [thermal oil](../reference/library.md#thermaloil), a medium of the Fabelica library.
 
 **Try it.** Raise S805_Y to 20 %: the separator sends 0.42 kg/s back to the river. The pump, its pressure falling from 2.0 to 1.57 bar, delivers only 0.1 kg/s more, 2.1 kg/s, so the cooler gets 1.68 kg/s instead of 1.9, and the oil leaves 0.7 K warmer, at 52.7 °C: the oil's side, not the water's, limits this cooler. Close TV805_Y to 20 %: the cooling water falls to 1.17 kg/s and the oil leaves at 55 °C.
 

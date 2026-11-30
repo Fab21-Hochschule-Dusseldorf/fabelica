@@ -1,5 +1,5 @@
 {
-  "notice": "LTspice is a trademark of Analog Devices, Inc.; Micro-Cap of Spectrum Software; MATLAB is a registered trademark of The MathWorks, Inc. nomosim (a fork of nomospice) is an independent project, not affiliated with or endorsed by them, and ships none of their files: it reads and writes the LTspice file formats for compatibility. Origin of its own parts: the built-in circuit symbols are drawn for nomospice; the Nomosim library's icons are drawn by its generator (scripts/library.py); only what an .asc file depends on follows LTspice's symbols of the same name (pin positions, pin names and order, attribute names, where their labels sit). Its default device models (1N4148, 2N3904, 2N3906) are its own estimates from public datasheet values (forward voltage, current gain, transit frequency, junction capacitances, recovery time), not taken from a vendor's or LTspice's library; its op-amp, logic-gate, switch and line models are written for nomospice. Model libraries found on the computer (LTspice's, a Micro-Cap install) are listed switched off: they come with their own terms, and the user decides whether to use them. nomosim passes no model library's text to AI clients (MCP).",
+  "notice": "LTspice is a trademark of Analog Devices, Inc.; Micro-Cap of Spectrum Software; MATLAB is a registered trademark of The MathWorks, Inc. fabelica (a fork of nomospice) is an independent project, not affiliated with or endorsed by them, and ships none of their files: it reads and writes the LTspice file formats for compatibility. Origin of its own parts: the built-in circuit symbols are drawn for nomospice; the Fabelica library's icons are drawn by its generator (scripts/library.py); only what an .asc file depends on follows LTspice's symbols of the same name (pin positions, pin names and order, attribute names, where their labels sit). Its default device models (1N4148, 2N3904, 2N3906) are its own estimates from public datasheet values (forward voltage, current gain, transit frequency, junction capacitances, recovery time), not taken from a vendor's or LTspice's library; its op-amp, logic-gate, switch and line models are written for nomospice. Model libraries found on the computer (LTspice's, a Micro-Cap install) are listed switched off: they come with their own terms, and the user decides whether to use them. fabelica passes no model library's text to AI clients (MCP).",
   "included": [
     {
       "name": "ngspice",
@@ -157,13 +157,13 @@
       "name": "LTspice (Analog Devices)",
       "url": "https://www.analog.com/ltspice",
       "use": "Optional: a local installation's symbols are read, its model library once the user switches it on",
-      "license": "Proprietary (Analog Devices); not distributed with nomosim"
+      "license": "Proprietary (Analog Devices); not distributed with fabelica"
     },
     {
       "name": "Micro-Cap 12 (Spectrum Software)",
       "url": "https://spectrum-soft.com/download/download.shtm",
       "use": "Optional: model library unpacked from the CD archive (mc12cd.zip) the user chooses",
-      "license": "Freeware since 2019; its models carry their makers' terms; not distributed with nomosim"
+      "license": "Freeware since 2019; its models carry their makers' terms; not distributed with fabelica"
     }
   ]
 }

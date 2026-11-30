@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The examples against OpenModelica: does another Modelica tool compile the Nomosim library and the
-example diagrams, and does it compute what nomosim computes?
+"""The examples against OpenModelica: does another Modelica tool compile the Fabelica library and the
+example diagrams, and does it compute what fabelica computes?
 
-For each model: the text nomosim compiles for it (`nomosim --mo-text`: the diagram, its open inputs
-given their values), OpenModelica in Docker on that text with the Nomosim library and the MSL
-nomosim brings (the model's experiment, its Interval the output grid, dassl at TOL), nomosim's own
+For each model: the text fabelica compiles for it (`fabelica --mo-text`: the diagram, its open inputs
+given their values), OpenModelica in Docker on that text with the Fabelica library and the MSL
+fabelica brings (the model's experiment, its Interval the output grid, dassl at TOL), fabelica's own
 run, and both compared at the corpus' sample times (the middle of each of 20 parts of the run): the
 diagram's own signals, and every other variable both tools name alike.
 
@@ -17,7 +17,7 @@ diagram's own signals, and every other variable both tools name alike.
     scripts/om-check.py --refine 10    OpenModelica's output grid ten times finer than the model's Interval: its delay()
                                        reads its history off the output grid, and returns a value far too old where a
                                        dead time is shorter than the Interval (IdentTank: 2 s on a grid of 5 s)
-    scripts/om-check.py --beside DIR   DIR's files beside each model for OpenModelica's build: the MSL nomosim brings has no
+    scripts/om-check.py --beside DIR   DIR's files beside each model for OpenModelica's build: the MSL fabelica brings has no
                                        Resources, so a model calling the MSL's C code (Modelica.Blocks.Noise:
                                        ModelicaRandom.h) builds only with that header put there
                                        (scripts/om-beside has its prototypes)
@@ -30,7 +30,7 @@ A model's line:
                 that would explain it (the other tool's curve passes that value so much earlier or later)
     OM-COMPILE  OpenModelica does not build it (its first error)
     OM-RUN      OpenModelica builds it and its simulation fails
-    NOMOSIM     nomosim does not give its text or does not run it
+    FABELICA     fabelica does not give its text or does not run it
     FAULT       this script's own fault with the model
 
 What counts as a difference: more than RTOL (a thousandth) of the variable's scale, its span over the
@@ -39,7 +39,7 @@ moves is not judged on its noise). Both solvers work to a relative 1e-6 of each 
 (OpenModelica is given TOL = 1e-8 here, to be the reference): a thousandth of what a variable does
 over the run is a hundred to a thousand times that, and still below what a plot shows.
 
-NOMOSIM_BIN: the program (default src-tauri/target/release/nomosim); NGSPICE_LIB as it needs it;
+FABELICA_BIN: the program (default src-tauri/target/release/fabelica); NGSPICE_LIB as it needs it;
 OM_IMAGE: the Docker image (default openmodelica/openmodelica:v1.27.1-minimal).
 """
 import argparse, concurrent.futures, csv, json, math, os, re, shutil, subprocess, sys, tempfile, time
@@ -50,15 +50,15 @@ RTOL, FLOOR, TINY, TOL, SAMPLES = 1e-3, 1e-2, 1e-9, 1e-8, 20
 
 
 def experiment(text):
-    """A model's StartTime, StopTime, Interval (as nomosim reads them: 0, 1, a 500th of the run)."""
+    """A model's StartTime, StopTime, Interval (as fabelica reads them: 0, 1, a 500th of the run)."""
     m = re.search(r"experiment\(([^)]*)\)", text)
     get = lambda k, d: float(v.group(1)) if m and (v := re.search(k + r"\s*=\s*([0-9.eE+-]+)", m.group(1))) else d
     start, stop = get("StartTime", 0.0), get("StopTime", 1.0)
     return start, stop, get("Interval", (stop - start) / 500)
 
 
-def nomosim(binary, args, limit):
-    """nomosim's JSON for a command line, or (None, what it said)."""
+def fabelica(binary, args, limit):
+    """fabelica's JSON for a command line, or (None, what it said)."""
     try:
         p = subprocess.run([binary] + args, capture_output=True, text=True, timeout=limit)
     except subprocess.TimeoutExpired:
@@ -81,7 +81,7 @@ def openmodelica(work, tag, model, start, stop, interval, names, limit, tol, ref
     steps = max(1, round((stop - start) / interval)) * refine
     open(os.path.join(work, "run.mos"), "w").write(f"""setModelicaPath("/msl");
 if not loadModel(Modelica) then print("##LOAD Modelica\\n" + getErrorString()); exit(1); end if;
-if not loadFile("/nomosim/Nomosim/package.mo") then print("##LOAD Nomosim\\n" + getErrorString()); exit(1); end if;
+if not loadFile("/fabelica/Fabelica/package.mo") then print("##LOAD Fabelica\\n" + getErrorString()); exit(1); end if;
 if not loadFile("model.mo") then print("##LOAD model\\n" + getErrorString()); exit(1); end if;
 getErrorString();
 print("##SIM\\n");
@@ -91,7 +91,7 @@ getErrorString();
 print("##END\\n");
 """)
     lib = os.path.join(ROOT, "src-tauri")
-    cmd = ["docker", "run", "--rm", "--name", tag, "-v", f"{lib}/msl:/msl:ro", "-v", f"{lib}/modelica:/nomosim:ro", "-v", f"{work}:/work", "-w", "/work", IMAGE, "omc", "run.mos"]
+    cmd = ["docker", "run", "--rm", "--name", tag, "-v", f"{lib}/msl:/msl:ro", "-v", f"{lib}/modelica:/fabelica:ro", "-v", f"{work}:/work", "-w", "/work", IMAGE, "omc", "run.mos"]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=limit).stdout
     except subprocess.TimeoutExpired:
@@ -114,7 +114,7 @@ print("##END\\n");
 
 
 def read_result(path, start, interval, times, own):
-    """An OpenModelica result: each variable's values at the instants nomosim's samples are of (its
+    """An OpenModelica result: each variable's values at the instants fabelica's samples are of (its
     first step ending at or after each time), and the whole series of the `own` signals, (time, {name: values})."""
     instants = [start + math.ceil((t - start) / interval - 1e-9) * interval for t in times]
     # ponytail: the first row at or after an instant. OpenModelica leaves a grid row out now and then
@@ -162,7 +162,7 @@ def shift(ts, ys, t, value):
 
 
 def compare(times, ours, theirs, series, own):
-    """nomosim's values against OpenModelica's at the sample times: every variable's distance, and
+    """fabelica's values against OpenModelica's at the sample times: every variable's distance, and
     what is past RTOL (the signals first, each the worst first)."""
     out = {"distances": {}, "signals": [], "inside": []}
     for n in sorted(set(ours) & set(theirs)):
@@ -172,7 +172,7 @@ def compare(times, ours, theirs, series, own):
             continue
         i = d.index(max(d))
         f = {"name": n, "parts": out["distances"][n], "from": times[next(k for k, x in enumerate(d) if x > RTOL)], "at": times[i],
-             "nomosim": ours[n][i], "openmodelica": theirs[n][i], "samples": sum(x > RTOL for x in d)}
+             "fabelica": ours[n][i], "openmodelica": theirs[n][i], "samples": sum(x > RTOL for x in d)}
         if n in series[1]:
             f["shift"] = shift(series[0], series[1][n], times[i], ours[n][i])
         out["signals" if n in own else "inside"].append(f)
@@ -185,18 +185,18 @@ def check(binary, path, corpus, work, a):
     """One model: its outcome and findings."""
     name, t0 = os.path.basename(path)[:-3], time.time()
     out = {"model": name}
-    text, err = nomosim(binary, ["--mo-text", path] + (["--unforced"] if a.unforced else []), 120)
+    text, err = fabelica(binary, ["--mo-text", path] + (["--unforced"] if a.unforced else []), 120)
     if text is None:
-        return dict(out, outcome="NOMOSIM", said=err)
+        return dict(out, outcome="FABELICA", said=err)
     start, stop, interval = experiment(open(path).read())
     # (the corpus' times and names; without a reference: a run of its own for them)
     ref = os.path.join(corpus, name + ".json")
     if os.path.isfile(ref):
         ref = json.load(open(ref))
     else:
-        ref, err = nomosim(binary, ["--mo-run", path, "--signals", "--digest", "--samples", str(SAMPLES)], a.limit)
+        ref, err = fabelica(binary, ["--mo-run", path, "--signals", "--digest", "--samples", str(SAMPLES)], a.limit)
         if ref is None:
-            return dict(out, outcome="NOMOSIM", said=err)
+            return dict(out, outcome="FABELICA", said=err)
     times, own = ref["t"], sorted(ref["values"])
     names = own + sorted(n for n in ref.get("digest", {}) if "__" not in n)  # (not the switches)
     open(os.path.join(work, "model.mo"), "w").write(text["text"])
@@ -210,9 +210,9 @@ def check(binary, path, corpus, work, a):
     if got < len(times):
         return dict(out, outcome="OM-RUN", said=f"its result ends before {times[got]} s")
     common = [n for n in names if n in theirs]
-    run, err = nomosim(binary, ["--mo-run", path, "--at", ",".join(repr(t) for t in times)] + common, a.limit)
+    run, err = fabelica(binary, ["--mo-run", path, "--at", ",".join(repr(t) for t in times)] + common, a.limit)
     if run is None:
-        return dict(out, outcome="NOMOSIM", said=err)
+        return dict(out, outcome="FABELICA", said=err)
     ours = {n: [math.nan if x is None else x for x in v] for n, v in run["values"].items()}
     out.update(compare(times, ours, theirs, series, set(own)))
     out.update(compared=len(common), own=len([n for n in own if n in theirs]), missing=[n for n in own if n not in theirs], seconds=round(time.time() - t0, 1))
@@ -224,7 +224,7 @@ def line(r):
     """A model's finding in a line."""
     if "said" in r:
         return f"{r['outcome']:10} {r['model']}: " + " | ".join(l.strip() for l in r["said"].splitlines() if l.strip())[:400]
-    tell = lambda f: f"{f['name']} {f['nomosim']:.6g} / {f['openmodelica']:.6g} at {f['at']:g} s ({f['parts'] or math.inf:.2g} of its scale, {f['samples']} samples from {f['from']:g} s" + (f", a shift of {f['shift']:g} s" if f.get("shift") is not None else "") + ")"
+    tell = lambda f: f"{f['name']} {f['fabelica']:.6g} / {f['openmodelica']:.6g} at {f['at']:g} s ({f['parts'] or math.inf:.2g} of its scale, {f['samples']} samples from {f['from']:g} s" + (f", a shift of {f['shift']:g} s" if f.get("shift") is not None else "") + ")"
     worst = max([d for d in r["distances"].values() if d is not None] or [0.0])
     head = f"{r['outcome']:10} {r['model']}: {r['own']} signals, {r['compared'] - r['own']} inner variables, the most {worst:.2g} of its scale"
     parts = [f"{n}: not in OpenModelica's result" for n in r["missing"]] + [tell(f) for f in r["signals"][:4]]
@@ -261,11 +261,11 @@ def main():
     ap.add_argument("--unforced", action="store_true", help="the text without the switches that force signals by hand")
     ap.add_argument("--tol", type=float, default=TOL, help="OpenModelica's solver tolerance")
     ap.add_argument("--refine", type=int, default=1, help="OpenModelica's output grid this many times finer than the Interval")
-    ap.add_argument("--beside", help="a folder whose files are put beside each model for OpenModelica's build (C headers of the MSL's Resources, which nomosim's MSL leaves out)")
+    ap.add_argument("--beside", help="a folder whose files are put beside each model for OpenModelica's build (C headers of the MSL's Resources, which fabelica's MSL leaves out)")
     ap.add_argument("--limit", type=float, default=1200.0, help="seconds a tool has for a model")
     ap.add_argument("-j", type=int, default=3, help="models at once")
     a = ap.parse_args()
-    binary = os.environ.get("NOMOSIM_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "nomosim"))
+    binary = os.environ.get("FABELICA_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "fabelica"))
     models = sorted(f for f in os.listdir(a.models) if f.endswith(".mo") and (not a.names or any(n in f for n in a.names)))
     # (in the user's folders: Docker mounts them, the system's temporary folder it may not)
     base = os.path.abspath(a.keep) if a.keep else tempfile.mkdtemp(prefix="om-check-", dir=os.path.join(ROOT, "src-tauri", "target") if os.path.isdir(os.path.join(ROOT, "src-tauri", "target")) else None)
@@ -288,7 +288,7 @@ def main():
         shutil.rmtree(base, ignore_errors=True)
     if a.json:
         json.dump(found, open(a.json, "w"), indent=1)
-    count = {k: sum(r["outcome"] == k for r in found) for k in ("ok", "INSIDE", "DIFFERS", "OM-COMPILE", "OM-RUN", "NOMOSIM", "FAULT")}
+    count = {k: sum(r["outcome"] == k for r in found) for k in ("ok", "INSIDE", "DIFFERS", "OM-COMPILE", "OM-RUN", "FABELICA", "FAULT")}
     print(f"{len(found)} models: " + ", ".join(f"{v} {k}" for k, v in count.items() if v))
     return 0 if count["ok"] + count["INSIDE"] == len(found) else 1
 

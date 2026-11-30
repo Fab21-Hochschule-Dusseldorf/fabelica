@@ -5,9 +5,39 @@
 use super::*;
 
 /// A Modelica file's text: UTF-8 as the language asks; one that is not (an old Latin-1 file) byte
-/// for character, so nothing is lost: it is saved as UTF-8.
+/// for character, so nothing is lost: it is saved as UTF-8. A text of the days fabelica was named
+/// nomosim by the names now ([renamed]): it is saved so.
 pub fn decode(bytes: &[u8]) -> String {
-    String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect())
+    renamed(String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect()))
+}
+
+/// A text of the days fabelica was named nomosim by the names now: its library, `Nomosim` as a
+/// word, `Fabelica`; its annotations, `__nomosim…`, `__fabelica…` (`__nomosim_solver` too). A name
+/// that only holds it, `MyNomosim`, `NomosimRun`, as it is; a text of neither, as it is.
+pub fn renamed(text: String) -> String {
+    if !text.contains("Nomosim") && !text.contains("__nomosim") {
+        return text;
+    }
+    let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut prev = None;
+    let mut rest = text.as_str();
+    while let Some(c) = rest.chars().next() {
+        let (from, to) = if rest.starts_with("__nomosim") && !ident(prev) {
+            ("__nomosim", "__fabelica")
+        } else if rest.starts_with("Nomosim") && !ident(prev) && !ident(rest["Nomosim".len()..].chars().next()) {
+            ("Nomosim", "Fabelica")
+        } else {
+            out.push(c);
+            prev = Some(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        };
+        out.push_str(to);
+        prev = to.chars().last();
+        rest = &rest[from.len()..];
+    }
+    out
 }
 
 /// A text's syntax error as rumoca's parser words it (None: it parses).
@@ -24,7 +54,7 @@ pub struct Problem {
     pub message: String,
     /// "error" or "warning"
     pub severity: &'static str,
-    /// rumoca's code for it (ED020, WD001 …); none: the parser's or nomosim's own
+    /// rumoca's code for it (ED020, WD001 …); none: the parser's or fabelica's own
     pub code: Option<String>,
     /// what rumoca adds: where else, and what helps
     pub notes: Vec<String>,
@@ -281,7 +311,7 @@ pub(super) fn sym_place(x: i32, y: i32, rot: &str, attrs: &BTreeMap<String, Stri
 /// A new component's declaration (`est`: its parameters to estimate, as `estimate(…)` holds them).
 fn new_comp(prefixes: &str, ty: &str, inst: &str, mods: &str, p: &Place, est: &str) -> String {
     let mods = if mods.is_empty() { String::new() } else { format!("({mods})") };
-    let est = if est.is_empty() { String::new() } else { format!(", __nomosim(estimate({est}))") };
+    let est = if est.is_empty() { String::new() } else { format!(", __fabelica(estimate({est}))") };
     // (a component's prefixes as its class asks for them, `inner`: only words that are prefixes)
     let prefixes: String = prefixes.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| ["inner", "outer", "parameter", "constant", "discrete", "input", "output", "final", "replaceable"].contains(w)).map(|w| format!("{w} ")).collect();
     format!("{prefixes}{ty} {inst}{mods} annotation(Placement({}){est});", transformation(p))
@@ -314,8 +344,8 @@ fn comp_text(it: &Item, src: &str) -> Option<String> {
     let c = comp_info(&out)?;
     if c.est != est {
         let src = out.clone();
-        match (c.est_at, c.nomosim_at) {
-            // (gone: `estimate(…)` out, with `__nomosim(…)` if that was all it said)
+        match (c.est_at, c.fabelica_at) {
+            // (gone: `estimate(…)` out, with `__fabelica(…)` if that was all it said)
             (Some(at), Some(nm)) if est.is_empty() => {
                 let open = nm.0 + src[nm.0..].find('(').unwrap_or(0) + 1;
                 if src[open..nm.1 - 1].trim() == &src[at.0..at.1] {
@@ -332,20 +362,20 @@ fn comp_text(it: &Item, src: &str) -> Option<String> {
                 }
             }
             (Some(at), _) => out.replace_range(at.0..at.1, &format!("estimate({est})")),
-            // (into `__nomosim(…)`, after what it says; an empty one: its only argument)
+            // (into `__fabelica(…)`, after what it says; an empty one: its only argument)
             (None, Some(nm)) => {
                 let open = nm.0 + src[nm.0..].find('(').unwrap_or(0) + 1;
                 let sep = if src[open..nm.1 - 1].trim().is_empty() { "" } else { ", " };
                 out.insert_str(nm.1 - 1, &format!("{sep}estimate({est})"));
             }
-            (None, None) => out.insert_str(c.annotation_end, &format!(", __nomosim(estimate({est}))")),
+            (None, None) => out.insert_str(c.annotation_end, &format!(", __fabelica(estimate({est}))")),
         }
     }
     Some(out)
 }
 
 fn new_conn(a: &str, b: &str, p: &[i32], ap: &str) -> String {
-    let mark = if ap.is_empty() { String::new() } else { format!("__nomosim(analysis = \"{ap}\")") };
+    let mark = if ap.is_empty() { String::new() } else { format!("__fabelica(analysis = \"{ap}\")") };
     match (p.len() < 4, mark.is_empty()) {
         (true, true) => format!("connect({a}, {b});"),
         (true, false) => format!("connect({a}, {b}) annotation({mark});"),
@@ -354,17 +384,17 @@ fn new_conn(a: &str, b: &str, p: &[i32], ap: &str) -> String {
     }
 }
 
-/// A connect statement with its linear analysis point `ap` (none: "") as nomosim writes it,
-/// `__nomosim(analysis = "loop")` in its annotation, the rest as written.
+/// A connect statement with its linear analysis point `ap` (none: "") as fabelica writes it,
+/// `__fabelica(analysis = "loop")` in its annotation, the rest as written.
 fn with_analysis(st: &str, ap: &str) -> String {
     let t = lex(st);
     let tx = |k: usize| t.get(k).map_or("", |t| &st[t.s..t.e]);
     let mut out = st.to_string();
     // (the one there: replaced, or taken out with the comma before it)
-    if let Some(k) = (0..t.len()).find(|&k| tx(k) == "__nomosim" && tx(k + 1) == "(" && tx(k + 2) == "analysis") {
+    if let Some(k) = (0..t.len()).find(|&k| tx(k) == "__fabelica" && tx(k + 1) == "(" && tx(k + 2) == "analysis") {
         let Some(end) = matching(st, &t, k + 1) else { return out };
         if !ap.is_empty() {
-            out.replace_range(t[k].s..t[end].e, &format!("__nomosim(analysis = \"{ap}\")"));
+            out.replace_range(t[k].s..t[end].e, &format!("__fabelica(analysis = \"{ap}\")"));
             return out;
         }
         let from = if k > 0 && tx(k - 1) == "," { t[k - 1].s } else { t[k].s };
@@ -382,7 +412,7 @@ fn with_analysis(st: &str, ap: &str) -> String {
     if ap.is_empty() {
         return out;
     }
-    let mark = format!("__nomosim(analysis = \"{ap}\")");
+    let mark = format!("__fabelica(analysis = \"{ap}\")");
     match (0..t.len()).find(|&k| tx(k) == "annotation" && tx(k + 1) == "(").and_then(|k| matching(st, &t, k + 1)) {
         Some(end) => out.insert_str(t[end].s, &format!(", {mark}")),
         None => match t.iter().rposition(|x| &st[x.s..x.e] == ";") {
@@ -517,11 +547,11 @@ pub(super) fn model_annotation(src: &str, name: &str) -> Option<V> {
     (0..t.len()).rev().find(|&k| tx(k) == name && tx(k + 1) == "(").and_then(|k| Some(parse_value(&src[t[k].s..t[call_at(src, &t, k)?].e])))
 }
 
-/// The solver a model's runs take (`experiment(__nomosim_solver = "bdf")`): "rk" (explicit, the
+/// The solver a model's runs take (`experiment(__fabelica_solver = "bdf")`): "rk" (explicit, the
 /// fastest; no stiff model), "bdf" (implicit, for stiff models: a fast controller, a heating
 /// loop), "auto".
 pub fn solver_of(src: &str) -> String {
-    match experiment_of(src).as_ref().and_then(|e| e.get("__nomosim_solver")) {
+    match experiment_of(src).as_ref().and_then(|e| e.get("__fabelica_solver")) {
         Some(V::Str(s)) if s == "bdf" || s == "auto" => s.clone(),
         _ => "rk".into(),
     }

@@ -7,7 +7,7 @@
 #   Git.Git 7zip.7zip OpenJS.NodeJS.LTS (and `npm install -g pnpm@10`) Kitware.CMake Python.Python.3.12
 #   Rustlang.Rustup (`rustup target add x86_64-pc-windows-msvc`)
 #   Microsoft.VisualStudio.2022.BuildTools with the workload VCTools, the x64 and (on ARM) ARM64 tools, a Windows SDK
-# The source goes there as an archive of HEAD, to C:\b\nomosim: no credentials on that machine; its
+# The source goes there as an archive of HEAD, to C:\b\fabelica: no credentials on that machine; its
 # target and node_modules stay between builds (a first build takes half an hour, a later one minutes).
 # The installers are not signed with a Windows certificate (SmartScreen warns); the updater's
 # signature is publish-release.sh's.
@@ -22,18 +22,18 @@ KEY=$(grep -o 'rumoca?branch=nomosim#[0-9a-f]*' src-tauri/Cargo.lock | head -1 |
 [ -n "$KEY" ] || { echo "no rumoca revision in Cargo.lock" >&2; exit 1; }
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-git archive --format=tar.gz -o "$TMP/nomosim-src.tar.gz" HEAD
-# the manual, offline (Help > nomosim Manual), built here as for the macOS app
+git archive --format=tar.gz -o "$TMP/fabelica-src.tar.gz" HEAD
+# the manual, offline (Help > fabelica Manual), built here as for the macOS app
 [ -x .venv/bin/mkdocs ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements-docs.txt; }
 .venv/bin/mkdocs build --strict -q -d "$TMP/manual"
-tar -czf "$TMP/nomosim-manual.tar.gz" -C "$TMP" manual
+tar -czf "$TMP/fabelica-manual.tar.gz" -C "$TMP" manual
 SSH="ssh -o BatchMode=yes -o ServerAliveInterval=30 $WIN_HOST"
 $SSH "if not exist C:\\b mkdir C:\\b"
-scp -q -o BatchMode=yes "$TMP/nomosim-src.tar.gz" "$TMP/nomosim-manual.tar.gz" scripts/windows/setup.ps1 scripts/windows/build.cmd "$WIN_HOST:C:/b/"
+scp -q -o BatchMode=yes "$TMP/fabelica-src.tar.gz" "$TMP/fabelica-manual.tar.gz" scripts/windows/setup.ps1 scripts/windows/build.cmd "$WIN_HOST:C:/b/"
 $SSH "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\b\\setup.ps1"
 $SSH "C:\\b\\build.cmd $KEY ${WIN_TEST:+test}"
-B="C:/b/nomosim/src-tauri/target/x86_64-pc-windows-msvc/release/bundle"
+B="C:/b/fabelica/src-tauri/target/x86_64-pc-windows-msvc/release/bundle"
 mkdir -p "$OUT"
-scp -q -o BatchMode=yes "$WIN_HOST:$B/nsis/nomosim_${VERSION}_x64-setup.exe" "$WIN_HOST:$B/msi/nomosim_${VERSION}_x64_en-US.msi" "$OUT/"
+scp -q -o BatchMode=yes "$WIN_HOST:$B/nsis/fabelica_${VERSION}_x64-setup.exe" "$WIN_HOST:$B/msi/fabelica_${VERSION}_x64_en-US.msi" "$OUT/"
 echo "$SHA" > "$OUT/built-from-windows"
-ls -l "$OUT/nomosim_${VERSION}_x64-setup.exe" "$OUT/nomosim_${VERSION}_x64_en-US.msi"
+ls -l "$OUT/fabelica_${VERSION}_x64-setup.exe" "$OUT/fabelica_${VERSION}_x64_en-US.msi"

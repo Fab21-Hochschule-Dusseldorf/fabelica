@@ -585,12 +585,12 @@ pub(super) struct CompInfo {
     pub(super) place: Place,
     /// bytes of `transformation(…)`
     pub(super) tr_at: (usize, usize),
-    /// its parameters to estimate from data, `__nomosim(estimate(Kvs(min = 5, max = 40)))`: the
+    /// its parameters to estimate from data, `__fabelica(estimate(Kvs(min = 5, max = 40)))`: the
     /// text inside `estimate(…)`, "" if none
     pub(super) est: String,
-    /// bytes of `estimate(…)`, and of the `__nomosim(…)` it is in (none: where the annotation closes)
+    /// bytes of `estimate(…)`, and of the `__fabelica(…)` it is in (none: where the annotation closes)
     pub(super) est_at: Option<(usize, usize)>,
-    pub(super) nomosim_at: Option<(usize, usize)>,
+    pub(super) fabelica_at: Option<(usize, usize)>,
     /// the byte of the annotation's closing `)`
     pub(super) annotation_end: usize,
 }
@@ -657,11 +657,11 @@ pub(super) fn comp_info(st: &str) -> Option<CompInfo> {
     let end = call_at(st, &t, tr)?;
     let place = place_of(&parse_value(&st[t[tr].s..t[end].e]))?;
     let a_end = call_at(st, &t, a)?;
-    // (its marks of parameters to estimate: `__nomosim(…, estimate(…))` in the annotation)
-    let nm = (a..a_end).find(|&k| tx(k) == "__nomosim" && tx(k + 1) == "(").and_then(|k| Some((k, call_at(st, &t, k)?)));
+    // (its marks of parameters to estimate: `__fabelica(…, estimate(…))` in the annotation)
+    let nm = (a..a_end).find(|&k| tx(k) == "__fabelica" && tx(k + 1) == "(").and_then(|k| Some((k, call_at(st, &t, k)?)));
     let es = nm.and_then(|(k, e)| (k..e).find(|&j| tx(j) == "estimate" && tx(j + 1) == "(").and_then(|j| Some((j, call_at(st, &t, j)?))));
     let est = es.map_or(String::new(), |(j, e)| st[t[j + 1].e..t[e].s].trim().to_string());
-    Some(CompInfo { ty, inst, inst_at, mods, mods_at, place, tr_at: (t[tr].s, t[end].e), est, est_at: es.map(|(j, e)| (t[j].s, t[e].e)), nomosim_at: nm.map(|(k, e)| (t[k].s, t[e].e)), annotation_end: t[a_end].s })
+    Some(CompInfo { ty, inst, inst_at, mods, mods_at, place, tr_at: (t[tr].s, t[end].e), est, est_at: es.map(|(j, e)| (t[j].s, t[e].e)), fabelica_at: nm.map(|(k, e)| (t[k].s, t[e].e)), annotation_end: t[a_end].s })
 }
 
 /// A `connect(a, b)` and its line.
@@ -673,7 +673,7 @@ pub(super) struct ConnInfo {
     pub(super) p: Vec<i32>,
     /// bytes of the points' value, if there is one
     pub(super) pts_at: Option<(usize, usize)>,
-    /// its linear analysis point (`__nomosim(analysis = "in")`): "in", "out", "loop" or none
+    /// its linear analysis point (`__fabelica(analysis = "in")`): "in", "out", "loop" or none
     pub(super) ap: String,
 }
 
@@ -688,7 +688,7 @@ pub(super) fn conn_info(st: &str) -> Option<ConnInfo> {
     let refs = |r: std::ops::Range<usize>| r.map(tx).collect::<String>();
     let (a, b) = (refs(2..comma), refs(comma + 1..close));
     let mut c = ConnInfo { a, b, p: vec![], pts_at: None, ap: String::new() };
-    if let Some(k) = (close..t.len()).find(|&k| tx(k) == "analysis" && tx(k + 1) == "=" && t.get(k + 2).is_some_and(|t| t.k == Kind::Str) && (close..k).any(|j| tx(j) == "__nomosim")) {
+    if let Some(k) = (close..t.len()).find(|&k| tx(k) == "analysis" && tx(k + 1) == "=" && t.get(k + 2).is_some_and(|t| t.k == Kind::Str) && (close..k).any(|j| tx(j) == "__fabelica")) {
         c.ap = tx(k + 2).trim_matches('"').to_string();
     }
     if let Some(k) = (close..t.len()).find(|&k| tx(k) == "points" && tx(k + 1) == "=" && tx(k + 2) == "{") {

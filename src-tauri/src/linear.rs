@@ -546,7 +546,7 @@ fn nice(v: f64) -> f64 {
     [1.0, 2.0, 5.0, 10.0].iter().map(|k| k * p).find(|x| *x >= v * (1.0 - 1e-9)).unwrap_or(10.0 * p)
 }
 
-/// A LinearMPC (Nomosim.Automation.Predictive.LinearMPC) of the linearization's channel from input
+/// A LinearMPC (Fabelica.Automation.Predictive.LinearMPC) of the linearization's channel from input
 /// `i` to output `j`, at the point where that input is `u0` and that output `y0`: its modifiers,
 /// the states it kept, and what to look at. It keeps the states the input moves and the output
 /// sees (through A's, B's and C's nonzeros: the others change nothing between them); its horizon

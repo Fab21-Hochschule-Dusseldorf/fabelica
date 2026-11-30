@@ -2,7 +2,7 @@
 
 A model predictive controller (MPC) looks ahead. Every cycle it predicts, with a model of the plant, how its controlled variable will go over the next minutes for a plan of moves of its manipulated variable. It tries plans and keeps the one whose prediction stays nearest the set point, within the limits, with little movement. It sends that plan's first move, and the next cycle it plans again from what it then measures.
 
-Where a PI controller reacts to a deviation, an MPC sees it coming: it keeps a level below its limit while it approaches it, and it takes a plant's nonlinearity into account because its model has it. The block **Nomosim.Automation.Predictive.MPC** is such a controller, for one manipulated and one controlled variable. The example [Model predictive level control](../examples/tanks-and-levels.md#levelmpc) sets it beside a PI controller.
+Where a PI controller reacts to a deviation, an MPC sees it coming: it keeps a level below its limit while it approaches it, and it takes a plant's nonlinearity into account because its model has it. The block **Fabelica.Automation.Predictive.MPC** is such a controller, for one manipulated and one controlled variable. The example [Model predictive level control](../examples/tanks-and-levels.md#levelmpc) sets it beside a PI controller.
 
 ## The block
 
@@ -37,7 +37,7 @@ The block comes with **TankLevel** (a tank's level: the feed through a valve, th
 
 ```modelica
 function HeatedRoom "A room's air x[1] and walls x[2] in degC: heating u % of 5 kW into the air"
-  extends Nomosim.Automation.Predictive.Derivative;
+  extends Fabelica.Automation.Predictive.Derivative;
 algorithm
   dxi := if i == 1 then (5000*u/100 - p[1]*(x[1] - x[2]) + d)/p[2]
          else (p[1]*(x[1] - x[2]) - p[3]*x[2])/p[4];
@@ -49,10 +49,10 @@ Its result is one element of the derivative, the i-th: a model of one state igno
 and the block is set to it in its modifiers:
 
 ```modelica
-Nomosim.Automation.Predictive.MPC tic(redeclare function derivative = HeatedRoom, States = 2, ModelParameters = {300, 1e6, 100, 2e7}, ...);
+Fabelica.Automation.Predictive.MPC tic(redeclare function derivative = HeatedRoom, States = 2, ModelParameters = {300, 1e6, 100, 2e7}, ...);
 ```
 
-The model need not be the plant's whole model: a few states that catch its main behaviour are enough, and the observer corrects the rest. A model of the plant in nomosim is the place to check it.
+The model need not be the plant's whole model: a few states that catch its main behaviour are enough, and the observer corrects the rest. A model of the plant in fabelica is the place to check it.
 
 ## The observer
 
@@ -63,7 +63,7 @@ The model's state is not measured as such. Each cycle the block compares its pre
 
 ## A linear MPC
 
-**Nomosim.Automation.Predictive.LinearMPC** predicts with a linear model around an operating point, `x' = A x + B (u - U0)`, `y = Y0 + C x + D (u - U0)`: a linearization of the plant. Its model needs no function of your own:
+**Fabelica.Automation.Predictive.LinearMPC** predicts with a linear model around an operating point, `x' = A x + B (u - U0)`, `y = Y0 + C x + D (u - U0)`: a linearization of the plant. Its model needs no function of your own:
 
 1. Linearize the plant in the [linear analysis](linear-analysis.md), with an analysis point on the manipulated variable (u) and one on the controlled variable (y), at the operating point it is to work at.
 2. Choose that channel and click **LinearMPC**, then paste the controller into the diagram (⌘V) and connect it.
@@ -92,4 +92,4 @@ A linear model fits near its operating point. Far from it the offset makes up fo
 
 ## On a PLC
 
-Exported as Structured Text, the controller runs on the PLC, and the plant can stay in nomosim, coupled to the PLC's inputs and outputs: [Test an exported controller on a PLC](plc-in-the-loop.md).
+Exported as Structured Text, the controller runs on the PLC, and the plant can stay in fabelica, coupled to the PLC's inputs and outputs: [Test an exported controller on a PLC](plc-in-the-loop.md).

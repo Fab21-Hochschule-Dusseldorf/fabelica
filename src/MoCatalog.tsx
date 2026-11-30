@@ -25,8 +25,8 @@ export function MoCatalog() {
   const all = useMoClasses("");
   const [q, setQ] = useState("");
   const recent = useMemo(recentMo, []);
-  // (open at first: those placed last, the folder's, the Nomosim library and its packages; the MSL's closed)
-  const [open, setOpen] = useState(() => new Set(["recent", "p:This folder", "p:SPICE blocks (this folder)", "p:Nomosim"]));
+  // (open at first: those placed last, the folder's, the Fabelica library and its packages; the MSL's closed)
+  const [open, setOpen] = useState(() => new Set(["recent", "p:This folder", "p:SPICE blocks (this folder)", "p:Fabelica"]));
   const [sel, setSel] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const tree = useMemo(() => packageTree(all), [all]);

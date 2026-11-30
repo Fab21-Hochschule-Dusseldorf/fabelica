@@ -1,5 +1,5 @@
 //! The PROFINET coupling: a run's signals are channels of the IO device stations that a
-//! pn-device-sim (a PROFINET IO device simulator, run on its own) shows a PLC; nomosim reads and
+//! pn-device-sim (a PROFINET IO device simulator, run on its own) shows a PLC; fabelica reads and
 //! sets them through that simulator's HTTP API (`http://127.0.0.1:8099`). A model's input takes an
 //! output channel (the PLC writes it), a model's output an input channel (the PLC reads it).
 //!
