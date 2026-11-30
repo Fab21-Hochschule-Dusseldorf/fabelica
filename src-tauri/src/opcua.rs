@@ -140,8 +140,8 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
         }
         for (k, (sig, id)) in signals.iter().zip(&ids).enumerate().filter(|(_, (s, _))| s.input) {
             let (name, write, pending) = (sig.name.clone(), write.clone(), pending.clone());
-            // (a pulse the POL writes: acknowledged once a cycle has taken it)
-            let pulse = sig.mtp.as_ref().is_some_and(|m| m.kind == crate::modelica::mtp::AttrKind::Pulse);
+            // (a pulse the POL writes, acknowledged once a cycle has taken it; a procedure chosen, as its service starts)
+            let pulse = sig.mtp.as_ref().is_some_and(|m| matches!(m.kind, crate::modelica::mtp::AttrKind::Pulse | crate::modelica::mtp::AttrKind::AckAtStart));
             manager.inner().add_write_callback(id.clone(), move |dv, _| match dv.value.as_ref().and_then(number) {
                 Some(v) => {
                     write(&name, v);

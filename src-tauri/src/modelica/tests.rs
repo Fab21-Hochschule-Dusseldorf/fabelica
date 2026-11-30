@@ -2225,6 +2225,10 @@ end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
     assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
+    // (a diagram lifted by hand, its own Dosing_CommandExt: that one, not a second)
+    let by_hand = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    let (twice, _) = mtp::lifted(&by_hand, None, &[]).unwrap();
+    assert!(twice.matches("IntegerInput Dosing_CommandExt").count() == 1 && twice.contains("CommandExt = Dosing_CommandExt"), "{twice}");
     assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\" annotation(Placement(") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
     let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
@@ -2468,6 +2472,12 @@ fn a_virtual_pea_acknowledges_as_the_guideline_says() {
     assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0]).is_empty() && pending[0].due == Some(0.5));
     assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0]).is_empty());
     assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0]), vec![0]);
+    // (a procedure chosen anew, 2, after the tick that saw the service Starting with 1: kept for its next start)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0]).is_empty() && pending.len() == 1);
+    // (the one it started with, written so: back to 0)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0]) == vec![1] && pending.is_empty());
 }
 
 /// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a

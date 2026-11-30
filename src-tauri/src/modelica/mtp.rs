@@ -330,6 +330,11 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
     let (mut lifted, mut decls, mut placed) = (vec![], String::new(), 0);
+    // (a connector of that name there already, a diagram lifted by hand: that one, not a second)
+    let there: Vec<String> = items.iter().filter_map(|it| match it {
+        Item::Sym { attrs, .. } => attrs.get("InstName").cloned(),
+        _ => None,
+    }).collect();
     for it in items.iter_mut() {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
@@ -344,6 +349,12 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             // (placed beside the diagram, a column of them: a connector the run takes as one of its signals)
             let at = format!("annotation(Placement(transformation(origin = {{300, {}}}, extent = {{{{-2, -2}}, {{2, 2}}}})))", -4 * placed);
             placed += 1;
+            if there.contains(&n) {
+                if a.kind != Read {
+                    mods.push(format!("{} = {n}", a.name));
+                }
+                continue;
+            }
             if a.kind == Read {
                 decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\" {at};\n", a.name, a.name);
             } else {
@@ -689,7 +700,12 @@ pub struct Pending {
 pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, values: &[f64]) -> Vec<usize> {
     let mut out = vec![];
     pending.retain_mut(|p| {
-        let ts = signals.get(p.sig).and_then(|s| s.mtp.as_ref()).map_or(0.1, |m| m.ts);
+        let Some(m) = signals.get(p.sig).and_then(|s| s.mtp.as_ref()) else { return false };
+        // (a procedure chosen: by its service's start, below)
+        if m.kind != AttrKind::Pulse {
+            return true;
+        }
+        let ts = m.ts;
         let Some(due) = p.due else {
             // (the next sample instant after this tick: the input is there before that step)
             p.due = Some(((t / ts + 1e-9).floor() + 1.0) * ts);
@@ -706,8 +722,11 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
     for (i, s) in signals.iter().enumerate() {
         let Some(m) = s.mtp.as_ref().filter(|m| m.kind == AttrKind::AckAtStart) else { continue };
         let starting = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)) == Some(&8.0);
-        if starting && values.get(i).is_some_and(|v| *v != 0.0) {
+        // (the choice the service started with, not a newer one the POL wrote since this tick)
+        let latest = pending.iter().find(|p| p.sig == i).map(|p| p.value);
+        if starting && values.get(i).is_some_and(|v| *v != 0.0 && latest.is_none_or(|l| l == *v)) {
             out.push(i);
+            pending.retain(|p| p.sig != i);
         }
     }
     out
