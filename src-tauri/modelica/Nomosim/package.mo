@@ -4955,7 +4955,7 @@ of the modeller. Increase nPorts to add an additional port.
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The rail's start; its axis along x, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The carriage's top, moving with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
       Real Travel(unit = "mm", start = 0) "The carriage's way from the rail's start";
-      Modelica.Mechanics.MultiBody.Parts.Body carriage(m = 1, r_CM = {0.04, 0, Height/2000}) "Its carriage: its mass (aluminium; the 3D view works it out of its look)";
+      Modelica.Mechanics.MultiBody.Parts.Body carriage(m = 1, r_CM = {0.04, 0, (Height - 10)/1000}) "Its carriage: its mass (aluminium; the 3D view works it out of its look)";
     protected
       Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "Its carriage's guide";
       Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the carriage at Travel";

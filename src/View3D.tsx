@@ -11,7 +11,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { addTrace, commit, dirOf, docDir, openClass, openFaceplate, useS } from "./store";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
-import { moScope } from "./geom";
+import { modifiers, moScope } from "./geom";
 import { openMenu, type MenuItem } from "./Menu";
 import { cn } from "@/lib/utils";
 import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
@@ -131,10 +131,13 @@ const shapeFiles = new Map<string, { at: number; bytes: Promise<ArrayBuffer> }>(
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   const { libraries, path } = useS.getState(), ext = uri.toLowerCase().replace(/[?#].*$/, "").split(".").pop();
   if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, not .${ext}`);
-  // (an array's dozen of one file, a scene built anew: the core asked once a minute, its library index built once)
+  // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
   const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
-  if (got !== was?.bytes) shapeFiles.set(key, { at: now, bytes: got });
+  if (got !== was?.bytes) {
+    for (const [k, f] of shapeFiles) if (now - f.at >= 60_000) shapeFiles.delete(k);
+    shapeFiles.set(key, { at: now, bytes: got });
+  }
   const bytes = await got.catch((e) => (shapeFiles.delete(key), Promise.reject(e)));
   // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
   if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
@@ -306,7 +309,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the diagram's BodyBoxes: their box drawn as one; a string, the same from edit to edit)
   // (the diagram's parts that say what their MultiBody looks are, `mslKind`: their class, their modifiers; a
   // string, the same from edit to edit)
-  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|BodyCylinder|FixedTranslation|FixedRotation)|Forces\.(Spring|SpringDamperParallel))$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, i.attrs.Modifiers ?? ""]] : []))), [items]);
+  // (of their modifiers only what the looks are made of: another edit, its `r`, leaves the scene and its camera as they are)
+  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|BodyCylinder|FixedTranslation|FixedRotation|Fixed)|Forces\.(Spring|SpringDamperParallel|SpringDamperSeries))$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, modifiers(i.attrs.Modifiers ?? "").filter((m) => /^(shapeType|extra|innerDiameter|numberOfWindings)\s*=/.test(m)).join(", ")]] : []))), [items]);
   const partOf = useMemo<PartOf>(() => ((m) => (inst: string) => m.get(inst))(new Map((JSON.parse(shapeParts) as [string, string, string][]).map(([n, cls, mods]) => [n, { cls, mods }]))), [shapeParts]);
   // (the diagram's parts for the names of its own run or look; a class's seen alone, another's: none of them)
   const ownParts = useMemo<PartOf>(() => (!preview || preview.own ? partOf : () => undefined), [preview, partOf]);
@@ -704,7 +708,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
       if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");
       let k = 0;
-      const got = owners.map((b) => ({ frame: `${b.name}.frame_a`, pose: v.slice(k, (k += 12)).map(Number), shapes: of(b).map((x) => ({ kind: x.kind, extra: x.extra, file: x.file, v: v.slice(k, (k += 27)).map(Number) })) }));
+      const got = owners.map((b) => ({ frame: `${b.name}.frame_a`, pose: v.slice(k, (k += 12)).map(Number), shapes: of(b).map((x) => ((vs) => ({ kind: x.kind, extra: x.inner ? Math.min(0.98, x.inner / vs[22]) : x.extra, file: x.file, v: vs }))(v.slice(k, (k += 27)).map(Number))) }));
       const model = (st.path ?? "").split(/[\\/]/).pop()!.replace(/\.mo$/i, "");
       const err = await (lookSink ?? makeLookOn)({ base: st.items, scad: lookScad(model, got), parts: got.map((b) => b.frame) });
       if (err) return say(err);

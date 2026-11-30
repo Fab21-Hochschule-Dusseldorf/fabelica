@@ -243,6 +243,7 @@ const OWN_SHAPE: [RegExp, string, string][] = [
   [/\.Parts\.BodyShape$/, "shape1", "cylinder"],
   [/\.Parts\.FixedTranslation$/, "shape", "cylinder"],
   [/\.Parts\.FixedRotation$/, "shape", "cylinder"],
+  [/\.Parts\.Fixed$/, "shape", "cylinder"],
 ];
 const KINDS = new Set(["box", "cylinder", "sphere", "cone", "pipe", "beam", "gearwheel", "spring"]);
 /** A shapeType as drawn: an external file's, one of MSL's (any other: a cylinder); its `extra`, else MSL's default. */
@@ -270,7 +271,7 @@ export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslS
   // (a BodyCylinder: a pipe, its hole innerDiameter, its diameter the run's width (MSL's default its length
   // over the World's defaultWidthFraction); a Spring's and a SpringDamperParallel's coil, their windings; a mass a sphere)
   if (top && /\.Parts\.BodyCylinder$/.test(top.cls) && sub === "frameTranslation.shape") return { ...ofType("pipe"), inner: num("innerDiameter") || 0 };
-  if (top && /\.Forces\.SpringDamperParallel$/.test(top.cls) && sub === "shape") return ofType("spring", num("numberOfWindings"));
+  if (top && /\.Forces\.SpringDamper(Parallel|Series)$/.test(top.cls) && sub === "shape") return ofType("spring", num("numberOfWindings"));
   if (/(^|\.)lineForce\.massShape$/.test(name)) return ofType("sphere");
   if (/(^|\.)lineForce\.lineShape$/.test(name)) return ofType("spring", top && /\.Forces\.Spring$/.test(top.cls) && path.length === 3 ? num("numberOfWindings") : NaN);
   if (/arrowHead\d?$/.test(last)) return ofType("cone", 0);

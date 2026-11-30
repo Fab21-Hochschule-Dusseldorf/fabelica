@@ -150,6 +150,7 @@ assert.deepEqual(["piston.shape1", "ratio.shape1", "tips[2].vis", "rod.frameTran
   [["file", 1], ["pipe", 0], ["cone", 0], ["pipe", 0], ["sphere", 0], ["spring", 5]]);
 assert.equal(mslKind("rod.frameTranslation.shape", (i) => more[i]).inner, 0.08, "a BodyCylinder's hole in metres: its share of the run's width");
 assert.deepEqual(mslKind("sd.shape", () => ({ cls: `${MB}Forces.SpringDamperParallel`, mods: "c = 1, d = 1, numberOfWindings = 4" })), { kind: "spring", extra: 4 });
+assert.deepEqual([mslKind("ss.shape", () => ({ cls: `${MB}Forces.SpringDamperSeries`, mods: "" })).kind, mslKind("ground.shape", () => ({ cls: `${MB}Parts.Fixed`, mods: 'shapeType = "box"' })).kind], ["spring", "box"]);
 // a DXF file's 3DFACEs: a triangle (its fourth corner its third) and a quad, as two triangles; other entities not
 const dxf = ["0", "SECTION", "2", "ENTITIES", "0", "3DFACE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "1", "21", "0", "31", "0", "12", "0", "22", "1", "32", "0", "13", "0", "23", "1", "33", "0",
   "0", "LINE", "10", "5", "20", "5", "30", "5", "11", "6", "21", "6", "31", "6",

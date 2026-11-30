@@ -3956,7 +3956,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + rout("InPosition", pin_r(30), "", "Within 0.5 mm of Target", boolean=True) + rout("Position", pin_r(-30), "mm", "Where the carriage is")
           + frame("frame_a", -60, "The rail's start; its axis along x, z up") + frame("frame_b", 60, "The carriage's top, moving with it", b=True)
           + "      Real Travel(unit = \"mm\", start = 0) \"The carriage's way from the rail's start\";\n"
-          + "      %sParts.Body carriage(m = 1, r_CM = {0.04, 0, Height/2000}) \"Its carriage: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
+          + "      %sParts.Body carriage(m = 1, r_CM = {0.04, 0, (Height - 10)/1000}) \"Its carriage: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
           "      " + servo("Travel", "Target", "0", "Stroke")
           + "      Position = Travel;\n      drive.s_ref = Travel/1000;\n      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;\n"
           + "      connect(frame_a, slide.frame_a);\n      connect(slide.frame_b, carriage.frame_a);\n      connect(slide.frame_b, top.frame_a);\n      connect(top.frame_b, frame_b);\n      connect(drive.flange, slide.axis);\n",

@@ -1,7 +1,7 @@
 // Nomosim.Handling.RotaryTable (mm): its housing up from frame_a, its plate at plate.frame_a (turning, its top there)
 Diameter = 300; Height = 120; part = "frame_a";
 if (part == "frame_a") {
-  color("lightsteelblue") cylinder(d = Diameter * 0.8, h = Height - 25, $fn = 64);
+  color("lightsteelblue") cylinder(d = Diameter * 0.8, h = Height - 20, $fn = 64);
   color("dimgray") translate([Diameter * 0.4 - 10, -40, 0]) cube([70, 80, Height - 40]);
 }
 if (part == "plate.frame_a") {
