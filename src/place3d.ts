@@ -59,6 +59,7 @@ export function mountOf(items: Item[], inst: string): Mount {
   const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => worlds.has(c));
   const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
+  const tied = `${inst} is held another way as well (a closed loop), which a move would break: set it in the model`;
   // (what holds it there: not a sensor, a force, a look also on its frame_a, nor a part that hangs on it there,
   // a load; what leads to what stands fast without it, or the model's own frame)
   const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []))
@@ -73,11 +74,19 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
     // (by its frame_a side, not across it to what else is on its frame_b)
     if (!rooted(ends(`${q}.frame_a`), [q])) return { why: loose };
+    // (what it moves, held another way as well, not through it: a closed loop's, which a move would break)
+    const elsewise = reach(links, worlds, new Set([q]));
+    if (ends(`${q}.frame_b`).some((c) => elsewise.has(c))) return { why: tied };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it, `:frame_a`)
   const holder = node(to[0][1]);
   if (!rooted([holder], [])) return { why: loose };
+  // (held another way as well, not by this connection: a closed loop's)
+  const cut = links.findIndex(([a, b]) => (a === holder && b === inst) || (a === inst && b === holder));
+  if (reach(links.filter((_, i) => i !== cut), worlds, new Set()).has(inst)) return { why: tied };
+  // (a linear analysis point on it: not taken apart for a part put between)
+  if ((items[to[0][0]] as Conn).ap) return { why: `its connection to ${to[0][1]} is a linear analysis point: move it in the diagram first` };
   return { on: to[0][0], frame: to[0][1], holder };
 }
 
@@ -88,7 +97,7 @@ function vecSpan(mods: string, name: string): [number, number] | null {
   let depth = 0, from = 0, quoted = false;
   for (let i = 0; i <= mods.length; i++) {
     const ch = mods[i];
-    if (quoted) { if (ch === '"' && mods[i - 1] !== "\\") quoted = false; continue; }
+    if (quoted) { if (ch === "\\") i++; else if (ch === '"') quoted = false; continue; }
     if (ch === '"') quoted = true;
     else if ("({[".includes(ch ?? " ")) depth++;
     else if (")}]".includes(ch ?? " ")) depth--;
@@ -119,7 +128,8 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
   if ("by" in m) {
     // (its vector alone, where it is written: the model's text changed in that one place, its spacing and lines kept)
     const q = items[m.by] as Sym, was = q.attrs.Modifiers ?? "", at = vecSpan(was, "r");
-    const mods = at ? was.slice(0, at[0]) + vec.slice(vec.indexOf("{")) + was.slice(at[1]) : was;
+    if (!at) return `${q.attrs.InstName}.r could not be found where it is written: set it in its properties`;
+    const mods = was.slice(0, at[0]) + vec.slice(vec.indexOf("{")) + was.slice(at[1]);
     return items.map((x, k) => (k === m.by ? { ...q, attrs: { ...q.attrs, Modifiers: mods } } : x));
   }
   const part = items[symAt(items, inst)] as Sym, name = free(items, `at_${inst}`);

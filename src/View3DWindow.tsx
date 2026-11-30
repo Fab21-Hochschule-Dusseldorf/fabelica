@@ -93,16 +93,6 @@ export function View3DWindow({ parent }: { parent: string }) {
     useS.setState({ show3d: true });
     // (a part's properties edited here: into the document, as the 3D view's own edits go)
     setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [], seq: ++sent } satisfies DocAct));
-    // (the menu's commands: a field's of its properties where one has the keys, else the document's)
-    const menu = w.listen<string>("menu", ({ payload: id }) => {
-      const field = textField(); // (a text field's: not a colour's, a box's to tick)
-      if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
-      if (field && id === "select-all") return field.select();
-      if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
-      // (its own field left first, its edit into the document before the command: Save saves it)
-      textField()?.blur();
-      void emitTo(parent, "3d:menu", id);
-    });
     // (an edit of its refused, the document changed meanwhile: said here, where it was made)
     const refused = w.listen<string>("3d:refused", ({ payload }) => void message(payload, { title: "fabelica" }));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
@@ -110,7 +100,7 @@ export function View3DWindow({ parent }: { parent: string }) {
     void Promise.all([st, mo, at]).then(() => emitTo(parent, "3d:hello", me));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "3d:closed", me));
     return () => {
-      void Promise.all([st, mo, at, closing, menu, refused]).then((fs) => fs.forEach((f) => f()));
+      void Promise.all([st, mo, at, closing, refused]).then((fs) => fs.forEach((f) => f()));
     };
   }, [parent]);
   useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "fabelica"} — 3D`), [path]);

@@ -222,7 +222,7 @@ console.log("frames-check: ok");
   const back = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("table", "T"), sym("grip", "G"), conn("ft.frame_b", "table.frame_a"), conn("ft.frame_b", "grip.frame_a"), conn("world.frame_b", "grip.frame_b")];
   assert.ok("why" in mountOf(back, "table"), "ft held at its frame_b: not the table's holder");
   const sib = [...items, sym("grip", "Fabelica.Handling.Gripper"), conn("ft.frame_b", "grip.frame_a"), conn("world.frame_b", "grip.frame_b")];
-  assert.deepEqual([...movingWith(sib, "table", mountOf(sib, "table") as never)], ["table"], "a sibling on ft's frame_b held by the world too: not drawn moving");
+  assert.ok("why" in mountOf(sib, "table"), "a sibling on ft's frame_b held by the world too: a closed loop, not moved by ft's r");
   const sprung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("spring", "Modelica.Mechanics.MultiBody.Forces.Spring"), sym("body", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "spring.frame_a"), conn("spring.frame_b", "body.frame_a")];
   assert.ok("why" in mountOf(sprung, "body"), "held by a spring alone: not held where it is");
   assert.ok("why" in mountOf(sprung.map((x) => (x.t === "sym" && x.attrs.InstName === "spring" ? { ...x, sym: "Forces.Spring" } : x)), "body"), "a spring by its name as an import writes it");
@@ -262,7 +262,11 @@ console.log("frames-check: ok");
   assert.ok("on" in mountOf(raw, "b"), "on a World written as text: held by it");
   // (a closed loop: what is held from the world's side as well not drawn moving)
   const loop = [...items, sym("sup", "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", "r = {1, 0, 0}"), sym("rail", "Modelica.Mechanics.MultiBody.Joints.Prismatic"), conn("world.frame_b", "sup.frame_a"), conn("sup.frame_b", "rail.frame_a"), conn("rail.frame_b", "table.frame_b")];
-  assert.deepEqual([...movingWith(loop, "table", mountOf(loop, "table") as never)].sort(), ["table"], "not the rail held by the world too");
+  assert.ok("why" in mountOf(loop, "table"), "held by the rail too: a closed loop, not moved");
+  const ringed = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("p", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("f2", TRANSLATION, "r = {1, 0, 0}"), conn("world.frame_b", "p.frame_a"), conn("p.frame_b", "f2.frame_a"), conn("f2.frame_b", "world.frame_b")];
+  assert.ok("why" in mountOf(ringed, "p"), "on the world and back to it: a closed loop, not moved");
+  const pointed = items.map((x) => (x.t === "conn" && x.a === "world.frame_b" ? { ...x, ap: "out" as const } : x));
+  assert.ok("why" in mountOf(pointed, "axis"), "its connection a linear analysis point: not taken apart");
 }
 // startFault: what a start that does not run says of the parts
 {

@@ -142,9 +142,19 @@ export function installGuards() {
       void invoke("quit_answer", { ok, asked: true });
     }
   });
-  // the menu bar's commands, for this window when it is the focused one (the 3D view's window of its own:
-  // its own, which passes them on to its document)
-  if (!getCurrentWebviewWindow().label.startsWith("view3d-")) void getCurrentWebviewWindow().listen<string>("menu", (e) => command(e.payload));
+  // the menu bar's commands, for this window when it is the focused one. The 3D view's window of its own: a
+  // text field's of its properties where one has the keys, else its document's, that field left first (its
+  // edit into the document before the command); here, outside React, which a fault there may take down
+  const me = getCurrentWebviewWindow();
+  if (!me.label.startsWith("view3d-")) void me.listen<string>("menu", (e) => command(e.payload));
+  else void me.listen<string>("menu", ({ payload: id }) => {
+    const field = textField();
+    if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
+    if (field && id === "select-all") return field.select();
+    if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
+    field?.blur();
+    void emitTo(me.label.slice("view3d-".length), "3d:menu", id);
+  });
   // Windows: WebView2's own browser keys never act, whatever the page does with the key: Ctrl+R
   // and F5 would reload the page and lose the schematic, Ctrl+P print, Ctrl+F find, Ctrl+N a window
   // (by the key's place, as WebView2 takes them: a Cyrillic layout's Ctrl+К is Ctrl+R; Alt+← → would
