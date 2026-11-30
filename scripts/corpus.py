@@ -167,7 +167,8 @@ def main():
     a = ap.parse_args()
     ref_dir = a.ref or os.path.join(ROOT, "tests", "corpus")
     binary = os.environ.get("FABELICA_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "fabelica"))
-    models = sorted(f[:-3] for f in os.listdir(a.models) if f.endswith(".mo") and (not a.names or any(n in f for n in a.names)))
+    # (a package's package.mo is no model: a library's folder of examples has one)
+    models = sorted(f[:-3] for f in os.listdir(a.models) if f.endswith(".mo") and f != "package.mo" and (not a.names or any(n in f for n in a.names)))
     refs = {}
     for m in models:
         p = os.path.join(ref_dir, m + ".json")
