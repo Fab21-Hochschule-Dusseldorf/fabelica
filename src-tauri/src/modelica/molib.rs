@@ -399,6 +399,32 @@ pub fn fabelica_root() -> std::path::PathBuf {
     dir
 }
 
+/// The same for the library's text as given (a linearization's, an export's, changed: a dead time cut
+/// open, a twin's cycle): a folder per text, its resources beside it as the bundled one's; the
+/// bundled text itself: [fabelica_root].
+pub(super) fn library_root(text: &str) -> std::path::PathBuf {
+    if text == FABELICA_LIB {
+        return fabelica_root();
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    FABELICA_RESOURCES.hash(&mut h);
+    let dir = LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fabelica")).join(format!("library-{:016x}", h.finish()));
+    for (at, own) in fabelica_files() {
+        let (file, text) = (dir.join("Fabelica").join(at), if at == "package.mo" { text } else { own });
+        if std::fs::metadata(&file).map_or(true, |m| m.len() != text.len() as u64) {
+            // (written beside it and moved there: another window's compile reads no half of it)
+            let part = file.with_extension(format!("{}.part", std::process::id()));
+            _ = std::fs::create_dir_all(file.parent().unwrap());
+            if std::fs::write(&part, text).is_ok() && std::fs::rename(&part, &file).is_err() {
+                _ = std::fs::remove_file(&part);
+            }
+        }
+    }
+    dir
+}
+
 /// Where [fabelica_root] is, its files not looked at.
 fn library_dir() -> &'static std::path::Path {
     static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();

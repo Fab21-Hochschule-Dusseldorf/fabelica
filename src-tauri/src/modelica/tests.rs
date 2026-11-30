@@ -5077,6 +5077,33 @@ fn a_class_of_a_package_in_its_own_file_checks() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A package's class in its own file that places the Fabelica library's blocks (a library's
+/// example opened from the start page): linearized through its dead time as the same diagram on
+/// its own is, and exported. (Its `within` comes first: the library's text, its dead times cut
+/// open, is a source root of its own there, not text before the class's.)
+#[test]
+fn a_class_of_a_package_in_its_own_file_is_linearized_and_exported() {
+    let root = std::env::temp_dir().join(format!("fabelica-package-lin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let pkg = root.join("L");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("package.mo"), "package L\nend L;\n").unwrap();
+    let m = "model M\n  Fabelica.Interfaces.RealInput U(start = 1) annotation(Placement(transformation(origin = {-60, 0}, extent = {{-2, -2}, {2, 2}})));\n  Fabelica.Automation.Control.DeadTime dead(T = 0.5) annotation(Placement(transformation(origin = {-20, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Control.LeadLag lag(K = 2, TLead = 0, TLag = 1) annotation(Placement(transformation(origin = {20, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {60, 0}, extent = {{-2, -2}, {2, 2}})));\nequation\n  connect(U, dead.U);\n  connect(dead.Y, lag.U);\n  connect(lag.Y, Y);\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend M;\n";
+    let text = format!("within L;\n{m}");
+    std::fs::write(pkg.join("M.mo"), &text).unwrap();
+    let ask = LinAsk { inputs: vec!["U".into()], outputs: vec!["Y".into()], ..Default::default() };
+    let alone = linearization(&load(m), None, &[], &ask).unwrap_or_else(|e| panic!("{e}"));
+    let out = linearization(&load(&text), Some(&pkg), &[], &ask);
+    let code = export_code(&text, Some(&pkg), &[], CodeTarget::St, 0.1, &root.join("st"));
+    let _ = std::fs::remove_dir_all(&root);
+    let out = out.unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.analysis.notes.iter().any(|n| n.starts_with("Dead time dead (0.5 s)")), "{:?}", out.analysis.notes);
+    assert_eq!(out.lin.states, alone.lin.states);
+    let (a, b) = (&alone.analysis.channels[0], &out.analysis.channels[0]);
+    assert!(a.step.len() == b.step.len() && a.step.iter().zip(&b.step).all(|(x, y)| (x - y).abs() < 1e-9), "{:?} {:?}", &a.step[..5], &b.step[..5]);
+    assert!(code.is_ok_and(|f| !f.is_empty()));
+}
+
 
 /// A text of the days fabelica was named nomosim, by the names now: its library as a word, its
 /// annotations; a name that only holds it, as it is.

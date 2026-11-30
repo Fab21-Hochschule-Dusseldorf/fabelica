@@ -97,16 +97,21 @@ impl Prepared {
         self.file.as_ref().map_or("diagram.mo".into(), |f| f.to_string_lossy().into_owned())
     }
 
-    /// The same with the Fabelica library's text before it ([roots_of]): for a compile that
-    /// changes the library's text (a linearization's cut dead times).
-    // ponytail: a package's class in its own file gets no library text before it (its `within` is
-    // first): a linearization's cut dead times of the Fabelica library not in it
-    pub(super) fn compiled_whole(&self) -> (String, String) {
+    /// The same with the bundled library's text as given (`lib`: [Self::prefix], changed for a
+    /// linearization's cut dead times or an export's cycle), and the source roots: for a compile
+    /// that changes the library's text. Its text before the diagram's; a package's class in its
+    /// own file, whose `within` comes first, has it as a root of its own ([library_root]).
+    pub(super) fn compiled_with(&self, lib: &str, libs: &[std::path::PathBuf]) -> (String, String, Vec<String>) {
         let (all, model) = self.compiled();
-        if self.file.is_some() {
-            return (all, model);
+        match self.file.is_some() {
+            // (no bundled library: a library folder's own copy of it, a root already)
+            true if self.prefix.is_empty() => (all, model, roots_of(&self.root, libs)),
+            true => {
+                let roots = loaded_roots(libs).iter().chain(&self.root).chain(std::iter::once(&library_root(lib))).chain(std::iter::once(&msl_dir().to_path_buf())).map(|p| p.to_string_lossy().into_owned()).collect();
+                (all, model, roots)
+            }
+            false => (format!("{lib}\n{all}"), model, roots_of(&self.root, libs)),
         }
-        (format!("{}\n{all}", self.prefix), model)
     }
 }
 
