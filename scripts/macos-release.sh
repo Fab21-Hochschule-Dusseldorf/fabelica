@@ -14,9 +14,11 @@ if [ -n "${NOTARY_KEY:-}" ]; then
   : "${NOTARY_KEY_ID:?}"
   ID=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
   [ -n "$ID" ] || { echo "no Developer ID Application certificate" >&2; exit 1; }
-  STAMP=--timestamp
+  STAMP=--timestamp RUNTIME="--options runtime"
 else
-  ID=- STAMP=
+  # (no hardened runtime ad hoc: it lets the app load only libraries of its own team, and an ad hoc
+  # signature has none, so it refused the app's own libngspice; it is for notarizing, which needs a certificate)
+  ID=- STAMP= RUNTIME=
 fi
 VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
 # the commit this build is made from, noted now (a commit or checkout during the build must not count)
@@ -69,10 +71,10 @@ fi
 # 3. sign inside-out (ad hoc without a certificate: an Apple Silicon Mac runs nothing unsigned);
 #    with one, notarize the app and staple it (works offline once copied out of the image)
 for f in "$APP"/Contents/Frameworks/ngspice/*.cm "$APP/Contents/Frameworks/libngspice.dylib"; do
-  codesign --force $STAMP --options runtime --sign "$ID" "$f"
+  codesign --force $STAMP $RUNTIME --sign "$ID" "$f"
 done
 # (the app with its entitlement: rumoca's compiled models run from memory made executable)
-codesign --force $STAMP --options runtime --entitlements src-tauri/Entitlements.plist --sign "$ID" "$APP"
+codesign --force $STAMP $RUNTIME --entitlements src-tauri/Entitlements.plist --sign "$ID" "$APP"
 OUT=src-tauri/target/release/bundle/release && rm -rf "$OUT" && mkdir -p "$OUT"
 if [ "$ID" != - ]; then
   ditto -c -k --keepParent "$APP" "$OUT/app.zip" && notarize "$OUT/app.zip" && rm "$OUT/app.zip"
