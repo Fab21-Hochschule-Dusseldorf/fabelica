@@ -275,6 +275,12 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
   const via = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("sens", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("world.frame_b", "sens.frame_a"), conn("sens.frame_a", "body.frame_a")];
   assert.match((mountOf(via, "body") as { why: string }).why, /through another connector/, "held by the world through a sensor's connector: said so, not 'held by nothing'");
   assert.deepEqual(startFault("/Users/x/models/tank.mo:12:3: error", [sym("tank", "T")]).named, [], "a file's name in a path is no part of it");
+  const viaA = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("s", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("table", "T"), conn("world.frame_b", "s.frame_a"), conn("s.frame_a", "ft.frame_a"), conn("ft.frame_b", "table.frame_a")];
+  assert.ok("by" in mountOf(viaA, "table"), "ft held by the world through a sensor's connector: its holder");
+  const viaB = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("s", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("table", "T"), conn("world.frame_b", "ft.frame_a"), conn("ft.frame_b", "s.frame_a"), conn("s.frame_a", "table.frame_a")];
+  assert.deepEqual([...movingWith(viaB, "table", mountOf(viaB, "table") as never)], ["table"], "on ft's frame_b through a sensor's connector: moved");
+  const loaded = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("load", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "body.frame_a"), conn("body.frame_a", "load.frame_a")];
+  assert.deepEqual([...movingWith(loaded, "body", mountOf(loaded, "body") as never)].sort(), ["body", "load"], "on the world straight, a load on its frame_a: along with it");
 }
 // startFault: what a start that does not run says of the parts
 {

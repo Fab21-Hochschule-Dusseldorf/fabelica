@@ -67,7 +67,6 @@ export function mountOf(items: Item[], inst: string): Mount {
   // (a force, a sensor, a look: where what it is on is, not moved by a place of its own)
   if (follows.has(inst)) return { why: `${inst} is where the frames it is on are: move what it is on` };
   const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => worlds.has(c));
-  const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
   const tied = `${inst} is held another way as well (a closed loop), which a move would break: set it in the model`;
   // (what holds it there, of its frame_a's set: not a sensor, a force, a look also on it, nor a part that hangs
@@ -83,11 +82,10 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (k < 0 || other !== `${q}.frame_b` || !/(^|\.)FixedTranslation$/.test((items[k] as Sym).sym)) continue;
     const r = vecOf((items[k] as Sym).attrs.Modifiers ?? "", "r");
     if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
-    // (by its frame_a side, not across it to what else is on its frame_b)
-    if (!rooted(ends(`${q}.frame_a`), [q])) return { why: loose };
-    // (what it moves, held another way as well, not through it: a closed loop's, which a move would break)
-    const elsewise = reach(links, worlds, new Set([q]));
-    if (ends(`${q}.frame_b`).some((c) => elsewise.has(c))) return { why: tied };
+    // (by its frame_a's set, not across it to what else is on its frame_b)
+    if (!rooted([`#${root(`${q}.frame_a`)}`], [q])) return { why: loose };
+    // (its frame_b's set, which it moves, held another way as well, not through it: a closed loop's, which a move would break)
+    if (reach(links, worlds, new Set([q])).has(`#${root(`${q}.frame_b`)}`)) return { why: tied };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it, `:frame_a`)
@@ -164,19 +162,20 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
  *  hangs on those by their frames' connections. Not what is held from the other side as well (a closed
  *  loop's, a sensor's back to it), nor a World. */
 export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why: string }>): Set<string> {
-  const { worlds, links, loose } = frameLinks(items);
-  // (a FixedTranslation's: what is on its frame_b, not back across its frame_a; itself not moved, its r longer)
-  const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
-  // (a force, a sensor, a look on it: not moved for being there; along below where all its frames are on moving parts)
-  const direct = (q ? ends(`${q}.frame_b`) : [inst]).filter((c) => !loose.has(c)), back = q ? ends(`${q}.frame_a`) : [m.holder];
-  // (what is held from the world's side too, without the part or its FixedTranslation: fixed, a sibling on its
-  // frame_b among them; the part itself moves)
-  const fixed = reach(links, [...back, ...worlds], new Set([inst, q]));
-  const moving = reach(links, direct.filter((d) => d === inst || !fixed.has(d)), new Set([...fixed, ...worlds, q].filter((x) => x !== inst)));
+  // (put on one of its own: as the model is then, without the connection that one goes in, what hangs on its
+  // frame_a, a load, its own)
+  const its = "on" in m ? items.filter((_, k) => k !== m.on) : items;
+  const { worlds, links, loose, root } = frameLinks(its);
+  // (a FixedTranslation's: its frame_b's set, not back across its frame_a's; itself not moved, its r longer)
+  const q = "by" in m ? m.holder : "", start = q ? [`#${root(`${q}.frame_b`)}`] : [inst], back = q ? [`#${root(`${q}.frame_a`)}`] : [node(m.frame)];
+  // (what is held from the world's side too, not across the part, its FixedTranslation: fixed; the rest moves)
+  const fixed = reach(links, [...back, ...worlds], new Set([inst, q, ...start].filter(Boolean)));
+  const moving = reach(links, start, new Set([...fixed, ...worlds, q].filter((x) => x && x !== inst)));
+  moving.delete(q);
   // (a look, a sensor on moving parts alone: along with them; a force to what stays stretches, not drawn moved)
   // (by its frames: a signal that drives it, a force's, from a block that does not move)
   const own = (ref: string, c: string) => compOf(ref) === c && /(^|\.)frame(_\w+)?$/.test(ref);
-  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [node(own(x.a, c) ? x.b : x.a)] : []));
+  const on = (c: string) => its.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [node(own(x.a, c) ? x.b : x.a)] : []));
   for (const c of loose) if (on(c).length && on(c).every((o) => moving.has(o))) moving.add(c);
   for (const c of moving) if (c.startsWith(":") || c.startsWith("#")) moving.delete(c); // (the model's own connectors, the sets: no parts)
   return moving;

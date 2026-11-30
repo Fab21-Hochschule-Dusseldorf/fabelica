@@ -437,7 +437,8 @@ export async function movePart(inst: string, at: (r: number[]) => number[]): Pro
   const probe: Item = { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} };
   if (!defOf(get().lib, probe)) await loadSymbols([probe], undefined, { mo: true }).catch(() => {});
   // (nothing edited, for whatever reason, a fault among them: no nudge left waiting for a look that does not come)
-  const none = (why: string | null) => (set({ nudge: null }), why);
+  // (this part's nudge, or a drag's: not another part's whose edit's look is coming)
+  const none = (why: string | null) => (((n) => n && (n.inst === inst || !n.done) && set({ nudge: null }))(get().nudge), why);
   try {
     const { items, lib } = get(), m = mountOf(items, inst);
     if ("why" in m) return none(m.why);
