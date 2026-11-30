@@ -105,6 +105,8 @@ export interface State {
    *  in the axes of `frame` (what holds it); the parts `moving` along drawn so in 3D until its edit's
    *  look comes. None: none. */
   nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean } | null;
+  /** The document's 3D view is in a window of its own: none here to draw a part moved by hand. */
+  view3dOut: boolean;
   /** The time cursor of a Modelica run: the plot's cursor A, which the diagram's symbols, the
    *  faceplates and the 3D view show the run at (null: its latest). Kept by `cursorTime`. */
   at: number | null;
@@ -323,7 +325,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, at: null, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;

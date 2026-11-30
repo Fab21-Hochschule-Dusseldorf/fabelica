@@ -22,8 +22,28 @@ export function vecOf(mods: string, name: string): number[] | null {
   return v && v.length === 3 && v.every(Number.isFinite) ? v : null;
 }
 
+/** The components linked by their frames' connections (`""`: the model's own frame connector), the Worlds. */
+function frameLinks(items: Item[]) {
+  const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
+  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)World$/.test(x.sym) ? [x.attrs.InstName] : [])));
+  return { worlds, links: items.flatMap((c) => (c.t === "conn" && frame(c.a) && frame(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
+}
+/** The components reached from `from` by frames' connections, not across `not`. */
+function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
+  const seen = new Set(from), todo = [...seen];
+  while (todo.length) {
+    const c = todo.pop()!;
+    for (const [a, b] of links) for (const [x, y] of [[a, b], [b, a]]) if (x === c && !not.has(y) && !seen.has(y)) seen.add(y), todo.push(y);
+  }
+  return seen;
+}
+
 export function mountOf(items: Item[], inst: string): Mount {
   const me = `${inst}.frame_a`;
+  // (held from that side: it leads to a World, or the model's own frame, not back through the part)
+  const { worlds, links } = frameLinks(items);
+  const rooted = (from: string) => [...reach(links, [from], new Set([inst]))].some((c) => c === "" || worlds.has(c));
+  const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
   const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) ? [[k, c.a === me ? c.b : c.a] as const] : []));
   if (!to.length) return { why: `${me} is connected to nothing: where it is, its start values say` };
   for (const [, other] of to) {
@@ -31,11 +51,14 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (k < 0 || other !== `${q}.frame_b` || (items[k] as Sym).sym !== TRANSLATION) continue;
     const r = vecOf((items[k] as Sym).attrs.Modifiers ?? "", "r");
     if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
+    if (!rooted(q)) return { why: loose };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it)
-  return { on: to[0][0], frame: to[0][1], holder: compOf(to[0][1]) };
+  const holder = compOf(to[0][1]);
+  if (holder && !rooted(holder)) return { why: loose };
+  return { on: to[0][0], frame: to[0][1], holder };
 }
 
 const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
@@ -69,21 +92,17 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
 
 /** The diagram's parts that move when part `inst` is moved (`m`, its mountOf): by a FixedTranslation's r,
  *  all that hangs on its frame_b (other parts there too); put on one of its own, itself; and all that
- *  hangs on those by their frames' connections, not back across what holds them nor a World. */
+ *  hangs on those by their frames' connections. Not what is held from the other side as well (a closed
+ *  loop's, a sensor's back to it), nor a World. */
 export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why: string }>): Set<string> {
-  const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
-  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)World$/.test(x.sym) ? [x.attrs.InstName] : [])));
-  const links = items.flatMap((c) => (c.t === "conn" && frame(c.a) && frame(c.b) ? [[compOf(c.a), compOf(c.b)]] : []));
-  // (a FixedTranslation's: from it, not back across its frame_a; itself not moved, its r longer)
-  const held = "by" in m ? `${m.holder}.frame_a` : "";
-  const back = new Set("by" in m ? items.flatMap((c) => (c.t === "conn" && (c.a === held || c.b === held) ? [compOf(c.a === held ? c.b : c.a)] : [])) : [m.holder]);
-  const from = "by" in m ? m.holder : inst, seen = new Set([from]), todo = [from];
-  while (todo.length) {
-    const c = todo.pop()!;
-    for (const [a, b] of links) for (const [x, y] of [[a, b], [b, a]]) if (x === c && y && !back.has(y) && !worlds.has(y) && !seen.has(y)) seen.add(y), todo.push(y);
-  }
-  if ("by" in m) seen.delete(m.holder);
-  return seen;
+  const { worlds, links } = frameLinks(items);
+  // (a FixedTranslation's: what is on its frame_b, not back across its frame_a; itself not moved, its r longer)
+  const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
+  const direct = q ? ends(`${q}.frame_b`) : [inst], back = q ? ends(`${q}.frame_a`) : [m.holder];
+  const fixed = reach(links, [...back, ...worlds], new Set([...direct, q]));
+  const moving = reach(links, direct, new Set([...fixed, ...worlds, q]));
+  moving.delete("");
+  return moving;
 }
 
 const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

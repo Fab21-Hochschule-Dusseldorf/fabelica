@@ -217,6 +217,11 @@ console.log("frames-check: ok");
   assert.ok("why" in mountOf([sym("b", "Modelica.Mechanics.MultiBody.Parts.Body")], "b"), "on nothing: not moved by hand");
   assert.ok("why" in mountOf(items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, attrs: { ...x.attrs, Modifiers: "r = {L, 0, 0}" } } : x)), "table"), "r an expression: not moved by hand");
   assert.deepEqual(vecOf("each r = {1, -2e-3, 0}, animation = false", "r"), [1, -0.002, 0]);
+  const hung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("p", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("b", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "p.frame_b"), conn("b.frame_a", "p.frame_a")];
+  assert.ok("why" in mountOf(hung, "p"), "held at its frame_b, a body hanging on its frame_a: not that body as its holder");
+  // (a closed loop: what is held from the world's side as well not drawn moving)
+  const loop = [...items, sym("sup", "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", "r = {1, 0, 0}"), sym("rail", "Modelica.Mechanics.MultiBody.Joints.Prismatic"), conn("world.frame_b", "sup.frame_a"), conn("sup.frame_b", "rail.frame_a"), conn("rail.frame_b", "table.frame_b")];
+  assert.deepEqual([...movingWith(loop, "table", mountOf(loop, "table") as never)].sort(), ["table"], "not the rail held by the world too");
 }
 // startFault: what a start that does not run says of the parts
 {

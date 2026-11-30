@@ -544,6 +544,7 @@ export function App() {
   const simOnly = moDoc && s.moMode === "simulate" && s.view === "diagram" && !plotOut;
   // (the linear analysis in a window of its own: sent the diagram and run; closed, back here)
   const linearOut = useLinearOut(), view3dOut = useView3dOut();
+  useEffect(() => useS.setState({ view3dOut }), [view3dOut]);
   // (the 3D view alone, in the diagram's place: the diagram's, not the Text view's, the icon's or Simulate's plot)
   const alone3d = moDoc && s.show3d && s.only3d && !view3dOut && s.view === "diagram" && !simOnly;
   // (3D alone: a part picked in it, its properties beside it at once)

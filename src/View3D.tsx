@@ -201,6 +201,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // anew, which would build its scene again, its camera lost)
   const modelKey = useMemo(() => JSON.stringify(items.map((i) => (i.t === "sym" ? { ...i, x: 0, y: 0, rot: "" } : i.t === "conn" ? { ...i, p: [] } : i))), [items]);
   useEffect(() => {
+    // (a run shown instead: none being made, none failed, its last look kept for the next edit)
+    if (storeRun !== null && !given) setDocLook((d) => (d.busy || d.err ? { p: d.p } : d));
     if (given || storeRun !== null || !isModelicaDoc(path)) return;
     let on = true;
     // (the last one's look kept while the new one is made, its masses not offered: none written of the
@@ -223,7 +225,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => void ((docLook.err || storeRun !== null) && unnudge()), [docLook.err, storeRun]);
   // (its look made anew, the last one's drawn meanwhile: its masses not offered, none written of the model as it was)
   const stale = useRef(false);
-  stale.current = (!!docLook.busy || !!docLook.err) && preview === docLook.p;
+  stale.current = (!!docLook.busy || !!docLook.err) && storeRun === null && preview === docLook.p;
   // (its start not run: the parts what went wrong names, those that fix a start value where one is too many)
   const fault = useMemo(() => (docLook.err && !given && storeRun === null ? startFault(docLook.err, items) : null), [docLook.err, given, storeRun, items]);
   const faulty = useRef<(inst: string) => boolean>(() => false);
@@ -493,7 +495,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
       if (n.frame === held && heldT) return go();
       held = n.frame;
-      void pick(frameNames(n.frame).slice(3), atRef.current).then((v) => void (on && held === n.frame && ((heldT = v.map((x) => x ?? NaN)), go())));
+      // (as the nudge is when its axes come: one cleared or changed meanwhile as it is now)
+      void pick(frameNames(n.frame).slice(3), atRef.current).then((v) => void (on && held === n.frame && ((heldT = v.map((x) => x ?? NaN)), onNudge(useS.getState().nudge))));
     };
     const unNudge = useS.subscribe((x, was) => void (x.nudge !== was.nudge && onNudge(x.nudge)));
     onNudge(useS.getState().nudge);
@@ -541,6 +544,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         dirty = true;
       });
     };
+    // (the scene made anew for whatever reason: its handles on the part selected again)
+    ((st) => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(st.sel.length === 1 ? st.items[st.sel[0]] : undefined))(useS.getState());
     // (a part whose file failed in OpenSCAD: what it said, and the bodies inside the part after all, in
     // MultiBody's own looks where they have them, else as sticks)
     const fell = new Set<string>();
@@ -787,7 +792,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const all: MenuItem = { label: "Fit all in view", run: () => toView.current("fit") };
       // (a look of the model's own, in OpenSCAD, made of MultiBody's as they are now: none yet, the model saved)
       // (of its Bodies' looks: a joint's, a FixedTranslation's alone, none to make it of)
-      const make: MenuItem[] = mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
+      const make: MenuItem[] = !stale.current && mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
       if (!s) return [all, ...make];
       if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, "-", all];
       const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
@@ -912,7 +917,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         </div>
       )}
       {/* (its look at its start made anew: the last one's meanwhile, said; not its masses) */}
-      {docLook.busy && !!docLook.p && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
+      {docLook.busy && !!docLook.p && storeRun === null && run !== null && <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-2xs text-text-tertiary">its start anew…</div>}
       {!!masses.length && !massesOpen && !compact && !stale.current && (
         <button type="button" onClick={() => setMassesOpen(true)} title="The mass, centre and inertia of the parts whose look says what they are made of, from their meshes" className={`absolute bottom-2 right-2 ${BUTTON}`}>Masses ({masses.length})</button>
       )}
