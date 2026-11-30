@@ -167,16 +167,22 @@ pub fn set_library_dir(dir: std::path::PathBuf) {
 /// beginning of every compile's text, its half megabyte was parsed and resolved each time).
 /// Written when it is not there; a folder per version of the library.
 pub fn fabelica_root() -> std::path::PathBuf {
+    library_root(FABELICA_LIB)
+}
+
+/// The same for the library's text as given (a linearization's, an export's, changed): a folder
+/// per text.
+pub(super) fn library_root(text: &str) -> std::path::PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    FABELICA_LIB.hash(&mut h);
+    text.hash(&mut h);
     let dir = LIBRARY_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fabelica")).join(format!("library-{:016x}", h.finish()));
     let file = dir.join("Fabelica").join("package.mo");
-    if std::fs::metadata(&file).map_or(true, |m| m.len() != FABELICA_LIB.len() as u64) {
+    if std::fs::metadata(&file).map_or(true, |m| m.len() != text.len() as u64) {
         // (written beside it and moved there: another window's compile reads no half of it)
         let part = dir.join(format!("package.{}.part", std::process::id()));
         _ = std::fs::create_dir_all(dir.join("Fabelica"));
-        if std::fs::write(&part, FABELICA_LIB).is_ok() && std::fs::rename(&part, &file).is_err() {
+        if std::fs::write(&part, text).is_ok() && std::fs::rename(&part, &file).is_err() {
             _ = std::fs::remove_file(&part);
         }
     }
