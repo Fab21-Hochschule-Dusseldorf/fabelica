@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { autoView, bodies, dxfFaces, lookScad, withStart, mslKind, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
 import { parseOff } from "../src/scad.ts";
 import { parseMo } from "../src/moexpr.ts";
-import { mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
+import { fixedFrame, mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
 import type { Item } from "../src/types.ts";
 
 const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
@@ -275,6 +275,9 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
   const via = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("sens", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("world.frame_b", "sens.frame_a"), conn("sens.frame_a", "body.frame_a")];
   assert.match((mountOf(via, "body") as { why: string }).why, /through another connector/, "held by the world through a sensor's connector: said so, not 'held by nothing'");
   assert.deepEqual(startFault("/Users/x/models/tank.mo:12:3: error", [sym("tank", "T")]).named, [], "a file's name in a path is no part of it");
+  assert.deepEqual(startFault("check a start value, e.g. of phi", [sym("e", "E")]).named, [], "an abbreviation of its prose is no part's variable");
+  assert.ok("why" in mountOf(sprung.map((x) => (x.t === "sym" && x.attrs.InstName === "spring" ? { ...x, sym: "Spring" } : x)), "body"), "a spring by its name alone: holds nothing");
+  assert.ok(fixedFrame(items, "ft.frame_a") === false && fixedFrame([...items, conn("world.frame_b", "ft.frame_a")], "ft.frame_a"), "a frame one with the world's by its connection: the world's axes");
   const viaA = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("s", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("table", "T"), conn("world.frame_b", "s.frame_a"), conn("s.frame_a", "ft.frame_a"), conn("ft.frame_b", "table.frame_a")];
   assert.ok("by" in mountOf(viaA, "table"), "ft held by the world through a sensor's connector: its holder");
   const viaB = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("s", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("table", "T"), conn("world.frame_b", "ft.frame_a"), conn("ft.frame_b", "s.frame_a"), conn("s.frame_a", "table.frame_a")];

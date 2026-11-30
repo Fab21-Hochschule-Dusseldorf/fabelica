@@ -529,6 +529,8 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
   // (in the Icon view: the diagram it is the icon of too)
   const stash = s.icon ? [s.icon.stash.items, ...s.icon.stash.past, ...s.icon.stash.future] : [];
   if (!fresh) for (const its of [s.items, ...s.past, ...s.future, s.diff?.items ?? [], placing, ...stash]) for (const it of its) if (it.t === "sym") names.add(it.sym);
+  // (a diagram's: the FixedTranslation a part moved in 3D may be put on, there at once, its edit made without a wait)
+  if (mo) names.add(TRANSLATION);
   // (a Modelica diagram's names are its classes first, its project's library folders with them)
   // (a library class's copy: its names as it has them, `Interfaces.FluidPort`, looked up inside it)
   // (and its own text but its components and connections: the classes written inside it, which

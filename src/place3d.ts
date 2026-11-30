@@ -35,7 +35,9 @@ function frameLinks(items: Item[]) {
   // leave it free)
   // (by their names as written too, `Forces.Spring` of an import)
   // (a cut sensor, a look of two frames, FixedShape2: those join their frames as a part does)
-  const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) && !/\.(Cut\w*|FixedShape2)$/.test(x.sym) ? [x.attrs.InstName] : [])));
+  // (and by their names alone, imported so, `Spring spring`: MultiBody's forces, sensors, looks)
+  const bare = /(^|\.)(World(Force|Torque|ForceAndTorque)|Force|Torque|ForceAndTorque|LineForceWith\w+|Spring|Damper|SpringDamper\w*|Absolute\w+|Relative\w+|Distance|Power|Fixed(Shape|Frame|Arrow)|SignalArrow|Ground|Torus|VoluminousWheel|PipeWithScalarField)$/;
+  const loose = new Set(items.flatMap((x) => (x.t === "sym" && ((/(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) && !/\.(Cut\w*|FixedShape2)$/.test(x.sym)) || bare.test(x.sym)) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
   // (frames one by their connections, as Modelica's sets make them: connect(a, s.frame_a), connect(s.frame_a, b)
   // joins a and b, whatever s is; the parts of a set linked, not a sensor's, a force's, a look's own way from
@@ -48,8 +50,12 @@ function frameLinks(items: Item[]) {
   // each link with its set, `[member, #set, set]`)
   return { worlds, loose, holds, root, links: [...sets.entries()].flatMap(([k, g]) => g.map((r) => [node(r), `#${k}`, k])) };
 }
-/** Whether frame `ref` stands fast, a World's, a Fixed's, the model's own frame_a: its axes the world's. */
-export const fixedFrame = (items: Item[], ref: string) => frameLinks(items).worlds.has(node(ref));
+/** Whether frame `ref` stands fast, a World's, a Fixed's, the model's own frame_a, or one with such a frame by its
+ *  connections (a FixedTranslation's frame_a on the world's): its axes the world's. */
+export function fixedFrame(items: Item[], ref: string) {
+  const { worlds, links, root } = frameLinks(items);
+  return worlds.has(node(ref)) || links.some(([n, set]) => set === `#${root(ref)}` && worlds.has(n));
+}
 /** The components reached from `from` by frames' connections, not across `not`. */
 function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
   const seen = new Set(from), todo = [...seen];
@@ -185,7 +191,8 @@ const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** What a start that does not run says of the diagram's parts (`err`, the preview's): those it names;
  *  where it is a start fixed once too often (a consistency check that fails), the parts that fix a start
  *  value of theirs, `fixed = true`, one of which is too many. */
-export function startFault(err: string, items: Item[]): { named: string[]; fixing: string[]; /** its start it is that fails, not a check of it */ start: boolean } {
+export function startFault(said: string, items: Item[]): { named: string[]; fixing: string[]; /** its start it is that fails, not a check of it */ start: boolean } {
+  const err = said.replace(/\b(e\.g|i\.e|cf|etc)\./gi, " "); // (its prose's abbreviations: no part's variable)
   const parts = items.flatMap((i) => (i.t === "sym" && i.attrs.InstName ? [[i.attrs.InstName, i.attrs.Modifiers ?? ""] as const] : []));
   // (as a message names a part: by a variable of it, `axis.slide.s`, `cells[2]`, or the part quoted; not a
   // word of its prose that a part is called too, `row=2`)

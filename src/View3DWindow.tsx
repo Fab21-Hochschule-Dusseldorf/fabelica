@@ -9,7 +9,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { addTrace, loadSymbols, openFaceplate, setCommitSink, useS } from "./store";
 import { MoInspector } from "./MoPanels";
-import { TRANSLATION } from "./place3d";
 import { CHANGED, commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
 import { initializeTheme } from "./lib/theme";
 import type { Item } from "./types";
@@ -100,8 +99,7 @@ export function View3DWindow({ parent }: { parent: string }) {
   useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "fabelica"} — 3D`), [path]);
   // (its parts' classes, for their properties: as the document's window has them)
   const items = useS((s) => s.items);
-  // (a FixedTranslation's too, which a part moved here may need: no wait then, the edit before a menu command after it)
-  useEffect(() => void loadSymbols([...items, { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {}), [items]);
+  useEffect(() => void loadSymbols(items, undefined, { mo: true }).catch(() => {}), [items]);
   // (a part picked: its properties beside the view at once, as the document's window shows them; not in Real time)
   const part = useS((s) => s.sel.length === 1 && s.items[s.sel[0]]?.t === "sym" && s.moMode !== "realtime");
   return <div className="flex h-screen bg-surface-panel text-text"><div className="relative min-w-0 flex-1"><View3D detached /></div>{part && <MoInspector />}</div>;
