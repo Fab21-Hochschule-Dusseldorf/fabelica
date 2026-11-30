@@ -305,6 +305,7 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
   assert.deepEqual(frameTimes(0, 0.01, 25), [0], "less than half a frame: one frame (a video of it as long as the run, not slower)");
   assert.ok(frameTimes(1, 2.05, 10).every((t, k) => Math.abs(t - (1 + k / 10)) < 1e-12), "1/fps apart in the run's time");
   assert.deepEqual(nodeNames(["axis.carriage", "axis.carriage", "cells[2]", "", "a b:c/d"]), ["axis_carriage", "axis_carriage_2", "cells_2_", "part", "a_b_c_d"], "no track's separators in them, each its own");
+  assert.ok(nodeNames(["fabelica-view", "view"]).every((n) => /^\w+$/.test(n)), "letters, digits, _ alone: never the camera's name, fabelica-view");
 }
 console.log("frames-check: ok");
 console.log("frames-check: place3d ok");

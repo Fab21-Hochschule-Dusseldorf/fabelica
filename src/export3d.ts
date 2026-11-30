@@ -26,11 +26,12 @@ export type Ask = { from: number; to: number; fps: number; w: number; h: number 
  *  went, not slower), to `to` as near as whole frames come (a span shorter than half a frame: one frame). */
 export const frameTimes = (from: number, to: number, fps: number) => Array.from({ length: Math.max(0, Math.round((to - from) * fps)) + 1 }, (_, k) => Math.min(to, from + k / fps));
 
-/** A glTF node's name: no `.`, `[`, `]`, `:`, `/`, space (an animation's track names them so), each its own. */
+/** A glTF node's name: letters, digits and `_` alone (an animation's track names it so, `.`, `[` would split
+ *  it; a `-`, the camera's, never a part's), each its own. */
 export function nodeNames(names: string[]) {
   const seen = new Set<string>();
   return names.map((n) => {
-    const base = n.replace(/[\s.[\]:/]+/g, "_") || "part";
+    const base = n.replace(/\W+/g, "_") || "part";
     let name = base;
     for (let k = 2; seen.has(name); k++) name = `${base}_${k}`;
     seen.add(name);
@@ -108,9 +109,10 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   const wanted = parts.flatMap(({ name }, i) => seen[i].map((_, l) => ({ name: seen[i].length > 1 ? `${name}_look${l + 1}` : name, part: i, look: l })));
   const nodes: Node[] = ((ns) => wanted.map((w, k) => ({ ...w, name: ns[k] })))(nodeNames(wanted.map((w) => w.name)));
   const root = new THREE.Scene(), rel = times.map((t) => t - a.from), tracks: THREE.KeyframeTrack[] = [];
-  // (the view's camera as it is, a glTF's camera of its own: a 3D program opens it so)
+  // (the view's camera as it is, a glTF's camera of its own: a 3D program opens it so; its name with a `-`,
+  // which no part's has, nodeNames: no part's animation taken for it)
   const camera = s.camera().clone();
-  camera.name = "view";
+  camera.name = "fabelica-view";
   root.add(camera);
   for (const { name, part, look } of nodes) {
     const l = seen[part][look], f = poses[part];
