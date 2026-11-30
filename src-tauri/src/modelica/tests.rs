@@ -2100,6 +2100,106 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+const MTP: &str = "Fabelica.Automation.MTP";
+/// A command for one cycle of 0.1 s, at k + 0.5 s.
+fn mtp_pulse(k: u32, cmd: &str) -> String {
+    format!("(if time > {k}.45 and time < {k}.55 then {MTP}.Types.{cmd} else 0)")
+}
+
+/// A service's state machine through each of its loops (VDI/VDE/NAMUR 2658-4, 6.2.2), a command at
+/// k + 0.5 s for a cycle, Automatic and External from the start, a continuous procedure: Abort in Idle
+/// refused, Start without a procedure refused; then Start, Pause, Resume, Hold, Unhold, Restart,
+/// Complete, Reset, Start, Stop, Abort (in Stopped), Reset, and Reset in Idle refused. Each transient
+/// state lasts a cycle. CommandEn each time by hand from the table: Idle with a procedure chosen 4
+/// (Start), Starting 280 (Stop, Hold, Abort), Execute 1880 (and Pause, Restart, Complete), Pausing 1304,
+/// Paused 1432, Holding 264, Held 296, Unholding 280, Completed 2, Stopping 256, Stopped 258, Aborted 2.
+#[test]
+fn an_mtp_service_runs_through_its_states() {
+    let cmds = [(0, "Abort"), (1, "Start"), (3, "Start"), (5, "Pause"), (6, "Resume"), (7, "Hold"), (8, "Unhold"), (9, "Restart"), (10, "Complete"), (11, "Reset"), (12, "Start"), (13, "Stop"), (14, "Abort"), (15, "Reset"), (16, "Reset")];
+    let cmd = cmds.iter().map(|(k, c)| mtp_pulse(*k, c)).collect::<Vec<_>>().join(" + ");
+    let src = format!("model M\n  {MTP}.Service S(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = if time > 2 then 1 else 0, CommandExt = {cmd});\n  {MTP}.Procedure P(SelfCompleting = false);\nequation\n  connect(S.Procedures[1], P.Service);\n  P.Done = false;\n  S.Fault = false;\n  annotation(experiment(StopTime = 17.5, Interval = 0.05));\nend M;\n");
+    let at = run_at(&src);
+    // (time, StateCur, CommandEn: just after the tick at k.5, and after the next)
+    for (t, state, en) in [(0.55, 16, 0), (1.55, 16, 0), (2.55, 16, 4), (3.55, 8, 280), (3.65, 64, 1880), (5.55, 8192, 1304), (5.65, 32, 1432),
+        (6.55, 16384, 1304), (6.65, 64, 1880), (7.55, 1024, 264), (7.65, 2048, 296), (8.55, 4096, 280), (8.65, 64, 1880), (9.55, 8, 280), (9.65, 64, 1880),
+        (10.55, 65536, 280), (10.65, 131072, 2), (11.55, 32768, 0), (11.65, 16, 4), (12.55, 8, 280), (12.65, 64, 1880), (13.55, 128, 256), (13.65, 4, 258),
+        (14.55, 256, 0), (14.65, 512, 2), (15.55, 32768, 0), (15.65, 16, 4), (16.55, 16, 4), (17.45, 16, 4)] {
+        assert_eq!((at("S.StateCur", t), at("S.CommandEn", t)), (state as f64, en as f64), "StateCur, CommandEn at {t} s");
+    }
+    // (the procedure: chosen as the service starts, let go in Idle; Execute while it runs)
+    assert_eq!((at("S.ProcedureCur", 3.55), at("S.ProcedureCur", 10.65), at("S.ProcedureCur", 11.65)), (1.0, 1.0, 0.0));
+    assert_eq!((at("P.Execute", 3.55), at("P.Starting", 3.55), at("P.Execute", 4.0), at("P.Execute", 5.65), at("P.Execute", 7.65)), (0.0, 1.0, 1.0, 0.0, 0.0));
+}
+
+/// Parameters: a dosing service in Automatic, its procedure self-completing when it has dosed Amount
+/// (a cycle a unit). Amount (a procedure parameter, 5 at the start, Max 50) is applied 30 at 1.3 s:
+/// VReq 30 at once, VOut 30 only as its procedure starts (1.5 s), 30 cycles dosed, done at 4.5 s,
+/// Completing at 4.6, Completed at 4.7. Applied 60 at 6.8 s: taken as 50, its Max; the procedure
+/// started again at 7.0 s takes it. A configuration parameter takes its request at once in Idle,
+/// not in Starting (transient), and the value it was given at once after.
+#[test]
+fn mtp_parameters_take_over_as_their_procedure_starts() {
+    let src = format!("model M
+  {MTP}.Service Dosing(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = {} + {} + {});
+  {MTP}.Procedure Dose;
+  {MTP}.AnaServParam Amount(Max = 50, Start = 5, ModeAtStart = {MTP}.Types.Automatic, VExt = if time < 6.5 then 30 else 60, ApplyExt = time > 1.25 and time < 1.35 or time > 6.75 and time < 6.85);
+  {MTP}.AnaServParam Rate(Start = 1, ModeAtStart = {MTP}.Types.Automatic, VExt = if time < 2 then 2 else 3, ApplyExt = time > 0.25 and time < 0.35 or time > 6.95 and time < 7.05);
+  {MTP}.AnaView DosedView(U = dosed);
+  discrete Real dosed(start = 0, fixed = true);
+equation
+  connect(Dosing.Procedures[1], Dose.Service);
+  connect(Dose.Parameters, Amount.Owner);
+  connect(Dosing.Configuration, Rate.Owner);
+  when sample(0, 0.1) then
+    dosed = if Dose.Execute then pre(dosed) + 1 elseif Dose.Starting then 0 else pre(dosed);
+  end when;
+  Dose.Done = dosed >= Amount.Y;
+  Dosing.Fault = false;
+  annotation(experiment(StopTime = 9, Interval = 0.05));
+end M;
+", mtp_pulse(1, "Start"), mtp_pulse(6, "Reset").replace("6.45", "5.95").replace("6.55", "6.05"), mtp_pulse(7, "Start").replace("7.45", "6.95").replace("7.55", "7.05"));
+    let at = run_at(&src);
+    assert_eq!((at("Amount.VReq", 1.45), at("Amount.VOut", 1.45), at("Amount.VOut", 1.55), at("Amount.Y", 1.55)), (30.0, 5.0, 30.0, 30.0));
+    assert_eq!((at("Dosing.StateCur", 4.55), at("Dosing.StateCur", 4.65), at("Dosing.StateCur", 4.75), at("DosedView.V", 4.75)), (64.0, 65536.0, 131072.0, 30.0));
+    assert_eq!((at("Amount.VReq", 6.85), at("Amount.VOut", 6.85), at("Amount.VOut", 7.05)), (50.0, 30.0, 50.0));
+    // (Rate: 2 in Idle at once; 3 asked at 7.0 s, as the service is Starting: taken a cycle later, in Execute)
+    assert_eq!((at("Rate.VOut", 0.35), at("Dosing.StateCur", 7.05), at("Rate.VReq", 7.05), at("Rate.VOut", 7.05), at("Rate.VOut", 7.15)), (2.0, 8.0, 3.0, 2.0, 3.0));
+    assert_eq!((at("Amount.VUnit", 1.0), at("Amount.VMax", 1.0), at("DosedView.VUnit", 1.0)), (1342.0, 50.0, 1342.0));
+}
+
+/// The operation and source modes: in Operator (its start) CommandOp counts, CommandExt not; asked
+/// for Automatic (1.3 s), CommandExt with the source External; asked for Internal (3.3 s), CommandInt;
+/// Off is reached from Operator only: asked in Automatic (5.3 s) nothing, after Operator (5.8 s) Off
+/// (6.3 s), where no command counts and CommandEn is 0.
+#[test]
+fn mtp_modes_and_sources_switch() {
+    let src = format!("model M
+  {MTP}.Service S(ProcedureOp = 1, ProcedureExt = 1, ProcedureInt = 1,
+    CommandOp = {} + {} + {}, CommandExt = {} + {} + {}, CommandInt = {} + {},
+    StateAutOp = time > 1.25 and time < 1.35, SrcIntOp = time > 3.25 and time < 3.35,
+    StateOffOp = time > 5.25 and time < 5.35 or time > 6.25 and time < 6.35, StateOpOp = time > 5.75 and time < 5.85);
+  {MTP}.Procedure P(SelfCompleting = false);
+equation
+  connect(S.Procedures[1], P.Service);
+  P.Done = false;
+  S.Fault = false;
+  annotation(experiment(StopTime = 7.5, Interval = 0.05));
+end M;
+", mtp_pulse(0, "Start"), mtp_pulse(2, "Stop"), mtp_pulse(7, "Stop"), mtp_pulse(1, "Start"), mtp_pulse(2, "Abort"), mtp_pulse(4, "Abort"), mtp_pulse(3, "Abort"), mtp_pulse(4, "Reset"));
+    let at = run_at(&src);
+    let modes = |t: f64| (at("S.StateOpAct", t), at("S.StateAutAct", t), at("S.StateOffAct", t), at("S.SrcExtAct", t), at("S.SrcIntAct", t));
+    assert_eq!(modes(0.05), (1.0, 0.0, 0.0, 1.0, 0.0));
+    // (Operator: CommandOp's Start; CommandExt's Start at 1.5 s, in Automatic, finds it running)
+    assert_eq!((at("S.StateCur", 0.65), at("S.StateCur", 1.65)), (64.0, 64.0));
+    assert_eq!(modes(1.35), (0.0, 1.0, 0.0, 1.0, 0.0));
+    // (Automatic, External: CommandOp's Stop at 2.5 s not taken, CommandExt's Abort is)
+    assert_eq!(at("S.StateCur", 2.65), 512.0);
+    // (Internal: CommandInt's Abort at 3.5 s is not taken in Aborted, its Reset at 4.5 s is; CommandExt's Abort at 4.5 s not)
+    assert_eq!((modes(3.35), at("S.StateCur", 3.65), at("S.StateCur", 4.65)), ((0.0, 1.0, 0.0, 0.0, 1.0), 512.0, 16.0));
+    // (Off from Automatic: no; from Operator: yes, nothing taken there)
+    assert_eq!((modes(5.35).2, modes(5.85).0, modes(6.35).2, at("S.CommandEn", 6.65), at("S.StateCur", 7.45)), (0.0, 1.0, 1.0, 0.0, 16.0));
+}
+
 /// A learned controller's network, worked out by hand: one observation of 0.5, one neuron in each
 /// layer, every weight 1: Residual = 2 tanh(tanh(tanh(0.5))), Y = Baseline + it; with its weights
 /// at 0 it passes its baseline as it is.
