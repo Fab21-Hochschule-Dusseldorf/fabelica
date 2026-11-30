@@ -906,7 +906,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     };
     // (lent to an animation's export, export3d: posed at a run's time, its camera kept where it is, not
     // following what its poses show; drawn at a size, one pixel a pixel; as it was again when done)
-    let lent: { byHand: boolean } | null = null;
+    // (made anew meanwhile, a run, an edit, its WebGL let go: the export stopped, said, nothing drawn of what is gone)
+    let lent: { byHand: boolean } | null = null, gone = false;
+    const still = () => {
+      if (gone) throw new Error("the 3D view was made anew meanwhile (a run, an edit): the export stopped; export again");
+    };
     exporter.current = {
       async whole() {
         // (one whose look failed: none to wait for, drawn as the view draws it, its bodies)
@@ -916,12 +920,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       },
       camera: () => camera,
       async at(t) {
+        still();
         if (!lent) (lent = { byHand }), (byHand = true);
         atRef.current = t;
         while (asking) await new Promise((r) => setTimeout(r, 5));
         if (askedWhen !== t) await ask();
+        still();
       },
       draw(w, h) {
+        still();
         // (on the view's own ground, as it is seen: not the canvas's nothing, which a video makes black)
         renderer.setClearColor(new THREE.Color().setStyle(getComputedStyle(el).backgroundColor), 1);
         renderer.setPixelRatio(1);
@@ -933,6 +940,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       },
       meshes: () => shown.filter((s) => s.ready).map((s) => ({ name: s.inst || "part", mesh: s.mesh })),
       done() {
+        if (gone) return;
         if (lent) (byHand = lent.byHand), (lent = null);
         atRef.current = useS.getState().at;
         renderer.setClearColor(0x000000, 0);
@@ -986,6 +994,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (its WebGL context let go now, not at a collection: a context a run, the browser keeps 16)
       renderer.forceContextLoss();
       unNudge();
+      gone = true;
       exporter.current = null;
       // (a drag cut short, the scene made anew: what it drew of the part gone, nothing edited)
       if (tc?.dragging && !useS.getState().nudge?.done) useS.setState({ nudge: null });
