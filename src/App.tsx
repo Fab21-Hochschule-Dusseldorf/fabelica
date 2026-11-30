@@ -33,7 +33,7 @@ import { LearnPanel } from "./LearnPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
 import { usePick } from "./lib/usePick";
-import { useView3dOut, view3dWindow } from "./View3DWindow";
+import { relay3dMenu, sentEdits, useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
 import { ANALYSES, si, siFixed, tokens } from "./spice";
@@ -150,16 +150,23 @@ export function installGuards() {
     void me.listen<string>("menu", (e) => command(e.payload));
     // (its 3D view's window's, not of a field there: the document's, not of a field here that kept the keys
     // while that window was in front, which is left first, taking its edit as leaving a field does)
-    void me.listen<string>("3d:menu", (e) => void (textField()?.blur(), command(e.payload)));
+    void me.listen<{ id: string; after: number }>("3d:menu", (e) => void (textField()?.blur(), relay3dMenu(e.payload, command)));
+  } else {
+    const forward = (id: string) => void (textField()?.blur(), emitTo(me.label.slice("view3d-".length), "3d:menu", { id, after: sentEdits() }));
+    void me.listen<string>("menu", ({ payload: id }) => {
+      const field = textField();
+      if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
+      if (field && id === "select-all") return field.select();
+      if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
+      forward(id);
+    });
+    // (Windows, Linux: no keys of a menu's; the document's keys as App takes them, where no field has them)
+    if (!MAC) window.addEventListener("keydown", (e) => {
+      if (textField() || e.repeat) return;
+      const k = e.key.toLowerCase(), id = e.ctrlKey ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run" } as Record<string, string>)[k] : k === "delete" ? "delete" : undefined;
+      if (id) e.preventDefault(), forward(id);
+    });
   }
-  else void me.listen<string>("menu", ({ payload: id }) => {
-    const field = textField();
-    if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
-    if (field && id === "select-all") return field.select();
-    if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
-    field?.blur();
-    void emitTo(me.label.slice("view3d-".length), "3d:menu", id);
-  });
   // Windows: WebView2's own browser keys never act, whatever the page does with the key: Ctrl+R
   // and F5 would reload the page and lose the schematic, Ctrl+P print, Ctrl+F find, Ctrl+N a window
   // (by the key's place, as WebView2 takes them: a Cyrillic layout's Ctrl+К is Ctrl+R; Alt+← → would

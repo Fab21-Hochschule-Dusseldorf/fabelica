@@ -18,6 +18,19 @@ type S = ReturnType<typeof useS.getState>;
 interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"]; /** its 3D window's last edit taken (or refused) */ seq: number }
 // (the document's side: its 3D window's last edit taken or refused; the window's: its last edit sent)
 let applied = 0, sent = 0;
+/** The window's edits sent so far: a menu command after them waits for them in the document. */
+export const sentEdits = () => sent;
+// (the document's side: its 3D window's menu commands waiting for the edits sent before them)
+let waiting: { after: number; run: () => void }[] = [];
+const flush = (all = false) => void ((due) => ((waiting = waiting.filter((w) => !due.includes(w))), due.forEach((w) => w.run())))(waiting.filter((w) => all || w.after <= applied));
+/** A menu command of the 3D window's (`id`), in the document once the edits sent before it (`after`) are taken
+ *  (or refused): an edit left in a field there comes before the Save chosen after it. Two seconds at most. */
+export function relay3dMenu(p: { id: string; after: number }, run: (id: string) => void) {
+  const w = { after: p.after, run: () => run(p.id) };
+  if (applied >= p.after) return w.run();
+  waiting.push(w);
+  setTimeout(() => waiting.includes(w) && ((waiting = waiting.filter((x) => x !== w)), w.run()), 2000);
+}
 const stateOf = (): View3DState => {
   const s = useS.getState();
   return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
@@ -29,13 +42,24 @@ export function useView3dOut() {
   const [out, setOut] = useState(false);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), to = `view3d-${me.label}`;
-    // (a window new: its edits counted from 0 again)
-    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && ((applied = 0), setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo), void emitTo(to, "3d:at", useS.getState().at)));
+    // (a window new: its edits counted from 0 again; what waited for the one before, done)
+    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && ((applied = 0), flush(true), setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo), void emitTo(to, "3d:at", useS.getState().at)));
     const closed = me.listen<string>("3d:closed", ({ payload }) => payload === to && setOut(false));
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
       // (refused, the document changed meanwhile: the window's copy, which shows its edit already, as the document is)
-      else if (a.what === "commit") void ((applied = Math.max(applied, a.seq ?? 0)), commitOn(a, false) || (emitTo(to, "3d:state", stateOf()), emitTo(to, "3d:refused", CHANGED)));
+      else if (a.what === "commit") {
+        applied = Math.max(applied, a.seq ?? 0);
+        // (refused, or failed: the window's copy as the document is, said there)
+        let ok = false, why = CHANGED;
+        try {
+          ok = commitOn(a, false);
+        } catch (e) {
+          why = String(e);
+        }
+        if (!ok) void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:refused", why);
+        flush();
+      }
       else if (a.what === "faceplate") openFaceplate(a.inst);
       else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
@@ -90,7 +114,8 @@ export function View3DWindow({ parent }: { parent: string }) {
     const refused = w.listen<string>("3d:refused", ({ payload }) => void message(payload, { title: "fabelica" }));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
     const at = w.listen<number | null>("3d:at", ({ payload }) => useS.setState({ at: payload }));
-    void Promise.all([st, mo, at]).then(() => emitTo(parent, "3d:hello", me));
+    // (its edits counted from 0, as the document will count them after this hello)
+    void Promise.all([st, mo, at]).then(() => ((sent = 0), emitTo(parent, "3d:hello", me)));
     const closing = getCurrentWindow().onCloseRequested(() => void emitTo(parent, "3d:closed", me));
     return () => {
       void Promise.all([st, mo, at, closing, refused]).then((fs) => fs.forEach((f) => f()));
