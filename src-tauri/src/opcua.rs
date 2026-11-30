@@ -20,19 +20,11 @@ struct Srv {
     ids: Vec<NodeId>,
     handle: ServerHandle,
     manager: Arc<SimpleNodeManager>,
-    /// (a virtual PEA's: the POL's writes not yet acknowledged, its blocks' cycle, what sets a run's input)
+    /// (a virtual PEA's: the POL's writes not yet acknowledged, what sets a run's input)
     pending: Arc<Mutex<Vec<crate::modelica::mtp::Pending>>>,
-    ts: f64,
     write: Arc<dyn Fn(&str, f64) + Send + Sync>,
 }
 static SRV: Mutex<Option<Srv>> = Mutex::new(None);
-/// The cycle of a virtual PEA's MTP blocks for the server served next (0: none, no PEA).
-static MTP_TS: Mutex<f64> = Mutex::new(0.0);
-
-/// The next server is a virtual PEA's, its MTP blocks run every `ts` seconds (0: not one).
-pub fn mtp_cycle(ts: f64) {
-    *MTP_TS.lock().unwrap_or_else(|e| e.into_inner()) = ts;
-}
 
 /// This machine's address on its network (what a PLC connects to); the loopback without one.
 fn host() -> String {
@@ -90,7 +82,6 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
     let host = host.map(str::trim).filter(|h| !h.is_empty()).map_or_else(self::host, str::to_string);
     let signals = signals.to_vec();
     let pending: Arc<Mutex<Vec<crate::modelica::mtp::Pending>>> = Arc::default();
-    let ts = *MTP_TS.lock().unwrap_or_else(|e| e.into_inner());
     let writer: Arc<dyn Fn(&str, f64) + Send + Sync> = Arc::new(write.clone());
     let built = tauri::async_runtime::block_on(async {
         // (bound here: a port in use is said now; the one just closed may take a moment to be free)
@@ -169,7 +160,7 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
     });
     let (handle, manager, ids) = built?;
     let url = format!("opc.tcp://{host}:{port}/");
-    *srv = Some(Srv { signals, ids, handle, manager, pending, ts, write: writer });
+    *srv = Some(Srv { signals, ids, handle, manager, pending, write: writer });
     Ok(url)
 }
 
@@ -178,8 +169,8 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
 /// (mtp::acknowledged), in the run's input and on its node. Nothing for a server that is no PEA's.
 pub fn acknowledge(t: f64, values: &[f64]) {
     let srv = SRV.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(s) = srv.as_ref().filter(|s| s.ts > 0.0 && s.signals.len() == values.len()) else { return };
-    let acks = crate::modelica::mtp::acknowledged(&s.signals, &mut s.pending.lock().unwrap_or_else(|e| e.into_inner()), t, values, s.ts);
+    let Some(s) = srv.as_ref().filter(|s| s.signals.len() == values.len() && s.signals.iter().any(|x| x.mtp.is_some())) else { return };
+    let acks = crate::modelica::mtp::acknowledged(&s.signals, &mut s.pending.lock().unwrap_or_else(|e| e.into_inner()), t, values);
     for &k in &acks {
         (s.write)(&s.signals[k].name, 0.0);
     }

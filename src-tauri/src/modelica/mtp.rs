@@ -626,13 +626,15 @@ pub struct MtpNode {
     pub ty: &'static str,
     pub kind: AttrKind,
     pub inst: String,
+    /// its block's cycle, Ts: a pulse is acknowledged once one has taken it
+    pub ts: f64,
 }
 
 /// A diagram run as a virtual PEA (fabelica its OPC UA server): its MTP blocks' attributes lifted to its
 /// top level, the run's inputs and outputs, what the POL writes in place of what the diagram gives (a
-/// recipe scripted there); and the blocks' cycle, Ts, the fastest of them (a pulse is acknowledged once
-/// a cycle has taken it). None: no MTP blocks in it.
-pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Option<(Vec<Item>, Vec<Lifted>, f64)>, String> {
+/// recipe scripted there); and each block's cycle, Ts, by its instance (a pulse is acknowledged once its
+/// block's cycle has taken it). None: no MTP blocks in it.
+pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Option<(Vec<Item>, Vec<Lifted>, Vec<(String, f64)>)>, String> {
     let text = write(items)?;
     let (lifted_text, lifted) = lifted(&text, dir, libs)?;
     if lifted.is_empty() {
@@ -642,21 +644,24 @@ pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::
     let ts = items.iter().filter_map(|it| match it {
         Item::Sym { attrs, .. } if lifted.iter().any(|l| attrs.get("InstName") == Some(&l.inst)) => {
             let m = attrs.get("Modifiers").cloned().unwrap_or_default();
-            Some(top_level(&m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
+            let ts = top_level(&m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
                 ("Ts", _, Some(v)) => v.trim().parse::<f64>().ok(),
                 _ => None,
-            }).unwrap_or(0.1))
+            });
+            Some((attrs.get("InstName")?.clone(), ts.filter(|t| *t > 0.0).unwrap_or(0.1)))
         }
         _ => None,
-    }).fold(f64::INFINITY, f64::min);
-    Ok(Some((load(&lifted_text), lifted, if ts.is_finite() { ts } else { 0.1 })))
+    }).collect();
+    Ok(Some((load(&lifted_text), lifted, ts)))
 }
 
-/// The run's signals that are lifted attributes told so: their nodes as the MTP names them.
-pub fn mark(signals: &mut [Signal], lifted: &[Lifted]) {
+/// The run's signals that are lifted attributes told so: their nodes as the MTP names them, their
+/// blocks' cycles (`ts`, by instance).
+pub fn mark(signals: &mut [Signal], lifted: &[Lifted], ts: &[(String, f64)]) {
     for s in signals.iter_mut() {
         if let Some((l, a)) = lifted.iter().flat_map(|l| l.block.attrs.iter().map(move |a| (l, a))).find(|(l, a)| l.signal(a) == s.name) {
-            s.mtp = Some(MtpNode { node: format!("{}.{}", l.inst, a.name), ty: a.ty, kind: a.kind, inst: l.inst.clone() });
+            let cycle = ts.iter().find(|(i, _)| *i == l.inst).map_or(0.1, |(_, t)| *t);
+            s.mtp = Some(MtpNode { node: format!("{}.{}", l.inst, a.name), ty: a.ty, kind: a.kind, inst: l.inst.clone(), ts: cycle });
             s.node = Some(format!("{}.{}", l.inst, a.name));
         }
     }
@@ -671,14 +676,20 @@ pub struct Pending {
     pub due: Option<f64>,
 }
 
-/// What to acknowledge after a tick of a virtual PEA at time `t` (its signals' values `values`, the
-/// blocks' cycle `ts`), as the guideline has it (sheet 4, tables 13 and 16): a pulse the POL wrote,
-/// once the block's next sample instant after the write has passed and only if it is still the value
-/// written (a newer one is the POL's next command, not this one); a procedure chosen (AckAtStart) as
-/// its service's StateCur is Starting. The signals to set back to 0; `pending` kept up to date.
-pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, values: &[f64], ts: f64) -> Vec<usize> {
+/// What to acknowledge after a tick of a virtual PEA at time `t` (its signals' values `values`), as the
+/// guideline has it (sheet 4, tables 13 and 16): a pulse the POL wrote, once its block's next sample
+/// instant after the first tick seen since the write has passed (its cycle, MtpNode::ts) and only if it is
+/// still the value written (a newer one is the POL's next command, not this one); a procedure chosen
+/// (AckAtStart) as its service's StateCur is Starting. The signals to set back to 0; `pending` kept up
+/// to date.
+// (counted from the tick seen, not from the write, whose time in the run the server does not know: a
+// pulse is never cleared before its block has taken it, but may be taken a cycle twice, which changes
+// nothing: every command leads to a state that takes it no more, Start to Starting, Pause to Pausing;
+// an Apply and a mode's request taken twice are as taken once)
+pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, values: &[f64]) -> Vec<usize> {
     let mut out = vec![];
     pending.retain_mut(|p| {
+        let ts = signals.get(p.sig).and_then(|s| s.mtp.as_ref()).map_or(0.1, |m| m.ts);
         let Some(due) = p.due else {
             // (the next sample instant after this tick: the input is there before that step)
             p.due = Some(((t / ts + 1e-9).floor() + 1.0) * ts);

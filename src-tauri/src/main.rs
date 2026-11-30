@@ -516,7 +516,6 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         // (served, a diagram of MTP blocks is a virtual PEA: their attributes the server's nodes, what the
         // POL writes the run's inputs in place of what the diagram gives them)
         let pea = if opcua.is_some() { modelica::mtp::lift_for_run(&items, dir.as_deref().map(std::path::Path::new), &libs)? } else { None };
-        crate::opcua::mtp_cycle(pea.as_ref().map_or(0.0, |p| p.2));
         let items = pea.as_ref().map_or(items, |p| p.0.clone());
         // (to the window that runs it: another window's run is not this one's)
         let to = tauri::EventTarget::webview_window(window.label());
@@ -577,7 +576,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             }
         };
         if let Some(p) = &pea {
-            modelica::mtp::mark(&mut st.signals, &p.1);
+            modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
         }
         let mut coupling = COUPLED.lock().unwrap_or_else(|e| e.into_inner());
         // (stopped already, by another window's start: the coupling is that run's now, left alone)
@@ -2798,7 +2797,6 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         if mode == "--mo-serve" {
             // (a virtual PEA, or any diagram's signals: its run paced, endless, behind the OPC UA server)
             let pea = modelica::mtp::lift_for_run(&items, dir, &libs)?;
-            crate::opcua::mtp_cycle(pea.as_ref().map_or(0.0, |p| p.2));
             let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
             let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {
                 crate::opcua::publish(&t.values);
@@ -2809,7 +2807,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 }
             })?;
             if let Some(p) = &pea {
-                modelica::mtp::mark(&mut st.signals, &p.1);
+                modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
             }
             let run = st.id;
             let url = crate::opcua::serve(port, None, None, false, &st.signals, move |n, v| modelica::set_input(run, n, v))?;

@@ -2443,23 +2443,31 @@ end FillCtl;
 /// A virtual PEA's acknowledgements, as the guideline has them: a command the POL wrote (a pulse) is set
 /// back to 0 once the block's next sample instant after the write has passed, and only if it is still the
 /// value written; a procedure chosen (AckAtStart) once its service is Starting. With a cycle of 0.1 s and
-/// ticks of 0.04 s: written before the tick at 0.04, due at 0.1, acknowledged at the tick of 0.12.
+/// ticks of 0.04 s: written before the tick at 0.04, due at 0.1, acknowledged at the tick of 0.12; a block
+/// of its own cycle, 0.5 s, by its own.
 #[test]
 fn a_virtual_pea_acknowledges_as_the_guideline_says() {
-    let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into() }), ..Default::default() };
+    let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into(), ts: 0.1 }), ..Default::default() };
     let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read)];
     let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
     // (values: CommandExt, ProcedureExt, StateCur)
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0], 0.1), Vec::<usize>::new());
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0]), Vec::<usize>::new());
     assert_eq!(pending[0].due, Some(0.1));
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0], 0.1), Vec::<usize>::new());
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0]), Vec::<usize>::new());
     // (taken at 0.1, the service Starting: the command and the procedure chosen back to 0)
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0], 0.1), vec![0, 1]);
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0]), vec![0, 1]);
     assert!(pending.is_empty());
     // (a newer command written meanwhile, Stop where Start was: not acknowledged for the Start)
     let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1) }];
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0], 0.1), Vec::<usize>::new());
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0]), Vec::<usize>::new());
     assert!(pending.is_empty());
+    // (a slower block's, Ts 0.5 s beside the others' 0.1: not before its own sample instant, 0.5)
+    let mut slow = signals.clone();
+    slow[0].mtp.as_mut().unwrap().ts = 0.5;
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0]).is_empty() && pending[0].due == Some(0.5));
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0]).is_empty());
+    assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0]), vec![0]);
 }
 
 /// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a
