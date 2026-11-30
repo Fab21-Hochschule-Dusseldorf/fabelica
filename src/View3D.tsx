@@ -585,7 +585,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       tc.addEventListener("change", () => void (dirty = true));
       tc.addEventListener("objectChange", () => void (grip && useS.setState({ nudge: { inst: grip.inst, frame: grip.frame, d: dragged(grip), moving: grip.moving, T: grip.T } })));
       tc.addEventListener("dragging-changed", (e) => {
-        controls.enabled = !e.value;
+        controls.enabled = !e.value && !lent;
         if (e.value || !grip) return;
         const g = grip, d = dragged(g);
         // (nothing edited: the handles back on the part, where it is still drawn; else their next drag counts this one too)
@@ -929,7 +929,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       camera: () => camera,
       async at(t) {
         still();
-        if (!lent) (lent = { byHand, seen: seen.clone() }), (byHand = true);
+        // (its camera as it was asked: not turned by hand meanwhile, a video's view changing in it)
+        if (!lent) (lent = { byHand, seen: seen.clone() }), (byHand = true), (controls.enabled = false);
         while (asking) await new Promise((r) => setTimeout(r, 5));
         if (askedWhen !== t) await ask(t);
         still();
@@ -949,7 +950,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       done() {
         if (gone) return;
         // (what was seen before it: the camera framed as it was, not on all the export went through)
-        if (lent) (byHand = lent.byHand), seen.copy(lent.seen), (lent = null);
+        if (lent) (byHand = lent.byHand), seen.copy(lent.seen), (lent = null), (controls.enabled = true);
         renderer.setClearColor(0x000000, 0);
         renderer.setPixelRatio(devicePixelRatio);
         fit();
