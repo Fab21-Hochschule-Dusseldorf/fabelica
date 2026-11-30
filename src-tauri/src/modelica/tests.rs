@@ -5032,6 +5032,19 @@ fn a_run_reads_its_parts_parameters() {
     let world = "model W\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend W;\n";
     assert_eq!(start_telling(&load(world), None, &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap().up, Some([0.0, 0.0, -1.0]));
     let _ = std::fs::remove_dir_all(&dir);
+/// The start page's examples of the libraries: the MSL's models in its packages Examples that have
+/// an experiment, in their own files and in a package's file; not their utilities, not the parts.
+#[test]
+fn the_libraries_examples_are_the_models_with_an_experiment() {
+    let ex = MoLib::for_dir(None, &[]).examples();
+    let has = |n: &str| ex.iter().any(|(q, _)| q == n);
+    assert!(has("Modelica.Electrical.Analog.Examples.ChuaCircuit"), "{} examples", ex.len());
+    assert!(has("Modelica.Blocks.Examples.PID_Controller")); // (Blocks/Examples.mo: one file for all)
+    assert!(has("Modelica.Mechanics.MultiBody.Examples.Elementary.Pendulum"));
+    assert!(!has("Modelica.Electrical.Analog.Examples.Utilities.Nand")); // (a part of examples: no experiment)
+    assert!(ex.iter().all(|(q, _)| q.contains(".Examples.")));
+    assert!(ex.len() > 300, "{} examples", ex.len());
+    assert!(ex.iter().find(|(q, _)| q.ends_with(".ChuaCircuit")).is_some_and(|(_, d)| !d.is_empty()));
 }
 
 /// A class of a package opened in its own file there (Open class of an MSL class, and on from it; a

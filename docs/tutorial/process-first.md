@@ -4,7 +4,7 @@ In this tutorial you open a small plant, look at its parts, run it once to its e
 
 ![The TankWithPlc example in the design: a feed, valve V101 with its positioner, a tank, its level indicator, pump P101 with its motor, valve V102 with its positioner, the outlet; signals to and from a PLC at the edges](../img/process-first/01-diagram.png)
 
-Open the example **Tank with pump and heater** (TankWithPlc) from the start page's list of examples, under *Tanks and levels*. It is a tank between a feed at 3 bar and an outlet at the ambient 1 bar: the feed valve V101 lets water in, the pump P101 and the outlet valve V102 take it out, a heater warms it and a level indicator measures it. The valves' positioners, the pump's motor and the heater take their commands from signals at the edge of the diagram (V101_Y, P101_ON, V102_Y, H101_Q); the level and the pump's feedback go out (LT101_PV, P101_RUNNING). In a plant these would come from a PLC.
+Open the example **Tank with pump and heater** (TankWithPlc) from the start page: under **Fabelica**, click *Tanks and levels* to open it. It is a tank between a feed at 3 bar and an outlet at the ambient 1 bar: the feed valve V101 lets water in, the pump P101 and the outlet valve V102 take it out, a heater warms it and a level indicator measures it. The valves' positioners, the pump's motor and the heater take their commands from signals at the edge of the diagram (V101_Y, P101_ON, V102_Y, H101_Q); the level and the pump's feedback go out (LT101_PV, P101_RUNNING). In a plant these would come from a PLC.
 
 The fluid lines are drawn black, the analog signals blue and the binary ones dashed violet; the legend in the corner says so. You are in **Design**, where you draw.
 
