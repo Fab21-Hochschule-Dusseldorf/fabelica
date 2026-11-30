@@ -3176,6 +3176,15 @@ def reacting_vessel():
     old = "          inFlow[i]      = not regularFlow[i] and (s[i] > 0 or portsData_height[i] >= fluidLevel_max);"
     assert old in body
     body = body.replace(old, "          if portsData_height[i] >= fluidLevel_max then\n            inFlow[i] = not regularFlow[i];\n          else\n            inFlow[i] = not regularFlow[i] and s[i] > 0;\n          end if;", 1)
+    # A blocked port (above the level, nothing coming in) of the MSL lets nothing through: behind it
+    # a line that ends at a shut valve has no pressure then, and s, of it, turns at every step while
+    # the level moves (a tank filling with such a line above its level stood still). A conductance
+    # holds that line at the port's pressure: 1e-10 kg/(s.Pa) in (a shut valve's 1e-13 kg/s of noise
+    # a thousandth of a pascal, far below dp_small: s stays below 0), 1e-14 out (where a pump pulls
+    # at the port, a bar lets out milligrams an hour).
+    old = "            ports[i].m_flow = 0;"
+    assert body.count(old) == 1
+    body = body.replace(old, "            ports[i].m_flow = noEvent(if ports[i].p > vessel_ps_static[i] then 1e-10 else 1e-14)*(ports[i].p - vessel_ps_static[i]);", 1)
     # (indented as Internal's classes)
     return "\n".join(l[2:] if l.startswith("  ") else l for l in body.splitlines()) + "\n    end PartialReactingVessel;\n\n"
 # Refrigeration ----------------------------------------------------------------------------------
