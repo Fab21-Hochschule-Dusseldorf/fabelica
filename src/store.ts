@@ -104,7 +104,7 @@ export interface State {
   /** A part being moved by hand (a handle in 3D dragged, its Position scrubbed): `d` from where it is,
    *  in the axes of `frame` (what holds it); the parts `moving` along drawn so in 3D until its edit's
    *  look comes. None: none. */
-  nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean } | null;
+  nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean; /** `frame`'s R.T where known (a handle's) */ T?: number[] } | null;
   /** The document's 3D view is in a window of its own: none here to draw a part moved by hand. */
   view3dOut: boolean;
   /** The document's 3D view here draws its look at its start as the model is now: a part moved by hand

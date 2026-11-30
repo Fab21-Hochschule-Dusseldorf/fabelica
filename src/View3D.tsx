@@ -126,7 +126,7 @@ export function LookPath({ path, missing, error }: { path: string; missing?: boo
  *  (`mo_look_preview`), its names and its parts' paths without the preview model's `it.` (the
  *  document's own class: its own components' names); `own`: the document's own, so its parts are the
  *  document's (selected, given their masses), else a part's class seen in a corner (nothing written). */
-export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["shapes"]>; up?: number[] | null; note?: string; own?: boolean; /** its run's names before them (`it.`; the document's own run: none) */ prefix: string };
+export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["shapes"]>; up?: number[] | null; note?: string; own?: boolean; /** the document as saved, alone on a World: not as edited */ saved?: boolean; /** its run's names before them (`it.`; the document's own run: none) */ prefix: string };
 const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREFIX.length) : n === "it" ? "" : n);
 
 const shapeFiles = new Map<string, { at: number; bytes: Promise<ArrayBuffer> }>();
@@ -186,7 +186,7 @@ export async function docPreview(slot: number, live: () => boolean = () => true)
     // (nor for one asked over meanwhile: its fallback in the slot would take the newer one's turn)
     if (!dir || world || !live() || String(e).includes("asked again since")) throw e;
     const p = await lookPreview(moScope(items), "", slot, true, moScope(items)).catch(() => Promise.reject(e));
-    return { ...p, note: [`as saved, alone on a World: as it is, it does not run (${String(e).split("\n")[0]})`, p.note].filter(Boolean).join("; ") };
+    return { ...p, saved: true, note: [`as saved, alone on a World: as it is, it does not run (${String(e).split("\n")[0]})`, p.note].filter(Boolean).join("; ") };
   }
 }
 
@@ -497,10 +497,12 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (its axes' T, the world into them: a vector of them in the world's, Tᵀ d; none known: the world's own)
     const turn = (T: number[] | null) => (T && T.length === 9 && T.every(Number.isFinite) ? T : [1, 0, 0, 0, 1, 0, 0, 0, 1]);
     const onNudge = (n: ReturnType<typeof useS.getState>["nudge"]) => {
-      if (!preview?.own || given) return; // (a run's, a class's look seen in its properties: not the document's look at its start)
+      if (!preview?.own || preview.saved || given) return; // (a run's, a class's look seen in its properties, the file as saved: not the document's look at its start)
       if (!n) return void ((shift = null), (along = []), nudged());
       along = n.moving;
       const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
+      // (a handle's: its holder's axes with it, no waiting for them)
+      if (n.T && n.frame !== held) (held = n.frame), (heldT = n.T);
       if (n.frame !== held) {
         // (another frame's axes: the world's until its own come, not the one before's; as the nudge is
         // then, one cleared or changed meanwhile as it is now; none to be had: the world's)
@@ -527,7 +529,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (a scene's: dragged as a hand drags them, their events without the pointer's picking; dev builds)
       if (import.meta.env.DEV) Object.assign(window, { scene3dHandles: { tc, anchor } });
       tc.addEventListener("change", () => void (dirty = true));
-      tc.addEventListener("objectChange", () => void (grip && useS.setState({ nudge: { inst: grip.inst, frame: grip.frame, d: dragged(grip), moving: grip.moving } })));
+      tc.addEventListener("objectChange", () => void (grip && useS.setState({ nudge: { inst: grip.inst, frame: grip.frame, d: dragged(grip), moving: grip.moving, T: grip.T } })));
       tc.addEventListener("dragging-changed", (e) => {
         controls.enabled = !e.value;
         if (e.value || !grip) return;
@@ -547,7 +549,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const st = useS.getState(), me = ++askedFor;
       // (an edit's look not come yet: none, the look drawn is of the model before it; again as it comes)
       // (nor on a look kept from before, made anew or failed: its parts not where the model has them now)
-      if (!inst || !preview?.own || st.moMode === "realtime" || st.nudge?.done || stale.current) return;
+      if (!inst || !preview?.own || preview.saved || st.moMode === "realtime" || st.nudge?.done || stale.current) return;
       const m = mountOf(st.items, inst);
       if ("why" in m) return;
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
@@ -900,7 +902,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
   // (said to its properties: whether a Position dragged is drawn here, on its look at its start as the model
   // is now; not on a look kept from before, a run's, none)
-  const lookOwn = !given && storeRun === null && !!docLook.p && preview === docLook.p && !stale.current;
+  const lookOwn = !given && storeRun === null && !!docLook.p && !docLook.p.saved && preview === docLook.p && !stale.current;
   useEffect(() => {
     if (given) return;
     useS.setState({ lookOwn });

@@ -221,6 +221,8 @@ console.log("frames-check: ok");
   // (a FixedTranslation held at its frame_b by another part, nothing on its frame_a: it holds nothing)
   const back = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("ft", TRANSLATION, "r = {0.1, 0, 0}"), sym("table", "T"), sym("grip", "G"), conn("ft.frame_b", "table.frame_a"), conn("ft.frame_b", "grip.frame_a"), conn("world.frame_b", "grip.frame_b")];
   assert.ok("why" in mountOf(back, "table"), "ft held at its frame_b: not the table's holder");
+  const short = items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, sym: "Parts.FixedTranslation" } : x));
+  assert.ok("by" in mountOf(short, "table"), "a FixedTranslation by its name as an import writes it");
   const written = [...items, { t: "raw", line: "  Modelica.Mechanics.MultiBody.Parts.FixedTranslation at_axis(r = {0, 0, 1});" } as Item];
   assert.ok((placedAt(written, "axis", [0, 0.3, 0], {}) as Item[]).some((x) => x.t === "sym" && x.attrs.InstName === "at_axis2"), "a name the model's text has: another");
   const hung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("p", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("b", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "p.frame_b"), conn("b.frame_a", "p.frame_a")];

@@ -50,7 +50,8 @@ export function mountOf(items: Item[], inst: string): Mount {
   if (!to.length) return { why: `${me} is connected to nothing: where it is, its start values say` };
   for (const [, other] of to) {
     const q = compOf(other), k = symAt(items, q);
-    if (k < 0 || other !== `${q}.frame_b` || (items[k] as Sym).sym !== TRANSLATION) continue;
+    // (by its name as written too: `Parts.FixedTranslation` of an import)
+    if (k < 0 || other !== `${q}.frame_b` || !/(^|\.)FixedTranslation$/.test((items[k] as Sym).sym)) continue;
     const r = vecOf((items[k] as Sym).attrs.Modifiers ?? "", "r");
     if (!r) return { why: `${q}.r, which places it, is not written as three numbers: set it in ${q}'s properties` };
     // (by its frame_a side, not across it to what else is on its frame_b)

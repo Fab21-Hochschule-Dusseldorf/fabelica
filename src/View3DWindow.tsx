@@ -11,6 +11,7 @@ import { addTrace, loadSymbols, openFaceplate, setCommitSink, useS } from "./sto
 import { MoInspector } from "./MoPanels";
 import { CHANGED, commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
 import { initializeTheme } from "./lib/theme";
+import { textField } from "./actions";
 import type { Item } from "./types";
 
 type S = ReturnType<typeof useS.getState>;
@@ -40,7 +41,9 @@ export function useView3dOut() {
     // (the menu's commands of its 3D view's window, not of a field: the document's, not of a field here that
     // kept the keys while that window was in front)
     const menu = me.listen<string>("3d:menu", ({ payload }) => {
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      // (a field with an edit half typed: that edit left, as Escape leaves it, not taken by leaving it)
+      const field = textField();
+      if (field) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), field.blur();
       void emitTo(me.label, "menu", payload);
     });
     // (its look made here, where the document is: what went wrong answered)
@@ -90,7 +93,7 @@ export function View3DWindow({ parent }: { parent: string }) {
     setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [] } satisfies DocAct));
     // (the menu's commands: a field's of its properties where one has the keys, else the document's)
     const menu = w.listen<string>("menu", ({ payload: id }) => {
-      const el = document.activeElement, field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+      const field = textField(); // (a text field's: not a colour's, a box's to tick)
       if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
       if (field && id === "select-all") return field.select();
       if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
