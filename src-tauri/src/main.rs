@@ -1581,7 +1581,9 @@ fn quit_waiting(window: tauri::Window) {
     }
 }
 
-/// The window menu commands go to: the focused one, else the one focused last, else any.
+/// The document in front: the focused window's (a plot's or a 3D view's window of its own: its
+/// document's), else the one focused last's, else any; where a new window goes, whom Quit asks first,
+/// the menu's state. The menu's commands go by `focused_window` (`on_menu`).
 fn focused(app: &tauri::AppHandle) -> Option<String> {
     // (a document's plot or 3D view in a window of its own: the document's; its linear analysis's not,
     // which has fields of its own to undo, select all, paste in)

@@ -436,14 +436,20 @@ export async function movePart(inst: string, at: (r: number[]) => number[]): Pro
   // (there already, as mostly: no wait, which a look coming meanwhile would take the part's nudge in)
   const probe: Item = { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} };
   if (!defOf(get().lib, probe)) await loadSymbols([probe], undefined, { mo: true }).catch(() => {});
-  const { items, lib } = get(), m = mountOf(items, inst);
-  if ("why" in m) return m.why;
-  const out = placedAt(items, inst, at("by" in m ? m.r : [0, 0, 0]), lib);
-  if (typeof out === "string") return out;
-  // (where it is already, to the micrometre: nothing edited, no look to wait for)
-  if (JSON.stringify(out) === JSON.stringify(items)) return void set({ nudge: null }), null;
-  commit(out, [out.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst)]);
-  return null;
+  // (nothing edited, for whatever reason, a fault among them: no nudge left waiting for a look that does not come)
+  const none = (why: string | null) => (set({ nudge: null }), why);
+  try {
+    const { items, lib } = get(), m = mountOf(items, inst);
+    if ("why" in m) return none(m.why);
+    const out = placedAt(items, inst, at("by" in m ? m.r : [0, 0, 0]), lib);
+    if (typeof out === "string") return none(out);
+    // (where it is already, to the micrometre: nothing edited, no look to wait for)
+    if (JSON.stringify(out) === JSON.stringify(items)) return none(null);
+    commit(out, [out.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst)]);
+    return null;
+  } catch (e) {
+    return none(String(e));
+  }
 }
 
 /** Where this window's edits go instead of its own document (the 3D view's window of its own: to
