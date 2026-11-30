@@ -10,6 +10,10 @@ import { ALL_FORMATS, BufferSource, BufferTarget, CanvasSource, canEncodeVideo, 
 /** What the 3D view lends an export: its scene posed at a run's time, drawn at a size, its meshes
  *  (named for a glTF's nodes), and put back as it was when done. */
 export interface Scene3D {
+  /** Its parts made (an OpenSCAD part's mesh built), a minute at most: those that are not then. */
+  whole(): Promise<string[]>;
+  /** The view's camera as it is. */
+  camera(): THREE.PerspectiveCamera;
   at(t: number): Promise<void>;
   draw(w: number, h: number): HTMLCanvasElement;
   meshes(): { name: string; mesh: THREE.Mesh }[];
@@ -38,6 +42,8 @@ export function nodeNames(names: string[]) {
 export async function exportMp4(s: Scene3D, a: Ask, said: (k: number, n: number) => void): Promise<{ bytes: ArrayBuffer; frames: number }> {
   const w = Math.max(2, a.w & ~1), h = Math.max(2, a.h & ~1), times = frameTimes(a.from, a.to, a.fps);
   if (!(await canEncodeVideo("avc", { width: w, height: h }))) throw new Error(`this system's webview cannot encode H.264 video of ${w} × ${h}`);
+  const missing = await s.whole();
+  if (missing.length) throw new Error(`${missing.join(", ")}: not made yet, after a minute; export when the view has drawn ${missing.length > 1 ? "them" : "it"}`);
   const target = new BufferTarget(), out = new Output({ format: new Mp4OutputFormat(), target });
   try {
     const src = new CanvasSource(s.draw(w, h), { codec: "avc", bitrate: QUALITY_HIGH });
@@ -77,6 +83,9 @@ const LOOKS = 8;
  *  stretches, a colour, an opacity): a node for each look, shown (scaled 0 else) at the frames it has it;
  *  more looks than a glTF's nodes sensibly hold: as at its start, said (`changes`). */
 export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number) => void): Promise<{ bytes: ArrayBuffer; times: number[]; nodes: Node[]; poses: Poses; lookAt: number[][]; changes: string[] }> {
+  // (its parts made first: one still being built would be none of the scene's nodes)
+  const missing = await s.whole();
+  if (missing.length) throw new Error(`${missing.join(", ")}: not made yet, after a minute; export when the view has drawn ${missing.length > 1 ? "them" : "it"}`);
   const times = frameTimes(a.from, a.to, a.fps), parts = s.meshes(), poses: Poses = parts.map(() => []);
   const seen: { geometry: THREE.BufferGeometry; color: THREE.Color; opacity: number; m: THREE.MeshStandardMaterial }[][] = parts.map(() => []), lookAt: number[][] = parts.map(() => []);
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -99,6 +108,10 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   const wanted = parts.flatMap(({ name }, i) => seen[i].map((_, l) => ({ name: seen[i].length > 1 ? `${name}_look${l + 1}` : name, part: i, look: l })));
   const nodes: Node[] = ((ns) => wanted.map((w, k) => ({ ...w, name: ns[k] })))(nodeNames(wanted.map((w) => w.name)));
   const root = new THREE.Scene(), rel = times.map((t) => t - a.from), tracks: THREE.KeyframeTrack[] = [];
+  // (the view's camera as it is, a glTF's camera of its own: a 3D program opens it so)
+  const camera = s.camera().clone();
+  camera.name = "view";
+  root.add(camera);
   for (const { name, part, look } of nodes) {
     const l = seen[part][look], f = poses[part];
     // (its colours per vertex where it has them, an OpenSCAD part's)

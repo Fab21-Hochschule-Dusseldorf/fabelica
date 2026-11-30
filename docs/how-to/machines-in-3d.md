@@ -80,7 +80,7 @@ A run's animation goes out of fabelica as a video or as a 3D scene: right-click 
 - **Frames**: how many a second (10 to 60).
 - **Size** of a video: 1280 × 720, 1920 × 1080, or as the view is.
 
-The camera is the view's as it is now: turn and zoom it first. Each frame is the run at its time, as the playback shows it.
+The camera is the view's as it is now: turn and zoom it first (a glTF has it as its camera, *view*). Each frame is the run at its time, as the playback shows it; a part whose OpenSCAD look is still being made is waited for.
 
 After writing, fabelica reads the file back and checks it. For a video it compares the frames and the length; for a glTF it plays the animation and compares each part's pose at each frame with what the view drew. The result shows below the button, for example *checked: … as drawn, to 0.00006 mm*.
 

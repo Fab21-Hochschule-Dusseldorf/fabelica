@@ -461,7 +461,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string };
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -661,7 +661,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       });
       void scadPart(p.scad, p.defines).then((r) => {
         if (!on) return;
-        if (!r.off) return failed(p, r.error);
+        if (!r.off) return void mine.forEach((s) => (s.dead = true)), failed(p, r.error);
         if (r.warn) say(`${at(p.inst, p.frame)}: ${r.warn}`);
         const { pos, col } = parseOff(r.off), g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -692,7 +692,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         }
         tintAll();
         dirty = true;
-      }).catch((x) => on && failed(p, x));
+      }).catch((x) => on && (mine.forEach((s) => (s.dead = true)), failed(p, x)));
     });
     // (its size again: the camera on all once more, unless moved by hand; one of no size framed then)
     let reframe = () => {};
@@ -908,6 +908,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // following what its poses show; drawn at a size, one pixel a pixel; as it was again when done)
     let lent: { byHand: boolean } | null = null;
     exporter.current = {
+      async whole() {
+        // (one whose look failed: none to wait for, drawn as the view draws it, its bodies)
+        const making = () => shown.filter((s) => !s.ready && !s.dead);
+        for (let k = 0; k < 600 && making().length; k++) await new Promise((r) => setTimeout(r, 100));
+        return [...new Set(making().map((s) => s.inst || "a part"))];
+      },
+      camera: () => camera,
       async at(t) {
         if (!lent) (lent = { byHand }), (byHand = true);
         atRef.current = t;
