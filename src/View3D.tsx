@@ -556,10 +556,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if ("why" in m) return;
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
         // (its place and its holder's axes, all of them: none assumed, a move would go along others)
-        if (!on || me !== askedFor || v.some((x) => x == null || !Number.isFinite(x))) return;
+        // (its holder's axes read, or a World's, a Fixed's, which turn nothing, where its run has them not)
+        const held = st.items.find((x) => x.t === "sym" && x.attrs.InstName === m.holder), T = v.slice(3).map((x) => x ?? NaN);
+        const axes = T.every(Number.isFinite) ? T : held?.t === "sym" && /(^|\.)(World|Fixed)$/.test(held.sym) ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : null;
+        if (!on || me !== askedFor || !axes || v.slice(0, 3).some((x) => x == null || !Number.isFinite(x))) return;
         anchor.position.set(v[0]!, v[1]!, v[2]!);
         anchor.updateMatrixWorld();
-        grip = { inst, r: "by" in m ? m.r : [0, 0, 0], frame: m.frame, moving: [...movingWith(st.items, inst, m)], start: anchor.position.clone(), T: v.slice(3).map((x) => x ?? NaN) };
+        grip = { inst, r: "by" in m ? m.r : [0, 0, 0], frame: m.frame, moving: [...movingWith(st.items, inst, m)], start: anchor.position.clone(), T: axes };
         tc.attach(anchor);
         dirty = true;
       });
@@ -870,7 +873,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     tintAll();
     renderer.setAnimationLoop(() => {
       // (nothing to ask for, every part failed: not the run's records locked for it once a frame)
-      if (!asking && shown.length && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
+      // (not of a look kept from before, being made anew: its run may be let go meanwhile; drawn as it was)
+      if (!asking && shown.length && !stale.current && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
       controls.update();
       if (dirty) (dirty = false), renderer.render(scene, camera);
     });

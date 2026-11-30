@@ -1199,8 +1199,14 @@ impl MoLib {
                     if ty.is_some_and(|t| !t.enum_literals.is_empty()) {
                         d.enums.push(name.clone());
                     }
-                    // (an Integer, or a type of one, `type Count = Integer(min = 1)`)
-                    if comp.type_name.to_string() == "Integer" || ty.is_some_and(|t| t.extends.first().is_some_and(|e| e.base_name.to_string() == "Integer")) {
+                    // (an Integer, or a type of one, `type Count = Integer(min = 1)`, of one of those …)
+                    let (mut t, mut int) = (ty, comp.type_name.to_string() == "Integer");
+                    for _ in 0..8 {
+                        let Some(base) = t.filter(|_| !int).and_then(|c| c.extends.first()).map(|e| e.base_name.to_string()) else { break };
+                        int = base == "Integer";
+                        t = self.resolve(q, &base).and_then(|b| self.find(&b));
+                    }
+                    if int {
                         d.ints.push(name.clone());
                     }
                 }

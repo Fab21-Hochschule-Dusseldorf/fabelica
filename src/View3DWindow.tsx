@@ -42,11 +42,9 @@ export function useView3dOut() {
     // kept the keys while that window was in front)
     const menu = me.listen<string>("3d:menu", ({ payload }) => {
       // (a field with an edit half typed: that edit left, as Escape leaves it, not taken by leaving it)
-      const field = textField(), go = () => void emitTo(me.label, "menu", payload);
-      if (!field) return go();
-      // (left once its Escape has been taken, which React does after this event)
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      setTimeout(() => (field.blur(), go()));
+      // (a field left first, which takes its edit as leaving a field does: the command then the document's)
+      textField()?.blur();
+      void emitTo(me.label, "menu", payload);
     });
     // (its look made here, where the document is: what went wrong answered)
     const look = me.listen<LookAct & { id: string }>("3d:look", ({ payload: a }) => void makeLookOn(a).then((err) => emitTo(to, "3d:looked", { id: a.id, err })));

@@ -108,7 +108,8 @@ export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why:
   const { worlds, links, loose } = frameLinks(items);
   // (a FixedTranslation's: what is on its frame_b, not back across its frame_a; itself not moved, its r longer)
   const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
-  const direct = q ? ends(`${q}.frame_b`) : [inst], back = q ? ends(`${q}.frame_a`) : [m.holder];
+  // (a force, a sensor, a look on it: not moved for being there; along below where all its frames are on moving parts)
+  const direct = (q ? ends(`${q}.frame_b`) : [inst]).filter((c) => !loose.has(c)), back = q ? ends(`${q}.frame_a`) : [m.holder];
   // (what is held from the world's side too, without the part or its FixedTranslation: fixed, a sibling on its
   // frame_b among them; the part itself moves)
   const fixed = reach(links, [...back, ...worlds], new Set([inst, q]));
@@ -130,7 +131,7 @@ export function startFault(err: string, items: Item[]): { named: string[]; fixin
   const parts = items.flatMap((i) => (i.t === "sym" && i.attrs.InstName ? [[i.attrs.InstName, i.attrs.Modifiers ?? ""] as const] : []));
   // (as a message names a part: by a variable of it, `axis.slide.s`, `cells[2]`, or the part quoted; not a
   // word of its prose that a part is called too, `row=2`)
-  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}[.[]|[\`'"]${escRe(n)}[\`'"]`).test(err)).map(([n]) => n);
+  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}(\\.(?=[A-Za-z_])|\\[)|[\`'"]${escRe(n)}[\`'"]`).test(err)).map(([n]) => n);
   const surplus = /surplus|consistency check/i.test(err);
   return { named, fixing: surplus ? parts.filter(([n, m]) => !named.includes(n) && /\bfixed\s*=\s*true\b/.test(m)).map(([n]) => n) : [], start: surplus || /initiali[sz]|initial (variable|value|equation)|residual/i.test(err) };
 }
