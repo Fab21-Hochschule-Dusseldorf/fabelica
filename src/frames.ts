@@ -266,6 +266,8 @@ export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslS
   const str = (k: string) => (top ? new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*"([^"]*)"\\s*(?:,|\\)|$)`).exec(top.mods)?.[1] : undefined);
   const num = (k: string) => (top ? Number(new RegExp(`(?:^|[,(\\s])${k}\\s*=\\s*([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)\\s*(?:,|\\)|$)`).exec(top.mods)?.[1] ?? NaN) : NaN);
   const own = top && OWN_SHAPE.find(([re, s]) => re.test(top.cls) && s === sub);
+  // (a shapeType set by an expression, a parameter's: the class's default stands in, said)
+  if (own && str("shapeType") === undefined && /(?:^|[,(\s])shapeType\s*=/.test(top.mods)) return { ...ofType(own[2], num("extra")), unknown: /(?:^|[,(\s])shapeType\s*=\s*([^,)]*)/.exec(top.mods)![1].trim() };
   if (own) return ofType(str("shapeType") ?? own[2], num("extra"));
   if (top && /\.Parts\.BodyBox$/.test(top.cls) && sub === "frameTranslation.shape") return ofType("box");
   // (a BodyCylinder: a pipe, its hole innerDiameter, its diameter the run's width (MSL's default its length
@@ -373,11 +375,15 @@ export function modParts(m: string): { args: string; tail: string } {
 
 /** The triangles of an ASCII DXF file's 3DFACEs (MSL's external shapes: in metres, in the shape's
  *  frame), their corners one after another; a quad as two triangles, a triangle's fourth corner its
- *  third. Its other entities are not read. */
+ *  third. Its other entities, and its blocks, are not read. */
 export function dxfFaces(text: string): Float32Array {
   const lines = text.split(/\r?\n/).map((l) => l.trim()), out: number[] = [];
+  // (the ENTITIES section's: a BLOCKS section's are in their block's coordinates, placed by INSERTs, not read)
+  let entities = false;
   for (let i = 0; i + 1 < lines.length; i += 2) {
-    if (lines[i] !== "0" || lines[i + 1] !== "3DFACE") continue;
+    if (lines[i] === "0" && lines[i + 1] === "SECTION") entities = lines[i + 2] === "2" && lines[i + 3] === "ENTITIES";
+    if (lines[i] === "0" && lines[i + 1] === "ENDSEC") entities = false;
+    if (!entities || lines[i] !== "0" || lines[i + 1] !== "3DFACE") continue;
     // (group codes 10-13, 20-23, 30-33: the corners' x, y, z)
     const c: number[] = new Array(12).fill(NaN);
     let j = i + 2;

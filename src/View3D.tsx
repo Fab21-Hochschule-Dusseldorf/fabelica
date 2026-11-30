@@ -125,6 +125,8 @@ export type Preview3D = { id: number; names: string[]; shapes: NonNullable<Sim["
 const PREFIX = "it.", bare = (n: string) => (n.startsWith(PREFIX) ? n.slice(PREFIX.length) : n === "it" ? "" : n);
 
 const shapeFiles = new Map<string, { at: number; bytes: Promise<ArrayBuffer> }>();
+/** The files' bytes of more than a minute ago dropped (a view closed: a minute after). */
+const pruneShapeFiles = () => ((now) => shapeFiles.forEach((f, k) => now - f.at >= 60_000 && shapeFiles.delete(k)))(Date.now());
 /** An external shape's file (MSL's shapeType `modelica://…`, `file:///…`) as a geometry: STL (binary or
  *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's). The folder and libraries of the
  *  document's to find a `modelica://` one in. */
@@ -135,8 +137,9 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
   const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
   if (got !== was?.bytes) {
-    for (const [k, f] of shapeFiles) if (now - f.at >= 60_000) shapeFiles.delete(k);
+    pruneShapeFiles();
     shapeFiles.set(key, { at: now, bytes: got });
+    setTimeout(pruneShapeFiles, 61_000);
   }
   const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
   // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
@@ -705,6 +708,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const makeLook = async () => {
       const st = useS.getState(), owners = lookOwners();
       const of = (b: { name: string }) => msl.filter((x) => inside(x.name, b.name));
+      // (a CAD file's shape: none in a look of OpenSCAD's, which would leave it out of the view once made)
+      const cad = owners.flatMap((b) => of(b).filter((x) => x.kind === "file").map((x) => x.name));
+      if (cad.length) return say(`Its look not made: ${cad.join(", ")} ${cad.length > 1 ? "are" : "is"} drawn from a CAD file, which a look of OpenSCAD cannot hold yet; the model's MultiBody looks draw it as it is.`);
       const v = await pick(owners.flatMap((b) => [...frameNames(`${b.name}.frame_a`), ...of(b).flatMap((x) => mslShapeNames(x.name))]), atRef.current);
       // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
       if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");

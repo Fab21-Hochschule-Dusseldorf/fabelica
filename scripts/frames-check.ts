@@ -151,6 +151,9 @@ assert.deepEqual(["piston.shape1", "ratio.shape1", "tips[2].vis", "rod.frameTran
 assert.equal(mslKind("rod.frameTranslation.shape", (i) => more[i]).inner, 0.08, "a BodyCylinder's hole in metres: its share of the run's width");
 assert.deepEqual(mslKind("sd.shape", () => ({ cls: `${MB}Forces.SpringDamperParallel`, mods: "c = 1, d = 1, numberOfWindings = 4" })), { kind: "spring", extra: 4 });
 assert.deepEqual([mslKind("ss.shape", () => ({ cls: `${MB}Forces.SpringDamperSeries`, mods: "" })).kind, mslKind("ground.shape", () => ({ cls: `${MB}Parts.Fixed`, mods: 'shapeType = "box"' })).kind], ["spring", "box"]);
+assert.deepEqual(mslKind("v.vis", () => ({ cls: `${MB}Visualizers.FixedShape`, mods: "shapeType = partShape, length = 1" })), { kind: "box", extra: 0, unknown: "partShape" }, "a shapeType set by an expression: its default, said");
+// (a DXF's blocks not read: only its ENTITIES section's faces)
+assert.equal(dxfFaces(["0", "SECTION", "2", "BLOCKS", "0", "3DFACE", "10", "9", "20", "9", "30", "9", "11", "8", "21", "9", "31", "9", "12", "9", "22", "8", "32", "9", "0", "ENDSEC", "0", "EOF"].join("\n")).length, 0);
 // a DXF file's 3DFACEs: a triangle (its fourth corner its third) and a quad, as two triangles; other entities not
 const dxf = ["0", "SECTION", "2", "ENTITIES", "0", "3DFACE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "1", "21", "0", "31", "0", "12", "0", "22", "1", "32", "0", "13", "0", "23", "1", "33", "0",
   "0", "LINE", "10", "5", "20", "5", "30", "5", "11", "6", "21", "6", "31", "6",
