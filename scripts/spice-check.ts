@@ -435,6 +435,9 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   assert.deepEqual(names("valv", ["Fabelica.Process.Valves.ControlValve"]).slice(0, 2), ["Valve", "ValveLinear"], "the name's start before what was used last");
   assert.deepEqual(names("", ["Fabelica.Process.Pumps.Pump", "gone.Class"]), ["Pump"], "no words: those used last that are there");
   assert.deepEqual(rememberName(["a", "b", "c"], "b", 2), ["b", "a"]);
+  // the common MultiBody parts ranked as the Fabelica library's: before the MSL's others of the same name
+  const springs: MoClass[] = [["Modelica.Mechanics.Translational.Components.Spring", "Linear 1D translational spring", "model"], ["Modelica.Mechanics.MultiBody.Forces.Spring", "Linear translational spring with optional mass", "model"]];
+  assert.deepEqual(rankClasses("spring", springs).map((c) => c[0]), ["Modelica.Mechanics.MultiBody.Forces.Spring", "Modelica.Mechanics.Translational.Components.Spring"]);
 }
 
 // an enumeration's literal in an icon's expression: told by its type's name
@@ -456,6 +459,8 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   assert.equal(evalMo(parseMo("scheme == ReactionScheme.AB_C")!, get), 1, "compared with its literal, whatever its type is called");
   assert.equal(evalMo(parseMo("scheme <> ReactionScheme.AB_C")!, get), 0);
   assert.equal(evalMo(parseMo("k == Other.thing")!, get), undefined, "a number against a name without a value: none");
+  // (a modifier with modifiers of its own, as OMEdit writes a display unit: its value all the same)
+  assert.equal(paramsOf(part("k(displayUnit = \"mm\") = 3"), def)("k"), 3);
 }
 
 // the lookup tables' icons: the curve from the parameters, the point it is at from the run, by the

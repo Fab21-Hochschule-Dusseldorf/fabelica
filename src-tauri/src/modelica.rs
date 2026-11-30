@@ -50,9 +50,25 @@ const K: f64 = 8.0;
 /// The bundled process library.
 pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
+/// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
+/// of its Handling parts.
+pub const FABELICA_RESOURCES: [(&str, &str); 6] = [
+    ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
+    ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cylinder.scad")),
+    ("Resources/Handling/Swivel.scad", include_str!("../modelica/Fabelica/Resources/Handling/Swivel.scad")),
+    ("Resources/Handling/Gripper.scad", include_str!("../modelica/Fabelica/Resources/Handling/Gripper.scad")),
+    ("Resources/Handling/LinearAxis.scad", include_str!("../modelica/Fabelica/Resources/Handling/LinearAxis.scad")),
+    ("Resources/Handling/RotaryTable.scad", include_str!("../modelica/Fabelica/Resources/Handling/RotaryTable.scad")),
+];
+
+/// The bundled library's files, package.mo first, by their paths in its folder.
+pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    std::iter::once(("package.mo", FABELICA_LIB)).chain(FABELICA_RESOURCES)
+}
+
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 40] = [
+pub const EXAMPLES: [(&str, &str); 42] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -93,14 +109,17 @@ pub const EXAMPLES: [(&str, &str); 40] = [
     ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
     ("InvertedPendulum", include_str!("../../examples/InvertedPendulum.mo")),
     ("LevelControlAnalogFilter", include_str!("../../examples/LevelControlAnalogFilter.mo")),
+    ("PickAndPlace", include_str!("../../examples/PickAndPlace.mo")),
+    ("IndexingStation", include_str!("../../examples/IndexingStation.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
 /// opens in: its SPICE blocks' schematics (a block is a schematic of the diagram's folder), its
 /// project's settings (a learned controller's training task).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 2] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 3] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
+    ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

@@ -4,7 +4,7 @@ fabelica comes with 40 examples, each a small Modelica diagram that runs as it o
 
 **Open one in the app** from the start page: a new window (++cmd+n++) has them under **Fabelica**, by theme (click a theme to open it, or type into the filter above). It opens as an unsaved diagram; its first save asks where.
 
-**The libraries' examples are there too:** under **Modelica** the Modelica Standard Library's, about 530 of them, and under its name each [library of yours](../how-to/modelica-libraries.md) that has a package `Examples`. They are the models in such a package that have an experiment, by the package that holds it (*Electrical.Analog › ChuaCircuit*). One opens as **Open class** opens a class: its own file, or a copy of its text where it shares a file with others. Not every one of the MSL's runs in fabelica yet. Every example has its inputs at the edge of the diagram, with start values, so it runs as it is; in **Real time** you change them in the **Signals** tab, as a PLC would (see [Operate a plant by hand](../how-to/operate-by-hand.md)), and in **Design** you change a part's parameters in its properties.
+**The libraries' examples are there too:** under **Modelica** the Modelica Standard Library's, about 530 of them, and under its name each [library of yours](../how-to/modelica-libraries.md) that has a package `Examples`. They are the models in such a package that have an experiment, by the package that holds it (*Electrical.Analog › ChuaCircuit*). One opens as **Open class** opens a class: its own file, or a copy of its text where it shares a file with others. A library's circuits are there as well: the `.asc` files in a folder `Examples` of it (*lectures › HSD.EI.PLT › RC.asc*), each opened as its file; one of a library installed from GitHub is kept as downloaded, **Save As…** makes a copy of your own. Not every one of the MSL's runs in fabelica yet. Every example has its inputs at the edge of the diagram, with start values, so it runs as it is; in **Real time** you change them in the **Signals** tab, as a PLC would (see [Operate a plant by hand](../how-to/operate-by-hand.md)), and in **Design** you change a part's parameters in its properties.
 
 **Download one** from its entry: a `.mo` file that fabelica opens as it is. It is plain Modelica: another tool reads it with the Modelica Standard Library 4.1.0 and the Fabelica library, which fabelica's source has in `src-tauri/modelica/Fabelica/package.mo`.
 
@@ -92,3 +92,10 @@ Between a measured value and its controller.
 Bodies moved by a drive.
 
 - [**Inverted pendulum on a cart**](mechanics.md#invertedpendulum) (`InvertedPendulum`): a MultiBody pendulum swung up by its energy, caught by a state feedback and held upright by a LinearMPC.
+
+## Stations in 3D
+
+Handling parts in a station, watched in the 3D view.
+
+- [**Pick and place by a step chain**](stations-in-3d.md#pickandplace) (`PickAndPlace`): a swivel arm with a cylinder and a gripper between two conveyors, run by a step chain.
+- [**An indexing station: a rotary table on a linear axis**](stations-in-3d.md#indexingstation) (`IndexingStation`): a servo axis carries a rotary table out and back, the table turns between, run by a step chain.

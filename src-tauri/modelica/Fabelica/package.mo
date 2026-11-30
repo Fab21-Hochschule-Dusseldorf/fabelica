@@ -1,4 +1,4 @@
-package Fabelica "Library for virtual commissioning in five fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+package Fabelica "Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station's moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
     connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -4834,6 +4834,174 @@ of the modeller. Increase nPorts to add an additional port.
       end MLPController;
     end Learned;
   end Automation;
+
+  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
+    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
+      parameter Real Length(unit = "mm") = 1000 "Length";
+      parameter Real Width(unit = "mm") = 100 "Belt width";
+      parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
+      parameter Real Speed(unit = "mm/s") = 100 "Belt speed";
+      Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real Travel(unit = "mm", start = 0) "How far its belt has moved";
+    equation
+      der(Travel) = if Run then Speed else 0;
+      // (a look, as Visualizers.FixedShape: no force, no torque)
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Conveyor.scad", up = {0, 0, 1})));
+    end Conveyor;
+
+    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Stroke(unit = "mm") = 100 "Stroke";
+      parameter Real Bore(unit = "mm") = 32 "Bore: the piston's diameter";
+      parameter Real RodDiameter(unit = "mm") = 12 "Rod diameter";
+      parameter Real TExtend(unit = "s") = 0.5 "Time to run out";
+      parameter Real TRetract(unit = "s") = 0.5 "Time to run in";
+      Interfaces.BooleanInput Extend "1: out, 0: in (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsExtended "End switch: out" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsRetracted "End switch: in" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its housing's back; its axis along x" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "Its rod's end" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Travel(unit = "mm", start = 0) "The rod's travel: 0 in, Stroke out";
+      Modelica.Mechanics.MultiBody.Parts.Body rod(m = 7850*Modelica.Constants.pi/4*(RodDiameter/1000)^2*(Housing + RodOut)/1000, r_CM = {(Housing + RodOut)/2000, 0, 0}) "Its rod and piston, moving: their mass (steel; the 3D view works it out of its look)";
+    protected
+      parameter Real Housing(unit = "mm") = Stroke + 0.5*Bore + 44 "Housing length";
+      parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end";
+    equation
+      der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
+      drive.s_ref = Travel/1000;
+      IsExtended = Travel >= Stroke - 0.01;
+      IsRetracted = Travel <= 0.01;
+      connect(frame_a, slide.frame_a);
+      connect(slide.frame_b, rod.frame_a);
+      connect(slide.frame_b, tip.frame_a);
+      connect(tip.frame_b, frame_b);
+      connect(drive.flange, slide.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-74, 30}, {-68, -30}}, {{-74 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -30}}), lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-68, 5}, {30, -5}}, {{-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 5}, {30 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -5}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-80, -34}, {80, -56}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Cylinder.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)}, up = {0, 0, 1})));
+    end Cylinder;
+
+    model Swivel "Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Angle(unit = "deg") = 180 "Turned by, counterclockwise from above (below 0: clockwise)";
+      parameter Real Reach(unit = "mm") = 200 "The arm's length: its axis to frame_b";
+      parameter Real Height(unit = "mm") = 400 "The arm above frame_a";
+      parameter Real TTurn(unit = "s") = 1 "Time to turn, either way";
+      Interfaces.BooleanInput Turn "1: turn by Angle, 0: back (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsTurned "End switch: turned by Angle" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsHome "End switch: back" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The column's foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The arm's end, turned with it; its x down" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Turned(unit = "deg", start = 0) "Its angle: 0 back, Angle turned";
+      Modelica.Mechanics.MultiBody.Parts.Body arm(m = 2.4*Reach/1000, r_CM = {Reach/2000, 0, 0.01}) "Its arm: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) "Up to its drive";
+      Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
+      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the arm at Turned";
+      Modelica.Mechanics.MultiBody.Parts.FixedRotation reach(r = {Reach/1000, 0, 0}, n = {0, 1, 0}, angle = 90, animation = false) "Out to the arm's end, turned so that its x points down";
+    equation
+      der(Turned) = if Turn and Turned*sign(Angle) < abs(Angle) then Angle/max(TTurn, 0.01) elseif not Turn and Turned*sign(Angle) > 0 then -Angle/max(TTurn, 0.01) else 0;
+      drive.phi_ref = Turned*Modelica.Constants.pi/180;
+      IsTurned = Turned*sign(Angle) >= abs(Angle) - 0.01;
+      IsHome = Turned*sign(Angle) <= 0.01;
+      connect(frame_a, column.frame_a);
+      connect(column.frame_b, joint.frame_a);
+      connect(joint.frame_b, arm.frame_a);
+      connect(joint.frame_b, reach.frame_a);
+      connect(reach.frame_b, frame_b);
+      connect(drive.flange, joint.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-50, 30}, {10, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-20, 0}, {70, 0}}, color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = {{62, 8}, {78, -8}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-38, 36}, {-20, 44}, {0, 36}}, color = {63, 63, 70}), Polygon(points = {{4, 32}, {-8, 34}, {-2, 42}, {4, 32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{20, 50}, {98, 28}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Swivel.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "arm.frame_a", frame = "arm.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end Swivel;
+
+    model Gripper "Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's); it holds nothing yet"
+      parameter Real Stroke(unit = "mm") = 10 "Each jaw's travel";
+      parameter Real Gap(unit = "mm") = 20 "The jaws' gap, closed";
+      parameter Real T(unit = "s") = 0.2 "Time to close, and to open";
+      Interfaces.BooleanInput Close "1: close, 0: open (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsClosed "End switch: closed" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsOpen "End switch: open" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its flange; its axis along x" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real Opening(unit = "mm", start = Stroke) "Each jaw's way from closed: 0 closed, Stroke open";
+      Modelica.Mechanics.MultiBody.Parts.Body jaw1(m = 0.05, r_CM = {0.06, 0.005, 0}) "Its jaw along +y: its mass";
+      Modelica.Mechanics.MultiBody.Parts.Body jaw2(m = 0.05, r_CM = {0.06, -0.005, 0}) "Its jaw along -y: its mass";
+    protected
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide1(useAxisFlange = true, n = {0, 1, 0}) "Jaw 1's guide";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide2(useAxisFlange = true, n = {0, -1, 0}) "Jaw 2's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds both jaws at Opening";
+    equation
+      der(Opening) = if Close and Opening > 0 then -Stroke/max(T, 0.01) elseif not Close and Opening < Stroke then Stroke/max(T, 0.01) else 0;
+      drive.s_ref = (Gap/2 + Opening)/1000;
+      IsClosed = Opening <= 0.01;
+      IsOpen = Opening >= Stroke - 0.01;
+      connect(frame_a, slide1.frame_a);
+      connect(frame_a, slide2.frame_a);
+      connect(slide1.frame_b, jaw1.frame_a);
+      connect(slide2.frame_b, jaw2.frame_a);
+      connect(drive.flange, slide1.axis);
+      connect(drive.flange, slide2.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 50}, {-10, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, 45}, {60, 30}}, {{-10, 20 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, 5 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, -30}, {60, -45}}, {{-10, -5 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, -20 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Gripper.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "jaw1.frame_a", frame = "jaw1.frame_a"), Part(name = "jaw2.frame_a", frame = "jaw2.frame_a")}, up = {0, 0, 1})));
+    end Gripper;
+
+    model LinearAxis "Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Stroke(unit = "mm") = 500 "The carriage's travel";
+      parameter Real Speed(unit = "mm/s") = 250 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      parameter Real Height(unit = "mm") = 60 "The carriage's top above frame_a";
+      Interfaces.RealInput Target(unit = "mm") "Where the carriage goes, 0 to Stroke (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.5 mm of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Position(unit = "mm") "Where the carriage is" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The rail's start; its axis along x, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The carriage's top, moving with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Travel(unit = "mm", start = 0) "The carriage's way from the rail's start";
+      Modelica.Mechanics.MultiBody.Parts.Body carriage(m = 1, r_CM = {0.04, 0, (Height - 10)/1000}) "Its carriage: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "Its carriage's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the carriage at Travel";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) "Up to the carriage's top, its middle";
+    equation
+      der(Travel) = max(-Speed, min(Speed, (min(Stroke, max(0, Target)) - Travel)/max(TSettle, 0.001)));
+      Position = Travel;
+      drive.s_ref = Travel/1000;
+      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;
+      connect(frame_a, slide.frame_a);
+      connect(slide.frame_b, carriage.frame_a);
+      connect(slide.frame_b, top.frame_a);
+      connect(top.frame_b, frame_b);
+      connect(drive.flange, slide.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end LinearAxis;
+
+    model RotaryTable "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Diameter(unit = "mm") = 300 "The plate's diameter";
+      parameter Real Height(unit = "mm") = 120 "The plate's top above frame_a";
+      parameter Real Speed(unit = "deg/s") = 90 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      Interfaces.RealInput Target(unit = "deg") "Where the plate turns to, counterclockwise from above (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.1 deg of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Angle(unit = "deg") "Where the plate is turned" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The plate's top, turning with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Turned(unit = "deg", start = 0) "The plate's angle";
+      Modelica.Mechanics.MultiBody.Parts.Body plate(m = 1, r_CM = {0, 0, -0.01}) "Its plate: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) "Up to the plate's top";
+      Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
+      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the plate at Turned";
+    equation
+      der(Turned) = max(-Speed, min(Speed, (Target - Turned)/max(TSettle, 0.001)));
+      Angle = Turned;
+      drive.phi_ref = Turned*Modelica.Constants.pi/180;
+      InPosition = abs(Target - Turned) < 0.1;
+      connect(frame_a, column.frame_a);
+      connect(column.frame_b, joint.frame_a);
+      connect(joint.frame_b, plate.frame_a);
+      connect(joint.frame_b, frame_b);
+      connect(drive.flange, joint.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end RotaryTable;
+  end Handling;
 
   package Previews "The component library's short experiments, one per part (Previews.<its class>): not parts to place"
     model Valve "Opening characteristic: Kv over the position at 1 bar, each characteristic"

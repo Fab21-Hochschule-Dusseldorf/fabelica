@@ -9,11 +9,12 @@ const NODE = "cursor-pointer select-none text-[11px] font-medium text-text-terti
 /** The start page's examples as a tree, the way the MSL keeps them: fabelica's by theme, the
  *  circuits, then each library's (the MSL's, the user's) by the package that holds its `Examples`;
  *  a filter over all of them. `builtIn`: fabelica's examples by theme, "Circuits" among them. */
-export function ExampleTree({ builtIn, openBuiltIn, openClass }: { builtIn: [string, [string, string][]][]; openBuiltIn: (name: string) => void; openClass: (name: string) => void }) {
+export function ExampleTree({ builtIn, openBuiltIn, openClass, openPath }: { builtIn: [string, [string, string][]][]; openBuiltIn: (name: string) => void; openClass: (name: string) => void; openPath: (path: string) => void }) {
   const libraries = useS((s) => s.libraries);
-  const [libs, setLibs] = useState<[string, string][]>([]);
+  // (a library's circuit with its file: `lectures.HSD.EI.PLT.Examples.RC.asc`, opened as that file)
+  const [libs, setLibs] = useState<[string, string, string | null][]>([]);
   const [q, setQ] = useState("");
-  useEffect(() => void invoke<[string, string][]>("mo_examples", { dir: null, libraries }).then(setLibs).catch(() => {}), [libraries]);
+  useEffect(() => void invoke<[string, string, string | null][]>("mo_examples", { dir: null, libraries }).then(setLibs).catch(() => {}), [libraries]);
 
   const own = ([name, title]: [string, string]): Leaf => ({ label: title || `${name}.asc`, title: title ? name : undefined, mono: !title, open: () => openBuiltIn(name) });
   const tree: [string, [string, Leaf[]][]][] = [
@@ -22,11 +23,11 @@ export function ExampleTree({ builtIn, openBuiltIn, openClass }: { builtIn: [str
   ];
   // (Modelica.Electrical.Analog.Examples.ChuaCircuit: Modelica › Electrical.Analog › ChuaCircuit)
   const byLib = new Map<string, Map<string, Leaf[]>>();
-  for (const [full, desc] of libs) {
+  for (const [full, desc, file] of libs) {
     const segs = full.split("."), i = segs.indexOf("Examples");
     const group = segs.slice(1, i).join(".") || "Examples";
     const groups = byLib.get(segs[0]) ?? new Map<string, Leaf[]>();
-    byLib.set(segs[0], groups.set(group, [...(groups.get(group) ?? []), { label: segs.slice(i + 1).join("."), title: desc ? `${full}: ${desc}` : full, open: () => openClass(full) }]));
+    byLib.set(segs[0], groups.set(group, [...(groups.get(group) ?? []), { label: segs.slice(i + 1).join("."), title: file ?? (desc ? `${full}: ${desc}` : full), mono: !!file, open: () => (file ? openPath(file) : openClass(full)) }]));
   }
   for (const [lib, groups] of byLib) tree.push([lib, [...groups].sort(([a], [b]) => a.localeCompare(b))]);
 

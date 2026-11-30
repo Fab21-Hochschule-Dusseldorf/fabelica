@@ -19,6 +19,7 @@ KIND = {
     "RealInput": "Real input", "RealOutput": "Real output",
     "BooleanInput": "Boolean input", "BooleanOutput": "Boolean output", "IntegerOutput": "Integer output",
     "MeasureOut": "measuring point (out)", "MeasureIn": "measuring point (in)",
+    "Frame_a": "MultiBody frame (a)", "Frame_b": "MultiBody frame (b)",
 }
 
 

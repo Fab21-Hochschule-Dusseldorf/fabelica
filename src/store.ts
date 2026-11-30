@@ -5,6 +5,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { emitTo } from "@tauri-apps/api/event";
 import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
 import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
+import { mountOf, placedAt, TRANSLATION } from "./place3d";
 import { ANALYSIS, ANY_ANALYSIS, analysisLineIndex, analysisOptions, continuation, parseAnalysis, stripAnalyses, type Analysis, type FftWindow } from "./spice";
 import { rememberName } from "./catalog";
 import type { Check, Problem } from "./problems";
@@ -96,6 +97,22 @@ export interface State {
    *  ones drawn behind, the model's connectors; and the diagram set aside. */
   /** Real time: the components whose faceplates are open over the diagram, in order. */
   faceplates: string[];
+  /** The 3D view beside the diagram (or the plot): a MultiBody run's bodies as they move. */
+  show3d: boolean;
+  /** the 3D view alone, in the diagram's place */
+  only3d: boolean;
+  /** A part being moved by hand (a handle in 3D dragged, its Position scrubbed): `d` from where it is,
+   *  in the axes of `frame` (what holds it); the parts `moving` along drawn so in 3D until its edit's
+   *  look comes. None: none. */
+  nudge: { inst: string; frame: string; d: number[]; moving: string[]; /** its edit made: until its look comes */ done?: boolean; /** `frame`'s R.T where known (a handle's) */ T?: number[] } | null;
+  /** The document's 3D view is in a window of its own: none here to draw a part moved by hand. */
+  view3dOut: boolean;
+  /** The document's 3D view here draws its look at its start as the model is now: a part moved by hand
+   *  drawn on it (not on a look kept from before, being made anew or failed, nor on a run's). */
+  lookOwn: boolean;
+  /** The time cursor of a Modelica run: the plot's cursor A, which the diagram's symbols, the
+   *  faceplates and the 3D view show the run at (null: its latest). Kept by `cursorTime`. */
+  at: number | null;
   /** Signals forced by hand in the run under way (manual mode): connector → value. */
   forced: Record<string, number>;
   /** `ports`: the model's connectors as the icon has them (parts to move, turn, mirror; not to delete) */
@@ -180,6 +197,30 @@ export function showFft(range: [number, number] | null) {
 export const setYAxis = (key: string, y: { log?: boolean; lo?: number; hi?: number }) => setPlot({ y: { ...useS.getState().plot.y, [key]: y } });
 /** "tran:time", "ac:frequency" ... */
 export const plotKind = (sim: Sim | null) => `${sim?.run?.plot.replace(/\d+$/, "") ?? ""}:${sim?.run?.scale ?? ""}`;
+/** A Modelica run's time cursor: the plot's cursor A on its time axis (the spectrum shown: the
+ *  time's A, kept), once the run is over or paused; while it goes, another analysis, a circuit's
+ *  run, Design (no playback there), none: null (its latest). */
+export const cursorTime = (s: Pick<State, "sim" | "mo" | "plot" | "moMode">) =>
+  s.moMode !== "design" && s.mo && (s.mo.done || s.mo.paused) && ownPlot(s) ? timeA(s.plot) : null;
+/** Whether the plot shown is the Modelica run's own, on its time axis. */
+const ownPlot = (s: Pick<State, "sim" | "mo">) => !!s.mo && s.sim?.run?.id === s.mo.id && plotKind(s.sim) === "tran:time";
+/** The plot's cursor A on the time axis (the spectrum shown: the time's, kept for it). */
+export const timeA = (p: PlotView) => (p.fft ? p.fft.time.a : p.a);
+/** Set the plot's cursor A on the time axis (the spectrum shown: the time's, kept for it); as it was, nothing. */
+export function setTimeA(t: number | null) {
+  const p = useS.getState().plot;
+  if (timeA(p) !== t) setPlot(p.fft ? { fft: { ...p.fft, time: { ...p.fft.time, a: t } } } : { a: t });
+}
+/** A document's window: its `at` kept as its plot's cursor moves (a 3D window of its own is sent it).
+ *  A run that starts, pauses, goes on or ends clears the cursor: its latest is what shows then, not a
+ *  time set before (a value read off a trend while it ran); one set after that is the run's then. */
+export const runState = (m: State["mo"]) => (m ? `${m.id}:${m.done ? "end" : m.paused ? "paused" : "on"}` : "");
+export const keepCursorTime = () =>
+  useS.subscribe((s, p) => {
+    if (s.mo && runState(s.mo) !== runState(p.mo) && ownPlot(s)) setTimeA(null);
+    const now = useS.getState(), at = cursorTime(now);
+    if (at !== now.at) useS.setState({ at });
+  });
 
 /** `nodes`: as a client, the node ids of signals the template does not give (name → node id). */
 /** As a client also: a login (`user`, `password`; none: anonymous) and `secure` (signed and encrypted). */
@@ -287,7 +328,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -333,6 +374,8 @@ export const dirOf = (path: string | null) => {
   // a file at a root: "/" and "C:\" (a bare "C:" would be the current directory on that drive)
   return d === "" ? path[0] : /^[a-z]:$/i.test(d) ? `${d}\\` : d;
 };
+/** The open document's folder as a run takes it: none for one not saved yet (an example opened, `unwritten`). */
+export const docDir = () => ((s) => (s.path !== s.unwritten ? dirOf(s.path) : null))(useS.getState());
 /** `p` relative to the open schematic's folder when inside it (as LTspice writes includes). */
 export const relToDoc = (p: string) => {
   const dir = dirOf(useS.getState().path)?.replace(/[\\/]+$/, ""); // (a root's own separator off)
@@ -385,7 +428,46 @@ const symbolItems = (items: Item[]) =>
     return !x ? [] : same ? [it] : [x];
   });
 
+/** Part `inst` moved to `at(r)` from what holds it, in that frame's axes, `r` where it is (`placedAt`):
+ *  one edit, undone as any; what went wrong, else null. Of the model as it is then: another edit made
+ *  meanwhile, its axes kept. */
+export async function movePart(inst: string, at: (r: number[]) => number[]): Promise<string | null> {
+  // (a FixedTranslation to put between: its symbol, for its connections' way)
+  // (there already, as mostly: no wait, which a look coming meanwhile would take the part's nudge in)
+  const probe: Item = { t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} };
+  if (!defOf(get().lib, probe)) await loadSymbols([probe], undefined, { mo: true }).catch(() => {});
+  // (nothing edited, for whatever reason, a fault among them: no nudge left waiting for a look that does not come)
+  // (this part's nudge, or a drag's: not another part's whose edit's look is coming)
+  const none = (why: string | null) => (((n) => n && (n.inst === inst || !n.done) && set({ nudge: null }))(get().nudge), why);
+  try {
+    const { items, lib } = get(), m = mountOf(items, inst);
+    if ("why" in m) return none(m.why);
+    const out = placedAt(items, inst, at("by" in m ? m.r : [0, 0, 0]), lib);
+    if (typeof out === "string") return none(out);
+    // (where it is already, to the micrometre: nothing edited, no look to wait for)
+    if (JSON.stringify(out) === JSON.stringify(items)) return none(null);
+    commit(out, [out.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst)]);
+    return null;
+  } catch (e) {
+    return none(String(e));
+  }
+}
+
+/** Where this window's edits go instead of its own document (the 3D view's window of its own: to
+ *  its document's window, made of the items it has now, `base`). */
+let commitSink: ((base: Item[], items: Item[], sel?: number[]) => void) | null = null;
+export const setCommitSink = (f: typeof commitSink) => void (commitSink = f);
 export function commit(items: Item[], sel?: number[]) {
+  // (here at once too, until the document sends them back: as edited, not as before; made a diagram's
+  // as the document makes them, so that the next edit's `base` is the document's)
+  if (commitSink) {
+    const own = isModelicaDoc(get().path) ? modelicaItems(get().items, items, get().lib) : items;
+    // (what is selected, as `commit` keeps it: by itself, or its part's name, among the items made)
+    const was = (sel ? sel.map((k) => items[k]) : get().sel.map((k) => get().items[k])).filter(Boolean);
+    const ownSel = was.map((x) => own.findIndex((y) => y === x || (x.t === "sym" && y.t === "sym" && x.attrs.InstName === y.attrs.InstName))).filter((k) => k >= 0);
+    commitSink(get().items, own, ownSel);
+    return void set({ items: own, sel: ownSel });
+  }
   const { items: prev, past } = get();
   if (isSymbolDoc(get().path)) {
     // (one place for every way in: placed, pasted, converted, edited)
@@ -447,6 +529,9 @@ async function loadSymbolsNow(items: Item[], dir: string | null, { force = false
   // (in the Icon view: the diagram it is the icon of too)
   const stash = s.icon ? [s.icon.stash.items, ...s.icon.stash.past, ...s.icon.stash.future] : [];
   if (!fresh) for (const its of [s.items, ...s.past, ...s.future, s.diff?.items ?? [], placing, ...stash]) for (const it of its) if (it.t === "sym") names.add(it.sym);
+  // (a diagram's with its 3D view: the FixedTranslation a part moved there may be put on, there at once, its edit made
+  // without a wait)
+  if (mo && s.show3d) names.add(TRANSLATION);
   // (a Modelica diagram's names are its classes first, its project's library folders with them)
   // (a library class's copy: its names as it has them, `Interfaces.FluidPort`, looked up inside it)
   // (and its own text but its components and connections: the classes written inside it, which

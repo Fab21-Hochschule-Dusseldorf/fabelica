@@ -1,3 +1,4 @@
+import type { MoVal } from "./moexpr";
 // Mirrors src-tauri/src/{schematic,ngspice}.rs (serde JSON).
 
 export type Item =
@@ -27,7 +28,9 @@ export interface SymbolDef {
   spice_line: string;
   desc: string;
   /** `just`: where its name is drawn (LEFT, RIGHT, TOP, BOTTOM, V…), `off` units from it; none: not */
-  pins: { x: number; y: number; name: string; just?: string; off?: number; /** a Modelica connector's (fluid, real …) */ domain?: string; /** its causality: in, out (none: a port) */ dir?: "in" | "out"; /** a fluid port's medium: its class's package (`Medium`) */ medium?: string; /** a vector connector's size (`nPorts`), its elements' fractions of the way along `seg` (x1, y1, x2, y2) */ dim?: string; along?: string; seg?: number[]; /** an element's vector connector (`ports` of `ports[2]`; a vector of a size not worked out: its own name) */ el?: string; /** an input's start value: its preset while open */ start?: string; /** a Modelica connector's description */ desc?: string }[];
+  pins: { x: number; y: number; name: string; just?: string; off?: number; /** a Modelica connector's (fluid, real …) */ domain?: string; /** its causality: in, out (none: a port) */ dir?: "in" | "out"; /** a fluid port's medium: its class's package (`Medium`) */ medium?: string; /** a vector connector's size (`nPorts`), its elements' fractions of the way along `seg` (x1, y1, x2, y2) */ dim?: string; along?: string; seg?: number[]; /** an element's vector connector (`ports` of `ports[2]`; a vector of a size not worked out: its own name) */ el?: string; /** an input's start value: its preset while open */ start?: string; /** a Modelica connector's description */ desc?: string; /** a connector its class's defaults leave out: its condition (`useAxisFlange`), its look */ cond?: string; mo?: MoShape[] }[];
+  /** a Modelica class's conditional connectors its defaults leave out, there for a component that sets them */
+  cond_pins?: SymbolDef["pins"];
   shapes: [string, number[]][];
   windows: Record<string, [number, number]>;
   /** texts drawn with the symbol: x, y, justification (Left, Right, Center …), LTspice size, text */
@@ -44,11 +47,21 @@ export interface SymbolDef {
   params?: [string, string, string][];
   /** those of its parameters that are of an enumeration (their values literals) */
   enums?: string[];
+  /** those of its parameters that are Integers (a value dragged in whole steps) */
+  ints?: string[];
   /** a Modelica class's `defaultComponentName` and `defaultComponentPrefixes`: what a component of it is placed as */
   default_name?: string;
   default_prefixes?: string;
   /** the modifiers a component of it is placed with, as the class says (`__fabelica(placedWith = …)`) */
   default_modifiers?: string;
+  /** a Modelica class's variables whose start value its dialog shows (name, start, description); the
+   *  dialog's tab of a parameter or start value not on its first */
+  starts?: [string, string, string][];
+  tabs?: [string, string][];
+  /** a Modelica class's look in 3D (`__fabelica(shape3d(...))`): its OpenSCAD file's text, its parts
+   *  (OpenSCAD's `part`, the frame it is drawn at, its scale, opacity and whether it is drawn as
+   *  expressions of the class's parameters and variables), its parameters' units; why there is no text */
+  shape3d?: { scad: string; parts: { name: string; frame: string; scale?: string; opacity?: string; visible?: string; density?: string; mass?: string; body?: string; into?: string }[]; units: [string, string][]; hidden?: [string, string][]; error?: string; /** the file it was read from */ path?: string };
 }
 
 /** A shape of a Modelica icon (modelica.rs): `line`/`poly` points, `rect`/`ellipse`/`text` the two
@@ -158,6 +171,12 @@ export interface Sim {
   forces?: [string, boolean][];
   /** a Modelica run's variables' units (each plots in the pane of its unit) */
   units?: Record<string, string>;
+  /** a Modelica run's parts of a 3D look, wherever they are (`station.conv`, `bottle[]`: an array's),
+   *  their parameters as the compiled model has them (an array's: its first element's), those of
+   *  no such value (a String) */
+  shapes?: { inst: string; shape: NonNullable<SymbolDef["shape3d"]>; values: [string, MoVal][]; skipped?: string[] }[];
+  /** a Modelica run's World's gravity `n` (which way is up) */
+  up?: [number, number, number];
 }
 
 export interface TraceData {

@@ -33,6 +33,7 @@ Right-click a trace's row in the table beside the plot to put it on a right axis
 - Click to set cursor A, shift-click to set cursor B. The table shows each trace at both cursors, their difference Δ, and 1/Δx.
 - Shift-drag marks a range A–B; the table shows each trace's average, RMS and integral over it.
 - Drag to zoom, use the wheel or a trackpad to zoom and pan, double-click to see everything again.
+- In a Modelica diagram, cursor A is also the run's time cursor: once the run is over or paused, the diagram and the 3D view show the run at A (see [Play a run back](run-and-snapshots.md#play-a-run-back)). A run that starts, pauses, goes on or ends clears A, so that its latest shows; B stays.
 
 For measurements you want every run, write a `.meas` directive (press ++s++, then the *Measurement* tab): its result is listed beside the plot.
 

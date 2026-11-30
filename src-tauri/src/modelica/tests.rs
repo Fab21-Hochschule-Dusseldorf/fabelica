@@ -717,7 +717,7 @@ fn signals_are_forced_by_hand() {
     assert!(seen.iter().take(100).any(|t| (t.values[pv] - 1.9).abs() > 0.02), "released: the tank's own level again");
     stop_run(st.id);
     seen.iter().find(|t| t.done).unwrap();
-    let tank = super::values(st.id, "tank");
+    let tank = super::values(st.id, "tank", None);
     assert!(tank.iter().any(|(n, v)| n == "tank.level" && *v > 0.4 && *v < 2.0), "{tank:?}");
 }
 
@@ -2291,7 +2291,7 @@ fn a_folder_s_model_is_a_component() {
     let (id, ..) = simulate_in(&load(&top), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(trace("Y", id, None).unwrap().unwrap().1.last(), Some(&3.0));
     // (a component's latest values, the model's own; the file of a folder's model)
-    assert!(super::values(id, "g").iter().any(|(n, v)| n == "g.y" && *v == 3.0) && super::values(id, "").iter().any(|(n, _)| n == "Y"));
+    assert!(super::values(id, "g", None).iter().any(|(n, v)| n == "g.y" && *v == 3.0) && super::values(id, "", None).iter().any(|(n, _)| n == "Y"));
     assert_eq!(class_file("Gain", Some(&dir), &[], ""), Some(dir.join("Gain.mo")));
     // (fetched on from a sample: only what follows it)
     let all = trace("Y * 2", id, None).unwrap().unwrap();
@@ -2585,6 +2585,9 @@ fn a_refrigeration_part_needs_a_two_phase_medium() {
     assert!(!lint(&load(&src("Fabelica.Media.R134a")), &lib, "").iter().any(|f| f.error), "{:?}", lint(&load(&src("Fabelica.Media.R134a")), &lib, ""));
     let pid = lib.symbol_in("", "Modelica.Blocks.Continuous.LimPID").unwrap();
     assert!(pid.enums.contains(&"controllerType".to_string()) && !pid.enums.contains(&"k".to_string()), "{:?}", pid.enums);
+    // (its Integers: dragged in whole steps, its Reals not, a whole number written or not)
+    let spring = lib.symbol_in("", "Modelica.Mechanics.MultiBody.Forces.Spring").unwrap();
+    assert!(spring.ints.contains(&"numberOfWindings".to_string()) && !spring.ints.contains(&"c".to_string()), "{:?}", spring.ints);
 }
 
 /// Two classes of one name: each its own preview. Pumps.Compressor has Fabelica.Previews.Compressor,
@@ -4699,6 +4702,358 @@ fn a_class_is_placed_as_its_default_component() {
     assert!(write(&odd).unwrap().contains("  inner Modelica.Fluid.System s annotation("));
 }
 
+/// A class's look in 3D: its OpenSCAD file beside its own file or in its package's folder
+/// (`modelica://`), a base's for a class extending it, its frames, its parameters' units.
+#[test]
+fn a_class_s_shape3d() {
+    let root = std::env::temp_dir().join(format!("fabelica-shape3d-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (dir, libs) = (root.join("project"), root.join("libs"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(libs.join("P/Resources")).unwrap();
+    std::fs::write(dir.join("Cyl.mo"), "model Cyl\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Modelica.Units.SI.Angle tilt = 0;\n  parameter Real k(unit = \"mm\") = 3;\n  parameter Integer n = 2;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", frames = {\"frame_a\", \"rod.frame_a\"})));\nend Cyl;\n").unwrap();
+    std::fs::write(dir.join("Cyl.scad"), "stroke = 200;\ncube(stroke);\n").unwrap();
+    std::fs::write(dir.join("Long.mo"), "model Long\n  extends Cyl(stroke = 0.5);\nend Long;\n").unwrap();
+    std::fs::write(dir.join("Lost.mo"), "model Lost\n  annotation(__fabelica(shape3d(file = \"none.scad\")));\nend Lost;\n").unwrap();
+    std::fs::write(libs.join("P/package.mo"), "package P\n  model A\n    annotation(__fabelica(shape3d(file = \"modelica://P/Resources/a.scad\")));\n  end A;\n  package Sub\n    model B\n      annotation(__fabelica(shape3d(file = \"modelica://P.Sub/b.scad\")));\n    end B;\n  end Sub;\nend P;\n").unwrap();
+    std::fs::write(libs.join("P/Resources/a.scad"), "sphere(1);\n").unwrap();
+    std::fs::create_dir_all(libs.join("P/Sub")).unwrap();
+    std::fs::write(libs.join("P/Sub/b.scad"), "cube(2);\n").unwrap();
+    let lib = MoLib::for_dir(Some(&dir), &[libs.clone()]);
+    let s = lib.symbol("Cyl").and_then(|d| d.shape3d).unwrap();
+    let frames = |s: &Shape3d| s.parts.iter().map(|p| (p.name.clone(), p.frame.clone())).collect::<Vec<_>>();
+    assert_eq!((s.scad.as_str(), frames(&s), s.error.as_str()), ("stroke = 200;\ncube(stroke);\n", ["frame_a", "rod.frame_a"].map(|f| (f.to_string(), f.to_string())).to_vec(), ""));
+    assert_eq!(s.units, [("stroke", "m"), ("tilt", "rad"), ("k", "mm")].map(|(a, b)| (a.to_string(), b.to_string())));
+    // (a class extending it: its look, from beside the base's file)
+    assert_eq!(lib.symbol("Long").and_then(|d| d.shape3d).map(|s| s.scad), Some(s.scad.clone()));
+    // (in a library package's folder, by modelica://; no frames named: frame_a)
+    let a = lib.symbol("P.A").and_then(|d| d.shape3d).unwrap();
+    assert_eq!((a.scad.as_str(), frames(&a)), ("sphere(1);\n", vec![("frame_a".to_string(), "frame_a".to_string())]));
+    // (modelica://P.Sub/x: P's folder's Sub/x, Sub written inside P's own file, MLS 13.5)
+    assert_eq!(lib.symbol("P.Sub.B").and_then(|d| d.shape3d).map(|s| (s.scad, s.error)), Some(("cube(2);\n".to_string(), String::new())));
+    // (parts of their own: a name, a frame, what changes as the run goes, a DynamicSelect's dynamic expression)
+    std::fs::write(dir.join("Bottle.mo"), "model Bottle\n  Real level;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"glass\", frame = \"pose\", opacity = 0.35, visible = DynamicSelect(true, active > 0.5)), Part(name = \"liquid\", frame = \"pose\", scale = {1, 1, DynamicSelect(1, level)})})));\nend Bottle;\n").unwrap();
+    let b = MoLib::for_dir(Some(&dir), &[]).symbol("Bottle").and_then(|d| d.shape3d).unwrap();
+    assert_eq!(b.parts, vec![
+        Part3d { name: "glass".into(), frame: "pose".into(), opacity: "0.35".into(), visible: "active > 0.5".into(), ..Default::default() },
+        Part3d { name: "liquid".into(), frame: "pose".into(), scale: "{1, 1, level}".into(), ..Default::default() },
+    ]);
+    // (an expression as written, not only in a DynamicSelect: one of an operator too; its protected
+    // parameters with what binds them, their units)
+    std::fs::write(dir.join("Cap.mo"), "model Cap\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  Real k;\n  Boolean hidden;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"cap\", frame = \"pose\", opacity = 1 - k, visible = not hidden)})));\nend Cap;\n").unwrap();
+    let c = MoLib::for_dir(Some(&dir), &[]).symbol("Cap").and_then(|d| d.shape3d).unwrap();
+    assert_eq!((c.parts[0].opacity.replace(' ', ""), c.parts[0].visible.as_str()), ("1-k".to_string(), "not hidden"));
+    // (what it is made of, for its mass properties: a density or a mass of the class's parameters, its
+    // Body: the one at whose frame_a it is drawn, a MultiBody Body; one it names elsewhere none, its
+    // mesh's centre and inertia not in that Body's frame_a)
+    std::fs::write(dir.join("Rod.mo"), "model Rod\n  parameter Real rho = 7850;\n  Modelica.Mechanics.MultiBody.Parts.Body rod;\n  Modelica.Mechanics.MultiBody.Parts.Body capBody;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"rod\", frame = \"rod.frame_a\", density = rho), Part(name = \"cap\", frame = \"frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"cap2\", frame = \"capBody.frame_a\", mass = 0.5, body = \"capBody\"), Part(name = \"oil\", frame = \"frame_a\", into = \"V\")})));\nend Rod;\n").unwrap();
+    let r = MoLib::for_dir(Some(&dir), &[]).symbol("Rod").and_then(|d| d.shape3d).unwrap();
+    assert_eq!(r.parts.iter().map(|p| (p.density.as_str(), p.mass.as_str(), p.body.as_str(), p.into.as_str())).collect::<Vec<_>>(), [("rho", "", "rod", ""), ("", "0.5", "", ""), ("", "0.5", "capBody", ""), ("", "", "", "V")]);
+    assert_eq!(c.hidden, vec![("housing".to_string(), "stroke + 0.06".to_string())]);
+    assert!(c.units.contains(&("housing".to_string(), "m".to_string())), "{:?}", c.units);
+    // (a protected one its extends sets: so)
+    std::fs::write(dir.join("BigCap.mo"), "model BigCap\n  extends Cap(housing = 0.4);\nend BigCap;\n").unwrap();
+    assert_eq!(MoLib::for_dir(Some(&dir), &[]).symbol("BigCap").and_then(|d| d.shape3d).map(|s| s.hidden), Some(vec![("housing".to_string(), "0.4".to_string())]));
+    // (a `Part(` in its file's name, a call of another name among its parts: each part its own arguments)
+    std::fs::write(dir.join("Odd.mo"), "model Odd\n  Real k;\n  annotation(__fabelica(shape3d(file = \"BodyPart(2).scad\", parts = {Part(name = \"cap\", opacity = 1 - k), Other(name = \"x\", opacity = 0.5)})));\nend Odd;\n").unwrap();
+    let o = MoLib::for_dir(Some(&dir), &[]).symbol("Odd").and_then(|d| d.shape3d).unwrap();
+    assert_eq!(o.parts.iter().map(|p| p.opacity.replace(' ', "")).collect::<Vec<_>>(), ["1-k", "0.5"]);
+    // (its documentation before it naming shape3d, a name with a quote in it, an array of an
+    // expression and a DynamicSelect: each part its own arguments all the same; a constant too)
+    std::fs::write(dir.join("Doc.mo"), "model Doc\n  Real k;\n  constant Real n = 3;\n  annotation(Documentation(info = \"its look: shape3d\"), __fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"5\\\" (b)\", opacity = 1 - k, scale = {2*k, 1, DynamicSelect(1, k)})})));\nend Doc;\n").unwrap();
+    let d = MoLib::for_dir(Some(&dir), &[]).symbol("Doc").and_then(|d| d.shape3d).unwrap();
+    assert_eq!((d.parts[0].name.as_str(), d.parts[0].opacity.replace(' ', ""), d.parts[0].scale.replace(' ', "")), ("5\" (b)", "1-k".to_string(), "{2*k,1,(k)}".to_string()), "{d:?}");
+    assert_eq!(d.hidden, vec![("n".to_string(), "3".to_string())]);
+    // (a modelica:// path's escapes decoded, a `%` of no escape as written)
+    assert_eq!(unescape("my%20part%2Escad%zz%"), "my part.scad%zz%");
+    // (a file not there: said, no text)
+    let lost = lib.symbol("Lost").and_then(|d| d.shape3d).unwrap();
+    assert!(lost.scad.is_empty() && lost.error.contains("none.scad"), "{lost:?}");
+    // (a class without one: none)
+    assert!(lib.symbol("Modelica.Blocks.Math.Gain").is_some_and(|d| d.shape3d.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A class placed as its annotation asks: MultiBody's World as `inner ... World world` (what its parts'
+/// `outer world` finds; placed as `world1` it would be another, the World a run makes up instead).
+#[test]
+fn a_world_is_placed_as_its_class_asks() {
+    let w = MoLib::for_dir(None, &[]).symbol("Modelica.Mechanics.MultiBody.World").unwrap();
+    assert_eq!((w.default_name.as_str(), w.default_prefixes.as_str()), ("world", "inner"));
+    let attrs = BTreeMap::from([("InstName".to_string(), "world".to_string()), ("Prefixes".to_string(), "inner".to_string())]);
+    let text = write(&[Item::Raw { line: "model M\n".into() }, Item::Sym { sym: "Modelica.Mechanics.MultiBody.World".into(), x: 0, y: 0, rot: "R0".into(), attrs, extra: vec![] }, Item::Raw { line: "end M;\n".into() }]).unwrap();
+    assert!(text.contains("  inner Modelica.Mechanics.MultiBody.World world annotation("), "{text}");
+    // (its dialog: the start values it shows, a Revolute's angle; the parameters of its other tabs)
+    let r = MoLib::for_dir(None, &[]).symbol("Modelica.Mechanics.MultiBody.Joints.Revolute").unwrap();
+    assert!(r.starts.iter().any(|s| s.0 == "phi") && r.starts.iter().any(|s| s.0 == "w") && !r.starts.iter().any(|s| s.0 == "a"), "{:?}", r.starts);
+    assert!(r.tabs.iter().any(|t| t.0 == "cylinderLength" && t.1 == "Animation") && !r.tabs.iter().any(|t| t.0 == "n"), "{:?}", r.tabs);
+    assert!(w.tabs.iter().any(|t| t.0 == "axisLength" && t.1 == "Animation") && !w.tabs.iter().any(|t| t.0 == "n" || t.0 == "g"), "{:?}", w.tabs);
+    // (a parameter bound to nothing: its start value, a Body's mass)
+    let b = MoLib::for_dir(None, &[]).symbol("Modelica.Mechanics.MultiBody.Parts.Body").unwrap();
+    assert!(b.params.iter().any(|p| p.0 == "m" && p.1 == "1"), "{:?}", b.params);
+    // (its conditional connectors its defaults leave out, with their condition and their look: a Prismatic's axis)
+    let p = MoLib::for_dir(None, &[]).symbol("Modelica.Mechanics.MultiBody.Joints.Prismatic").unwrap();
+    assert!(!p.pins.iter().any(|x| x.name == "axis") && p.cond_pins.iter().any(|x| x.name == "axis" && x.cond == "useAxisFlange" && !x.mo.is_empty()), "{:?}", p.cond_pins.iter().map(|x| (&x.name, &x.cond)).collect::<Vec<_>>());
+}
+
+/// An inverted pendulum on a cart, built by hand of MSL's MultiBody parts (the tutorial's): linearized
+/// upright at its start, the force on the cart its input; its state feedback (LQR, the linear
+/// analysis's button) put in as a block on that force; from 0.1 rad off upright it stands again.
+#[test]
+fn a_pendulum_stands_on_its_state_feedback() {
+    const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    // (each placed, as the diagram has them: a part's open input, the force's f, is the run's to set)
+    let model = |phi0: &str, extra: &str, conn: &str| format!(
+        "model Pendulum\n  inner Modelica.Mechanics.MultiBody.World world{PL};\n  Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true){PL};\n  Modelica.Mechanics.MultiBody.Parts.Body cart(m = 1){PL};\n  Modelica.Mechanics.MultiBody.Joints.Revolute pivot(phi(start = {phi0}, fixed = true)){PL};\n  Modelica.Mechanics.MultiBody.Parts.Body pendulum(m = 0.3, r_CM = {{0, 0.5, 0}}){PL};\n  Modelica.Mechanics.Translational.Sources.Force force{PL};\n{extra}equation\n  connect(world.frame_b, slide.frame_a);\n  connect(slide.frame_b, cart.frame_a);\n  connect(slide.frame_b, pivot.frame_a);\n  connect(pivot.frame_b, pendulum.frame_a);\n  connect(force.flange, slide.axis);\n{conn}  annotation(experiment(StopTime = 8, Interval = 0.01));\nend Pendulum;\n");
+    let out = linearization(&load(&model("0", "", "")), None, &[], &LinAsk { inputs: vec!["force.f".into()], outputs: vec!["pivot.phi".into()], ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let i = out.lin.inputs.iter().position(|n| n == "force.f").unwrap_or_else(|| panic!("{:?}", out.lin.inputs));
+    let (expr, notes) = crate::linear::state_feedback(&out.lin, i, &out.x0, out.u0[i]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(["slide.s", "slide.v", "pivot.phi", "pivot.w"].iter().all(|s| expr.contains(s)) && notes[0].starts_with("closed loop"), "{expr} {notes:?} {:?}", out.lin.states);
+    let text = model("0.1", &format!("  Modelica.Blocks.Sources.RealExpression stateFeedback(y = {expr}){PL};\n"), "  connect(stateFeedback.y, force.f);\n");
+    let (id, _, log) = simulate(&load(&text)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, phi) = trace("pivot.phi", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let (_, s) = trace("slide.s", id, None).unwrap().unwrap();
+    let late = |v: &[f64]| v.iter().zip(&t).filter(|(_, t)| **t > 6.0).map(|(x, _)| x.abs()).fold(0.0, f64::max);
+    assert!(phi.iter().all(|p| p.abs() < 0.5) && late(&phi) < 0.01 && late(&s) < 0.05, "upright again: |phi| late {}, |s| late {} ({expr})", late(&phi), late(&s));
+}
+
+/// A look of the model's own (the tutorial's pendulum made its own): its file beside the model saved,
+/// its parts at its components' frames; the run reads it, and where from; `set_shape3d` writes it in.
+#[test]
+fn a_model_has_a_look_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("fabelica-own-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    const PL: &str = " annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let plain = format!("model Pendulum\n  parameter Real len = 0.5;\n  inner Modelica.Mechanics.MultiBody.World world{PL};\n  Modelica.Mechanics.MultiBody.Joints.Revolute pivot(phi(start = 0.3, fixed = true)){PL};\n  Modelica.Mechanics.MultiBody.Parts.Body pendulum(m = 0.3, r_CM = {{0, len, 0}}){PL};\nequation\n  connect(world.frame_b, pivot.frame_a);\n  connect(pivot.frame_b, pendulum.frame_a);\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Pendulum;\n");
+    let text = set_shape3d(&plain, "shape3d(file = \"Pendulum.scad\", parts = {Part(name = \"pendulum.frame_a\", frame = \"pendulum.frame_a\")})").unwrap();
+    assert!(text.contains("__fabelica(shape3d(file = \"Pendulum.scad\", parts = {Part(name = \"pendulum.frame_a\"") && text.contains("experiment(StopTime = 0.1, Interval = 0.05)"), "{text}");
+    std::fs::write(dir.join("Pendulum.mo"), &text).unwrap();
+    std::fs::write(dir.join("Pendulum.scad"), "len = 500; part = \"pendulum.frame_a\";\ncube([10, len, 10]);\n").unwrap();
+    let st = start_telling(&load(&text), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    let own = st.shapes.iter().find(|s| s.inst.is_empty()).unwrap_or_else(|| panic!("{:?}", st.shapes.iter().map(|s| &s.inst).collect::<Vec<_>>()));
+    assert!(own.shape.error.is_empty() && own.shape.scad.contains("cube") && own.shape.path.ends_with("Pendulum.scad"), "{:?} {}", own.shape.error, own.shape.path);
+    assert!(own.values.contains(&("len".to_string(), 0.5.into())), "{:?} {:?}", own.values, st.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A class's look alone, at its start, no model to run it in (the inspector's, the class's window's,
+/// the library's preview): a cylinder of the library mounted on a World, z up as its look says, its
+/// rod where its start puts it; its own parameters, or its defaults where those name the model's.
+#[test]
+fn a_class_s_look_is_seen_alone() {
+    let (id, names, shapes, up, note) = look_preview("Fabelica.Handling.Cylinder", "", "", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), up, note.as_str()), (vec!["it"], Some([0.0, 0.0, -1.0]), ""));
+    assert!(names.iter().any(|n| n == "it.rod.frame_a.r_0[1]") && id > 0, "{names:?}");
+    let (_, _, shapes, _, _) = look_preview("Fabelica.Handling.Cylinder", "", "Stroke = 150", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(shapes[0].values.contains(&("Stroke".to_string(), 150.0.into())), "{:?}", shapes[0].values);
+    let (_, _, shapes, _, note) = look_preview("Fabelica.Handling.Cylinder", "", "Stroke = 2*len", 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(shapes[0].values.contains(&("Stroke".to_string(), 100.0.into())) && note.contains("defaults"), "{note}");
+    // (a document's own: itself run for no time, its parts' open inputs set as a run sets them, a
+    // step chain's Reset among them; as a part of a model of it alone it would not be balanced)
+    let station = EXAMPLES.iter().find(|e| e.0 == "PickAndPlace").unwrap().1;
+    let (_, names, shapes, up, _) = doc_preview(&load(station), 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(shapes.iter().any(|s| s.inst == "lift") && names.iter().any(|n| n == "lift.rod.frame_a.r_0[1]") && up == Some([0.0, 0.0, -1.0]), "{:?}", shapes.iter().map(|s| &s.inst).collect::<Vec<_>>());
+    // (an array type's own dimensions, `Types.Axis n` a Real[3]: asked as an array, not refused)
+    let lib = MoLib::for_dir(None, &[]);
+    assert_eq!(lib.param_type("Modelica.Mechanics.MultiBody.Joints.Revolute", "n", 0).map(|t| t.1), Some(1));
+}
+
+/// What a run makes of a part of a look keeps its look: a part whose class binds a value (run as its
+/// forceable copy, a class of the folder too); an array of none (`none[0]`: nothing asked) or of a
+/// size its parameter makes 0 (the compile refuses the asks: run without them, said); a diagram of
+/// a package of files (`within P;`), as written, not as saved; its class's look alone, in its package.
+#[test]
+fn a_look_survives_what_a_run_makes_of_its_part() {
+    let root = std::env::temp_dir().join(format!("fabelica-look-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (dir, pkg) = (root.join("flat"), root.join("P"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    let boxed = |within: &str| format!("{within}model Box\n  parameter Real L = 1;\n  Real h = L/2;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(__fabelica(shape3d(file = \"Box.scad\")));\nend Box;\n");
+    for (d, w) in [(&dir, ""), (&pkg, "within P;\n")] {
+        std::fs::write(d.join("Box.mo"), boxed(w)).unwrap();
+        std::fs::write(d.join("Box.scad"), "L = 1; cube([L, 1, 1]);\n").unwrap();
+    }
+    let cell = |extra: &str| format!("model Cell\n  parameter Integer n = 0;\n  Box b(L = 2);\n  Box none[0];\n{extra}  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Cell;\n");
+    let insts = |st: &Started| st.shapes.iter().map(|s| s.inst.clone()).collect::<Vec<_>>();
+    let st = start_telling(&load(&cell("")), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(insts(&st), ["b"], "{:?}", st.log);
+    assert!(st.shapes[0].values.contains(&("L".to_string(), 2.0.into())), "{:?}", st.shapes[0].values);
+    let sized = cell("  Box some[n];\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n");
+    let st = start_telling(&load(&sized), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert!(insts(&st) == ["b", "some[]"] && st.shapes.iter().all(|s| s.values.is_empty()) && st.log.iter().any(|l| l.contains("3D view")), "{:?} {:?}", insts(&st), st.log);
+    // (its World's up kept: the view upright all the same)
+    assert_eq!(st.up, Some([0.0, 0.0, -1.0]), "{:?}", st.log);
+    check_model(&sized, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e:?}"));
+    // (its Worlds: the model's own before a part's, none of an array of parts, `cells[n]` of none; one
+    // a class inherits its own)
+    std::fs::write(dir.join("St.mo"), "model St\n  inner Modelica.Mechanics.MultiBody.World world;\nend St;\n").unwrap();
+    let line = "model Line\n  parameter Integer n = 0;\n  St st;\n  St cells[n];\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Box b;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Line;\n";
+    let st = start_telling(&load(line), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((insts(&st), st.up), (vec!["b".to_string()], Some([0.0, 0.0, -1.0])), "{:?}", st.log);
+    std::fs::write(dir.join("Station.mo"), "model Station\n  extends St;\nend Station;\n").unwrap();
+    assert!(MoLib::for_dir(Some(&dir), &[]).has_world("Station"));
+    // (a part's mass into the Body at whose frame_a it is: a MultiBody Body, not a BodyBox; a class of
+    // its own World seen alone, its up that World's)
+    std::fs::write(dir.join("Arm.mo"), "model Arm\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Modelica.Mechanics.MultiBody.Parts.Body rod(m = 1);\n  Modelica.Mechanics.MultiBody.Parts.BodyBox box(r = {0.1, 0, 0});\nequation\n  connect(world.frame_b, rod.frame_a);\n  connect(world.frame_b, box.frame_a);\n  annotation(__fabelica(shape3d(file = \"Box.scad\", parts = {Part(name = \"rod.frame_a\", frame = \"rod.frame_a\", density = 1), Part(name = \"box.frame_a\", frame = \"box.frame_a\", density = 1)})));\nend Arm;\n").unwrap();
+    let arm = MoLib::for_dir(Some(&dir), &[]).symbol("Arm").and_then(|d| d.shape3d).unwrap();
+    assert_eq!(arm.parts.iter().map(|p| p.body.as_str()).collect::<Vec<_>>(), ["rod", ""]);
+    let (_, _, _, up, _) = look_preview("Arm", "", "", 11, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(up, Some([0.0, 0.0, -1.0]));
+    // (a package's diagram: its part as the text has it, renamed since it was saved)
+    std::fs::write(pkg.join("package.mo"), "package P\nend P;\n").unwrap();
+    let saved = |inst: &str, l: &str| format!("within P;\nmodel M\n  P.Box {inst}(L = {l});\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend M;\n");
+    std::fs::write(pkg.join("M.mo"), saved("b", "3")).unwrap();
+    let st = start_telling(&load(&saved("c", "4")), Some(&pkg), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(insts(&st), ["c"], "{:?}", st.log);
+    assert!(st.shapes[0].values.contains(&("L".to_string(), 4.0.into())), "{:?}", st.shapes[0].values);
+    let (_, _, shapes, _, _) = look_preview("Box", "P.M", "L = 5", 11, Some(&pkg), &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(shapes.len() == 1 && shapes[0].values.contains(&("L".to_string(), 5.0.into())), "{shapes:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A station of the library's Handling parts (examples/PickAndPlace): each moves as its valve
+/// tells it, in its time, and its end switches step the chain round; the frames put each part
+/// where its look is drawn; their looks are the library's own files, given their parameters.
+/// The inverted pendulum's look: its plant's MultiBody parts draw nothing (animation = false), its own
+/// OpenSCAD file does, beside it as the start page writes the example's files (`EXAMPLE_FILES`): the
+/// rail, the cart, the pendulum at their frames, the weight at its CenterOfMass; its World's up.
+#[test]
+fn the_inverted_pendulum_has_its_look() {
+    let dir = std::env::temp_dir().join(format!("fabelica-pendulum-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (_, file, text) in EXAMPLE_FILES.iter().filter(|(e, f, _)| *e == "InvertedPendulum" && f.ends_with(".scad")) {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let text = EXAMPLES.iter().find(|e| e.0 == "InvertedPendulum").unwrap().1;
+    let (_, _, shapes, up, note) = doc_preview(&load(text), 6, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let plant = shapes.iter().find(|s| s.inst == "plant").unwrap_or_else(|| panic!("{:?} {note}", shapes.iter().map(|s| &s.inst).collect::<Vec<_>>()));
+    assert!(plant.shape.error.is_empty() && plant.shape.scad.contains("part == \"pivot.frame_b\"") && plant.shape.path.ends_with("InvertedPendulum.scad"), "{:?}", plant.shape.error);
+    assert_eq!(plant.shape.parts.iter().map(|p| p.frame.as_str()).collect::<Vec<_>>(), ["world.frame_b", "slide.frame_b", "pivot.frame_b"]);
+    assert!(plant.values.contains(&("CenterOfMass".to_string(), 0.42.into())), "{:?}", plant.values);
+    assert_eq!(up, Some([0.0, -1.0, 0.0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_station_of_handling_parts_runs() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "PickAndPlace").unwrap().1;
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["swivel", "lift", "gripper", "infeed", "outfeed"]);
+    for s in &st.shapes {
+        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Fabelica.Handling."), "{}: {}", s.inst, s.shape.error);
+        // (the bundled library's: no file to edit, none to read again)
+        assert!(s.shape.path.is_empty(), "{}", s.shape.path);
+    }
+    // (its protected Housing too: Stroke + Bore/2 + 44 mm)
+    let lift = &st.shapes[1].values;
+    assert!(lift.contains(&("Stroke".into(), 100.0.into())) && lift.contains(&("Housing".into(), 160.0.into())), "{lift:?}");
+    assert_eq!(st.up, Some([0.0, 0.0, -1.0]));
+    assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (lower 0.5 s, grip 0.2 s, raise 0.5 s, turn 1 s, lower, release, raise, turn back: 4.4 s a round;
+    // each at its steady speed: 200 mm/s, 50 mm/s each jaw, 180 deg/s)
+    let steps: Vec<f64> = [0.25, 0.6, 1.0, 1.7, 2.5, 2.8, 3.2, 3.9, 4.6].iter().map(|&t| at("STEP", t)).collect();
+    assert_eq!(steps, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 1.0]);
+    let mid = (at("lift.Travel", 0.26), at("gripper.Opening", 0.6), at("swivel.Turned", 1.7));
+    assert!((mid.0 - 52.0).abs() < 1.0 && (mid.1 - 5.0).abs() < 1.0 && (mid.2 - 90.0).abs() < 2.0, "{mid:?}");
+    // (the gripper's flange: below the arm's end at home, 450 mm up less the cylinder's 175 mm, its
+    // stroke lower out, across turned; jaw 1 Gap/2 + Opening off its axis, along y)
+    let near = |n: &str, t: f64, v: f64| assert!((at(n, t) - v).abs() < 2e-3, "{n} at {t} s: {} (not {v})", at(n, t));
+    near("gripper.frame_a.r_0[1]", 0.0, 0.25);
+    near("gripper.frame_a.r_0[3]", 0.0, 0.275);
+    near("gripper.frame_a.r_0[3]", 0.55, 0.175);
+    near("gripper.frame_a.r_0[1]", 2.25, -0.25);
+    near("gripper.jaw1.frame_a.r_0[2]", 0.0, 0.02);
+    near("gripper.jaw1.frame_a.r_0[2]", 0.75, 0.01);
+}
+
+/// The servo assemblies: a rotary table on a linear axis's carriage, each to its target at its speed,
+/// in position then; the table where the carriage took it, on its top; their looks the library's.
+#[test]
+fn a_linear_axis_carries_a_rotary_table() {
+    let text = "model Axes\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Fabelica.Handling.LinearAxis axis(Stroke = 400, Speed = 250, Target = 300);\n  Fabelica.Handling.RotaryTable table(Speed = 90, Target = 90);\nequation\n  connect(world.frame_b, axis.frame_a);\n  connect(axis.frame_b, table.frame_a);\n  annotation(experiment(StopTime = 2, Interval = 0.01));\nend Axes;\n";
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["axis", "table"]);
+    for s in &st.shapes {
+        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Fabelica.Handling."), "{}: {}", s.inst, s.shape.error);
+    }
+    assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (300 mm at 250 mm/s: 1.2 s and its approach; 90 deg at 90 deg/s: 1 s and its approach)
+    assert!((at("axis.Travel", 0.6) - 150.0).abs() < 2.0 && (at("axis.Travel", 2.0) - 300.0).abs() < 0.5, "{}", at("axis.Travel", 2.0));
+    assert!((at("table.Turned", 0.5) - 45.0).abs() < 1.0 && (at("table.Turned", 2.0) - 90.0).abs() < 0.1);
+    assert_eq!((at("axis.InPosition", 0.6), at("axis.InPosition", 2.0), at("table.InPosition", 2.0)), (0.0, 1.0, 1.0));
+    // (the plate's top: on the carriage's top, 40 mm along it, 60 + 120 mm up; its x turned to the world's y)
+    let near = |n: &str, t: f64, v: f64| assert!((at(n, t) - v).abs() < 2e-3, "{n} at {t} s: {} (not {v})", at(n, t));
+    near("table.frame_b.r_0[1]", 2.0, 0.34);
+    near("table.frame_b.r_0[3]", 2.0, 0.18);
+    near("table.frame_b.R.T[1,2]", 2.0, 1.0);
+}
+
+/// The indexing station example: its step chain moves the axis out, turns the table, brings the axis
+/// back, turns the table back, each step on once the one it moved is in position, and starts over.
+#[test]
+fn an_indexing_station_runs() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "IndexingStation").unwrap().1;
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["axis", "table"]);
+    assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
+    let (x, step) = trace("STEP", st.id, None).unwrap().unwrap();
+    // (each step's first time: 1, 2, 3, 4 and 1 again)
+    let changes: Vec<(f64, f64)> = x.iter().zip(&step).enumerate().filter(|(k, (_, s))| *k == 0 || step[k - 1] != **s).map(|(_, (t, s))| (*t, *s)).collect();
+    assert_eq!(changes.iter().take(6).map(|c| c.1).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 4.0, 1.0, 2.0], "{changes:?}");
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (out when it turns, turned when it comes back)
+    let (t2, t3) = (changes[1].0, changes[2].0);
+    assert!((at("axis.Position", t2) - 300.0).abs() < 0.5 && (at("table.Angle", t3) - 90.0).abs() < 0.1, "{} mm, {} deg", at("axis.Position", t2), at("table.Angle", t3));
+    // (a round: out 1.32 s, a quarter turn 1.14 s, back 1.32 s, turn back 1.14 s)
+    assert!((changes[4].0 - 4.92).abs() < 0.05, "a round: {} s", changes[4].0);
+}
+
+/// A run's parts of a 3D look, wherever they are in its model (a part of a part, an array's), their
+/// parameters as the compiled model has them (worked out from the model's own, protected ones, a
+/// Boolean as a number); not a part a condition leaves out; its World's gravity.
+#[test]
+fn a_run_reads_its_parts_parameters() {
+    let dir = std::env::temp_dir().join(format!("fabelica-shape-values-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |n: &str, t: &str| std::fs::write(dir.join(n), t).unwrap();
+    file("Conveyor.mo", "model Conveyor\n  parameter Modelica.Units.SI.Length L = 1;\n  parameter Modelica.Units.SI.Length B = 0.3;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Conveyor;\n");
+    file("Conveyor.scad", "L = 1000; B = 300;\ncube([L, B, 10]);\n");
+    file("Station.mo", "model Station\n  parameter Real len = 1;\n  Conveyor conv(L = 2*len);\nend Station;\n");
+    file("Cylinder.mo", "model Cylinder\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Boolean plate = true;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Cylinder;\n");
+    file("Bottle.mo", "model Bottle\n  type Kind = enumeration(Round, Square);\n  parameter Modelica.Units.SI.Diameter D = 0.07;\n  parameter Kind kind = Kind.Square;\n  parameter String label = \"x\";\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Bottle;\n");
+    let text = "model Cell\n  parameter Real len = 0.8;\n  parameter Boolean spare = false;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Station station(len = len);\n  Cylinder cyl(stroke = 0.25);\n  Bottle bottle[3](each D = 0.06);\n  Conveyor extra(L = 9) if spare;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Cell;\n";
+    file("Cell.mo", text);
+    let st = start_telling(&load(text), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    let got: Vec<(String, Vec<(String, serde_json::Value)>)> = st.shapes.iter().map(|s| (s.inst.clone(), s.values.clone())).collect();
+    let v = |pairs: &[(&str, serde_json::Value)]| pairs.iter().map(|(n, x)| (n.to_string(), x.clone())).collect::<Vec<_>>();
+    assert_eq!(got, vec![
+        ("station.conv".to_string(), v(&[("L", 1.6.into()), ("B", 0.3.into())])),
+        ("cyl".to_string(), v(&[("stroke", 0.25.into()), ("plate", 1.0.into()), ("housing", 0.31.into())])),
+        ("bottle[]".to_string(), v(&[("D", 0.06.into()), ("kind", "Square".into())])),
+    ], "{:?}", st.log);
+    // (a String: none, said)
+    assert_eq!(st.shapes[2].skipped, vec!["label".to_string()]);
+    assert_eq!(st.up, Some([0.0, 0.0, -1.0]));
+    // (what reads them: not among the run's variables to plot)
+    assert!(!st.names.iter().any(|n| n.starts_with("shape3d__")), "{:?}", st.names);
+    // (a model without such a part: nothing asked, nothing said)
+    let plain = start_telling(&load(EXAMPLES.iter().find(|e| e.0 == "TwoPointTemperature").unwrap().1), None, &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap();
+    assert!(plain.shapes.is_empty() && plain.up.is_none());
+    // (a World alone, no part of a look: which way is up all the same)
+    let world = "model W\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend W;\n";
+    assert_eq!(start_telling(&load(world), None, &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap().up, Some([0.0, 0.0, -1.0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The start page's examples of the libraries: the MSL's models in its packages Examples that have
 /// an experiment, in their own files and in a package's file; not their utilities, not the parts.
 #[test]
@@ -4712,6 +5067,60 @@ fn the_libraries_examples_are_the_models_with_an_experiment() {
     assert!(ex.iter().all(|(q, _)| q.contains(".Examples.")));
     assert!(ex.len() > 300, "{} examples", ex.len());
     assert!(ex.iter().find(|(q, _)| q.ends_with(".ChuaCircuit")).is_some_and(|(_, d)| !d.is_empty()));
+}
+
+/// A library's circuits among its examples: the `.asc` files in the folders `Examples` of the packages
+/// it loads, named from the package on (a repository that is one: by its class's name, not its tag's
+/// folder; of two versions the one loaded), or by the folder's own name where it has none; not
+/// elsewhere, not through a link.
+#[test]
+fn a_library_s_circuits_are_examples() {
+    let root = std::env::temp_dir().join(format!("fabelica-asc-examples-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lib = root.join("repo");
+    let pkg = lib.join("modelica/lectures/HSD/Examples");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(lib.join("modelica/lectures/package.mo"), "package lectures\nend lectures;\n").unwrap();
+    std::fs::write(pkg.join("RC.asc"), "Version 4\n").unwrap();
+    std::fs::write(pkg.join("notes.txt"), "").unwrap();
+    std::fs::create_dir_all(lib.join("docs")).unwrap();
+    std::fs::write(lib.join("docs/Other.asc"), "Version 4\n").unwrap(); // (not in a package's Examples)
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(lib.join("modelica"), lib.join("docs/models")).unwrap();
+    // (a repository that is a package itself, in its tag's folder)
+    let tagged = root.join("v1.2");
+    std::fs::create_dir_all(tagged.join("Examples")).unwrap();
+    std::fs::write(tagged.join("package.mo"), "package Circuits2\nend Circuits2;\n").unwrap();
+    std::fs::write(tagged.join("Examples/Buck.asc"), "Version 4\n").unwrap();
+    // (two versions in a folder: the higher one's)
+    let both = root.join("libs");
+    for v in ["Lib 1.0", "Lib 2.0"] {
+        std::fs::create_dir_all(both.join(v).join("Examples")).unwrap();
+        std::fs::write(both.join(v).join("package.mo"), "package Lib\nend Lib;\n").unwrap();
+        std::fs::write(both.join(v).join("Examples/Amp.asc"), "Version 4\n").unwrap();
+    }
+    // (a folder of no package)
+    let plain = root.join("circuits");
+    std::fs::create_dir_all(plain.join("Examples")).unwrap();
+    std::fs::write(plain.join("Examples/Filter.asc"), "Version 4\n").unwrap();
+    // (a repository with its package in src/ and circuits of no package beside it)
+    let mixed = root.join("my.course");
+    std::fs::create_dir_all(mixed.join("src/MyLib")).unwrap();
+    std::fs::write(mixed.join("src/MyLib/package.mo"), "package MyLib\nend MyLib;\n").unwrap();
+    std::fs::create_dir_all(mixed.join("circuits/Examples")).unwrap();
+    std::fs::write(mixed.join("circuits/Examples/Diode.asc"), "Version 4\n").unwrap();
+    let got = asc_examples(&[lib.clone(), tagged.clone(), both.clone(), plain.clone(), mixed.clone()]);
+    assert_eq!(
+        got,
+        vec![
+            ("lectures.HSD.Examples.RC.asc".to_string(), pkg.join("RC.asc")),
+            ("Circuits2.Examples.Buck.asc".to_string(), tagged.join("Examples/Buck.asc")),
+            ("Lib.Examples.Amp.asc".to_string(), both.join("Lib 2.0/Examples/Amp.asc")),
+            ("circuits.Examples.Filter.asc".to_string(), plain.join("Examples/Filter.asc")),
+            ("my_course.circuits.Examples.Diode.asc".to_string(), mixed.join("circuits/Examples/Diode.asc")),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A class of a package opened in its own file there (Open class of an MSL class, and on from it; a

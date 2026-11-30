@@ -80,7 +80,11 @@ Right-click a part and choose **Open class**, click **Open class ↗** in its Pr
 - a diagram of the folder, or a library class that has a file of its own: that file;
 - a class that shares its file with others (the Fabelica library's, a package's, most of the MSL's): a copy of its text alone. The window's title says where saving it goes, *— in package.mo*: the class is written back into that file, in its place.
 
-The MSL is read only: its classes' copies say *— the MSL (read only)*, and a change is kept in the copy only. So is a library installed from GitHub (*— an installed library (read only)*): it stays as downloaded, so that a version listed is the same in every project. To change such a library, clone it yourself and add its folder instead.
+The MSL is read only: its classes' copies say *— the MSL (read only)*, and a change is kept in the copy only. So is a library installed from GitHub (*— an installed library (read only)*): it stays as downloaded, so that a version listed is the same in every project; its circuits too. To change such a library, clone it yourself and add its folder instead.
+
+## Give a library examples
+
+The start page lists a library's examples under its name: its models in a package `Examples` (at any depth) that have an experiment, and its circuits, the `.asc` files in a folder `Examples` (beside the models, `lectures/HSD/EI/PLT/Examples/RC.asc`, or in a folder of circuits alone). A course's exercises can so be a repository on GitHub that the students install: [plt-lecture-fabelica](https://github.com/Fab21-Hochschule-Dusseldorf/plt-lecture-fabelica) is one, its pages built from the same repository.
 
 ## Edit the Fabelica library
 

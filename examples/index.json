@@ -56,5 +56,9 @@
   ]},
   {"theme": "Mechanics", "page": "mechanics.md", "examples": [
     {"name": "InvertedPendulum", "title": "Inverted pendulum on a cart"}
+  ]},
+  {"theme": "Stations in 3D", "page": "stations-in-3d.md", "examples": [
+    {"name": "PickAndPlace", "title": "Pick and place by a step chain"},
+    {"name": "IndexingStation", "title": "An indexing station: a rotary table on a linear axis"}
   ]}
 ]

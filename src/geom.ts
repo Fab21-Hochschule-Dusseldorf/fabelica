@@ -37,16 +37,24 @@ export const mirror = (rot: string) => (rot[0] === "M" ? "R" : "M") + rot.slice(
 
 type PinDef = SymbolDef["pins"][number];
 const placedPins = new WeakMap<Sym, { def: SymbolDef; pins: PinDef[] }>();
+/** A part's connectors as its class has them, a vector one as one: its conditional ones too where the
+ *  component sets their condition, `useAxisFlange = true` (`cond_pins`, which its class leaves out). */
+export function pinsOn(it: Sym, def: SymbolDef): PinDef[] {
+  if (!def.cond_pins?.length) return def.pins;
+  const get = paramsOf(it, def), val = (e: string) => ((n) => (n ? evalMo(n, get) : undefined))(parseMo(e));
+  return [...def.pins, ...def.cond_pins.filter((p) => ((v) => v === "true" || (typeof v === "number" && v !== 0))(val(p.cond ?? "")))];
+}
+
 /** A part's connectors as placed: a vector connector's elements (`ports[1]` …, as many as its
  *  size, `nPorts`, says) along its axis, each at its fraction of the way (the tank's ports at their
  *  heights), else spread evenly; the others as its class has them. */
 export function instPins(it: Sym, def?: SymbolDef): PinDef[] {
-  if (!def?.pins.some((p) => p.dim)) return def?.pins ?? [];
+  if (!def?.pins.some((p) => p.dim) && !def?.cond_pins?.length) return def?.pins ?? [];
   const had = placedPins.get(it);
   if (had?.def === def) return had.pins;
   const get = paramsOf(it, def), val = (e: string) => ((n) => (n ? evalMo(n, get) : undefined))(parseMo(e));
   const own = new Set(modifiers(it.attrs.Modifiers ?? "").map((m) => m.split("=")[0].trim().split(/\s+/).pop() ?? ""));
-  const out = def.pins.flatMap((p): PinDef[] => {
+  const out = pinsOn(it, def).flatMap((p): PinDef[] => {
     if (!p.dim || p.seg?.length !== 4) return [p];
     // (a size not worked out here, `nPorts = N` of the model's: its class's, its connections on pins;
     // nor its class's, `y[size(B, 1)]`, CombiTimeTable's `nout`: the vector as one pin, as before)
@@ -825,7 +833,7 @@ export function unwiredPins(items: Item[], lib: Lib): Map<string, Set<string>> {
     const def = it.t === "sym" ? defOf(lib, it) : undefined;
     if (it.t !== "sym" || !def?.mo?.some((m) => m.pin)) continue;
     const inst = it.attrs.InstName ?? "";
-    const off = def.pins.filter((p) => p.name && p.dir && !wired.has(`${inst}.${p.name}`)).map((p) => p.name);
+    const off = pinsOn(it, def).filter((p) => p.name && p.dir && !wired.has(`${inst}.${p.name}`)).map((p) => p.name);
     if (off.length) out.set(inst, new Set(off));
   }
   return out;
@@ -860,7 +868,7 @@ export function netMedia(prev: Item[], items: Item[], lib: Lib): Item[] {
   if (![...syms.values()].some((it) => it.sym === NET)) return items;
   const port = (ref: string) => {
     const [inst, ...rest] = ref.split("."), it = syms.get(inst), name = rest.join(".").replace(/\[[^\]]*\]$/, "");
-    const pin = it && it.t === "sym" ? defOf(lib, it)?.pins.find((p) => p.name === name) : undefined;
+    const def = it && it.t === "sym" ? defOf(lib, it) : undefined, pin = it && it.t === "sym" && def ? pinsOn(it, def).find((p) => p.name === name) : undefined;
     return pin?.domain === "fluid" && pin.medium ? `${inst} ${pin.medium}` : undefined;
   };
   const up = new Map<string, string>(), root = (k: string): string => { const u = up.get(k); return !u || u === k ? k : root(u); };
@@ -935,7 +943,7 @@ export function modifiers(text: string): string[] {
 }
 type Params = [string, string, string][];
 /** Where a modifier's value begins: its `=` outside brackets and strings (-1: none), `p(start = 2) = 5`. */
-const topEq = (m: string) => {
+export const topEq = (m: string) => {
   let depth = 0, str = false;
   for (let i = 0; i < m.length; i++) {
     const c = m[i];
