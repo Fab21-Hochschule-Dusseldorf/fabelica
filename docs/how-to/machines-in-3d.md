@@ -64,7 +64,7 @@ The Modelica Standard Library's own resource files (its engine's DXF parts) are 
 Before a run, the 3D view draws the model at its start: a moment after each edit it is run for no time and drawn anew.
 
 - **Click a part** in the 3D view: it is selected in the diagram, and its properties are beside the view at once, also with the 3D view alone (**3D only**) and in a window of its own (**Own window**). What you change there goes into the model as any edit does; ++cmd+z++ takes it back.
-- **Move it**: a selected part has arrows. Drag one, and the part moves along it, with what is mounted on it; let go, and the model is changed, once. Its properties' **Position** says the same in numbers, x y z in metres: type them, or drag the letter sideways (1 mm a pixel, with ++shift++ 10 mm).
+- **Move it**: a selected part has arrows. Drag one, and the part moves along it, with what is mounted on it; let go, and the model is changed, once. Its properties' **Position** says where it sits in numbers, x y z in metres, in the axes of the frame that holds it (named above them; the world's, unless that frame is turned): type them, or drag the letter sideways (1 mm a pixel, with ++shift++ 10 mm).
 
     Moving a part sets the `r` of the FixedTranslation that holds it (the one whose frame_b its frame_a is on). Where none does, one goes between: `at_<part>`, a FixedTranslation with `animation = false`, beside the part in the diagram. That is all of it in the model.
 

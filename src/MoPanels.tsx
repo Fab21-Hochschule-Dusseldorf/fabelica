@@ -14,6 +14,7 @@ import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
 import { cn } from "@/lib/utils";
 import { defaultBounds, isDelay, parseEstimate, setMark, toNumber } from "./estimate";
 import { Hand } from "lucide-react";
+import { textField } from "./actions";
 
 /** The media a net element offers (Modelica.Media's; any other package can be written in the Text
  *  view): Modelica.Fluid's components and the Fabelica library's compute with each of these in rumoca. */
@@ -407,14 +408,14 @@ function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: num
   // (the drag's pointer captured by the label: its moves and its end there, out of the window too; one
   // cancelled, or the label gone, sets nothing)
   // (each move by its own distance, ten times with shift as it is then: shift pressed midway changes the rest)
-  const drag = useRef<{ id: number; x0: number; x: number; at: number; v: number | null } | null>(null), dragged = useRef(false);
+  const drag = useRef<{ id: number; x0: number; x: number; at: number; from: number; v: number | null } | null>(null), dragged = useRef(false);
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id || (d.v === null && Math.abs(e.clientX - d.x0) < 3)) return;
     d.at += (e.clientX - d.x) * step * (e.shiftKey ? 10 : 1);
     d.x = e.clientX;
     // (by whole steps from where it began, not onto a grid of them: back there, as it was)
-    d.v = +(value + Math.round((d.at - value) / step) * step).toPrecision(12);
+    d.v = +(d.from + Math.round((d.at - d.from) / step) * step).toPrecision(12);
     setNow(d.v);
     onMove?.(d.v);
   };
@@ -425,10 +426,11 @@ function Scrub({ value, step, onMove, onDone, onCancel, children }: { value: num
     setNow(null);
     dragged.current = d.v !== null;
     // (back where it began: nothing edited)
-    if (d.v !== null) void (take && d.v !== value ? onDone(d.v) : onCancel?.());
+    if (d.v !== null) void (take && d.v !== d.from ? onDone(d.v) : onCancel?.());
   };
   return (
-    <span onPointerDown={(e) => void ((dragged.current = false), e.button === 0 && ((drag.current = { id: e.pointerId, x0: e.clientX, x: e.clientX, at: value, v: null }), e.currentTarget.setPointerCapture(e.pointerId)))}
+    // (a field with an edit typed: that edit taken first, as leaving it does, and no drag over it from the value before)
+    <span onPointerDown={(e) => void ((dragged.current = false), e.button === 0 && (textField() ? textField()?.blur() : ((drag.current = { id: e.pointerId, x0: e.clientX, x: e.clientX, at: value, from: value, v: null }), e.currentTarget.setPointerCapture(e.pointerId))))}
       onPointerMove={move} onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)} onLostPointerCapture={(e) => end(e, false)}
       // (the click after a drag: not its label's, whose field would take the keys then, ⌘Z among them)
       onClickCapture={(e) => void (dragged.current && ((dragged.current = false), e.preventDefault(), e.stopPropagation()))}

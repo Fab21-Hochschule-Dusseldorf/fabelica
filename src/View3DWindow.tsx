@@ -30,7 +30,8 @@ export function useView3dOut() {
   const [out, setOut] = useState(false);
   useEffect(() => {
     const me = getCurrentWebviewWindow(), to = `view3d-${me.label}`;
-    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && (setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo), void emitTo(to, "3d:at", useS.getState().at)));
+    // (a window new: its edits counted from 0 again)
+    const hello = me.listen<string>("3d:hello", ({ payload }) => payload === to && ((applied = 0), setOut(true), void emitTo(to, "3d:state", stateOf()), void emitTo(to, "3d:mo", useS.getState().mo), void emitTo(to, "3d:at", useS.getState().at)));
     const closed = me.listen<string>("3d:closed", ({ payload }) => payload === to && setOut(false));
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
