@@ -254,7 +254,7 @@ pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
         for e in entries {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(kind) = e.file_type() else { continue };
-            if kind.is_dir() && segs.len() < 9 && !name.starts_with('.') {
+            if kind.is_dir() && !name.starts_with('.') {
                 segs.push(name);
                 walk(&e.path(), segs, out);
                 segs.pop();
