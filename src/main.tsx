@@ -36,4 +36,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 if (!plotOf && !linearOf && !view3dOf) keepCursorTime();
 
 // documentation screenshots (dev builds only: see src/scenes.ts)
-if (import.meta.env.DEV && !plotOf && !linearOf && !view3dOf) void import("./scenes").then((m) => m.playScene());
+if (import.meta.env.DEV && !plotOf && !linearOf) void import("./scenes").then((m) => m.playScene(!!view3dOf));

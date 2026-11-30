@@ -546,6 +546,8 @@ export function App() {
   const linearOut = useLinearOut(), view3dOut = useView3dOut();
   // (the 3D view alone, in the diagram's place: the diagram's, not the Text view's, the icon's or Simulate's plot)
   const alone3d = moDoc && s.show3d && s.only3d && !view3dOut && s.view === "diagram" && !simOnly;
+  // (3D alone: a part picked in it, its properties beside it at once)
+  const partSel = useS((x) => x.sel.length === 1 && x.items[x.sel[0]]?.t === "sym");
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
   // (the time cursor with the plot's window: the diagram here shows the run at the one set there, and that
   // window's follows this one's as the playback moves it. This window's is the cursor: each set there,
@@ -931,7 +933,7 @@ export function App() {
               <p>The 3D view is in a window of its own. <button type="button" className="underline underline-offset-2 hover:text-text-strong" onClick={view3dWindow}>Bring it forward</button> (closed, it comes back here).</p>
             </div>
           )}
-          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && !alone3d && <MoInspector />}
+          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && (!alone3d || partSel) && <MoInspector />}
           {moDoc && s.view === "icon" && !alone3d && <IconInspector />}
         </div>
         {/* (a Modelica run over or paused: played back, the diagram, the plot and 3D at one time) */}

@@ -7,7 +7,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
-import { addTrace, openFaceplate, useS } from "./store";
+import { addTrace, loadSymbols, openFaceplate, setCommitSink, useS } from "./store";
+import { MoInspector } from "./MoPanels";
 import { commitOn, makeLookOn, setDocSink, View3D, type DocAct, type LookAct } from "./View3D";
 import { initializeTheme } from "./lib/theme";
 import type { Item } from "./types";
@@ -76,6 +77,8 @@ export function View3DWindow({ parent }: { parent: string }) {
       items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: p.sel, doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
       sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
     })));
+    // (a part's properties edited here: into the document, as the 3D view's own edits go)
+    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? useS.getState().sel } satisfies DocAct));
     const mo = w.listen<S["mo"]>("3d:mo", ({ payload }) => useS.setState({ mo: payload }));
     const at = w.listen<number | null>("3d:at", ({ payload }) => useS.setState({ at: payload }));
     void Promise.all([st, mo, at]).then(() => emitTo(parent, "3d:hello", me));
@@ -85,7 +88,12 @@ export function View3DWindow({ parent }: { parent: string }) {
     };
   }, [parent]);
   useEffect(() => void getCurrentWindow().setTitle(`${path ? path.split(/[\\/]/).pop() : "fabelica"} — 3D`), [path]);
-  return <div className="h-screen bg-surface-panel text-text"><View3D detached /></div>;
+  // (its parts' classes, for their properties: as the document's window has them)
+  const items = useS((s) => s.items);
+  useEffect(() => void loadSymbols(items, undefined, { mo: true }).catch(() => {}), [items]);
+  // (a part picked: its properties beside the view at once, as the document's window shows them; not in Real time)
+  const part = useS((s) => s.sel.length === 1 && s.items[s.sel[0]]?.t === "sym" && s.moMode !== "realtime");
+  return <div className="flex h-screen bg-surface-panel text-text"><div className="relative min-w-0 flex-1"><View3D detached /></div>{part && <MoInspector />}</div>;
 }
 
 /** The document's 3D view to a window of its own, or that one forward. */

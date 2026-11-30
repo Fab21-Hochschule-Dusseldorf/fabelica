@@ -166,7 +166,9 @@ export const api = {
 };
 
 /** Plays the scene this dev build was started for, if any, then ends the app: with 1 if it failed. */
-export async function playScene() {
+/** The scene asked for (`in3d`: the 3D view's window of its own, which plays the scene's part for
+ *  it, `<name>.3d.js`, if it has one; its end is the main window's scene's, a failure ends it). */
+export async function playScene(in3d = false) {
   const s = await invoke<[string, string] | null>("scene");
   if (!s) return;
   // (a scene of another site: its absolute path without .js; its pictures by its name)
@@ -182,14 +184,19 @@ export async function playScene() {
   let failed = false;
   try {
     await sleep(1500); // (the window's first layout)
-    const mod = await import(/* @vite-ignore */ file.startsWith("/") ? `/@fs${file.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${file}.js`);
+    const part = in3d ? `${file}.3d` : file;
+    const mod = await import(/* @vite-ignore */ part.startsWith("/") ? `/@fs${part.split("/").map(encodeURIComponent).join("/")}.js` : `/docs/scenes/${part}.js`).catch((e) => {
+      if (in3d) return null; // (none for the 3D window: nothing to play there)
+      throw e;
+    });
+    if (!mod) return;
     await mod.default(api);
   } catch (e) {
     failed = true;
     // (WebKit's stack holds the frames alone, not the message)
     await invoke("scene_log", { message: `failed: ${e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : e}` }).catch(() => {});
     // (the window as the scene failed, to look at, where it can be taken)
-    await invoke("scene_shot", { name: `${scene}/ERROR` }).catch(() => {});
+    await invoke("scene_shot", { name: `${scene}/ERROR${in3d ? "-3d" : ""}` }).catch(() => {});
   }
-  await invoke("scene_done", { failed });
+  if (!in3d || failed) await invoke("scene_done", { failed });
 }

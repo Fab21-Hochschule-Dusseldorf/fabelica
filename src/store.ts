@@ -418,7 +418,13 @@ const symbolItems = (items: Item[]) =>
     return !x ? [] : same ? [it] : [x];
   });
 
+/** Where this window's edits go instead of its own document (the 3D view's window of its own: to
+ *  its document's window, made of the items it has now, `base`). */
+let commitSink: ((base: Item[], items: Item[], sel?: number[]) => void) | null = null;
+export const setCommitSink = (f: typeof commitSink) => void (commitSink = f);
 export function commit(items: Item[], sel?: number[]) {
+  // (here at once too, until the document sends them back: as edited, not as before)
+  if (commitSink) return void (commitSink(get().items, items, sel), set({ items, ...(sel && { sel }) }));
   const { items: prev, past } = get();
   if (isSymbolDoc(get().path)) {
     // (one place for every way in: placed, pasted, converted, edited)
