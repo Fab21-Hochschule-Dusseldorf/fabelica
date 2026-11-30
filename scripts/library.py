@@ -3879,7 +3879,10 @@ def moving(ext0, ext1, fill=WHITE):
     """A rectangle at ext0 (x1, y1, x2, y2) at the start, at ext1's expressions as the run goes."""
     e = lambda v: "{{%s, %s}, {%s, %s}}" % v
     return "Rectangle(extent = DynamicSelect(%s, %s), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)" % (e(tuple(map(fmt, ext0))), e(ext1), C, fill)
-parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
+# (a servo's way to its target: at its speed, slowing over its last Speed*TSettle; its target held within its travel)
+def servo(x, target, lo, hi):
+    return "der(%s) = max(-Speed, min(Speed, (min(%s, max(%s, %s)) - %s)/max(TSettle, 0.001)));\n" % (x, hi, lo, target, x)
+parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
     block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed")
@@ -3946,6 +3949,38 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           protected="      %sJoints.Prismatic slide1(useAxisFlange = true, n = {0, 1, 0}) \"Jaw 1's guide\";\n" % MB
           + "      %sJoints.Prismatic slide2(useAxisFlange = true, n = {0, -1, 0}) \"Jaw 2's guide\";\n" % MB
           + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds both jaws at Opening\";\n"),
+    block("LinearAxis", "Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. " + KINEMATIC,
+          par("Real", "Stroke", "500", "mm", "The carriage's travel") + par("Real", "Speed", "250", "mm/s", "Top speed")
+          + par("Real", "TSettle", "0.05", "s", "Its approach: over its last Speed*TSettle it slows to its target") + par("Real", "Height", "60", "mm", "The carriage's top above frame_a")
+          + rin("Target", pin_l(0), "mm", "Where the carriage goes, 0 to Stroke (its drive's setpoint)")
+          + rout("InPosition", pin_r(30), "", "Within 0.5 mm of Target", boolean=True) + rout("Position", pin_r(-30), "mm", "Where the carriage is")
+          + frame("frame_a", -60, "The rail's start; its axis along x, z up") + frame("frame_b", 60, "The carriage's top, moving with it", b=True)
+          + "      Real Travel(unit = \"mm\", start = 0) \"The carriage's way from the rail's start\";\n"
+          + "      %sParts.Body carriage(m = 1, r_CM = {0.04, 0, Height/2000}) \"Its carriage: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
+          "      " + servo("Travel", "Target", "0", "Stroke")
+          + "      Position = Travel;\n      drive.s_ref = Travel/1000;\n      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;\n"
+          + "      connect(frame_a, slide.frame_a);\n      connect(slide.frame_b, carriage.frame_a);\n      connect(slide.frame_b, top.frame_a);\n      connect(top.frame_b, frame_b);\n      connect(drive.flange, slide.axis);\n",
+          look(block_ic(rect("{{-90, -10}, {90, -30}}", fill=C), moving((-90, 30, -50, -10), ("-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "30", "-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "-10"), fill="DynamicSelect(%s, if InPosition then %s else %s)" % (WHITE, G, WHITE)),
+                        text("{{-80, 56}, {80, 34}}", None, BLUE, 'String(Travel, format = ".0f") + " mm"')), "LinearAxis", [part("frame_a"), part("carriage.frame_a", 2700)]),
+          protected="      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"Its carriage's guide\";\n" % MB
+          + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the carriage at Travel\";\n"
+          + "      %sParts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) \"Up to the carriage's top, its middle\";\n" % MB),
+    block("RotaryTable", "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. " + KINEMATIC,
+          par("Real", "Diameter", "300", "mm", "The plate's diameter") + par("Real", "Height", "120", "mm", "The plate's top above frame_a")
+          + par("Real", "Speed", "90", "deg/s", "Top speed") + par("Real", "TSettle", "0.05", "s", "Its approach: over its last Speed*TSettle it slows to its target")
+          + rin("Target", pin_l(0), "deg", "Where the plate turns to, counterclockwise from above (its drive's setpoint)")
+          + rout("InPosition", pin_r(30), "", "Within 0.1 deg of Target", boolean=True) + rout("Angle", pin_r(-30), "deg", "Where the plate is turned")
+          + frame("frame_a", -60, "Its foot; z up") + frame("frame_b", 60, "The plate's top, turning with it", b=True)
+          + "      Real Turned(unit = \"deg\", start = 0) \"The plate's angle\";\n"
+          + "      %sParts.Body plate(m = 1, r_CM = {0, 0, -0.01}) \"Its plate: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
+          "      " + servo("Turned", "Target", "-1e9", "1e9").replace("min(1e9, max(-1e9, Target))", "Target")
+          + "      Angle = Turned;\n      drive.phi_ref = Turned*%s/180;\n      InPosition = abs(Target - Turned) < 0.1;\n" % PI
+          + "      connect(frame_a, column.frame_a);\n      connect(column.frame_b, joint.frame_a);\n      connect(joint.frame_b, plate.frame_a);\n      connect(joint.frame_b, frame_b);\n      connect(drive.flange, joint.axis);\n",
+          look(block_ic(rect("{{-60, -20}, {60, -50}}", fill=C), ell("{{-80, 20}, {80, -10}}", fill="DynamicSelect(%s, if InPosition then %s else %s)" % (WHITE, G, WHITE)),
+                        text("{{-80, 56}, {80, 34}}", None, BLUE, 'String(Turned, format = ".0f") + " deg"')), "RotaryTable", [part("frame_a"), part("plate.frame_a", 2700)]),
+          protected="      %sParts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) \"Up to the plate's top\";\n" % MB
+          + "      %sJoints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) \"Its drive's shaft\";\n" % MB
+          + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the plate at Turned\";\n"),
 ])
 parts["Previews"] = ('"The component library\'s short experiments, one per part (Previews.<its class>): not parts to place"', previews)
 

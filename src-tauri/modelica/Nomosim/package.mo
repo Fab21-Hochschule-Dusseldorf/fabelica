@@ -4835,7 +4835,7 @@ of the modeller. Increase nPorts to add an additional port.
     end Learned;
   end Automation;
 
-  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
+  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
     model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
       parameter Real Length(unit = "mm") = 1000 "Length";
       parameter Real Width(unit = "mm") = 100 "Belt width";
@@ -4943,6 +4943,64 @@ of the modeller. Increase nPorts to add an additional port.
       connect(drive.flange, slide2.axis);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 50}, {-10, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, 45}, {60, 30}}, {{-10, 20 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, 5 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, -30}, {60, -45}}, {{-10, -5 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, -20 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/Gripper.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "jaw1.frame_a", frame = "jaw1.frame_a"), Part(name = "jaw2.frame_a", frame = "jaw2.frame_a")}, up = {0, 0, 1})));
     end Gripper;
+
+    model LinearAxis "Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Stroke(unit = "mm") = 500 "The carriage's travel";
+      parameter Real Speed(unit = "mm/s") = 250 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      parameter Real Height(unit = "mm") = 60 "The carriage's top above frame_a";
+      Interfaces.RealInput Target(unit = "mm") "Where the carriage goes, 0 to Stroke (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.5 mm of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Position(unit = "mm") "Where the carriage is" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The rail's start; its axis along x, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The carriage's top, moving with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Travel(unit = "mm", start = 0) "The carriage's way from the rail's start";
+      Modelica.Mechanics.MultiBody.Parts.Body carriage(m = 1, r_CM = {0.04, 0, Height/2000}) "Its carriage: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "Its carriage's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the carriage at Travel";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) "Up to the carriage's top, its middle";
+    equation
+      der(Travel) = max(-Speed, min(Speed, (min(Stroke, max(0, Target)) - Travel)/max(TSettle, 0.001)));
+      Position = Travel;
+      drive.s_ref = Travel/1000;
+      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;
+      connect(frame_a, slide.frame_a);
+      connect(slide.frame_b, carriage.frame_a);
+      connect(slide.frame_b, top.frame_a);
+      connect(top.frame_b, frame_b);
+      connect(drive.flange, slide.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end LinearAxis;
+
+    model RotaryTable "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Diameter(unit = "mm") = 300 "The plate's diameter";
+      parameter Real Height(unit = "mm") = 120 "The plate's top above frame_a";
+      parameter Real Speed(unit = "deg/s") = 90 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      Interfaces.RealInput Target(unit = "deg") "Where the plate turns to, counterclockwise from above (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.1 deg of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Angle(unit = "deg") "Where the plate is turned" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The plate's top, turning with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Turned(unit = "deg", start = 0) "The plate's angle";
+      Modelica.Mechanics.MultiBody.Parts.Body plate(m = 1, r_CM = {0, 0, -0.01}) "Its plate: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) "Up to the plate's top";
+      Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
+      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the plate at Turned";
+    equation
+      der(Turned) = max(-Speed, min(Speed, (Target - Turned)/max(TSettle, 0.001)));
+      Angle = Turned;
+      drive.phi_ref = Turned*Modelica.Constants.pi/180;
+      InPosition = abs(Target - Turned) < 0.1;
+      connect(frame_a, column.frame_a);
+      connect(column.frame_b, joint.frame_a);
+      connect(joint.frame_b, plate.frame_a);
+      connect(joint.frame_b, frame_b);
+      connect(drive.flange, joint.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __nomosim(shape3d(file = "modelica://Nomosim/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end RotaryTable;
   end Handling;
 
   package Previews "The component library's short experiments, one per part (Previews.<its class>): not parts to place"

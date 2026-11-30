@@ -52,11 +52,13 @@ pub const NOMOSIM_LIB: &str = include_str!("../modelica/Nomosim/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Nomosim/Resources/…`): the looks
 /// of its Handling parts.
-pub const NOMOSIM_RESOURCES: [(&str, &str); 4] = [
+pub const NOMOSIM_RESOURCES: [(&str, &str); 6] = [
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Nomosim/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Nomosim/Resources/Handling/Cylinder.scad")),
     ("Resources/Handling/Swivel.scad", include_str!("../modelica/Nomosim/Resources/Handling/Swivel.scad")),
     ("Resources/Handling/Gripper.scad", include_str!("../modelica/Nomosim/Resources/Handling/Gripper.scad")),
+    ("Resources/Handling/LinearAxis.scad", include_str!("../modelica/Nomosim/Resources/Handling/LinearAxis.scad")),
+    ("Resources/Handling/RotaryTable.scad", include_str!("../modelica/Nomosim/Resources/Handling/RotaryTable.scad")),
 ];
 
 /// The bundled library's files, package.mo first, by their paths in its folder.

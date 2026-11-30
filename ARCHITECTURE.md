@@ -527,10 +527,16 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
      Open: a fluid line's temperature (its connector has none: a medium's `h_outflow`, or the
      measuring points').
 2. MultiBody and geometry:
-   - [ ] the common MSL MultiBody parts offered in the catalog;
-   - [ ] more of MSL's visualizers and external geometry;
-   - [ ] reusable assemblies with an OpenSCAD sidecar, their look following the MultiBody frames;
-   - [ ] a stand-in look with a diagnosis one understands where geometry is missing.
+   - [x] the common MSL MultiBody parts offered in the catalog: a package of its own, MultiBody 3D
+     (`catalog.ts` MULTIBODY), ranked in a search as the Nomosim library's;
+   - [x] more of MSL's visualizers and external geometry: a shape's shapeType and extra from the
+     diagram's modifiers or its class's default (`mslKind`): cone, pipe, spring, a FixedFrame's
+     arrows; STL, OBJ, DXF files by `modelica://` and `file:///` (`mo_shape_file`), in metres in
+     their frame (MSL's);
+   - [x] reusable assemblies with an OpenSCAD sidecar, their look following the MultiBody frames:
+     Handling.LinearAxis and Handling.RotaryTable beside Conveyor, Cylinder, Swivel, Gripper;
+   - [x] a stand-in look with a diagnosis one understands where geometry is missing: a file not read
+     a pale box of its size, a shapeType not known a cylinder, each said.
 3. Checking and parameterizing models through the 3D view:
    - [ ] a part picked in 3D opens its model parameters at once;
    - [ ] dimensions and positions changed interactively, previewed, undone as any edit;

@@ -17,6 +17,21 @@ The library has a group of its own, **MultiBody 3D**, at its top, beside the Nom
 
 The quick search (double-click the diagram) finds them before the rest of the Modelica Standard Library: *spring* gives MultiBody's Spring first.
 
+## Use the library's assemblies
+
+The library's **Handling** package has whole assemblies, each a class of MultiBody parts with its own look in OpenSCAD that follows its frames as it moves, and the signals a PLC sees:
+
+| Assembly | Told by | Tells |
+|---|---|---|
+| Conveyor | Run | how far its belt has moved |
+| Cylinder | Extend | its end switches |
+| Swivel | Turn | its end switches |
+| Gripper | Close | its end switches |
+| LinearAxis | Target, in mm | InPosition, Position |
+| RotaryTable | Target, in degrees | InPosition, Angle |
+
+Each is placed by its frame_a; what it carries mounts on its frame_b, which moves with it: a RotaryTable on a LinearAxis's carriage, a Cylinder hanging from a Swivel's arm. See [Stations in 3D](../examples/stations-in-3d.md) and the [library reference](../reference/library.md#handling).
+
 ## How parts look
 
 Each part is drawn as MultiBody describes it: a Body as a cylinder and a sphere, a joint as a box or a cylinder, a Spring as a coil. A part with a `shapeType` parameter (FixedShape, BodyShape, FixedTranslation, FixedRotation) is drawn as that one says:

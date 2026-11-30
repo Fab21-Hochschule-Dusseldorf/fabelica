@@ -37,7 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper |
+| [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 
 ## Interfaces
 
@@ -3223,7 +3223,7 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 ### Conveyor
 
@@ -3348,3 +3348,63 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `Opening` | Real | mm | Each jaw's way from closed: 0 closed, Stroke open |
 | `jaw1` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along +y: its mass |
 | `jaw2` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along -y: its mass |
+
+### LinearAxis
+
+`Nomosim.Handling.LinearAxis`: Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed\*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Target` | Real input | mm | Where the carriage goes, 0 to Stroke (its drive's setpoint) |
+| `InPosition` | Boolean output |  | Within 0.5 mm of Target |
+| `Position` | Real output | mm | Where the carriage is |
+| `frame_a` | MultiBody frame (a) |  | The rail's start; its axis along x, z up |
+| `frame_b` | MultiBody frame (b) |  | The carriage's top, moving with it |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Stroke` | Real | `500` | mm | The carriage's travel |
+| `Speed` | Real | `250` | mm/s | Top speed |
+| `TSettle` | Real | `0.05` | s | Its approach: over its last Speed\*TSettle it slows to its target |
+| `Height` | Real | `60` | mm | The carriage's top above frame_a |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Travel` | Real | mm | The carriage's way from the rail's start |
+| `carriage` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its carriage: its mass (aluminium; the 3D view works it out of its look) |
+
+### RotaryTable
+
+`Nomosim.Handling.RotaryTable`: Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed\*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Target` | Real input | deg | Where the plate turns to, counterclockwise from above (its drive's setpoint) |
+| `InPosition` | Boolean output |  | Within 0.1 deg of Target |
+| `Angle` | Real output | deg | Where the plate is turned |
+| `frame_a` | MultiBody frame (a) |  | Its foot; z up |
+| `frame_b` | MultiBody frame (b) |  | The plate's top, turning with it |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Diameter` | Real | `300` | mm | The plate's diameter |
+| `Height` | Real | `120` | mm | The plate's top above frame_a |
+| `Speed` | Real | `90` | deg/s | Top speed |
+| `TSettle` | Real | `0.05` | s | Its approach: over its last Speed\*TSettle it slows to its target |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Turned` | Real | deg | The plate's angle |
+| `plate` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its plate: its mass (aluminium; the 3D view works it out of its look) |

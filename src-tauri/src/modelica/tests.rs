@@ -4951,6 +4951,30 @@ fn a_station_of_handling_parts_runs() {
     near("gripper.jaw1.frame_a.r_0[2]", 0.75, 0.01);
 }
 
+/// The servo assemblies: a rotary table on a linear axis's carriage, each to its target at its speed,
+/// in position then; the table where the carriage took it, on its top; their looks the library's.
+#[test]
+fn a_linear_axis_carries_a_rotary_table() {
+    let text = "model Axes\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Nomosim.Handling.LinearAxis axis(Stroke = 400, Speed = 250, Target = 300);\n  Nomosim.Handling.RotaryTable table(Speed = 90, Target = 90);\nequation\n  connect(world.frame_b, axis.frame_a);\n  connect(axis.frame_b, table.frame_a);\n  annotation(experiment(StopTime = 2, Interval = 0.01));\nend Axes;\n";
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["axis", "table"]);
+    for s in &st.shapes {
+        assert!(s.shape.error.is_empty() && s.shape.scad.starts_with("// Nomosim.Handling."), "{}: {}", s.inst, s.shape.error);
+    }
+    assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (300 mm at 250 mm/s: 1.2 s and its approach; 90 deg at 90 deg/s: 1 s and its approach)
+    assert!((at("axis.Travel", 0.6) - 150.0).abs() < 2.0 && (at("axis.Travel", 2.0) - 300.0).abs() < 0.5, "{}", at("axis.Travel", 2.0));
+    assert!((at("table.Turned", 0.5) - 45.0).abs() < 1.0 && (at("table.Turned", 2.0) - 90.0).abs() < 0.1);
+    assert_eq!((at("axis.InPosition", 0.6), at("axis.InPosition", 2.0), at("table.InPosition", 2.0)), (0.0, 1.0, 1.0));
+    // (the plate's top: on the carriage's top, 40 mm along it, 60 + 120 mm up; its x turned to the world's y)
+    let near = |n: &str, t: f64, v: f64| assert!((at(n, t) - v).abs() < 2e-3, "{n} at {t} s: {} (not {v})", at(n, t));
+    near("table.frame_b.r_0[1]", 2.0, 0.34);
+    near("table.frame_b.r_0[3]", 2.0, 0.18);
+    near("table.frame_b.R.T[1,2]", 2.0, 1.0);
+}
+
 /// A run's parts of a 3D look, wherever they are in its model (a part of a part, an array's), their
 /// parameters as the compiled model has them (worked out from the model's own, protected ones, a
 /// Boolean as a number); not a part a condition leaves out; its World's gravity.
