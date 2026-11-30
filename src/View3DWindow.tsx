@@ -19,7 +19,7 @@ type S = ReturnType<typeof useS.getState>;
 interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"] }
 const stateOf = (): View3DState => {
   const s = useS.getState();
-  return { items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up } as S["sim"]) };
+  return { items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
 };
 
 /** The document's side of its 3D window: whether it is out; sent what it shows as that changes; what
@@ -42,9 +42,11 @@ export function useView3dOut() {
     // kept the keys while that window was in front)
     const menu = me.listen<string>("3d:menu", ({ payload }) => {
       // (a field with an edit half typed: that edit left, as Escape leaves it, not taken by leaving it)
-      const field = textField();
-      if (field) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), field.blur();
-      void emitTo(me.label, "menu", payload);
+      const field = textField(), go = () => void emitTo(me.label, "menu", payload);
+      if (!field) return go();
+      // (left once its Escape has been taken, which React does after this event)
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      setTimeout(() => (field.blur(), go()));
     });
     // (its look made here, where the document is: what went wrong answered)
     const look = me.listen<LookAct & { id: string }>("3d:look", ({ payload: a }) => void makeLookOn(a).then((err) => emitTo(to, "3d:looked", { id: a.id, err })));

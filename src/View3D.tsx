@@ -498,6 +498,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const turn = (T: number[] | null) => (T && T.length === 9 && T.every(Number.isFinite) ? T : [1, 0, 0, 0, 1, 0, 0, 0, 1]);
     const onNudge = (n: ReturnType<typeof useS.getState>["nudge"]) => {
       if (!preview?.own || preview.saved || given) return; // (a run's, a class's look seen in its properties, the file as saved: not the document's look at its start)
+      if (stale.current) return void ((shift = null), nudged()); // (a look kept from before: not drawn moved on it)
       if (!n) return void ((shift = null), (along = []), nudged());
       along = n.moving;
       const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
@@ -553,7 +554,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const m = mountOf(st.items, inst);
       if ("why" in m) return;
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
-        if (!on || me !== askedFor || v.slice(0, 3).some((x) => x == null || !Number.isFinite(x))) return;
+        // (its place and its holder's axes, all of them: none assumed, a move would go along others)
+        if (!on || me !== askedFor || v.some((x) => x == null || !Number.isFinite(x))) return;
         anchor.position.set(v[0]!, v[1]!, v[2]!);
         anchor.updateMatrixWorld();
         grip = { inst, r: "by" in m ? m.r : [0, 0, 0], frame: m.frame, moving: [...movingWith(st.items, inst, m)], start: anchor.position.clone(), T: v.slice(3).map((x) => x ?? NaN) };
@@ -905,6 +907,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const lookOwn = !given && storeRun === null && !!docLook.p && !docLook.p.saved && preview === docLook.p && !stale.current;
   useEffect(() => {
     if (given) return;
+    // (no more its look as the model is now: a drag's nudge drawn on it gone, its edit's kept)
+    if (!lookOwn && useS.getState().nudge && !useS.getState().nudge?.done) useS.setState({ nudge: null });
     useS.setState({ lookOwn });
     return () => useS.setState({ lookOwn: false });
   }, [lookOwn, given]);
