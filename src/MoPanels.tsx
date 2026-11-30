@@ -471,7 +471,7 @@ function Position({ inst }: { inst: string }) {
         <label key={a} className="block min-w-0">
           <span className="font-mono text-xs text-text-strong"><Scrub value={r[k]} step={0.001} onMove={(v) => nudge(k, v)} onDone={(v) => set(k, v)} onCancel={() => void (!useS.getState().nudge?.done && useS.setState({ nudge: null }))}>{a}</Scrub></span>
           {/* (not a number typed: said, the field as it was again) */}
-          <Field key={typed} label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => (Number.isFinite(x) ? set(k, x) : (setNote(`${a}: ${v} is not a number of metres`), setTyped((n) => n + 1))))(toNumber(v))} />
+          <Field key={typed} label={`${inst} ${a}`} value={String(r[k])} onDone={(v) => ((x) => (Number.isFinite(x) ? set(k, x) : (setNote(`${a}: ${v} is not a number of metres`), setTyped((n) => n + 1))))(toNumber(v.replace(",", ".")))} />
         </label>
       ))}
     </div>

@@ -16,10 +16,12 @@ import type { Item } from "./types";
 
 type S = ReturnType<typeof useS.getState>;
 /** What a document sends its 3D window as it changes (its run's progress apart, `3d:mo`). */
-interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"] }
+interface View3DState { items: Item[]; path: string | null; libraries: string[]; sel: number[]; doc: number; moMode: S["moMode"]; unwritten: string | null; sim: S["sim"]; /** its 3D window's last edit taken (or refused) */ seq: number }
+// (the document's side: its 3D window's last edit taken or refused; the window's: its last edit sent)
+let applied = 0, sent = 0;
 const stateOf = (): View3DState => {
   const s = useS.getState();
-  return { items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
+  return { seq: applied, items: s.items, path: s.path, libraries: s.libraries, sel: s.sel, doc: s.doc, moMode: s.moMode, unwritten: s.unwritten, sim: s.sim && ({ run: s.sim.run && { id: s.sim.run.id, vectors: s.sim.run.vectors }, shapes: s.sim.shapes, up: s.sim.up, units: s.sim.units } as S["sim"]) };
 };
 
 /** The document's side of its 3D window: whether it is out; sent what it shows as that changes; what
@@ -33,7 +35,7 @@ export function useView3dOut() {
     const did = me.listen<DocAct>("3d:do", ({ payload: a }) => {
       if (a.what === "sel") useS.setState({ sel: a.sel });
       // (refused, the document changed meanwhile: the window's copy, which shows its edit already, as the document is)
-      else if (a.what === "commit") void (commitOn(a, false) || (emitTo(to, "3d:state", stateOf()), emitTo(to, "3d:refused", CHANGED)));
+      else if (a.what === "commit") void ((applied = Math.max(applied, a.seq ?? 0)), commitOn(a, false) || (emitTo(to, "3d:state", stateOf()), emitTo(to, "3d:refused", CHANGED)));
       else if (a.what === "faceplate") openFaceplate(a.inst);
       else if (a.what === "edit") useS.setState({ sel: [a.index], dialog: { k: "edit", index: a.index } });
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
@@ -83,14 +85,15 @@ export function View3DWindow({ parent }: { parent: string }) {
     // which would build the scene anew, its camera lost; the run's looks as this window read them
     // again from their files, while the run is the same)
     const same = <T,>(was: T, now: T) => (JSON.stringify(was) === JSON.stringify(now) ? was : now);
-    const st = w.listen<View3DState>("3d:state", ({ payload: p }) => useS.setState((s) => ({
+    // (a state of the document's from before its last edit here was taken: not over that edit's copy; the next comes)
+    const st = w.listen<View3DState>("3d:state", ({ payload: p }) => p.seq >= sent && useS.setState((s) => ({
       items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: p.sel, doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
       sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
     })));
     // (a window of the 3D view: its parts' Position among their properties, as beside the diagram's)
     useS.setState({ show3d: true });
     // (a part's properties edited here: into the document, as the 3D view's own edits go)
-    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [] } satisfies DocAct));
+    setCommitSink((base, items, sel) => void emitTo(parent, "3d:do", { what: "commit", base, items, sel: sel ?? [], seq: ++sent } satisfies DocAct));
     // (the menu's commands: a field's of its properties where one has the keys, else the document's)
     const menu = w.listen<string>("menu", ({ payload: id }) => {
       const field = textField(); // (a text field's: not a colour's, a box's to tick)

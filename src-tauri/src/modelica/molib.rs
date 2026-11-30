@@ -1200,11 +1200,13 @@ impl MoLib {
                         d.enums.push(name.clone());
                     }
                     // (an Integer, or a type of one, `type Count = Integer(min = 1)`, of one of those …)
-                    let (mut t, mut int) = (ty, comp.type_name.to_string() == "Integer");
+                    // (each base looked up where the type that names it is)
+                    let (mut at, mut int) = (self.resolve(q, &comp.type_name.to_string()), comp.type_name.to_string() == "Integer");
                     for _ in 0..8 {
-                        let Some(base) = t.filter(|_| !int).and_then(|c| c.extends.first()).map(|e| e.base_name.to_string()) else { break };
+                        let Some(full) = at.clone().filter(|_| !int) else { break };
+                        let Some(base) = self.find(&full).and_then(|c| c.extends.first()).map(|e| e.base_name.to_string()) else { break };
                         int = base == "Integer";
-                        t = self.resolve(q, &base).and_then(|b| self.find(&b));
+                        at = self.resolve(parent(&full), &base);
                     }
                     if int {
                         d.ints.push(name.clone());

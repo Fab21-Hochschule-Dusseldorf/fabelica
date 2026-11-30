@@ -47,12 +47,16 @@ function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
 export function mountOf(items: Item[], inst: string): Mount {
   const me = `${inst}.frame_a`;
   // (held from that side: it leads to a World, or the model's own frame, not back through the part)
-  const { worlds, links, holds } = frameLinks(items);
+  const { worlds, links, holds, loose: follows } = frameLinks(items);
+  // (a force, a sensor, a look: where what it is on is, not moved by a place of its own)
+  if (follows.has(inst)) return { why: `${inst} is where the frames it is on are: move what it is on` };
   const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => c === "" || worlds.has(c));
   const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
-  // (what holds it there: not a sensor, a force, a look also on its frame_a)
-  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []));
+  // (what holds it there: not a sensor, a force, a look also on its frame_a, nor a part that hangs on it there,
+  // a load; what leads to what stands fast without it, or the model's own frame)
+  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []))
+    .filter(([, other]) => !compOf(other) || rooted([compOf(other)], []));
   if (!to.length) return { why: `${me} is held by nothing: where it is, its start values say` };
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   for (const [, other] of to) {

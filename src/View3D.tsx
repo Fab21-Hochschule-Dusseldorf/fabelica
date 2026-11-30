@@ -25,7 +25,7 @@ const COLORS = [0x4f7cac, 0xc0504d, 0x9bbb59, 0xd9a13b, 0x8064a2, 0x4bacc6];
 const at = (inst: string, n: string) => (inst ? `${inst}.${n}` : n);
 const BUTTON = "rounded-control border border-border-control bg-surface-panel px-2 py-0.5 text-2xs text-text-secondary hover:text-text-strong";
 /** What the 3D view does to its document: from a window of its own, sent to the document's (`3d:do`). */
-export type DocAct = { what: "sel"; sel: number[] } | { what: "commit"; base: Item[]; items: Item[]; sel: number[] } | { what: "faceplate"; inst: string } | { what: "edit"; index: number } | { what: "trace"; names: string[]; unit: string };
+export type DocAct = { what: "sel"; sel: number[] } | { what: "commit"; base: Item[]; items: Item[]; sel: number[]; /** the 3D window's edits counted */ seq?: number } | { what: "faceplate"; inst: string } | { what: "edit"; index: number } | { what: "trace"; names: string[]; unit: string };
 /** A look made of the model's bodies' as they are now (`makeLookOn`): of the document's items `base`. */
 export type LookAct = { base: Item[]; scad: string; parts: string[] };
 let sink: ((a: DocAct) => void) | null = null, lookSink: ((a: LookAct) => Promise<string | null>) | null = null;
@@ -873,8 +873,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     tintAll();
     renderer.setAnimationLoop(() => {
       // (nothing to ask for, every part failed: not the run's records locked for it once a frame)
-      // (not of a look kept from before, being made anew: its run may be let go meanwhile; drawn as it was)
-      if (!asking && shown.length && !stale.current && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
+      // (not again of a look kept from before, being made anew: its run may be let go meanwhile, drawn as it
+      // was; a scene made anew meanwhile, its first poses all the same)
+      if (!asking && shown.length && (!stale.current || !asked || shown.some((s) => s.ready && !s.posed)) && ((!ended.current && !paused.current) || !asked || tick.current !== askedAt || atRef.current !== askedWhen || shown.some((s) => s.ready && !s.posed))) ask();
       controls.update();
       if (dirty) (dirty = false), renderer.render(scene, camera);
     });

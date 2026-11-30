@@ -230,6 +230,9 @@ console.log("frames-check: ok");
   assert.ok(movingWith(pushed, "table", mountOf(pushed, "table") as never).has("wf"), "a force on it alone, a block driving it: along with it");
   const tied = [...items, sym("sp", "Modelica.Mechanics.MultiBody.Forces.Spring"), conn("ft.frame_b", "sp.frame_a"), conn("sp.frame_b", "world.frame_b")];
   assert.deepEqual([...movingWith(tied, "table", mountOf(tied, "table") as never)], ["table"], "a spring on ft's frame_b to the world: stretched, not drawn moving");
+  const load = [...items, sym("load", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("table.frame_a", "load.frame_a")];
+  assert.ok("by" in mountOf(load, "table"), "a load hanging on its frame_a: no second holder");
+  assert.ok([...movingWith(load, "table", mountOf(load, "table") as never)].includes("load"), "and moved along with it");
   assert.deepEqual(startFault("singular system at the start, check the pump.", [sym("pump", "P"), sym("system", "S")]).named, [], "a sentence's end is no variable of it");
   const seen = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("pos", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("ff", "Modelica.Mechanics.MultiBody.Visualizers.FixedFrame"),
     conn("world.frame_b", "body.frame_a"), conn("body.frame_a", "pos.frame_a"), conn("body.frame_b", "ff.frame_a")];
@@ -237,6 +240,7 @@ console.log("frames-check: ok");
   assert.deepEqual([...movingWith(seen, "body", mountOf(seen, "body") as never)].sort(), ["body", "ff", "pos"], "its look and its sensor along with it");
   const bridged = [...seen, sym("rel", "Modelica.Mechanics.MultiBody.Sensors.RelativePosition"), conn("body.frame_a", "rel.frame_a"), conn("rel.frame_b", "world.frame_b")];
   assert.ok(!movingWith(bridged, "body", mountOf(bridged, "body") as never).has("rel"), "a sensor from it to the world: not drawn moving");
+  assert.ok("why" in mountOf(seen, "pos"), "a sensor: where what it is on is, no place of its own");
   const both = [...items, conn("world.frame_b", "table.frame_a")];
   assert.ok("why" in mountOf(both, "table"), "on ft's frame_b and the world's: fixed twice, ft's r not offered");
   const lines = items.map((x) => (x.t === "sym" && x.attrs.InstName === "ft" ? { ...x, attrs: { ...x.attrs, Modifiers: "r = {0.1, 0, 0},\n      animation = false" } } : x));
