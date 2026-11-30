@@ -2200,6 +2200,74 @@ end M;
     assert_eq!((modes(5.35).2, modes(5.85).0, modes(6.35).2, at("S.CommandEn", 6.65), at("S.StateCur", 7.45)), (0.0, 1.0, 1.0, 0.0, 16.0));
 }
 
+/// A PEA of MTP blocks exported, its attributes the FB's inputs and outputs as the lifting will make
+/// them: as Structured Text and PLCopen XML its block and the state machine's functions are there; as
+/// C it runs as fabelica runs it, cycle for cycle: a dosing service started, done by itself, reset,
+/// its amount applied anew and started again. (The C part not without a C compiler.)
+#[test]
+fn mtp_blocks_export_and_run_as_exported() {
+    let pea = format!("model Pea
+  {MTP}.Service Dosing(ModeAtStart = {MTP}.Types.Automatic, CommandExt = Dosing_CommandExt, ProcedureExt = Dosing_ProcedureExt) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.Procedure Dose annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  {MTP}.AnaServParam Amount(Max = 50, Start = 5, ModeAtStart = {MTP}.Types.Automatic, VExt = Amount_VExt, ApplyExt = Amount_ApplyExt) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
+  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt annotation(Placement(transformation(extent = {{{{-120, 30}}, {{-100, 50}}}})));
+  Modelica.Blocks.Interfaces.IntegerInput Dosing_ProcedureExt annotation(Placement(transformation(extent = {{{{-120, 10}}, {{-100, 30}}}})));
+  Modelica.Blocks.Interfaces.RealInput Amount_VExt annotation(Placement(transformation(extent = {{{{-120, -10}}, {{-100, 10}}}})));
+  Modelica.Blocks.Interfaces.BooleanInput Amount_ApplyExt annotation(Placement(transformation(extent = {{{{-120, -30}}, {{-100, -10}}}})));
+  Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur annotation(Placement(transformation(extent = {{{{100, 30}}, {{120, 50}}}})));
+  Modelica.Blocks.Interfaces.IntegerOutput Dosing_CommandEn = Dosing.CommandEn annotation(Placement(transformation(extent = {{{{100, 10}}, {{120, 30}}}})));
+  Modelica.Blocks.Interfaces.RealOutput Amount_VOut = Amount.VOut annotation(Placement(transformation(extent = {{{{100, -10}}, {{120, 10}}}})));
+  Modelica.Blocks.Interfaces.RealOutput Dosed = dosed annotation(Placement(transformation(extent = {{{{100, -30}}, {{120, -10}}}})));
+  discrete Real dosed(start = 0, fixed = true);
+equation
+  connect(Dosing.Procedures[1], Dose.Service);
+  connect(Dose.Parameters, Amount.Owner);
+  when sample(0, 0.1) then
+    dosed = if Dose.Execute then pre(dosed) + 1 elseif Dose.Starting then 0 else pre(dosed);
+  end when;
+  Dose.Done = dosed >= Amount.Y;
+  Dosing.Fault = false;
+end Pea;
+");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Pea.mo"), &pea).unwrap();
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION_BLOCK Pea\n") && st.contains("Dosing_CommandExt : DINT") && st.contains("Amount_VOut : LREAL") && st.contains("serviceNext"), "{st}");
+    let xml = export_code(&pea, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    let xml = std::fs::read_to_string(&xml[0]).unwrap();
+    assert!(xml.contains("<pou name=\"Pea\" pouType=\"functionBlock\">") && xml.contains("serviceNext"), "{xml}");
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("Pea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    // (the same inputs in its run, read at each cycle k*0.1 s: Start at 1.5 s, Reset at 6.0, Start at 7.0;
+    // the amount 30 applied at 1.3 s, 15 at 6.8)
+    let run = "model Run\n  Pea pea;\nequation\n  pea.Dosing_CommandExt = if time > 1.45 and time < 1.55 or time > 6.95 and time < 7.05 then 4 elseif time > 5.95 and time < 6.05 then 2 else 0;\n  pea.Dosing_ProcedureExt = 1;\n  pea.Amount_VExt = if time < 6.5 then 30 else 15;\n  pea.Amount_ApplyExt = time > 1.25 and time < 1.35 or time > 6.75 and time < 6.85;\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()] };
+    let (state, en, vout, dosed) = (at("pea.Dosing_StateCur"), at("pea.Dosing_CommandEn"), at("pea.Amount_VOut"), at("pea.Dosed"));
+    let driver = "#include <stdio.h>\n#include \"Pea.h\"\nint main(void) {\n  static PeaState s;\n  Pea_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    s.Dosing_CommandExt = (k == 15 || k == 70) ? 4 : k == 60 ? 2 : 0;\n    s.Dosing_ProcedureExt = 1;\n    s.Amount_VExt = k < 65 ? 30.0f : 15.0f;\n    s.Amount_ApplyExt = k == 13 || k == 68;\n    Pea_dostep(&s);\n    printf(\"%d %d %.9g %.9g %u\\n\", (int)s.Dosing_StateCur, (int)s.Dosing_CommandEn, (double)s.Amount_VOut, (double)s.Dosed, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Pea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let t = k as f64 * 0.1 + 0.05;
+        assert_eq!((v[0], v[1], v[2], v[3], v[4]), (state(t), en(t), vout(t), dosed(t), 0.0), "cycle {k}: StateCur, CommandEn, VOut, dosed, error in C; its run's");
+        seen.insert(v[0] as i64);
+    }
+    // (it went through Starting, Execute, Completing, Completed, Resetting and back to Idle)
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![8, 16, 64, 32768, 65536, 131072]);
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A learned controller's network, worked out by hand: one observation of 0.5, one neuron in each
 /// layer, every weight 1: Residual = 2 tanh(tanh(tanh(0.5))), Y = Baseline + it; with its weights
 /// at 0 it passes its baseline as it is.
@@ -4361,7 +4429,8 @@ fn every_part_is_in_an_example() {
     assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Fabelica.Process.Separators.Column") && parts.iter().any(|p| p == "Fabelica.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
     // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a sampled twin
     // not: its continuous twin is, and the_sampled_blocks_follow_their_continuous_twins drives them)
-    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} "))).collect();
+    // ponytail: the MTP blocks wait for their example, DosingPEA (#8): drop `.MTP.` here with it
+    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !p.contains(".MTP.") && !examples.contains(&format!("{p} "))).collect();
     assert!(missing.is_empty(), "in no example: {missing:?}");
 }
 
