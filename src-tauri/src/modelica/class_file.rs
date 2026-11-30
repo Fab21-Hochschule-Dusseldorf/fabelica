@@ -197,11 +197,12 @@ pub fn splice(copy: &str, file_text: &str, q: &str) -> Result<String, String> {
 /// An external shape's file read (MSL's shapeType `modelica://P/x.stl`, `file:///x.stl`; STL, OBJ, DXF
 /// as the 3D view reads them): its bytes. Not a file, or one of more than 64 MB: said.
 pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
-    let path = match uri.strip_prefix("file://") {
-        // (`file:///C:/x`: the drive's, not `/C:/x`)
+    let path = match uri.strip_prefix("file://").map(|p| p.strip_prefix("localhost").unwrap_or(p)) {
+        // (`file:///C:/x`: the drive's, not `/C:/x`; a host's other than this one's: none to read)
+        Some(p) if !p.starts_with('/') => return Err(format!("{uri}: a file of another host; name it file:///path")),
         Some(p) => std::path::PathBuf::from(unescape(if p.len() > 3 && p.as_bytes()[0] == b'/' && p.as_bytes()[2] == b':' { &p[1..] } else { p })),
         // (the MSL's own resources, its engine's DXF files, are not part of nomosim's copy of it)
-        None if uri.starts_with("modelica://Modelica/") => return Err(format!("{uri}: the Modelica Standard Library's resource files are not part of nomosim; copy the file beside your model and name it modelica://YourPackage/… or file:///…")),
+        None if uri.starts_with("modelica://Modelica/") || uri.starts_with("modelica://Modelica.") => return Err(format!("{uri}: the Modelica Standard Library's resource files are not part of nomosim; copy the file beside your model and name it modelica://YourPackage/… or file:///…")),
         None => MoLib::for_dir(dir, libs).uri_path(uri).ok_or_else(|| format!("{uri}: no package of that name read from a folder (modelica://Package/path)"))?,
     };
     match std::fs::metadata(&path) {

@@ -138,12 +138,12 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
     for (const [k, f] of shapeFiles) if (now - f.at >= 60_000) shapeFiles.delete(k);
     shapeFiles.set(key, { at: now, bytes: got });
   }
-  const bytes = await got.catch((e) => (shapeFiles.delete(key), Promise.reject(e)));
+  const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
   // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
   if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
   const text = new TextDecoder().decode(bytes);
   // (an OBJ's meshes as one; a DXF's faces)
-  const pos = ext === "dxf" ? dxfFaces(text) : new Float32Array(new OBJLoader().parse(text).children.flatMap((m) => (m instanceof THREE.Mesh ? [...((m.geometry as THREE.BufferGeometry).toNonIndexed().getAttribute("position").array as Float32Array)] : [])));
+  const pos = ext === "dxf" ? dxfFaces(text) : new Float32Array(new OBJLoader().parse(text).children.flatMap((m) => (m instanceof THREE.Mesh ? [...(((g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g))(m.geometry).getAttribute("position").array as Float32Array)] : [])));
   if (!pos.length) throw new Error(`${uri}: no faces in it`);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -310,7 +310,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the diagram's parts that say what their MultiBody looks are, `mslKind`: their class, their modifiers; a
   // string, the same from edit to edit)
   // (of their modifiers only what the looks are made of: another edit, its `r`, leaves the scene and its camera as they are)
-  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|BodyCylinder|FixedTranslation|FixedRotation|Fixed)|Forces\.(Spring|SpringDamperParallel|SpringDamperSeries))$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, modifiers(i.attrs.Modifiers ?? "").filter((m) => /^(shapeType|extra|innerDiameter|numberOfWindings)\s*=/.test(m)).join(", ")]] : []))), [items]);
+  const shapeParts = useMemo(() => JSON.stringify(items.flatMap((i) => (i.t === "sym" && /\.(Visualizers\.FixedShape2?|Parts\.(BodyShape|BodyBox|BodyCylinder|FixedTranslation|FixedRotation|Fixed)|Forces\.(Spring|SpringDamperParallel|SpringDamperSeries))$/.test(i.sym) ? [[i.attrs.InstName ?? "", i.sym, modifiers(i.attrs.Modifiers ?? "").map((m) => m.replace(/^(?:(?:each|final)\s+)+/, "")).filter((m) => /^(shapeType|extra|innerDiameter|numberOfWindings)\s*=/.test(m)).join(", ")]] : []))), [items]);
   const partOf = useMemo<PartOf>(() => ((m) => (inst: string) => m.get(inst))(new Map((JSON.parse(shapeParts) as [string, string, string][]).map(([n, cls, mods]) => [n, { cls, mods }]))), [shapeParts]);
   // (the diagram's parts for the names of its own run or look; a class's seen alone, another's: none of them)
   const ownParts = useMemo<PartOf>(() => (!preview || preview.own ? partOf : () => undefined), [preview, partOf]);
@@ -619,7 +619,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             if (spring && it.mesh.visible && it.coiled !== aspect) (it.coiled = aspect), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.round(Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22])) * 200) / 200, aspect));
             if (it.msl.inner && it.mesh.visible && !it.coiled) (it.coiled = 1), (it.mesh.geometry = shapeOf("pipe", Math.round(Math.min(0.98, it.msl.inner / p[22]) * 100) / 100));
             if (it.mesh.visible) {
-              it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 21), p[22], p[22], p[22], ...p.slice(24)] : p));
+              // (a spring's coil `aspect` widths long: its length exact, round within its step)
+              it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 21), p[21] / aspect, p[22], p[22], ...p.slice(24)] : p));
               const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);
               if (!m.color.equals(c)) m.color.copy(c);
               const g = it.mesh.geometry;

@@ -329,11 +329,12 @@ export function lookScad(model: string, bodies: { frame: string; pose: number[];
     out.push(`if (part == ${JSON.stringify(b.frame)}) {`);
     for (const x of b.shapes) {
       // (its unit shape into the frame's axes: the world's axes and origin of `mslMatrix`, turned and moved into the frame's)
-      const m = mslMatrix(x.v), cols = [into(m.slice(0, 3)), into(m.slice(4, 7)), into(m.slice(8, 11)), into([0, 1, 2].map((k) => m[12 + k] - o[k]))];
+      // (a spring, MSL's height twice its wire: as a pipe of its width, its coil's room)
+      const m = mslMatrix(x.kind === "spring" ? [...x.v.slice(0, 23), x.v[22], ...x.v.slice(24)] : x.v), cols = [into(m.slice(0, 3)), into(m.slice(4, 7)), into(m.slice(8, 11)), into([0, 1, 2].map((k) => m[12 + k] - o[k]))];
       const rows = [0, 1, 2].map((i) => `[${cols.map((c) => f(c[i])).join(", ")}]`);
       // (an external one: named, not drawn; OpenSCAD imports STL and OBJ, the file as it is in its frame)
       if (x.kind === "file") out.push(`  // ${x.file}: an external shape, not drawn here (import("…stl") in its frame, in mm)`);
-      else out.push(`  color([${x.v.slice(24, 27).map((c) => f(c / 255)).join(", ")}]) multmatrix([${rows.join(", ")}, [0, 0, 0, 1]]) unit(${JSON.stringify(x.kind)}${x.kind === "cone" || x.kind === "pipe" ? `, ${f(x.extra ?? 0)}` : ""});`);
+      else out.push(`  color([${x.v.slice(24, 27).map((c) => f(c / 255)).join(", ")}]) multmatrix([${rows.join(", ")}, [0, 0, 0, 1]]) unit(${JSON.stringify(x.kind === "spring" ? "pipe" : x.kind)}${x.kind === "cone" || x.kind === "pipe" ? `, ${f(x.extra ?? 0)}` : x.kind === "spring" ? ", 0.8" : ""});`);
     }
     out.push("}");
   }
