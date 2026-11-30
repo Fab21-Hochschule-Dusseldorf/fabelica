@@ -132,7 +132,8 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   let dp = 0, da = 0, shownWrong = 0;
   times.forEach((t, k) => {
-    mixer.setTime(t);
+    // (at its key times as the glTF keeps them, 32-bit: a look switched stepwise there its own, not the one before)
+    mixer.setTime(Math.fround(t));
     gltf.scene.updateMatrixWorld(true);
     nodes.forEach((n, j) => {
       const f = poses[n.part][k], now = lookAt[n.part][k] === n.look, hidden = f[7] === 0 && f[8] === 0 && f[9] === 0;
