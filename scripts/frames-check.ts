@@ -302,7 +302,8 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
 {
   const t = frameTimes(0, 6, 10);
   assert.ok(t.length === 61 && t[0] === 0 && t[60] === 6 && Math.abs(t[1] - 0.1) < 1e-12, "0 to 6 s at 10 a second: 61 frames, both ends among them");
-  assert.equal(frameTimes(0, 0.01, 25).length, 2, "less than a frame: its two ends");
+  assert.deepEqual(frameTimes(0, 0.01, 25), [0], "less than half a frame: one frame (a video of it as long as the run, not slower)");
+  assert.ok(frameTimes(1, 2.05, 10).every((t, k) => Math.abs(t - (1 + k / 10)) < 1e-12), "1/fps apart in the run's time");
   assert.deepEqual(nodeNames(["axis.carriage", "axis.carriage", "cells[2]", "", "a b:c/d"]), ["axis_carriage", "axis_carriage_2", "cells_2_", "part", "a_b_c_d"], "no track's separators in them, each its own");
 }
 console.log("frames-check: ok");

@@ -265,9 +265,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     setExp({ ...e, busy: "starting", said: undefined });
     try {
       const ask = { from: e.from, to: e.to, fps: e.fps, w, h };
+      // (a glTF's parts whose look changes more often than its nodes hold: as at the start, said)
       const checked = e.kind === "mp4"
         ? await exportMp4(s, ask, busy).then(async (r) => (await write(r.bytes), checkMp4(r.bytes, r.frames, e.fps)))
-        : await exportGlb(s, ask, busy).then(async (r) => (await write(r.bytes), checkGlb(r.bytes, r.times, r.names, r.poses)));
+        : await exportGlb(s, ask, busy).then(async (r) => (await write(r.bytes), ((c) => ({ ...c, said: c.said + (r.changes.length ? `; ${r.changes.join(", ")}: ${r.changes.length > 1 ? "their looks change" : "its look changes"} more often than a glTF's nodes hold, as at the start` : "") }))(await checkGlb(r.bytes, r.times, r.nodes, r.poses, r.lookAt))));
       setExp((x) => x && { ...x, busy: undefined, ok: checked.ok, said: `${file.split(/[\\/]/).pop()} written; ${checked.ok ? "checked" : "check failed"}: ${checked.said}` });
     } catch (err) {
       setExp((x) => x && { ...x, busy: undefined, ok: false, said: String(err) });
