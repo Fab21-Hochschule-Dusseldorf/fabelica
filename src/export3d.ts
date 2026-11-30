@@ -123,9 +123,16 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
     node.scale.fromArray(scale(0));
     root.add(node);
     const of = (from: number, to: number) => f.flatMap((x) => x.slice(from, to));
-    // (a part of several looks: one shown, the next at once at its frame, as the view switches them, not one
-    // shrinking while the other grows between frames: its scale stepwise)
-    tracks.push(new THREE.VectorKeyframeTrack(`${name}.position`, rel, of(0, 3)), new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, rel, of(3, 7)), new THREE.VectorKeyframeTrack(`${name}.scale`, rel, f.flatMap((_, k) => scale(k)), seen[part].length > 1 ? THREE.InterpolateDiscrete : undefined));
+    // (shown from a frame on, or no more, its look switched or its visible changed: at once, a key a hair before
+    // that frame with the one before's scale, as the view switches it, not grown or shrunk over the frame before;
+    // within a look and while shown, its scale as it changes, a spring's length)
+    const shown = (k: number) => lookAt[part][k] === look && !(f[k][7] === 0 && f[k][8] === 0 && f[k][9] === 0), at: number[] = [], sv: number[] = [];
+    rel.forEach((t, k) => {
+      if (k && shown(k) !== shown(k - 1)) at.push(t - Math.min(1e-4, (t - rel[k - 1]) / 10)), sv.push(...scale(k - 1));
+      at.push(t);
+      sv.push(...scale(k));
+    });
+    tracks.push(new THREE.VectorKeyframeTrack(`${name}.position`, rel, of(0, 3)), new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, rel, of(3, 7)), new THREE.VectorKeyframeTrack(`${name}.scale`, at, sv));
   }
   const bytes = (await new GLTFExporter().parseAsync(root, { binary: true, animations: [new THREE.AnimationClip("run", rel[rel.length - 1], tracks)] })) as ArrayBuffer;
   return { bytes, times: rel, nodes, poses, lookAt, changes };
@@ -145,7 +152,7 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   let dp = 0, da = 0, shownWrong = 0;
   times.forEach((t, k) => {
-    // (at its key times as the glTF keeps them, 32-bit: a look switched stepwise there its own, not the one before)
+    // (at its key times as the glTF keeps them, 32-bit: each frame's own values, not the key a hair before a switch)
     mixer.setTime(Math.fround(t));
     gltf.scene.updateMatrixWorld(true);
     nodes.forEach((n, j) => {
