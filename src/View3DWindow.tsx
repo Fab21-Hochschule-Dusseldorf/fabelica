@@ -41,10 +41,9 @@ export function useView3dOut() {
       else if (a.what === "trace") void (async () => { for (const n of a.names) await addTrace(n, n, a.unit); })();
     });
     // (the menu's commands of its 3D view's window, not of a field: the document's, not of a field here that
-    // kept the keys while that window was in front)
+    // kept the keys while that window was in front; that field left first, which takes its edit as leaving a
+    // field does)
     const menu = me.listen<string>("3d:menu", ({ payload }) => {
-      // (a field with an edit half typed: that edit left, as Escape leaves it, not taken by leaving it)
-      // (a field left first, which takes its edit as leaving a field does: the command then the document's)
       textField()?.blur();
       void emitTo(me.label, "menu", payload);
     });
@@ -87,7 +86,7 @@ export function View3DWindow({ parent }: { parent: string }) {
     const same = <T,>(was: T, now: T) => (JSON.stringify(was) === JSON.stringify(now) ? was : now);
     // (a state of the document's from before its last edit here was taken: not over that edit's copy; the next comes)
     const st = w.listen<View3DState>("3d:state", ({ payload: p }) => p.seq >= sent && useS.setState((s) => ({
-      items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: p.sel, doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
+      items: same(s.items, p.items), path: p.path, libraries: same(s.libraries, p.libraries), sel: same(s.sel, p.sel), doc: p.doc, moMode: p.moMode, unwritten: p.unwritten,
       sim: s.sim?.run?.id != null && s.sim.run.id === p.sim?.run?.id ? s.sim : p.sim,
     })));
     // (a window of the 3D view: its parts' Position among their properties, as beside the diagram's)

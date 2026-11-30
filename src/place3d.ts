@@ -14,6 +14,8 @@ type Conn = Extract<Item, { t: "conn" }>;
 export type Mount = { by: number; r: number[]; frame: string; holder: string } | { on: number; frame: string; holder: string } | { why: string };
 
 const compOf = (ref: string) => (ref.includes(".") ? ref.slice(0, ref.indexOf(".")) : "");
+/** What a connector is on: its component, or the model's own connector itself (`:frame_a`), each its own. */
+const node = (ref: string) => compOf(ref) || `:${ref}`;
 const symAt = (items: Item[], inst: string) => items.findIndex((x) => x.t === "sym" && x.attrs.InstName === inst);
 /** A modifier's vector of three numbers, `r = {0.4, 0, -1e-3}`; none: not written so. */
 export function vecOf(mods: string, name: string): number[] | null {
@@ -22,18 +24,22 @@ export function vecOf(mods: string, name: string): number[] | null {
   return v && v.length === 3 && v.every(Number.isFinite) ? v : null;
 }
 
-/** The components linked by their frames' connections (`""`: the model's own frame connector), the Worlds. */
+/** The components linked by their frames' connections (the model's own connectors each a node, `node`), what
+ *  stands fast. */
 function frameLinks(items: Item[]) {
   const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
-  // (what stands fast: a World, a frame fixed in it, Parts.Fixed; a World written as text, `inner World world`)
-  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : [])));
+  // (what stands fast: a World, a frame fixed in it, Parts.Fixed; a World written as text, `inner World world`;
+  // the model's own frame_a, where a class of parts is mounted)
+  const worlds = new Set([":frame_a", ...items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : []))]);
   // (what holds a frame where it is: not a force's frames, a sensor's, a look's, a frame_resolve, which
   // leave it free)
   // (by their names as written too, `Forces.Spring` of an import)
   const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
-  return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
+  return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[node(c.a), node(c.b)]] : [])) };
 }
+/** Whether frame `ref` stands fast, a World's, a Fixed's, the model's own frame_a: its axes the world's. */
+export const fixedFrame = (items: Item[], ref: string) => frameLinks(items).worlds.has(node(ref));
 /** The components reached from `from` by frames' connections, not across `not`. */
 function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
   const seen = new Set(from), todo = [...seen];
@@ -50,13 +56,13 @@ export function mountOf(items: Item[], inst: string): Mount {
   const { worlds, links, holds, loose: follows } = frameLinks(items);
   // (a force, a sensor, a look: where what it is on is, not moved by a place of its own)
   if (follows.has(inst)) return { why: `${inst} is where the frames it is on are: move what it is on` };
-  const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => c === "" || worlds.has(c));
-  const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
+  const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => worlds.has(c));
+  const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
   // (what holds it there: not a sensor, a force, a look also on its frame_a, nor a part that hangs on it there,
   // a load; what leads to what stands fast without it, or the model's own frame)
   const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []))
-    .filter(([, other]) => !compOf(other) || rooted([compOf(other)], []));
+    .filter(([, other]) => rooted([node(other)], []));
   if (!to.length) return { why: `${me} is held by nothing: where it is, its start values say` };
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   for (const [, other] of to) {
@@ -69,13 +75,31 @@ export function mountOf(items: Item[], inst: string): Mount {
     if (!rooted(ends(`${q}.frame_a`), [q])) return { why: loose };
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
-  // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it)
-  const holder = compOf(to[0][1]);
-  if (holder && !rooted([holder], [])) return { why: loose };
+  // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it, `:frame_a`)
+  const holder = node(to[0][1]);
+  if (!rooted([holder], [])) return { why: loose };
   return { on: to[0][0], frame: to[0][1], holder };
 }
 
 const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
+/** Where the vector of `name`'s modification is in `mods`, `r = {…}` among them, not one inside another's
+ *  parentheses, `shape(r = {…})`: its braces' place. */
+function vecSpan(mods: string, name: string): [number, number] | null {
+  let depth = 0, from = 0, quoted = false;
+  for (let i = 0; i <= mods.length; i++) {
+    const ch = mods[i];
+    if (quoted) { if (ch === '"' && mods[i - 1] !== "\\") quoted = false; continue; }
+    if (ch === '"') quoted = true;
+    else if ("({[".includes(ch ?? " ")) depth++;
+    else if (")}]".includes(ch ?? " ")) depth--;
+    else if (i === mods.length || (ch === "," && depth === 0)) {
+      const seg = mods.slice(from, i), m = new RegExp(`^\\s*(?:(?:each|final)\\s+)*${name}\\s*=\\s*(\\{[^{}]*\\})\\s*$`).exec(seg);
+      if (m) return ((k) => [k, k + m[1].length])(from + seg.lastIndexOf(m[1]));
+      from = i + 1;
+    }
+  }
+  return null;
+}
 /** A name no part of `items` has: `base`, else `base2` … */
 const free = (items: Item[], base: string) => {
   // (a part's, and any name the model's text has, a component written there among them)
@@ -94,7 +118,8 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
   const vec = `r = {${r.map(num).join(", ")}}`;
   if ("by" in m) {
     // (its vector alone, where it is written: the model's text changed in that one place, its spacing and lines kept)
-    const q = items[m.by] as Sym, mods = (q.attrs.Modifiers ?? "").replace(/((?:^|,)\s*(?:(?:each|final)\s+)*r\s*=\s*)\{[^{}]*\}/, `$1${vec.slice(vec.indexOf("{"))}`);
+    const q = items[m.by] as Sym, was = q.attrs.Modifiers ?? "", at = vecSpan(was, "r");
+    const mods = at ? was.slice(0, at[0]) + vec.slice(vec.indexOf("{")) + was.slice(at[1]) : was;
     return items.map((x, k) => (k === m.by ? { ...q, attrs: { ...q.attrs, Modifiers: mods } } : x));
   }
   const part = items[symAt(items, inst)] as Sym, name = free(items, `at_${inst}`);
@@ -111,7 +136,7 @@ export function placedAt(items: Item[], inst: string, r: number[], lib: Lib): It
 export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why: string }>): Set<string> {
   const { worlds, links, loose } = frameLinks(items);
   // (a FixedTranslation's: what is on its frame_b, not back across its frame_a; itself not moved, its r longer)
-  const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [compOf(c.a === ref ? c.b : c.a)] : []));
+  const q = "by" in m ? m.holder : "", ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
   // (a force, a sensor, a look on it: not moved for being there; along below where all its frames are on moving parts)
   const direct = (q ? ends(`${q}.frame_b`) : [inst]).filter((c) => !loose.has(c)), back = q ? ends(`${q}.frame_a`) : [m.holder];
   // (what is held from the world's side too, without the part or its FixedTranslation: fixed, a sibling on its
@@ -121,9 +146,9 @@ export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why:
   // (a look, a sensor on moving parts alone: along with them; a force to what stays stretches, not drawn moved)
   // (by its frames: a signal that drives it, a force's, from a block that does not move)
   const own = (ref: string, c: string) => compOf(ref) === c && /(^|\.)frame(_\w+)?$/.test(ref);
-  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [compOf(own(x.a, c) ? x.b : x.a)] : []));
+  const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [node(own(x.a, c) ? x.b : x.a)] : []));
   for (const c of loose) if (on(c).length && on(c).every((o) => moving.has(o))) moving.add(c);
-  moving.delete("");
+  for (const c of moving) if (c.startsWith(":")) moving.delete(c); // (the model's own connectors: no parts)
   return moving;
 }
 

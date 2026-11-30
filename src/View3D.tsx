@@ -10,7 +10,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { addTrace, commit, dirOf, docDir, movePart, openClass, openFaceplate, useS } from "./store";
-import { mountOf, movingWith, startFault } from "./place3d";
+import { fixedFrame, mountOf, movingWith, startFault } from "./place3d";
 import type { Item, Sim } from "./types";
 import { isModelicaDoc } from "./store";
 import { modifiers, moScope } from "./geom";
@@ -502,7 +502,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if (stale.current) return void ((shift = null), nudged()); // (a look kept from before: not drawn moved on it)
       if (!n) return void ((shift = null), (along = []), nudged());
       along = n.moving;
-      const go = () => ((R) => ((w) => ((shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2])), nudged()))([0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2])))(turn(heldT));
+      // (its holder's axes, or a World's which turn nothing; none known: not drawn moved, as no handles are put on)
+      const go = () => {
+        const R = heldT && heldT.length === 9 && heldT.every(Number.isFinite) ? heldT : fixedFrame(useS.getState().items, n.frame) ? turn(null) : null;
+        if (!R) return void ((shift = null), nudged());
+        const w = [0, 1, 2].map((j) => R[j] * n.d[0] + R[3 + j] * n.d[1] + R[6 + j] * n.d[2]);
+        shift = new THREE.Matrix4().makeTranslation(w[0], w[1], w[2]);
+        nudged();
+      };
       // (a handle's: its holder's axes with it, no waiting for them)
       if (n.T && n.frame !== held) (held = n.frame), (heldT = n.T);
       if (n.frame !== held) {
@@ -557,8 +564,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
         // (its place and its holder's axes, all of them: none assumed, a move would go along others)
         // (its holder's axes read, or a World's, a Fixed's, which turn nothing, where its run has them not)
-        const held = st.items.find((x) => x.t === "sym" && x.attrs.InstName === m.holder), T = v.slice(3).map((x) => x ?? NaN);
-        const axes = T.every(Number.isFinite) ? T : held?.t === "sym" && /(^|\.)(World|Fixed)$/.test(held.sym) ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : null;
+        const T = v.slice(3).map((x) => x ?? NaN), axes = T.every(Number.isFinite) ? T : fixedFrame(st.items, m.frame) ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : null;
         if (!on || me !== askedFor || !axes || v.slice(0, 3).some((x) => x == null || !Number.isFinite(x))) return;
         anchor.position.set(v[0]!, v[1]!, v[2]!);
         anchor.updateMatrixWorld();
@@ -907,7 +913,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   }, [run, names, found, sticks, parts, msl, drawable, zUp, preview, mine]); // eslint-disable-line react-hooks/exhaustive-deps
   // (the handles on the part selected: in the scene there is now, made anew)
   const pending = useS((s) => !!s.nudge?.done);
-  useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (by the part selected, not its selection's array, which a 3D window gets anew with each state of its document's)
+  const selInst = ((it) => (it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined);
+  useEffect(() => handles.current(selInst), [selInst, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
   // (said to its properties: whether a Position dragged is drawn here, on its look at its start as the model
   // is now; not on a look kept from before, a run's, none)
   const lookOwn = !given && storeRun === null && !!docLook.p && !docLook.p.saved && preview === docLook.p && !stale.current;
