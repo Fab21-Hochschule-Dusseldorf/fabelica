@@ -241,6 +241,39 @@ pub fn github_installed(entry: &str) -> Result<Option<PathBuf>, String> {
 /// The library folders a diagram's classes are looked up in, in their order: the project's
 /// entries, the user's for every project, the user's own library folder (those there: a library
 /// not installed yet has none).
+/// The circuits a library keeps among its examples: the `.asc` files in a folder `Examples` of it, at
+/// any depth, named as its models are from its top package on (`lectures.HSD.EI.PLT.Examples.RC.asc`
+/// from a repository's `modelica/lectures/…`; a folder with no package: by its own name), each with
+/// its file. Not through links (a lecture's `docs/models` is the same models again), not hidden folders.
+pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+        let Ok(read) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = read.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let (path, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() && depth < 8 && !name.starts_with('.') {
+                walk(root, &path, depth + 1, out);
+            } else if kind.is_file() && name.to_lowercase().ends_with(".asc") && dir.file_name().is_some_and(|d| d == "Examples") {
+                let segs: Vec<String> = dir.strip_prefix(root).unwrap_or(dir).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                // (from the top package on: the first folder on the way that is one)
+                let top = (0..segs.len()).find(|&i| root.join(segs[..=i].join("/")).join("package.mo").is_file());
+                let segs = match top {
+                    Some(i) => segs[i..].to_vec(),
+                    None => std::iter::once(root.file_name().map_or("Circuits".into(), |n| n.to_string_lossy().into_owned())).chain(segs).collect(),
+                };
+                out.push((format!("{}.{name}", segs.join(".")), path));
+            }
+        }
+    }
+    let mut out = vec![];
+    for f in folders {
+        walk(f, f, 0, &mut out);
+    }
+    out
+}
+
 pub fn library_folders(project: &[String]) -> Vec<PathBuf> {
     library_folders_in(&library_store(), project)
 }

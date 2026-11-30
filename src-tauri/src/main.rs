@@ -245,8 +245,9 @@ async fn save_asc(app: tauri::AppHandle, path: String, items: Vec<Item>) -> Resu
     // async workers, as the reading of what it is)
     let at = path.clone();
     let told = blocking(move || {
-        // (a library's own file, opened as a class of it: the MSL's and an installed library's stay as they came)
-        if modelica::is_diagram(&at) && (modelica::within(std::path::Path::new(&at), modelica::msl_dir()) || modelica::installed_file(std::path::Path::new(&at))) {
+        // (a library's own file, opened as a class of it: the MSL's and an installed library's stay as they came;
+        // an installed library's circuit, opened from the start page, too)
+        if (modelica::is_diagram(&at) && modelica::within(std::path::Path::new(&at), modelica::msl_dir())) || modelica::installed_file(std::path::Path::new(&at)) {
             return Err("this file is part of a library that is kept as it came (the Modelica Standard Library, a library installed from GitHub): Save As… for a copy of your own".into());
         }
         let data = if modelica::is_diagram(&at) {
@@ -917,10 +918,17 @@ async fn mo_format(text: String) -> Result<String, String> {
 }
 
 /// The examples of the libraries a diagram in `dir` loads (the MSL's, a library's), for the start
-/// page: full name, description.
+/// page: full name, description, and for a library's circuit its file (a model's: none, Open class finds it).
 #[tauri::command]
-async fn mo_examples(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String)> {
-    blocking(move || modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries)).examples()).await.unwrap_or_default()
+async fn mo_examples(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String, Option<String>)> {
+    blocking(move || {
+        let folders = lib_dirs(libraries);
+        let models = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &folders).examples().into_iter().map(|(n, d)| (n, d, None));
+        let circuits = modelica::asc_examples(&folders).into_iter().map(|(n, f)| (n, String::new(), Some(f.to_string_lossy().into_owned())));
+        models.chain(circuits).collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// The Modelica classes a diagram in `dir` can place (the bundled library's, the folder's).

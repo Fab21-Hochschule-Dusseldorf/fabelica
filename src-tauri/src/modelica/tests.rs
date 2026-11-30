@@ -5069,6 +5069,30 @@ fn the_libraries_examples_are_the_models_with_an_experiment() {
     assert!(ex.iter().find(|(q, _)| q.ends_with(".ChuaCircuit")).is_some_and(|(_, d)| !d.is_empty()));
 }
 
+/// A library's circuits among its examples: the `.asc` files in its folders `Examples`, named from its
+/// top package on, or by the folder's own name where it has none; not elsewhere, not through a link.
+#[test]
+fn a_library_s_circuits_are_examples() {
+    let root = std::env::temp_dir().join(format!("fabelica-asc-examples-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lib = root.join("repo");
+    let pkg = lib.join("modelica/lectures/HSD/Examples");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(lib.join("modelica/lectures/package.mo"), "package lectures\nend lectures;\n").unwrap();
+    std::fs::write(pkg.join("RC.asc"), "Version 4\n").unwrap();
+    std::fs::write(pkg.join("notes.txt"), "").unwrap();
+    std::fs::create_dir_all(lib.join("docs")).unwrap();
+    std::fs::write(lib.join("docs/Other.asc"), "Version 4\n").unwrap(); // (not in an Examples folder)
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(lib.join("modelica"), lib.join("docs/models")).unwrap();
+    let plain = root.join("circuits");
+    std::fs::create_dir_all(plain.join("Examples")).unwrap();
+    std::fs::write(plain.join("Examples/Buck.asc"), "Version 4\n").unwrap();
+    let got = asc_examples(&[lib.clone(), plain.clone()]);
+    assert_eq!(got, vec![("lectures.HSD.Examples.RC.asc".to_string(), pkg.join("RC.asc")), ("circuits.Examples.Buck.asc".to_string(), plain.join("Examples/Buck.asc"))]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A class of a package opened in its own file there (Open class of an MSL class, and on from it; a
 /// project's package's): checked and run as that file, P.Q.Name, its package's classes by their
 /// short names and its imports found; the editor's text in the file's place.
