@@ -16,7 +16,18 @@
     StrCpy $R9 $R8 "" 1
     StrCpy $R9 $R9 -15
     ExecWait '$R8 /S _?=$R9'
-    Delete "$R9\uninstall.exe"
-    RMDir "$R9"
+    ; (its file is still held for a moment after it ends: seen in the update from 0.2.11, which
+    ; left it behind; tried again for 5 s, else at the next restart)
+    StrCpy $R7 0
+    ${Do}
+      Delete "$R9\uninstall.exe"
+      ${IfNot} ${FileExists} "$R9\uninstall.exe"
+        ${Break}
+      ${EndIf}
+      Sleep 250
+      IntOp $R7 $R7 + 1
+    ${LoopUntil} $R7 >= 20
+    Delete /REBOOTOK "$R9\uninstall.exe"
+    RMDir /REBOOTOK "$R9"
   ${EndIf}
 !macroend
