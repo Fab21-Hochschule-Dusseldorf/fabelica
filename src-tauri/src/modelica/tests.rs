@@ -5032,6 +5032,8 @@ fn a_run_reads_its_parts_parameters() {
     let world = "model W\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend W;\n";
     assert_eq!(start_telling(&load(world), None, &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap().up, Some([0.0, 0.0, -1.0]));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The start page's examples of the libraries: the MSL's models in its packages Examples that have
 /// an experiment, in their own files and in a package's file; not their utilities, not the parts.
 #[test]
