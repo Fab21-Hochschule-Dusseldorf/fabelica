@@ -591,10 +591,13 @@ blocks' Ts the export's cycle and the PLC task's.
   writes Batch's four constant Integer limits into no result). Found on the way: a part whose class
   binds a BooleanOutput or IntegerOutput (`Y = VOut`) could not be placed, the run's forcing switched
   it as a Real.
-- [ ] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
+- [x] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
   instances and `connect`s, AML (CAEX 3.0) with UUIDv5 ids, the `.mtp` package (OPC zip) and a bare
   `.aml`; `--mo-export --to mtp`, File › Export MTP…, a lint. Done when Recipol reads it and a second
-  export is byte for byte the first.
+  export is byte for byte the first. Done 2026-12-01: `modelica/mtp.rs`, `--to mtp`, File › Export MTP…
+  (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
+  own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
+  below its service, for a procedure (for D5's list). No CAEX schema check yet (D4).
 - [ ] **3 A real PEA on the PLC:** the blocks' attributes lifted to the FB's inputs and outputs,
   `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on CODESYS, Recipol
   runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.

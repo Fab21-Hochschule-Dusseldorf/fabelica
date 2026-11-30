@@ -460,6 +460,12 @@ function exportCodeAsked(target: "c" | "st" | "plcopen") {
   useS.setState({ dialog: { k: "export-code", target } });
 }
 
+/** Export MTP: a Modelica diagram's, its endpoint and nodes asked. */
+function exportMtpAsked() {
+  if (!isModelicaDoc(useS.getState().path)) return void message("An MTP is exported from a Modelica diagram of Fabelica.Automation.MTP's blocks.", { title: "Export MTP" });
+  useS.setState({ dialog: { k: "export-mtp" } });
+}
+
 const viewsOffered = () => !isModelicaDoc(useS.getState().path) || useS.getState().moMode === "design";
 /** What the menu bar's items do, by id (see build_menu), as the toolbar, hotkeys and context menus. */
 const C: Record<string, () => unknown> = {
@@ -468,7 +474,7 @@ const C: Record<string, () => unknown> = {
   "export-svg": () => exportSchematic(),
   "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
   "export-raw": () => useS.getState().sim?.run && saveRaw(),
-  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"),
+  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mtp": exportMtpAsked,
   libraries: () => openLibraries(), "check-updates": () => checkForUpdate(true),
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),

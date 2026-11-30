@@ -49,6 +49,7 @@ export type Dialog =
   | { k: "subsystem"; insts: string[] }
   /** Export code: its cycle time asked, then its folder */
   | { k: "export-code"; target: "c" | "st" | "plcopen" }
+  | { k: "export-mtp" }
   /** the Modelica libraries of the project and the user, their versions (MoLibraries.tsx) */
   | { k: "mo-libraries" };
 
@@ -1159,6 +1160,14 @@ export async function exportCode(target: "c" | "st" | "plcopen", cycle: number, 
   const s = get();
   const text = await invoke<string>("mo_text", { items: s.items });
   return invoke<string[]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out });
+}
+/** The diagram's MTP (its blocks of Fabelica.Automation.MTP: a process equipment assembly) into a folder: the
+ *  POL pointed at `endpoint`'s OPC UA server, `namespace`, each attribute's node by `ids`; the files written. */
+export async function exportMtp(endpoint: string, namespace: string, ids: string, out: string) {
+  await applyView();
+  const s = get();
+  const text = await invoke<string>("mo_text", { items: s.items });
+  return invoke<string[]>("mo_export_mtp", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, endpoint, namespace, ids, out });
 }
 /** A view that could not be made: said in the log (a run's results and its run stay). */
 const failed = (e: unknown) => {

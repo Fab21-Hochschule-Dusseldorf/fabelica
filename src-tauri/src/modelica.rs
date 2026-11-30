@@ -28,6 +28,7 @@ mod linearize;
 mod export;
 mod preview;
 mod libs;
+pub mod mtp;
 #[cfg(test)]
 pub(crate) mod tests;
 

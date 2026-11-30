@@ -13,7 +13,7 @@ use opcua::server::{ServerBuilder, ServerHandle};
 use opcua::types::{DataTypeId, DataValue, NodeId, StatusCode, Variant};
 use std::sync::{Arc, Mutex};
 
-const NAMESPACE: &str = "urn:fabelica:signals";
+pub const NAMESPACE: &str = "urn:fabelica:signals";
 
 struct Srv {
     signals: Vec<Signal>,

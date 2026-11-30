@@ -2292,6 +2292,78 @@ fn the_dosing_pea_runs_its_recipe() {
     assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 11.5) == 1.0 && on("Batch.VOut", 12.0) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
 }
 
+/// DosingPEA's MTP: its two services, Filling's procedure Fill (ProcedureID 1, self-completing) with its
+/// three parameters, its process value and its report value, Draining's Drain and its configuration
+/// parameter; each block a data assembly with an OPC UA item per attribute, read (1) or written (3); the
+/// limits as given or as the class sets them, the unit's code. Its ids UUIDs of version 5 of its path (as
+/// Python's uuid5 of NAMESPACE_URL and "fabelica:DosingPEA:Fill"); exported twice, the same bytes.
+#[test]
+fn a_diagram_s_mtp_is_its_pea() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let svc: Vec<(&str, Vec<(&str, usize, bool)>, &Vec<String>)> = pea.services.iter().map(|s| (s.name.as_str(), s.procedures.iter().map(|p| (p.name.as_str(), p.id, p.self_completing)).collect(), &s.config)).collect();
+    assert_eq!(svc, vec![("Filling", vec![("Fill", 1, true)], &vec![]), ("Draining", vec![("Drain", 1, true)], &vec!["DrainLevel".to_string()])]);
+    let fill = &pea.services[0].procedures[0];
+    assert_eq!((&fill.params, &fill.values, &fill.reports), (&vec!["TargetLevel".to_string(), "Slow".into(), "Batch".into()], &vec!["FillLevel".to_string()], &vec!["FilledLevel".to_string()]));
+    let statics = |n: &str| pea.blocks.iter().find(|b| b.name == n).unwrap().statics.iter().map(|(a, v)| format!("{a}={v}")).collect::<Vec<_>>().join(" ");
+    assert_eq!((statics("TargetLevel"), statics("Batch"), statics("Level")), ("VMin=0.2 VMax=1.8 VSclMin=0.2 VSclMax=1.8 VUnit=1010".into(), "VMin=1 VMax=9999 VSclMin=1 VSclMax=9999 VUnit=0".into(), "VSclMin=0 VSclMax=2 VUnit=1010".into()));
+    assert_eq!((mtp::gid(&["DosingPEA", "Fill"]), mtp::gid(&["DosingPEA", "TargetLevel", "VExt"])), ("65d8db2d-bf7f-5467-b55e-d2e0369d48a9".into(), "1396b41e-886e-5f3a-943d-47ed595fad5f".into()));
+    let to = mtp::MtpTarget { endpoint: "opc.tcp://plc:4840".into(), namespace: "urn:plc".into(), ids: "|var|PLC.Application.GVL_MTP.{instance}.{attribute}".into() };
+    let aml = mtp::aml(&pea, &to, "2026-11-30T12:00:00");
+    let items = pea.blocks.iter().map(|b| b.block.attrs.len()).sum::<usize>();
+    assert_eq!(aml.matches("RefBaseClassPath=\"MTPCommunicationICLib/DataItem/OPCUAItem\"").count(), items);
+    assert!(aml.contains("<Value>|var|PLC.Application.GVL_MTP.Filling.CommandExt</Value>") && aml.contains("<Value>opc.tcp://plc:4840</Value>") && aml.contains("<Value>urn:plc</Value>"), "{aml}");
+    // (the POL's command written, its state read)
+    let access = |item: &str| { let k = aml.find(&format!("Name=\"{item}\" ID=")).unwrap(); let rest = &aml[k..]; let a = rest.find("Name=\"Access\"").unwrap(); rest[a..].split("<Value>").nth(1).unwrap().split('<').next().unwrap().to_string() };
+    assert_eq!((access("Filling.CommandExt"), access("Filling.StateCur"), access("TargetLevel.VExt"), access("TargetLevel.VOut")), ("3".into(), "1".into(), "3".into(), "1".into()));
+    assert!(aml.contains("<DefaultValue>1010</DefaultValue>") && aml.contains("<Value>65d8db2d-bf7f-5467-b55e-d2e0369d48a9</Value>"), "{aml}");
+    let dir = std::env::temp_dir().join(format!("fabelica-mtp-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    let once = mtp::export_mtp(text, None, &[], &to, "2026-11-30T12:00:00", &dir.join("a")).unwrap();
+    let twice = mtp::export_mtp(text, None, &[], &to, "2026-11-30T12:00:00", &dir.join("b")).unwrap();
+    for (a, b) in once.iter().zip(&twice) {
+        assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap(), "{}", a.display());
+    }
+    assert_eq!(std::fs::read_to_string(&once[1]).unwrap(), aml);
+    assert_eq!(mtp::utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_123_045)), "2026-12-01T11:04:05");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A diagram that is no PEA is said so: a procedure of no service, two procedures on one ProcedureID, a
+/// parameter whose Owner is open, a value at a service's Configuration, a service without a procedure.
+#[test]
+fn an_mtp_says_what_makes_no_pea() {
+    let blk = |cls: &str, n: &str| format!("  {MTP}.{cls} {n} annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n");
+    let pea = |decls: &[(&str, &str)], conns: &[(&str, &str)]| {
+        let src = format!("model P\n{}equation\n{}end P;\n", decls.iter().map(|(c, n)| blk(c, n)).collect::<String>(), conns.iter().map(|(a, b)| format!("  connect({a}, {b});\n")).collect::<String>());
+        mtp::pea_of(&src, None, &[]).err().unwrap_or_default()
+    };
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("Procedure", "Q")], &[("S.Procedures[1]", "P.Service")]).contains("Q: a procedure of no service"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("Procedure", "Q")], &[("S.Procedures[1]", "P.Service"), ("S.Procedures[1]", "Q.Service")]).contains("two procedures on one ProcedureID"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaServParam", "A")], &[("S.Procedures[1]", "P.Service")]).contains("A: its Owner is open"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaView", "V"), ("AnaProcessValueOut", "O")], &[("S.Procedures[1]", "P.Service"), ("S.Configuration", "O.Owner")]).contains("O: a AnaProcessValueOut is a procedure's value"));
+    assert!(pea(&[("Service", "S")], &[]).contains("S: a service without a procedure"));
+    // (said in the problems, at its part; DosingPEA none)
+    let src = format!("model P\n{}{}equation\nend P;\n", blk("Service", "S"), blk("Procedure", "P"));
+    let found = lint_items(&load(&src), None, &[]);
+    assert!(found.iter().any(|f| f.inst == "P" && !f.error && f.message.starts_with("No MTP to export: P: a procedure of no service")), "{found:?}");
+    let dosing = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    assert!(!lint_items(&load(dosing), None, &[]).iter().any(|f| f.message.contains("MTP")));
+}
+
+/// The MTP's unit codes are the library's: its Types.Unit's literals and its unitCode's codes, in order.
+#[test]
+fn the_mtp_unit_codes_are_the_library_s() {
+    let f = FABELICA_LIB.split("function unitCode").nth(1).unwrap().split("end unitCode;").next().unwrap();
+    let codes: Vec<(String, i32)> = f.split("u == Types.Unit.").skip(1).map(|c| { let (n, rest) = c.split_once(" then ").unwrap(); (n.to_string(), rest.split_whitespace().next().unwrap().parse().unwrap()) }).collect();
+    let last: i32 = f.rsplit(" else ").next().unwrap().trim().trim_end_matches(';').parse().unwrap();
+    let ours: Vec<(String, i32)> = mtp::UNITS.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+    assert_eq!(codes, ours[..ours.len() - 1].to_vec());
+    assert_eq!(last, ours[ours.len() - 1].1);
+    let lits = FABELICA_LIB.split("type Unit = enumeration(").nth(1).unwrap().split(')').next().unwrap();
+    assert_eq!(lits.split(", ").map(|l| l.split(' ').next().unwrap()).collect::<Vec<_>>(), mtp::UNITS.iter().map(|u| u.0).collect::<Vec<_>>());
+}
+
 /// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a
 /// Boolean, the Integer not at all (a run forces Reals and Booleans), and it runs.
 #[test]

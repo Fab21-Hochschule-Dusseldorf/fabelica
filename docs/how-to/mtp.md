@@ -1,0 +1,33 @@
+# Make a plant a process equipment assembly (MTP)
+
+A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 offers its functions as services, which a process orchestration layer (POL) runs: it chooses a procedure, sets its parameters, starts it, and watches its state. What the POL needs to know of a PEA, its services, procedures, parameters and values and where to read and write them, is its Module Type Package (MTP), a file it imports. In fabelica a PEA is a diagram with the blocks of the library's [MTP](../reference/library.md#automationmtp) package; its MTP is exported from it. The example [DosingPEA](../examples/pea.md#dosingpea) is one.
+
+## Build its services
+
+From **Fabelica › Automation › MTP**:
+
+| Block | What it is | Connect |
+|---|---|---|
+| Service | a service with its state machine: Idle, Starting, Execute, Completing, Completed, Pausing, Paused, Holding, Held, Stopping, Stopped, Aborting, Aborted, Resetting and the rest, a command taken as the state allows (CommandEn) | its `Procedures[i]` to its procedures, `Configuration` to its configuration parameters, `Fault` to what aborts it (an interlock) |
+| Procedure | one of a service's procedures; `Execute` while it runs, `Starting` for the cycle it starts; `Done` from its logic ends it if it is self-completing (`SelfCompleting`), else the POL's Complete does | its `Service` to the service's `Procedures[i]`: i is its ProcedureID. Its `Parameters` to its parameters and values |
+| AnaServParam, DIntServParam, BinServParam | a parameter the POL sets (VExt, applied by ApplyExt), within Min..Max; `Y` the value in force (VOut) | its `Owner` to a procedure's `Parameters` (a procedure parameter, taken as the procedure starts) or to a service's `Configuration` (a configuration parameter, taken at once) |
+| AnaView, DIntView, BinView | a value the POL reads (V), from `U` | `U` to the value |
+| AnaProcessValueOut, AnaReportValue | a procedure's process value, its report value | `U` to the value, `Owner` to its procedure's `Parameters` |
+
+Every block runs once a cycle `Ts` (0.1 s; the same in all), as a PLC task runs it. Its variables are named as the guideline's attributes: CommandExt, ProcedureExt, StateCur, CommandEn, ProcedureCur, VExt, ApplyExt, VReq, VOut, V and the others; the operation mode (Offline, Operator, Automatic) and the source (Internal, External) as the guideline has them, Operator at the start unless `ModeAtStart` says otherwise. A parameter's unit is a choice, `Unit`, written as its MTP code.
+
+What does not make a PEA is said in **Problems** as you edit: a procedure of no service, two procedures on one ProcedureID, a service without a procedure, a parameter whose `Owner` is open.
+
+## Export its MTP
+
+**File › Export MTP…** asks where the POL finds the PEA:
+
+![The Export MTP dialog over DosingPEA's diagram: Endpoint opc.tcp://localhost:4840, Namespace urn:fabelica:signals, Node ids {instance}.{attribute}](../img/mtp/01-export.png)
+
+- **Endpoint**: the OPC UA server whose nodes the attributes are. At first as the project's coupling has it ([Couple to a PLC over OPC UA](opc-ua.md)): fabelica's own server and its port, or the PLC fabelica is a client of.
+- **Namespace** of those nodes.
+- **Node ids**: each attribute's node identifier, `{instance}` and `{attribute}` in it, `Filling.CommandExt` for fabelica's server. A PLC's as its OPC UA server names its variables, for example `|var|PLC.Application.GVL_MTP.{instance}.{attribute}`.
+
+Then a folder: fabelica writes `<Model>.mtp`, the MTP proper (an AutomationML file, CAEX 3.0, in an OPC package), and `<Model>.aml` beside it, the same AML alone, for a POL that imports that. Each service, procedure, parameter and attribute has an id of its own that stays the same from export to export, so a recipe that names them stays valid after the diagram changes elsewhere. From the command line: `fabelica --mo-export DosingPEA.mo --to mtp` ([Command line](../reference/command-line.md)).
+
+The MTP describes the PEA's interface; a POL drives it through the OPC UA server the MTP names. Not part of this yet: the PEA's logic on a PLC from fabelica's exported code with the MTP's variables, and fabelica itself as the PEA behind its OPC UA server.
