@@ -2634,6 +2634,23 @@ fn a_port_above_the_level_lets_nothing_out() {
     assert!(level.iter().any(|l| *l > 0.81) && *level.last().unwrap() > 0.78, "{:?}", level.iter().cloned().fold(0.0, f64::max));
 }
 
+/// A tank filled while a line from a port above its level ends at a shut valve, behind which a
+/// second tank's feed is above its level too (two tanks in a row, the first's line to the second
+/// at 0.6 m): the first fills past that port, the second stays as it is, the run goes to its end.
+/// (Both ports let nothing through, the line between had no pressure, and the run stood still.)
+#[test]
+fn a_tank_fills_with_a_shut_line_above_its_level() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let tank = |n: &str, ports: &str, heights: &str| format!("  Fabelica.Process.Vessels.StorageTank {n}(Volume = 0.05, ShellLength = 1, NumberOfPorts = {ports}, PortHeights = {heights}, LevelStart = 1) {pl};\n");
+    let src = format!("model M\n  inner Modelica.Fluid.System system;\n  Fabelica.Process.Net.PressureBoundary source(Pressure = 1.3) {pl};\n  Fabelica.Process.Valves.Valve feed(Kvs = 2) {pl};\n  Fabelica.Automation.Drives.ValveDrive feed_ACT(Open = true) {pl};\n{}  Fabelica.Process.Valves.Valve line(Kvs = 8) {pl};\n  Fabelica.Automation.Drives.ValveDrive line_ACT(Open = false) {pl};\n{}equation\n  connect(source.A, feed.A);\n  connect(feed.B, a.N[1]);\n  connect(feed_ACT.Y, feed.Position);\n  connect(a.N[2], line.A);\n  connect(line.B, b.N[1]);\n  connect(line_ACT.Y, line.Position);\n  annotation(experiment(StopTime = 120, Interval = 0.2));\nend M;\n", tank("a", "2", "{0.95, 0.6}"), tank("b", "1", "{0.95}"));
+    let (id, _, log) = simulate(&load(&src)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().all(|l| !l.contains("stopped")), "{log:?}");
+    let (t, a) = trace("a.level", id, None).unwrap().unwrap();
+    let b = trace("b.level", id, None).unwrap().unwrap().1;
+    assert_eq!(*t.last().unwrap(), 120.0);
+    assert!(*a.last().unwrap() > 0.65 && (b.last().unwrap() - 0.01).abs() < 1e-4, "{:?} {:?}", a.last(), b.last());
+}
+
 /// A plant: a PressureBoundary at 3 bar through a valve, opened by its drive, into a
 /// tank; a pump, run by its drive, from the tank to a PressureBoundary at the ambient 1 bar, the tank's.
 #[test]
