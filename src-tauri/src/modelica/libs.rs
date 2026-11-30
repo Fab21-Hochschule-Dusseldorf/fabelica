@@ -248,7 +248,8 @@ pub fn github_installed(entry: &str) -> Result<Option<PathBuf>, String> {
 /// under the library's name (a GitHub one's: its repository's). Each with its file. Not through
 /// links (a lecture's `docs/models` is the same models again), not hidden folders.
 pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
-    // (`outside`: not into a package's folder, those are the loaded roots' own)
+    // (`outside`: not into a package's folder, those are the loaded roots' own. A folder's name with a
+    // dot, `my.repo`, as `my_repo`: the start page parts a name at its dots, a package's has none)
     fn walk(dir: &Path, segs: &mut Vec<String>, outside: bool, out: &mut Vec<(String, PathBuf)>) {
         let Ok(read) = std::fs::read_dir(dir) else { return };
         let mut entries: Vec<_> = read.flatten().collect();
@@ -257,7 +258,7 @@ pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(kind) = e.file_type() else { continue };
             if kind.is_dir() && !name.starts_with('.') && !(outside && e.path().join("package.mo").is_file()) {
-                segs.push(name);
+                segs.push(name.replace('.', "_"));
                 walk(&e.path(), segs, outside, out);
                 segs.pop();
             } else if kind.is_file() && name.to_lowercase().ends_with(".asc") && segs.last().is_some_and(|d| d == "Examples") {
@@ -273,7 +274,7 @@ pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
     }
     for f in folders.iter().filter(|f| f.is_dir() && !f.join("package.mo").is_file()) {
         let own = if installed_file(f) { f.parent() } else { Some(f.as_path()) };
-        let name = own.and_then(|d| d.file_name()).map_or("Circuits".into(), |n| n.to_string_lossy().into_owned());
+        let name = own.and_then(|d| d.file_name()).map_or("Circuits".into(), |n| n.to_string_lossy().replace('.', "_"));
         walk(f, &mut vec![name], true, &mut out);
     }
     out
