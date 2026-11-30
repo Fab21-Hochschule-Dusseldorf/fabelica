@@ -219,6 +219,10 @@ console.log("frames-check: ok");
   assert.deepEqual(vecOf("each r = {1, -2e-3, 0}, animation = false", "r"), [1, -0.002, 0]);
   const hung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("p", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("b", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "p.frame_b"), conn("b.frame_a", "p.frame_a")];
   assert.ok("why" in mountOf(hung, "p"), "held at its frame_b, a body hanging on its frame_a: not that body as its holder");
+  const fixed = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("f", "Modelica.Mechanics.MultiBody.Parts.Fixed", "r = {1, 0, 0}"), sym("b", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("f.frame_b", "b.frame_a")];
+  assert.deepEqual(mountOf(fixed, "b"), { on: 3, frame: "f.frame_b", holder: "f" }, "on a frame fixed in the world (Parts.Fixed): held by it");
+  const raw: Item[] = [{ t: "raw", line: "  inner Modelica.Mechanics.MultiBody.World world;" }, sym("b", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("world.frame_b", "b.frame_a")];
+  assert.ok("on" in mountOf(raw, "b"), "on a World written as text: held by it");
   // (a closed loop: what is held from the world's side as well not drawn moving)
   const loop = [...items, sym("sup", "Modelica.Mechanics.MultiBody.Parts.FixedTranslation", "r = {1, 0, 0}"), sym("rail", "Modelica.Mechanics.MultiBody.Joints.Prismatic"), conn("world.frame_b", "sup.frame_a"), conn("sup.frame_b", "rail.frame_a"), conn("rail.frame_b", "table.frame_b")];
   assert.deepEqual([...movingWith(loop, "table", mountOf(loop, "table") as never)].sort(), ["table"], "not the rail held by the world too");

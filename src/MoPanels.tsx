@@ -451,7 +451,8 @@ function Position({ inst }: { inst: string }) {
   // (an edit's look not come yet, its part drawn where it went: that one kept, this one's edit made without; the
   // look drawn is of the model before it, not of `r`)
   // (the 3D view in a window of its own: none here to draw it, that window's look follows the edit)
-  const nudge = (k: number, v: number, done = false) => void (!useS.getState().nudge?.done && !useS.getState().view3dOut && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }));
+  // (a look kept from before drawn: its parts elsewhere than `r` says, none drawn moved on it either)
+  const nudge = (k: number, v: number, done = false) => void ((({ nudge: n, view3dOut, lookStale }) => !n?.done && !view3dOut && !lookStale && useS.setState({ nudge: { inst, frame: m.frame, d: to(k, v).map((x, i) => x - r[i]), moving, done } }))(useS.getState()));
   const set = (k: number, v: number) => {
     if (v === r[k]) return void useS.setState({ nudge: null });
     nudge(k, v, true);

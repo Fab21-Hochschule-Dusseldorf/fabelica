@@ -25,7 +25,8 @@ export function vecOf(mods: string, name: string): number[] | null {
 /** The components linked by their frames' connections (`""`: the model's own frame connector), the Worlds. */
 function frameLinks(items: Item[]) {
   const frame = (ref: string) => /(^|\.)frame(_\w+)?$/.test(ref);
-  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)World$/.test(x.sym) ? [x.attrs.InstName] : [])));
+  // (what stands fast: a World, a frame fixed in it, Parts.Fixed; a World written as text, `inner World world`)
+  const worlds = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(World|Parts\.Fixed)$/.test(x.sym) ? [x.attrs.InstName] : x.t === "raw" ? [...x.line.matchAll(/\binner\s+(?:[\w.]*\.)?World\s+([A-Za-z_]\w*)/g)].map((m) => m[1]) : [])));
   return { worlds, links: items.flatMap((c) => (c.t === "conn" && frame(c.a) && frame(c.b) ? [[compOf(c.a), compOf(c.b)]] : [])) };
 }
 /** The components reached from `from` by frames' connections, not across `not`. */

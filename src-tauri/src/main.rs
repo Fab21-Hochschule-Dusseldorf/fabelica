@@ -1583,13 +1583,17 @@ fn quit_waiting(window: tauri::Window) {
 
 /// The window menu commands go to: the focused one, else the one focused last, else any.
 fn focused(app: &tauri::AppHandle) -> Option<String> {
+    // (a document's plot or 3D view in a window of its own: the document's; its linear analysis's not,
+    // which has fields of its own to undo, select all, paste in)
+    focused_window(app).map(|l| ["plot-", "view3d-"].iter().find_map(|k| l.strip_prefix(k)).map(str::to_string).unwrap_or(l))
+}
+
+/// The window in front, as it is (its label); none open: the last one, else a document's.
+fn focused_window(app: &tauri::AppHandle) -> Option<String> {
     use tauri::Manager;
     let ws = app.webview_windows();
     let last = LAST_FOCUSED.lock().map(|l| l.clone()).unwrap_or_default();
-    let found = ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| child_of(l).is_none()).cloned());
-    // (a document's plot in a window of its own: the document's; its linear analysis's and its 3D view's
-    // not, which have fields of their own to undo, select all, paste in: the 3D view's passes on the rest)
-    found.map(|l| l.strip_prefix("plot-").map(str::to_string).unwrap_or(l))
+    ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| child_of(l).is_none()).cloned())
 }
 
 /// A document's windows of its own (its plot, its linear analysis, its 3D view), by their labels' beginning.
@@ -2843,7 +2847,9 @@ fn on_menu(app: &tauri::AppHandle, id: &str) {
                     return;
                 }
             }
-            if let Some(label) = focused(app) {
+            // (the menu's command to the window in front: a plot's to its document; the 3D view's window of its
+            // own takes it, its properties' fields their keys, and passes the rest to its document)
+            if let Some(label) = focused_window(app).map(|l| l.strip_prefix("plot-").map(str::to_string).unwrap_or(l)) {
                 let _ = app.emit_to(tauri::EventTarget::webview_window(label), "menu", id);
             }
         }

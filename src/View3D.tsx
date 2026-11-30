@@ -217,7 +217,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         setDocLook((d) => ({ p: d.p, err: String(e) }));
         // (its run let go meanwhile, by a preview asked over after its first sample: none kept, nothing of it to draw or move)
         const kept = lastLook.current;
-        if (kept) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1), at: null }).then((v) => void (on && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
+        if (kept) void invoke<(number | null)[]>("mo_pick", { run: kept.id, names: kept.names.slice(0, 1).map((n) => kept.prefix + n), at: null }).then((v) => void (on && v[0] == null && setDocLook((d) => (d.p === kept ? { err: d.err } : d))), () => {});
       });
     }, 800);
     return () => {
@@ -239,7 +239,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   const faulty = useRef<(inst: string) => boolean>(() => false);
   faulty.current = (n) => !!fault && [...fault.named, ...fault.fixing].some((x) => inside(n, x));
   // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
-  const kept = useRef<{ doc: number; pos: number[]; target: number[] } | null>(null);
+  const kept = useRef<{ doc: number; zUp: boolean; pos: number[]; target: number[] } | null>(null);
   // (the handles on the part selected, in the scene there is: its arrows to move it by)
   const handles = useRef<(inst: string | null) => void>(() => {});
   const storeNames = useS((s) => s.sim?.run?.vectors);
@@ -546,7 +546,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       dirty = true;
       const st = useS.getState(), me = ++askedFor;
       // (an edit's look not come yet: none, the look drawn is of the model before it; again as it comes)
-      if (!inst || !preview?.own || st.moMode === "realtime" || st.nudge?.done) return;
+      // (nor on a look kept from before, made anew or failed: its parts not where the model has them now)
+      if (!inst || !preview?.own || st.moMode === "realtime" || st.nudge?.done || stale.current) return;
       const m = mountOf(st.items, inst);
       if ("why" in m) return;
       void pick([...frameNames(`${inst}.frame_a`).slice(0, 3), ...frameNames(m.frame).slice(3)], null).then((v) => {
@@ -658,7 +659,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     camera.position.set(...(VIEWS.iso(zUp) as [number, number, number])).normalize();
     // (as it was moved by hand in this document's scene before: so again)
     const docNow = useS.getState().doc;
-    if (kept.current?.doc === docNow) camera.position.fromArray(kept.current.pos), controls.target.fromArray(kept.current.target), (byHand = true);
+    if (kept.current?.doc === docNow && kept.current.zUp === zUp) camera.position.fromArray(kept.current.pos), controls.target.fromArray(kept.current.target), (byHand = true);
     // (the floor under all that has been seen, as big as it is across, in 20 squares; the camera on all of
     // it, from the view chosen or its scene's own, until it is moved by hand)
     const frame = () => {
@@ -890,13 +891,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       tc?.detach();
       tc?.dispose();
       handles.current = () => {};
-      kept.current = byHand ? { doc: docNow, pos: camera.position.toArray(), target: controls.target.toArray() } : null;
+      kept.current = byHand ? { doc: docNow, zUp, pos: camera.position.toArray(), target: controls.target.toArray() } : null;
       renderer.domElement.remove();
     };
   }, [run, names, found, sticks, parts, msl, drawable, zUp, preview, mine]); // eslint-disable-line react-hooks/exhaustive-deps
   // (the handles on the part selected: in the scene there is now, made anew)
   const pending = useS((s) => !!s.nudge?.done);
-  useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview, pending]);
+  useEffect(() => ((it) => handles.current(it?.t === "sym" ? it.attrs.InstName ?? null : null))(sel.length === 1 ? items[sel[0]] : undefined), [sel, items, run, preview, pending, stale.current]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the document's look kept from before, said to its properties: a Position dragged is not drawn on it)
+  useEffect(() => void (!given && useS.setState({ lookStale: stale.current })), [stale.current, given]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div ref={host} className="relative h-full w-full overflow-hidden bg-surface-panel">
