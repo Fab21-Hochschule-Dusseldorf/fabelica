@@ -20,8 +20,19 @@ struct Srv {
     ids: Vec<NodeId>,
     handle: ServerHandle,
     manager: Arc<SimpleNodeManager>,
+    /// (a virtual PEA's: the POL's writes not yet acknowledged, its blocks' cycle, what sets a run's input)
+    pending: Arc<Mutex<Vec<crate::modelica::mtp::Pending>>>,
+    ts: f64,
+    write: Arc<dyn Fn(&str, f64) + Send + Sync>,
 }
 static SRV: Mutex<Option<Srv>> = Mutex::new(None);
+/// The cycle of a virtual PEA's MTP blocks for the server served next (0: none, no PEA).
+static MTP_TS: Mutex<f64> = Mutex::new(0.0);
+
+/// The next server is a virtual PEA's, its MTP blocks run every `ts` seconds (0: not one).
+pub fn mtp_cycle(ts: f64) {
+    *MTP_TS.lock().unwrap_or_else(|e| e.into_inner()) = ts;
+}
 
 /// This machine's address on its network (what a PLC connects to); the loopback without one.
 fn host() -> String {
@@ -48,6 +59,17 @@ fn number(v: &Variant) -> Option<f64> {
 }
 
 fn value(sig: &Signal, v: f64) -> DataValue {
+    // (an MTP attribute in its own type: a command a DWORD, a value a REAL)
+    if let Some(m) = &sig.mtp {
+        return match m.ty {
+            "BOOL" => DataValue::new_now(v != 0.0),
+            "DWORD" => DataValue::new_now(v.max(0.0) as u32),
+            "BYTE" => DataValue::new_now(v.clamp(0.0, 255.0) as u8),
+            "INT" => DataValue::new_now(v.clamp(-32768.0, 32767.0) as i16),
+            "DINT" => DataValue::new_now(v as i32),
+            _ => DataValue::new_now(v as f32),
+        };
+    }
     if sig.boolean { DataValue::new_now(v != 0.0) } else if sig.integer { DataValue::new_now(v.round() as i32) } else { DataValue::new_now(v) }
 }
 
@@ -67,6 +89,9 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
     }
     let host = host.map(str::trim).filter(|h| !h.is_empty()).map_or_else(self::host, str::to_string);
     let signals = signals.to_vec();
+    let pending: Arc<Mutex<Vec<crate::modelica::mtp::Pending>>> = Arc::default();
+    let ts = *MTP_TS.lock().unwrap_or_else(|e| e.into_inner());
+    let writer: Arc<dyn Fn(&str, f64) + Send + Sync> = Arc::new(write.clone());
     let built = tauri::async_runtime::block_on(async {
         // (bound here: a port in use is said now; the one just closed may take a moment to be free)
         let mut listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await;
@@ -97,26 +122,43 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
             .map_err(|e| format!("OPC UA server: {e}"))?;
         let manager = handle.node_managers().get_of_type::<SimpleNodeManager>().ok_or("OPC UA server: no node manager")?;
         let ns = handle.get_namespace_index(NAMESPACE).ok_or("OPC UA server: no namespace")?;
-        let ids: Vec<NodeId> = signals.iter().map(|s| NodeId::new(ns, s.name.clone())).collect();
+        // (an MTP attribute's node as its MTP names it: Filling.CommandExt)
+        let ids: Vec<NodeId> = signals.iter().map(|s| NodeId::new(ns, s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone()))).collect();
         {
             let address_space = manager.address_space();
             let mut space = address_space.write();
             let folder = NodeId::new(ns, "Signals");
             space.add_folder(&folder, "Signals", "Signals", &NodeId::objects_folder_id());
             for (sig, id) in signals.iter().zip(&ids) {
-                let v = VariableBuilder::new(id, sig.name.as_str(), sig.name.as_str())
-                    .data_type(if sig.boolean { DataTypeId::Boolean } else if sig.integer { DataTypeId::Int32 } else { DataTypeId::Double })
-                    .value(if sig.boolean { Variant::from(false) } else if sig.integer { Variant::from(0i32) } else { Variant::from(0f64) })
-                    .organized_by(folder.clone());
+                let shown = sig.mtp.as_ref().map_or(sig.name.as_str(), |m| m.node.as_str());
+                let (ty, zero) = match sig.mtp.as_ref().map(|m| m.ty) {
+                    Some("BOOL") => (DataTypeId::Boolean, Variant::from(false)),
+                    Some("DWORD") => (DataTypeId::UInt32, Variant::from(0u32)),
+                    Some("BYTE") => (DataTypeId::Byte, Variant::from(0u8)),
+                    Some("INT") => (DataTypeId::Int16, Variant::from(0i16)),
+                    Some("DINT") => (DataTypeId::Int32, Variant::from(0i32)),
+                    Some(_) => (DataTypeId::Float, Variant::from(0f32)),
+                    None if sig.boolean => (DataTypeId::Boolean, Variant::from(false)),
+                    None if sig.integer => (DataTypeId::Int32, Variant::from(0i32)),
+                    None => (DataTypeId::Double, Variant::from(0f64)),
+                };
+                let v = VariableBuilder::new(id, shown, shown).data_type(ty).value(zero).organized_by(folder.clone());
                 let v = if sig.input { v.writable() } else { v };
                 v.insert(&mut *space);
             }
         }
-        for (sig, id) in signals.iter().zip(&ids).filter(|(s, _)| s.input) {
-            let (name, write) = (sig.name.clone(), write.clone());
+        for (k, (sig, id)) in signals.iter().zip(&ids).enumerate().filter(|(_, (s, _))| s.input) {
+            let (name, write, pending) = (sig.name.clone(), write.clone(), pending.clone());
+            // (a pulse the POL writes: acknowledged once a cycle has taken it)
+            let pulse = sig.mtp.as_ref().is_some_and(|m| m.kind == crate::modelica::mtp::AttrKind::Pulse);
             manager.inner().add_write_callback(id.clone(), move |dv, _| match dv.value.as_ref().and_then(number) {
                 Some(v) => {
                     write(&name, v);
+                    if pulse && v != 0.0 {
+                        let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+                        p.retain(|x| x.sig != k);
+                        p.push(crate::modelica::mtp::Pending { sig: k, value: v, due: None });
+                    }
                     StatusCode::Good
                 }
                 None => StatusCode::BadTypeMismatch,
@@ -127,8 +169,23 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
     });
     let (handle, manager, ids) = built?;
     let url = format!("opc.tcp://{host}:{port}/");
-    *srv = Some(Srv { signals, ids, handle, manager });
+    *srv = Some(Srv { signals, ids, handle, manager, pending, ts, write: writer });
     Ok(url)
+}
+
+/// A virtual PEA's acknowledgements after its run's tick at `t` (its signals' `values`): a pulse the
+/// POL wrote back to 0 once a cycle has taken it, a procedure chosen as its service starts
+/// (mtp::acknowledged), in the run's input and on its node. Nothing for a server that is no PEA's.
+pub fn acknowledge(t: f64, values: &[f64]) {
+    let srv = SRV.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = srv.as_ref().filter(|s| s.ts > 0.0 && s.signals.len() == values.len()) else { return };
+    let acks = crate::modelica::mtp::acknowledged(&s.signals, &mut s.pending.lock().unwrap_or_else(|e| e.into_inner()), t, values, s.ts);
+    for &k in &acks {
+        (s.write)(&s.signals[k].name, 0.0);
+    }
+    if !acks.is_empty() {
+        _ = s.manager.set_values(s.handle.subscriptions(), acks.iter().map(|&k| (&s.ids[k], None, value(&s.signals[k], 0.0))));
+    }
 }
 
 /// The model's signal values to the server's variables, its subscribers told of changes (the client coupling's: crate::coupling::publish).

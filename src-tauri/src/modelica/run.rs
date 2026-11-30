@@ -119,6 +119,12 @@ pub struct Signal {
     pub input: bool,
     pub boolean: bool,
     pub integer: bool,
+    /// an MTP block's attribute lifted for a virtual PEA: its node, type and kind (mtp::mark)
+    #[serde(skip)]
+    pub mtp: Option<super::mtp::MtpNode>,
+    /// its node on fabelica's OPC UA server where that is not its name (an MTP attribute's)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
 }
 
 /// What a run reports while it goes: its time, the signals' values (in the order of `Started::signals`).

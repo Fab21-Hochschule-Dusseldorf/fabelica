@@ -670,7 +670,7 @@ impl Operator {
 /// prediction at the horizon; each manipulated variable's value, next move and limits. An operator
 /// writes On, the set points and the limits.
 fn server_signals(cfg: &Config) -> Vec<crate::modelica::Signal> {
-    let sig = |name: String, input: bool| crate::modelica::Signal { name, input, boolean: false, integer: false };
+    let sig = |name: String, input: bool| crate::modelica::Signal { name, input, ..Default::default() };
     let mut s = vec![sig("State".into(), false), sig("On".into(), true), sig("Heartbeat".into(), false)];
     for cv in &cfg.cvs {
         for (p, input) in [("PV", false), ("Model", false), ("Offset", false), ("SP", true), ("Min", true), ("Max", true), ("Predicted", false)] {
@@ -726,7 +726,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
         std::fs::write(dir.join("Lags.mo"), format!("model Lags\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 3) {};\nend Lags;\n", place(0))).unwrap();
-        let sig = |name: &str, input: bool| crate::modelica::Signal { name: name.into(), input, boolean: false, integer: false };
+        let sig = |name: &str, input: bool| crate::modelica::Signal { name: name.into(), input, ..Default::default() };
         let url = crate::opcua::serve(48425, None, None, false, &[sig("PV", false), sig("V_SP", true)], |_, _| {}).unwrap();
         crate::opcua::publish(&[1.0, 0.0]);
         let host = url.trim_start_matches("opc.tcp://").split(':').next().unwrap().to_string();
@@ -763,7 +763,7 @@ mod tests {
         let lags = format!("model Lags\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 3) {};\n  Modelica.Blocks.Continuous.FirstOrder p2(k = 1, T = 1) {};\nequation\n  connect(p1.y, p2.u) annotation(Line(points = {{{{11, 0}}, {{29, 0}}}}));\nend Lags;\n", place(0), place(40));
         std::fs::write(dir.join("Lags.mo"), &lags).unwrap();
         // the PLC: its variables, the plant behind them stepped in real time
-        let sig = |name: &str, input: bool| crate::modelica::Signal { name: name.into(), input, boolean: false, integer: false };
+        let sig = |name: &str, input: bool| crate::modelica::Signal { name: name.into(), input, ..Default::default() };
         let sp = std::sync::Arc::new(std::sync::Mutex::new(0.0));
         let (sp2, beat) = (sp.clone(), std::sync::Arc::new(std::sync::Mutex::new(0.0)));
         let beat2 = beat.clone();

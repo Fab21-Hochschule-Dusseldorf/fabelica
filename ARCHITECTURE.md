@@ -604,9 +604,13 @@ blocks' Ts the export's cycle and the PLC task's.
   variables are each vendor's own; the node template names them. Open: the demo with Recipol.) the blocks' attributes lifted to the FB's inputs and outputs,
   `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on CODESYS, Recipol
   runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
-- [ ] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
+- [x] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
   types, acknowledged after the tick that took them; `fabelica --mo-serve`; the same recipe against
-  it, only the MTP changed.
+  it, only the MTP changed. Done 2026-12-01 for the virtual side: Real time with the OPC UA server and
+  `--mo-serve` lift the attributes (`mtp::lift_for_run`), their nodes as the MTP names them in MTP types,
+  acknowledged after the tick (`mtp::acknowledged`, `opcua::acknowledge`); `scripts/mtp-e2e.py`: Recipol runs
+  Fill then Drain on DosingPEA, OK. Recipol reads a parameter's value as an integer only (for D5's list).
+  The same recipe against the PLC: with phase 3's demo.
 - [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
   reference, explanation.
 

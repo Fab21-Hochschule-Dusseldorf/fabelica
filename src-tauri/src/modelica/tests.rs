@@ -2225,7 +2225,7 @@ end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
     assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
-    assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\";") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
+    assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\" annotation(Placement(") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
     let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2438,6 +2438,28 @@ end FillCtl;
     // (done at the level, Completed; reset at 40, Idle, and Idle it stays: the Start was taken once)
     assert!(states.iter().filter(|s| **s == 8).count() == 1 && states[30] == 131072 && states[41] == 16 && states[59] == 16, "{states:?}");
     _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A virtual PEA's acknowledgements, as the guideline has them: a command the POL wrote (a pulse) is set
+/// back to 0 once the block's next sample instant after the write has passed, and only if it is still the
+/// value written; a procedure chosen (AckAtStart) once its service is Starting. With a cycle of 0.1 s and
+/// ticks of 0.04 s: written before the tick at 0.04, due at 0.1, acknowledged at the tick of 0.12.
+#[test]
+fn a_virtual_pea_acknowledges_as_the_guideline_says() {
+    let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into() }), ..Default::default() };
+    let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read)];
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
+    // (values: CommandExt, ProcedureExt, StateCur)
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0], 0.1), Vec::<usize>::new());
+    assert_eq!(pending[0].due, Some(0.1));
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0], 0.1), Vec::<usize>::new());
+    // (taken at 0.1, the service Starting: the command and the procedure chosen back to 0)
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0], 0.1), vec![0, 1]);
+    assert!(pending.is_empty());
+    // (a newer command written meanwhile, Stop where Start was: not acknowledged for the Start)
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1) }];
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0], 0.1), Vec::<usize>::new());
+    assert!(pending.is_empty());
 }
 
 /// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a

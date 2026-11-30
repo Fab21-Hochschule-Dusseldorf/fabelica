@@ -1208,7 +1208,7 @@ function Signals() {
               <td className="text-text-strong">{g.name}</td>
               <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
               <td className="text-text-secondary">{signalKind(g)}</td>
-              <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
+              <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.node ?? g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
               {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
               <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
               <td>

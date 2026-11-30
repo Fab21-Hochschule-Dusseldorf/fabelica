@@ -27,7 +27,7 @@ pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
                 }
             };
             let last = sym.rsplit('.').next().unwrap_or(sym);
-            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer") }, v)))
+            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer"), mtp: None, node: None }, v)))
         }
         _ => None,
     }).collect()

@@ -7,8 +7,9 @@ use super::*;
 /// How an attribute behaves: the model's, read (Read); written by the POL and kept (Held); written as a
 /// pulse, back to 0 once a cycle has taken it (Pulse); a procedure chosen, back to 0 as its service starts
 /// (AckAtStart). Sheet 4, tables 13 and 16.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum AttrKind {
+    #[default]
     Read,
     Held,
     Pulse,
@@ -328,7 +329,7 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     let mut items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
-    let (mut lifted, mut decls) = (vec![], String::new());
+    let (mut lifted, mut decls, mut placed) = (vec![], String::new(), 0);
     for it in items.iter_mut() {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
@@ -340,10 +341,13 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !written.iter().any(|a| mod_parts(m).0 == a.name)).collect();
         for a in block.attrs {
             let (n, k) = (l.signal(a), mo_kind(a.ty));
+            // (placed beside the diagram, a column of them: a connector the run takes as one of its signals)
+            let at = format!("annotation(Placement(transformation(origin = {{300, {}}}, extent = {{{{-2, -2}}, {{2, 2}}}})))", -4 * placed);
+            placed += 1;
             if a.kind == Read {
-                decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\";\n", a.name, a.name);
+                decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\" {at};\n", a.name, a.name);
             } else {
-                decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n} \"MTP: {inst}.{}, written\";\n", a.name);
+                decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n} \"MTP: {inst}.{}, written\" {at};\n", a.name);
                 mods.push(format!("{} = {n}", a.name));
             }
         }
@@ -612,4 +616,88 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         }
     }
     out + "END_PROGRAM\n"
+}
+
+/// A virtual PEA's attribute on fabelica's OPC UA server: its node (`Filling.CommandExt`, as the MTP
+/// names it), its MTP type, its kind, its block's instance.
+#[derive(Clone, Debug, Default)]
+pub struct MtpNode {
+    pub node: String,
+    pub ty: &'static str,
+    pub kind: AttrKind,
+    pub inst: String,
+}
+
+/// A diagram run as a virtual PEA (fabelica its OPC UA server): its MTP blocks' attributes lifted to its
+/// top level, the run's inputs and outputs, what the POL writes in place of what the diagram gives (a
+/// recipe scripted there); and the blocks' cycle, Ts, the fastest of them (a pulse is acknowledged once
+/// a cycle has taken it). None: no MTP blocks in it.
+pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Option<(Vec<Item>, Vec<Lifted>, f64)>, String> {
+    let text = write(items)?;
+    let (lifted_text, lifted) = lifted(&text, dir, libs)?;
+    if lifted.is_empty() {
+        return Ok(None);
+    }
+    // (each block's Ts as given, else its default, 0.1 s)
+    let ts = items.iter().filter_map(|it| match it {
+        Item::Sym { attrs, .. } if lifted.iter().any(|l| attrs.get("InstName") == Some(&l.inst)) => {
+            let m = attrs.get("Modifiers").cloned().unwrap_or_default();
+            Some(top_level(&m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
+                ("Ts", _, Some(v)) => v.trim().parse::<f64>().ok(),
+                _ => None,
+            }).unwrap_or(0.1))
+        }
+        _ => None,
+    }).fold(f64::INFINITY, f64::min);
+    Ok(Some((load(&lifted_text), lifted, if ts.is_finite() { ts } else { 0.1 })))
+}
+
+/// The run's signals that are lifted attributes told so: their nodes as the MTP names them.
+pub fn mark(signals: &mut [Signal], lifted: &[Lifted]) {
+    for s in signals.iter_mut() {
+        if let Some((l, a)) = lifted.iter().flat_map(|l| l.block.attrs.iter().map(move |a| (l, a))).find(|(l, a)| l.signal(a) == s.name) {
+            s.mtp = Some(MtpNode { node: format!("{}.{}", l.inst, a.name), ty: a.ty, kind: a.kind, inst: l.inst.clone() });
+            s.node = Some(format!("{}.{}", l.inst, a.name));
+        }
+    }
+}
+
+/// A POL's write not yet acknowledged: the signal's index, the value it wrote, the sample instant
+/// after which a cycle has taken it (None until a tick has been seen since the write).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub sig: usize,
+    pub value: f64,
+    pub due: Option<f64>,
+}
+
+/// What to acknowledge after a tick of a virtual PEA at time `t` (its signals' values `values`, the
+/// blocks' cycle `ts`), as the guideline has it (sheet 4, tables 13 and 16): a pulse the POL wrote,
+/// once the block's next sample instant after the write has passed and only if it is still the value
+/// written (a newer one is the POL's next command, not this one); a procedure chosen (AckAtStart) as
+/// its service's StateCur is Starting. The signals to set back to 0; `pending` kept up to date.
+pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, values: &[f64], ts: f64) -> Vec<usize> {
+    let mut out = vec![];
+    pending.retain_mut(|p| {
+        let Some(due) = p.due else {
+            // (the next sample instant after this tick: the input is there before that step)
+            p.due = Some(((t / ts + 1e-9).floor() + 1.0) * ts);
+            return true;
+        };
+        if t + 1e-9 < due {
+            return true;
+        }
+        if values.get(p.sig) == Some(&p.value) {
+            out.push(p.sig);
+        }
+        false
+    });
+    for (i, s) in signals.iter().enumerate() {
+        let Some(m) = s.mtp.as_ref().filter(|m| m.kind == AttrKind::AckAtStart) else { continue };
+        let starting = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)) == Some(&8.0);
+        if starting && values.get(i).is_some_and(|v| *v != 0.0) {
+            out.push(i);
+        }
+    }
+    out
 }

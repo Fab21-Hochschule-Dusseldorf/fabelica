@@ -513,6 +513,11 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     let st = blocking(move || {
         let (coupled, w) = (opcua.is_some() || client.is_some() || profinet.is_some(), window.clone());
         let libs = lib_dirs(libraries);
+        // (served, a diagram of MTP blocks is a virtual PEA: their attributes the server's nodes, what the
+        // POL writes the run's inputs in place of what the diagram gives them)
+        let pea = if opcua.is_some() { modelica::mtp::lift_for_run(&items, dir.as_deref().map(std::path::Path::new), &libs)? } else { None };
+        crate::opcua::mtp_cycle(pea.as_ref().map_or(0.0, |p| p.2));
+        let items = pea.as_ref().map_or(items, |p| p.0.clone());
         // (to the window that runs it: another window's run is not this one's)
         let to = tauri::EventTarget::webview_window(window.label());
         let to2 = to.clone();
@@ -538,6 +543,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             if coupled && c == Some(t.id) {
                 crate::coupling::publish(t.id, &t.values);
                 crate::opcua::publish(&t.values);
+                crate::opcua::acknowledge(t.t, &t.values);
             }
             // (the run's end ends its coupling: its server stops, a client's writes stop, the PLC's
             // side holding the last values as a device's would; one being made is waited for)
@@ -556,7 +562,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             }
             _ = w.emit_to(to.clone(), "mo:tick", t);
         }, phase);
-        let st = match st {
+        let mut st = match st {
             Ok(st) => st,
             Err(e) => {
                 // (not started: a run before it may still go, its window's as before)
@@ -570,6 +576,9 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                 return Err(e);
             }
         };
+        if let Some(p) = &pea {
+            modelica::mtp::mark(&mut st.signals, &p.1);
+        }
         let mut coupling = COUPLED.lock().unwrap_or_else(|e| e.into_inner());
         // (stopped already, by another window's start: the coupling is that run's now, left alone)
         let coupled = coupled && modelica::is_live(st.id);
@@ -2697,6 +2706,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
     let mut target = modelica::mtp::MtpTarget::default();
+    let (mut port, mut pace) = (4840u16, 1.0f64);
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -2718,6 +2728,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
             "--endpoint" => target.endpoint = val(),
+            "--port" => port = val().parse().unwrap_or(4840),
+            "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),
             "--namespace" => target.namespace = val(),
             "--ids" => target.ids = val(),
             f if f.starts_with("--") => flags.push(f.to_string()),
@@ -2782,6 +2794,31 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 std::fs::write(&file, modelica::write(&block.written(&now, &r.theta))?).map_err(|e| format!("{}: {e}", file.display()))?;
             }
             return serde_json::to_value(&r).map_err(|e| e.to_string());
+        }
+        if mode == "--mo-serve" {
+            // (a virtual PEA, or any diagram's signals: its run paced, endless, behind the OPC UA server)
+            let pea = modelica::mtp::lift_for_run(&items, dir, &libs)?;
+            crate::opcua::mtp_cycle(pea.as_ref().map_or(0.0, |p| p.2));
+            let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
+            let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {
+                crate::opcua::publish(&t.values);
+                crate::opcua::acknowledge(t.t, &t.values);
+                if t.done {
+                    eprintln!("the run ended at {} s{}", t.t, t.error.as_deref().map_or(String::new(), |e| format!(": {e}")));
+                    std::process::exit(1);
+                }
+            })?;
+            if let Some(p) = &pea {
+                modelica::mtp::mark(&mut st.signals, &p.1);
+            }
+            let run = st.id;
+            let url = crate::opcua::serve(port, None, None, false, &st.signals, move |n, v| modelica::set_input(run, n, v))?;
+            println!("{}", serde_json::json!({ "endpoint": url, "namespace": crate::opcua::NAMESPACE, "signals": st.signals.iter().map(|s| s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone())).collect::<Vec<_>>() }));
+            use std::io::Write;
+            _ = std::io::stdout().flush();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
         }
         if mode == "--mo-text" {
             // (--unforced: without the switches that force signals by hand, as a quick check compiles it)
@@ -3069,7 +3106,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -3131,7 +3168,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
