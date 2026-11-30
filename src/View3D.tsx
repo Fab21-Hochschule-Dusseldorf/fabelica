@@ -829,7 +829,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         for (const it of these) if (it.mesh.visible) posedAt.set(it.mesh, it.mesh.matrix.clone());
         nudged();
         frame();
-      }).catch(() => (asking = false));
+      }).catch((e) => {
+        asking = false;
+        // (an export's failed: stopped, not a frame of the poses before written)
+        if (at !== undefined) throw e;
+      });
     };
     // (a click on a part: the diagram's part it is in selected, itself tinted; on nothing: none. A
     // right click, or ctrl-click: that and its menu. Not a drag: the camera's)
