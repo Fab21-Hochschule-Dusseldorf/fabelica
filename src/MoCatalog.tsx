@@ -50,7 +50,8 @@ export function MoCatalog() {
         out.push({ key, depth, label: k.name === "Modelica" ? "Modelica Standard Library" : k.name, count: count(k), open: o });
         if (o) walk(k, depth + 1);
       }
-      for (const c of [...p.classes].sort((a, b) => a[0].localeCompare(b[0]))) leaf(c, depth, `c:${c[0]}`);
+      // (a class listed twice, in the MultiBody group and in its MSL package: each row its own key)
+      for (const c of [...p.classes].sort((a, b) => a[0].localeCompare(b[0]))) leaf(c, depth, `c:${p.full}/${c[0]}`);
     };
     walk(tree, 0);
     return out;

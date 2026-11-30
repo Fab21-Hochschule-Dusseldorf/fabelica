@@ -923,7 +923,6 @@ impl MoLib {
         c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.param_unit(&b, name, depth + 1)))
     }
 
-    /// The file a class is written in, if it was read from one (the bundled library's: [nomosim_root]'s; not the MSL).
     /// The file a `modelica://P/x` URI names (MLS 13.5): in package P's folder, the one its file is in;
     /// `P.Sub/x` that folder's Sub/x, however Sub is stored. None: no package P read from a folder.
     pub(super) fn uri_path(&self, uri: &str) -> Option<std::path::PathBuf> {
@@ -934,6 +933,7 @@ impl MoLib {
         Some(d.join(unescape(rest)))
     }
 
+    /// The file a class is written in, if it was read from one (the bundled library's: [nomosim_root]'s; not the MSL).
     fn file_of(&self, q: &str) -> Option<&std::path::PathBuf> {
         self.found(q).and_then(|(d, _)| self.paths.get(&(std::sync::Arc::as_ptr(d) as usize)))
     }

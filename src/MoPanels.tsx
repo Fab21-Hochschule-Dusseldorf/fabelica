@@ -134,7 +134,7 @@ function LibraryTree() {
     }
     for (const [name, desc] of [...p.classes].sort((a, b) => a[0].localeCompare(b[0]))) {
       rows.push(
-        <TreeRow key={`c:${name}`} depth={depth} drag={name} active={name === look} onClick={() => choose(name)} title={`${name}${desc ? `: ${desc}` : ""} · click to place, or drag it onto the diagram`}>
+        <TreeRow key={`c:${p.full}/${name}`} depth={depth} drag={name} active={name === look} onClick={() => choose(name)} title={`${name}${desc ? `: ${desc}` : ""} · click to place, or drag it onto the diagram`}>
           <span className="truncate">{name.split(".").pop()}</span>
         </TreeRow>,
       );

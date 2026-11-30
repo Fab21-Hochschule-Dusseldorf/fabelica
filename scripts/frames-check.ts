@@ -120,7 +120,7 @@ assert.deepEqual([0.3, 1, 1.7, 2.6, 7, 13].map(niceSize), [0.5, 1, 2, 5, 10, 20]
 // direction (frame turned 90° about z: its x the world's y), its width across it, 1 m up from r_shape
 const shapeVars = (s: string) => mslShapeNames(s);
 assert.deepEqual(mslShapes([...shapeVars("pend.cylinder"), ...shapeVars("pend.sphere"), ...shapeVars("slide.box"), ...shapeVars("world.x_arrowLine")]).map((x) => [x.name, x.kind]), [["pend.cylinder", "cylinder"], ["pend.sphere", "sphere"], ["slide.box", "box"]]);
-// (a BodyShape's sphere, `shape2`; a BodyBox's box, its frameTranslation's shape, a BodyCylinder's not)
+// (a BodyShape's sphere, `shape2`; a BodyBox's box, its frameTranslation's shape; a BodyCylinder's a pipe, of no hole here: drawn whole)
 const MB = "Modelica.Mechanics.MultiBody.";
 const diagram: Record<string, { cls: string; mods: string }> = {
   box: { cls: `${MB}Parts.BodyBox`, mods: "r = {1, 0, 0}" }, cyl: { cls: `${MB}Parts.BodyCylinder`, mods: "" },
@@ -131,12 +131,23 @@ const diagram: Record<string, { cls: string; mods: string }> = {
   coil: { cls: `${MB}Forces.Spring`, mods: "c = 100, numberOfWindings = 8" },
 };
 const part = (n: string) => diagram[n];
-assert.deepEqual(mslShapes([...shapeVars("arm.shape1"), ...shapeVars("arm.shape2"), ...shapeVars("box.frameTranslation.shape"), ...shapeVars("cyl.frameTranslation.shape")], part).map((x) => x.kind), ["cylinder", "sphere", "box", "cylinder"]);
+assert.deepEqual(mslShapes([...shapeVars("arm.shape1"), ...shapeVars("arm.shape2"), ...shapeVars("box.frameTranslation.shape"), ...shapeVars("cyl.frameTranslation.shape")], part).map((x) => x.kind), ["cylinder", "sphere", "box", "pipe"]);
 // a shapeType and extra the diagram's part sets; its class's default; an external file; a Spring's coil, its windings; a FixedFrame's arrows
 assert.deepEqual(["tip.vis", "tube.shape1", "tube.shape2", "plain.vis", "coil.lineForce.lineShape", "frame.x_arrowHead", "frame.x_arrowLine", "a.b.lineForce.lineShape"].map((n) => ((k) => [k.kind, k.extra])(mslKind(n, part))),
   [["cone", 0.25], ["pipe", 0.8], ["sphere", 0], ["box", 0], ["spring", 8], ["cone", 0], ["cylinder", 0], ["spring", 5]]);
 assert.deepEqual(mslKind("cad.vis", part), { kind: "file", extra: 0, file: "modelica://MyLib/Resources/piston.stl" });
 assert.deepEqual(mslKind("old.vis", () => ({ cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "1"' })), { kind: "cylinder", extra: 0, unknown: "1" }, "a shapeType not drawn: a cylinder stands in, said");
+// a file sized by its length, width and height where extra = 1 (MSL's); a number set by an expression not read; an array's element's part;
+// a BodyCylinder's pipe, its hole innerDiameter of its diameter; a Spring's mass a sphere
+const more: Record<string, { cls: string; mods: string }> = {
+  piston: { cls: `${MB}Parts.BodyShape`, mods: 'shapeType = "modelica://MyLib/piston.dxf", extra = 1, length = 0.08' },
+  ratio: { cls: `${MB}Parts.BodyShape`, mods: 'shapeType = "pipe", extra = 0.5*k' },
+  tips: { cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "cone"' },
+  rod: { cls: `${MB}Parts.BodyCylinder`, mods: "r = {1, 0, 0}, diameter = 0.1, innerDiameter = 0.08" },
+  coil2: { cls: `${MB}Forces.Spring`, mods: "c = 10, numberOfWindings = 2*n" },
+};
+assert.deepEqual(["piston.shape1", "ratio.shape1", "tips[2].vis", "rod.frameTranslation.shape", "coil2.lineForce.massShape", "coil2.lineForce.lineShape"].map((n) => ((k) => [k.kind, k.extra])(mslKind(n, (i) => more[i]))),
+  [["file", 1], ["pipe", 0], ["cone", 0], ["pipe", 0.8], ["sphere", 0], ["spring", 5]]);
 // a DXF file's 3DFACEs: a triangle (its fourth corner its third) and a quad, as two triangles; other entities not
 const dxf = ["0", "SECTION", "2", "ENTITIES", "0", "3DFACE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "1", "21", "0", "31", "0", "12", "0", "22", "1", "32", "0", "13", "0", "23", "1", "33", "0",
   "0", "LINE", "10", "5", "20", "5", "30", "5", "11", "6", "21", "6", "31", "6",

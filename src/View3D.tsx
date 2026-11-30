@@ -370,14 +370,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: MslShape; coiled?: boolean; path?: string };
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
     // placed and sized as the run says, its colour its own; one of each kind and extra, made once)
     const units = new Map<string, THREE.BufferGeometry>();
-    const shapeOf = (kind: MslKind, extra: number, coil = 0.1) => {
-      const key = `${kind} ${kind === "cone" || kind === "pipe" || kind === "spring" ? extra : ""} ${kind === "spring" ? coil : ""}`;
+    const shapeOf = (kind: MslKind, extra: number, coil = 0.1, aspect = 1) => {
+      const key = `${kind} ${kind === "cone" || kind === "pipe" || kind === "spring" ? extra : ""} ${kind === "spring" ? `${coil} ${aspect}` : ""}`;
       let g = units.get(key);
       if (g) return g;
       const across = (h: THREE.BufferGeometry) => h.rotateZ(-Math.PI / 2); // (its y along the shape's x)
@@ -387,10 +387,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       else if (kind === "cone") g = across(new THREE.CylinderGeometry(0.5 * Math.max(0, extra), 0.5, 1, 32)).translate(0.5, 0, 0);
       // (a pipe: its hole `extra` of its diameter)
       else if (kind === "pipe" && extra > 0) ((ri) => (g = across(new THREE.LatheGeometry([[ri, 0], [0.5, 0], [0.5, 1], [ri, 1], [ri, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 32))))(0.5 * Math.min(0.98, extra));
-      // (a spring: `extra` windings of a wire `coil` of its diameter thick)
+      // (a spring: `extra` windings of a wire `coil` of its diameter thick, `aspect` its diameters long: sized by its diameter alone)
       else if (kind === "spring") {
         const n = Math.max(1, Math.round(extra)), r = 0.5 - coil;
-        const helix = new THREE.CatmullRomCurve3(Array.from({ length: 16 * n + 1 }, (_, k) => ((t) => new THREE.Vector3(t, r * Math.cos(2 * Math.PI * n * t), r * Math.sin(2 * Math.PI * n * t)))(k / (16 * n))));
+        const helix = new THREE.CatmullRomCurve3(Array.from({ length: 16 * n + 1 }, (_, k) => ((t) => new THREE.Vector3(t * aspect, r * Math.cos(2 * Math.PI * n * t), r * Math.sin(2 * Math.PI * n * t)))(k / (16 * n))));
         g = new THREE.TubeGeometry(helix, 32 * n, coil, 8);
       } else g = across(new THREE.CylinderGeometry(0.5, 0.5, 1, 32)).translate(0.5, 0, 0);
       units.set(key, g);
@@ -598,11 +598,14 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             // (sized as the run says, its colour too: a prismatic's box as long as it is out; of no size, not drawn.
             // An external file: its coordinates in metres in the shape's frame, MSL's, not sized; a spring: its coil
             // round, its height (twice its wire) made into the wire's thickness, at its first pose)
-            const file = it.msl.kind === "file", spring = it.msl.kind === "spring";
+            const file = it.msl.kind === "file" && it.msl.extra !== 1, spring = it.msl.kind === "spring";
             it.mesh.visible = it.ready && p.every(Number.isFinite) && (file || (p[21] > 1e-9 && p[22] > 1e-9 && p[23] > 1e-9));
-            if (spring && it.mesh.visible && !it.coiled) (it.coiled = true), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22]))));
+            // (a spring's coil made for its length to its width, as long and round as it is, anew as it stretches by a tenth:
+            // sized by its width alone, its wire round)
+            const aspect = spring ? p[21] / p[22] : 0;
+            if (spring && it.mesh.visible && !(it.coiled && Math.abs(aspect / it.coiled - 1) < 0.1)) (it.coiled = aspect), (it.mesh.geometry = shapeOf("spring", it.msl.extra, Math.min(0.2, Math.max(0.01, p[23] / 4 / p[22])), aspect));
             if (it.mesh.visible) {
-              it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 23), p[22], ...p.slice(24)] : p));
+              it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 21), p[22], p[22], p[22], ...p.slice(24)] : p));
               const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);
               if (!m.color.equals(c)) m.color.copy(c);
               const g = it.mesh.geometry;

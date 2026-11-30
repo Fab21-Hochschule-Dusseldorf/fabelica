@@ -55,7 +55,9 @@ Set a FixedShape's or a BodyShape's `shapeType` to a file:
 - `"modelica://MyLibrary/Resources/Shapes/piston.stl"`: in the folder of package MyLibrary, as Modelica's resources are found;
 - `"file:///Users/me/shapes/piston.stl"`: anywhere.
 
-STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is.
+STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is. With `extra = 1` the file is sized instead: its x by `length`, its y by `width`, its z by `height`.
+
+The Modelica Standard Library's own resource files (its engine's DXF parts) are not part of nomosim: copy such a file beside your model and name it by your package or by `file:///`.
 
 ## When something cannot be drawn
 
