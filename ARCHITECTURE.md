@@ -538,9 +538,15 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
    - [x] a stand-in look with a diagnosis one understands where geometry is missing: a file not read
      a pale box of its size, a shapeType not known a cylinder, each said.
 3. Checking and parameterizing models through the 3D view:
-   - [ ] a part picked in 3D opens its model parameters at once;
-   - [ ] dimensions and positions changed interactively, previewed, undone as any edit;
-   - [ ] the start configuration checked before a run; changes traceable in the Modelica model.
+   - [x] a part picked in 3D opens its model parameters at once: its properties beside the view, also
+     with 3D alone and in its window of its own (an edit there into the document: `commit`'s sink);
+   - [x] dimensions and positions changed interactively, previewed, undone as any edit: handles in 3D
+     (TransformControls) and the properties' Position, x y z of the FixedTranslation that holds it
+     (`place3d.ts`: `mountOf`, one `at_<part>` put between where none does), a number's label dragged;
+     what moves along drawn so as it is dragged (`nudge`), one edit on release (`movePart`);
+   - [x] the start configuration checked before a run (its look at its start, made anew after each edit:
+     one that does not run said over the last that did, the parts it names marked, `startFault`);
+     changes traceable in the Modelica model: each is a modifier, or a FixedTranslation of its own.
 4. Animations exported:
    - [ ] a run as a video, its time range, camera and frame rate chosen;
    - [ ] an exchangeable 3D animation format for further processing;

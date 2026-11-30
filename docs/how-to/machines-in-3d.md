@@ -59,6 +59,18 @@ STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the 
 
 The Modelica Standard Library's own resource files (its engine's DXF parts) are not part of fabelica: copy such a file beside your model and name it by your package or by `file:///`.
 
+## Set it up in 3D
+
+Before a run, the 3D view draws the model at its start: a moment after each edit it is run for no time and drawn anew.
+
+- **Click a part** in the 3D view: it is selected in the diagram, and its properties are beside the view at once, also with the 3D view alone (**3D only**) and in a window of its own (**Own window**). What you change there goes into the model as any edit does; ++cmd+z++ takes it back.
+- **Move it**: a selected part has arrows. Drag one, and the part moves along it, with what is mounted on it; let go, and the model is changed, once. Its properties' **Position** says the same in numbers, x y z in metres: type them, or drag the letter sideways (1 mm a pixel, with ++shift++ 10 mm).
+
+    Moving a part sets the `r` of the FixedTranslation that holds it (the one whose frame_b its frame_a is on). Where none does, one goes between: `at_<part>`, a FixedTranslation with `animation = false`, beside the part in the diagram. That is all of it in the model.
+
+- **Change a size**: drag a number parameter's name sideways, a Diameter, a Stroke; the look follows when you let go.
+- **Its start, checked**: a start that does not run is said over the view, the last look that ran still drawn, and the parts the message names are marked orange. A start fixed once too often, a joint's angle fixed where the others decide it, names no part; the view then marks those that fix a start value of theirs (`fixed = true`): one of them less.
+
 ## When something cannot be drawn
 
 The 3D view says why below it, and draws a stand-in:
