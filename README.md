@@ -1,4 +1,4 @@
-# fabelica
+# <img src="docs/img/logo.svg" alt="" width="40" align="absmiddle"> fabelica
 
 *fabelica was called nomosim until version 0.2.15. An installed nomosim updates itself to fabelica; a project of nomosim's is converted when one of its diagrams is opened (its originals kept in `.nomosim-backup`).*
 

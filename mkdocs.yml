@@ -17,15 +17,17 @@ theme:
   # visitor's IP address to Google before anything is shown. `false` uses the system fonts and
   # makes no third-party request (scripts/check-docs.py checks the built site for any).
   font: false
+  logo: img/logo.svg
+  favicon: img/logo.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: teal
+      primary: indigo
       accent: deep orange
       toggle: { icon: material/weather-night, name: Dark mode }
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: teal
+      primary: indigo
       accent: deep orange
       toggle: { icon: material/weather-sunny, name: Light mode }
   features:
