@@ -80,7 +80,8 @@ export function mountOf(items: Item[], inst: string): Mount {
   // (held from its own side, not by way of this set, which those that hang on it share)
   const others = links.filter((l) => l[2] !== root(me)), outside = (r: string) => [...reach(others, [node(r)], new Set([inst]))].some((c) => worlds.has(c));
   const to = [...new Set(items.flatMap((c) => (c.t === "conn" ? [c.a, c.b] : [])))].filter((r) => r !== me && root(r) === root(me) && holds(r) && outside(r));
-  if (!to.length) return { why: `${me} is held by nothing: where it is, its start values say` };
+  // (held at another frame of its, its frame_b on the world: not by nothing)
+  if (!to.length) return { why: [...reach(links, [inst], new Set())].some((c) => worlds.has(c)) ? loose : `${me} is held by nothing: where it is, its start values say` };
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
   for (const other of to) {
     const q = compOf(other), k = symAt(items, q);

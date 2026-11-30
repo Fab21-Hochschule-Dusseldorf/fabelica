@@ -255,6 +255,8 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
   assert.ok((placedAt(written, "axis", [0, 0.3, 0], {}) as Item[]).some((x) => x.t === "sym" && x.attrs.InstName === "at_axis2"), "a name the model's text has: another");
   const hung = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("p", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("b", "Modelica.Mechanics.MultiBody.Parts.Body"), conn("world.frame_b", "p.frame_b"), conn("b.frame_a", "p.frame_a")];
   assert.ok("why" in mountOf(hung, "p"), "held at its frame_b, a body hanging on its frame_a: not that body as its holder");
+  const bolted = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("b", "Modelica.Mechanics.MultiBody.Parts.BodyShape"), conn("world.frame_b", "b.frame_b")];
+  assert.match((mountOf(bolted, "b") as { why: string }).why, /held at its other side/, "held at its frame_b alone: said so, not 'held by nothing'");
   const fixed = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("f", "Modelica.Mechanics.MultiBody.Parts.Fixed", "r = {1, 0, 0}"), sym("b", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("f.frame_b", "b.frame_a")];
   assert.deepEqual(mountOf(fixed, "b"), { on: 3, frame: "f.frame_b", holder: "f" }, "on a frame fixed in the world (Parts.Fixed): held by it");
   const raw: Item[] = [{ t: "raw", line: "  inner Modelica.Mechanics.MultiBody.World world;" }, sym("b", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("world.frame_b", "b.frame_a")];

@@ -162,9 +162,14 @@ export function installGuards() {
     });
     // (the document's keys as App takes them, where no field has them: Delete everywhere; Windows, Linux, which
     // have no keys of a menu's, Ctrl's too)
+    // (not a key a field takes, a choice, a dialog, nor one while its menu is open, as App's `typing`)
     window.addEventListener("keydown", (e) => {
-      if (textField() || e.repeat) return;
-      const k = e.key.toLowerCase(), id = e.ctrlKey && !MAC ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run" } as Record<string, string>)[k] : !e.ctrlKey && !e.metaKey && (k === "delete" || k === "backspace") ? "delete" : undefined;
+      if (e.repeat || useS.getState().menu || (e.target instanceof Element && e.target.closest(`${TEXT_FIELD},select,dialog`))) return;
+      const k = e.key.toLowerCase();
+      // (Ctrl+W: this window closed, as ⌘W closes it, not its document)
+      if (e.ctrlKey && !MAC && k === "w") return void (e.preventDefault(), getCurrentWindow().close());
+      const id = e.ctrlKey && !MAC ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run", a: "select-all", r: "rotate", e: "mirror", o: "open", k: "component", l: "panel", ",": "libraries" } as Record<string, string>)[k]
+        : !e.ctrlKey && !e.metaKey && (k === "delete" || k === "backspace") ? "delete" : undefined;
       if (id) e.preventDefault(), forward(id);
     });
   }
