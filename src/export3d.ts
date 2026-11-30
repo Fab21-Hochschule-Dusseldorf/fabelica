@@ -156,7 +156,7 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
   action.clampWhenFinished = true;
   action.play();
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
-  let dp = 0, da = 0, shownWrong = 0;
+  let dp = 0, da = 0, ds = 0, shownWrong = 0;
   times.forEach((t, k) => {
     // (at its key times as the glTF keeps them, 32-bit: each frame's own values, not the key a hair before a switch)
     mixer.setTime(Math.fround(t));
@@ -167,10 +167,13 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
       if (!now || hidden) return void (sc.length() > 1e-9 && shownWrong++); // (not its look then, or not drawn: not shown)
       dp = Math.max(dp, p.distanceTo(new THREE.Vector3(f[0], f[1], f[2])));
       da = Math.max(da, q.angleTo(new THREE.Quaternion(f[3], f[4], f[5], f[6])));
+      // (its size too, a spring's as it stretches: relative, as 32-bit numbers keep it)
+      const s0 = new THREE.Vector3(f[7], f[8], f[9]);
+      ds = Math.max(ds, sc.distanceTo(s0) / (1 + s0.length()));
     });
   });
   // (as near as a glTF's 32-bit numbers keep them: a millionth of how far the parts are from the world's origin)
-  const far = poses.flat().reduce((m, f) => Math.max(m, Math.hypot(f[0], f[1], f[2])), 0), ok = dp < 1e-6 * (1 + far) && da < 1e-5 && !shownWrong;
+  const far = poses.flat().reduce((m, f) => Math.max(m, Math.hypot(f[0], f[1], f[2])), 0), ok = dp < 1e-6 * (1 + far) && da < 1e-5 && ds < 1e-6 && !shownWrong;
   const parts = new Set(nodes.map((n) => n.part)).size;
-  return { ok, said: `read back and played: its ${parts} parts (${nodes.length} nodes) at its ${times.length} frames as drawn, to ${(dp * 1e3).toPrecision(2)} mm and ${((da * 180) / Math.PI).toPrecision(2)}°${shownWrong ? `; ${shownWrong} times a node shown that was not drawn then` : ""}` };
+  return { ok, said: `read back and played: its ${parts} parts (${nodes.length} nodes) at its ${times.length} frames as drawn, to ${(dp * 1e3).toPrecision(2)} mm and ${((da * 180) / Math.PI).toPrecision(2)}°${ds >= 1e-6 ? `; its sizes off by ${ds.toPrecision(2)} of theirs` : ""}${shownWrong ? `; ${shownWrong} times a node shown that was not drawn then` : ""}` };
 }

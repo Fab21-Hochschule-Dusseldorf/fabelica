@@ -249,7 +249,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the camera as moved by hand, kept from scene to scene of a document: an edit's look, a run)
   const kept = useRef<{ doc: number; zUp: boolean; pos: number[]; target: number[] } | null>(null);
   // (an animation's export: the scene there is, lent; its panel, what is asked of it, how it went)
-  const exporter = useRef<Scene3D | null>(null), openExport = useRef<() => void>(() => {});
+  const exporter = useRef<Scene3D | null>(null), openExport = useRef<() => void>(() => {}), runNow = useRef(storeRun);
+  runNow.current = storeRun;
   const [exp, setExp] = useState<{ kind: "mp4" | "glb"; from: number; to: number; fps: number; size: "view" | "720" | "1080"; run?: typeof storeRun; busy?: string; said?: string; ok?: boolean } | null>(null);
   // (opened: the run's span, as its playback has it; 25 frames a second, 1280 × 720)
   openExport.current = () => void invoke<[number, number, number] | null>("mo_step", { run: storeRun, at: null, dir: 1 }).then((r) => setExp({ kind: "mp4", from: r ? r[1] : 0, to: r ? r[2] : 1, fps: 25, size: "720", run: storeRun }), () => {});
@@ -259,6 +260,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   // (the export itself, into `file`: its frames posed and drawn, written, read back and checked)
   const exportTo = async (e: ExportAsk, file: string) => {
     const s = exporter.current;
+    // (its run let go or another run meanwhile, the save dialog open: not the other's over its times)
+    if (e.run !== undefined && e.run !== runNow.current) return setExp(null);
     if (!s || e.busy || !(e.to > e.from) || !(e.fps > 0)) return;
     // (the view's size, or a video's usual ones)
     const [w, h] = e.size === "1080" ? [1920, 1080] : e.size === "720" ? [1280, 720] : [host.current?.clientWidth ?? 1280, host.current?.clientHeight ?? 720];
@@ -280,7 +283,6 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
   if (import.meta.env.DEV && !given) Object.assign(window, { scene3dExport: exportTo });
   const runExport = async () => {
     if (!exp || exp.busy) return;
-    if (exp.run !== storeRun) return setExp(null);
     const ext = exp.kind, model = (path ?? "run").split(/[\\/]/).pop()!.replace(/\.mo$/i, ""), dir = dirOf(path);
     const target = await save({ defaultPath: `${dir ? `${dir}/` : ""}${model}.${ext}`, filters: [{ name: ext === "mp4" ? "Video (MP4)" : "glTF 3D scene (.glb)", extensions: [ext] }] });
     if (target) await exportTo(exp, target.toLowerCase().endsWith(`.${ext}`) ? target : `${target}.${ext}`);
