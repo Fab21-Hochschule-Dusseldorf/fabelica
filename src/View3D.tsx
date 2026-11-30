@@ -915,7 +915,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (lent to an animation's export, export3d: posed at a run's time, its camera kept where it is, not
     // following what its poses show; drawn at a size, one pixel a pixel; as it was again when done)
     // (made anew meanwhile, a run, an edit, its WebGL let go: the export stopped, said, nothing drawn of what is gone)
-    let lent: { byHand: boolean } | null = null, gone = false;
+    let lent: { byHand: boolean; seen: THREE.Box3 } | null = null, gone = false;
     const still = () => {
       if (gone) throw new Error("the 3D view was made anew meanwhile (a run, an edit): the export stopped; export again");
     };
@@ -929,7 +929,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       camera: () => camera,
       async at(t) {
         still();
-        if (!lent) (lent = { byHand }), (byHand = true);
+        if (!lent) (lent = { byHand, seen: seen.clone() }), (byHand = true);
         while (asking) await new Promise((r) => setTimeout(r, 5));
         if (askedWhen !== t) await ask(t);
         still();
@@ -948,7 +948,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       meshes: () => shown.filter((s) => s.ready).map((s) => ({ name: s.inst || "part", mesh: s.mesh })),
       done() {
         if (gone) return;
-        if (lent) (byHand = lent.byHand), (lent = null);
+        // (what was seen before it: the camera framed as it was, not on all the export went through)
+        if (lent) (byHand = lent.byHand), seen.copy(lent.seen), (lent = null);
         renderer.setClearColor(0x000000, 0);
         renderer.setPixelRatio(devicePixelRatio);
         fit();
