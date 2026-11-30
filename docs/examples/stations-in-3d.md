@@ -15,3 +15,17 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** A round takes 4.4 s: lowering and raising 0.5 s each (200 mm/s), gripping and releasing 0.2 s each, turning 1 s each way (180°/s), and it starts over at once. The gripper's flange is 275 mm above the floor at home, 175 mm lowered, and turned it is 250 mm on the other side of the column. The 3D view gives the rod 0.198 kg (its rod and piston in steel) and the arm 0.694 kg, where the model starts with estimates of 0.155 kg and 0.6 kg.
 
 [Download PickAndPlace.mo](PickAndPlace.mo){ download="PickAndPlace.mo" }
+
+## An indexing station: a rotary table on a linear axis {#indexingstation}
+
+![The IndexingStation diagram: the world, the linear axis and the rotary table on its carriage; on the left the two targets made from the step chain's steps; the axis's and the table's InPosition to the step chain on the right](../img/examples/IndexingStation.png)
+
+**The station.** A servo linear axis of 400 mm stroke lies on the floor along x; on its carriage stands a rotary indexing table of 300 mm. A StepChain of four steps is the program: 1 out to 300 mm, 2 a quarter turn, 3 back to 0, 4 turn back, each step on when the axis or the table says it is in position. Two expressions make the targets from the active steps (the axis out in steps 1 and 2, the table turned in steps 2 and 3), and the chain starts again when it is done.
+
+**What it shows.** Assemblies that carry each other: the table is placed on the axis's frame_b, so it rides with the carriage, and its plate turns with its own frame_b. Each draws its own look from an OpenSCAD file of the library, its rail and carriage, its housing and plate, each at its frame. A servo's target is a number, not a valve: the axis goes where it is told at up to its speed and slows over its last bit.
+
+**Try it.** Run it with the 3D view open, then play it back from the bar under the diagram. Set axis.Speed to 500: the axis's steps take 0.72 s. Set table.Target's 90 (in quarter) to 180: a half turn, twice as long.
+
+**What you should see.** A round takes 4.9 s: out 1.32 s (300 mm at 250 mm/s and its approach), a quarter turn 1.14 s (90° at 90°/s), back and turn back the same, and it starts over at once. The plate's top is 180 mm above the floor, 340 mm along x when the axis is out.
+
+[Download IndexingStation.mo](IndexingStation.mo){ download="IndexingStation.mo" }

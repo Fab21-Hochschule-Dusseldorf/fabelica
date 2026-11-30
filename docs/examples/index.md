@@ -96,3 +96,4 @@ Bodies moved by a drive.
 Handling parts in a station, watched in the 3D view.
 
 - [**Pick and place by a step chain**](stations-in-3d.md#pickandplace) (`PickAndPlace`): a swivel arm with a cylinder and a gripper between two conveyors, run by a step chain.
+- [**An indexing station: a rotary table on a linear axis**](stations-in-3d.md#indexingstation) (`IndexingStation`): a servo axis carries a rotary table out and back, the table turns between, run by a step chain.

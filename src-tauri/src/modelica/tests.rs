@@ -4975,6 +4975,27 @@ fn a_linear_axis_carries_a_rotary_table() {
     near("table.frame_b.R.T[1,2]", 2.0, 1.0);
 }
 
+/// The indexing station example: its step chain moves the axis out, turns the table, brings the axis
+/// back, turns the table back, each step on once the one it moved is in position, and starts over.
+#[test]
+fn an_indexing_station_runs() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "IndexingStation").unwrap().1;
+    let (end, ended) = std::sync::mpsc::channel();
+    let st = start_telling(&load(text), None, &[], 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(st.shapes.iter().map(|s| s.inst.as_str()).collect::<Vec<_>>(), ["axis", "table"]);
+    assert_eq!(ended.recv().unwrap(), None, "{:?}", st.log);
+    let (x, step) = trace("STEP", st.id, None).unwrap().unwrap();
+    // (each step's first time: 1, 2, 3, 4 and 1 again)
+    let changes: Vec<(f64, f64)> = x.iter().zip(&step).enumerate().filter(|(k, (_, s))| *k == 0 || step[k - 1] != **s).map(|(_, (t, s))| (*t, *s)).collect();
+    assert_eq!(changes.iter().take(6).map(|c| c.1).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 4.0, 1.0, 2.0], "{changes:?}");
+    let at = |n: &str, t: f64| { let (x, y) = trace(n, st.id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {:?}", st.log)); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (out when it turns, turned when it comes back)
+    let (t2, t3) = (changes[1].0, changes[2].0);
+    assert!((at("axis.Position", t2) - 300.0).abs() < 0.5 && (at("table.Angle", t3) - 90.0).abs() < 0.1, "{} mm, {} deg", at("axis.Position", t2), at("table.Angle", t3));
+    // (a round: out 1.32 s, a quarter turn 1.14 s, back 1.32 s, turn back 1.14 s)
+    assert!((changes[4].0 - 4.92).abs() < 0.05, "a round: {} s", changes[4].0);
+}
+
 /// A run's parts of a 3D look, wherever they are in its model (a part of a part, an array's), their
 /// parameters as the compiled model has them (worked out from the model's own, protected ones, a
 /// Boolean as a number); not a part a condition leaves out; its World's gravity.
