@@ -6,8 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
-import { mountOf, movingWith } from "./place3d";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
+import { mountOf, movingWith, TRANSLATION } from "./place3d";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
 import { CLASS_DRAG, componentsOnScreen } from "./Schematic";
@@ -450,6 +450,9 @@ function Position({ inst }: { inst: string }) {
   const [note, setNote] = useState(""), [typed, setTyped] = useState(0);
   // (gone mid-drag, the part another selected: its drag's nudge with it)
   useEffect(() => () => void ((n) => n && !n.done && n.inst === inst && useS.setState({ nudge: null }))(useS.getState().nudge), [inst]);
+  // (a FixedTranslation's symbol, which a move may need, loaded beforehand: its edit then made at once, before
+  // a menu command chosen after it)
+  useEffect(() => void loadSymbols([{ t: "sym", sym: TRANSLATION, x: 0, y: 0, rot: "R0", attrs: {} }], undefined, { mo: true }).catch(() => {}), []);
   const m = mountOf(items, inst);
   if ("why" in m) return (<><div className={cn(HEAD, "pt-3")}>Position</div><div className="px-2 text-2xs leading-snug text-text-tertiary">{m.why}</div></>);
   const r = "by" in m ? m.r : [0, 0, 0], moving = [...movingWith(items, inst, m)];

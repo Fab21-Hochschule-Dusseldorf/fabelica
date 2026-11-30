@@ -37,7 +37,16 @@ function frameLinks(items: Item[]) {
   // (a cut sensor, a look of two frames, FixedShape2: those join their frames as a part does)
   const loose = new Set(items.flatMap((x) => (x.t === "sym" && /(^|\.)(Forces|Sensors|Visualizers)(\.\w+)+$/.test(x.sym) && !/\.(Cut\w*|FixedShape2)$/.test(x.sym) ? [x.attrs.InstName] : [])));
   const holds = (ref: string) => frame(ref) && !/(^|\.)frame_resolve$/.test(ref) && !loose.has(compOf(ref));
-  return { worlds, loose, holds, links: items.flatMap((c) => (c.t === "conn" && holds(c.a) && holds(c.b) ? [[node(c.a), node(c.b)]] : [])) };
+  // (frames one by their connections, as Modelica's sets make them: connect(a, s.frame_a), connect(s.frame_a, b)
+  // joins a and b, whatever s is; the parts of a set linked, not a sensor's, a force's, a look's own way from
+  // one of its frames to another)
+  const up = new Map<string, string>(), root = (x: string): string => ((p) => (p === x ? x : root(p)))(up.get(x) ?? x);
+  for (const c of items) if (c.t === "conn" && frame(c.a) && frame(c.b)) up.set(root(c.a), root(c.b));
+  const sets = new Map<string, string[]>();
+  for (const c of items) if (c.t === "conn") for (const ref of [c.a, c.b]) if (holds(ref) && !sets.get(root(ref))?.includes(ref)) sets.set(root(ref), [...(sets.get(root(ref)) ?? []), ref]);
+  // (each member to its set, a node of its own, `#set`: blocking one member blocks not the others' way through it;
+  // each link with its set, `[member, #set, set]`)
+  return { worlds, loose, holds, root, links: [...sets.entries()].flatMap(([k, g]) => g.map((r) => [node(r), `#${k}`, k])) };
 }
 /** Whether frame `ref` stands fast, a World's, a Fixed's, the model's own frame_a: its axes the world's. */
 export const fixedFrame = (items: Item[], ref: string) => frameLinks(items).worlds.has(node(ref));
@@ -54,20 +63,21 @@ function reach(links: string[][], from: Iterable<string>, not: Set<string>) {
 export function mountOf(items: Item[], inst: string): Mount {
   const me = `${inst}.frame_a`;
   // (held from that side: it leads to a World, or the model's own frame, not back through the part)
-  const { worlds, links, holds, loose: follows } = frameLinks(items);
+  const { worlds, links, holds, root, loose: follows } = frameLinks(items);
   // (a force, a sensor, a look: where what it is on is, not moved by a place of its own)
   if (follows.has(inst)) return { why: `${inst} is where the frames it is on are: move what it is on` };
   const rooted = (from: string[], not: string[]) => [...reach(links, from, new Set([inst, ...not]))].some((c) => worlds.has(c));
   const ends = (ref: string) => items.flatMap((c) => (c.t === "conn" && (c.a === ref || c.b === ref) ? [node(c.a === ref ? c.b : c.a)] : []));
   const loose = `${inst} is held at its other side, what is at its frame_a hangs on it: move what holds it`;
   const tied = `${inst} is held another way as well (a closed loop), which a move would break: set it in the model`;
-  // (what holds it there: not a sensor, a force, a look also on its frame_a, nor a part that hangs on it there,
-  // a load; what leads to what stands fast without it, or the model's own frame)
-  const to = items.flatMap((c, k) => (c.t === "conn" && (c.a === me || c.b === me) && holds(c.a === me ? c.b : c.a) ? [[k, c.a === me ? c.b : c.a] as const] : []))
-    .filter(([, other]) => rooted([node(other)], []));
+  // (what holds it there, of its frame_a's set: not a sensor, a force, a look also on it, nor a part that hangs
+  // on it there, a load; what leads to what stands fast without it, or the model's own frame)
+  // (held from its own side, not by way of this set, which those that hang on it share)
+  const others = links.filter((l) => l[2] !== root(me)), outside = (r: string) => [...reach(others, [node(r)], new Set([inst]))].some((c) => worlds.has(c));
+  const to = [...new Set(items.flatMap((c) => (c.t === "conn" ? [c.a, c.b] : [])))].filter((r) => r !== me && root(r) === root(me) && holds(r) && outside(r));
   if (!to.length) return { why: `${me} is held by nothing: where it is, its start values say` };
   if (to.length > 1) return { why: `${me} is fixed to ${to.length} frames: move what holds it` };
-  for (const [, other] of to) {
+  for (const other of to) {
     const q = compOf(other), k = symAt(items, q);
     // (by its name as written too: `Parts.FixedTranslation` of an import)
     if (k < 0 || other !== `${q}.frame_b` || !/(^|\.)FixedTranslation$/.test((items[k] as Sym).sym)) continue;
@@ -81,22 +91,23 @@ export function mountOf(items: Item[], inst: string): Mount {
     return { by: k, r, frame: `${q}.frame_a`, holder: q };
   }
   // (on the model's own frame connector, `frame_a` of the diagram: none of its parts holds it, `:frame_a`)
-  const holder = node(to[0][1]);
+  const holder = node(to[0]), on = items.findIndex((c) => c.t === "conn" && ((c.a === me && c.b === to[0]) || (c.b === me && c.a === to[0])));
   if (!rooted([holder], [])) return { why: loose };
+  // (joined to it through another connector only: no one connection to put a part in)
+  if (on < 0) return { why: `${me} is joined to ${to[0]} through another connector: move it in the diagram` };
   // (held another way as well, not by this connection: a closed loop's)
-  const cut = links.findIndex(([a, b]) => (a === holder && b === inst) || (a === inst && b === holder));
-  if (reach(links.filter((_, i) => i !== cut), worlds, new Set()).has(inst)) return { why: tied };
+  if (reach(frameLinks(items.filter((_, k) => k !== on)).links, worlds, new Set()).has(inst)) return { why: tied };
   // (its frame_a still one with that frame another way, through a third connector, a sensor's on both: a part
   // put between would hold it twice)
   const joined = new Set([me]);
   for (let grew = true; grew; ) {
     grew = false;
-    for (const [k, c] of items.entries()) if (c.t === "conn" && k !== to[0][0] && joined.has(c.a) !== joined.has(c.b)) joined.add(c.a), joined.add(c.b), (grew = true);
+    for (const [k, c] of items.entries()) if (c.t === "conn" && k !== on && joined.has(c.a) !== joined.has(c.b)) joined.add(c.a), joined.add(c.b), (grew = true);
   }
-  if (joined.has(to[0][1])) return { why: tied };
+  if (joined.has(to[0])) return { why: tied };
   // (a linear analysis point on it: not taken apart for a part put between)
-  if ((items[to[0][0]] as Conn).ap) return { why: `its connection to ${to[0][1]} is a linear analysis point: move it in the diagram first` };
-  return { on: to[0][0], frame: to[0][1], holder };
+  if ((items[on] as Conn).ap) return { why: `its connection to ${to[0]} is a linear analysis point: move it in the diagram first` };
+  return { on, frame: to[0], holder };
 }
 
 const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
@@ -167,7 +178,7 @@ export function movingWith(items: Item[], inst: string, m: Exclude<Mount, { why:
   const own = (ref: string, c: string) => compOf(ref) === c && /(^|\.)frame(_\w+)?$/.test(ref);
   const on = (c: string) => items.flatMap((x) => (x.t === "conn" && (own(x.a, c) || own(x.b, c)) ? [node(own(x.a, c) ? x.b : x.a)] : []));
   for (const c of loose) if (on(c).length && on(c).every((o) => moving.has(o))) moving.add(c);
-  for (const c of moving) if (c.startsWith(":")) moving.delete(c); // (the model's own connectors: no parts)
+  for (const c of moving) if (c.startsWith(":") || c.startsWith("#")) moving.delete(c); // (the model's own connectors, the sets: no parts)
   return moving;
 }
 
@@ -179,7 +190,8 @@ export function startFault(err: string, items: Item[]): { named: string[]; fixin
   const parts = items.flatMap((i) => (i.t === "sym" && i.attrs.InstName ? [[i.attrs.InstName, i.attrs.Modifiers ?? ""] as const] : []));
   // (as a message names a part: by a variable of it, `axis.slide.s`, `cells[2]`, or the part quoted; not a
   // word of its prose that a part is called too, `row=2`)
-  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w.])${escRe(n)}(\\.(?=[A-Za-z_])|\\[)|[\`'"]${escRe(n)}[\`'"]`).test(err)).map(([n]) => n);
+  // (nor a file's name in a path, `/models/tank.mo`)
+  const named = parts.filter(([n]) => new RegExp(`(^|[^\\w./\\\\])${escRe(n)}(\\.(?=[A-Za-z_])|\\[)|[\`'"]${escRe(n)}[\`'"]`).test(err)).map(([n]) => n);
   const surplus = /surplus|consistency check/i.test(err);
   return { named, fixing: surplus ? parts.filter(([n, m]) => !named.includes(n) && /\bfixed\s*=\s*true\b/.test(m)).map(([n]) => n) : [], start: surplus || /initiali[sz]|initial (variable|value|equation)|residual/i.test(err) };
 }

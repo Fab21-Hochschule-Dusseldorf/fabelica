@@ -194,7 +194,6 @@ assert.equal(declWith("model Pendulum", "", () => "x"), null);
 assert.equal(declWith("model M\n  parameter Real L = 1;\n  inner Modelica.Mechanics.MultiBody.World world;\nequation\n  when world.x then", "world", () => "n = {0, 0, -1}"), "model M\n  parameter Real L = 1;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\nequation\n  when world.x then");
 assert.deepEqual([declWith("  when bottle.x then", "bottle", () => "z"), declWith("model M\nequation\n  Real bottle;", "bottle", () => "z")], [null, null]);
 assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) => `${m}, V = 1`), '  Bottle bottle(label = "a)", V = 1) "x (y)";');
-console.log("frames-check: ok");
 
 // place3d: a part moved in 3D by the FixedTranslation that holds it, one put between where none does
 {
@@ -271,6 +270,11 @@ console.log("frames-check: ok");
   assert.ok("on" in mountOf(cut, "b"), "through a cut sensor, which joins its frames: held");
   const thru = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), sym("pos", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), conn("world.frame_b", "body.frame_a"), conn("world.frame_b", "pos.frame_a"), conn("pos.frame_a", "body.frame_a")];
   assert.ok("why" in mountOf(thru, "body"), "one with the world's frame through a sensor's too: not taken apart");
+  const junction = [...items, sym("sens", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), conn("table.frame_b", "sens.frame_a"), conn("sens.frame_a", "world.frame_b")];
+  assert.ok("why" in mountOf(junction, "table"), "a loop through a sensor's connector, one set with the world's frame: not moved by ft's r");
+  const via = [sym("world", "Modelica.Mechanics.MultiBody.World"), sym("sens", "Modelica.Mechanics.MultiBody.Sensors.AbsolutePosition"), sym("body", "Modelica.Mechanics.MultiBody.Parts.BodyBox"), conn("world.frame_b", "sens.frame_a"), conn("sens.frame_a", "body.frame_a")];
+  assert.match((mountOf(via, "body") as { why: string }).why, /through another connector/, "held by the world through a sensor's connector: said so, not 'held by nothing'");
+  assert.deepEqual(startFault("/Users/x/models/tank.mo:12:3: error", [sym("tank", "T")]).named, [], "a file's name in a path is no part of it");
 }
 // startFault: what a start that does not run says of the parts
 {
@@ -282,4 +286,5 @@ console.log("frames-check: ok");
   assert.deepEqual(startFault("b10.x and xb1.y are not b1.z", items).named, ["b1"], "a name as a whole");
   assert.deepEqual(startFault("residual row=2 value=1 of axis", [...items, sym("row", "R"), sym("value", "V")]).named, [], "not a word of its prose: by a variable of it, or quoted");
 }
+console.log("frames-check: ok");
 console.log("frames-check: place3d ok");
