@@ -56,9 +56,11 @@ cp "$NGLIB"/ngspice/*.cm "$APP/Contents/Frameworks/ngspice/"
 if [ -z "${SKIP_CORPUS:-}" ]; then
   NGSPICE_LIB="$NGLIB/libngspice.0.dylib" python3 scripts/corpus.py check --repeat 3 \
     || { echo "the corpus differs: see above (scripts/corpus.py)" >&2; exit 1; }
-  COURSE=${COURSE:-$PWD/../plt-fabelica}
-  [ ! -d "$COURSE/corpus" ] || NGSPICE_LIB="$NGLIB/libngspice.0.dylib" python3 scripts/corpus.py check --repeat 3 --models "$COURSE/docs/models" --ref "$COURSE/corpus" \
-    || { echo "the course's models differ: see above (scripts/corpus.py check --models $COURSE/docs/models --ref $COURSE/corpus)" >&2; exit 1; }
+  # (the course: the PLT lecture beside this repository, github.com/Fab21-Hochschule-Dusseldorf/plt-lecture-fabelica; its models in their package)
+  COURSE=${COURSE:-$PWD/../plt-lecture-fabelica}
+  COURSE_MODELS=$COURSE/modelica/lectures/HSD/EI/PLT/Examples
+  [ ! -d "$COURSE/corpus" ] || NGSPICE_LIB="$NGLIB/libngspice.0.dylib" python3 scripts/corpus.py check --repeat 3 --models "$COURSE_MODELS" --ref "$COURSE/corpus" \
+    || { echo "the course's models differ: see above (scripts/corpus.py check --models $COURSE_MODELS --ref $COURSE/corpus)" >&2; exit 1; }
 fi
 # the manual, offline (Help > fabelica Manual opens it from here)
 [ -x .venv/bin/mkdocs ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements-docs.txt; }
