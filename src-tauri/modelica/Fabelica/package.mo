@@ -1130,7 +1130,7 @@ of the modeller. Increase nPorts to add an additional port.
 
         else
           // ports[i] is above fluidLevel, preventing outflow
-          ports[i].m_flow = 0;
+          ports[i].m_flow = noEvent(if ports[i].p > vessel_ps_static[i] then 1e-10 else 1e-14)*(ports[i].p - vessel_ps_static[i]);
           s[i] = (ports[i].p - vessel_ps_static[i] - system.dp_small)/Medium.p_default*(portsData_height[i] - fluidLevel);
         end if;
 
