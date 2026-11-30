@@ -308,7 +308,7 @@ different media, a part that needs a mixture in a net of a pure medium; a run st
 that message, the design marks the part red (its message on hover), and a failed run's errors
 mark the parts they name. Open fluid ports are warnings.
 
-## 3D (branch `3d`, to be merged)
+## 3D
 
 A station in 3D, from the same `.mo` files: what moves is Modelica,
 what it looks like a parametric CAD file beside the class, drawn by three.js in the window.
@@ -555,6 +555,49 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
      part a node with its mesh, its poses at the frames an animation (scale 0 where it is not drawn);
    - [x] the exported animation checked against the playback in fabelica: read back, a video's frames and
      length, a glTF played and its parts' poses compared at each frame with what the view drew.
+
+## MTP (branch `mtp`, issue #8)
+
+A diagram of plant, logic and blocks of `Fabelica.Automation.MTP` is a PEA after VDI/VDE/NAMUR 2658
+(Module Type Package), two ways with the same blocks, the same ids and the same recipe: **real**, its
+logic exported as Structured Text / PLCopen XML onto a PLC whose OPC UA nodes the MTP fabelica writes
+describes; **virtual**, fabelica itself the PEA, the model in real time behind its OPC UA server. Only
+endpoint, namespace and node template differ in the MTP. The test POL is Recipol (RWTH IAT, MIT).
+The handover (a spike that ran a recipe end to end, the plan, the standard) is issue #8.
+
+Decided (2026-11-30, as the plan recommends): the blocks are in the Fabelica library (D1); the PLC
+of phase 3 is CODESYS on the VM (D2); a PLC's nodes are a STRUCT per block in `GVL_MTP` (D3). Open,
+the user's: the standard's edition and a second validator beside Recipol (D4); Recipol's fixes
+upstream (D5).
+
+Rules for every block: it goes through the ST and PLCopen export, and its C export gives cycle for
+cycle what the run gives, before it counts as done. One table, `modelica/mtp.rs`, knows the
+standard (each block's SUC path, each attribute's type, access and kind: Read, Held, Pulse,
+AckAtStart, Const); the lifting, the server, the acknowledgements, the MTP writer and the PLC frame
+all read it. A command is acknowledged by what runs the block (fabelica's server, the PLC frame),
+not by the block. What rumoca and GALEC need: every clocked value assigned in the `when`, ports by
+alias only (a clocked value read through an unclocked equation comes a tick late), plain variables
+left of `=` in a `when`, no strings, no `div` of a variable, `Done`/`Fault` read with `pre`, the
+blocks' Ts the export's cycle and the PLC task's.
+
+- [ ] **1 The library, PLC-ready.** `Automation.MTP`: Service (the full state machine, 16 states,
+  its transient ones a cycle each; operation and source modes; CommandEn), Procedure,
+  Ana/DInt/BinServParam (procedure and configuration parameters), Ana/Bin/DIntView,
+  AnaProcessValueOut, AnaReportValue. Tests: the state machine through every loop and its refusals
+  (the spike's sequence), parameters taken over as their procedure starts, modes and sources; the
+  blocks exported as ST and PLCopen; their C export as the run, cycle for cycle; om-check alike.
+- [ ] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
+  instances and `connect`s, AML (CAEX 3.0) with UUIDv5 ids, the `.mtp` package (OPC zip) and a bare
+  `.aml`; `--mo-export --to mtp`, File › Export MTP…, a lint. Done when Recipol reads it and a second
+  export is byte for byte the first.
+- [ ] **3 A real PEA on the PLC:** the blocks' attributes lifted to the FB's inputs and outputs,
+  `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on CODESYS, Recipol
+  runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
+- [ ] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
+  types, acknowledged after the tick that took them; `fabelica --mo-serve`; the same recipe against
+  it, only the MTP changed.
+- [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
+  reference, explanation.
 
 ## Phases
 
