@@ -131,8 +131,9 @@ const pruneShapeFiles = () => ((now) => shapeFiles.forEach((f, k) => now - f.at 
  *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's). The folder and libraries of the
  *  document's to find a `modelica://` one in. */
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
-  const { libraries, path } = useS.getState(), ext = uri.toLowerCase().replace(/[?#].*$/, "").split(".").pop();
-  if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, not .${ext}`);
+  // (the extension of its last part: `…/piston` has none)
+  const { libraries, path } = useS.getState(), last = uri.toLowerCase().replace(/[?#].*$/, "").split("/").pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
+  if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
   // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
   const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
@@ -146,7 +147,8 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
   const text = new TextDecoder().decode(bytes);
   // (an OBJ's meshes as one; a DXF's faces)
-  const pos = ext === "dxf" ? dxfFaces(text) : new Float32Array(new OBJLoader().parse(text).children.flatMap((m) => (m instanceof THREE.Mesh ? [...(((g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g))(m.geometry).getAttribute("position").array as Float32Array)] : [])));
+  const pos = ext === "dxf" ? dxfFaces(text) : ((arrays) => arrays.reduce((out, a, k) => (out.set(a, arrays.slice(0, k).reduce((n, b) => n + b.length, 0)), out), new Float32Array(arrays.reduce((n, a) => n + a.length, 0))))(
+    new OBJLoader().parse(text).children.flatMap((m) => (m instanceof THREE.Mesh ? [((g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g))(m.geometry).getAttribute("position").array as Float32Array] : [])));
   if (!pos.length) throw new Error(`${uri}: no faces in it`);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -413,7 +415,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     };
     const mslShown = (x: (typeof msl)[number]): Shown => {
       const s: Shown = { inst: x.name.slice(0, x.name.lastIndexOf(".")), names: mslShapeNames(x.name), mesh: mesh(x.kind === "file" ? new THREE.BufferGeometry() : shapeOf(x.kind, x.extra), new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1, side: x.kind === "file" ? THREE.DoubleSide : THREE.FrontSide })), scale: 1, ready: x.kind !== "file", posed: false, msl: x };
-      if (x.unknown) say(`${x.name}: shapeType "${x.unknown}" is not drawn here (MSL's own shapes are, and STL, OBJ and DXF files by modelica:// or file:///): a cylinder of its size stands in`);
+      if (x.unknown) say(`${x.name}: shapeType ${/^[^"]*$/.test(x.unknown) && !/^\d+$/.test(x.unknown) ? `${x.unknown} (an expression, not read)` : `"${x.unknown}"`} is not drawn here (MSL's own shapes are, and STL, OBJ and DXF files by modelica:// or file:///): a ${x.kind} of its size stands in`);
       // (an external file that cannot be read: a pale box of its length, width and height stands in, why said)
       if (x.file) void readShape(x.file).then((g) => {
         if (!on) return void g.dispose();
@@ -710,7 +712,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const of = (b: { name: string }) => msl.filter((x) => inside(x.name, b.name));
       // (a CAD file's shape: none in a look of OpenSCAD's, which would leave it out of the view once made)
       const cad = owners.flatMap((b) => of(b).filter((x) => x.kind === "file").map((x) => x.name));
-      if (cad.length) return say(`Its look not made: ${cad.join(", ")} ${cad.length > 1 ? "are" : "is"} drawn from a CAD file, which a look of OpenSCAD cannot hold yet; the model's MultiBody looks draw it as it is.`);
+      if (cad.length) return say(`Its look not made: ${cad.join(", ")} ${cad.length > 1 ? "are" : "is"} drawn from a CAD file (or stand${cad.length > 1 ? "" : "s"} in for one not read), which a look of OpenSCAD cannot hold yet; the model's MultiBody looks draw it as it is.`);
       const v = await pick(owners.flatMap((b) => [...frameNames(`${b.name}.frame_a`), ...of(b).flatMap((x) => mslShapeNames(x.name))]), atRef.current);
       // (a value the run has not, its record gone or a name it lacks: no file of zeros, said)
       if (v.some((x) => x == null || !Number.isFinite(x))) return say("Its look not made: the run has not each of its bodies' looks now. Run it again, then make it.");

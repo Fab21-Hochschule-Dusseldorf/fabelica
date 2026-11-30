@@ -927,6 +927,10 @@ impl MoLib {
     /// `P.Sub/x` that folder's Sub/x, however Sub is stored. None: no package P read from a folder.
     pub(super) fn uri_path(&self, uri: &str) -> Option<std::path::PathBuf> {
         let (pkg, rest) = uri.strip_prefix("modelica://")?.split_once('/')?;
+        // (in the package's folder: not out of it by `..`)
+        if rest.split(['/', '\\']).any(|s| unescape(s) == "..") {
+            return None;
+        }
         let mut subs = pkg.split('.');
         let mut d = self.file_of(subs.next()?)?.parent()?.to_path_buf();
         d.extend(subs);
