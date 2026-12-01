@@ -2202,22 +2202,25 @@ end M;
 
 /// AnaMon: each limit enabled active while U is beyond it (alarm high 1.5, alarm low 0.5; warning high
 /// not enabled). BinMon: U changes every 0.5 s until 4.7 s; more than 3 changes, each within 2 s of the
-/// one before, are flutter (its fourth change seen at 1.5 s), cleared 2 s after the last (4.5 s).
+/// one before, are flutter (its fourth change seen at 2.0 s: U true at the start is none), cleared 2 s
+/// after the last (4.5 s). With FlutCnt 0, a U that stays true is no flutter.
 #[test]
 fn an_ana_mon_and_a_bin_mon_watch_their_values() {
     let src = format!("model M
   {MTP}.AnaMon L(SclMax = 2, AHEn = true, AHLim = 1.5, ALEn = true, ALLim = 0.5, WHLim = 1);
   {MTP}.BinMon B(FlutTi = 2, FlutCnt = 3);
+  {MTP}.BinMon Steady(FlutCnt = 0);
 equation
   L.U = time/10;
   B.U = time < 4.7 and sin(6.283185307179586*time + 0.3) > 0;
+  Steady.U = true;
   annotation(experiment(StopTime = 20, Interval = 0.05));
 end M;
 ");
     let at = run_at(&src);
     assert_eq!((at("L.VALAct", 4.0), at("L.VALAct", 6.0), at("L.VAHAct", 14.0), at("L.VAHAct", 16.0), at("L.VWHAct", 16.0)), (1.0, 0.0, 0.0, 1.0, 0.0));
     assert_eq!((at("L.VAHEn", 1.0), at("L.VWHEn", 1.0), at("L.V", 10.0)), (1.0, 0.0, 1.0));
-    assert_eq!((at("B.VFlutAct", 1.4), at("B.VFlutAct", 1.6), at("B.VFlutAct", 6.0), at("B.VFlutAct", 7.0), at("B.VFlutEn", 1.0)), (0.0, 1.0, 1.0, 0.0, 1.0));
+    assert_eq!((at("B.VFlutAct", 1.9), at("B.VFlutAct", 2.1), at("B.VFlutAct", 6.0), at("B.VFlutAct", 7.0), at("B.VFlutEn", 1.0), at("Steady.VFlutAct", 0.05)), (0.0, 1.0, 1.0, 0.0, 1.0, 0.0));
 }
 
 /// The table in `mtp.rs` is the library's: each block's attributes its class's inputs (what the POL
@@ -2242,7 +2245,8 @@ fn the_mtp_table_is_the_library_s() {
 /// A PEA of MTP blocks exported, its attributes the FB's inputs and outputs as the lifting will make
 /// them: as Structured Text and PLCopen XML its block and the state machine's functions are there; as
 /// C it runs as fabelica runs it, cycle for cycle: a dosing service started, done by itself, reset,
-/// its amount applied anew and started again. (The C part not without a C compiler.)
+/// its amount applied anew and started again; an AnaMon over the amount, a BinMon over a signal that
+/// flickers until 2 s. (The C part not without a C compiler.)
 #[test]
 fn mtp_blocks_export_and_run_as_exported() {
     // (its recipe scripted in the diagram, as DosingPEA's: the export lifts what the POL writes over it)
@@ -2252,18 +2256,24 @@ fn mtp_blocks_export_and_run_as_exported() {
   {MTP}.AnaServParam Amount(Max = 50, Start = 5, ModeAtStart = {MTP}.Types.Automatic) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
   Modelica.Blocks.Interfaces.RealOutput Dosed = dosed annotation(Placement(transformation(extent = {{{{100, -30}}, {{120, -10}}}})));
   discrete Real dosed(start = 0, fixed = true);
+  {MTP}.AnaMon Level(AHEn = true, AHLim = 10) annotation(Placement(transformation(extent = {{{{-50, -50}}, {{-30, -30}}}})));
+  {MTP}.BinMon Flicker(FlutTi = 1, FlutCnt = 2) annotation(Placement(transformation(extent = {{{{-50, -90}}, {{-30, -70}}}})));
+  discrete Boolean blink(start = false, fixed = true);
 equation
   connect(Dosing.Procedures[1], Dose.Service);
   connect(Dose.Parameters, Amount.Owner);
   when sample(0, 0.1) then
     dosed = if Dose.Execute then pre(dosed) + 1 elseif Dose.Starting then 0 else pre(dosed);
+    blink = if time < 2 then not pre(blink) else pre(blink);
   end when;
+  Level.U = dosed;
+  Flicker.U = blink;
   Dose.Done = dosed >= Amount.Y;
   Dosing.Fault = false;
 end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
-    assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
+    assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount", "Level", "Flicker"]);
     // (a part of a lifted attribute's name that is not that connector: said)
     let clash = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealOutput Dosing_StateCur = 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
     assert!(mtp::lifted(&clash, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
@@ -2303,21 +2313,25 @@ end Pea;
     let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()] };
     let (state, en, vout, dosed) = (at("pea.Dosing.StateCur"), at("pea.Dosing.CommandEn"), at("pea.Amount.VOut"), at("pea.Dosed"));
-    let driver = "#include <stdio.h>\n#include \"Pea.h\"\nint main(void) {\n  static PeaState s;\n  Pea_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    s.Dosing_CommandExt = (k == 15 || k == 70) ? 4 : k == 60 ? 2 : 0;\n    s.Dosing_ProcedureExt = 1;\n    s.Amount_VExt = k < 65 ? 30.0f : 15.0f;\n    s.Amount_ApplyExt = k == 13 || k == 68;\n    Pea_dostep(&s);\n    printf(\"%d %d %.9g %.9g %u\\n\", (int)s.Dosing_StateCur, (int)s.Dosing_CommandEn, (double)s.Amount_VOut, (double)s.Dosed, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let (high, flutter) = (at("pea.Level.VAHAct"), at("pea.Flicker.VFlutAct"));
+    let driver = "#include <stdio.h>\n#include \"Pea.h\"\nint main(void) {\n  static PeaState s;\n  Pea_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    s.Dosing_CommandExt = (k == 15 || k == 70) ? 4 : k == 60 ? 2 : 0;\n    s.Dosing_ProcedureExt = 1;\n    s.Amount_VExt = k < 65 ? 30.0f : 15.0f;\n    s.Amount_ApplyExt = k == 13 || k == 68;\n    s.Level_VAHLim = 10.0f;\n    s.Flicker_VFlutTi = 1.0f;\n    s.Flicker_VFlutCnt = 2;\n    Pea_dostep(&s);\n    printf(\"%d %d %.9g %.9g %u %d %d\\n\", (int)s.Dosing_StateCur, (int)s.Dosing_CommandEn, (double)s.Amount_VOut, (double)s.Dosed, (unsigned)s.rumoca_galec_error_signal_status, (int)s.Level_VAHAct, (int)s.Flicker_VFlutAct);\n  }\n  return 0;\n}\n";
     let c = dir.join("c");
     std::fs::write(c.join("drv.c"), driver).unwrap();
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Pea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let out = std::process::Command::new(c.join("drv")).output().unwrap();
-    let mut seen = std::collections::BTreeSet::new();
+    let (mut seen, mut monitors) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
         let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
         let t = k as f64 * 0.1 + 0.05;
-        assert_eq!((v[0], v[1], v[2], v[3], v[4]), (state(t), en(t), vout(t), dosed(t), 0.0), "cycle {k}: StateCur, CommandEn, VOut, dosed, error in C; its run's");
+        assert_eq!((v[0], v[1], v[2], v[3], v[4], v[5], v[6]), (state(t), en(t), vout(t), dosed(t), 0.0, high(t), flutter(t)), "cycle {k}: StateCur, CommandEn, VOut, dosed, error, VAHAct, VFlutAct in C; its run's");
         seen.insert(v[0] as i64);
+        monitors.insert((v[5] as i64, v[6] as i64));
     }
     // (it went through Starting, Execute, Completing, Completed, Resetting and back to Idle)
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![8, 16, 64, 32768, 65536, 131072]);
+    // (the amount above its limit and the flicker taken for flutter, each at some cycle; neither at others)
+    assert!(monitors.contains(&(1, 0)) && monitors.contains(&(0, 1)) && monitors.contains(&(0, 0)), "{monitors:?}");
     _ = std::fs::remove_dir_all(&dir);
 }
 

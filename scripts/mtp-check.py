@@ -3,7 +3,10 @@
 a POL that runs ISA-88 recipes on PEAs) reads it as it reads any PEA's, and this says what it found.
 
     RECIPOL=~/projects/recipol/Recipol  $RECIPOL/.venv/bin/python scripts/mtp-check.py DosingPEA.mtp
-    scripts/mtp-check.py --recipol DIR FILE.aml|FILE.mtp
+    scripts/mtp-check.py --recipol DIR [--xsd CAEX_ClassModel_V.3.0.xsd] FILE.aml|FILE.mtp
+
+With --xsd the AML is validated against CAEX 3.0's schema too (xmllint): AutomationML publishes it, in
+github.com/AutomationML/AMLEngine2.1 (Samples/WikiSnippets/src); it is not in this repository.
 
 It fails where Recipol finds no service, a service without a procedure, a procedure without its
 ProcedureID or its self-completion, an analog or integer procedure parameter without its limits, or no
@@ -24,6 +27,11 @@ if "--recipol" in args:
     k = args.index("--recipol")
     recipol = args[k + 1]
     del args[k:k + 2]
+xsd = None
+if "--xsd" in args:
+    k = args.index("--xsd")
+    xsd = args[k + 1]
+    del args[k:k + 2]
 if not args or not recipol:
     sys.exit(__doc__)
 sys.path.insert(0, str(Path(recipol).expanduser()))
@@ -36,6 +44,12 @@ if file.suffix == ".mtp":
         aml.write_bytes(z.read("manifest.aml"))
     file = aml
 faults = []
+if xsd:
+    import subprocess
+    out = subprocess.run(["xmllint", "--noout", "--schema", xsd, str(file)], capture_output=True, text=True)
+    print("CAEX 3.0 schema:", "valid" if out.returncode == 0 else "INVALID")
+    if out.returncode:
+        faults.append(out.stderr.strip()[-2000:])
 text = file.read_text(encoding="utf-8")
 configs = set(re.findall(r'<InternalElement Name="([^"]+)" ID="[^"]*" RefBaseSystemUnitPath="MTPServiceSUCLib/ServiceParameter/ConfigurationParameter"', text))
 # (a binary parameter has no limits: the data assembly's class tells)

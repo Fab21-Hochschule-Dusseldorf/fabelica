@@ -2581,17 +2581,20 @@ BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a
     + '      output Boolean VFlutAct(start = false, fixed = true) "U flutters";\n'
     + '      output Integer WQC = 255 "Worst quality code: good";\n',
     """      when sample(0, Ts) then
-        changed = U and not pre(last) or not U and pre(last);
+        first = false;
+        changed = not pre(first) and (U and not pre(last) or not U and pre(last));
         last = U;
-        quiet = if changed then 0 else pre(quiet) + Ts;
-        count = if not changed then pre(count) elseif pre(quiet) < VFlutTi then pre(count) + 1 else 1;
-        VFlutAct = FlutEn and count > VFlutCnt and quiet < VFlutTi;
+        window = integer(VFlutTi/Ts + 0.5);
+        quiet = if changed then 0 else min(pre(quiet) + 1, 1000000000);
+        count = if not changed then pre(count) elseif pre(quiet) < window then pre(count) + 1 else 1;
+        VFlutAct = FlutEn and count > VFlutCnt and quiet < window;
       end when;
 """,
     mtp_ic("BIN MON", text("{{-94, 20}, {94, -20}}", None, BLUE, 'if VFlutAct then "flutters" elseif V then "1" else "0"')),
-    protected='      discrete Boolean last(start = false, fixed = true) "U at the cycle before";\n'
+    protected=FIRST + '      discrete Boolean last(start = false, fixed = true) "U at the cycle before (its first: U, no change)";\n'
     + '      discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";\n'
-    + '      discrete Real quiet(start = 0, fixed = true) "Time since U changed last, in s";\n'
+    + '      discrete Integer window(start = 0, fixed = true) "VFlutTi in cycles (whole ones: a sum of Ts compared with a time is off by its rounding)";\n'
+    + '      discrete Integer quiet(start = 0, fixed = true) "Cycles since U changed last";\n'
     + '      discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";\n')
 SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote",
     '      parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";\n' + MODES + MTS

@@ -598,7 +598,7 @@ blocks' Ts the export's cycle and the PLC task's.
   export is byte for byte the first. Done 2026-12-01: `modelica/mtp.rs`, `--to mtp`, File › Export MTP…
   (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
   own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
-  below its service, for a procedure (for D5's list). No CAEX schema check yet (D4).
+  below its service, for a procedure (for D5's list). Valid against CAEX 3.0's schema (2026-12-01, `scripts/mtp-check.py --xsd`, AutomationML's XSD, not in the repository).
 - [x] **3 A real PEA on the PLC:** done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
   writer's structures and frame program; the soft PLC's IDE imports and builds it, 0 errors; the frame's acknowledgement
   tested in C. Its structures as the frame program's variables, not a `GVL_MTP`: a PLCopen file's global

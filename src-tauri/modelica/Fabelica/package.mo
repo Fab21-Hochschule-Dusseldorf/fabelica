@@ -5306,17 +5306,21 @@ of the modeller. Increase nPorts to add an additional port.
         output Boolean VFlutAct(start = false, fixed = true) "U flutters";
         output Integer WQC = 255 "Worst quality code: good";
       protected
-        discrete Boolean last(start = false, fixed = true) "U at the cycle before";
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Boolean last(start = false, fixed = true) "U at the cycle before (its first: U, no change)";
         discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";
-        discrete Real quiet(start = 0, fixed = true) "Time since U changed last, in s";
+        discrete Integer window(start = 0, fixed = true) "VFlutTi in cycles (whole ones: a sum of Ts compared with a time is off by its rounding)";
+        discrete Integer quiet(start = 0, fixed = true) "Cycles since U changed last";
         discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";
       equation
         when sample(0, Ts) then
-          changed = U and not pre(last) or not U and pre(last);
+          first = false;
+          changed = not pre(first) and (U and not pre(last) or not U and pre(last));
           last = U;
-          quiet = if changed then 0 else pre(quiet) + Ts;
-          count = if not changed then pre(count) elseif pre(quiet) < VFlutTi then pre(count) + 1 else 1;
-          VFlutAct = FlutEn and count > VFlutCnt and quiet < VFlutTi;
+          window = integer(VFlutTi/Ts + 0.5);
+          quiet = if changed then 0 else min(pre(quiet) + 1, 1000000000);
+          count = if not changed then pre(count) elseif pre(quiet) < window then pre(count) + 1 else 1;
+          VFlutAct = FlutEn and count > VFlutCnt and quiet < window;
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VFlutAct then "flutters" elseif V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end BinMon;

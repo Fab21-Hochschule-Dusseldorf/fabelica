@@ -3506,6 +3506,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 
 `Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …).
 
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -3562,6 +3564,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 ### BinMon
 
 `Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
 
 **Connectors**
 
