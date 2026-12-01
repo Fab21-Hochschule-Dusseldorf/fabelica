@@ -2749,6 +2749,23 @@ fn the_dosing_pea_runs_its_recipe() {
     assert_eq!((on("LevelLimits.VWLAct", 376.5), on("LevelLimits.VWLAct", 377.0), on("LevelLimits.VALAct", 600.0), on("LevelLimits.VWHAct", 150.0), on("PumpSwitching.VFlutAct", 400.0)), (0.0, 1.0, 0.0, 0.0, 0.0));
 }
 
+/// A file `within a.b;` in a folder that is no package of that name (a copy of a course's models
+/// elsewhere): no package around it, it runs as a model of its own. Its root was taken as the folder
+/// as many levels up as the `within` has names, whatever they were: from deep enough, /Users.
+#[test]
+fn a_file_within_a_package_it_is_not_in_runs_as_its_own() {
+    let dir = std::env::temp_dir().join(format!("fabelica-within-{}", std::process::id())).join("copy").join("models");
+    _ = std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("package.mo"), "within lectures;\npackage Examples\nend Examples;\n").unwrap();
+    let text = "within lectures.Examples;\nmodel M\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\n  annotation(experiment(StopTime = 1));\nend M;\n";
+    std::fs::write(dir.join("M.mo"), text).unwrap();
+    let (id, _, log) = run_to_end(&load(text), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, y) = trace("x", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    assert!((y.last().unwrap() - (-1f64).exp()).abs() < 1e-3, "{y:?}");
+    _ = std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
+}
+
 /// DosingPEA's MTP carries the classes it names: every RefBaseSystemUnitPath, RefBaseClassPath and
 /// RefAttributeType a class of a library in the file, nested as its path has it (what an AutomationML tool
 /// resolves); a data assembly's class with its attributes and below its parent.

@@ -567,8 +567,14 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let t = lex(&src);
     if t.first().is_some_and(|t| &src[t.s..t.e] == "within") {
         if let Some(semi) = t.iter().position(|t| &src[t.s..t.e] == ";") {
-            let depth = t[1..semi].iter().filter(|t| t.k == Kind::Ident).count();
-            root = dir.filter(|d| depth > 0 && d.join("package.mo").is_file()).and_then(|d| d.ancestors().nth(depth)).map(|d| d.to_path_buf());
+            // (its package's folders up from the file's, each named as the `within` names it and a package:
+            // else no package of files around it. Going up by the count alone took a folder far above for
+            // the root, a file `within a.b.c.d.e;` in ~/x/y/z the whole /Users)
+            let names: Vec<&str> = t[1..semi].iter().filter(|t| t.k == Kind::Ident).map(|t| &src[t.s..t.e]).collect();
+            // (a library's top folder may carry its version after a space, "Modelica 4.1.0")
+            let named = |f: &std::ffi::OsStr, n: &str| f.to_str().is_some_and(|f| f == n || f.strip_prefix(n).is_some_and(|v| v.starts_with(' ')));
+            let packages = |d: &std::path::Path| d.ancestors().zip(names.iter().rev()).filter(|(a, n)| a.file_name().is_some_and(|f| named(f, n)) && a.join("package.mo").is_file()).count() == names.len();
+            root = dir.filter(|d| !names.is_empty() && packages(d)).and_then(|d| d.ancestors().nth(names.len())).map(|d| d.to_path_buf());
             file = root.as_ref().and(dir).map(|d| d.join(format!("{name}.mo"))).filter(|f| f.is_file());
             match file {
                 Some(_) => name = scope.clone(),
