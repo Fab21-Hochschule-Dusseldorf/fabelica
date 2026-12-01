@@ -1194,36 +1194,51 @@ function Signals() {
   const names = useMemo(() => (key ? key.split("\n") : []), [key]);
   // (asked only while there is a cursor; its answer says which time it is of)
   const atPick = usePick(cursor ? run : null, names, false), atValues = cursor && atPick.at != null ? names.map((n) => atPick.v[n] ?? null) : null;
+  // (a PEA's MTP attributes, their nodes `Filling.CommandExt`: a group of each block, folded at first, below
+  // the plant's own signals)
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
       <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={atValues == null ? undefined : "At the playback's time (the plot's cursor A)"}>{atValues == null ? "Value" : `Value at ${runTime(atPick.at!, mo?.t ?? atPick.at!)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
-        {sim.signals.map((g, k) => {
-          // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
-          const now = mo?.id === sim.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = forced[g.name];
-          const cell = (x: number | undefined) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name]));
-          return (
-            <tr key={g.name}>
-              <td className="text-text-strong">{g.name}</td>
-              <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
-              <td className="text-text-secondary">{signalKind(g)}</td>
-              <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.node ?? g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
-              {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
-              <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
-              <td>
-                {g.input && live && (g.boolean
-                  ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
-                  : <input aria-label={`Set ${g.name}`} defaultValue={now ?? 0} key={`${sim.run?.id}${now == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
-                      onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
-              </td>
-              <td>{live && <Manual conn={g.name} boolean={g.boolean} />}</td>
-            </tr>
-          );
-        })}
+        {(() => {
+          const groups = new Map<string, number[]>(), own: number[] = [];
+          sim.signals.forEach((g, k) => (g.node ? groups.set(g.node.split(".")[0], [...(groups.get(g.node.split(".")[0]) ?? []), k]) : own.push(k)));
+          const toggle = (b: string) => setUnfolded((u) => { const n = new Set(u); if (!n.delete(b)) n.add(b); return n; });
+          return [...own.map((k) => row(k)), ...[...groups].flatMap(([b, ks]) => [
+            <tr key={`mtp ${b}`} className="cursor-pointer text-text-secondary" onClick={() => toggle(b)} title="The block's MTP attributes, the nodes a POL reads and writes">
+              <td colSpan={7} className="pt-1">{unfolded.has(b) ? "▾" : "▸"} {b} <span className="text-text-tertiary">· MTP, {ks.length} attributes</span></td>
+            </tr>,
+            ...(unfolded.has(b) ? ks.map((k) => row(k, sim.signals![k].node!.split(".")[1])) : []),
+          ])];
+        })()}
       </tbody>
     </table>
   );
+  function row(k: number, attribute?: string) {
+    const sg = sim!, g = sg.signals![k];
+    // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
+    const now = mo?.id === sg.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = forced[g.name];
+    const cell = (x: number | undefined) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sg.units?.[g.name]));
+    return (
+      <tr key={g.name}>
+        <td className="text-text-strong" title={attribute ? g.name : undefined}>{attribute ? <span className="pl-4">{attribute}</span> : g.name}</td>
+        <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
+        <td className="text-text-secondary">{signalKind(g)}</td>
+        <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.node ?? g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
+        {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
+        <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
+        <td>
+          {g.input && live && (g.boolean
+            ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
+            : <input aria-label={`Set ${g.name}`} defaultValue={now ?? 0} key={`${sg.run?.id}${now == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
+                onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
+        </td>
+        <td>{live && <Manual conn={g.name} boolean={g.boolean} />}</td>
+      </tr>
+    );
+  }
 }
 
 /** A Modelica run's variables, to plot by a tick: those of the part or

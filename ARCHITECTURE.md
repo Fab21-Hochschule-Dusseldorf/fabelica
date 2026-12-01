@@ -631,8 +631,9 @@ blocks' Ts the export's cycle and the PLC task's.
   `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). The class libraries in the file (2026-12-01):
   each class the MTP names, nested as its path has it, a data assembly's with its attributes and below its
   parent (`mtp::libraries`); every path resolves (`an_mtp_carries_the_classes_it_names`), CAEX 3.0 schema valid.
-- [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
-  reference, explanation. Done but the Signals tab grouping MTP's variables (4.5).
+- [x] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
+  reference, explanation. The Signals tab groups a PEA's MTP attributes by block, folded at first; a run's
+  first plot leaves them out (4.5, 2026-12-01).
 
 ## Phases
 

@@ -55,4 +55,8 @@ fabelica itself can be the PEA, the whole diagram (plant and logic) run behind i
 1. **Couple to a PLC over OPC UA** as the server ([Couple to a PLC over OPC UA](opc-ua.md)), and run the diagram in **Real time**. With MTP blocks in it, each block's attributes are nodes of the server, named as the MTP names them (`Filling.CommandExt` in `urn:fabelica:signals`), in their MTP types (a command a UInt32, a value a Float); what the POL writes is the block's, in place of what the diagram gives it (DosingPEA's scripted recipe gives way). A command, an Apply or a mode's request the POL wrote goes back to 0 once the blocks' cycle has taken it, the procedure chosen as its service starts.
 2. **File › Export MTP…** with that server's endpoint (as the dialog has it at first) and the node ids `{instance}.{attribute}`, for the POL to import.
 
+The **Signals** tab lists the diagram's own signals first, then a group for each MTP block, folded at first: click one to see its attributes with their nodes and values.
+
+![DosingPEA in Real time behind fabelica's OPC UA server: the Signals tab with a group for each MTP block, Filling's unfolded, each attribute with its node ns=2;s=Filling.StateCur and its value](../img/mtp/02-signals.png)
+
 Without a window, for a POL's tests: `fabelica --mo-serve DosingPEA.mo --port 4840` runs it in real time behind the server until stopped ([Command line](../reference/command-line.md)). fabelica's own test, `scripts/mtp-e2e.py`, has the POL Recipol run a recipe on DosingPEA so: fill to a level, then drain.

@@ -892,7 +892,7 @@ async function runOnce(): Promise<boolean> {
       autoPlotted.add(plotKind(sim));
       const nets = new Set(items.flatMap((it, i) => (it.t === "flag" ? [sim.netlist.nets[i]?.[0]] : [])));
       if (get().traces.length) { /* the user already plotted something */ }
-      else if (mo) for (const s of (sim.signals ?? []).filter((s) => !s.input).slice(0, 6)) await addTraceNow(s.name, s.name, sim.units?.[s.name] ?? ""); // what the plant reports
+      else if (mo) for (const s of (sim.signals ?? []).filter((s) => !s.input && !s.node).slice(0, 6)) await addTraceNow(s.name, s.name, sim.units?.[s.name] ?? ""); // what the plant reports (a PEA's MTP attributes not)
       else if (sim.run.plot.startsWith("noise")) await addTraceNow("onoise", "onoise_spectrum", "V/√Hz"); // .noise v(...): volts
       else {
         // (a .step run: fewer, each is a family of curves)
