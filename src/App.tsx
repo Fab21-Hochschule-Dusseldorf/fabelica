@@ -1207,8 +1207,10 @@ function Signals() {
           sim.signals.forEach((g, k) => (g.node ? groups.set(g.node.split(".")[0], [...(groups.get(g.node.split(".")[0]) ?? []), k]) : own.push(k)));
           const toggle = (b: string) => setUnfolded((u) => { const n = new Set(u); if (!n.delete(b)) n.add(b); return n; });
           return [...own.map((k) => row(k)), ...[...groups].flatMap(([b, ks]) => [
-            <tr key={`mtp ${b}`} className="cursor-pointer text-text-secondary" onClick={() => toggle(b)} title="The block's MTP attributes, the nodes a POL reads and writes">
-              <td colSpan={7} className="pt-1">{unfolded.has(b) ? "▾" : "▸"} {b} <span className="text-text-tertiary">· MTP, {ks.length} attributes</span></td>
+            <tr key={`mtp ${b}`} className="text-text-secondary">
+              <td colSpan={7} className="pt-1">
+                <button type="button" aria-expanded={unfolded.has(b)} onClick={() => toggle(b)} title="The block's MTP attributes, the nodes a POL reads and writes">{unfolded.has(b) ? "▾" : "▸"} {b} <span className="text-text-tertiary">· MTP, {ks.length} attributes</span></button>
+              </td>
             </tr>,
             ...(unfolded.has(b) ? ks.map((k) => row(k, sim.signals![k].node!.split(".")[1])) : []),
           ])];

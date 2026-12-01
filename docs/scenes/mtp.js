@@ -29,8 +29,10 @@ export async function virtual(app) {
   await st.addTrace("Level_V", "Level_V", "m"); // (in Real time a signal: the level as the MTP view Level reports it)
   app.useS.setState({ panel: "signals" });
   await app.settle(800);
-  const head = [...document.querySelectorAll("tr")].find((r) => r.textContent?.startsWith("▸ Filling ·"));
-  if (!head) throw new Error("no group of Filling's MTP attributes in the Signals tab");
+  const find = () => [...document.querySelectorAll("button[aria-expanded]")].find((r) => r.textContent?.startsWith("▸ Filling ·"));
+  for (let i = 0; i < 50 && !find(); i++) await app.sleep(100); // (the tab drawn with the run's next report)
+  const head = find();
+  if (!head) throw new Error("no group of Filling's MTP attributes in the Signals tab: " + JSON.stringify([...document.querySelectorAll("button[aria-expanded]")].map((b) => b.textContent).slice(0, 6)));
   head.click();
   await app.settle(800);
   if (![...document.querySelectorAll("td")].some((d) => d.textContent === "ns=2;s=Filling.StateCur")) throw new Error("Filling's attributes not shown with their nodes");
