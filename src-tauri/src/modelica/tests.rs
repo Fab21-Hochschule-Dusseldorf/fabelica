@@ -2060,12 +2060,27 @@ fn an_mcu_block_restarts_when_its_program_is_saved() {
     let src = format!("model Saved\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Saved;\n");
     let (ticks, seen) = std::sync::mpsc::channel();
     let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
-    std::thread::sleep(std::time::Duration::from_millis(1200));
+    // (by the run's own time, not the wall's: a slow machine, a CI runner, runs the emulated chip slower
+    // than real time, and a second of the wall is less of the run there)
+    let mut got: Vec<Tick> = vec![];
+    let mut until = |t_end: f64| loop {
+        match seen.recv_timeout(std::time::Duration::from_secs(120)) {
+            Ok(t) => {
+                let (at, done) = (t.t, t.done);
+                got.push(t);
+                if at >= t_end || done {
+                    break at;
+                }
+            }
+            Err(e) => panic!("no tick for 2 min before {t_end} s: {e}"),
+        }
+    };
+    let saved_at = until(1.2);
     let before = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
     std::fs::write(dir.join("regler.py"), program(2000)).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(2500));
+    until(saved_at + 2.5);
     stop_run(st.id);
-    let ticks: Vec<Tick> = seen.iter().collect();
+    let ticks: Vec<Tick> = got.into_iter().chain(seen.iter()).collect();
     let log: Vec<String> = ticks.iter().flat_map(|t| t.log.clone()).collect();
     let after = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
     assert!((before - 1.0).abs() < 0.02 && (after - 2.0).abs() < 0.02, "{before} {after} {log:?}");
