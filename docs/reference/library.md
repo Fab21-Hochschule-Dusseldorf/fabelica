@@ -3249,6 +3249,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `NumberOfProcedures` | Integer | `1` |  | Its procedures: Procedures[1..n], each a ProcedureID |
 | `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3259,6 +3261,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ProcedureOp` | Integer |  | The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
 | `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
 | `OSLevel` | Integer |  | The operator station's level |
 | `StateCur` | Integer |  | Its state (Types: Idle 16, Execute 64 …) |
 | `CommandEn` | Integer |  | The commands it takes now, a bit each |
@@ -3266,7 +3270,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ProcedureReq` | Integer |  | The procedure requested, kept |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
-| `StateChannel` | Boolean |  | Modes by the operator, not by a channel of the PEA |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### Procedure
@@ -3291,6 +3295,13 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 |---|---|---|---|---|
 | `SelfCompleting` | Boolean | `true` |  | It ends by itself, by Done; else it runs until Complete or Stop (continuous) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `CommandInfo` | Integer |  | The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline |
+| `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaServParam
 
@@ -3317,6 +3328,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
 | `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3327,6 +3340,9 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ApplyExt` | Boolean |  | Its request applied (a pulse) |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
 | `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `VReq` | Real |  | The value requested |
 | `VOut` | Real |  | The value in force |
 | `VFbk` | Real |  | Its feedback: VOut |
@@ -3336,7 +3352,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ApplyEn` | Boolean |  | It takes a request |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
-| `StateChannel` | Boolean |  | Modes by the operator, not by a channel of the PEA |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### DIntServParam
@@ -3364,6 +3380,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
 | `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3374,6 +3392,9 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ApplyExt` | Boolean |  | Its request applied (a pulse) |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
 | `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `VReq` | Integer |  | The value requested |
 | `VOut` | Integer |  | The value in force |
 | `VFbk` | Integer |  | Its feedback: VOut |
@@ -3383,7 +3404,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ApplyEn` | Boolean |  | It takes a request |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
-| `StateChannel` | Boolean |  | Modes by the operator, not by a channel of the PEA |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### BinServParam
@@ -3406,6 +3427,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `Start` | Boolean | `false` |  | VOut at the start |
 | `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3416,13 +3439,16 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `ApplyExt` | Boolean |  | Its request applied (a pulse) |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
 | `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `VReq` | Boolean |  | The value requested |
 | `VOut` | Boolean |  | The value in force |
 | `VFbk` | Boolean |  | Its feedback: VOut |
 | `ApplyEn` | Boolean |  | It takes a request |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `SrcIntAct` | Boolean |  | The source mode |
-| `StateChannel` | Boolean |  | Modes by the operator, not by a channel of the PEA |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaView
@@ -3452,6 +3478,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### DIntView
@@ -3481,6 +3508,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `V` | Integer |  | The value |
 | `VSclMin` | Integer |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### BinView
@@ -3500,6 +3528,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `V` | Boolean |  | The value |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaMon
@@ -3559,6 +3588,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `VALLim` | Real |  | The alarm low limit (the POL may set it) |
 | `VALEn` | Boolean |  | The alarm low limit monitored |
 | `VALAct` | Boolean |  | U beyond the alarm low limit |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### BinMon
@@ -3587,6 +3617,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `V` | Boolean |  | The value |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `VFlutTi` | Real |  | U kept that long is no flutter, in s (the POL may set it) |
 | `VFlutCnt` | Integer |  | The changes allowed, each within VFlutTi of the one before (the POL may set it) |
 | `VFlutEn` | Boolean |  | Flutter monitored |
@@ -3621,6 +3652,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaReportValue
@@ -3651,6 +3683,7 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ## Handling

@@ -2198,6 +2198,28 @@ end M;
     assert_eq!((modes(3.35), at("S.StateCur", 3.65), at("S.StateCur", 4.65)), ((0.0, 1.0, 0.0, 0.0, 1.0), 512.0, 16.0));
     // (Off from Automatic: no; from Operator: yes, nothing taken there)
     assert_eq!((modes(5.35).2, modes(5.85).0, modes(6.35).2, at("S.CommandEn", 6.65), at("S.StateCur", 7.45)), (0.0, 1.0, 1.0, 0.0, 16.0));
+    // (the procedure's CommandInfo: its service's CommandEn while it is the one that runs; Offline 0)
+    assert_eq!((at("P.CommandInfo", 0.65), at("P.CommandInfo", 6.65)), (at("S.CommandEn", 0.65), 0.0));
+}
+
+/// The PEA's logic switches the modes (ModeByLogic, SourceByLogic: StateChannel and SrcChannel 1, sheet 4
+/// tables 2 and 3): its StateAutAut at 1 s makes it Automatic, its SrcIntAut at 2 s Internal; the operator's
+/// requests count no more (StateOffOp at 3 s).
+#[test]
+fn the_pea_s_logic_switches_its_modes_by_its_channel() {
+    let src = format!("model M
+  {MTP}.Service S(ModeByLogic = true, SourceByLogic = true, StateAutAut = time > 1, SrcIntAut = time > 2, StateOffOp = time > 2.95 and time < 3.05);
+  {MTP}.Procedure P;
+equation
+  connect(S.Procedures[1], P.Service);
+  P.Done = false;
+  S.Fault = false;
+  annotation(experiment(StopTime = 4, Interval = 0.05));
+end M;
+");
+    let at = run_at(&src);
+    assert_eq!((at("S.StateChannel", 0.05), at("S.SrcChannel", 0.05), at("S.StateOpAct", 0.95), at("S.StateAutAct", 1.15)), (1.0, 1.0, 1.0, 1.0));
+    assert_eq!((at("S.SrcExtAct", 1.95), at("S.SrcIntAct", 2.15), at("S.StateAutAct", 3.15), at("S.StateOffAct", 3.15)), (1.0, 1.0, 1.0, 0.0));
 }
 
 /// AnaMon: each limit enabled active while U is beyond it (alarm high 1.5, alarm low 0.5; warning high
@@ -2232,8 +2254,9 @@ fn the_mtp_table_is_the_library_s() {
         let class = FABELICA_LIB.split(&format!("    model {} \"", b.class)).nth(1).and_then(|c| c.split(&format!("    end {};", b.class)).next()).unwrap_or_else(|| panic!("{} in the library", b.class));
         let declared = |side: &str, n: &str| class.lines().map(str::trim_start).filter(|l| l.starts_with(side)).any(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n));
         for a in b.attrs {
-            let side = if a.kind == mtp::AttrKind::Read { "output " } else { "input " };
-            assert!(declared(side, a.name), "{}.{}: {side}in the library", b.class, a.name);
+            // (what the POL reads an output, or an input the PEA's logic gives, CommandInt; what it writes an input)
+            let ok = if a.kind == mtp::AttrKind::Read { declared("output ", a.name) || declared("input ", a.name) } else { declared("input ", a.name) };
+            assert!(ok, "{}.{}: in the library as {}", b.class, a.name, if a.kind == mtp::AttrKind::Read { "output or input" } else { "input" });
             if let Some(p) = a.start {
                 assert!(declared("parameter ", p), "{}.{p}: a parameter in the library", b.class);
             }
@@ -2486,15 +2509,15 @@ end FillCtl;
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
-        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
         "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
         "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 AND Filling.ProcedureExt = DINT_TO_DWORD(pea.Filling_ProcedureCur) THEN\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
-    // (what the POL reads is not acknowledged; a procedure, no attributes, has no structure)
-    assert!(!st.contains("Filling.StateCur := 0") && !st.contains("MTP_ProcedureHealthView") && !st.contains("    Fill : "), "{st}");
+    // (what the POL reads is not acknowledged; a procedure's CommandInfo read (sheet 4, table 15))
+    assert!(!st.contains("Filling.StateCur := 0") && st.contains("    Fill.CommandInfo := DINT_TO_DWORD(pea.Fill_CommandInfo);\n"), "{st}");
     let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     let (notes, xml) = (std::fs::read_to_string(&xml[1]).unwrap(), std::fs::read_to_string(&xml[0]).unwrap());
     for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">"] {

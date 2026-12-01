@@ -46,14 +46,15 @@ const fn w(name: &'static str, ty: &'static str, start: &'static str) -> Attr {
 }
 use AttrKind::*;
 
-/// What every service and service parameter has for its modes: the operator's requests (pulses) and
-/// what is in force, and its quality.
+/// What every service and service parameter has for its modes (sheet 4, tables 13 and 16): the operator's
+/// requests (pulses), the PEA's logic's (with StateChannel, SrcChannel), what is in force, and its quality.
 macro_rules! modes {
     (ops) => {
         [a("StateOffOp", "BOOL", Pulse), a("StateOpOp", "BOOL", Pulse), a("StateAutOp", "BOOL", Pulse), a("SrcIntOp", "BOOL", Pulse), a("SrcExtOp", "BOOL", Pulse)]
     };
     (acts) => {
-        [a("StateOffAct", "BOOL", Read), a("StateOpAct", "BOOL", Read), a("StateAutAct", "BOOL", Read), a("SrcIntAct", "BOOL", Read), a("SrcExtAct", "BOOL", Read), a("StateChannel", "BOOL", Read), a("SrcChannel", "BOOL", Read), a("WQC", "BYTE", Read)]
+        [a("StateOffAct", "BOOL", Read), a("StateOpAct", "BOOL", Read), a("StateAutAct", "BOOL", Read), a("SrcIntAct", "BOOL", Read), a("SrcExtAct", "BOOL", Read), a("StateChannel", "BOOL", Read), a("SrcChannel", "BOOL", Read),
+         a("StateOffAut", "BOOL", Read), a("StateOpAut", "BOOL", Read), a("StateAutAut", "BOOL", Read), a("SrcIntAut", "BOOL", Read), a("SrcExtAut", "BOOL", Read), a("WQC", "BYTE", Read)]
     };
 }
 macro_rules! cat {
@@ -79,17 +80,17 @@ macro_rules! cat {
 const SERVICE: &[Attr] = cat!(
     [a("CommandOp", "DWORD", Pulse), a("CommandExt", "DWORD", Pulse), a("ProcedureOp", "DWORD", AckAtStart), a("ProcedureExt", "DWORD", AckAtStart)],
     modes!(ops),
-    [a("OSLevel", "BYTE", Held), a("StateCur", "DWORD", Read), a("CommandEn", "DWORD", Read), a("ProcedureCur", "DWORD", Read), a("ProcedureReq", "DWORD", Read)],
+    [a("OSLevel", "BYTE", Held), a("StateCur", "DWORD", Read), a("CommandEn", "DWORD", Read), a("ProcedureCur", "DWORD", Read), a("ProcedureReq", "DWORD", Read), a("CommandInt", "DWORD", Read), a("ProcedureInt", "DWORD", Read)],
     modes!(acts),
 );
 macro_rules! serv_param {
     ($v:literal, $limits:expr) => {
         cat!(
-            [a("VExt", $v, Held), a("VOp", $v, Held), a("ApplyExt", "BOOL", Pulse), a("ApplyOp", "BOOL", Pulse)],
+            [a("VExt", $v, Held), a("VOp", $v, Held), a("ApplyExt", "BOOL", Pulse), a("ApplyOp", "BOOL", Pulse), a("OSLevel", "BYTE", Held)],
             modes!(ops),
-            [a("VReq", $v, Read), a("VOut", $v, Read), a("VFbk", $v, Read)],
+            [a("VInt", $v, Read), a("VReq", $v, Read), a("VOut", $v, Read), a("VFbk", $v, Read)],
             $limits,
-            [a("ApplyEn", "BOOL", Read)],
+            [a("ApplyEn", "BOOL", Read), a("ApplyInt", "BOOL", Read)],
             modes!(acts),
         )
     };
@@ -97,7 +98,8 @@ macro_rules! serv_param {
 const ANA_LIMITS: [Attr; 5] = [a("VMin", "REAL", Read), a("VMax", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read)];
 const DINT_LIMITS: [Attr; 5] = [a("VMin", "DINT", Read), a("VMax", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read)];
 const NO_LIMITS: [Attr; 0] = [];
-const ANA_VIEW: &[Attr] = &[a("V", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)];
+/// A view's (sheet 3: its value, scale, unit, and the standard functions OSLevel and WQC).
+const ANA_VIEW: &[Attr] = &[a("V", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)];
 /// AnaMon's limits (sheet 3, table 25): each enabled by the PEA, set by the POL, active while V is beyond it.
 macro_rules! limit {
     ($l:literal) => {
@@ -105,7 +107,7 @@ macro_rules! limit {
     };
 }
 const ANA_MON: &[Attr] = cat!(ANA_VIEW, limit!("AH"), limit!("WH"), limit!("TH"), limit!("TL"), limit!("WL"), limit!("AL"));
-const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)];
+const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)];
 /// BinMon's flutter monitoring (table 35).
 const BIN_MON: &[Attr] = cat!(BIN_VIEW, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
@@ -113,12 +115,12 @@ const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
 pub const BLOCKS: &[Block] = &[
     Block { class: "Service", suc: "ServiceElement/ServiceControl", attrs: SERVICE, ts: true },
-    Block { class: "Procedure", suc: "ServiceElement/ProcedureHealthView", attrs: &[], ts: true },
+    Block { class: "Procedure", suc: "ServiceElement/ProcedureHealthView", attrs: &[a("CommandInfo", "DWORD", Read), a("WQC", "BYTE", Read)], ts: true },
     Block { class: "AnaServParam", suc: "ServiceElement/ParameterElement/AnaServParam", attrs: serv_param!("REAL", ANA_LIMITS), ts: true },
     Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS), ts: true },
     Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS), ts: true },
     Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
-    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)], ts: false },
+    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)], ts: false },
     Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: BIN_VIEW, ts: false },
     Block { class: "AnaMon", suc: "IndicatorElement/AnaView/AnaMon", attrs: ANA_MON, ts: false },
     Block { class: "BinMon", suc: "IndicatorElement/BinView/BinMon", attrs: BIN_MON, ts: true },

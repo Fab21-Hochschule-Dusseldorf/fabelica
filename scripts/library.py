@@ -2345,6 +2345,7 @@ MTP_TYPES = '''    package Types "The codes of VDI/VDE/NAMUR 2658: operation and
 MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its procedures"
       output Integer State "The service's StateCur";
       output Boolean Selected "This procedure is ProcedureCur";
+      output Boolean Online "The service is not Offline";
       input Boolean Done "The procedure's logic is through";
       input Boolean SelfCompleting "The procedure ends by itself (Done)";
       annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
@@ -2352,6 +2353,7 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
     connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
       input Integer State;
       input Boolean Selected;
+      input Boolean Online;
       output Boolean Done;
       output Boolean SelfCompleting;
       annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -2506,17 +2508,21 @@ VIOLET_MTP = "{91, 33, 182}"
 def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}", line=VIOLET_MTP), text("{{-90, 54}, {90, 26}}", tag, VIOLET_MTP), *gs, name("{{-150, 105}, {150, 70}}"))
 MTS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in, its service's")[:-2] + " annotation(Evaluate = true);\n"
 MODES = ('      parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";\n'
-         '      parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";\n')
+         '      parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";\n'
+         '      parameter Boolean ModeByLogic = false "The PEA\'s logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";\n'
+         '      parameter Boolean SourceByLogic = false "The PEA\'s logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";\n')
 MODE_INPUTS = ('      input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";\n'
-               '      input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";\n')
+               '      input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";\n'
+               '      input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA\'s logic asks for Off, Operator, Automatic (with ModeByLogic)";\n'
+               '      input Boolean SrcIntAut = false, SrcExtAut = false "The PEA\'s logic asks for the source Internal, External (with SourceByLogic)";\n')
 MODE_OUTPUTS = ('      output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";\n'
                 '      output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";\n'
-                '      output Boolean StateChannel = false, SrcChannel = false "Modes by the operator, not by a channel of the PEA";\n'
+                '      output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA\'s logic (*Aut)";\n'
                 '      output Integer WQC = 255 "Worst quality code: good";\n')
 MODE_STATE = ('      discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";\n'
               '      discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";\n')
-MODE_EQS = """        m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutOp);
-        src = Internal.source(pre(src), SrcIntOp, SrcExtOp);
+MODE_EQS = """        m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+        src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
         StateOffAct = m == Types.Off;
         StateOpAct = m == Types.Operator;
         StateAutAct = m == Types.Automatic;
@@ -2524,6 +2530,7 @@ MODE_EQS = """        m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutO
         SrcExtAct = src == Types.Ext;
 """
 SOCKET = '      ParameterSocket Owner "To a procedure\'s Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service\'s Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+OSLEVEL = '      input Integer OSLevel = 0 "The operator station\'s level (the POL writes it)";\n'
 VALUE_SOCKET = '      ParameterSocket Owner "To its procedure\'s Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
 def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
     """A service parameter: requested (VExt by the POL, VOp by the operator, VInt by the PEA), applied
@@ -2532,7 +2539,7 @@ def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
     return block(cls, desc,
         extra_par + MODES + MTS + SOCKET + conn
         + '      input %s VExt%s, VOp%s, VInt%s "The value requested by the POL, by the operator, by the PEA";\n' % ((typ,) + ((" = 0",) * 3 if typ != "Boolean" else (" = false",) * 3))
-        + '      input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";\n' + MODE_INPUTS
+        + '      input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";\n' + MODE_INPUTS + OSLEVEL
         + '      output %s VReq(start = Start, fixed = true) "The value requested";\n' % typ
         + '      output %s VOut(start = Start, fixed = true) "The value in force";\n' % typ
         + '      output %s VFbk = VOut "Its feedback: VOut";\n' % typ
@@ -2552,7 +2559,7 @@ DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
 # (Owner.Take: a procedure's Starting, its service's not in a transient state)
 TAKE = "Owner.Take"
 def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner=""):
-    return block(cls, desc, extra_par + u + owner + v_decl + extra_out + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
+    return block(cls, desc, extra_par + u + owner + v_decl + extra_out + OSLEVEL + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
                  mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, BLUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"')))
 VIEW_PAR = '      parameter Real SclMin = 0 "Scale\'s start (VSclMin)";\n      parameter Real SclMax = 100 "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n'
 VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n'
@@ -2574,7 +2581,7 @@ BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a
     '      parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";\n'
     + '      parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";\n'
     + '      parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";\n' + MTS
-    + U_BOOL + '      output Boolean V = U "The value";\n'
+    + U_BOOL + '      output Boolean V = U "The value";\n' + OSLEVEL
     + '      input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";\n'
     + '      input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";\n'
     + '      output Boolean VFlutEn = FlutEn "Flutter monitored";\n'
@@ -2624,6 +2631,7 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
       for i in 1:NumberOfProcedures loop
         Procedures[i].State = StateCur;
         Procedures[i].Selected = sel[i];
+        Procedures[i].Online = not StateOffAct;
       end for;
       Configuration.State = StateCur;
       Configuration.Take = steady;
@@ -2642,12 +2650,15 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
     + '      ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
     + rin("Done", pin_l(0), "", "Its logic is through (a self-completing procedure)", boolean=True)
     + rout("Execute", pin_r(40), "", "It runs", boolean=True).replace("Execute ", "Execute(start = false, fixed = true) ")
-    + rout("Starting", pin_r(0), "", "The cycle it starts: its logic resets", boolean=True).replace("Starting ", "Starting(start = false, fixed = true) "),
+    + rout("Starting", pin_r(0), "", "The cycle it starts: its logic resets", boolean=True).replace("Starting ", "Starting(start = false, fixed = true) ")
+    + '      output Integer CommandInfo(start = 0, fixed = true) "The commands its service would take with it as its procedure: CommandEn\'s bits, 0 Offline";\n'
+    + '      output Integer WQC = 255 "Worst quality code: good";\n',
     """      Service.Done = Done;
       Service.SelfCompleting = SelfCompleting;
       when sample(0, Ts) then
         Execute = Service.Selected and Service.State == Types.Execute;
         Starting = Service.Selected and Service.State == Types.Starting;
+        CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
       end when;
       Parameters.State = Service.State;
       Parameters.Take = Starting;

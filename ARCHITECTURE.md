@@ -622,10 +622,14 @@ blocks' Ts the export's cycle and the PLC task's.
 - [ ] **A second check (D4):** `scripts/mtp-compare.py` against MTPPy's example MTPs (github.com/p2o-lab/MTPPy,
   2026-12-01). MTPPy writes an older edition (CAEX 2.15: `OperationElement/AnaServParam`, `ServicesSet`,
   `ServiceProcedure`, `HealthStateView`, `Sync`); ours follows sheets 1 and 4 of 2022 (CAEX 3.0: `ServiceElement/
-  ParameterElement`, `ServiceSet`, `ProcedureHealthView`, the Apply mechanism). Open, by sheet 4 (2022): the
-  ServiceControl's attributes the POL reads that the table lacks (`CommandInt`, `ProcedureInt`, `StateOffAut`,
-  `StateOpAut`, `StateAutAut`, `SrcIntAut`, `SrcExtAut`; tables 2, 3, 13), and the parameters' and views' likewise;
-  the class libraries in the file (MTPPy's carry nine; ours none, so an AML tool resolves no class path).
+  ParameterElement`, `ServiceSet`, `ProcedureHealthView`, the Apply mechanism). By sheet 4 (2022) the table
+  gained (2026-12-01): ServiceControl's `CommandInt`, `ProcedureInt` and the PEA's logic's mode requests
+  (`StateOffAut` … `SrcExtAut`, with `ModeByLogic`/`SourceByLogic` its channels; tables 2, 3, 13), the parameters'
+  `OSLevel`, `VInt`, `ApplyInt` and the same requests (table 16), the procedure's `CommandInfo` and `WQC` (table 15),
+  the views' `OSLevel` (sheet 3: OSLevel and WQC). Left for phase 6, as the plan has them: `Sync` and the
+  service-wide `ProcParamApply*`/`ConfigParamApply*`, `ReportValueFreeze`, the operator interaction (`PosTextID`,
+  `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). Open: the class libraries in the file
+  (MTPPy's carry nine; ours none, so an AML tool resolves no class path).
 - [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
   reference, explanation. Done but the Signals tab grouping MTP's variables (4.5).
 

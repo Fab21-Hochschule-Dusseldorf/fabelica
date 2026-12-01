@@ -4846,6 +4846,7 @@ of the modeller. Increase nPorts to add an additional port.
       connector ProcedurePort "A service's port to one of its procedures"
         output Integer State "The service's StateCur";
         output Boolean Selected "This procedure is ProcedureCur";
+        output Boolean Online "The service is not Offline";
         input Boolean Done "The procedure's logic is through";
         input Boolean SelfCompleting "The procedure ends by itself (Done)";
         annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
@@ -4853,6 +4854,7 @@ of the modeller. Increase nPorts to add an additional port.
       connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
         input Integer State;
         input Boolean Selected;
+        input Boolean Online;
         output Boolean Done;
         output Boolean SelfCompleting;
         annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -5004,6 +5006,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
         ParameterPort Configuration "To its configuration parameters" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
@@ -5012,6 +5016,8 @@ of the modeller. Increase nPorts to add an additional port.
         input Integer ProcedureOp = 0, ProcedureExt = 0, ProcedureInt = 0 "The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA";
         input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
         input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
         input Integer OSLevel = 0 "The operator station's level";
         output Integer StateCur(start = Types.Idle, fixed = true) "Its state (Types: Idle 16, Execute 64 …)";
         output Integer CommandEn(start = 0, fixed = true) "The commands it takes now, a bit each";
@@ -5019,7 +5025,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer ProcedureReq(start = 0, fixed = true) "The procedure requested, kept";
         output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
         output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
-        output Boolean StateChannel = false, SrcChannel = false "Modes by the operator, not by a channel of the PEA";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
         output Integer WQC = 255 "Worst quality code: good";
       protected
         discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
@@ -5032,8 +5038,8 @@ of the modeller. Increase nPorts to add an additional port.
         Boolean continuous = sum(if not Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its procedure is continuous: Complete ends it";
       equation
         when sample(0, Ts) then
-          m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutOp);
-          src = Internal.source(pre(src), SrcIntOp, SrcExtOp);
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
           StateOffAct = m == Types.Off;
           StateOpAct = m == Types.Operator;
           StateAutAct = m == Types.Automatic;
@@ -5054,6 +5060,7 @@ of the modeller. Increase nPorts to add an additional port.
         for i in 1:NumberOfProcedures loop
           Procedures[i].State = StateCur;
           Procedures[i].Selected = sel[i];
+          Procedures[i].Online = not StateOffAct;
         end for;
         Configuration.State = StateCur;
         Configuration.Take = steady;
@@ -5068,12 +5075,15 @@ of the modeller. Increase nPorts to add an additional port.
         Interfaces.BooleanInput Done "Its logic is through (a self-completing procedure)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Interfaces.BooleanOutput Execute(start = false, fixed = true) "It runs" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
         Interfaces.BooleanOutput Starting(start = false, fixed = true) "The cycle it starts: its logic resets" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        output Integer CommandInfo(start = 0, fixed = true) "The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline";
+        output Integer WQC = 255 "Worst quality code: good";
       equation
         Service.Done = Done;
         Service.SelfCompleting = SelfCompleting;
         when sample(0, Ts) then
           Execute = Service.Selected and Service.State == Types.Execute;
           Starting = Service.Selected and Service.State == Types.Starting;
+          CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
         end when;
         Parameters.State = Service.State;
         Parameters.Take = Starting;
@@ -5089,6 +5099,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.RealOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
@@ -5096,6 +5108,9 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
         input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
         input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Real VReq(start = Start, fixed = true) "The value requested";
         output Real VOut(start = Start, fixed = true) "The value in force";
         output Real VFbk = VOut "Its feedback: VOut";
@@ -5105,15 +5120,15 @@ of the modeller. Increase nPorts to add an additional port.
         output Boolean ApplyEn = true "It takes a request";
         output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
         output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
-        output Boolean StateChannel = false, SrcChannel = false "Modes by the operator, not by a channel of the PEA";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
         output Integer WQC = 255 "Worst quality code: good";
       protected
         discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
         discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
       equation
         when sample(0, Ts) then
-          m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutOp);
-          src = Internal.source(pre(src), SrcIntOp, SrcExtOp);
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
           StateOffAct = m == Types.Off;
           StateOpAct = m == Types.Operator;
           StateAutAct = m == Types.Automatic;
@@ -5137,6 +5152,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.IntegerOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
@@ -5144,6 +5161,9 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
         input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
         input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer VReq(start = Start, fixed = true) "The value requested";
         output Integer VOut(start = Start, fixed = true) "The value in force";
         output Integer VFbk = VOut "Its feedback: VOut";
@@ -5153,15 +5173,15 @@ of the modeller. Increase nPorts to add an additional port.
         output Boolean ApplyEn = true "It takes a request";
         output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
         output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
-        output Boolean StateChannel = false, SrcChannel = false "Modes by the operator, not by a channel of the PEA";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
         output Integer WQC = 255 "Worst quality code: good";
       protected
         discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
         discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
       equation
         when sample(0, Ts) then
-          m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutOp);
-          src = Internal.source(pre(src), SrcIntOp, SrcExtOp);
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
           StateOffAct = m == Types.Off;
           StateOpAct = m == Types.Operator;
           StateAutAct = m == Types.Automatic;
@@ -5180,6 +5200,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean Start = false "VOut at the start";
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.BooleanOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
@@ -5187,21 +5209,24 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
         input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
         input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Boolean VReq(start = Start, fixed = true) "The value requested";
         output Boolean VOut(start = Start, fixed = true) "The value in force";
         output Boolean VFbk = VOut "Its feedback: VOut";
         output Boolean ApplyEn = true "It takes a request";
         output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
         output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
-        output Boolean StateChannel = false, SrcChannel = false "Modes by the operator, not by a channel of the PEA";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
         output Integer WQC = 255 "Worst quality code: good";
       protected
         discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
         discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
       equation
         when sample(0, Ts) then
-          m = Internal.mode(pre(m), StateOffOp, StateOpOp, StateAutOp);
-          src = Internal.source(pre(src), SrcIntOp, SrcExtOp);
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
           StateOffAct = m == Types.Off;
           StateOpAct = m == Types.Operator;
           StateAutAct = m == Types.Automatic;
@@ -5224,6 +5249,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Real V = U "The value";
         output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -5237,6 +5263,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Integer V = U "The value";
         output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -5245,6 +5272,7 @@ of the modeller. Increase nPorts to add an additional port.
       model BinView "A binary indicator (BinView): V is U, for the POL to read"
         Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         output Boolean V = U "The value";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -5288,6 +5316,7 @@ of the modeller. Increase nPorts to add an additional port.
         input Real VALLim = ALLim "The alarm low limit (the POL may set it)";
         output Boolean VALEn = ALEn "The alarm low limit monitored";
         output Boolean VALAct = ALEn and U < VALLim "U beyond the alarm low limit";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -5300,6 +5329,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         output Boolean V = U "The value";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";
         input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";
         output Boolean VFlutEn = FlutEn "Flutter monitored";
@@ -5334,6 +5364,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Real V = U "The value";
         output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PV OUT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
@@ -5348,6 +5379,7 @@ of the modeller. Increase nPorts to add an additional port.
         output Real V = U "The value";
         output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
         output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
         output Integer WQC = 255 "Worst quality code: good";
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "REPORT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
