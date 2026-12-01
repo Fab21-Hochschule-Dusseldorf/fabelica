@@ -2,7 +2,7 @@
 
 A Raspberry Pi Pico 2 in the diagram, running MicroPython: each example's Pico is an [MCU block](../how-to/microcontroller.md), its program a `main.py` in a folder of its own beside the diagram, and its circuit parts of the Fabelica library's [Electronics](../reference/library.md#electronics): sensors in their circuits into the Pico's input pins, what its output pins drive. The first run downloads MicroPython (and Node.js, where the computer has none), once.
 
-Open one, and its program opens with it in the example's folder: edit it in VS Code while the run goes on in **Real time**, save, and the Pico restarts with it (see [Develop in VS Code](../how-to/microcontroller.md#develop-in-vs-code)). What the program prints is in the **Log**.
+Open one, and its program comes with it into fabelica's own examples folder (on a Mac `~/Library/Application Support/de.fabelica.app/examples`, on Windows `%APPDATA%\de.fabelica.app\examples`): edit it there in VS Code while the run goes on in **Real time**, save, and the Pico restarts with it (see [Develop in VS Code](../how-to/microcontroller.md#develop-in-vs-code)). It is written there once: opened again, the example keeps your edits (delete the program's folder for the example's own). Saving the diagram elsewhere (**Save As**) takes neither the `.mcu.json` nor the program along: copy them beside it. What the program prints is in the **Log**.
 
 ## Hello Pico: a LED, a knob, a button {#picoleddimmer}
 
@@ -12,7 +12,7 @@ Open one, and its program opens with it in the example's folder: edit it in VS C
 
 **What it shows.** The Pico's pins as the circuit sees them: an ADC's reading, a digital input with its pull-up (pressed reads 0), a PWM output dimming a LED. The LED's mean current is the duty times what flows while the pin is high: 3.3 V less its forward voltage over 220 Ω and the pin's own 50 Ω.
 
-**Try it.** In **Real time** move the slider of `Knob` and click `Button`: the LED follows, and the Log says *LED off*, *LED on*. Change `dimmer/main.py`, say `freq=1000` to `freq=100`, and save.
+**Try it.** In **Real time** move the slider of `Knob` and click `Button`: the LED follows, and the Log says *LED off*, *LED on*. Change `freq=1000` in `dimmer/main.py` to `freq=100` and save: a step of the model (1 ms) is now shorter than the PWM's period (10 ms), each step's mean 0 or 3.3 V, and `Brightness` blinks between 0 and 96 % at 100 Hz, its mean still 48 %. The model's Interval decides what a PWM looks like.
 
 **What you should see.** The knob at 50 %: 1.65 V at GP15 (its mean over a step), 2.41 mA, a brightness of 48 %.
 
@@ -22,11 +22,11 @@ Open one, and its program opens with it in the example's folder: edit it in VS C
 
 ![The PicoHotWater diagram: the tank with its heater and its heat loss, the PT1000 at the tank into GP26, the relay and the LED at GP16 and GP15](../img/examples/PicoHotWater.png)
 
-**The plant.** A tank of 10 l at 20 °C, its heater of 2 kW switched by a relay module at GP16, its loss 5 W/K to its surroundings at 20 °C. A PT1000 in the tank, in a voltage divider (1 kΩ from 3V3 to GP26, the PT1000 from GP26 to GND), measures it; a LED at GP15 is lit while it heats. The program works the temperature out of the divider's voltage by IEC 60751 and switches the heater on below 59 °C and off above 61 °C, every 100 ms.
+**The plant.** A tank of 10 l, 9 l of water at 20 °C in it, its heater of 2 kW switched by a relay module at GP16, its loss 5 W/K to its surroundings at 20 °C. A PT1000 in the tank, in a voltage divider (1 kΩ from 3V3 to GP26, the PT1000 from GP26 to GND), measures it; a LED at GP15 is lit while it heats. The program works the temperature out of the divider's voltage by IEC 60751 and switches the heater on below 59 °C and off above 61 °C, every 100 ms; a voltage no PT1000 gives (shorted, open) switches the heater off.
 
 **What it shows.** A sensor's circuit and its resolution: the PT1000's 2.6 mV/K are 0.3 K a step of the Pico's 12-bit ADC, as the temperatures in the Log step. A two-point control through a relay, and the program's part in it: the conversion and the switching are a few lines of MicroPython.
 
-**Try it.** Change `SETPOINT` in `hotwater/main.py` to 50 and save while it runs: the Pico restarts and the tank cools to its new band. Set the PT1000's `RRef` to 10 kΩ: the voltage per kelvin falls to a fifth, and so does the resolution.
+**Try it.** Change `SETPOINT` in `hotwater/main.py` to 50 and save while it runs: the Pico restarts and the tank cools to its new band. Set the PT1000's `RRef` to 10 kΩ, and `R_REF` in the program to 10000 too: the voltage per kelvin falls to about 2/5, the resolution 2.5 times coarser. Set only one of them, and the program works out a wrong temperature: with only `RRef` changed it reads far below 0 °C and heats on.
 
 **What you should see.** The tank reaches 59 °C after 770 s; from then on it swings between 59.0 and 61.1 °C, the heater switched 6 times in the half hour.
 
@@ -56,6 +56,6 @@ Open one, and its program opens with it in the example's folder: edit it in VS C
 
 **Try it.** In **Real time** at a pace of 50 or so, step `TOutside` to −10 °C: the feedforward opens the valve before the room has cooled. Set `KFF` to 0 in `room/main.py` and save: the room now sags first.
 
-**What you should see.** From 15 °C the room reaches 20 °C after 41 minutes, overshoots to 21.0 °C at one hour, and settles between 19.4 and 20.9 °C, at 20.2 °C after two hours, the valve then half open.
+**What you should see.** From 15 °C the room reaches 20 °C after 41 minutes, overshoots to 21.0 °C at one hour, swings back to 19.4 °C and is at 20.2 °C after two hours, still settling, the valve half open.
 
 [Download PicoRoomTemperature.mo](PicoRoomTemperature.mo){ download="PicoRoomTemperature.mo" }, its [RoomPico.mcu.json](RoomPico.mcu.json){ download="RoomPico.mcu.json" } and its program [room/main.py](room/main.py){ download="main.py" }: the program in a folder `room` beside the other two.

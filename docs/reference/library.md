@@ -3231,7 +3231,7 @@ What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi
 
 ### PT1000
 
-`Fabelica.Electronics.PT1000`: PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD\*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0\*(1 + A\*T + B\*T^2), below 0 degC with C\*(T - 100)\*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.91 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1.
+`Fabelica.Electronics.PT1000`: PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD\*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0\*(1 + A\*T + B\*T^2), below 0 degC with C\*(T - 100)\*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1.
 
 See example [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
 
@@ -3343,7 +3343,7 @@ Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up 
 
 See example [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol).
 
-Preview (`Fabelica.Previews.PressureSensor`): A tank of 1 m filling with 1 kg/s: at its bottom 0 to 0.1 bar, the pin from 0.33 V to near 2.9 V.
+Preview (`Fabelica.Previews.PressureSensor`): A tank of 1 m filling with 1 kg/s: at its bottom 0 to 0.088 bar in 90 s (0.9 m), the pin from 0.33 V to 2.66 V.
 
 **Connectors**
 
@@ -3408,8 +3408,8 @@ Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `Colour` | LEDColour | `LEDColour.Red` |  | Its colour, for its symbol |
-| `Vf` | Real | `2.0` | V | Forward voltage (red 2.0, green and yellow 2.1, blue and white 3.0) |
+| `Colour` | LEDColour | `LEDColour.Red` |  | Its colour: its symbol's, and its forward voltage's |
+| `Vf` | Real | `if Colour == LEDColour.Blue or Colour == LEDColour.White then 3.0 elseif Colour == LEDColour.Red then 2.0 else 2.1` | V | Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's |
 | `R` | Real | `330.0` | Ohm | Series resistor |
 | `ROut` | Real | `50.0` | Ohm | Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength) |
 | `NominalCurrent` | Real | `5.0` | mA | Current at full brightness (100 %) |
@@ -3428,7 +3428,7 @@ Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0
 
 See example [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
 
-Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s and for 5 ms at 4 s: the contact closes 10 ms late and opens 5 ms late; the short pulse closes nothing.
+Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s with a gap of 3 ms at 2 s, and for 5 ms at 4 s: the contact closes 10 ms late and opens 5 ms late; the gap, shorter than its release, leaves it closed; the short pulse closes nothing.
 
 **Connectors**
 

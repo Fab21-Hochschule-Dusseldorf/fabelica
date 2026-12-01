@@ -14,7 +14,7 @@ pump = PWM(Pin(16), freq=1000)
 
 
 def level():
-    """The level in m, from the sensor's voltage: 0.1 bar over 80 % of 3.3 V, 0.0981 bar a metre of water."""
+    """The level in m, from the sensor's voltage: 0.1 bar over 80 % of 3.3 V, 0.0979 bar a metre of water."""
     bar = (sensor.read_u16() / 65535 - 0.1) / 0.8 * 0.1
     return bar * 1e5 / (998 * 9.81)
 

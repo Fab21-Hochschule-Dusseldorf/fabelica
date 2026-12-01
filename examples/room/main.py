@@ -20,7 +20,7 @@ servo = PWM(Pin(16), freq=50)  # 20 ms: pulses of 1 ms (0 degrees) to 2 ms (180)
 
 def temperature():
     """The NTC's temperature in degC, from the divider's voltage (the Beta formula)."""
-    x = sensor.read_u16() / 65535  # its voltage over 3.3 V
+    x = min(max(sensor.read_u16() / 65535, 0.001), 0.999)  # its voltage over 3.3 V (a short or an open: the ends)
     r = 10000 * x / (1 - x)
     return 1 / (math.log(r / 10000) / 3950 + 1 / 298.15) - 273.15
 
