@@ -1197,6 +1197,8 @@ function Signals() {
   // (a PEA's MTP attributes, their nodes `Filling.CommandExt`: a group of each block, folded at first, below
   // the plant's own signals)
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const doc = useS((s) => s.doc);
+  useEffect(() => setUnfolded(new Set()), [doc]); // (another document: its groups folded again)
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
