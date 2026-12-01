@@ -42,14 +42,20 @@ const outs = pins(outsArg);
 const mcu = new RP2350({ coreArch: 'arm', loadFirmware: fw });
 mcu.logger.currentLogLevel = 3;
 // what the chip says, as its bytes (UTF-8 as a program prints it): collected in `said`, written
-// once a step
+// once a step; at most 64 KB a step, the rest counted (a chip printing without end in a long
+// step holds no memory without end)
+const SAID_MAX = 64 * 1024;
+let unsaid = 0;
+const say = (b) => (said.length < SAID_MAX ? said.push(b) : unsaid++);
 const flush = (then) => {
+  if (unsaid) said.push(...Buffer.from(`\n(${unsaid} bytes more the chip said in this step are not shown)\n`));
+  unsaid = 0;
   const b = Buffer.from(said);
   said = [];
   if (b.length) process.stderr.write(b, then);
   else if (then) then();
 };
-mcu.uart[0].onByte = (b) => said.push(b);
+mcu.uart[0].onByte = say;
 // (its TCP timeouts on the chip's clock: ticked after each step)
 let vnet = null;
 if (args[5] === 'nat') {
@@ -114,7 +120,7 @@ cdc.onSerialData = (value, length) => {
       if (ok && b === 'OK'.charCodeAt(2 - ok)) ok--;
       else if (script && b === 4) eot = true;
       else if (script && eot && b === 0x3e) eot = false;
-      else (ok = 0), (eot = false), said.push(b);
+      else (ok = 0), (eot = false), say(b);
     }
     return;
   }
@@ -164,43 +170,51 @@ outs.forEach((p, k) =>
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })
-  // (its input closed: fabelica's run is over; what the chip said goes out, then the process ends,
-  // its network's sockets with it)
-  .on('close', () => flush(() => process.exit(0)))
-  .on('line', (line) => {
-    const w = line.split(' ');
-    if (w[0] !== 'step') return;
-    ins.forEach((p, k) => {
-      const v = Number(w[2 + k]) || 0; // (NaN: 0)
-      // (an ADC pin's voltage converted; its digital input sees the level, as any pin's does)
-      if (p >= 26 && p <= 29) mcu.adc.channelValues[p - 26] = Math.max(0, Math.min(4095, Math.round((v / VDD) * 4095)));
-      mcu.gpio[p].setInputValue(v > VDD / 2);
-    });
-    const from = mcu.clock.nanos;
-    outs.forEach((_, k) => {
-      high[k] = 0;
-      since[k] = from;
-    });
-    const target = Number(w[1]);
-    // (the network's timeouts each millisecond of the chip's: a resend does not wait for a long
-    // step's end)
-    let tickAt = mcu.clock.nanos + 1e6;
-    while (mcu.clock.nanos < target) {
-      if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
-      if (head < pending.length) pump();
-      if (vnet && mcu.clock.nanos >= tickAt) (tickAt = mcu.clock.nanos + 1e6), vnet.tick();
-    }
-    if (vnet) vnet.tick();
-    if (!ran && mcu.clock.nanos > 2e9) {
-      ran = true; // (said once)
-      said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));
-    }
-    const now = mcu.clock.nanos;
-    const span = now - from;
-    const v = outs.map((_, k) => {
-      const h = high[k] + (level[k] ? now - since[k] : 0);
-      return span > 0 ? (VDD * h) / span : VDD * level[k];
-    });
-    flush();
-    process.stdout.write(v.join(' ') + '\n');
+  // (one step after the other, each to its end, whenever the lines come; its input closed:
+  // fabelica's run is over, and once its last step is done, what the chip said goes out and the
+  // process ends, its network's sockets with it)
+  .on('close', () => steps.then(() => flush(() => process.exit(0))))
+  .on('line', (line) => (steps = steps.then(() => step(line))));
+let steps = Promise.resolve();
+async function step(line) {
+  const w = line.split(' ');
+  if (w[0] !== 'step') return;
+  ins.forEach((p, k) => {
+    const v = Number(w[2 + k]) || 0; // (NaN: 0)
+    // (an ADC pin's voltage converted; its digital input sees the level, as any pin's does)
+    if (p >= 26 && p <= 29) mcu.adc.channelValues[p - 26] = Math.max(0, Math.min(4095, Math.round((v / VDD) * 4095)));
+    mcu.gpio[p].setInputValue(v > VDD / 2);
   });
+  const from = mcu.clock.nanos;
+  outs.forEach((_, k) => {
+    high[k] = 0;
+    since[k] = from;
+  });
+  const target = Number(w[1]);
+  // (with a network, each millisecond of the chip's: its timeouts, and the event loop's turn,
+  // so that the host's answers and a resend reach the chip while a long step goes on; fabelica
+  // sends the next step only once this one is answered)
+  let tickAt = mcu.clock.nanos + 1e6;
+  while (mcu.clock.nanos < target) {
+    if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
+    if (head < pending.length) pump();
+    if (vnet && mcu.clock.nanos >= tickAt) {
+      tickAt = mcu.clock.nanos + 1e6;
+      vnet.tick();
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+  if (vnet) vnet.tick();
+  if (!ran && mcu.clock.nanos > 2e9) {
+    ran = true; // (said once)
+    said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));
+  }
+  const now = mcu.clock.nanos;
+  const span = now - from;
+  const v = outs.map((_, k) => {
+    const h = high[k] + (level[k] ? now - since[k] : 0);
+    return span > 0 ? (VDD * h) / span : VDD * level[k];
+  });
+  flush();
+  process.stdout.write(v.join(' ') + '\n');
+}

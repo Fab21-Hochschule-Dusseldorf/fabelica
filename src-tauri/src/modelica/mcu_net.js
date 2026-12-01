@@ -60,18 +60,22 @@ class VNet {
     this.tcp = new Map(); // "sport:dst:dport" -> connection
     this.udp = new Map(); // "sport" -> { sock, used }
     this.ipId = 1;
-    this.sweep = setInterval(() => this.udpSweep(), UDP_IDLE / 4);
-    this.sweep.unref();
     this.now = opts.now || (() => Date.now());
+    this.swept = 0;
     if (!opts.now) {
       this.ticker = setInterval(() => this.tick(), 50);
       this.ticker.unref();
     }
   }
 
-  // the connections' timeouts that are due by now
+  // the connections' timeouts that are due by now; idle UDP mappings closed (each quarter of
+  // UDP_IDLE: on the same clock, so that a paused emulator loses none)
   tick() {
     const now = this.now();
+    if (now - this.swept >= UDP_IDLE / 4) {
+      this.swept = now;
+      this.udpSweep();
+    }
     for (const c of [...this.tcp.values()]) {
       if (c.due !== null && now >= c.due) {
         c.due = null;
@@ -179,21 +183,21 @@ class VNet {
     if (!m) {
       const sock = dgram.createSocket('udp4');
       sock.on('message', (msg, rinfo) => {
-        m.used = Date.now();
+        m.used = this.now();
         const from = rinfo.address === '127.0.0.1' ? NET.gateway : ip(rinfo.address);
         // (no IP fragments to the device: a datagram longer than one Ethernet frame is dropped)
         if (msg.length <= 1472) this.sendUdp(from, rinfo.port, sport, msg);
       });
       sock.on('error', () => {});
-      m = { sock, used: Date.now() };
+      m = { sock, used: this.now() };
       this.udp.set(sport, m);
     }
-    m.used = Date.now();
+    m.used = this.now();
     m.sock.send(data, dport, dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst), () => {});
   }
 
   udpSweep() {
-    const now = Date.now();
+    const now = this.now();
     for (const [port, m] of this.udp) {
       if (now - m.used > UDP_IDLE) {
         m.sock.close();
@@ -531,7 +535,6 @@ class VNet {
   }
 
   close() {
-    clearInterval(this.sweep);
     clearInterval(this.ticker);
     for (const c of this.tcp.values()) this.tcpClose(c);
     for (const m of this.udp.values()) m.sock.close();
