@@ -2407,7 +2407,7 @@ end FillCtl;
         "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    TargetLevel : MTP_AnaServParam;\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
-        "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 THEN\n        Filling.ProcedureOp := 0;\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
+        "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 AND Filling.ProcedureExt = DINT_TO_DWORD(pea.Filling_ProcedureCur) THEN\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
     // (what the POL reads is not acknowledged; a procedure, no attributes, has no structure)
@@ -2429,7 +2429,7 @@ end FillCtl;
         for a in l.block.attrs {
             match a.kind {
                 mtp::AttrKind::Pulse => acks += &format!("    s.{} = 0;\n", l.signal(a)),
-                mtp::AttrKind::AckAtStart => acks += &format!("    if (s.{}_StateCur == 8) s.{} = 0;\n", l.inst, l.signal(a)),
+                mtp::AttrKind::AckAtStart => acks += &format!("    if (s.{0}_StateCur == 8 && s.{1} == s.{0}_ProcedureCur) s.{1} = 0;\n", l.inst, l.signal(a)),
                 _ => {}
             }
         }

@@ -323,9 +323,7 @@ pub fn mo_kind(ty: &str) -> &'static str {
 /// the diagram gives it (a recipe scripted there), what it reads an output bound to the block's. The
 /// text so, and what was lifted; a diagram without MTP blocks as it is (none lifted).
 pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(String, Vec<Lifted>), String> {
-    if !text.contains(PKG) {
-        return Ok((text.to_string(), vec![]));
-    }
+    // (its blocks as the library resolves them, as the canvas does: by their names, no imports)
     let mut items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
@@ -364,6 +362,9 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         }
         attrs.insert("Modifiers".into(), mods.join(", "));
         lifted.push(l);
+    }
+    if lifted.is_empty() {
+        return Ok((text.to_string(), lifted));
     }
     let out = write(&items)?;
     // (the declarations right after the model's head, its description with it: its public part, however
@@ -636,11 +637,12 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         }
         let acks: Vec<&Attr> = l.block.attrs.iter().filter(|a| a.kind == AckAtStart).collect();
         if !acks.is_empty() {
-            out += &format!("    IF {ctl}.{} = 8 THEN\n", l.signal(l.block.attrs.iter().find(|a| a.name == "StateCur").unwrap()));
+            // (the choice the service started with, its ProcedureCur: one the POL made since, while it is
+            // Starting, stays for its next start)
+            let attr = |n: &str| l.signal(l.block.attrs.iter().find(|a| a.name == n).unwrap());
             for a in acks {
-                out += &format!("        {}.{} := 0;\n", l.inst, a.name);
+                out += &format!("    IF {ctl}.{} = 8 AND {}.{} = DINT_TO_DWORD({ctl}.{}) THEN\n        {}.{} := 0;\n    END_IF;\n", attr("StateCur"), l.inst, a.name, attr("ProcedureCur"), l.inst, a.name);
             }
-            out += "    END_IF;\n";
         }
     }
     out + "END_IF;\nEND_PROGRAM\n"
