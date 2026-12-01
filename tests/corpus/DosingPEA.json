@@ -310,6 +310,9 @@
   "TargetLevel.Y": 1.2,
   "TargetLevel.m": 3.0,
   "TargetLevel.src": 2.0,
+  "drainDone.u1": 0.604572,
+  "drainDone.u2": 0.2,
+  "drainDone.y": 0.35,
   "feed.A.h_outflow": 83680.0,
   "feed.A.m_flow": -1.54801,
   "feed.A.p": 300000.0,
@@ -332,6 +335,9 @@
   "feed.node.ports[1].h_outflow": 83680.0,
   "feed.node.ports[1].m_flow": -1.54801,
   "feed.node.ports[1].p": 300000.0,
+  "fillDone.u1": 0.604572,
+  "fillDone.u2": 1.2,
+  "fillDone.y": 0.2,
   "lshh101.Above": 0.0,
   "lshh101.Below": 0.0,
   "lshh101.U": 0.604572,
@@ -669,7 +675,7 @@
   "water.A.m_flow": 0.0,
   "water.A.p": 100000.0
  },
- "seconds": 5.3,
+ "seconds": 6.3,
  "t": [
   15.0,
   45.0,

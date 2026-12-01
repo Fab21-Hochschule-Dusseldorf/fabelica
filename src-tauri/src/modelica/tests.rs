@@ -3394,6 +3394,37 @@ fn a_subsystem_is_made_of_parts() {
     assert!(subsystem(&named, &insts, "ReturnBoost", &lib).unwrap_err().contains("Real s = pstove.Speed"));
 }
 
+/// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the
+/// comparisons that end Fill and Drain parts of the diagram, not equations of its text) made the
+/// model DosingCtl, the level its input, the valves' set points and the pump its outputs. The plant
+/// with DosingCtl in their place fills and drains as before; DosingCtl exports for a PLC with its
+/// PEA's frame and is a PEA of its own, its two services.
+#[test]
+fn the_dosing_pea_s_logic_is_a_subsystem_for_a_plc() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let lib = MoLib::for_dir(None, &[]);
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
+    let (outer, model) = subsystem(src, &insts, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
+    let dir = std::env::temp_dir().join(format!("fabelica-dosing-ctl-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("DosingCtl.mo"), &model).unwrap();
+    let level = |text: &str, dir: Option<&std::path::Path>| {
+        let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
+        let (t, y) = trace("lt101.PV", id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}"));
+        [190.0, 450.0].map(|s| y[t.iter().position(|v| *v >= s).unwrap()])
+    };
+    let (before, after) = (level(src, None), level(&outer, Some(&dir)));
+    assert!(before.iter().zip(&after).all(|(a, b)| (a - b).abs() < 1e-6), "{before:?} {after:?}");
+    let st = export_code(&model, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION_BLOCK DosingCtl\n") && st.contains("PROGRAM DosingCtl_PEA") && st.contains("    Filling : MTP_ServiceControl;"), "{st}");
+    let pea = mtp::pea_of(&model, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(pea.services.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Filling", "Draining"]);
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The hybrid heating HybridHeating a day at 0 degC outside: the supply held at the heating curve's 50 degC,
 /// the house at 21 degC (its gains 0.5 kW), the CHP unit running throughout, the heat pump now and then; what
 /// the two give, the house takes (the buffers' losses and what they hold within some kWh).

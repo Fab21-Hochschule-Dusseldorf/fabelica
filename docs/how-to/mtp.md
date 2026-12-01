@@ -38,7 +38,7 @@ The MTP describes the PEA's interface; a POL drives it through the OPC UA server
 
 A real PEA: its services and their logic run on a PLC, fabelica simulates the plant around it.
 
-1. **Its logic in a diagram of its own**: the MTP blocks and what their procedures do (sequences, interlocks), the plant's signals its connectors (select them and **Create subsystem**). The blocks' `Ts` is the PLC task's cycle.
+1. **Its logic in a diagram of its own**: the MTP blocks and what their procedures do (sequences, interlocks), the plant's signals its connectors: select them, right-click one of them and choose **Create subsystem…** (a part named in an equation of the diagram's text cannot move: draw such a condition as a block, as DosingPEA's comparisons are). The blocks' `Ts` is the PLC task's cycle.
 2. **File › Export Code as PLCopen XML…** with that cycle ([Export a controller as code](export-code.md)). For a diagram with MTP blocks the export lifts each block's attributes to the function block's inputs and outputs (`Filling_CommandExt`, `Filling_StateCur`) and adds the PEA's frame:
     - a data type for each kind of block, its attributes in their MTP types (`MTP_ServiceControl`: CommandExt a DWORD, …);
     - the program `<Model>_PEA`, in place of the example program: a structure of each block (`Filling.CommandExt`), which are the PEA's attributes for the POL; it calls the function block once a cycle with them and with the plant's signals, converts the types both ways, and acknowledges as the guideline says: a command, an Apply or a mode's request the POL wrote goes back to 0 once the cycle has taken it, the procedure chosen goes back to 0 as its service starts.

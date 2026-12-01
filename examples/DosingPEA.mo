@@ -16,7 +16,7 @@ model DosingPEA "A dosing tank as a process equipment assembly (PEA) after VDI/V
   Fabelica.Automation.MTP.Procedure Fill(Ts = 0.5) "Opens the feed valve until the level is TargetLevel" annotation(Placement(transformation(origin = {-40, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaServParam TargetLevel(Start = 1, Min = 0.2, Max = 1.8, Unit = Fabelica.Automation.MTP.Types.Unit.m, ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5, VExt = 1.2, ApplyExt = time > 9.9 and time < 10.1) "Fill's level to reach, in m" annotation(Placement(transformation(origin = {-40, -85}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaReportValue FilledLevel(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m) "The level Fill reached, in m" annotation(Placement(transformation(origin = {-40, -145}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.MTP.Service Draining(ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5, ProcedureExt = 1, CommandExt = if time > 219.9 and time < 220.1 then Fabelica.Automation.MTP.Types.Start elseif time > 499.9 and time < 500.1 then Fabelica.Automation.MTP.Types.Reset else 0) "Drains the tank down to DrainLevel" annotation(Placement(transformation(origin = {40, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.Service Draining(Fault = false, ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5, ProcedureExt = 1, CommandExt = if time > 219.9 and time < 220.1 then Fabelica.Automation.MTP.Types.Start elseif time > 499.9 and time < 500.1 then Fabelica.Automation.MTP.Types.Reset else 0) "Drains the tank down to DrainLevel" annotation(Placement(transformation(origin = {40, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.Procedure Drain(Ts = 0.5) "Runs the pump with the outlet open until the level is DrainLevel" annotation(Placement(transformation(origin = {80, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaServParam DrainLevel(Start = 0.2, Min = 0.1, Max = 1, Unit = Fabelica.Automation.MTP.Types.Unit.m, ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5) "Draining's level to stop at, in m: a configuration parameter" annotation(Placement(transformation(origin = {80, -85}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaView Level(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m) "The tank's level, in m" annotation(Placement(transformation(origin = {140, -60}, extent = {{-10, -10}, {10, 10}})));
@@ -30,6 +30,8 @@ model DosingPEA "A dosing tank as a process equipment assembly (PEA) after VDI/V
   Fabelica.Automation.MTP.BinView PumpRunning "The drain pump runs" annotation(Placement(transformation(origin = {140, -85}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaMon LevelLimits(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m, AHEn = true, AHLim = 1.85, WHEn = true, WHLim = 1.7, WLEn = true, WLLim = 0.25, ALEn = true, ALLim = 0.1) "The level against its limits: alarm high 1.85 m, warning high 1.7 m, warning low 0.25 m, alarm low 0.1 m; the POL may set them" annotation(Placement(transformation(origin = {140, -110}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.BinMon PumpSwitching(Ts = 0.5) "The pump's run signal watched for flutter: more than 5 changes, each within 10 s of the one before" annotation(Placement(transformation(origin = {140, -135}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Logical.GreaterEqual fillDone "Fill is through: the level at TargetLevel" annotation(Placement(transformation(origin = {-80, -95}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Logical.LessEqual drainDone "Drain is through: the level at DrainLevel" annotation(Placement(transformation(origin = {40, -95}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Math.BooleanToReal open102(realTrue = 100) "Drain: V102 at 100 %" annotation(Placement(transformation(origin = {106, -56}, extent = {{-6, -6}, {6, 6}})));
 equation
   connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
@@ -67,9 +69,11 @@ equation
   connect(Fill.Parameters, FilledLevel.Owner) annotation(Line(points = {{-51, -64}, {-56, -64}, {-56, -149}, {-51, -149}}, color = {91, 33, 182}));
   connect(Draining.Procedures[1], Drain.Service) annotation(Line(points = {{51, -56}, {69, -56}}, color = {91, 33, 182}));
   connect(Draining.Configuration, DrainLevel.Owner) annotation(Line(points = {{51, -64}, {56, -64}, {56, -89}, {69, -89}}, color = {91, 33, 182}));
-  // (a procedure is through: Fill at its target level, Drain at the drain level)
-  Fill.Done = lt101.PV >= TargetLevel.Y;
-  Drain.Done = lt101.PV <= DrainLevel.Y;
-  Draining.Fault = false;
+  connect(lt101.PV, fillDone.u1) annotation(Line(points = {{23, 17}, {29.25, 17}, {29.25, -8.25}, {-96, -8.25}, {-96, -95}, {-92, -95}}));
+  connect(TargetLevel.Y, fillDone.u2) annotation(Line(points = {{-29, -85}, {-27.25, -85}, {-27.25, -78}, {-95, -78}, {-95, -103}, {-92, -103}}));
+  connect(fillDone.y, Fill.Done) annotation(Line(points = {{-69, -95}, {-60, -95}, {-60, -60}, {-51, -60}}));
+  connect(lt101.PV, drainDone.u1) annotation(Line(points = {{23, 17}, {32, 17}, {32, -53}, {25, -53}, {25, -95}, {28, -95}}));
+  connect(DrainLevel.Y, drainDone.u2) annotation(Line(points = {{91, -85}, {92.75, -85}, {92.75, -106}, {25, -106}, {25, -103}, {28, -103}}));
+  connect(drainDone.y, Drain.Done) annotation(Line(points = {{51, -95}, {64, -95}, {64, -60}, {69, -60}}));
   annotation(experiment(StopTime = 600, Interval = 0.5));
 end DosingPEA;
