@@ -384,6 +384,7 @@ class VNet {
   // what the device acknowledges: the SYN, data, the FIN; three duplicate ACKs resend at once
   tcpAck(c, ack, win, bare) {
     const update = win !== c.win; // (a window update: no duplicate ACK)
+    if (c.win === 0 && win > 0) c.rto = RTO; // (open again: the probes' backoff is over)
     c.win = win;
     if (!c.open) return;
     if (c.una === c.iss) { // the SYN-ACK

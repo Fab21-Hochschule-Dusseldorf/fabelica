@@ -260,11 +260,12 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         std::thread::spawn(move || {
             while !live.done.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
+                // (the chip first: one whose step ends now is seen as none, not its time as the solver's)
+                let mcu = live.mcu.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let busy = *live.stepping.lock().unwrap_or_else(|e| e.into_inner());
                 let Some((since, t, spice)) = busy else { continue };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
-                let mcu = live.mcu.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let loading = live.loading.load(Ordering::SeqCst);
                 // (a chip steps at a few times real time, a busy one at half: a step of a long
                 // Interval takes it that long; each chip's step and the solver's are timed apart)
@@ -413,7 +414,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
-                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id)?));
+                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0)?));
                 Ok::<(), String>(())
             });
             *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -481,6 +482,12 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         };
         let (mut k, mut overruns, mut error) = (0u64, 0u64, None);
         let (mut due, mut told) = (std::time::Instant::now(), std::time::Instant::now());
+        // (what each chip runs, as last seen: its files' times and sizes, looked at twice a second)
+        let stamp = |files: Vec<std::path::PathBuf>| -> Vec<(std::path::PathBuf, Option<(std::time::SystemTime, u64)>)> {
+            files.into_iter().map(|f| { let m = std::fs::metadata(&f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))); (f, m) }).collect()
+        };
+        let mut stamps: Vec<_> = chips.iter().map(|(_, b, _)| stamp(b.mcu.as_ref().map(mcu_block::watched).unwrap_or_default())).collect();
+        let mut looked = std::time::Instant::now();
         let mut shown_paused: Vec<(String, f64)> = vec![];
         // (what the MCU blocks' chips said, for the next report; the first MCU_LINES lines of the
         // run: a program printing every millisecond would else fill the log, and the window, in seconds)
@@ -564,7 +571,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
                 let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
-                match chip.step(((to - t0) * 1e9).round() as u64, &ins) {
+                match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                     Ok(outs) => {
                         for (p, v) in b.outs.iter().zip(outs) {
                             if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
@@ -612,6 +619,35 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     Some(rec) => error = Some(format!("stopped at {} s: {} steps of {} variables recorded, the most a run holds", num(s.time()), rec.time.len(), rec.names.len())),
                     None => break, // (another run's results took its place)
+                }
+            }
+            // (an MCU block's program, a module beside it or its firmware saved meanwhile, from an
+            // editor: its chip restarted from power-on with them, the model going on; one still
+            // being written, next time; one that does not start, said, the chip before going on)
+            if !chips.is_empty() && looked.elapsed().as_millis() >= 500 {
+                looked = std::time::Instant::now();
+                for (k, (inst, b, chip)) in chips.iter_mut().enumerate() {
+                    let (Some(m), Some(node)) = (&b.mcu, &node) else { continue };
+                    let now = stamp(mcu_block::watched(m));
+                    let fresh = now.iter().filter_map(|(_, t)| t.as_ref()).any(|(t, _)| t.elapsed().is_ok_and(|a| a.as_millis() < 300));
+                    if now == stamps[k] || fresh {
+                        continue;
+                    }
+                    let what: Vec<String> = now.iter().filter(|f| !stamps[k].contains(f)).map(|(f, _)| f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
+                    stamps[k] = now;
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
+                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
+                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| McuStepper::start(inst, m, &fw, node, id, s.time()));
+                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    match restarted {
+                        Ok(new) => {
+                            let mut old = std::mem::replace(chip, new);
+                            hear(&mut said, &mut said_n, inst, old.finish());
+                            said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
+                        }
+                        Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
+                    }
                 }
             }
             let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());

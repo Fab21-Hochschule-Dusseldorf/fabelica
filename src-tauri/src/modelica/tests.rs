@@ -1881,7 +1881,7 @@ fn mcu_downloads_are_the_published_ones() {
 /// one; a very long one is cut where a character ends, not inside one.
 #[test]
 fn an_mcu_block_s_lines_are_read_as_printed() {
-    let long = "ä".repeat(1500); // (3000 bytes: cut at 2000, a character boundary)
+    let long = "€".repeat(1000); // (3000 bytes of 3: 2000 falls inside one, cut before it)
     let bytes = format!("eins\r\nzwei\ndrei\r\r\n{long}\nletzte ohne Ende");
     let to = Mutex::new(vec![]);
     mcu_block::read_lines(bytes.as_bytes(), &to);
@@ -1974,6 +1974,64 @@ fn an_mcu_block_runs_a_micropython_program() {
     assert!((at(0.2) - 1.0).abs() < 0.01 && (at(0.39) - 2.0).abs() < 0.01, "{} {} {log:?}", at(0.2), at(0.39));
     // (what it prints, in the log as printed: UTF-8, and a line that begins as the raw REPL's frame)
     assert!(log.iter().any(|l| l == "c: Regler: 25 °C OK"), "{log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A MicroPython program in a folder of its own with a module beside it: the module goes onto
+/// the chip's file system first, `import pid` finds it, and a traceback names both files as the
+/// diagram's folder has them (a link in the window's log).
+#[test]
+fn an_mcu_block_s_program_imports_its_modules() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_s_program_imports_its_modules: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-mod-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    // (a module longer than a piece the raw REPL takes at once)
+    let pad: String = (0..40).map(|k| format!("# line {k} of a module longer than one piece of 1 KB, as written to the chip\n")).collect();
+    std::fs::write(dir.join("src/pid.py"), format!("def u(e):\n    return 0.5 * e\n\ndef fail():\n    raise ValueError('kaputt')\n{pad}")).unwrap();
+    std::fs::write(dir.join("src/regler.py"), "import pid\nprint('u', pid.u(4))\npid.fail()\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "src/regler.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend M;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: u 2.0", "c:   File \"src/regler.py\", line 3, in <module>", "c:   File \"src/pid.py\", line 5, in fail", "c: ValueError: kaputt"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A program saved while its run goes on (as from VS Code): the chip restarts with it, the
+/// plant going on from where it is; said in the log. Paced at 1: the save comes after a second.
+#[test]
+fn an_mcu_block_restarts_when_its_program_is_saved() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_restarts_when_its_program_is_saved: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (the setpoint, mV: 1000, then saved as 2000)
+    let program = |sp: u32| format!("from machine import ADC, PWM, Pin, Timer\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\nprint('setpoint', {sp})\ndef cycle(t):\n    global integ\n    e = {sp} - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n");
+    std::fs::write(dir.join("regler.py"), program(1000)).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Saved\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Saved;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let before = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
+    std::fs::write(dir.join("regler.py"), program(2000)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    stop_run(st.id);
+    let ticks: Vec<Tick> = seen.iter().collect();
+    let log: Vec<String> = ticks.iter().flat_map(|t| t.log.clone()).collect();
+    let after = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
+    assert!((before - 1.0).abs() < 0.02 && (after - 2.0).abs() < 0.02, "{before} {after} {log:?}");
+    assert!(log.iter().any(|l| l.starts_with("c: regler.py changed: its chip restarted at ")), "{log:?}");
+    assert!(log.iter().filter(|l| l.starts_with("c: setpoint")).count() == 2, "{log:?}");
+    assert!(ticks.last().is_some_and(|t| t.done && t.error.is_none()), "{:?}", ticks.last());
     std::fs::remove_dir_all(dir).ok();
 }
 

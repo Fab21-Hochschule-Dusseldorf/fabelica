@@ -67,11 +67,23 @@ A C firmware needs no `main`: `"firmware": "ctrl.uf2"`, the `.uf2` the pico-sdk 
 1. In the diagram, in **Design**, open the Library panel's **This folder**, or type the block's name in the Component Library, and place it. Its symbol is a box marked *RP2350*: the input pins on the left, the output pins on the right.
 2. Connect them with signal connections, like any analog input and output: a PWM output into the plant's actuator, a sensor's voltage into an ADC pin.
 3. Set the diagram's **Interval** to a few PWM periods or more (20 kHz: 0.1 ms), so that a step's mean is a steady value.
-4. Run, in **Simulate** or **Real time**. The chip starts from power-on with the run; MicroPython takes some 20 ms to start the program.
+4. Run, in **Simulate** or **Real time**. The chip starts from power-on with the run; MicroPython takes some 20 ms to start the program, some 100 ms with modules beside it.
 
 What the chip says goes to the run's **Log**, line by line with the block's name: the program's `print`s, its errors with their traceback (naming the program's file), and a C firmware's `printf` over UART0 (`pico_enable_stdio_uart`; over USB it does not show yet). A `.mcu.json` that cannot be read, a pin that is none, a firmware for another chip: the run says so as it starts. The first 5000 lines are shown.
 
 A firmware that waits for its timer between its cycles, as the program above does, runs many times faster than real time when unpaced and keeps real time in **Real time**. One that loops without waiting runs at about half real time.
+
+## Develop in VS Code
+
+The diagram's folder is the program's project: open it in VS Code and keep the diagram running in fabelica's **Real time** beside it.
+
+- **Edit and save.** When the program, a module beside it or the firmware it names is saved while the run goes on, the chip restarts with it from power-on, as after the board's reset; the plant goes on from where it is. The log says *regler.py changed: its chip restarted at 12.3 s*. A file still being written is waited for; one the chip cannot start with (a firmware for another chip, say) is said, and the chip before goes on.
+- **Modules.** The other `.py` files in the program's folder go onto the chip's file system before the program runs, as `mpremote cp` puts them: `import pid` finds `pid.py` beside `regler.py`, as on the board. Files in subfolders do not.
+- **Errors.** A traceback in the log names the files as the folder has them; click `File "pid.py", line 5` and VS Code opens that line.
+- **Completion.** The MicroPico extension (or Raspberry Pi's *Raspberry Pi Pico* extension, which brings it) completes `machine`, `time` and the rest: its command *Configure project* sets up the folder.
+- **C.** The *Raspberry Pi Pico* extension builds the firmware, `build/ctrl.uf2` say: name that in `"firmware"`, and each build restarts the chip with it.
+
+The same program then goes onto the board unchanged, with MicroPico's *Upload project to Pico*.
 
 ## Network
 

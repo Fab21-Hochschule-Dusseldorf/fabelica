@@ -4,8 +4,11 @@
 //! `<Class>.mcu.json` in the diagram's folder names the chip, the firmware and the pins:
 //! `{"chip": "rp2350", "firmware": "ctrl.uf2", "in": ["GP26"], "out": ["GP4", "GP5"]}` (the
 //! firmware beside it, `<Class>.uf2` if not named). With MicroPython, `"main": "regler.py"` is the
-//! program: run over the USB REPL once it boots, as `mpremote run` does; MicroPython's official
-//! build is the firmware where none is named (or `"firmware": "micropython"`).
+//! program: run over the USB REPL once it boots, as `mpremote run` does, the other `.py` files of
+//! its folder written to the chip's file system first ([`modules`]); MicroPython's official build
+//! is the firmware where none is named (or `"firmware": "micropython"`). A run restarts a chip
+//! whose program, modules or firmware are saved meanwhile ([`watched`], run.rs), and its log
+//! names a traceback's files as the folder has them.
 //! An input is the voltage on its pin, held over the model's step: an ADC pin's (GP26-GP29)
 //! converted, any other's a logic level (above VDD/2 high). An output is its pin's mean voltage
 //! over the step: a PWM's duty times VDD.
@@ -46,6 +49,37 @@ pub struct McuSpec {
     /// what is wrong with its `.mcu.json`: said when a run starts (the block is listed all the
     /// same, so that it is not just missing)
     pub error: Option<String>,
+    /// the folder of its `.mcu.json`, which its paths are relative to
+    pub dir: std::path::PathBuf,
+}
+
+/// The modules beside a MicroPython program, put on the chip's file system before it runs (as
+/// `mpremote cp` would): the other `.py` files of its folder, at the file system's top, so that
+/// `import pid` finds `pid.py` as on the board. At most 512 KB in all, the rest left off.
+// ponytail: a folder's own files only, no packages (subfolders)
+pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
+    let Some(main) = &m.script else { return vec![] };
+    let mut found: Vec<std::path::PathBuf> = main.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py"))
+        .collect();
+    found.sort();
+    let mut total = 0;
+    found.retain(|p| {
+        total += std::fs::metadata(p).map_or(0, |m| m.len());
+        total <= 512 * 1024
+    });
+    found
+}
+
+/// What a running block's chip is restarted for when it changes (saved from an editor): its
+/// program, the modules beside it, the firmware it names.
+pub(super) fn watched(m: &McuSpec) -> Vec<std::path::PathBuf> {
+    m.script.iter().cloned().chain(modules(m)).chain(m.firmware.iter().cloned()).collect()
+}
+
+/// `path` as the run's log names it: relative to the block's folder where it is in it, with `/`.
+fn shown(m: &McuSpec, path: &std::path::Path) -> String {
+    path.strip_prefix(&m.dir).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
 /// `<Class>.mcu.json` as a block: its connectors the pins' names (`GP26`). One that cannot be
@@ -110,7 +144,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         path: path.to_path_buf(),
         ins: ins.iter().map(name).collect(),
         outs: outs.iter().map(name).collect(),
-        mcu: Some(McuSpec { chip, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")) }),
+        mcu: Some(McuSpec { chip, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf() }),
     })
 }
 
@@ -179,8 +213,11 @@ pub(super) struct McuStepper {
     reader: Option<std::thread::JoinHandle<()>>,
     /// the firmware it runs (MicroPython's: the one downloaded)
     pub(super) firmware: std::path::PathBuf,
-    /// its program's file name, which a traceback names as the raw REPL's `<stdin>`
-    program: Option<String>,
+    /// the files a traceback names as the chip has them (the program as the raw REPL's `<stdin>`,
+    /// a module by its name), and as the log is to name them (relative to the block's folder)
+    files: Vec<(String, String)>,
+    /// the model's time at its power-on: its steps' times are since then
+    pub(super) born: f64,
 }
 
 /// What keeps a firmware file from running on the RP2350's Arm cores, if anything: the emulator
@@ -254,12 +291,21 @@ pub(super) fn node(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String>
     let (_, _, file, sum) = NODE_BUILDS.iter().find(|b| b.0 == std::env::consts::OS && b.1 == std::env::consts::ARCH)
         .ok_or_else(|| format!("an MCU block's emulator needs Node.js 18 or later, and nodejs.org has no build for this computer ({} {}): name one in FABELICA_NODE", std::env::consts::OS, std::env::consts::ARCH))?;
     let ours = app_data().join(format!("node-{NODE_VERSION}")).join(NODE_EXE);
-    // (one that does not run, cut short by a power cut or emptied by a virus scanner: fetched again)
+    // (one that does not run: damaged, cut short by a power cut or emptied by a virus scanner,
+    // fetched again; whole, it is a build this computer's system does not run, said, not fetched
+    // again each run)
+    let foreign = || format!("the Node.js fabelica downloaded ({NODE_VERSION}) does not run on this computer's system: install a Node.js of 18 or later that does (nodejs.org), or name one in FABELICA_NODE");
     if ours.is_file() && !usable(&ours) {
+        if intact(&ours) {
+            return Err(foreign());
+        }
         _ = std::fs::remove_file(&ours);
     }
     fetched(&format!("https://nodejs.org/dist/{NODE_VERSION}/{file}"), sum, &ours, downloading)
         .map_err(|e| format!("an MCU block's emulator needs Node.js 18 or later; this computer has none of those, and its download failed ({e}): install it from nodejs.org, or name one in FABELICA_NODE"))?;
+    if !usable(&ours) {
+        return Err(foreign());
+    }
     Ok(ours)
 }
 
@@ -318,8 +364,16 @@ pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &
     install(&bytes, url.rsplit('/').next().unwrap_or(url), sum, to)
 }
 
+/// Whether an installed download is as it was installed: its SHA-256 the one [`install`] noted.
+fn intact(file: &std::path::Path) -> bool {
+    use sha2::Digest;
+    let noted = std::fs::read_to_string(file.with_extension("sha256")).unwrap_or_default();
+    std::fs::read(file).is_ok_and(|b| sha2::Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>() == noted.trim())
+}
+
 /// A download (`file`: its name; a .tar.gz: Node.js's, of which its `bin/node` is taken) installed
-/// as `to`, if its SHA-256 is `sum`: written aside and renamed, never half there.
+/// as `to`, if its SHA-256 is `sum`: written aside and renamed, never half there; what it installed
+/// noted beside it (`.sha256`, [`intact`]).
 pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path) -> Result<(), String> {
     use sha2::Digest;
     let got: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
@@ -331,6 +385,7 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
     let part = dir.join(format!(".{file}.part{}", std::process::id()));
     let written = if file.ends_with(".tar.gz") {
         let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+        tar.set_preserve_mtime(false); // (written now: no stale part to another's cleanup)
         let mut found = false;
         for e in tar.entries().map_err(|e| e.to_string())? {
             let mut e = e.map_err(|e| e.to_string())?;
@@ -357,7 +412,13 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
         }
         unreachable!()
     };
-    let done = written.and_then(|()| rename());
+    // (the file's own SHA-256 noted, for a check of it that needs no download)
+    let noted = written.and_then(|()| {
+        use sha2::Digest;
+        let b = std::fs::read(&part).map_err(|e| e.to_string())?;
+        std::fs::write(to.with_extension("sha256"), sha2::Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>()).map_err(|e| e.to_string())
+    });
+    let done = noted.and_then(|()| rename());
     _ = std::fs::remove_file(&part);
     done
 }
@@ -365,7 +426,7 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
 impl McuStepper {
     /// The block `inst`'s chip of run `run`, from power-on, running `firmware` ([`check`]) in
     /// `node` ([`node`]).
-    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64) -> Result<McuStepper, String> {
+    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64) -> Result<McuStepper, String> {
         // (the bridge, its network module and the emulator as files, so the one requires the
         // others: in the user's own data folder, not a temporary one other users share; each
         // written where it is not as this build has it, aside and renamed: blocks starting at once
@@ -387,7 +448,7 @@ impl McuStepper {
         // (no console window on Windows, as git's; no NODE_OPTIONS of the user's, a debugger's
         // --inspect-brk would hold it before it answers)
         let mut child = crate::git::command(&node.to_string_lossy())
-            .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-"))
+            .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
             .env_remove("NODE_OPTIONS")
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
@@ -396,8 +457,10 @@ impl McuStepper {
         CHIPS.lock().unwrap_or_else(|e| e.into_inner()).push((run, child.clone()));
         let said = Arc::new(Mutex::new(vec![]));
         let reader = { let to = said.clone(); std::thread::spawn(move || read_lines(err, &to)) };
-        let program = m.script.as_ref().and_then(|s| s.file_name()).map(|f| f.to_string_lossy().into_owned());
-        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), program };
+        let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
+            .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
+            .collect();
+        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born };
         match me.line().map_err(|e| format!("MCU block {inst}: {e}"))?.as_str() {
             "ready" => Ok(me),
             other => Err(format!("MCU block {inst}: the emulator did not start ({other})")),
@@ -423,8 +486,14 @@ impl McuStepper {
     /// What the chip and its emulator said since the last call, line by line.
     pub(super) fn said(&mut self) -> Vec<String> {
         let mut said = std::mem::take(&mut *self.said.lock().unwrap_or_else(|e| e.into_inner()));
-        if let Some(p) = &self.program {
-            said.iter_mut().filter(|l| l.contains("File \"<stdin>\"")).for_each(|l| *l = l.replace("File \"<stdin>\"", &format!("File \"{p}\"")));
+        for l in said.iter_mut().filter(|l| l.contains("File \"")) {
+            for (chip, host) in &self.files {
+                for name in [format!("File \"{chip}\""), format!("File \"/{chip}\"")] {
+                    if l.contains(&name) {
+                        *l = l.replace(&name, &format!("File \"{host}\""));
+                    }
+                }
+            }
         }
         said
     }

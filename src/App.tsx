@@ -1082,6 +1082,23 @@ function setTyped(name: string, el: HTMLInputElement) {
   moSet(name, Number(text));
 }
 
+/** A log line, a traceback's `File "regler.py", line 12` in it a link: the file (beside the
+ *  diagram, or where its path says) at that line in the editor (VS Code). */
+function SourceLink({ line }: { line: string }) {
+  const path = useS((s) => s.path);
+  const m = /File "([^"<>]+)", line (\d+)/.exec(line);
+  if (!m) return <>{line}</>;
+  const file = /^([a-zA-Z]:)?[\\/]/.test(m[1]) ? m[1] : `${dirOf(path) ?? ""}/${m[1]}`;
+  const open = () => void invoke("open_source", { path: file, line: Number(m[2]) }).catch((e) => void message(String(e), { title: "fabelica" }));
+  return (
+    <>
+      {line.slice(0, m.index)}
+      <button type="button" title="Open in the editor (VS Code)" onClick={open} className="underline underline-offset-2 hover:text-text-strong">{m[0]}</button>
+      {line.slice(m.index + m[0].length)}
+    </>
+  );
+}
+
 /** The run's simulated time (and its overruns): its own, re-drawn with every tick. */
 function MoClock() {
   const [t, overruns] = useS(useShallow((s) => [s.mo?.t, s.mo?.overruns ?? 0]));
@@ -1222,7 +1239,7 @@ function BottomPanel() {
       <div data-selectable className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs leading-[18px] select-text">
         {panel === "log" && <CheckLog />}
         {panel === "log" && (sim?.log.length
-          ? sim.log.map((l, i) => <div key={i} className={cn("whitespace-pre-wrap", /^warning\[[A-Z]+\d+\]/.test(l) ? "text-status-warning" : /error|fatal|singular/i.test(l) ? "text-status-danger" : /warning/i.test(l) ? "text-status-warning" : "text-text-secondary")}>{l}</div>)
+          ? sim.log.map((l, i) => <div key={i} className={cn("whitespace-pre-wrap", /^warning\[[A-Z]+\d+\]/.test(l) ? "text-status-warning" : /error|fatal|singular/i.test(l) ? "text-status-danger" : /warning/i.test(l) ? "text-status-warning" : "text-text-secondary")}><SourceLink line={l} /></div>)
           : <div className="text-text-tertiary">No simulation output yet.</div>)}
         {panel === "problems" && <ProblemsPanel />}
         {panel === "history" && <History />}

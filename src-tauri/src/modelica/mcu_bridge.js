@@ -1,20 +1,30 @@
 // fabelica's MCU block engine (mcu_block.rs): an RP2350 in rp2350js, stepped on a line protocol.
-//   node mcu_bridge.js <rp2350js.cjs | rp2350js's dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|->
+//   node mcu_bridge.js <rp2350js.cjs | rp2350js's dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|-> [module.py...]
 // pins: GPIO numbers, comma-separated, "-" for none. It answers "ready", then each line
 //   step <t_ns> <v_in...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
 // pins' mean voltages over the step. UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
-// prompt and runs the script over the raw REPL, as `mpremote run` does; what it prints goes
-// to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
+// prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
+// script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
 // (an error ends it with one line, its message and where: fabelica's log shows its last words)
 // (what the chip said before it, written out first and at once: process.exit drops what waits)
 let said = [];
+// (its last 4 KB and the error: written whole, stderr being a pipe that may take a part at a time)
 process.on('uncaughtException', (e) => {
   const where = String((e && e.stack) || '').split('\n').find((l) => /^\s+at /.test(l));
-  require('fs').writeSync(2, Buffer.concat([Buffer.from(said), Buffer.from(`\n${(e && e.message) || e}${where ? ` (${where.trim()})` : ''}\n`)]));
+  const out = Buffer.concat([Buffer.from(said.slice(-4096)), Buffer.from(`\n${(e && e.message) || e}${where ? ` (${where.trim()})` : ''}\n`)]);
+  for (let at = 0, tries = 0; at < out.length && tries < 1000; ) {
+    try {
+      at += require('fs').writeSync(2, out, at);
+    } catch (err) {
+      if (err.code !== 'EAGAIN') break;
+      tries++;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); // (2 ms for the reader)
+    }
+  }
   process.exit(1);
 });
 if (Number(process.versions.node.split('.')[0]) < 18) {
@@ -77,9 +87,21 @@ const send = (bytes) => {
   pump();
 };
 let ran = !script; // (the program sent to the REPL: a firmware without one never says so)
-// With a program: boot, until MicroPython's prompt ">>> "; raw, until the raw REPL's ">"; run:
-// its output said, without the raw REPL's frame: "OK" before it, \x04 after it and after an
-// exception's text, then the prompt ">".
+// what the raw REPL runs before the program: each module written to the file system's top, in
+// pieces of 1 KB (a raw REPL command is held whole in the chip's heap)
+const uploads = [];
+for (const m of args.slice(6)) {
+  const name = JSON.stringify(require('path').basename(m));
+  const data = require('fs').readFileSync(m);
+  for (let o = 0; o === 0 || o < data.length; o += 1024) {
+    const piece = data.subarray(o, o + 1024).toString('hex');
+    uploads.push({ name, code: Buffer.from(`f=open(${name},'${o ? 'ab' : 'wb'}')\nf.write(bytes.fromhex('${piece}'))\nf.close()\n`) });
+  }
+}
+// With a program: boot, until MicroPython's prompt ">>> "; raw, until the raw REPL's ">";
+// upload, each module's piece run until its frame ends (\x04, its error, \x04, ">"); run: the
+// program's output said, without the raw REPL's frame: "OK" before it, \x04 after it and after
+// an exception's text, then the prompt ">".
 let state = script ? 'boot' : 'run';
 let seen = '';
 let ok = script ? 2 : 0; // (the bytes of "OK" still to drop)
@@ -102,11 +124,30 @@ cdc.onSerialData = (value, length) => {
     state = 'raw';
     send([1]); // Ctrl-A: raw REPL
   } else if (state === 'raw' && seen.includes('CTRL-B to exit\r\n>')) {
+    seen = '';
+    next();
+  } else if (state === 'upload') {
+    const done = /\x04([\s\S]*)\x04>/.exec(seen);
+    if (!done) return;
+    seen = '';
+    if (done[1].trim()) said.push(...Buffer.from(`${current} not written to the chip: ${done[1].trim()}\n`, 'latin1'));
+    next();
+  }
+};
+let current = '';
+// the next module's piece, or the program, sent to the raw REPL and run (Ctrl-D)
+const next = () => {
+  const up = uploads.shift();
+  if (up) {
+    state = 'upload';
+    current = up.name;
+    send(up.code);
+  } else {
     state = 'run';
     ran = true;
-    send(require('fs').readFileSync(script)); // the program,
-    send([4]); // Ctrl-D: run it
+    send(require('fs').readFileSync(script));
   }
+  send([4]);
 };
 // each out pin: its level, since when, and its time high in the step so far (ns)
 const level = outs.map((p) => (mcu.gpio[p].value === 1 ? 1 : 0));
@@ -141,9 +182,13 @@ require('readline')
       since[k] = from;
     });
     const target = Number(w[1]);
+    // (the network's timeouts each millisecond of the chip's: a resend does not wait for a long
+    // step's end)
+    let tickAt = mcu.clock.nanos + 1e6;
     while (mcu.clock.nanos < target) {
-      if (!idleSkip(target)) mcu.step();
+      if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
       if (head < pending.length) pump();
+      if (vnet && mcu.clock.nanos >= tickAt) (tickAt = mcu.clock.nanos + 1e6), vnet.tick();
     }
     if (vnet) vnet.tick();
     if (!ran && mcu.clock.nanos > 2e9) {

@@ -2458,6 +2458,30 @@ fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
     }
 }
 
+/// A program's file at a line, from a traceback in the run's log (an MCU block's MicroPython):
+/// in the editor that takes `vscode://` links, VS Code as the course has it; on a Mac without
+/// one, the file as the system opens it.
+#[tauri::command]
+fn open_source(path: String, line: u32) -> Result<(), String> {
+    let file = std::fs::canonicalize(&path).map_err(|e| format!("{path}: {e}"))?;
+    if !file.is_file() {
+        return Err(format!("{path}: no file"));
+    }
+    // (a path as a URL's: /, \ as /, Windows' \\?\ gone, the rest percent-encoded)
+    let text = file.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text);
+    let enc: String = text.trim_start_matches('/').bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let url = format!("vscode://file/{enc}:{line}");
+    let opened = if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(&url).status().is_ok_and(|s| s.success()) || std::process::Command::new("open").arg(&file).status().is_ok_and(|s| s.success())
+    } else if cfg!(windows) {
+        git::command("cmd").args(["/c", "start", ""]).arg(&url).status().is_ok_and(|s| s.success())
+    } else {
+        std::process::Command::new("xdg-open").arg(&url).status().is_ok_and(|s| s.success())
+    };
+    if opened { Ok(()) } else { Err(format!("{}: no editor opened it", file.display())) }
+}
+
 /// The manual (docs/, built by MkDocs) in the browser, offline: a release brings it as
 /// Resources/manual (scripts/macos-release.sh), a dev build reads the source tree's site/.
 /// `page`: one of its pages (`how-to/learn-a-controller.html`), else its start.
@@ -2923,7 +2947,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed
