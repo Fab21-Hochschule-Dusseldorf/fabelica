@@ -20,6 +20,7 @@ before it:
 | `modelica/syntax.rs` | the text read: tokens, annotation values, placements, statements (no file, no state) |
 | `modelica/diagram.rs` | a diagram loaded as items and written back; its name, scope, experiment |
 | `modelica/spice_block.rs` | a schematic as a block in a diagram |
+| `modelica/mcu_block.rs` | a microcontroller's firmware as a block in a diagram (`mcu_bridge.js`: its emulator) |
 | `modelica/molib.rs` | library classes: symbols from Icon annotations, `MoLib` (find, resolve, members, units) |
 | `modelica/edit.rs` | the icon editor, subsystems, the experiment's edits |
 | `modelica/prepare.rs` | signals, lint, open inputs, forcing, and the text the compiler gets (`Prepared`) |
@@ -330,6 +331,24 @@ mark the parts they name. Open fluid ports are warnings.
 7. ✅ Co-simulation: a SPICE schematic with port labels is a block in a diagram, stepped by
    ngspice with the model (signals in and out; several blocks as subcircuits of one deck). Open:
    electrical connectors across the solvers.
+8. ⏳ MCU blocks (spike, branch `mcu-block`): `<Class>.mcu.json` in the diagram's folder (chip,
+   firmware, pins; with MicroPython as the firmware, `main`: the program, run over the USB REPL
+   as `mpremote run` does) is a block whose firmware runs in an emulator of its chip, stepped with
+   the model as a SPICE block is (the same stub, `spice__` signals and exchange). An input is the
+   voltage on its pin, held over the step (ADC pins GP26-GP29 converted, others a logic level),
+   an output its pin's mean voltage over the step. The RP2350's Arm core runs in rp2350js (with
+   fabelica-uC's fixes: its double coprocessor, FP context, `blx lr`, UMAAL, the QSPI flash's
+   command framing, ...) in a node process of its own (`FABELICA_RP2350JS`, `FABELICA_NODE`);
+   UART0 and the program's prints go to stderr. While both cores sleep (WFI/WFE, no PIO running)
+   the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
+   bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
+   overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),
+   a busy loop without a sleep does not (0.6). `"network": "nat"`: a Pico 2 W's WiFi
+   (rp2350js's CYW43 model) on a user-mode network (`mcu_net.js`, as QEMU's slirp: DHCP gives it
+   10.0.2.15, 10.0.2.2 is this computer, TCP and UDP on its sockets; answers in real time, so a
+   run with it belongs to the paced mode). Open: inbound connections, a closed deterministic
+   network in fabelica (smoltcp) with its OPC UA server as a peer, edges to a SPICE block's PWM source,
+   snapshots of the chip (rp2350js serializes), node bundled or rp2350js's C build.
 
 Solvers: a run takes the explicit solver (rk, the fastest) unless its model's experiment asks
 for another, `experiment(__fabelica_solver = "bdf")` (or "auto"), set in the model's

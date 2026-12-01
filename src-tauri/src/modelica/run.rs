@@ -209,6 +209,9 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             break;
         }
     }
+    // (the MCU blocks: their chips' emulators step them, not ngspice; their outputs 0 until then)
+    let (mcus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.mcu.is_some());
+    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
     // (all blocks in one deck: ngspice holds one circuit)
     let cosim = if placed.is_empty() { None } else { Some((cosim_deck(&placed, dt, if endless { f64::MAX } else { stop + dt })?, placed)) };
     if let Some(f) = from.as_ref().filter(|f| !endless && f.t >= stop) {
@@ -292,7 +295,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the switches and values that force signals by hand: off, 0)
         inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
         // (a block's outputs: 0 until ngspice has stepped)
-        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
+        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).chain(mcu_outs).collect();
         // (the session is made here: it stays on this thread)
         let roots = roots_with_library(&root, &libs);
         // (what rumoca warned of, compiling and building the simulation: said in the run's log)
@@ -363,6 +366,18 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             live.done.store(true, Ordering::SeqCst);
             return;
         }
+        // (the MCU blocks' chips, each in its emulator's process, from power-on)
+        let mut chips = vec![];
+        for (inst, b) in &mcus {
+            match b.mcu.as_ref().map(|m| McuStepper::start(inst, m)) {
+                Some(Ok(c)) => chips.push((inst, b, c)),
+                Some(Err(e)) => {
+                    live.done.store(true, Ordering::SeqCst);
+                    return void(ready.send(Err(e)));
+                }
+                None => {}
+            }
+        }
         // (the inputs too, where the solver does not list them: a snapshot holds them)
         let mut names: Vec<String> = s.variable_names().to_vec();
         let extra: Vec<String> = inputs.iter().map(|i| i.0.clone()).filter(|n| !names.contains(n)).collect();
@@ -395,6 +410,10 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             run.push((owner, rec));
         }
         let mut log = vec![format!("rumoca: {name}, {} variables, steps of {} s{}", names.len(), num(dt), if endless { " until stopped".into() } else { format!(" to {} s", num(stop)) })];
+        for (inst, b, _) in &chips {
+            let fw = b.mcu.as_ref().map_or(String::new(), |m| m.firmware.display().to_string());
+            log.push(format!("MCU block {inst}: {fw} on rp2350js{}", if t0 > t_start { ", from power-on at the snapshot's time" } else { "" }));
+        }
         // (each once: a session made again after a refused start value warns again)
         for w in warned.drain(..).chain(rumoca_sim::take_warnings()) {
             if !log.contains(&w) {
@@ -476,6 +495,21 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 // (ngspice's part of the step done: the model's under way)
                 if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     b.2 = None;
+                }
+            }
+            // the MCU blocks over this step, as the SPICE blocks: their pins' inputs the model's
+            // values at its start, their outputs (mean pin voltages) the model's inputs for it
+            for (inst, b, chip) in chips.iter_mut() {
+                let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
+                match chip.step(((to - t0) * 1e9).round() as u64, &ins) {
+                    Ok(outs) => {
+                        for (p, v) in b.outs.iter().zip(outs) {
+                            if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
+                                error = Some(format!("MCU block {inst}.{p}: {e}"));
+                            }
+                        }
+                    }
+                    Err(e) => error = Some(format!("MCU block {inst} stopped at {} s: {e}", num(s.time()))),
                 }
             }
             if error.is_some() {

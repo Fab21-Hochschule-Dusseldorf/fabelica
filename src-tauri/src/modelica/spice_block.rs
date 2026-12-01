@@ -12,6 +12,8 @@ pub struct SpiceBlock {
     pub path: std::path::PathBuf,
     pub ins: Vec<String>,
     pub outs: Vec<String>,
+    /// an MCU block (mcu_block.rs: `<Class>.mcu.json`), stepped by its chip's emulator, not ngspice
+    pub mcu: Option<McuSpec>,
 }
 
 
@@ -26,7 +28,8 @@ impl SpiceBlock {
     /// co-simulation feeds (`<out>_spice`).
     pub(super) fn stub(&self) -> String {
         let y = |k: usize, n: usize| 20 * (n as i32 - 1) - 40 * k as i32;
-        let mut s = format!("model {} \"SPICE block {}.asc\"\n", self.class, self.class);
+        let kind = self.mcu.as_ref().map_or("SPICE".to_string(), |m| m.chip.to_uppercase());
+        let mut s = format!("model {} \"{kind} block {}\"\n", self.class, self.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()));
         let mut texts = String::new();
         for (k, p) in self.ins.iter().enumerate() {
             let y = y(k, self.ins.len());
@@ -42,7 +45,7 @@ impl SpiceBlock {
         for p in &self.outs {
             s += &format!("  {} = {p}_spice;\n", port_name(p));
         }
-        s + &format!("  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{138, 90, 43}}, fillColor = {{251, 246, 239}}, fillPattern = FillPattern.Solid, lineThickness = 0.5), Text(extent = {{{{-150, 150}}, {{150, 110}}}}, textString = \"%name\"), Text(extent = {{{{-90, -60}}, {{90, -95}}}}, textString = \"SPICE\", textColor = {{138, 90, 43}}){texts}}}));\nend {};\n", self.class)
+        s + &format!("  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{138, 90, 43}}, fillColor = {{251, 246, 239}}, fillPattern = FillPattern.Solid, lineThickness = 0.5), Text(extent = {{{{-150, 150}}, {{150, 110}}}}, textString = \"%name\"), Text(extent = {{{{-90, -60}}, {{90, -95}}}}, textString = \"{kind}\", textColor = {{138, 90, 43}}){texts}}}));\nend {};\n", self.class)
     }
 
     /// The deck ngspice steps: the schematic's netlist with a source per input and a transient
@@ -110,7 +113,7 @@ pub(super) fn cosim_deck(placed: &[(String, SpiceBlock)], dt: f64, horizon: f64)
 /// name a Modelica class can have.
 pub fn spice_blocks(dir: Option<&std::path::Path>) -> Vec<SpiceBlock> {
     let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
-    let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc"))).filter_map(|p| spice_block(&p)).collect();
+    let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter_map(|p| if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc")) { spice_block(&p) } else { read_mcu(&p) }).collect();
     out.sort_by(|a, b| a.class.cmp(&b.class));
     out
 }
@@ -154,5 +157,5 @@ fn read_block(path: &std::path::Path) -> Option<SpiceBlock> {
     let mut seen = std::collections::HashSet::new();
     ins.retain(|p| seen.insert(p.clone()));
     outs.retain(|p| seen.insert(p.clone()));
-    (!ins.is_empty() || !outs.is_empty()).then(|| SpiceBlock { class, path: path.to_path_buf(), ins, outs })
+    (!ins.is_empty() || !outs.is_empty()).then(|| SpiceBlock { class, path: path.to_path_buf(), ins, outs, mcu: None })
 }
