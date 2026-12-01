@@ -356,7 +356,10 @@ mark the parts they name. Open fluid ports are warnings.
    (rp2350js's CYW43 model) on a user-mode network (`mcu_net.js`, as QEMU's slirp: DHCP gives it
    10.0.2.15, 10.0.2.2 is this computer, TCP and UDP on its sockets; answers in real time, so a
    run with it belongs to the paced mode). Open: inbound connections, a closed deterministic
-   network in fabelica (smoltcp) with its OPC UA server as a peer, edges to a SPICE block's PWM source,
+   network in fabelica (smoltcp) with its OPC UA server as a peer, a chip's pins in a SPICE block for timing in microseconds (an output a 0/3.3 V source with its
+   drive's resistance switched at the step's edges, PWL; an input high-impedance with its
+   thresholds or the ADC; ngspice in small steps, its node's edges back to the chip a step later:
+   servo pulses, an HC-SR04's echo, RC filters, a relay coil's flyback),
    snapshots of the chip (rp2350js serializes), node bundled or rp2350js's C build.
 
 Solvers: a run takes the explicit solver (rk, the fastest) unless its model's experiment asks
