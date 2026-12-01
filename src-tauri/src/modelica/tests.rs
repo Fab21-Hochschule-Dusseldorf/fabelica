@@ -2471,6 +2471,11 @@ fn an_mtp_says_what_makes_no_pea() {
     assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaServParam", "A")], &[("S.Procedures[1]", "P.Service")]).contains("A: its Owner is open"));
     assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaView", "V"), ("AnaProcessValueOut", "O")], &[("S.Procedures[1]", "P.Service"), ("S.Configuration", "O.Owner")]).contains("O: a AnaProcessValueOut is a procedure's value"));
     assert!(pea(&[("Service", "S")], &[]).contains("S: a service without a procedure"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P")], &[("S.Procedures[0]", "P.Service")]).contains("S.Procedures[0]: its elements are Procedures[1] and on"));
+    // (SelfCompleting as an expression: not known, said; as false: a continuous procedure)
+    let with = |m: &str| mtp::pea_of(&format!("model P\n{}{}equation\n  connect(S.Procedures[1], P.Service);\nend P;\n", blk("Service", "S"), blk("Procedure", "P").replace(" P annotation", &format!(" P({m}) annotation"))), None, &[]);
+    assert!(with("SelfCompleting = 1 > 0").err().unwrap_or_default().contains("P.SelfCompleting: true or false, please"));
+    assert!(!with("SelfCompleting = false").unwrap().services[0].procedures[0].self_completing && with("Ts = 0.1").unwrap().services[0].procedures[0].self_completing);
     // (said in the problems, at its part; DosingPEA none)
     let src = format!("model P\n{}{}equation\nend P;\n", blk("Service", "S"), blk("Procedure", "P"));
     let found = lint_items(&load(&src), None, &[]);

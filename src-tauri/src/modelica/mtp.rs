@@ -230,16 +230,25 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let procs = ends(set, "Procedure", "Service");
         for (svc, id) in ends(set, "Service", "Procedures") {
             let id = id.ok_or_else(|| format!("{svc}.Procedures: connect each procedure to its own element, Procedures[i], i its ProcedureID"))?;
+            // (Modelica's arrays from 1: a ProcedureID 0 would be no procedure the service can run)
+            if id == 0 {
+                return Err(format!("{svc}.Procedures[0]: its elements are Procedures[1] and on, each a ProcedureID"));
+            }
             let s = services.iter_mut().find(|s| s.name == svc).unwrap();
             for (p, _) in &procs {
                 if s.procedures.iter().any(|q| q.id == id) {
                     return Err(format!("{svc}.Procedures[{id}]: two procedures on one ProcedureID"));
                 }
-                let mods = items.iter().find_map(|it| match it {
-                    Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == p) => attrs.get("Modifiers").cloned(),
+                let (sym, mods) = items.iter().find_map(|it| match it {
+                    Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == p) => Some((sym.clone(), attrs.get("Modifiers").cloned().unwrap_or_default())),
                     _ => None,
                 }).unwrap_or_default();
-                let self_completing = !mods.replace(' ', "").contains("SelfCompleting=false");
+                // (as given, else its class's: the MTP says it, IsSelfCompleting, so it must be known)
+                let self_completing = match Params::of(&lib, &scope, &sym, &mods).value("SelfCompleting").as_deref() {
+                    Some("true") => true,
+                    Some("false") => false,
+                    v => return Err(format!("{p}.SelfCompleting: true or false, please{}: the MTP says it", v.map_or(String::new(), |v| format!(", not `{v}`")))),
+                };
                 s.procedures.push(Proc { name: p.clone(), id, self_completing, params: vec![], values: vec![], reports: vec![] });
                 placed.push(p.clone());
             }
