@@ -2225,6 +2225,10 @@ end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
     assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
+    // (its declarations right after the model's head: public, whatever the sections after look like)
+    assert!(lifted.starts_with("model Pea\n  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandOp "), "{lifted}");
+    let (indented, _) = mtp::lifted(&pea.replace("\nequation\n", "\n  equation  \n"), None, &[]).unwrap();
+    assert!(indented.find("Dosing_CommandOp").unwrap() < indented.find("  equation").unwrap(), "{indented}");
     // (a diagram lifted by hand, its own Dosing_CommandExt: that one, not a second)
     let by_hand = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
     let (twice, _) = mtp::lifted(&by_hand, None, &[]).unwrap();

@@ -366,13 +366,28 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         lifted.push(l);
     }
     let out = write(&items)?;
-    // (the declarations before its equations, else before its annotation, else its end)
-    let at = out.find("
-equation
-").or_else(|| out.rfind("
-  annotation(")).or_else(|| out.rfind("
-end ")).ok_or("no model in the text")? + 1;
+    // (the declarations right after the model's head, its description with it: its public part, however
+    // its sections after are written)
+    let at = model_head_end(&out).ok_or("no model in the text")?;
     Ok((format!("{}{decls}{}", &out[..at], &out[at..]), lifted))
+}
+
+/// Where a text's model's head ends: after the line `model Name "its description"` (a description over
+/// more lines: after the line that closes it).
+fn model_head_end(text: &str) -> Option<usize> {
+    let (mut at, mut head, mut quotes) = (0, false, 0);
+    for line in text.split_inclusive('\n') {
+        let words: Vec<&str> = line.split_whitespace().take_while(|w| matches!(*w, "partial" | "encapsulated" | "model" | "block" | "class")).collect();
+        head |= words.iter().any(|w| matches!(*w, "model" | "block" | "class"));
+        at += line.len();
+        if head {
+            quotes += line.matches('"').count() - line.matches("\\\"").count();
+            if quotes % 2 == 0 {
+                return Some(at);
+            }
+        }
+    }
+    None
 }
 
 /// A number as the MTP writes it: `0.2`, `50`, not `50.0`.
