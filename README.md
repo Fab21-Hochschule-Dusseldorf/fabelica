@@ -42,7 +42,9 @@ models come from. It ships no files of other simulation or automation products.
 - **A microcontroller in the loop** (in the making): a Raspberry Pi Pico 2's firmware, a
   MicroPython program or a C build, runs as a block of the diagram in an emulator of its RP2350,
   its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
-  Node.js and MicroPython are downloaded on first use where the computer has none.
+  Node.js and MicroPython are downloaded on first use where the computer has none. The library's
+  Electronics are what sits at its pins (PT1000, NTC, potentiometer, button, pressure sensor,
+  4-20 mA shunt; LED, relay, servo, MOSFET stage); four examples to start from.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
   linearization, and an APC process that runs the plant's model beside a PLC.
 - **Linear analysis**: analysis points on signals, an operating point where the run is (or its

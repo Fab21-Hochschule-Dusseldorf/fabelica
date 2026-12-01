@@ -348,7 +348,12 @@ mark the parts they name. Open fluid ports are warnings.
    lines); a firmware for another chip (a Pico's RP2040 UF2) is said before the run. The other
    `.py` files beside a program go onto the chip's file system first; a program, module or
    firmware saved during a run restarts its chip with it, the plant going on (developing in VS
-   Code beside a Real time run); a traceback in the log opens its line in VS Code (`open_source`). While both cores sleep (WFI/WFE, no PIO running)
+   Code beside a Real time run); a traceback in the log opens its line in VS Code (`open_source`).
+   The library's `Electronics` (scripts/library.py) are the parts at a chip's pins, Pin in V:
+   sensors in their circuits (PT1000 and NTC in dividers, potentiometer, push button, a ratiometric
+   pressure sensor, a 4-20 mA loop's shunt) and what an output drives (LED, relay module, hobby
+   servo, MOSFET stage), an output pin's mean taken as the duty of a 3.3 V push-pull source; the
+   examples `Pico*` (theme Microcontrollers) run them, each program in a folder of its own. While both cores sleep (WFI/WFE, no PIO running)
    the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),

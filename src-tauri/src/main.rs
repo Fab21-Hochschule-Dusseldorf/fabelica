@@ -114,7 +114,10 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
             }
             continue;
         }
-        std::fs::write(dir.join(file), text).map_err(|e| e.to_string())?;
+        // (an MCU block's program in a folder of its own, `dimmer/main.py`)
+        let to = dir.join(file);
+        std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
+        std::fs::write(&to, text).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
 }

@@ -10,7 +10,7 @@
     python3 scripts/library-reference.py
     ```
 
-Library for virtual commissioning in five fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium.
+Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), what sits at a microcontroller's pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium.
 
 Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connector says; inside, every part works in SI. A connector's *Open: value* is what an input takes while nothing is connected to it and no value is set in its properties; without one it is 0 or false. Every fluid part has a `replaceable package Medium`: the net's `NetMedium` sets it. *Variables* are what a part computes besides its connectors, to plot or to read in Real time. A *preview* is the short experiment the Component Library draws for the class; a class with signal connectors alone and no preview of its own shows a step response instead.
 
@@ -37,6 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
+| [Electronics](#electronics) | PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
 
@@ -123,7 +124,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 32 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 35 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -141,7 +142,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 29 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 31 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -405,7 +406,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 18 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 20 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -627,7 +628,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 4 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 5 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -804,7 +805,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 19 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 21 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -984,7 +985,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 16 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 17 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1036,7 +1037,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.TemperatureIndicator`: Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 12 more of the [examples](../examples/index.md).
+See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 13 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1638,7 +1639,7 @@ Heat losses, a vessel's wall, radiators, rooms, buffer tanks, a heat pump, a com
 
 `Fabelica.Thermal.HeatLoss`: Heat loss to the surroundings of a vessel, its wall or a line: Q = Q_In - UA\*(T - TAmbient) in kW, T from its measuring point M; the loss takes Q below Q_In while T is above TAmbient. Q to a tank's Q, a WallCapacity's Q_In or an ElectricHeater's Power (a line's: a LongPipe loses its own); Q_In passes a jacket's or a heater's heat on, so that both reach one Q. TAmbient from a signal, or, open, its value in the properties.
 
-See the examples [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
+See the examples [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
 
 Preview (`Fabelica.Previews.HeatLoss`): Two tanks of 90 l at 80 degC cooling to 20 degC through UA 20 and 50 W/K: exponentially, the time constant m\*cp/UA 5.2 h and 2.1 h.
 
@@ -1699,7 +1700,7 @@ Preview (`Fabelica.Previews.WallCapacity`): A jacket's 10 kW for 10 min into a w
 
 `Fabelica.Thermal.Radiator`: Radiator in a water line, A to B (Kvs): its water in Cells ideally mixed cells in a row, upwind either way; each gives the room Qn/Cells\*(dT/dTr)^n, EN 442's law on its own excess dT over the room (TRoom; below it, it takes heat from the room). dTr such that it gives Qn at 75/65/20 degC at its nominal flow, Qn over 10 K (as Cells grows, 49.8 K, EN 442's logarithmic mean); Q in kW to a room's Q. Its heat follows its water, with the flow either way or none.
 
-See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating).
+See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
 
 Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature at its nominal flow (Qn 2 kW at 75/65/20 degC), the room at 20 degC, for the exponents 1.3 and 1.0: Qn both at 75 degC.
 
@@ -1737,7 +1738,7 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 
 `Fabelica.Thermal.Room`: Room or building zone, lumped: one temperature T, C\*dT/dt = Q + QGains - UA\*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA.
 
-See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating).
+See the examples [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
 
 Preview (`Fabelica.Previews.Room`): A room heated by 2 kW for 12 h, then not: towards 20 K above the outside (UA 100 W/K) and back, with the time constant C/UA = 5.6 h.
 
@@ -2637,7 +2638,7 @@ Preview (`Fabelica.Previews.SensorLag`): A step through one lag of 10 s, and thr
 
 `Fabelica.Automation.Instrumentation.Transmitter`: Transmitter: the measured value U as a 4-20 mA signal, and back as the PLC reads it. Current: 4 mA at RangeLow, 20 mA at RangeHigh, held within 3.8 and 20.5 mA beyond the range (NE 43's measuring signal); 0 mA while WireBreak, 22 mA while ShortCircuit. Y: the value the PLC works out from the current, within RangeLow and RangeHigh. Fault below 3.6 mA or above 21 mA (NE 43's failure signals); while it lasts Y is its last good value (a fault from the start: RangeLow, none was read), RangeLow or RangeHigh (FaultValue).
 
-See the examples [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter).
+See the examples [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [Noisy level, filtered](../examples/measurement-chains.md#levelcontrolnoisy), [Noisy level, filtered by a circuit](../examples/measurement-chains.md#levelcontrolanalogfilter), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
 
 Preview (`Fabelica.Previews.Transmitter`): A measured value rising past both ends of its range 0..20, a wire break from 14 s to 17 s: the current held within 3.8 and 20.5 mA beyond the range, 0 mA in the break, Y holding its last good value.
 
@@ -3219,3 +3220,301 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Residual` | Real |  | The correction, -ResidualMax..ResidualMax, each cycle |
+
+## Electronics
+
+What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source.
+
+| Type | Values | Description |
+|---|---|---|
+| `LEDColour` | `Red` (Red, Vf about 2.0 V), `Green` (Green, about 2.1 V (a pure green 3 V)), `Yellow` (Yellow, about 2.1 V), `Blue` (Blue, about 3.0 V), `White` (White, about 3.0 V) | A LED's colour, for its symbol |
+
+### PT1000
+
+`Fabelica.Electronics.PT1000`: PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD\*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0\*(1 + A\*T + B\*T^2), below 0 degC with C\*(T - 100)\*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.91 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1.
+
+See example [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
+
+Preview (`Fabelica.Previews.PT1000`): A PT1000 at a room warmed from 0 to 100 degC: its voltage rises from 1.65 V by some 2.6 mV/K, nearly linear.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Measure` | measuring point (in) |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R0` | Real | `1000.0` | Ohm | Its resistance at 0 degC: 1000 (PT1000), 100 (PT100) |
+| `RRef` | Real | `1000.0` | Ohm | Resistor from VDD to the pin: about R0 for the most voltage per kelvin |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | The sensor's temperature, lagged |
+| `R` | Real | Ohm | Its resistance |
+
+### NTC
+
+`Fabelica.Electronics.NTC`: NTC thermistor in a voltage divider at an ADC pin, as the common 10 kOhm modules: RRef from VDD to Pin, the NTC from Pin to ground; R = R25\*exp(Beta\*(1/T - 1/298.15 K)), Pin = VDD\*R/(R + RRef): VDD/2 at 25 degC, falling as it warms, steeply nonlinear. The sensor follows its measuring point's temperature through a lag of T1.
+
+See example [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+
+Preview (`Fabelica.Previews.NTC`): A 10 kOhm NTC (B 3950) at a room warmed from 0 to 100 degC: its voltage falls from 2.5 V, VDD/2 at 25 degC, steeply nonlinear.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Measure` | measuring point (in) |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R25` | Real | `10000.0` | Ohm | Its resistance at 25 degC |
+| `Beta` | Real | `3950.0` | K | Its B value (B25/85) |
+| `RRef` | Real | `10000.0` | Ohm | Resistor from VDD to the pin |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+| `T1` | Real | `2.0` | s | Time constant of the sensor's lag (in water some seconds, in air a minute), above 0 |
+| `TemperatureStart` | Real | `20.0` | degC | Its temperature at the start: as the plant's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `T` | Real | degC | The sensor's temperature, lagged |
+| `R` | Real | Ohm | Its resistance |
+
+### Potentiometer
+
+`Fabelica.Electronics.Potentiometer`: Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD\*Position/100 (linear). Position from a diagram's input: in Real time a slider.
+
+See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol), [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+
+Preview (`Fabelica.Previews.Potentiometer`): The knob turned from 0 to 100 % in 10 s: the wiper's voltage from 0 to VDD.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Position` | Real input | % | `50` | Position of the knob, 0 to 100 % |
+| `Pin` | Real output | V |  | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+### PushButton
+
+`Fabelica.Electronics.PushButton`: Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch.
+
+See example [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer).
+
+Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up the pin goes low, with a pull-down high.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Pressed` | Boolean input |  | The button is pressed |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+| `PullUp` | Boolean | `true` |  | true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD |
+
+### PressureSensor
+
+`Fabelica.Electronics.PressureSensor`: Pressure sensor with a ratiometric analog output at an ADC pin (as the XGZP and MPX types run at 3.3 V): Pin from 10 % of VDD at RangeLow to 90 % at RangeHigh, linear in the gauge pressure at its measuring point (over AmbientPressure, as a tank's), held within 5 and 95 %. At a tank's bottom it measures the level: 0.098 bar a metre of water.
+
+See example [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol).
+
+Preview (`Fabelica.Previews.PressureSensor`): A tank of 1 m filling with 1 kg/s: at its bottom 0 to 0.1 bar, the pin from 0.33 V to near 2.9 V.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Measure` | measuring point (in) |  | Measuring point the sensor is at (a tank's, a room's, a line's) |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `RangeLow` | Real | `0.0` | bar | Gauge pressure at 10 % of VDD |
+| `RangeHigh` | Real | `0.1` | bar | Gauge pressure at 90 % of VDD (0.1 bar: 1 m of water) |
+| `AmbientPressure` | Real | `1.0` | bar | Ambient pressure, which the gauge pressure is over: as the tank's AmbientPressure |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Gauge` | Real | bar | Gauge pressure at its measuring point |
+
+### CurrentShunt
+
+`Fabelica.Electronics.CurrentShunt`: Shunt resistor at an ADC pin that turns a 4-20 mA loop's current (a Transmitter's Current) into a voltage: Pin = Current\*R; with 150 Ohm 0.6 V at 4 mA, 3.0 V at 20 mA, a wire break's 0 mA 0 V. Held within 0 and VDD (the pin's clamp diodes).
+
+See example [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+
+Preview (`Fabelica.Previews.CurrentShunt`): A transmitter's 4 to 20 mA across 150 Ohm: 0.6 to 3.0 V at the pin.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Current` | Real input | mA | `4` | The loop's current in mA (a Transmitter's Current) |
+| `Pin` | Real output | V |  | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R` | Real | `150.0` | Ohm | The shunt's resistance: 20 mA times it at most VDD |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+### LED
+
+`Fabelica.Electronics.LED`: LED with its series resistor R at an output pin, the pin a 3.3 V push-pull source with the source resistance ROut of its drive strength: its mean current = duty\*(VDD - Vf)/(R + ROut), the duty its pin's mean voltage over VDD (a PWM dims it so); Brightness that current over NominalCurrent, in %. Without a resistor (R 0) only ROut holds the current: more than the pin should give (its drive strength, 4 mA by default, 12 mA at most).
+
+See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
+
+Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0 to 100 %: its mean current rises with the duty, linearly (a PWM's), to 3.4 mA.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `Brightness` | Real output | % |  | Brightness: its mean current over NominalCurrent, in % |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Colour` | LEDColour | `LEDColour.Red` |  | Its colour, for its symbol |
+| `Vf` | Real | `2.0` | V | Forward voltage (red 2.0, green and yellow 2.1, blue and white 3.0) |
+| `R` | Real | `330.0` | Ohm | Series resistor |
+| `ROut` | Real | `50.0` | Ohm | Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength) |
+| `NominalCurrent` | Real | `5.0` | mA | Current at full brightness (100 %) |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Duty` | Real |  | The pin's duty: its mean voltage over VDD |
+| `Current` | Real | mA | Its mean current |
+
+### Relay
+
+`Fabelica.Electronics.Relay`: Relay module at an output pin (a relay with its driving transistor and flyback diode): its coil on while Pin is above Threshold (ActiveLow: below it, as the modules with a PNP or an inverting input); the contact closes PullInTime after the coil is on and opens ReleaseTime after it is off; a pulse shorter than PullInTime closes nothing. Closed the contact; P the load it switches, Load while closed (to a heater's Power).
+
+See example [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
+
+Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s and for 5 ms at 4 s: the contact closes 10 ms late and opens 5 ms late; the short pulse closes nothing.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `Closed` | Boolean output |  |  | The contact is closed |
+| `P` | Real output | kW |  | The load it switches: Load while closed, else 0 (to a heater's Power) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Threshold` | Real | `1.65` | V | The input's switching threshold |
+| `ActiveLow` | Boolean | `false` |  | true: the coil on while the pin is low |
+| `PullInTime` | Real | `0.01` | s | From the coil on to the contact closed, above 0 |
+| `ReleaseTime` | Real | `0.005` | s | From the coil off to the contact open, above 0 |
+| `Load` | Real | `2.0` | kW | The load the contact switches, in kW |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Coil` | Boolean |  | The coil is on |
+
+### Servo
+
+`Fabelica.Electronics.Servo`: Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position).
+
+See example [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
+
+Preview (`Fabelica.Previews.Servo`): Its PWM's pulses (as the pin's mean over the period) of 1 ms, 2 ms from 0.5 s, 1.5 ms from 1 s, none from 1.5 s: 0, 180 and 90 degrees, each reached at 600 deg/s; without pulses it stays, a few degrees on.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `Angle` | Real output | deg |  | Its angle in degrees |
+| `Position` | Real output | % |  | Its angle in % of Range (to a valve's or a flap's Position) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Period` | Real | `0.02` | s | Period of its PWM (50 Hz: 20 ms) |
+| `PulseMin` | Real | `0.001` | s | Pulse width for 0 degrees |
+| `PulseMax` | Real | `0.002` | s | Pulse width for Range degrees |
+| `Range` | Real | `180.0` | deg | Its range of travel |
+| `Speed` | Real | `600.0` | deg/s | Its speed (60 degrees in 0.1 s: 600 deg/s) |
+| `AngleStart` | Real | `0.0` | deg | Its angle at the start |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Pulse` | Real | s | The pulse width, from the pin's mean over the last Period |
+| `Target` | Real | deg | The angle its pulses ask for |
+
+### PWMDriver
+
+`Fabelica.Electronics.PWMDriver`: MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty\*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty\*100 through a lag of TMotor (to a pump's Speed).
+
+See example [Level control: PWM pump and pressure sensor](../examples/microcontrollers.md#picolevelcontrol).
+
+Preview (`Fabelica.Previews.PWMDriver`): Duty 50 % from 1 s, 100 % from 3 s, a 50 W load: its power at once, a motor's speed through its lag of 0.5 s.
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `P` | Real output | kW |  | Mean power of the load in kW (a heater's) |
+| `Speed` | Real output | % |  | Speed of a motor or pump in % (to a pump's Speed) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Load` | Real | `0.05` | kW | Power of the load at full duty, in kW |
+| `TMotor` | Real | `0.5` | s | Time constant of a motor's speed, above 0 |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Duty` | Real |  | The pin's duty: its mean voltage over VDD |

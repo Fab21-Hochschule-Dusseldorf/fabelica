@@ -1,4 +1,4 @@
-package Fabelica "Library for virtual commissioning in five fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+package Fabelica "Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), what sits at a microcontroller's pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
     connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -4835,6 +4835,170 @@ of the modeller. Increase nPorts to add an additional port.
     end Learned;
   end Automation;
 
+  package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
+    type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED's colour, for its symbol";
+
+    model PT1000 "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.91 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1"
+      parameter Real R0(unit = "Ohm") = 1000.0 "Its resistance at 0 degC: 1000 (PT1000), 100 (PT100)";
+      parameter Real RRef(unit = "Ohm") = 1000.0 "Resistor from VDD to the pin: about R0 for the most voltage per kelvin";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      parameter Real T1(unit = "s") = 2.0 "Time constant of the sensor's lag (in water some seconds, in air a minute), above 0";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Its temperature at the start: as the plant's";
+      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real T(unit = "degC", start = TemperatureStart) "The sensor's temperature, lagged";
+      Real R(unit = "Ohm") "Its resistance";
+    equation
+      assert(T1 > 0, "PT1000: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      R = R0*(1 + 3.9083e-3*T - 5.775e-7*T^2 + noEvent(if T < 0 then -4.183e-12*(T - 100)*T^3 else 0));
+      Pin = VDD*R/(R + RRef);
+      annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 12}, {0, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, 0}, {-60, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{-60, -12}, {0, 12}}, color = {63, 63, 70}), Text(extent = {{-70, 50}, {70, 22}}, textString = "PT1000"), Text(extent = {{-75, -20}, {75, -38}}, textString = DynamicSelect("", String(T, format = ".1f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-75, -40}, {75, -58}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+    end PT1000;
+
+    model NTC "NTC thermistor in a voltage divider at an ADC pin, as the common 10 kOhm modules: RRef from VDD to Pin, the NTC from Pin to ground; R = R25*exp(Beta*(1/T - 1/298.15 K)), Pin = VDD*R/(R + RRef): VDD/2 at 25 degC, falling as it warms, steeply nonlinear. The sensor follows its measuring point's temperature through a lag of T1"
+      parameter Real R25(unit = "Ohm") = 10000.0 "Its resistance at 25 degC";
+      parameter Real Beta(unit = "K") = 3950.0 "Its B value (B25/85)";
+      parameter Real RRef(unit = "Ohm") = 10000.0 "Resistor from VDD to the pin";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      parameter Real T1(unit = "s") = 2.0 "Time constant of the sensor's lag (in water some seconds, in air a minute), above 0";
+      parameter Real TemperatureStart(unit = "degC") = 20.0 "Its temperature at the start: as the plant's";
+      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real T(unit = "degC", start = TemperatureStart) "The sensor's temperature, lagged";
+      Real R(unit = "Ohm") "Its resistance";
+    equation
+      assert(T1 > 0, "NTC: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      R = R25*exp(Beta*(1/(T + 273.15) - 1/298.15));
+      Pin = VDD*R/(R + RRef);
+      annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 12}, {0, -12}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-75, 0}, {-60, 0}}, color = {63, 63, 70}), Line(points = {{0, 0}, {80, 0}}, color = {63, 63, 70}), Line(points = {{-68, -18}, {8, 18}, {18, 18}}, color = {63, 63, 70}), Text(extent = {{-70, 50}, {70, 22}}, textString = "NTC"), Text(extent = {{-75, -20}, {75, -38}}, textString = DynamicSelect("", String(T, format = ".1f") + " °C"), textColor = {37, 99, 235}), Text(extent = {{-75, -40}, {75, -58}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+    end NTC;
+
+    model Potentiometer "Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD*Position/100 (linear). Position from a diagram's input: in Real time a slider"
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Position(unit = "%", start = 50) "Position of the knob, 0 to 100 %" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+    equation
+      Pin = VDD*noEvent(min(max(Position, 0), 100))/100;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {60, 10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Text(extent = {{-75, 2}, {75, -24}}, textString = DynamicSelect("", String(Position, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-75, -30}, {75, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Potentiometer;
+
+    model PushButton "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch"
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      parameter Boolean PullUp = true "true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD";
+      Interfaces.BooleanInput Pressed "The button is pressed" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+    equation
+      Pin = if Pressed == PullUp then 0 else VDD;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {124, 58, 237}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 40}, {30, 20}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Pressed then {196, 181, 253} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid), Line(points = {{-50, 10}, {50, 10}}, color = {63, 63, 70}), Line(points = {{0, 20}, {0, 10}}, color = {63, 63, 70}), Text(extent = {{-75, -10}, {75, -32}}, textString = DynamicSelect("", if Pressed then "pressed" else "released"), textColor = {37, 99, 235}), Text(extent = {{-75, -34}, {75, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end PushButton;
+
+    model PressureSensor "Pressure sensor with a ratiometric analog output at an ADC pin (as the XGZP and MPX types run at 3.3 V): Pin from 10 % of VDD at RangeLow to 90 % at RangeHigh, linear in the gauge pressure at its measuring point (over AmbientPressure, as a tank's), held within 5 and 95 %. At a tank's bottom it measures the level: 0.098 bar a metre of water"
+      parameter Real RangeLow(unit = "bar") = 0.0 "Gauge pressure at 10 % of VDD";
+      parameter Real RangeHigh(unit = "bar") = 0.1 "Gauge pressure at 90 % of VDD (0.1 bar: 1 m of water)";
+      parameter Real AmbientPressure(unit = "bar") = 1.0 "Ambient pressure, which the gauge pressure is over: as the tank's AmbientPressure";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real Gauge(unit = "bar") = Measure.p - AmbientPressure "Gauge pressure at its measuring point";
+    equation
+      assert(RangeHigh > RangeLow, "PressureSensor: RangeHigh is to be above RangeLow");
+      Pin = VDD*noEvent(min(max(0.1 + 0.8*(Gauge - RangeLow)/(RangeHigh - RangeLow), 0.05), 0.95));
+      annotation(Icon(graphics = {Line(points = {{0, 90}, {0, 60}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-30, 45}, {30, -15}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 15}, {18, 33}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-75, -20}, {75, -38}}, textString = DynamicSelect("", String(Gauge, format = ".3f") + " bar"), textColor = {37, 99, 235}), Text(extent = {{-75, -40}, {75, -58}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, -64}, {150, -94}}, textString = "%name")}));
+    end PressureSensor;
+
+    model CurrentShunt "Shunt resistor at an ADC pin that turns a 4-20 mA loop's current (a Transmitter's Current) into a voltage: Pin = Current*R; with 150 Ohm 0.6 V at 4 mA, 3.0 V at 20 mA, a wire break's 0 mA 0 V. Held within 0 and VDD (the pin's clamp diodes)"
+      parameter Real R(unit = "Ohm") = 150.0 "The shunt's resistance: 20 mA times it at most VDD";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Current(unit = "mA", start = 4) "The loop's current in mA (a Transmitter's Current)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+    equation
+      Pin = noEvent(min(max(Current*R/1000, 0), VDD));
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 40}, {30, 20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, 0}, {-50, 0}, {-50, 30}, {-30, 30}}, color = {63, 63, 70}), Line(points = {{30, 30}, {50, 30}, {50, 0}, {80, 0}}, color = {63, 63, 70}), Text(extent = {{-75, 10}, {75, -14}}, textString = DynamicSelect("", String(Current, format = ".2f") + " mA"), textColor = {37, 99, 235}), Text(extent = {{-75, -20}, {75, -44}}, textString = DynamicSelect("", String(Pin, format = ".2f") + " V"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end CurrentShunt;
+
+    model LED "LED with its series resistor R at an output pin, the pin a 3.3 V push-pull source with the source resistance ROut of its drive strength: its mean current = duty*(VDD - Vf)/(R + ROut), the duty its pin's mean voltage over VDD (a PWM dims it so); Brightness that current over NominalCurrent, in %. Without a resistor (R 0) only ROut holds the current: more than the pin should give (its drive strength, 4 mA by default, 12 mA at most)"
+      parameter LEDColour Colour = LEDColour.Red "Its colour, for its symbol";
+      parameter Real Vf(unit = "V") = 2.0 "Forward voltage (red 2.0, green and yellow 2.1, blue and white 3.0)";
+      parameter Real R(unit = "Ohm") = 330.0 "Series resistor";
+      parameter Real ROut(unit = "Ohm") = 50.0 "Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength)";
+      parameter Real NominalCurrent(unit = "mA") = 5.0 "Current at full brightness (100 %)";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput Brightness(unit = "%") "Brightness: its mean current over NominalCurrent, in %" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real Duty = noEvent(min(max(Pin/VDD, 0), 1)) "The pin's duty: its mean voltage over VDD";
+      Real Current(unit = "mA") = Duty*noEvent(max(VDD - Vf, 0))/(R + ROut)*1000 "Its mean current";
+    equation
+      Brightness = 100*Current/NominalCurrent;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Brightness > 50 then {239, 68, 68} elseif Brightness > 5 then {254, 202, 202} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, Colour == LEDColour.Red)), Ellipse(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Brightness > 50 then {34, 197, 94} elseif Brightness > 5 then {187, 247, 208} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Colour == LEDColour.Green)), Ellipse(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Brightness > 50 then {234, 179, 8} elseif Brightness > 5 then {254, 240, 138} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Colour == LEDColour.Yellow)), Ellipse(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Brightness > 50 then {59, 130, 246} elseif Brightness > 5 then {191, 219, 254} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Colour == LEDColour.Blue)), Ellipse(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Brightness > 50 then {250, 250, 250} elseif Brightness > 5 then {244, 244, 245} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, Colour == LEDColour.White)), Polygon(points = {{-12, 18}, {12, 10}, {-12, 2}, {-12, 18}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{12, 18}, {12, 2}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-80, 10}, {-12, 10}}, color = {63, 63, 70}), Line(points = {{12, 10}, {80, 10}}, color = {63, 63, 70}), Text(extent = {{-75, -26}, {75, -54}}, textString = DynamicSelect("", String(Brightness, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end LED;
+
+    model Relay "Relay module at an output pin (a relay with its driving transistor and flyback diode): its coil on while Pin is above Threshold (ActiveLow: below it, as the modules with a PNP or an inverting input); the contact closes PullInTime after the coil is on and opens ReleaseTime after it is off; a pulse shorter than PullInTime closes nothing. Closed the contact; P the load it switches, Load while closed (to a heater's Power)"
+      parameter Real Threshold(unit = "V") = 1.65 "The input's switching threshold";
+      parameter Boolean ActiveLow = false "true: the coil on while the pin is low";
+      parameter Real PullInTime(unit = "s") = 0.01 "From the coil on to the contact closed, above 0";
+      parameter Real ReleaseTime(unit = "s") = 0.005 "From the coil off to the contact open, above 0";
+      parameter Real Load(unit = "kW") = 2.0 "The load the contact switches, in kW";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput Closed "The contact is closed" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.RealOutput P(unit = "kW") "The load it switches: Load while closed, else 0 (to a heater's Power)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      Boolean Coil = if ActiveLow then Pin < Threshold else Pin > Threshold "The coil is on";
+    protected
+      Automation.Logic.OnDelay pullIn(T = PullInTime) "The contact's pull-in";
+      Automation.Logic.OffDelay release(T = ReleaseTime) "Its release";
+    equation
+      pullIn.U = Coil;
+      release.U = pullIn.Y;
+      Closed = release.Y;
+      P = if Closed then Load else 0;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {124, 58, 237}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {-20, -30}}, lineColor = {124, 58, 237}, fillColor = DynamicSelect(Modelica.Media.Water.ConstantPropertyLiquidWater, if Coil then {196, 181, 253} else Modelica.Media.Water.ConstantPropertyLiquidWater), fillPattern = FillPattern.Solid), Line(points = {{-60, -30}, {-20, 30}}, color = {63, 63, 70}), Line(points = {{10, -20}, {10, -10}}, color = {63, 63, 70}), Line(points = {{50, -20}, {50, -10}}, color = {63, 63, 70}), Line(points = {{10, -10}, {50, -10}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, Closed)), Line(points = {{10, -10}, {46, 14}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, not Closed)), Text(extent = {{-10, 50}, {78, 26}}, textString = DynamicSelect("", String(P, format = ".2f") + " kW"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Relay;
+
+    model Servo "Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position)"
+      parameter Real Period(unit = "s") = 0.02 "Period of its PWM (50 Hz: 20 ms)";
+      parameter Real PulseMin(unit = "s") = 0.001 "Pulse width for 0 degrees";
+      parameter Real PulseMax(unit = "s") = 0.002 "Pulse width for Range degrees";
+      parameter Real Range(unit = "deg") = 180.0 "Its range of travel";
+      parameter Real Speed(unit = "deg/s") = 600.0 "Its speed (60 degrees in 0.1 s: 600 deg/s)";
+      parameter Real AngleStart(unit = "deg") = 0.0 "Its angle at the start";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput Angle(unit = "deg") "Its angle in degrees" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.RealOutput Position(unit = "%") "Its angle in % of Range (to a valve's or a flap's Position)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      Real Pulse(unit = "s") "The pulse width, from the pin's mean over the last Period";
+      Real Target(unit = "deg") "The angle its pulses ask for";
+    protected
+      Real integral(start = 0) "The pin's voltage, integrated (V.s)";
+      Modelica.Blocks.Nonlinear.FixedDelay past(delayTime = Period) "The integral a Period ago";
+    equation
+      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and Speed > 0, "Servo: Period, Range, Speed above 0, PulseMax above PulseMin");
+      der(integral) = Pin;
+      past.u = integral;
+      // (the pin's mean over the last Period times Period, over VDD: the pulse width)
+      Pulse = noEvent(max(integral - past.y, 0))/VDD;
+      Target = Range*noEvent(min(max((Pulse - PulseMin)/(PulseMax - PulseMin), 0), 1));
+      der(Angle) = noEvent(if Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
+      Position = 100*Angle/Range;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 20}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {228, 228, 231}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-10, 10}, {10, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {40, 40}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -34}, {75, -58}}, textString = DynamicSelect("", String(Angle, format = ".0f") + " °"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Servo;
+
+    model PWMDriver "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)"
+      parameter Real Load(unit = "kW") = 0.05 "Power of the load at full duty, in kW";
+      parameter Real TMotor(unit = "s") = 0.5 "Time constant of a motor's speed, above 0";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.RealOutput P(unit = "kW") "Mean power of the load in kW (a heater's)" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.RealOutput Speed(unit = "%") "Speed of a motor or pump in % (to a pump's Speed)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      Real Duty = noEvent(min(max(Pin/VDD, 0), 1)) "The pin's duty: its mean voltage over VDD";
+    equation
+      assert(TMotor > 0, "PWMDriver: TMotor is to be above 0");
+      P = Duty*Load;
+      TMotor*der(Speed) = 100*Duty - Speed;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-80, 0}, {-40, 0}}, color = {63, 63, 70}), Line(points = {{-40, -25}, {-40, 25}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-30, -25}, {-30, 25}}, color = {63, 63, 70}, thickness = 0.5), Line(points = {{-30, 18}, {20, 18}, {20, 50}}, color = {63, 63, 70}), Line(points = {{-30, -18}, {20, -18}, {20, -50}}, color = {63, 63, 70}), Text(extent = {{0, 12}, {78, -10}}, textString = DynamicSelect("", String(100*Duty, format = ".0f") + " %"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end PWMDriver;
+  end Electronics;
+
   package Previews "The component library's short experiments, one per part (Previews.<its class>): not parts to place"
     model Valve "Opening characteristic: Kv over the position at 1 bar, each characteristic"
       inner Modelica.Fluid.System system;
@@ -5356,6 +5520,87 @@ of the modeller. Increase nPorts to add an additional port.
       connect(cc.B, out.ports[1]);
       annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
     end CombustionChamber;
+
+    model PT1000 "A PT1000 at a room warmed from 0 to 100 degC: its voltage rises from 1.65 V by some 2.6 mV/K, nearly linear"
+      inner Modelica.Fluid.System system;
+      Thermal.Room r(C = 100, UA = 1000, TemperatureStart = 0, Q = 100, QGains = 0, TOutside = 0);
+      Electronics.PT1000 s(T1 = 0.5, TemperatureStart = 0);
+    equation
+      connect(r.M, s.Measure);
+      annotation(experiment(StopTime = 400, Interval = 1), __fabelica(preview(title = "Voltage over temperature", x = "Temperature in °C", y = "Pin in V", curves = {"PT1000: s.T, s.Pin"})));
+    end PT1000;
+
+    model NTC "A 10 kOhm NTC (B 3950) at a room warmed from 0 to 100 degC: its voltage falls from 2.5 V, VDD/2 at 25 degC, steeply nonlinear"
+      inner Modelica.Fluid.System system;
+      Thermal.Room r(C = 100, UA = 1000, TemperatureStart = 0, Q = 100, QGains = 0, TOutside = 0);
+      Electronics.NTC s(T1 = 0.5, TemperatureStart = 0);
+    equation
+      connect(r.M, s.Measure);
+      annotation(experiment(StopTime = 400, Interval = 1), __fabelica(preview(title = "Voltage over temperature", x = "Temperature in °C", y = "Pin in V", curves = {"NTC: s.T, s.Pin"})));
+    end NTC;
+
+    model Potentiometer "The knob turned from 0 to 100 % in 10 s: the wiper's voltage from 0 to VDD"
+      inner Modelica.Fluid.System system;
+      Electronics.Potentiometer p(Position = 10*time);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Wiper voltage", x = "Time in s", y = "Pin in V", curves = {"Pin: time, p.Pin"})));
+    end Potentiometer;
+
+    model PushButton "Pressed from 1 to 3 s: with a pull-up the pin goes low, with a pull-down high"
+      inner Modelica.Fluid.System system;
+      Electronics.PushButton up(Pressed = time > 1 and time < 3);
+      Electronics.PushButton down(Pressed = time > 1 and time < 3, PullUp = false);
+    equation
+      annotation(experiment(StopTime = 4, Interval = 0.01), __fabelica(preview(title = "Pin while pressed", x = "Time in s", y = "Pin in V", curves = {"pull-up: time, up.Pin", "pull-down: time, down.Pin"})));
+    end PushButton;
+
+    model PressureSensor "A tank of 1 m filling with 1 kg/s: at its bottom 0 to 0.1 bar, the pin from 0.33 V to near 2.9 V"
+      inner Modelica.Fluid.System system;
+      Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, m_flow = 1, T = 293.15, nPorts = 1);
+      Process.Vessels.StorageTank t(Volume = 0.1, ShellLength = 1, LevelStart = 0, TemperatureStart = 20, PortHeights = {0});
+      Electronics.PressureSensor s;
+    equation
+      connect(src.ports[1], t.N[1]);
+      connect(t.M[1], s.Measure);
+      annotation(experiment(StopTime = 90, Interval = 0.5), __fabelica(preview(title = "Voltage over the level", x = "Gauge pressure in bar", y = "Pin in V", curves = {"pressure: s.Gauge, s.Pin"})));
+    end PressureSensor;
+
+    model CurrentShunt "A transmitter's 4 to 20 mA across 150 Ohm: 0.6 to 3.0 V at the pin"
+      inner Modelica.Fluid.System system;
+      Automation.Instrumentation.Transmitter t(U = 10*time, RangeLow = 0, RangeHigh = 100);
+      Electronics.CurrentShunt s;
+    equation
+      connect(t.Current, s.Current);
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Voltage over the current", x = "Current in mA", y = "Pin in V", curves = {"shunt: s.Current, s.Pin"})));
+    end CurrentShunt;
+
+    model LED "A red LED with 330 Ohm, its pin's duty from 0 to 100 %: its mean current rises with the duty, linearly (a PWM's), to 3.4 mA"
+      inner Modelica.Fluid.System system;
+      Electronics.LED l(Pin = 0.33*time);
+    equation
+      annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Current over the duty", x = "Duty in %", y = "Current in mA", curves = {"LED: 100*l.Duty, l.Current"})));
+    end LED;
+
+    model Relay "The coil on from 1 to 3 s and for 5 ms at 4 s: the contact closes 10 ms late and opens 5 ms late; the short pulse closes nothing"
+      inner Modelica.Fluid.System system;
+      Electronics.Relay r(Pin = if time > 1 and time < 3 or time > 4 and time < 4.005 then 3.3 else 0);
+    equation
+      annotation(experiment(StopTime = 5, Interval = 0.001), __fabelica(preview(title = "Contact", x = "Time in s", y = "Pin in V, P in kW", curves = {"Pin: time, r.Pin", "P: time, r.P"})));
+    end Relay;
+
+    model Servo "Its PWM's pulses (as the pin's mean over the period) of 1 ms, 2 ms from 0.5 s, 1.5 ms from 1 s, none from 1.5 s: 0, 180 and 90 degrees, each reached at 600 deg/s; without pulses it stays, a few degrees on"
+      inner Modelica.Fluid.System system;
+      Electronics.Servo s(Pin = 3.3*(if time < 0.5 then 0.001 elseif time < 1 then 0.002 elseif time < 1.5 then 0.0015 else 0)/0.02);
+    equation
+      annotation(experiment(StopTime = 2, Interval = 0.001), __fabelica(preview(title = "Angle", x = "Time in s", y = "Angle in degrees", curves = {"Angle: time, s.Angle"})));
+    end Servo;
+
+    model PWMDriver "Duty 50 % from 1 s, 100 % from 3 s, a 50 W load: its power at once, a motor's speed through its lag of 0.5 s"
+      inner Modelica.Fluid.System system;
+      Electronics.PWMDriver d(Pin = if time < 1 then 0 elseif time < 3 then 1.65 else 3.3);
+    equation
+      annotation(experiment(StopTime = 5, Interval = 0.01), __fabelica(preview(title = "Power and speed", x = "Time in s", y = "P in W, Speed in %", curves = {"P: time, 1000*d.P", "Speed: time, d.Speed"})));
+    end PWMDriver;
   end Previews;
   annotation(version = "0.3.1", uses(Modelica(version = "4.1.0")));
 end Fabelica;

@@ -86,6 +86,7 @@ nav:
       - Sequences and interlocks: examples/sequences-and-interlocks.md
       - Measurement chains: examples/measurement-chains.md
       - Mechanics: examples/mechanics.md
+      - Microcontrollers: examples/microcontrollers.md
   - How-to guides:
       - Overview: how-to/index.md
       - Process simulation:

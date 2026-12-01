@@ -2,7 +2,7 @@
 
 A Raspberry Pi Pico 2's firmware can run as a component of a diagram: an **MCU block**. Its RP2350 is emulated, the firmware unchanged, a MicroPython program or a C build of the pico-sdk. During a run the chip steps with the model: the model sets the voltages on its input pins, the voltages on its output pins are the block's outputs. A controller written for the Pico meets a simulated plant before it meets the real one.
 
-MCU blocks are in the making: what they do and do not do yet is under [Limits](#limits).
+MCU blocks are in the making: what they do and do not do yet is under [Limits](#limits). The [microcontroller examples](../examples/microcontrollers.md) are four to start from: a LED, a two-point control, a level control and a room's temperature.
 
 ## What it needs
 

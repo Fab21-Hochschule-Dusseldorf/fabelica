@@ -28,8 +28,11 @@ def on_startup(command, **_):
 
 def on_files(files, config, **_):
     ex = pathlib.Path(config.config_file_path).parent / "examples"
-    for mo in sorted([*ex.glob("*.mo"), *ex.glob("*.apc"), *ex.glob("*.csv"), *ex.glob("*.asc")]):
+    for mo in sorted([*ex.glob("*.mo"), *ex.glob("*.apc"), *ex.glob("*.csv"), *ex.glob("*.asc"), *ex.glob("*.mcu.json")]):
         files.append(File.generated(config, f"examples/{mo.name}", abs_src_path=str(mo)))
+    # (an MCU block's program, in a folder of its own: dimmer/main.py)
+    for py in sorted(ex.glob("*/main.py")):
+        files.append(File.generated(config, f"examples/{py.parent.name}/{py.name}", abs_src_path=str(py)))
     return files
 
 
