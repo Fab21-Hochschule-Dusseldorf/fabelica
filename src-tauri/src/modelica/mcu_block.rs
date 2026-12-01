@@ -106,6 +106,8 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     for (k, val) in v.as_object().into_iter().flatten() {
         match k.as_str() {
             "in" | "out" => {}
+            // (its name before the board said it, the one chip there is)
+            "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
             "board" | "firmware" | "program" | "main" | "network" if val.is_string() => {}
             "board" | "firmware" | "program" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
             _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, in, out)")),
@@ -142,14 +144,15 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             BOARDS[0].to_string()
         }),
     };
-    // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C build's)
+    // ("main": its name before, in examples already copied out)
+    let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
+    // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C
+    // build's. None and no program, as a C block's file before: `<Class>.uf2` where it is there)
     let firmware = match text("firmware") {
-        None => None,
+        None => Some(path.parent()?.join(format!("{class}.uf2"))).filter(|f| script.is_none() && f.is_file()),
         Some(f) if f.eq_ignore_ascii_case("micropython") => None,
         Some(f) => Some(path.parent()?.join(f)),
     };
-    // ("main": its name before, in examples already copied out)
-    let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
     let network = match text("network") {
         None => None,
         Some(n) if n.eq_ignore_ascii_case("none") => None,

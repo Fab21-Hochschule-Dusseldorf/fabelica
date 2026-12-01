@@ -1886,6 +1886,11 @@ fn an_mcu_block_s_class_opens_its_program() {
     std::fs::write(dir.join("Py.mcu.json"), r#"{"program": "src/main.py", "out": ["GP4"]}"#).unwrap();
     std::fs::write(dir.join("C.mcu.json"), r#"{"firmware": "c.uf2", "out": ["GP4"]}"#).unwrap();
     std::fs::write(dir.join("Old.mcu.json"), r#"{"main": "src/main.py", "out": ["GP4"]}"#).unwrap();
+    // (a C block's file before the board and the firmware were written out: its <Class>.uf2)
+    std::fs::write(dir.join("OldC.mcu.json"), r#"{"chip": "rp2350", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("OldC.uf2"), "").unwrap();
+    let old = read_mcu(&dir.join("OldC.mcu.json")).unwrap().mcu.unwrap();
+    assert_eq!((old.firmware, old.error), (Some(dir.join("OldC.uf2")), None));
     assert_eq!(class_file("Py", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
     assert_eq!(class_file("C", Some(&dir), &[], ""), Some(dir.join("C.mcu.json")));
     assert_eq!(class_file("Old", Some(&dir), &[], ""), Some(dir.join("src/main.py")));

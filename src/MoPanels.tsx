@@ -494,7 +494,7 @@ export function MoInspector() {
   const others = values.filter(([n]) => !pins.some((p) => n === `${inst}.${p.name}` || n.startsWith(`${inst}.${p.name}.`)));
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
-    {def?.desc?.endsWith(".mcu.json") && <McuSettings cls={it.sym} />}
+    {def?.desc?.endsWith(".mcu.json") && <McuSettings key={it.sym} cls={it.sym} />}
     {!!def?.params?.length && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
     {(def?.params ?? []).map(([n, dflt, desc]) => {
       // (≈: estimated from measured data, between its bounds, in the Identification tab)
