@@ -412,7 +412,8 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
                 Some(p) => {
                     let mine = own.iter().find(|(o, _)| *o == n);
                     let v = match mine.and_then(|(_, s)| s.clone()) {
-                        Some(v) => v,
+                        Some(v) if v.parse::<f64>().is_ok() || v == "true" || v == "false" => v,
+                        Some(v) => return Err(format!("{n}: its start `{v}`, a number, please: it is the start of {inst}.{} on the PLC too", a.name)),
                         None => pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?,
                     };
                     if mine.is_some_and(|(_, s)| s.is_none()) {

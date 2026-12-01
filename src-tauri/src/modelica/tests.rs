@@ -2298,6 +2298,8 @@ end Pea;
     // (one with a start of its own: that start, for the frame too)
     let (t3, l3) = mtp::lifted(&own_limit.replace("RealInput Level_VAHLim annotation", "RealInput Level_VAHLim(start = 12) annotation"), None, &[]).unwrap();
     assert!(l3.iter().any(|x| x.inst == "Level" && x.starts.contains(&("VAHLim", "12".to_string()))) && t3.contains("RealInput Level_VAHLim(start = 12)"), "{l3:?}\n{t3}");
+    let named = own_limit.replace("RealInput Level_VAHLim annotation", "RealInput Level_VAHLim(start = K) annotation");
+    assert!(mtp::lifted(&named, None, &[]).unwrap_err().contains("Level_VAHLim: its start `K`, a number, please"));
     assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\" annotation(Placement(") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
     let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
