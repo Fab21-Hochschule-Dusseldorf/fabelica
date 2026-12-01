@@ -610,8 +610,55 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         }
         x += "    </InternalElement>\n";
     }
-    x += "  </InstanceHierarchy>\n</CAEXFile>\n";
-    x
+    x += "  </InstanceHierarchy>\n";
+    x += &libraries(&x);
+    x + "</CAEXFile>\n"
+}
+
+/// The classes a document names, as class libraries in it: each path's classes nested as the path has them
+/// (`MTPDataObjectSUCLib/DataAssembly/IndicatorElement/AnaView`), a data assembly's with its attributes and
+/// below its parent (RefBaseClassPath), so that an AutomationML tool resolves every path. Interface, system
+/// unit and attribute type libraries in the order CAEX 3.0 has them.
+fn libraries(doc: &str) -> String {
+    use std::collections::BTreeMap;
+    #[derive(Default)]
+    struct Class(BTreeMap<String, Class>);
+    let mut out = String::new();
+    for (refer, lib, class) in [("RefBaseClassPath", "InterfaceClassLib", "InterfaceClass"), ("RefBaseSystemUnitPath", "SystemUnitClassLib", "SystemUnitClass"), ("RefAttributeType", "AttributeTypeLib", "AttributeType")] {
+        let mut libs: BTreeMap<String, Class> = BTreeMap::new();
+        for part in doc.split(&format!(" {refer}=\"")).skip(1) {
+            let path = &part[..part.find('"').unwrap_or(0)];
+            let mut parts = path.split('/');
+            let Some(name) = parts.next().filter(|n| !n.is_empty()) else { continue };
+            let mut at = libs.entry(name.to_string()).or_default();
+            for p in parts {
+                at = at.0.entry(p.to_string()).or_default();
+            }
+        }
+        fn write(out: &mut String, path: &str, kind: &str, name: &str, c: &Class, ind: usize) {
+            let pad = " ".repeat(ind);
+            let full = format!("{path}/{name}");
+            // (a data assembly's class: below its parent, with its attributes, those of its table's first block)
+            let block = full.strip_prefix(DA).and_then(|suc| BLOCKS.iter().find(|b| b.suc == suc));
+            let base = if full.starts_with(DA) { format!(" RefBaseClassPath=\"{path}\"") } else { String::new() };
+            *out += &format!("{pad}<{kind} Name=\"{}\"{base}>\n", esc(name));
+            for a in block.map_or(&[][..], |b| b.attrs) {
+                *out += &format!("{pad}  <Attribute Name=\"{}\" AttributeDataType=\"xs:IDREF\" />\n", a.name);
+            }
+            for (n, child) in &c.0 {
+                write(out, &full, kind, n, child, ind + 2);
+            }
+            *out += &format!("{pad}</{kind}>\n");
+        }
+        for (name, c) in &libs {
+            out += &format!("  <{lib} Name=\"{}\">\n", esc(name));
+            for (n, child) in &c.0 {
+                write(&mut out, name, class, n, child, 4);
+            }
+            out += &format!("  </{lib}>\n");
+        }
+    }
+    out
 }
 
 /// The MTP proper: an OPC package (a zip, its entries stored, their times fixed: the same AML the same

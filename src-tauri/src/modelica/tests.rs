@@ -2393,6 +2393,33 @@ fn the_dosing_pea_runs_its_recipe() {
     assert_eq!((on("LevelLimits.VWLAct", 376.5), on("LevelLimits.VWLAct", 377.0), on("LevelLimits.VALAct", 600.0), on("LevelLimits.VWHAct", 150.0), on("PumpSwitching.VFlutAct", 400.0)), (0.0, 1.0, 0.0, 0.0, 0.0));
 }
 
+/// DosingPEA's MTP carries the classes it names: every RefBaseSystemUnitPath, RefBaseClassPath and
+/// RefAttributeType a class of a library in the file, nested as its path has it (what an AutomationML tool
+/// resolves); a data assembly's class with its attributes and below its parent.
+#[test]
+fn an_mtp_carries_the_classes_it_names() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-01T00:00:00Z");
+    // (the classes the libraries define, by their paths: the writer puts each tag on a line of its own)
+    let (mut stack, mut defined): (Vec<String>, std::collections::BTreeSet<String>) = (vec![], Default::default());
+    for line in aml.lines().map(str::trim) {
+        let name = |l: &str| l.split("Name=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string();
+        if ["<InterfaceClassLib ", "<SystemUnitClassLib ", "<AttributeTypeLib ", "<InterfaceClass ", "<SystemUnitClass ", "<AttributeType "].iter().any(|t| line.starts_with(t)) {
+            stack.push(name(line));
+            defined.insert(stack.join("/"));
+            if line.ends_with("/>") {
+                stack.pop();
+            }
+        } else if ["</InterfaceClassLib>", "</SystemUnitClassLib>", "</AttributeTypeLib>", "</InterfaceClass>", "</SystemUnitClass>", "</AttributeType>"].contains(&line) {
+            stack.pop();
+        }
+    }
+    let named: Vec<String> = ["RefBaseSystemUnitPath", "RefBaseClassPath", "RefAttributeType"].iter().flat_map(|r| aml.split(&format!(" {r}=\"")).skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect::<Vec<_>>()).collect();
+    assert!(named.len() > 100 && named.iter().all(|p| defined.contains(p)), "unresolved: {:?}", named.iter().filter(|p| !defined.contains(*p)).collect::<Vec<_>>());
+    assert!(aml.contains("<SystemUnitClass Name=\"AnaMon\" RefBaseClassPath=\"MTPDataObjectSUCLib/DataAssembly/IndicatorElement/AnaView\">\n") && aml.contains("<Attribute Name=\"VAHLim\" AttributeDataType=\"xs:IDREF\" />"), "{aml}");
+}
+
 /// DosingPEA's MTP: its two services, Filling's procedure Fill (ProcedureID 1, self-completing) with its
 /// three parameters, its process value and its report value, Draining's Drain and its configuration
 /// parameter; each block a data assembly with an OPC UA item per attribute, read (1) or written (3); the

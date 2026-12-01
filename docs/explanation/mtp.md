@@ -47,11 +47,11 @@ Sheet 4 has the POL send a command only once `CommandEn` enables it, and has the
 ## What is checked
 
 - The library: the state machine through each of its transitions, parameters taken as their procedure starts, the modes and sources, the monitors; OpenModelica computes DosingPEA alike.
-- The MTP: it is valid against CAEX 3.0's schema; Recipol (RWTH Aachen's POL) reads it; a second export is byte for byte the first.
+- The MTP: it is valid against CAEX 3.0's schema and carries the classes it names, so that an AutomationML tool resolves them; Recipol (RWTH Aachen's POL) reads it; a second export is byte for byte the first. Compared with the MTPs of MTPPy (TU Dresden), which follow an earlier edition of the guideline, it has the 2022 edition's classes and attributes.
 - Virtual: Recipol runs a recipe on DosingPEA, fill to a level and then drain (`scripts/mtp-e2e.py`).
 - Real: the same recipe on a soft PLC that runs DosingPEA's logic, the plant simulated in fabelica.
 
-What is not checked yet: the MTP in a second tool besides Recipol. Sheet 3 follows its draft of 2019.
+What is not checked yet: the MTP imported into a process control system besides Recipol. Sheet 3 follows its draft of 2019.
 
 ## What is not there yet
 

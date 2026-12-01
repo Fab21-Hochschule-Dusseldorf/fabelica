@@ -628,8 +628,9 @@ blocks' Ts the export's cycle and the PLC task's.
   `OSLevel`, `VInt`, `ApplyInt` and the same requests (table 16), the procedure's `CommandInfo` and `WQC` (table 15),
   the views' `OSLevel` (sheet 3: OSLevel and WQC). Left for phase 6, as the plan has them: `Sync` and the
   service-wide `ProcParamApply*`/`ConfigParamApply*`, `ReportValueFreeze`, the operator interaction (`PosTextID`,
-  `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). Open: the class libraries in the file
-  (MTPPy's carry nine; ours none, so an AML tool resolves no class path).
+  `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). The class libraries in the file (2026-12-01):
+  each class the MTP names, nested as its path has it, a data assembly's with its attributes and below its
+  parent (`mtp::libraries`); every path resolves (`an_mtp_carries_the_classes_it_names`), CAEX 3.0 schema valid.
 - [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
   reference, explanation. Done but the Signals tab grouping MTP's variables (4.5).
 
