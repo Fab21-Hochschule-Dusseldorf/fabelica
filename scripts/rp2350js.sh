@@ -5,6 +5,8 @@
 # bundled into the one file the app carries, src-tauri/src/modelica/rp2350js.cjs. Run it after
 # changing the patch (needs git, node and npm):
 #   scripts/rp2350js.sh
+# The workflow mcu-check (.github/workflows/mcu-check.yml, started by hand: before a release, after
+# a change to the patch or to the versions pinned) checks that the bundle is what this makes.
 set -eu
 REV=a5c0dd9a92ba68eba0d14eec72cdeaca6e1dcbec
 root=$(cd "$(dirname "$0")/.." && pwd)

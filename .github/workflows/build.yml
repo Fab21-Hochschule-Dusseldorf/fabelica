@@ -72,10 +72,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: pnpm check
-      # (the MCU blocks' emulator: the bundle the app carries is the one the patch makes)
-      - name: rp2350js.cjs is scripts/rp2350js.sh's (Linux)
-        if: runner.os == 'Linux'
-        run: scripts/rp2350js.sh && git diff --exit-code --stat src-tauri/src/modelica/rp2350js.cjs
       # (the MCU blocks' tests run MicroPython's official builds for the Pico 2 and the Pico 2 W)
       - name: MicroPython for the MCU blocks' tests (Linux)
         if: runner.os == 'Linux'
@@ -86,11 +82,7 @@ jobs:
           printf '%s  %s\n' 6bfc5d110f293870f60150468dfeec8aec5323b57415a0b9a86e6c334e876e93 "$HOME/mpy.uf2" c49c7ed93eb7eeaaa78436b17bd4329e5d4ccbaebc1e79503ad75e0a29c4530e "$HOME/mpy-w.uf2" | sha256sum -c -
           echo "FABELICA_MPY_FIRMWARE=$HOME/mpy.uf2" >> "$GITHUB_ENV"
           echo "FABELICA_MPY_W_FIRMWARE=$HOME/mpy-w.uf2" >> "$GITHUB_ENV"
-      # (what MCU blocks download where the computer has none: the SHA-256 fabelica holds, the published ones)
-      - name: the MCU blocks' downloads (Linux)
-        if: runner.os == 'Linux'
-        working-directory: src-tauri
-        run: cargo test --release --bin fabelica mcu_downloads -- --ignored
+      # (the bundled emulator and the MCU blocks' downloads against their sources: mcu-check.yml)
       - name: Rust tests (netlister, ngspice FFI, MCP, git, the plants' runs)
         # (on Linux: the suite takes a Windows runner hours, and one test of a run that sticks asks
         # Windows for more memory than it gives beside the others; release: the plants' runs in a
