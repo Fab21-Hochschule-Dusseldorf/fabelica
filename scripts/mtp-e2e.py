@@ -6,6 +6,11 @@ each service is Completed in turn, the tank filled to the level and drained to D
 
     scripts/mtp-e2e.py --recipol ~/projects/recipol/Recipol [--fabelica BIN] [--port 48450] [--pace 10]
 
+A real PEA, its logic on a PLC that runs already (its plant simulated meanwhile): only the MTP changes,
+pointed at the PLC's OPC UA server, the same recipe run against it:
+
+    scripts/mtp-e2e.py --recipol R --pea opc.tcp://PLC:4840 --model DosingCtl.mo --namespace URI --ids TEMPLATE
+
 Recipol as its repository has it writes a command without waiting for CommandEn and the PEA's
 acknowledgement, and polls without a pause; this takes Recipol with the fixes for both (see #8). It reads
 a parameter's value as an integer: the level is a whole number of metres here.
@@ -32,24 +37,27 @@ recipol = Path(opt("--recipol", os.environ.get("RECIPOL", ""))).expanduser()
 fabelica = opt("--fabelica", str(ROOT / "src-tauri/target/release/fabelica"))
 # (a whole number of metres: Recipol reads a parameter's value as an integer)
 port, pace, level = int(opt("--port", "48450")), opt("--pace", "10"), int(opt("--level", "1"))
+pea, model = opt("--pea", None), Path(opt("--model", str(ROOT / "examples/DosingPEA.mo"))).resolve()
+namespace, template = opt("--namespace", "urn:fabelica:signals"), opt("--ids", "{instance}.{attribute}")
 if not (recipol / "src/backend/control.py").is_file():
     sys.exit(__doc__)
 py = recipol / ".venv/bin/python"
 work = Path(tempfile.mkdtemp(prefix="fabelica-mtp-e2e-"))
-endpoint = f"opc.tcp://127.0.0.1:{port}/"
+endpoint = pea or f"opc.tcp://127.0.0.1:{port}/"
 
-# 1. the virtual PEA
-serve = subprocess.Popen([fabelica, "--mo-serve", str(ROOT / "examples/DosingPEA.mo"), "--port", str(port), "--pace", pace], stdout=subprocess.PIPE, stderr=open(work / "serve.err", "w"), text=True)
+# 1. the virtual PEA (none: a real one runs already)
+serve = None if pea else subprocess.Popen([fabelica, "--mo-serve", str(model), "--port", str(port), "--pace", pace], stdout=subprocess.PIPE, stderr=open(work / "serve.err", "w"), text=True)
 try:
-    line = serve.stdout.readline()
-    if not line.startswith("{"):
-        sys.exit(f"fabelica --mo-serve: {(work / 'serve.err').read_text()[-2000:]}")
-    print("served:", json.loads(line)["endpoint"])
+    if serve:
+        line = serve.stdout.readline()
+        if not line.startswith("{"):
+            sys.exit(f"fabelica --mo-serve: {(work / 'serve.err').read_text()[-2000:]}")
+        print("served:", json.loads(line)["endpoint"])
     # 2. its MTP, pointed at it
-    out = subprocess.run([fabelica, "--mo-export", str(ROOT / "examples/DosingPEA.mo"), "--to", "mtp", "--endpoint", endpoint, "--into", str(work)], capture_output=True, text=True)
+    out = subprocess.run([fabelica, "--mo-export", str(model), "--to", "mtp", "--endpoint", endpoint, "--namespace", namespace, "--ids", template, "--into", str(work)], capture_output=True, text=True)
     if out.returncode:
         sys.exit(f"--to mtp: {out.stderr[-2000:]}")
-    aml = (work / "DosingPEA.aml").read_text(encoding="utf-8")
+    aml = (work / f"{model.stem}.aml").read_text(encoding="utf-8")
     ids = dict(re.findall(r'<InternalElement Name="([^"]+)" ID="([^"]+)" RefBaseSystemUnitPath="MTPDataObjectSUCLib/', aml))
     # 3. the recipe: Fill to `level`, then Drain (BatchML, as Recipol reads it: a step's RecipeElementID
     # its procedure's id, a parameter's ID its data assembly's)
@@ -106,8 +114,8 @@ import asyncio, time
 from asyncua import Client, ua
 async def main():
     async with Client("{endpoint}") as c:
-        ns = await c.get_namespace_index("urn:fabelica:signals")
-        n = lambda s: c.get_node(ua.NodeId(s, ns))
+        ns = await c.get_namespace_index({namespace!r})
+        n = lambda s: c.get_node(ua.NodeId({template!r}.replace("{{instance}}", s.split(".")[0]).replace("{{attribute}}", s.split(".")[1]), ns))
         last = None
         while True:
             now = (await n("Filling.StateCur").read_value(), await n("Draining.StateCur").read_value(), round(await n("Level.V").read_value(), 3))
@@ -120,7 +128,7 @@ asyncio.run(main())
     run = subprocess.run([py, "-c", f"""
 import sys; sys.path.insert(0, {str(recipol)!r})
 from src.backend import control
-print("result:", control.run_from_files(mtp_files=[{str(work / 'DosingPEA.aml')!r}], recipe_files=[{str(work / 'recipe.xml')!r}], logger=lambda m: print(m, flush=True)))
+print("result:", control.run_from_files(mtp_files=[{str(work / (model.stem + '.aml'))!r}], recipe_files=[{str(work / 'recipe.xml')!r}], logger=lambda m: print(m, flush=True)))
 """], capture_output=True, text=True, timeout=900)
     time.sleep(1)
     watch.terminate()
@@ -134,4 +142,5 @@ print("result:", control.run_from_files(mtp_files=[{str(work / 'DosingPEA.aml')!
     print("OK" if ok else f"FAULT (work folder {work})")
     sys.exit(0 if ok else 1)
 finally:
-    serve.terminate()
+    if serve:
+        serve.terminate()

@@ -5250,6 +5250,77 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end BinView;
 
+      model AnaMon "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …)"
+        parameter Real SclMin = 0 "Scale's start (VSclMin)";
+        parameter Real SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean AHEn = false "Its alarm high limit monitored (VAHEn)";
+        parameter Real AHLim = 95 "Its alarm high limit at the start (VAHLim, which the POL may set)";
+        parameter Boolean WHEn = false "Its warning high limit monitored (VWHEn)";
+        parameter Real WHLim = 90 "Its warning high limit at the start (VWHLim, which the POL may set)";
+        parameter Boolean THEn = false "Its tolerance high limit monitored (VTHEn)";
+        parameter Real THLim = 85 "Its tolerance high limit at the start (VTHLim, which the POL may set)";
+        parameter Boolean TLEn = false "Its tolerance low limit monitored (VTLEn)";
+        parameter Real TLLim = 15 "Its tolerance low limit at the start (VTLLim, which the POL may set)";
+        parameter Boolean WLEn = false "Its warning low limit monitored (VWLEn)";
+        parameter Real WLLim = 10 "Its warning low limit at the start (VWLLim, which the POL may set)";
+        parameter Boolean ALEn = false "Its alarm low limit monitored (VALEn)";
+        parameter Real ALLim = 5 "Its alarm low limit at the start (VALLim, which the POL may set)";
+        Interfaces.RealInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Real V = U "The value";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real VAHLim = AHLim "The alarm high limit (the POL may set it)";
+        output Boolean VAHEn = AHEn "The alarm high limit monitored";
+        output Boolean VAHAct = AHEn and U > VAHLim "U beyond the alarm high limit";
+        input Real VWHLim = WHLim "The warning high limit (the POL may set it)";
+        output Boolean VWHEn = WHEn "The warning high limit monitored";
+        output Boolean VWHAct = WHEn and U > VWHLim "U beyond the warning high limit";
+        input Real VTHLim = THLim "The tolerance high limit (the POL may set it)";
+        output Boolean VTHEn = THEn "The tolerance high limit monitored";
+        output Boolean VTHAct = THEn and U > VTHLim "U beyond the tolerance high limit";
+        input Real VTLLim = TLLim "The tolerance low limit (the POL may set it)";
+        output Boolean VTLEn = TLEn "The tolerance low limit monitored";
+        output Boolean VTLAct = TLEn and U < VTLLim "U beyond the tolerance low limit";
+        input Real VWLLim = WLLim "The warning low limit (the POL may set it)";
+        output Boolean VWLEn = WLEn "The warning low limit monitored";
+        output Boolean VWLAct = WLEn and U < VWLLim "U beyond the warning low limit";
+        input Real VALLim = ALLim "The alarm low limit (the POL may set it)";
+        output Boolean VALEn = ALEn "The alarm low limit monitored";
+        output Boolean VALAct = ALEn and U < VALLim "U beyond the alarm low limit";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaMon;
+
+      model BinMon "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it"
+        parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";
+        parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";
+        parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Boolean V = U "The value";
+        input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";
+        input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";
+        output Boolean VFlutEn = FlutEn "Flutter monitored";
+        output Boolean VFlutAct(start = false, fixed = true) "U flutters";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Boolean last(start = false, fixed = true) "U at the cycle before";
+        discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";
+        discrete Real quiet(start = 0, fixed = true) "Time since U changed last, in s";
+        discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";
+      equation
+        when sample(0, Ts) then
+          changed = U and not pre(last) or not U and pre(last);
+          last = U;
+          quiet = if changed then 0 else pre(quiet) + Ts;
+          count = if not changed then pre(count) elseif pre(quiet) < VFlutTi then pre(count) + 1 else 1;
+          VFlutAct = FlutEn and count > VFlutCnt and quiet < VFlutTi;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VFlutAct then "flutters" elseif V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinMon;
+
       model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
         parameter Real SclMin = 0 "Scale's start (VSclMin)";
         parameter Real SclMax = 100 "Scale's end (VSclMax)";

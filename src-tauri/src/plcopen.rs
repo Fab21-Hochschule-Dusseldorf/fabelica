@@ -132,9 +132,11 @@ fn ty_xml(t: &str) -> R<String> {
 fn var_xml(v: &Var) -> R<String> {
     let mut s = format!("            <variable name=\"{}\">\n              <type>{}</type>\n", esc(&v.name), ty_xml(&v.ty)?);
     if let Some(i) = &v.init {
-        let value = match i.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-            Some(list) => format!("<arrayValue>{}</arrayValue>", list.split(", ").map(|x| format!("<value><simpleValue value=\"{}\"/></value>", esc(x))).collect::<String>()),
-            None => format!("<simpleValue value=\"{}\"/>", esc(i)),
+        let value = match (i.strip_prefix('[').and_then(|r| r.strip_suffix(']')), i.strip_prefix('(').and_then(|r| r.strip_suffix(')'))) {
+            (Some(list), _) => format!("<arrayValue>{}</arrayValue>", list.split(", ").map(|x| format!("<value><simpleValue value=\"{}\"/></value>", esc(x))).collect::<String>()),
+            // (a structure's, `(VAHLim := 1.9, …)`: its members')
+            (_, Some(members)) => format!("<structValue>{}</structValue>", members.split(", ").map(|m| m.split_once(" := ").map_or(String::new(), |(n, x)| format!("<value member=\"{}\"><simpleValue value=\"{}\"/></value>", esc(n), esc(x)))).collect::<String>()),
+            _ => format!("<simpleValue value=\"{}\"/>", esc(i)),
         };
         s += &format!("              <initialValue>{value}</initialValue>\n");
     }
@@ -308,7 +310,7 @@ pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, Stri
     }
     n += "\n";
     if frame.is_some() {
-        n += &format!("   The MTP's nodes: give the POL the program's structures through the PLC's OPC UA server,\n   read and written (in CODESYS: the Symbol Configuration, the program {prog} and its structures,\n   access read/write). Then export the diagram's MTP for it: File > Export MTP…, its endpoint the\n   PLC's server, its node ids as the server names the structures' fields, for example\n   |var|<PLC>.Application.{prog}.{{instance}}.{{attribute}} (fabelica --mo-export ... --to mtp --ids ...).\n\n");
+        n += &format!("   The MTP's nodes: give the POL the program's structures through the PLC's OPC UA server,\n   read and written (the program {prog} and its structures, access read/write: in its symbol\n   configuration, for one). Then export the diagram's MTP for it: File > Export MTP…, its endpoint the\n   PLC's server, its node ids as the server names the structures' fields, for example\n   |var|<PLC>.Application.{prog}.{{instance}}.{{attribute}} (fabelica --mo-export ... --to mtp --ids ...).\n\n");
     }
     if analog {
         n += &format!("4. The ranges\n   An analog value is a count, 0 at the start of its channel's range and {full} at its end.\n   Set in the program's declaration, as the channel has them:\n     <name>_lo, <name>_hi  the value at a count of 0 and at {full} (0.0 and 100.0 as exported;\n                           a level transmitter of 0 to 2 m: 0.0 and 2.0)\n     {full:<20}  the module's count at the end of its range (27648 as exported; its\n                           manual says)\n   (A name of the program that a signal of the block already has is numbered: {full}2.)\n   An input that comes from no channel, a set point from an operator station: give the call its\n   value itself in place of the scaled count.\n\n");

@@ -28,6 +28,8 @@ model DosingPEA "A dosing tank as a process equipment assembly (PEA) after VDI/V
   Fabelica.Automation.MTP.DIntView BatchInTank(Unit = Fabelica.Automation.MTP.Types.Unit.none) "The batch's number in the tank: what Fill took as it started" annotation(Placement(transformation(origin = {-10, -125}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaProcessValueOut FillLevel(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m) "Fill's process value: the level, in m" annotation(Placement(transformation(origin = {-40, -165}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.BinView PumpRunning "The drain pump runs" annotation(Placement(transformation(origin = {140, -85}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.AnaMon LevelLimits(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m, AHEn = true, AHLim = 1.85, WHEn = true, WHLim = 1.7, WLEn = true, WLLim = 0.25, ALEn = true, ALLim = 0.1) "The level against its limits: alarm high 1.85 m, warning high 1.7 m, warning low 0.25 m, alarm low 0.1 m; the POL may set them" annotation(Placement(transformation(origin = {140, -110}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.BinMon PumpSwitching(Ts = 0.5) "The pump's run signal watched for flutter: more than 5 changes, each within 10 s of the one before" annotation(Placement(transformation(origin = {140, -135}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Math.BooleanToReal open102(realTrue = 100) "Drain: V102 at 100 %" annotation(Placement(transformation(origin = {106, -56}, extent = {{-6, -6}, {6, 6}})));
 equation
   connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
@@ -38,6 +40,8 @@ equation
   connect(water.A, sink.A) annotation(Line(points = {{95, 36}, {95, -20}, {100, -20}}, color = {168, 123, 0}, thickness = 1));
   connect(tank.M[1], lt101.Measure) annotation(Line(points = {{-3.75, 3.75}, {4.125, 3.75}, {4.125, 3}, {12, 3}}, color = {37, 99, 235}));
   connect(lt101.PV, lshh101.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, 30}, {37.25, 30}}, color = {37, 99, 235}));
+  connect(lt101.PV, LevelLimits.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {126, -40}, {126, -110}, {129, -110}}, color = {37, 99, 235}));
+  connect(pump_ACT.IsRunning, PumpSwitching.U) annotation(Line(points = {{27.75, 3.125}, {34, 3.125}, {34, -28}, {124, -28}, {124, -135}, {129, -135}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(lt101.PV, Level.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {126, -40}, {126, -60}, {129, -60}}, color = {37, 99, 235}));
   connect(lt101.PV, FilledLevel.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {-60, -40}, {-60, -145}, {-51, -145}}, color = {37, 99, 235}));
   connect(lshh101.Above, Filling.Fault) annotation(Line(points = {{52.75, 32.75}, {56, 32.75}, {56, -44}, {-96, -44}, {-96, -60}, {-91, -60}}, color = {124, 58, 237}, pattern = LinePattern.Dash));

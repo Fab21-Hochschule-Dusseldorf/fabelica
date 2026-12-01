@@ -566,9 +566,10 @@ endpoint, namespace and node template differ in the MTP. The test POL is Recipol
 The handover (a spike that ran a recipe end to end, the plan, the standard) is issue #8.
 
 Decided (2026-11-30, as the plan recommends): the blocks are in the Fabelica library (D1); the PLC
-of phase 3 is CODESYS on the VM (D2); a PLC's nodes are a STRUCT per block in `GVL_MTP` (D3). Open,
-the user's: the standard's edition and a second validator beside Recipol (D4); Recipol's fixes
-upstream (D5).
+of phase 3 is a soft PLC on the VM (D2); a PLC's nodes are a STRUCT per block in `GVL_MTP` (D3).
+2026-12-01: each sheet's newest edition at hand is the reference, sheet 3 its draft of 2019 (the 2020
+file is damaged), and a second check beside Recipol is to be found (D4); Recipol's fixes go to the IAT,
+as a PR and an issue, drafts shown first (D5).
 
 Rules for every block: it goes through the ST and PLCopen export, and its C export gives cycle for
 cycle what the run gives, before it counts as done. One table, `modelica/mtp.rs`, knows the
@@ -598,11 +599,14 @@ blocks' Ts the export's cycle and the PLC task's.
   (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
   own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
   below its service, for a procedure (for D5's list). No CAEX schema check yet (D4).
-- [ ] **3 A real PEA on the PLC:** (code done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
-  writer's structures and frame program; CODESYS imports and builds it, 0 errors; the frame's acknowledgement
+- [x] **3 A real PEA on the PLC:** done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
+  writer's structures and frame program; the soft PLC's IDE imports and builds it, 0 errors; the frame's acknowledgement
   tested in C. Its structures as the frame program's variables, not a `GVL_MTP`: a PLCopen file's global
-  variables are each vendor's own; the node template names them. Open: the demo with Recipol.) the blocks' attributes lifted to the FB's inputs and outputs,
-  `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on CODESYS, Recipol
+  variables are each vendor's own; the node template names them. The demo (its scripts outside the repository):
+  DosingPEA's logic on the soft PLC, its plant in fabelica as the PLC's OPC UA client, Recipol runs Fill then
+  Drain from the MTP pointed at the PLC (`scripts/mtp-e2e.py --pea`), every state seen, OK. Found on the way: a
+  view has no Ts, the export asked for one. The blocks' attributes lifted to the FB's inputs and outputs,
+  `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on the soft PLC, Recipol
   runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
 - [x] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
   types, acknowledged after the tick that took them; `fabelica --mo-serve`; the same recipe against
@@ -611,8 +615,12 @@ blocks' Ts the export's cycle and the PLC task's.
   acknowledged after the tick (`mtp::acknowledged`, `opcua::acknowledge`); `scripts/mtp-e2e.py`: Recipol runs
   Fill then Drain on DosingPEA, OK. Recipol reads a parameter's value as an integer only (for D5's list).
   The same recipe against the PLC: with phase 3's demo.
+- [x] **Monitors** (brought forward, 2026-12-01): AnaMon (sheet 3, table 25: six limits, each enabled by the
+  PEA, set by the POL, active beyond it) and BinMon (table 35: flutter, counted once a cycle). A written
+  attribute may start at a parameter of its block (VAHLim at AHLim): the lifting gives it as the input's start,
+  the PLC frame as its structure's initial value; the table's test holds it against the library.
 - [ ] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
-  reference, explanation.
+  reference, explanation. Done but the Signals tab grouping MTP's variables (4.5).
 
 ## Phases
 

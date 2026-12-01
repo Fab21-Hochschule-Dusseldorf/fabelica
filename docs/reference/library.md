@@ -37,7 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 
 ## Interfaces
@@ -3500,6 +3500,93 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `V` | Boolean |  | The value |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaMon
+
+`Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Real | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `AHEn` | Boolean | `false` |  | Its alarm high limit monitored (VAHEn) |
+| `AHLim` | Real | `95` |  | Its alarm high limit at the start (VAHLim, which the POL may set) |
+| `WHEn` | Boolean | `false` |  | Its warning high limit monitored (VWHEn) |
+| `WHLim` | Real | `90` |  | Its warning high limit at the start (VWHLim, which the POL may set) |
+| `THEn` | Boolean | `false` |  | Its tolerance high limit monitored (VTHEn) |
+| `THLim` | Real | `85` |  | Its tolerance high limit at the start (VTHLim, which the POL may set) |
+| `TLEn` | Boolean | `false` |  | Its tolerance low limit monitored (VTLEn) |
+| `TLLim` | Real | `15` |  | Its tolerance low limit at the start (VTLLim, which the POL may set) |
+| `WLEn` | Boolean | `false` |  | Its warning low limit monitored (VWLEn) |
+| `WLLim` | Real | `10` |  | Its warning low limit at the start (VWLLim, which the POL may set) |
+| `ALEn` | Boolean | `false` |  | Its alarm low limit monitored (VALEn) |
+| `ALLim` | Real | `5` |  | Its alarm low limit at the start (VALLim, which the POL may set) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VAHLim` | Real |  | The alarm high limit (the POL may set it) |
+| `VAHEn` | Boolean |  | The alarm high limit monitored |
+| `VAHAct` | Boolean |  | U beyond the alarm high limit |
+| `VWHLim` | Real |  | The warning high limit (the POL may set it) |
+| `VWHEn` | Boolean |  | The warning high limit monitored |
+| `VWHAct` | Boolean |  | U beyond the warning high limit |
+| `VTHLim` | Real |  | The tolerance high limit (the POL may set it) |
+| `VTHEn` | Boolean |  | The tolerance high limit monitored |
+| `VTHAct` | Boolean |  | U beyond the tolerance high limit |
+| `VTLLim` | Real |  | The tolerance low limit (the POL may set it) |
+| `VTLEn` | Boolean |  | The tolerance low limit monitored |
+| `VTLAct` | Boolean |  | U beyond the tolerance low limit |
+| `VWLLim` | Real |  | The warning low limit (the POL may set it) |
+| `VWLEn` | Boolean |  | The warning low limit monitored |
+| `VWLAct` | Boolean |  | U beyond the warning low limit |
+| `VALLim` | Real |  | The alarm low limit (the POL may set it) |
+| `VALEn` | Boolean |  | The alarm low limit monitored |
+| `VALAct` | Boolean |  | U beyond the alarm low limit |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### BinMon
+
+`Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Boolean input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `FlutEn` | Boolean | `true` |  | Flutter monitored (VFlutEn) |
+| `FlutTi` | Real | `10` | s | VFlutTi at the start: U kept that long is no flutter |
+| `FlutCnt` | Integer | `5` |  | VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Boolean |  | The value |
+| `VFlutTi` | Real |  | U kept that long is no flutter, in s (the POL may set it) |
+| `VFlutCnt` | Integer |  | The changes allowed, each within VFlutTi of the one before (the POL may set it) |
+| `VFlutEn` | Boolean |  | Flutter monitored |
+| `VFlutAct` | Boolean |  | U flutters |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaProcessValueOut

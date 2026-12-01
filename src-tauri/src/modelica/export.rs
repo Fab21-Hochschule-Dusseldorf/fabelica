@@ -128,11 +128,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     }
     // (a PEA's MTP blocks: what the POL writes and reads the block's inputs and outputs)
     let (text, mtp) = super::mtp::lifted(text, dir, libs)?;
-    // (each MTP block run at the cycle, as the PEA's frame acknowledges what the POL wrote after each
-    // call: a slower block would miss a command)
+    // (each MTP block that runs once a cycle run at the export's, as the PEA's frame acknowledges what the
+    // POL wrote after each call: a slower block would miss a command; a view has no Ts)
     for it in load(&text) {
         let Item::Sym { attrs, .. } = &it else { continue };
-        let Some(inst) = attrs.get("InstName").filter(|n| mtp.iter().any(|l| l.inst == **n && !l.block.attrs.is_empty())) else { continue };
+        let Some(inst) = attrs.get("InstName").filter(|n| mtp.iter().any(|l| l.inst == **n && l.block.ts)) else { continue };
         let ts = super::mtp::block_ts(inst, attrs.get("Modifiers").map_or("", |m| m.as_str()))?;
         if (ts - cycle).abs() > 1e-9 * cycle.max(1.0) {
             return Err(format!("{inst}: its Ts is {} s, the export's cycle {} s: an MTP block runs at the PLC task's cycle (the PEA's frame acknowledges what the POL wrote after each call)", num(ts), num(cycle)));

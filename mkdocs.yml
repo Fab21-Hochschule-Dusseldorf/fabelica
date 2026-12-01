@@ -151,6 +151,7 @@ nav:
       - The Fabelica library, an overview: explanation/library.md
       - Linearization: explanation/linearization.md
       - Advanced process control: explanation/advanced-process-control.md
+      - "MTP: a PEA, real or virtual": explanation/mtp.md
       - rumoca, the Modelica engine: explanation/rumoca.md
       - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md

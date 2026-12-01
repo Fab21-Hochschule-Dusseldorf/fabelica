@@ -13,8 +13,10 @@ From **Fabelica › Automation › MTP**:
 | AnaServParam, DIntServParam, BinServParam | a parameter the POL sets (VExt, applied by ApplyExt), within Min..Max; `Y` the value in force (VOut) | its `Owner` to a procedure's `Parameters` (a procedure parameter, taken as the procedure starts) or to a service's `Configuration` (a configuration parameter, taken at once) |
 | AnaView, DIntView, BinView | a value the POL reads (V), from `U` | `U` to the value |
 | AnaProcessValueOut, AnaReportValue | a procedure's process value, its report value | `U` to the value, `Owner` to its procedure's `Parameters` |
+| AnaMon | an AnaView with limits: alarm, warning and tolerance, high and low (`AHEn`, `AHLim` …); `VAHAct` … while `U` is beyond a limit enabled. The POL may set the limits (`VAHLim` …) | `U` to the value |
+| BinMon | a BinView that tells a fluttering signal: `VFlutAct` once `U` changed more than `VFlutCnt` times, each within `VFlutTi` of the one before, until it has kept its value for `VFlutTi`. The POL may set both | `U` to the value |
 
-Every block runs once a cycle `Ts` (0.1 s; the same in all), as a PLC task runs it. Its variables are named as the guideline's attributes: CommandExt, ProcedureExt, StateCur, CommandEn, ProcedureCur, VExt, ApplyExt, VReq, VOut, V and the others; the operation mode (Offline, Operator, Automatic) and the source (Internal, External) as the guideline has them, Operator at the start unless `ModeAtStart` says otherwise. A parameter's unit is a choice, `Unit`, written as its MTP code.
+Services, procedures, parameters and BinMon run once a cycle `Ts` (0.1 s; the same in all), as a PLC task runs them; the views follow their `U`. Its variables are named as the guideline's attributes: CommandExt, ProcedureExt, StateCur, CommandEn, ProcedureCur, VExt, ApplyExt, VReq, VOut, V and the others; the operation mode (Offline, Operator, Automatic) and the source (Internal, External) as the guideline has them, Operator at the start unless `ModeAtStart` says otherwise. A parameter's unit is a choice, `Unit`, written as its MTP code.
 
 What does not make a PEA is said in **Problems** as you edit: a procedure of no service, two procedures on one ProcedureID, a service without a procedure, a parameter whose `Owner` is open.
 
@@ -42,7 +44,7 @@ A real PEA: its services and their logic run on a PLC, fabelica simulates the pl
     - the program `<Model>_PEA`, in place of the example program: a structure of each block (`Filling.CommandExt`), which are the PEA's attributes for the POL; it calls the function block once a cycle with them and with the plant's signals, converts the types both ways, and acknowledges as the guideline says: a command, an Apply or a mode's request the POL wrote goes back to 0 once the cycle has taken it, the procedure chosen goes back to 0 as its service starts.
 
     The Structured Text export (`.st`) has the same at its end.
-3. **On the PLC**: import the file, make a cyclic task of the cycle with the program `<Model>_PEA`, map the plant's signals to channels, and give the program's structures to the PLC's OPC UA server, read and written (in CODESYS: the Symbol Configuration). The notes beside the file list these steps.
+3. **On the PLC**: import the file, make a cyclic task of the cycle with the program `<Model>_PEA`, map the plant's signals to channels, and give the program's structures to the PLC's OPC UA server, read and written (in its symbol configuration, for one). The notes beside the file list these steps.
 4. **Its MTP**: **File › Export MTP…** on the same diagram, the endpoint the PLC's OPC UA server, the node ids as it names the structures' fields, for example `|var|PLC.Application.<Model>_PEA.{instance}.{attribute}`.
 5. **The plant**: a diagram of the plant coupled to the PLC as its OPC UA client ([Couple to a PLC over OPC UA](opc-ua.md)), its signals the PLC's channels.
 

@@ -16,25 +16,33 @@ pub enum AttrKind {
     AckAtStart,
 }
 
-/// An attribute: its name (the block's variable of that name), its MTP type, how it behaves.
+/// An attribute: its name (the block's variable of that name), its MTP type, how it behaves; one the POL
+/// writes and that needs a start other than 0, the block's parameter that gives it (VAHLim's AHLim).
 #[derive(Debug)]
 pub struct Attr {
     pub name: &'static str,
     pub ty: &'static str,
     pub kind: AttrKind,
+    pub start: Option<&'static str>,
 }
 
-/// A block of `Fabelica.Automation.MTP`: its class, its data object's class in the MTP, its attributes.
-/// A configuration's (VMin, VMax, VSclMin, VSclMax, VUnit) are written with their values too.
+/// A block of `Fabelica.Automation.MTP`: its class, its data object's class in the MTP, its attributes;
+/// whether it runs once a cycle Ts (the PLC task's). A configuration's (VMin, VMax, VSclMin, VSclMax,
+/// VUnit) are written with their values too.
 #[derive(Debug)]
 pub struct Block {
     pub class: &'static str,
     pub suc: &'static str,
     pub attrs: &'static [Attr],
+    pub ts: bool,
 }
 
 const fn a(name: &'static str, ty: &'static str, kind: AttrKind) -> Attr {
-    Attr { name, ty, kind }
+    Attr { name, ty, kind, start: None }
+}
+/// Written by the POL and kept, its start the block's parameter `start`.
+const fn w(name: &'static str, ty: &'static str, start: &'static str) -> Attr {
+    Attr { name, ty, kind: Held, start: Some(start) }
 }
 use AttrKind::*;
 
@@ -52,13 +60,13 @@ macro_rules! cat {
     ($($part:expr),* $(,)?) => {{
         const N: usize = 0 $(+ $part.len())*;
         const ALL: [Attr; N] = {
-            let mut out = [const { Attr { name: "", ty: "", kind: Read } }; N];
+            let mut out = [const { Attr { name: "", ty: "", kind: Read, start: None } }; N];
             let mut k = 0;
             $(
                 let p = $part;
                 let mut i = 0;
                 while i < p.len() {
-                    out[k] = Attr { name: p[i].name, ty: p[i].ty, kind: p[i].kind };
+                    out[k] = Attr { name: p[i].name, ty: p[i].ty, kind: p[i].kind, start: p[i].start };
                     k += 1;
                     i += 1;
                 }
@@ -90,20 +98,32 @@ const ANA_LIMITS: [Attr; 5] = [a("VMin", "REAL", Read), a("VMax", "REAL", Read),
 const DINT_LIMITS: [Attr; 5] = [a("VMin", "DINT", Read), a("VMax", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read)];
 const NO_LIMITS: [Attr; 0] = [];
 const ANA_VIEW: &[Attr] = &[a("V", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)];
+/// AnaMon's limits (sheet 3, table 25): each enabled by the PEA, set by the POL, active while V is beyond it.
+macro_rules! limit {
+    ($l:literal) => {
+        [a(concat!("V", $l, "En"), "BOOL", Read), w(concat!("V", $l, "Lim"), "REAL", concat!($l, "Lim")), a(concat!("V", $l, "Act"), "BOOL", Read)]
+    };
+}
+const ANA_MON: &[Attr] = cat!(ANA_VIEW, limit!("AH"), limit!("WH"), limit!("TH"), limit!("TL"), limit!("WL"), limit!("AL"));
+const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)];
+/// BinMon's flutter monitoring (table 35).
+const BIN_MON: &[Attr] = cat!(BIN_VIEW, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
 pub const BLOCKS: &[Block] = &[
-    Block { class: "Service", suc: "ServiceElement/ServiceControl", attrs: SERVICE },
-    Block { class: "Procedure", suc: "ServiceElement/ProcedureHealthView", attrs: &[] },
-    Block { class: "AnaServParam", suc: "ServiceElement/ParameterElement/AnaServParam", attrs: serv_param!("REAL", ANA_LIMITS) },
-    Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS) },
-    Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS) },
-    Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW },
-    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)] },
-    Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)] },
-    Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW },
-    Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW },
+    Block { class: "Service", suc: "ServiceElement/ServiceControl", attrs: SERVICE, ts: true },
+    Block { class: "Procedure", suc: "ServiceElement/ProcedureHealthView", attrs: &[], ts: true },
+    Block { class: "AnaServParam", suc: "ServiceElement/ParameterElement/AnaServParam", attrs: serv_param!("REAL", ANA_LIMITS), ts: true },
+    Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS), ts: true },
+    Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS), ts: true },
+    Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
+    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)], ts: false },
+    Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: BIN_VIEW, ts: false },
+    Block { class: "AnaMon", suc: "IndicatorElement/AnaView/AnaMon", attrs: ANA_MON, ts: false },
+    Block { class: "BinMon", suc: "IndicatorElement/BinView/BinMon", attrs: BIN_MON, ts: true },
+    Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
+    Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
 const STATIC: [&str; 5] = ["VMin", "VMax", "VSclMin", "VSclMax", "VUnit"];
@@ -162,23 +182,8 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let Some(block) = q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c)) else { continue };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
-        let given: Vec<(String, String)> = top_level(&mods).into_iter().filter_map(|(a, b)| match mod_parts(mods[a..b].trim()) {
-            (n, _, Some(v)) => Some((n.to_string(), v.trim().to_string())),
-            _ => None,
-        }).collect();
-        let defaults: Vec<(String, String)> = lib.symbol_in(&scope, sym).map(|d| d.params.iter().map(|p| (p.0.clone(), p.1.clone())).collect()).unwrap_or_default();
-        // (a parameter's value: as given, else its class's, which may name another of its parameters)
-        let value = |n: &str| -> Option<String> {
-            let mut n = n.to_string();
-            for _ in 0..4 {
-                let v = given.iter().chain(&defaults).find(|(k, _)| *k == n)?.1.clone();
-                if v.parse::<f64>().is_ok() || v.contains("Types.Unit.") {
-                    return Some(v);
-                }
-                n = v;
-            }
-            None
-        };
+        let pars = Params::of(&lib, &scope, sym, &mods);
+        let value = |n: &str| pars.value(n);
         let statics = STATIC.iter().filter(|s| block.attrs.iter().any(|a| a.name == **s)).filter_map(|s| {
             let v = match *s {
                 "VUnit" => value("Unit").and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())),
@@ -296,12 +301,43 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     Ok(Pea { name, blocks, services })
 }
 
+/// A block instance's parameters: as its modifiers give them, else as its class does.
+struct Params {
+    given: Vec<(String, String)>,
+    defaults: Vec<(String, String)>,
+}
+impl Params {
+    fn of(lib: &MoLib, scope: &str, sym: &str, mods: &str) -> Params {
+        let given = top_level(mods).into_iter().filter_map(|(a, b)| match mod_parts(mods[a..b].trim()) {
+            (n, _, Some(v)) => Some((n.to_string(), v.trim().to_string())),
+            _ => None,
+        }).collect();
+        let defaults = lib.symbol_in(scope, sym).map(|d| d.params.iter().map(|p| (p.0.clone(), p.1.clone())).collect()).unwrap_or_default();
+        Params { given, defaults }
+    }
+    /// A parameter's value, a number, a Boolean or a unit (one that names another of its parameters
+    /// followed); None for an expression.
+    fn value(&self, n: &str) -> Option<String> {
+        let mut n = n.to_string();
+        for _ in 0..4 {
+            let v = self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n)?.1.clone();
+            if v.parse::<f64>().is_ok() || v == "true" || v == "false" || v.contains("Types.Unit.") {
+                return Some(v);
+            }
+            n = v;
+        }
+        None
+    }
+}
+
 /// An attribute lifted to the diagram's top level for its code export: its block's instance, the
-/// block, the attribute; `<instance>_<attribute>` the function block's input or output.
+/// block, the attribute; `<instance>_<attribute>` the function block's input or output. The starts of
+/// the attributes the POL writes that have one (VAHLim's, its block's AHLim).
 #[derive(Debug)]
 pub struct Lifted {
     pub inst: String,
     pub block: &'static Block,
+    pub starts: Vec<(&'static str, String)>,
 }
 impl Lifted {
     pub fn signal(&self, a: &Attr) -> String {
@@ -337,8 +373,9 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
-        let l = Lifted { inst: inst.clone(), block };
         let given = attrs.get("Modifiers").cloned().unwrap_or_default();
+        let pars = Params::of(&lib, &scope, sym, &given);
+        let mut l = Lifted { inst: inst.clone(), block, starts: vec![] };
         let written: Vec<&Attr> = block.attrs.iter().filter(|a| a.kind != Read).collect();
         // (what the POL writes given by an equation of the diagram: two definitions once lifted; said)
         for a in &written {
@@ -372,7 +409,16 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             if a.kind == Read {
                 decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\" {at};\n", a.name, a.name);
             } else {
-                decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n} \"MTP: {inst}.{}, written\" {at};\n", a.name);
+                // (its start, its block's parameter's: until the POL writes it, as the block would have it)
+                let start = match a.start {
+                    Some(p) => {
+                        let v = pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?;
+                        l.starts.push((a.name, v.clone()));
+                        format!("(start = {v})")
+                    }
+                    None => String::new(),
+                };
+                decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n}{start} \"MTP: {inst}.{}, written\" {at};\n", a.name);
                 mods.push(format!("{} = {n}", a.name));
             }
         }
@@ -625,7 +671,10 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     };
     out += &format!("PROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
     for l in &lifted {
-        out += &format!("    {} : {};\n", l.inst, struct_name(l.block));
+        // (what the POL may change, at its start until it does: the structure's initial value)
+        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else { v.clone() })).collect();
+        let init = if init.is_empty() { String::new() } else { format!(" := ({})", init.join(", ")) };
+        out += &format!("    {} : {}{init};\n", l.inst, struct_name(l.block));
     }
     for (n, t) in pin.iter().chain(&pout) {
         out += &format!("    {n} : {t};\n");

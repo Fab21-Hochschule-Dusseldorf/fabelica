@@ -27,7 +27,7 @@ const RESERVED: &[&str] = &[
     "DWORD", "LWORD", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL", "TIME", "DATE",
     "TOD", "DT", "STRING", "WSTRING", "CHAR", "WCHAR", "ABS", "SQRT", "LN", "LOG", "EXP", "EXPT", "SIN", "COS", "TAN", "ASIN",
     "ACOS", "ATAN", "MIN", "MAX", "LIMIT", "SEL", "MUX", "TRUNC", "MOVE",
-    // (CODESYS's set and reset assignments, S= and R=: a name R or S is read as one)
+    // (IEC 61131-3 IDEs' set and reset assignments, S= and R=: a name R or S is read as one)
     "R", "S",
 ];
 

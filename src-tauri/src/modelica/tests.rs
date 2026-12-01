@@ -2200,6 +2200,45 @@ end M;
     assert_eq!((modes(5.35).2, modes(5.85).0, modes(6.35).2, at("S.CommandEn", 6.65), at("S.StateCur", 7.45)), (0.0, 1.0, 1.0, 0.0, 16.0));
 }
 
+/// AnaMon: each limit enabled active while U is beyond it (alarm high 1.5, alarm low 0.5; warning high
+/// not enabled). BinMon: U changes every 0.5 s until 4.7 s; more than 3 changes, each within 2 s of the
+/// one before, are flutter (its fourth change seen at 1.5 s), cleared 2 s after the last (4.5 s).
+#[test]
+fn an_ana_mon_and_a_bin_mon_watch_their_values() {
+    let src = format!("model M
+  {MTP}.AnaMon L(SclMax = 2, AHEn = true, AHLim = 1.5, ALEn = true, ALLim = 0.5, WHLim = 1);
+  {MTP}.BinMon B(FlutTi = 2, FlutCnt = 3);
+equation
+  L.U = time/10;
+  B.U = time < 4.7 and sin(6.283185307179586*time + 0.3) > 0;
+  annotation(experiment(StopTime = 20, Interval = 0.05));
+end M;
+");
+    let at = run_at(&src);
+    assert_eq!((at("L.VALAct", 4.0), at("L.VALAct", 6.0), at("L.VAHAct", 14.0), at("L.VAHAct", 16.0), at("L.VWHAct", 16.0)), (1.0, 0.0, 0.0, 1.0, 0.0));
+    assert_eq!((at("L.VAHEn", 1.0), at("L.VWHEn", 1.0), at("L.V", 10.0)), (1.0, 0.0, 1.0));
+    assert_eq!((at("B.VFlutAct", 1.4), at("B.VFlutAct", 1.6), at("B.VFlutAct", 6.0), at("B.VFlutAct", 7.0), at("B.VFlutEn", 1.0)), (0.0, 1.0, 1.0, 0.0, 1.0));
+}
+
+/// The table in `mtp.rs` is the library's: each block's attributes its class's inputs (what the POL
+/// writes) and outputs (what it reads), a start a parameter of its class, Ts its own where it runs once
+/// a cycle.
+#[test]
+fn the_mtp_table_is_the_library_s() {
+    for b in mtp::BLOCKS {
+        let class = FABELICA_LIB.split(&format!("    model {} \"", b.class)).nth(1).and_then(|c| c.split(&format!("    end {};", b.class)).next()).unwrap_or_else(|| panic!("{} in the library", b.class));
+        let declared = |side: &str, n: &str| class.lines().map(str::trim_start).filter(|l| l.starts_with(side)).any(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n));
+        for a in b.attrs {
+            let side = if a.kind == mtp::AttrKind::Read { "output " } else { "input " };
+            assert!(declared(side, a.name), "{}.{}: {side}in the library", b.class, a.name);
+            if let Some(p) = a.start {
+                assert!(declared("parameter ", p), "{}.{p}: a parameter in the library", b.class);
+            }
+        }
+        assert_eq!(b.ts, class.contains("parameter Real Ts"), "{}: Ts", b.class);
+    }
+}
+
 /// A PEA of MTP blocks exported, its attributes the FB's inputs and outputs as the lifting will make
 /// them: as Structured Text and PLCopen XML its block and the state machine's functions are there; as
 /// C it runs as fabelica runs it, cycle for cycle: a dosing service started, done by itself, reset,
@@ -2288,7 +2327,8 @@ end Pea;
 /// self-completing procedure: Stop, Hold, Pause, Restart, Abort); the level 1.2 m after 0.9 m at 7.9 l/s
 /// and V101's travel, Completing at 132 s, Completed a cycle later, at rest at 1.24 m; reset, Idle at
 /// 200.5 s. Draining from 220.5 s, its pump from 221.5 s, Completed at 385 s near 0.2 m. Batch 7 taken
-/// as Fill starts.
+/// as Fill starts. LevelLimits: below its warning low, 0.25 m, from 377 s, no other limit reached; the
+/// pump switched once, no flutter.
 #[test]
 fn the_dosing_pea_runs_its_recipe() {
     let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
@@ -2304,6 +2344,7 @@ fn the_dosing_pea_runs_its_recipe() {
     assert_eq!((state("Filling", 200.0), state("Filling", 200.5), state("Draining", 220.5), on("PumpRunning.V", 221.0), on("PumpRunning.V", 221.5)), (32768.0, 16.0, 64.0, 0.0, 1.0));
     assert_eq!((state("Draining", 384.5), state("Draining", 385.0)), (65536.0, 131072.0));
     assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 11.5) == 1.0 && on("Batch.VOut", 12.0) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
+    assert_eq!((on("LevelLimits.VWLAct", 376.5), on("LevelLimits.VWLAct", 377.0), on("LevelLimits.VALAct", 600.0), on("LevelLimits.VWHAct", 150.0), on("PumpSwitching.VFlutAct", 400.0)), (0.0, 1.0, 0.0, 0.0, 0.0));
 }
 
 /// DosingPEA's MTP: its two services, Filling's procedure Fill (ProcedureID 1, self-completing) with its
@@ -2393,10 +2434,14 @@ fn a_pea_for_a_plc_has_its_frame() {
   {MTP}.AnaServParam TargetLevel(Min = 0.2, Max = 1.8, Start = 1, ModeAtStart = {MTP}.Types.Automatic) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
   Fabelica.Interfaces.RealInput Level annotation(Placement(transformation(extent = {{{{-120, 30}}, {{-100, 50}}}})));
   Fabelica.Interfaces.BooleanOutput Valve annotation(Placement(transformation(extent = {{{{100, 30}}, {{120, 50}}}})));
+  {MTP}.AnaView LevelView annotation(Placement(transformation(extent = {{{{-50, 30}}, {{-30, 50}}}})));
+  {MTP}.AnaMon High(AHEn = true, AHLim = 1.9) annotation(Placement(transformation(extent = {{{{-50, 60}}, {{-30, 80}}}})));
 equation
   connect(Filling.Procedures[1], Fill.Service);
   connect(Fill.Parameters, TargetLevel.Owner);
   connect(Fill.Execute, Valve);
+  connect(Level, LevelView.U);
+  connect(Level, High.U);
   Fill.Done = Level >= TargetLevel.Y;
   Filling.Fault = false;
 end FillCtl;
@@ -2408,14 +2453,20 @@ end FillCtl;
     // (an MTP block slower than the cycle, or its Ts no number: refused, said)
     let slow = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 0.5, ModeAtStart");
     assert!(export_code(&slow, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("slow")).unwrap_err().contains("Filling: its Ts is 0.5 s, the export's cycle 0.1 s"));
+    let flutter = ctl.replace("equation\n", &format!("  {MTP}.BinMon Feed(Ts = 0.5) annotation(Placement(transformation(extent = {{{{-50, 90}}, {{-30, 110}}}})));\nequation\n  connect(Fill.Execute, Feed.U);\n"));
+    assert!(export_code(&flutter, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("flutter")).unwrap_err().contains("Feed: its Ts is 0.5 s, the export's cycle 0.1 s"));
+    // (a view, no Ts of its own, at any cycle)
+    let all = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 0.5, ModeAtStart").replace("Fill annotation", "Fill(Ts = 0.5) annotation").replace("Start = 1, ModeAtStart", "Start = 1, Ts = 0.5, ModeAtStart");
+    export_code(&all, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("all")).unwrap_or_else(|e| panic!("{e}"));
     let named = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 2*0.05, ModeAtStart");
     assert!(export_code(&named, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("named")).unwrap_err().contains("its Ts is `2*0.05`"));
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
-        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    TargetLevel : MTP_AnaServParam;\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
-        "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
+        "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
+        "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
         "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 AND Filling.ProcedureExt = DINT_TO_DWORD(pea.Filling_ProcedureCur) THEN\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
@@ -2423,7 +2474,7 @@ end FillCtl;
     assert!(!st.contains("Filling.StateCur := 0") && !st.contains("MTP_ProcedureHealthView") && !st.contains("    Fill : "), "{st}");
     let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     let (notes, xml) = (std::fs::read_to_string(&xml[1]).unwrap(), std::fs::read_to_string(&xml[0]).unwrap());
-    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>"] {
+    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">"] {
         assert!(xml.contains(want), "{want:?} in\n{xml}");
     }
     assert!(!xml.contains("FillCtl_Example") && notes.contains("the program FillCtl_PEA, the PEA's frame") && notes.contains("The MTP's nodes: give the POL the program's structures") && notes.contains("     Level  LREAL  a plant's signal"), "{notes}");
@@ -2603,7 +2654,7 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
     assert!(code.contains("IF Error THEN\n") && code.contains("\n    pid_x := before_pid_x;\n") && code.contains("before_pid_x := pid_x;") && code.contains("(pid_I <> pid_I)"), "{st}");
     assert!(!code.contains('\'') && !code.contains("__") && !code.contains("IF TRUE THEN") && !code.contains("DINT_TO_LREAL(0)"), "{st}");
     assert_eq!(st.matches("IF ").count() - st.matches("ELSIF ").count() - st.matches("END_IF").count(), 0, "{st}");
-    // (no branch without a statement: CODESYS asks for one)
+    // (no branch without a statement: a PLC's IDE asks for one)
     let lines: Vec<&str> = code.lines().map(str::trim).collect();
     assert!(!lines.windows(2).any(|w| (w[0].ends_with("THEN") || w[0] == "ELSE") && (w[1].starts_with("END_IF") || w[1] == "ELSE" || w[1].starts_with("ELSIF"))), "{st}");
     let plant = ctl.replace("equation\n", "  Fabelica.Process.Valves.Valve v1 annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n");

@@ -2559,6 +2559,40 @@ VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n 
 U_REAL = rin("U", pin_l(0), "", "The value shown")
 U_BOOL = rin("U", pin_l(0), "", "The value shown", boolean=True)
 U_INT = '      Modelica.Blocks.Interfaces.IntegerInput U "The value shown" annotation(Placement(transformation(extent = %s)));\n' % pin_l(0)
+# AnaMon (VDI/VDE/NAMUR 2658-3, Table 25): an AnaView with its limits, alarm, warning and tolerance, high and
+# low; each enabled by the PEA (V..En), its value set by the POL (V..Lim, its start the block's ..Lim), V..Act
+# while U is beyond it
+MON_LIMITS = [("AH", "alarm high", ">", 95), ("WH", "warning high", ">", 90), ("TH", "tolerance high", ">", 85),
+              ("TL", "tolerance low", "<", 15), ("WL", "warning low", "<", 10), ("AL", "alarm low", "<", 5)]
+MON_PAR = "".join('      parameter Boolean %sEn = false "Its %s limit monitored (V%sEn)";\n'
+                  '      parameter Real %sLim = %g "Its %s limit at the start (V%sLim, which the POL may set)";\n' % (l, d, l, l, v, d, l) for l, d, _, v in MON_LIMITS)
+MON_IO = "".join('      input Real V%sLim = %sLim "The %s limit (the POL may set it)";\n'
+                 '      output Boolean V%sEn = %sEn "The %s limit monitored";\n'
+                 '      output Boolean V%sAct = %sEn and U %s V%sLim "U beyond the %s limit";\n' % (l, l, d, l, l, d, l, l, op, l, d) for l, d, op, _ in MON_LIMITS)
+# BinMon (Table 35): a BinView that tells a fluttering signal, counted once a cycle
+BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it",
+    '      parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";\n'
+    + '      parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";\n'
+    + '      parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";\n' + MTS
+    + U_BOOL + '      output Boolean V = U "The value";\n'
+    + '      input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";\n'
+    + '      input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";\n'
+    + '      output Boolean VFlutEn = FlutEn "Flutter monitored";\n'
+    + '      output Boolean VFlutAct(start = false, fixed = true) "U flutters";\n'
+    + '      output Integer WQC = 255 "Worst quality code: good";\n',
+    """      when sample(0, Ts) then
+        changed = U and not pre(last) or not U and pre(last);
+        last = U;
+        quiet = if changed then 0 else pre(quiet) + Ts;
+        count = if not changed then pre(count) elseif pre(quiet) < VFlutTi then pre(count) + 1 else 1;
+        VFlutAct = FlutEn and count > VFlutCnt and quiet < VFlutTi;
+      end when;
+""",
+    mtp_ic("BIN MON", text("{{-94, 20}, {94, -20}}", None, BLUE, 'if VFlutAct then "flutters" elseif V then "1" else "0"')),
+    protected='      discrete Boolean last(start = false, fixed = true) "U at the cycle before";\n'
+    + '      discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";\n'
+    + '      discrete Real quiet(start = 0, fixed = true) "Time since U changed last, in s";\n'
+    + '      discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";\n')
 SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote",
     '      parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";\n' + MODES + MTS
     + '      ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));\n'
@@ -2628,6 +2662,8 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     view("AnaView", "ANA VIEW", "An analog indicator (AnaView): V is U, for the POL to read", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT),
     view("DIntView", "DINT VIEW", "An integer indicator (DIntView): V is U, for the POL to read", U_INT, '      output Integer V = U "The value";\n', VIEW_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer")),
     view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
+    view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO),
+    BIN_MON,
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])
