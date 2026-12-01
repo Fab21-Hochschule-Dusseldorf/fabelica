@@ -111,7 +111,7 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
   close to the board's but not cycle-exact; only signals cross, an output pin as its mean over the
   model's step, so a PWM's edges in microseconds are not seen. A C firmware's output over USB is not
   shown yet. The first run downloads Node.js (some 60 MB, where the computer has none) and
-  MicroPython, once: it needs the Internet then. MCU blocks are tested on macOS, not yet on Windows.
+  MicroPython, once: it needs the Internet then.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
 - **Libraries from GitHub** are taken from public repositories only.
