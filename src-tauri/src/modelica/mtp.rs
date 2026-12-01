@@ -654,16 +654,24 @@ pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::
     // (each block's Ts as given, else its default, 0.1 s)
     let ts = items.iter().filter_map(|it| match it {
         Item::Sym { attrs, .. } if lifted.iter().any(|l| attrs.get("InstName") == Some(&l.inst)) => {
-            let m = attrs.get("Modifiers").cloned().unwrap_or_default();
-            let ts = top_level(&m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
-                ("Ts", _, Some(v)) => v.trim().parse::<f64>().ok(),
-                _ => None,
-            });
-            Some((attrs.get("InstName")?.clone(), ts.filter(|t| *t > 0.0).unwrap_or(0.1)))
+            let inst = attrs.get("InstName")?.clone();
+            Some(block_ts(&inst, attrs.get("Modifiers").map_or("", |m| m.as_str())).map(|t| (inst, t)))
         }
         _ => None,
-    }).collect();
+    }).collect::<Result<Vec<_>, String>>()?;
     Ok(Some((load(&lifted_text), lifted, ts)))
+}
+
+/// An MTP block's cycle, Ts, as its modifiers give it or as its class does (0.1 s): a number, as the PEA's
+/// acknowledgements are timed by it (an expression, a parameter's name: said, not guessed).
+pub fn block_ts(inst: &str, mods: &str) -> Result<f64, String> {
+    match top_level(mods).into_iter().find_map(|(a, b)| match mod_parts(mods[a..b].trim()) {
+        ("Ts", _, Some(v)) => Some(v.trim().to_string()),
+        _ => None,
+    }) {
+        None => Ok(0.1),
+        Some(v) => v.parse::<f64>().ok().filter(|t| *t > 0.0).ok_or_else(|| format!("{inst}: its Ts is `{v}`: an MTP block's cycle is a number of seconds, the PEA's cycle (its acknowledgements are timed by it)")),
+    }
 }
 
 /// The run's signals that are lifted attributes told so: their nodes as the MTP names them, their
@@ -722,9 +730,11 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
     for (i, s) in signals.iter().enumerate() {
         let Some(m) = s.mtp.as_ref().filter(|m| m.kind == AttrKind::AckAtStart) else { continue };
         let starting = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)) == Some(&8.0);
-        // (the choice the service started with, not a newer one the POL wrote since this tick)
+        // (the choice the service started with, its ProcedureCur, not a newer one the POL wrote since: while
+        // Starting, or after this tick)
         let latest = pending.iter().find(|p| p.sig == i).map(|p| p.value);
-        if starting && values.get(i).is_some_and(|v| *v != 0.0 && latest.is_none_or(|l| l == *v)) {
+        let cur = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".ProcedureCur"))).and_then(|k| values.get(k));
+        if starting && values.get(i).is_some_and(|v| *v != 0.0 && Some(v) == cur && latest.is_none_or(|l| l == *v)) {
             out.push(i);
             pending.retain(|p| p.sig != i);
         }

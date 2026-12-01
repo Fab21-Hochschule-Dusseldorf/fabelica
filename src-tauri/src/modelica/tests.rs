@@ -2392,6 +2392,11 @@ end FillCtl;
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("FillCtl.mo"), &ctl).unwrap();
+    // (an MTP block slower than the cycle, or its Ts no number: refused, said)
+    let slow = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 0.5, ModeAtStart");
+    assert!(export_code(&slow, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("slow")).unwrap_err().contains("Filling: its Ts is 0.5 s, the export's cycle 0.1 s"));
+    let named = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 2*0.05, ModeAtStart");
+    assert!(export_code(&named, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("named")).unwrap_err().contains("its Ts is `2*0.05`"));
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
@@ -2452,32 +2457,35 @@ end FillCtl;
 #[test]
 fn a_virtual_pea_acknowledges_as_the_guideline_says() {
     let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into(), ts: 0.1 }), ..Default::default() };
-    let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read)];
+    let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read), sig("S_ProcedureCur", "S.ProcedureCur", mtp::AttrKind::Read)];
     let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
-    // (values: CommandExt, ProcedureExt, StateCur)
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0]), Vec::<usize>::new());
+    // (values: CommandExt, ProcedureExt, StateCur, ProcedureCur)
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
     assert_eq!(pending[0].due, Some(0.1));
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0]), Vec::<usize>::new());
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
     // (taken at 0.1, the service Starting: the command and the procedure chosen back to 0)
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0]), vec![0, 1]);
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0, 1.0]), vec![0, 1]);
     assert!(pending.is_empty());
     // (a newer command written meanwhile, Stop where Start was: not acknowledged for the Start)
     let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1) }];
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0]), Vec::<usize>::new());
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0, 1.0]), Vec::<usize>::new());
     assert!(pending.is_empty());
     // (a slower block's, Ts 0.5 s beside the others' 0.1: not before its own sample instant, 0.5)
     let mut slow = signals.clone();
     slow[0].mtp.as_mut().unwrap().ts = 0.5;
     let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
-    assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0]).is_empty() && pending[0].due == Some(0.5));
-    assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0]).is_empty());
-    assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0]), vec![0]);
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0, 0.0]).is_empty() && pending[0].due == Some(0.5));
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0, 0.0]).is_empty());
+    assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0, 1.0]), vec![0]);
     // (a procedure chosen anew, 2, after the tick that saw the service Starting with 1: kept for its next start)
     let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None }];
-    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0]).is_empty() && pending.len() == 1);
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]).is_empty() && pending.len() == 1);
+    // (and written while the service is still Starting, the tick showing it: not the one it started with)
+    let mut pending = vec![];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.15, &[0.0, 2.0, 8.0, 1.0]).is_empty());
     // (the one it started with, written so: back to 0)
     let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None }];
-    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0]) == vec![1] && pending.is_empty());
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]) == vec![1] && pending.is_empty());
 }
 
 /// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a
