@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 mod syntax;
 mod diagram;
 mod spice_block;
+mod mcu_block;
 mod molib;
 mod edit;
 mod prepare;
@@ -35,6 +36,8 @@ pub(crate) mod tests;
 pub use syntax::*;
 pub use diagram::*;
 pub use spice_block::*;
+pub use mcu_block::{kill_chips, mcu_config, set_mcu_config, McuSpec};
+use mcu_block::{node, read_mcu, McuStepper};
 pub use molib::*;
 pub use edit::*;
 pub use prepare::*;
@@ -69,7 +72,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 43] = [
+pub const EXAMPLES: [(&str, &str); 47] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -113,15 +116,28 @@ pub const EXAMPLES: [(&str, &str); 43] = [
     ("PickAndPlace", include_str!("../../examples/PickAndPlace.mo")),
     ("IndexingStation", include_str!("../../examples/IndexingStation.mo")),
     ("DosingPEA", include_str!("../../examples/DosingPEA.mo")),
+    ("PicoLedDimmer", include_str!("../../examples/PicoLedDimmer.mo")),
+    ("PicoHotWater", include_str!("../../examples/PicoHotWater.mo")),
+    ("PicoLevelControl", include_str!("../../examples/PicoLevelControl.mo")),
+    ("PicoRoomTemperature", include_str!("../../examples/PicoRoomTemperature.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
 /// opens in: its SPICE blocks' schematics (a block is a schematic of the diagram's folder), its
-/// project's settings (a learned controller's training task).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 3] = [
+/// project's settings (a learned controller's training task), its MCU blocks' descriptions and
+/// programs (a program in a folder of its own: the other .py files of its folder go onto the chip).
+pub const EXAMPLE_FILES: [(&str, &str, &str); 11] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
+    ("PicoLedDimmer", "DimmerPico.mcu.json", include_str!("../../examples/DimmerPico.mcu.json")),
+    ("PicoLedDimmer", "dimmer/main.py", include_str!("../../examples/dimmer/main.py")),
+    ("PicoHotWater", "HotWaterPico.mcu.json", include_str!("../../examples/HotWaterPico.mcu.json")),
+    ("PicoHotWater", "hotwater/main.py", include_str!("../../examples/hotwater/main.py")),
+    ("PicoLevelControl", "LevelPico.mcu.json", include_str!("../../examples/LevelPico.mcu.json")),
+    ("PicoLevelControl", "level/main.py", include_str!("../../examples/level/main.py")),
+    ("PicoRoomTemperature", "RoomPico.mcu.json", include_str!("../../examples/RoomPico.mcu.json")),
+    ("PicoRoomTemperature", "room/main.py", include_str!("../../examples/room/main.py")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

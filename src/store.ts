@@ -341,8 +341,9 @@ const get = useS.getState;
  *  the phases done took. None: no start under way. */
 export const useStart = create(() => ({ phase: null as string | null, since: 0, started: 0, took: {} as Record<string, number>, path: null as string | null }));
 /** The core's phases of a start in their order ("spice" only where a diagram has SPICE blocks,
- *  "couple" only where the run is coupled). */
-export const PHASES = ["read", "compile", "build", "spice", "couple"];
+ *  "mcu" only where it has MCU blocks, "couple" only where the run is coupled; "download", what MCU
+ *  blocks need, once, is none of them: no start before or after takes its time). */
+export const PHASES = ["read", "compile", "build", "spice", "mcu", "couple"];
 /** What the phases of this diagram's start before took, in ms (none: started for the first time). */
 export function startTimes(path: string | null): Record<string, number> | null {
   try {
@@ -862,6 +863,8 @@ async function runOnce(): Promise<boolean> {
     if (mo && sim.run && moHalted) await invoke("mo_stop", { run: sim.run.id }).catch(() => {}); // (halted while it compiled: stopped as it starts)
     // (its ticks may have come before this answer: kept if they are this run's, an error they told too)
     const early = mo && sim.run && get().mo?.id === sim.run.id ? get().mo!.error : null;
+    if (mo && sim.run && moEarlyLog.id === sim.run.id) sim.log = [...sim.log, ...moEarlyLog.lines];
+    moEarlyLog = { id: -1, lines: [] };
     if (early) sim.log = [...sim.log, early];
     if (mo && (early || sim.log.some((l) => l.startsWith("error:")))) set({ panel: "log" }); // (the OPC UA port taken, say)
     else if (mo && sim.signals?.length && (get().pace > 0 || get().endless)) set({ panel: "signals" });
@@ -1071,15 +1074,22 @@ async function moRefetch(id: number) {
     moBusy = false;
   }
 }
+/** What a run's MCU blocks said in its ticks before its start was answered (`sim.run` not yet set). */
+let moEarlyLog: { id: number; lines: string[] } = { id: -1, lines: [] };
 // (this window's runs: the core tells the window that started one)
-void getCurrentWebviewWindow().listen<{ id: number; t: number | null; values: number[]; done: boolean; error: string | null; overruns: number }>("mo:tick", ({ payload: k }) => {
+void getCurrentWebviewWindow().listen<{ id: number; t: number | null; values: number[]; done: boolean; error: string | null; overruns: number; log?: string[] }>("mo:tick", ({ payload: k }) => {
   const s = get(), same = s.mo?.id === k.id;
   // (the run on show, or a newer one being started for this document: not an older run's, nor
   // that of a document left meanwhile)
   if (!same && !(moStarting === docGen && (!s.mo || s.mo.id < k.id))) return;
   // (a run that broke off says no time or values: the last ones stay)
-  set({ mo: { ...k, t: k.t ?? (same ? s.mo!.t : 0), values: k.values.length || !same ? k.values : s.mo!.values, paused: same ? s.mo!.paused && !k.done : false } });
-  if (k.error && s.sim?.run?.id === k.id) set({ sim: { ...s.sim, log: [...s.sim.log, k.error] }, panel: "log" });
+  const { log, ...tick } = k;
+  set({ mo: { ...tick, t: k.t ?? (same ? s.mo!.t : 0), values: k.values.length || !same ? k.values : s.mo!.values, paused: same ? s.mo!.paused && !k.done : false } });
+  // (what its MCU blocks' chips said: their UART, a MicroPython program's prints and errors; a run
+  // being started, its start not yet answered: kept until it is)
+  if (log?.length && s.sim?.run?.id === k.id) set({ sim: { ...get().sim!, log: [...get().sim!.log, ...log] } });
+  else if (log?.length) moEarlyLog = moEarlyLog.id === k.id ? { id: k.id, lines: [...moEarlyLog.lines, ...log] } : { id: k.id, lines: log };
+  if (k.error && s.sim?.run?.id === k.id) set({ sim: { ...get().sim!, log: [...get().sim!.log, k.error] }, panel: "log" });
   const now = Date.now();
   if (k.done || now - moFetch > 250) (moFetch = now), void (async () => { if (k.done) while (moBusy) await new Promise((r) => setTimeout(r, 10)); await moRefetch(k.id); })();
 }).catch(() => {});
@@ -1103,6 +1113,8 @@ export const closeFaceplate = (inst: string) => set({ faceplates: get().faceplat
 export async function openClass(name: string) {
   const path = await invoke<string | null>("mo_class_file", { name, dir: dirOf(get().path), libraries: get().libraries, scope: moScope(get().items) });
   if (!path) return void message(`${name}: no file of it found (a class of the MSL or a library is opened by its package's file)`, { title: "fabelica" });
+  // (an MCU block: its program or its .mcu.json, in the editor, VS Code)
+  if (/\.(py|mcu\.json)$/i.test(path)) return void invoke("open_source", { path, line: 1 }).catch((e) => void message(String(e), { title: "fabelica" }));
   if (await invoke<string | null>("doc_window", { path, focus: true, claim: false }).catch(() => null)) return;
   await invoke("new_window", { args: [path] });
 }

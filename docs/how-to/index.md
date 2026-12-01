@@ -26,6 +26,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Estimate a diagram's parameters from measured data](estimate-parameters.md)
 - [Simulate mixtures and reactions](mixtures-and-reactions.md)
 - [Use a circuit in a process diagram](spice-in-modelica.md)
+- [Run a microcontroller in a diagram](microcontroller.md)
 - [Use Modelica libraries](modelica-libraries.md)
 - [Draw a diagram's icon](draw-an-icon.md)
 

@@ -31,12 +31,15 @@ the app shows them under About (the ⓘ button in the toolbar).
 | [LLVM OpenMP runtime](https://openmp.llvm.org) | Windows: needed by ngspice.dll | Apache-2.0 WITH LLVM-exception |
 | [libsndfile](https://github.com/libsndfile/libsndfile) | Windows: needed by ngspice.dll | LGPL-2.1-or-later |
 | [libsamplerate](https://github.com/libsndfile/libsamplerate) | Windows: needed by ngspice.dll | BSD-2-Clause |
+| [rp2350js](https://github.com/c1570/rp2350js) | The MCU blocks' RP2350 emulator (bundled, with fabelica's fixes; runs in Node.js) | MIT |
 | About 370 further Rust crates | Dependencies of Tauri, rumoca and the above | MIT, Apache-2.0, ISC, BSD, Zlib, Unicode-3.0, MPL-2.0 |
 
 ## Used, but not included
 
 | Component | Used for | License |
 |---|---|---|
+| [Node.js](https://nodejs.org) | MCU blocks: runs their emulator; the installed one (18 or later), else the official 26 LTS build downloaded on first use, checked against its SHA-256 | MIT (with its bundled parts' licenses) |
+| [MicroPython](https://micropython.org) | MCU blocks: the firmware MicroPython, the official build 1.29.0 for the Pico 2 / Pico 2 W, downloaded on first use, checked against its SHA-256 | MIT |
 | [Git](https://git-scm.com) | Version history: runs the installed git | GPL-2.0 |
 | tar / unzip | Micro-Cap library: unpacking the archive the user chose (system tools) | BSD-2-Clause / Info-ZIP |
 | WebView2 (Windows), WebKit (macOS, Linux) | The system's web view | Microsoft license; LGPL-2.1 and BSD |

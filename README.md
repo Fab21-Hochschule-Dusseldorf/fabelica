@@ -39,6 +39,12 @@ models come from. It ships no files of other simulation or automation products.
   signal a node; or it is the plant behind a PLC's PROFINET IO devices, simulated by pn-device-sim.
 - **Controllers as code.** A diagram of controllers and logic exports as C for a microcontroller or
   as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
+- **A microcontroller in the loop** (in the making): a Raspberry Pi Pico 2's firmware, a
+  MicroPython program or a C build, runs as a block of the diagram in an emulator of its RP2350,
+  its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
+  Node.js and MicroPython are downloaded on first use where the computer has none. The library's
+  Electronics are what sits at its pins (PT1000, NTC, potentiometer, button, pressure sensor,
+  4-20 mA shunt; LED, relay, servo, MOSFET stage); four examples to start from.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
   linearization, and an APC process that runs the plant's model beside a PLC.
 - **Linear analysis**: analysis points on signals, an operating point where the run is (or its
@@ -108,6 +114,12 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
 - **Platforms.** Releases are an app for macOS on Apple Silicon and an installer for Windows x64.
   Neither is signed with a developer certificate: macOS and Windows ask before they open them the
   first time ([Install](docs/install.md) says how). Linux and Intel Macs build from source.
+- **A microcontroller is emulated, and in part.** An MCU block runs a Pico 2's firmware in an
+  emulator of its RP2350, on its Arm cores only (not its RISC-V ones). Its timing is the emulator's,
+  close to the board's but not cycle-exact; only signals cross, an output pin as its mean over the
+  model's step, so a PWM's edges in microseconds are not seen. A C firmware's output over USB is not
+  shown yet. The first run downloads Node.js (some 60 MB, where the computer has none) and
+  MicroPython, once: it needs the Internet then.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
 - **Libraries from GitHub** are taken from public repositories only.
@@ -152,6 +164,7 @@ cd src-tauri && cargo test --release                  # the core's tests (a rele
 python3 scripts/corpus.py check                       # the examples' results against those recorded
 pnpm tauri build                                      # installers
 node scripts/licenses.mjs                             # after dependency changes: THIRD-PARTY-LICENSES.txt
+scripts/rp2350js.sh                                   # after changing scripts/rp2350js.patch: the MCU blocks' emulator
 SKIP_CORPUS=1 scripts/macos-release.sh                # the macOS app with its own ngspice, as the build workflow makes it
 scripts/windows-release.sh                            # Windows installers, built on a Windows machine over ssh
 NOTES_FILE=notes.md scripts/publish-release.sh        # a release of the workflow's installers, with its updater files

@@ -3134,7 +3134,7 @@ parts["Separators"][1].append(
            text("{{-40, -60}, {40, -90}}", None, BLUE, 'String(xD, format = ".2f")'), name("{{-150, 165}, {150, 130}}")))
 
 # ---- the package -----------------------------------------------------------------------------
-HEAD = '''package Fabelica "Library for virtual commissioning in six fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+HEAD = '''package Fabelica "Library for virtual commissioning in seven fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), what sits at a microcontroller\'s pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
     connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -4360,6 +4360,165 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + "      %sJoints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) \"Its drive's shaft\";\n" % MB
           + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the plate at Turned\";\n"),
 ])
+# Electronics -------------------------------------------------------------------------------------
+# What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):
+# each part's Pin in volts, the pin's side, and the plant's side in its units. A pin as the MCU
+# block has it: an input the voltage held on it over a model step, an output its mean voltage over
+# the step (a PWM's duty times VDD). An output pin is a 3.3 V push-pull stage, a switched constant
+# voltage source with the source resistance of its drive strength (ROut); a part takes the pin's
+# mean as the duty of that source and works out its own load from it (a LED's current at a PWM's
+# duty is not the LED's at the mean voltage). Sensors give their circuit's voltage into the pin,
+# which takes no current (an ADC's input, a Schmitt trigger's).
+# ponytail: means over a model step; edges in microseconds (a servo's single pulses, a button's
+# bounce, an HC-SR04's echo) are the SPICE coupling's (ARCHITECTURE.md, phase 8)
+# (WHITE: Handling's, above)
+def dynw(cond): return "DynamicSelect(%s, %s)" % (WHITE, cond)
+PIN_OUT = rout("Pin", pin_r(0), "V", "Voltage into the microcontroller's pin, in V (an MCU block's GPn)")
+PIN_IN = rin("Pin", pin_l(0), "V", "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)", start="0")
+VDD_PAR = par("Real", "VDD", "3.3", "V", "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)")
+M_SENSE = '''      Interfaces.MeasureIn Measure "Measuring point the sensor is at (a tank's, a room's, a line's)" annotation(Placement(transformation(origin = {0, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+'''
+LAG = par("Real", "T1", "2.0", "s", "Time constant of the sensor's lag (in water some seconds, in air a minute), above 0") + par("Real", "TemperatureStart", "20.0", "degC", "Its temperature at the start: as the plant's")
+def chip_ic(*gs): return icon(rect("{{-80, 60}, {80, -60}}"), *gs, name("{{-150, 105}, {150, 70}}"))
+def resistor(x0, y0, x1, y1): return rect("{{%s, %s}, {%s, %s}}" % (fmt(x0), fmt(y0), fmt(x1), fmt(y1)))
+def volts(ext): return live(ext, 'String(Pin, format = ".2f") + " V"')
+LED_COLOURS = [("Red", "{239, 68, 68}", "{254, 202, 202}"), ("Green", "{34, 197, 94}", "{187, 247, 208}"), ("Yellow", "{234, 179, 8}", "{254, 240, 138}"),
+               ("Blue", "{59, 130, 246}", "{191, 219, 254}"), ("White", "{250, 250, 250}", "{244, 244, 245}")]
+def led_lens(c, full, dim):
+    return vis(ell("{{-30, 40}, {30, -20}}", fill=dynw("if Brightness > 50 then %s elseif Brightness > 5 then %s else %s" % (full, dim, WHITE))), "visible = DynamicSelect(%s, Colour == LEDColour.%s)" % ("true" if c == "Red" else "false", c))
+PT1000_EQ = '''      assert(T1 > 0, "PT1000: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      R = R0*(1 + 3.9083e-3*T - 5.775e-7*T^2 + noEvent(if T < 0 then -4.183e-12*(T - 100)*T^3 else 0));
+      Pin = VDD*R/(R + RRef);
+'''
+NTC_EQ = '''      assert(T1 > 0, "NTC: T1 is to be above 0");
+      T1*der(T) = Measure.T - T;
+      R = R25*exp(Beta*(1/(T + 273.15) - 1/298.15));
+      Pin = VDD*R/(R + RRef);
+'''
+SENSOR_VARS = '''      Real T(unit = "degC", start = TemperatureStart) "The sensor's temperature, lagged";
+      Real R(unit = "Ohm") "Its resistance";
+'''
+SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and Speed > 0, "Servo: Period, Range, Speed above 0, PulseMax above PulseMin");
+      der(integral) = Pin;
+      past.u = integral;
+      assert(VDD > 0, "Servo: VDD is to be above 0");
+      // (the pin's mean over the last Period times Period, over VDD: the pulse width; before a
+      // first Period has passed, the mean is not yet one: it stays at AngleStart)
+      Pulse = noEvent(max(integral - past.y, 0))/VDD;
+      Target = Range*noEvent(min(max((Pulse - PulseMin)/(PulseMax - PulseMin), 0), 1));
+      der(Angle) = noEvent(if time < past.delayTime or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
+      Position = 100*Angle/Range;
+'''
+parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
+    'type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED\'s colour, for its symbol";\n',
+    block("PT1000", "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1",
+          par("Real", "R0", "1000.0", "Ohm", "Its resistance at 0 degC: 1000 (PT1000), 100 (PT100)") + par("Real", "RRef", "1000.0", "Ohm", "Resistor from VDD to the pin: about R0 for the most voltage per kelvin") + VDD_PAR + LAG
+          + M_SENSE + PIN_OUT + SENSOR_VARS, PT1000_EQ,
+          chip_ic(resistor(-60, 12, 0, -12), line([(-75, 0), (-60, 0)]), line([(0, 0), (80, 0)]), line([(-60, -12), (0, 12)]), text("{{-70, 50}, {70, 22}}", "PT1000"),
+                  live("{{-75, -20}, {75, -38}}", 'String(T, format = ".1f") + " °C"'), volts("{{-75, -40}, {75, -58}}"))),
+    block("NTC", "NTC thermistor in a voltage divider at an ADC pin, as the common 10 kOhm modules: RRef from VDD to Pin, the NTC from Pin to ground; R = R25*exp(Beta*(1/T - 1/298.15 K)), Pin = VDD*R/(R + RRef): VDD/2 at 25 degC, falling as it warms, steeply nonlinear. The sensor follows its measuring point's temperature through a lag of T1",
+          par("Real", "R25", "10000.0", "Ohm", "Its resistance at 25 degC") + par("Real", "Beta", "3950.0", "K", "Its B value (B25/85)") + par("Real", "RRef", "10000.0", "Ohm", "Resistor from VDD to the pin") + VDD_PAR + LAG
+          + M_SENSE + PIN_OUT + SENSOR_VARS, NTC_EQ,
+          chip_ic(resistor(-60, 12, 0, -12), line([(-75, 0), (-60, 0)]), line([(0, 0), (80, 0)]), line([(-68, -18), (8, 18), (18, 18)]), text("{{-70, 50}, {70, 22}}", "NTC"),
+                  live("{{-75, -20}, {75, -38}}", 'String(T, format = ".1f") + " °C"'), volts("{{-75, -40}, {75, -58}}"))),
+    block("Potentiometer", "Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD*Position/100 (linear). Position from a diagram's input: in Real time a slider",
+          VDD_PAR + rin("Position", pin_l(0), "%", "Position of the knob, 0 to 100 %", start="50") + PIN_OUT,
+          "      Pin = VDD*noEvent(min(max(Position, 0), 100))/100;\n",
+          chip_ic(rect("{{-60, 30}, {60, 10}}"), rect("{{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}", fill=BLUE, line=BLUE),
+                  live("{{-75, 2}, {75, -24}}", 'String(Position, format = ".0f") + " %"'), volts("{{-75, -30}, {75, -56}}"))),
+    block("PushButton", "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch",
+          VDD_PAR + par("Boolean", "PullUp", "true", "", "true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD")
+          + rin("Pressed", pin_l(0), "", "The button is pressed", boolean=True) + PIN_OUT,
+          "      Pin = if Pressed == PullUp then 0 else VDD;\n",
+          chip_ic(rect("{{-30, 40}, {30, 20}}", fill=dynw("if Pressed then %s else %s" % (LAMP, WHITE)), line=VIOLET), line([(-50, 10), (50, 10)]), line([(0, 20), (0, 10)]),
+                  live("{{-75, -10}, {75, -32}}", 'if Pressed then "pressed" else "released"'), volts("{{-75, -34}, {75, -56}}"))),
+    block("PressureSensor", "Pressure sensor with a ratiometric analog output at an ADC pin (as the XGZP and MPX types run at 3.3 V): Pin from 10 % of VDD at RangeLow to 90 % at RangeHigh, linear in the gauge pressure at its measuring point (over AmbientPressure, as a tank's), held within 5 and 95 %. At a tank's bottom it measures the level: 0.098 bar a metre of water",
+          par("Real", "RangeLow", "0.0", "bar", "Gauge pressure at 10 % of VDD") + par("Real", "RangeHigh", "0.1", "bar", "Gauge pressure at 90 % of VDD (0.1 bar: 1 m of water)")
+          + par("Real", "AmbientPressure", "1.0", "bar", "Ambient pressure, which the gauge pressure is over: as the tank's AmbientPressure") + VDD_PAR
+          + M_SENSE + PIN_OUT + '      Real Gauge(unit = "bar") = Measure.p - AmbientPressure "Gauge pressure at its measuring point";\n',
+          '      assert(RangeHigh > RangeLow, "PressureSensor: RangeHigh is to be above RangeLow");\n'
+          + "      Pin = VDD*noEvent(min(max(0.1 + 0.8*(Gauge - RangeLow)/(RangeHigh - RangeLow), 0.05), 0.95));\n",
+          chip_ic(ell("{{-30, 45}, {30, -15}}"), line([(0, 15), (18, 33)], thick="0.5"), live("{{-75, -20}, {75, -38}}", 'String(Gauge, format = ".3f") + " bar"'), volts("{{-75, -40}, {75, -58}}"))),
+    block("CurrentShunt", "Shunt resistor at an ADC pin that turns a 4-20 mA loop's current (a Transmitter's Current) into a voltage: Pin = Current*R; with 150 Ohm 0.6 V at 4 mA, 3.0 V at 20 mA, a wire break's 0 mA 0 V. Held within 0 and VDD (the pin's clamp diodes)",
+          par("Real", "R", "150.0", "Ohm", "The shunt's resistance: 20 mA times it at most VDD") + VDD_PAR
+          + rin("Current", pin_l(0), "mA", "The loop's current in mA (a Transmitter's Current)", start="4") + PIN_OUT,
+          "      Pin = noEvent(min(max(Current*R/1000, 0), VDD));\n",
+          chip_ic(resistor(-30, 40, 30, 20), line([(-80, 0), (-50, 0), (-50, 30), (-30, 30)]), line([(30, 30), (50, 30), (50, 0), (80, 0)]),
+                  live("{{-75, 10}, {75, -14}}", 'String(Current, format = ".2f") + " mA"'), volts("{{-75, -20}, {75, -44}}"))),
+    block("LED", "LED with its series resistor R at an output pin, the pin a 3.3 V push-pull source with the source resistance ROut of its drive strength: its mean current = duty*(VDD - Vf)/(R + ROut), the duty its pin's mean voltage over VDD (a PWM dims it so); Brightness that current over NominalCurrent, in %. Without a resistor (R 0) only ROut holds the current: more than the pin should give (its drive strength, 4 mA by default, 12 mA at most)",
+          par("LEDColour", "Colour", "LEDColour.Red", "", "Its colour: its symbol's, and its forward voltage's") + par("Real", "Vf", "if Colour == LEDColour.Blue or Colour == LEDColour.White then 3.0 elseif Colour == LEDColour.Red then 2.0 else 2.1", "V", "Forward voltage: by its colour (red 2.0, green and yellow 2.1, blue and white 3.0), or its datasheet's")
+          + par("Real", "R", "330.0", "Ohm", "Series resistor") + par("Real", "ROut", "50.0", "Ohm", "Source resistance of the pin's driver (RP2350: some 50 Ohm at 4 mA's drive strength)")
+          + par("Real", "NominalCurrent", "5.0", "mA", "Current at full brightness (100 %)") + VDD_PAR
+          + PIN_IN + rout("Brightness", pin_r(0), "%", "Brightness: its mean current over NominalCurrent, in %")
+          + '      Real Duty = noEvent(min(max(Pin/VDD, 0), 1)) "The pin\'s duty: its mean voltage over VDD";\n'
+          + '      Real Current(unit = "mA") = Duty*noEvent(max(VDD - Vf, 0))/(R + ROut)*1000 "Its mean current";\n',
+          '      assert(VDD > 0 and R + ROut > 0 and NominalCurrent > 0, "LED: VDD, R + ROut and NominalCurrent are to be above 0");\n      Brightness = 100*Current/NominalCurrent;\n',
+          chip_ic(*[led_lens(c, full, dim) for c, full, dim in LED_COLOURS], poly([(-12, 18), (12, 10), (-12, 2), (-12, 18)], fill=C), line([(12, 18), (12, 2)], thick="0.5"),
+                  line([(-80, 10), (-12, 10)]), line([(12, 10), (80, 10)]), live("{{-75, -26}, {75, -54}}", 'String(Brightness, format = ".0f") + " %"'))),
+    block("Relay", "Relay module at an output pin (a relay with its driving transistor and flyback diode): its coil on while Pin is above Threshold (ActiveLow: below it, as the modules with a PNP or an inverting input); the contact closes PullInTime after the coil is on and opens ReleaseTime after it is off; a pulse shorter than PullInTime closes nothing. Closed the contact; P the load it switches, Load while closed (to a heater's Power)",
+          par("Real", "Threshold", "1.65", "V", "The input's switching threshold") + par("Boolean", "ActiveLow", "false", "", "true: the coil on while the pin is low")
+          + par("Real", "PullInTime", "0.01", "s", "From the coil on to the contact closed, above 0") + par("Real", "ReleaseTime", "0.005", "s", "From the coil off to the contact open, above 0")
+          + par("Real", "Load", "2.0", "kW", "The load the contact switches, in kW")
+          + PIN_IN + rout("Closed", pin_r(40), "", "The contact is closed", boolean=True) + rout("P", pin_r(-40), "kW", "The load it switches: Load while closed, else 0 (to a heater's Power)")
+          + '      Boolean Coil = if ActiveLow then Pin < Threshold else Pin > Threshold "The coil is on";\n',
+          "      pullIn.U = Coil;\n      release.U = Coil;\n      // (closed once pulled in; held while the coil is on or off for less than ReleaseTime)\n      Closed = pullIn.Y or pre(Closed) and release.Y;\n      P = if Closed then Load else 0;\n",
+          chip_ic(rect("{{-60, 30}, {-20, -30}}", fill=dynw("if Coil then %s else %s" % (LAMP, WHITE)), line=VIOLET), line([(-60, -30), (-20, 30)]),
+                  line([(10, -20), (10, -10)]), line([(50, -20), (50, -10)]), vis(line([(10, -10), (50, -10)], thick="0.5"), "visible = DynamicSelect(false, Closed)"),
+                  vis(line([(10, -10), (46, 14)], thick="0.5"), "visible = DynamicSelect(true, not Closed)"),
+                  live("{{-10, 50}, {78, 26}}", 'String(P, format = ".2f") + " kW"')),
+          protected='      Automation.Logic.OnDelay pullIn(T = PullInTime) "The contact\'s pull-in";\n      Automation.Logic.OffDelay release(T = ReleaseTime) "Its release";\n'),
+    block("Servo", "Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position)",
+          par("Real", "Period", "0.02", "s", "Period of its PWM (50 Hz: 20 ms)") + par("Real", "PulseMin", "0.001", "s", "Pulse width for 0 degrees") + par("Real", "PulseMax", "0.002", "s", "Pulse width for Range degrees")
+          + par("Real", "Range", "180.0", "deg", "Its range of travel") + par("Real", "Speed", "600.0", "deg/s", "Its speed (60 degrees in 0.1 s: 600 deg/s)") + par("Real", "AngleStart", "0.0", "deg", "Its angle at the start") + VDD_PAR
+          + PIN_IN + '      Interfaces.RealOutput Angle(unit = "deg", start = AngleStart) "Its angle in degrees" annotation(Placement(transformation(extent = %s)));\n' % pin_r(40) + rout("Position", pin_r(-40), "%", "Its angle in % of Range (to a valve's or a flap's Position)")
+          + '      Real Pulse(unit = "s") "The pulse width, from the pin\'s mean over the last Period";\n'
+          + '      Real Target(unit = "deg") "The angle its pulses ask for";\n',
+          SERVO_EQ,
+          chip_ic(rect("{{-60, 20}, {20, -30}}", fill=STEEL), ell("{{-10, 10}, {10, -10}}"), line([(0, 0), (40, 40)], thick="0.8"),
+                  live("{{-75, -34}, {75, -58}}", 'String(Angle, format = ".0f") + " °"')),
+          protected='      Real integral(start = 0) "The pin\'s voltage, integrated (V.s)";\n      Modelica.Blocks.Nonlinear.FixedDelay past(delayTime = Period) "The integral a Period ago";\n'),
+    block("PWMDriver", "MOSFET power stage at a PWM pin (a logic-level MOSFET switching a load from its own supply, a flyback diode across a motor): the load gets the pin's duty, its mean voltage over VDD. P = duty*Load in kW, a heater's mean power (to a heater's Power); Speed, a DC motor's or a pump's in %, follows duty*100 through a lag of TMotor (to a pump's Speed)",
+          par("Real", "Load", "0.05", "kW", "Power of the load at full duty, in kW") + par("Real", "TMotor", "0.5", "s", "Time constant of a motor's speed, above 0") + VDD_PAR
+          + PIN_IN + rout("P", pin_r(40), "kW", "Mean power of the load in kW (a heater's)") + rout("Speed", pin_r(-40), "%", "Speed of a motor or pump in % (to a pump's Speed)")
+          + '      Real Duty = noEvent(min(max(Pin/VDD, 0), 1)) "The pin\'s duty: its mean voltage over VDD";\n',
+          '      assert(TMotor > 0 and VDD > 0, "PWMDriver: TMotor and VDD are to be above 0");\n      P = Duty*Load;\n      TMotor*der(Speed) = 100*Duty - Speed;\n',
+          chip_ic(line([(-80, 0), (-40, 0)]), line([(-40, -25), (-40, 25)], thick="0.5"), line([(-30, -25), (-30, 25)], thick="0.5"), line([(-30, 18), (20, 18), (20, 50)]), line([(-30, -18), (20, -18), (20, -50)]),
+                  live("{{0, 12}, {78, -10}}", 'String(100*Duty, format = ".0f") + " %"'))),
+])
+
+previews += [
+    preview("PT1000", "A PT1000 at a room warmed from 0 to 100 degC: its voltage rises from 1.65 V by some 2.6 mV/K, nearly linear", [
+        'Thermal.Room r(C = 100, UA = 1000, TemperatureStart = 0, Q = 100, QGains = 0, TOutside = 0)', 'Electronics.PT1000 s(T1 = 0.5, TemperatureStart = 0)'],
+        ['connect(r.M, s.Measure)'], 400, 1, "Voltage over temperature", "Temperature in °C", "Pin in V", ["PT1000: s.T, s.Pin"]),
+    preview("NTC", "A 10 kOhm NTC (B 3950) at a room warmed from 0 to 100 degC: its voltage falls from 2.5 V, VDD/2 at 25 degC, steeply nonlinear", [
+        'Thermal.Room r(C = 100, UA = 1000, TemperatureStart = 0, Q = 100, QGains = 0, TOutside = 0)', 'Electronics.NTC s(T1 = 0.5, TemperatureStart = 0)'],
+        ['connect(r.M, s.Measure)'], 400, 1, "Voltage over temperature", "Temperature in °C", "Pin in V", ["NTC: s.T, s.Pin"]),
+    preview("Potentiometer", "The knob turned from 0 to 100 % in 10 s: the wiper's voltage from 0 to VDD", [
+        'Electronics.Potentiometer p(Position = 10*time)'], [], 10, 0.05, "Wiper voltage", "Time in s", "Pin in V", ["Pin: time, p.Pin"]),
+    preview("PushButton", "Pressed from 1 to 3 s: with a pull-up the pin goes low, with a pull-down high", [
+        'Electronics.PushButton up(Pressed = time > 1 and time < 3)', 'Electronics.PushButton down(Pressed = time > 1 and time < 3, PullUp = false)'],
+        [], 4, 0.01, "Pin while pressed", "Time in s", "Pin in V", ["pull-up: time, up.Pin", "pull-down: time, down.Pin"]),
+    preview("PressureSensor", "A tank of 1 m filling with 1 kg/s: at its bottom 0 to 0.088 bar in 90 s (0.9 m), the pin from 0.33 V to 2.66 V", [
+        'Modelica.Fluid.Sources.MassFlowSource_T src(redeclare package Medium = %s, m_flow = 1, T = 293.15, nPorts = 1)' % W,
+        'Process.Vessels.StorageTank t(Volume = 0.1, ShellLength = 1, LevelStart = 0, TemperatureStart = 20, PortHeights = {0})', 'Electronics.PressureSensor s'],
+        ['connect(src.ports[1], t.N[1])', 'connect(t.M[1], s.Measure)'], 90, 0.5, "Voltage over the level", "Gauge pressure in bar", "Pin in V", ["pressure: s.Gauge, s.Pin"]),
+    preview("CurrentShunt", "A transmitter's 4 to 20 mA across 150 Ohm: 0.6 to 3.0 V at the pin", [
+        'Automation.Instrumentation.Transmitter t(U = 10*time, RangeLow = 0, RangeHigh = 100)', 'Electronics.CurrentShunt s'],
+        ['connect(t.Current, s.Current)'], 10, 0.05, "Voltage over the current", "Current in mA", "Pin in V", ["shunt: s.Current, s.Pin"]),
+    preview("LED", "A red LED with 330 Ohm, its pin's duty from 0 to 100 %: its mean current rises with the duty, linearly (a PWM's), to 3.4 mA", [
+        'Electronics.LED l(Pin = 0.33*time)'], [], 10, 0.05, "Current over the duty", "Duty in %", "Current in mA", ["LED: 100*l.Duty, l.Current"]),
+    preview("Relay", "The coil on from 1 to 3 s with a gap of 3 ms at 2 s, and for 5 ms at 4 s: the contact closes 10 ms late and opens 5 ms late; the gap, shorter than its release, leaves it closed; the short pulse closes nothing", [
+        'Electronics.Relay r(Pin = if time > 1 and time < 2 or time > 2.003 and time < 3 or time > 4 and time < 4.005 then 3.3 else 0)'],
+        [], 5, 0.001, "Contact", "Time in s", "Pin in V, P in kW", ["Pin: time, r.Pin", "P: time, r.P"]),
+    preview("Servo", "Its PWM's pulses (as the pin's mean over the period) of 1 ms, 2 ms from 0.5 s, 1.5 ms from 1 s, none from 1.5 s: 0, 180 and 90 degrees, each reached at 600 deg/s; without pulses it stays, a few degrees on", [
+        'Electronics.Servo s(Pin = 3.3*(if time < 0.5 then 0.001 elseif time < 1 then 0.002 elseif time < 1.5 then 0.0015 else 0)/0.02)'],
+        [], 2, 0.001, "Angle", "Time in s", "Angle in degrees", ["Angle: time, s.Angle"]),
+    preview("PWMDriver", "Duty 50 % from 1 s, 100 % from 3 s, a 50 W load: its power at once, a motor's speed through its lag of 0.5 s", [
+        'Electronics.PWMDriver d(Pin = if time < 1 then 0 elseif time < 3 then 1.65 else 3.3)'],
+        [], 5, 0.01, "Power and speed", "Time in s", "P in W, Speed in %", ["P: time, 1000*d.P", "Speed: time, d.Speed"]),
+]
+
 parts["Previews"] = ('"The component library\'s short experiments, one per part (Previews.<its class>): not parts to place"', previews)
 
 

@@ -83,8 +83,9 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     // ponytail: a training's sessions run the model alone; its SPICE blocks' circuits, run by
     // ngspice beside a run, would stand still in them: refused, until a training co-simulates them
-    if let Some((inst, _)) = p.placed.first() {
-        return Err(format!("{inst} is a SPICE block: a diagram with SPICE blocks cannot be trained yet (their circuits run with ngspice beside a run, not in a training's runs)"));
+    if let Some((inst, b)) = p.placed.first() {
+        let kind = if b.mcu.is_some() { "an MCU block" } else { "a SPICE block" };
+        return Err(format!("{inst} is {kind}: a diagram with SPICE or MCU blocks cannot be trained yet (their circuits and chips run beside a run, not in a training's runs)"));
     }
     let (src, model, roots) = p.compiled_with(p.prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;

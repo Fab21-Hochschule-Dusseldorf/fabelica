@@ -146,6 +146,12 @@
       "license": "BSD-2-Clause"
     },
     {
+      "name": "rp2350js",
+      "url": "https://github.com/c1570/rp2350js",
+      "use": "The MCU blocks' RP2350 emulator (bundled, with fabelica's fixes; runs in Node.js)",
+      "license": "MIT"
+    },
+    {
       "name": "About 370 further Rust crates",
       "url": "",
       "use": "Dependencies of Tauri, rumoca and the above",
@@ -153,6 +159,18 @@
     }
   ],
   "external": [
+    {
+      "name": "Node.js",
+      "url": "https://nodejs.org",
+      "use": "MCU blocks: runs their emulator; the installed one (18 or later), else the official 26 LTS build downloaded on first use, checked against its SHA-256",
+      "license": "MIT (with its bundled parts' licenses)"
+    },
+    {
+      "name": "MicroPython",
+      "url": "https://micropython.org",
+      "use": "MCU blocks: the firmware MicroPython, the official build 1.29.0 for the Pico 2 / Pico 2 W, downloaded on first use, checked against its SHA-256",
+      "license": "MIT"
+    },
     {
       "name": "Git",
       "url": "https://git-scm.com",

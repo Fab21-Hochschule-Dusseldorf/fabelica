@@ -3,10 +3,10 @@
 // faceplates open over the diagram.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { message } from "@tauri-apps/plugin-dialog";
+import { message, open } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, dirOf, forceTargets, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
 import { mountOf, movingWith } from "./place3d";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
@@ -532,6 +532,93 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
  *  changes); a binary one (its unit says so) as 0 or 1. */
 const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
 
+/** An MCU block's settings (its class's `.mcu.json`): */
+type McuConfig = { board: string; firmware: string; program: string; network: string; in: string[]; out: string[]; error: string | null };
+const BOARDS = ["Pico 2", "Pico 2 W"];
+/** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
+let mcuWrites: Promise<unknown> = Promise.resolve();
+
+/** An MCU block's settings, its class's `.mcu.json` beside the diagram: board, firmware
+ *  (MicroPython's own, downloaded, or a file: a C build), program, network, pins. A change is
+ *  written at once, the block's connectors its pins anew; every block of the class takes it. */
+function McuSettings({ cls }: { cls: string }) {
+  const dir = useS((s) => dirOf(s.path));
+  // (the settings with the folder they were read from: another folder's, after a Save As, not shown)
+  const [got, setGot] = useState<{ dir: string; cfg: McuConfig } | null>(null);
+  const cfg = got && got.dir === dir ? got.cfg : null;
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    setErr("");
+    if (!dir) return;
+    let on = true;
+    void invoke<McuConfig>("mcu_config", { dir, class: cls }).then((c) => on && (setGot({ dir, cfg: c }), setErr(c.error ?? ""))).catch((e) => on && setErr(String(e)));
+    return () => void (on = false);
+  }, [dir, cls]);
+  if (!dir) return <div className="px-2 py-1 text-2xs text-text-secondary">Save the diagram: an MCU block's settings are its .mcu.json beside it.</div>;
+  if (!cfg) return err ? <div className="px-2 py-1 text-2xs text-status-danger">{err}</div> : null;
+  const save = (change: Partial<McuConfig>) => {
+    const next = { ...cfg, ...change };
+    setGot({ dir, cfg: next });
+    mcuWrites = mcuWrites.then(() => invoke<string | null>("mcu_set_config", { dir, class: cls, config: next })
+      .then((e) => { setErr(e ?? ""); void loadSymbols(useS.getState().items, undefined, { force: true }).catch(() => {}); })
+      .catch((e) => setErr(String(e))));
+  };
+  // (a file picked: relative to the diagram's folder where it is in it, with /)
+  const pick = async (name: string, extensions: string[]) => {
+    const f = await open({ defaultPath: dir, filters: [{ name, extensions }] }).catch(() => null);
+    if (typeof f !== "string") return null;
+    const p = f.replace(/\\/g, "/"), d = dir.replace(/\\/g, "/").replace(/\/$/, "") + "/";
+    return p.startsWith(d) ? p.slice(d.length) : p;
+  };
+  const pins = (v: string) => v.split(/[\s,;]+/).filter(Boolean).map((p) => p.toUpperCase());
+  const micro = cfg.firmware.toLowerCase() === "micropython";
+  const browse = (label: string, onPick: () => void) => (
+    <button type="button" aria-label={label} title={label} onClick={onPick} className="h-6 shrink-0 rounded-control border border-border-control px-1.5 text-2xs text-text hover:bg-surface-hover">…</button>
+  );
+  return (
+    <>
+      <div className={cn(HEAD, "pt-3")}>Microcontroller</div>
+      <div className="px-2 pb-1 text-2xs leading-snug text-text-secondary">{cls}.mcu.json: what every {cls} block runs and its pins.</div>
+      <Row label="Board" hint="an RP2350 (its Arm cores); the Pico 2 W has the WiFi">
+        <select aria-label="Board" value={cfg.board} className={INPUT} onChange={(e) => save({ board: e.target.value, ...(e.target.value !== BOARDS[1] && { network: "none" }) })}>
+          {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+      </Row>
+      <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; a file: a C build (.uf2, .hex) beside the diagram, or a MicroPython of your own">
+        <span className="flex items-center gap-1">
+          <select aria-label="Firmware" value={micro ? "micropython" : "file"} className={INPUT} onChange={(e) => {
+            if (e.target.value === "micropython") return save({ firmware: "MicroPython" });
+            void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f }));
+          }}>
+            <option value="micropython">MicroPython 1.29</option>
+            <option value="file">{micro ? "A firmware file…" : cfg.firmware}</option>
+          </select>
+          {!micro && browse("Another firmware file", () => void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f })))}
+        </span>
+      </Row>
+      <Row label="Program" hint="with MicroPython, the program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it. A C build: none">
+        <span className="flex items-center gap-1">
+          <Field label="Program" value={cfg.program} placeholder="none: the REPL" onDone={(v) => save({ program: v.trim() })} />
+          {browse("Pick the program", () => void pick("Python", ["py"]).then((f) => f && save({ program: f })))}
+        </span>
+      </Row>
+      <Row label="Network" hint="NAT: the Pico 2 W's WiFi on a network to this computer (10.0.2.2)">
+        <select aria-label="Network" value={cfg.network} disabled={cfg.board !== BOARDS[1]} className={INPUT} onChange={(e) => save({ network: e.target.value })}>
+          <option value="none">none</option>
+          <option value="nat">NAT to this computer</option>
+        </select>
+      </Row>
+      <Row label="Input pins" hint="its pins the model sets, GP0 to GP29: GP26 to GP28 ADC, the others digital">
+        <Field label="Input pins" value={cfg.in.join(", ")} placeholder="GP26, GP14" onDone={(v) => save({ in: pins(v) })} />
+      </Row>
+      <Row label="Output pins" hint="its pins the model reads: each one's mean voltage over a step (a PWM's duty times 3.3 V)">
+        <Field label="Output pins" value={cfg.out.join(", ")} placeholder="GP15" onDone={(v) => save({ out: pins(v) })} />
+      </Row>
+      {err && <div className="px-2 py-1 text-2xs text-status-danger">{err}</div>}
+    </>
+  );
+}
+
 /** The properties of the selected component: its name, parameters, inputs (connected,
  *  or a value of their own), outputs and ports; in a run its latest values. Nothing selected: the
  *  model's experiment. */
@@ -673,6 +760,7 @@ export function MoInspector() {
   };
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
+    {def?.desc?.endsWith(".mcu.json") && <McuSettings key={it.sym} cls={it.sym} />}
     {show3d && pins.some((p) => p.name === "frame_a") && <Position key={inst} inst={inst} />}
     {!!def?.params?.some(([n]) => !tabOf.has(n)) && <div className={cn(HEAD, "pt-3")}>Parameters</div>}
     {(def?.params ?? []).filter(([n]) => !tabOf.has(n)).map(paramRow)}

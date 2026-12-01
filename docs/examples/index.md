@@ -1,6 +1,6 @@
 # Examples
 
-fabelica comes with 43 examples, each a small Modelica diagram that runs as it opens, most of them of the [Fabelica library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones fabelica's own tests check, worked out by hand, so a plot that shows them is right.
+fabelica comes with 47 examples, each a small Modelica diagram that runs as it opens, most of them of the [Fabelica library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones fabelica's own tests check, worked out by hand, so a plot that shows them is right.
 
 **Open one in the app** from the start page: a new window (++cmd+n++) has them under **Fabelica**, by theme (click a theme to open it, or type into the filter above). It opens as an unsaved diagram; its first save asks where.
 
@@ -105,3 +105,12 @@ Handling parts in a station, watched in the 3D view.
 A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its services run by a process orchestration layer.
 
 - [**A dosing tank as a process equipment assembly**](pea.md#dosingpea) (`DosingPEA`): the services Filling and Draining with their procedures, parameters and values, a recipe scripted in their inputs.
+
+## Microcontrollers
+
+A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the library's Electronics.
+
+- [**Hello Pico: a LED, a knob, a button**](microcontrollers.md#picoleddimmer) (`PicoLedDimmer`): an ADC, a digital input with its pull-up, a LED dimmed by PWM.
+- [**Hot water: two-point control by relay and PT1000**](microcontrollers.md#picohotwater) (`PicoHotWater`): a PT1000 in a divider, its resolution at the ADC, a heater on a relay.
+- [**Level control: PWM pump and pressure sensor**](microcontrollers.md#picolevelcontrol) (`PicoLevelControl`): a PI controller in MicroPython, a pump on a MOSFET stage, the level from a pressure.
+- [**Room temperature: a servo on the radiator's valve**](microcontrollers.md#picoroomtemperature) (`PicoRoomTemperature`): a servo as a drive, an NTC, a 4-20 mA signal, a feedforward.

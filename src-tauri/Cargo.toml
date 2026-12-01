@@ -27,6 +27,9 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 # a library of GitHub's: its archive unpacked (both in the tree already: the updater's)
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+# the Node.js an MCU block's emulator runs in, downloaded where the computer has none: its SHA-256
+# checked (in the tree already: the updater's)
+sha2 = "0.10"
 # (its stations read and written at once; in the tree already)
 futures = "0.3"
 # (its TLS, the updater's, wants a provider installed even for plain HTTP: the updater's ring)

@@ -114,7 +114,14 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
             }
             continue;
         }
-        std::fs::write(dir.join(file), text).map_err(|e| e.to_string())?;
+        // (an MCU block's program in a folder of its own, `dimmer/main.py`; it and its description
+        // written once: the edits of one who works on them are kept, the example opened again)
+        let to = dir.join(file);
+        if (file.ends_with(".py") || file.ends_with(".mcu.json")) && to.is_file() {
+            continue;
+        }
+        std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
+        std::fs::write(&to, text).map_err(|e| e.to_string())?;
     }
     Ok(Some(dir.to_string_lossy().into_owned()))
 }
@@ -2669,6 +2676,61 @@ fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
     }
 }
 
+/// An MCU block's `.mcu.json` in the diagram's folder `dir`, its class `class`: for the Properties
+/// panel, every key written out, and what is wrong with it (`error`).
+#[tauri::command]
+fn mcu_config(dir: String, class: String) -> Result<serde_json::Value, String> {
+    modelica::mcu_config(&mcu_file(&dir, &class)?)
+}
+
+/// An MCU block's `.mcu.json` written from the Properties panel; what is wrong with it then.
+#[tauri::command]
+fn mcu_set_config(dir: String, class: String, config: serde_json::Value) -> Result<Option<String>, String> {
+    modelica::set_mcu_config(&mcu_file(&dir, &class)?, &config)
+}
+
+/// `<class>.mcu.json` in `dir`, the class a name Modelica takes (not a path elsewhere).
+fn mcu_file(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
+    if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return Err(format!("{class}: no MCU block's name"));
+    }
+    Ok(std::path::Path::new(dir).join(format!("{class}.mcu.json")))
+}
+
+/// The `vscode://file` link to a file's line: the path as the URL's, `/` for `\`, percent-encoded
+/// but for `/:-._~`, letters and digits. A Windows path as `canonicalize` gives it: `\\?\C:\x` is
+/// `/C:/x`; a share's `\\?\UNC\server\share\x` is `//server/share/x`, its server kept.
+fn vscode_url(path: &str, line: u32) -> String {
+    let path = match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!("//{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),
+    }
+    .replace('\\', "/");
+    let path = if path.starts_with("//") { path } else { format!("/{}", path.trim_start_matches('/')) };
+    let enc: String = path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("vscode://file{enc}:{line}")
+}
+
+/// A program's file at a line, from a traceback in the run's log (an MCU block's MicroPython):
+/// in the editor that takes `vscode://` links, VS Code as the course has it; on a Mac without
+/// one, the file as the system opens it.
+#[tauri::command]
+fn open_source(path: String, line: u32) -> Result<(), String> {
+    let file = std::fs::canonicalize(&path).map_err(|e| format!("{path}: {e}"))?;
+    if !file.is_file() {
+        return Err(format!("{path}: no file"));
+    }
+    let url = vscode_url(&file.to_string_lossy(), line);
+    let opened = if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(&url).status().is_ok_and(|s| s.success()) || std::process::Command::new("open").arg(&file).status().is_ok_and(|s| s.success())
+    } else if cfg!(windows) {
+        git::command("cmd").args(["/c", "start", ""]).arg(&url).status().is_ok_and(|s| s.success())
+    } else {
+        std::process::Command::new("xdg-open").arg(&url).status().is_ok_and(|s| s.success())
+    };
+    if opened { Ok(()) } else { Err(format!("{}: no editor opened it", file.display())) }
+}
+
 /// The manual (docs/, built by MkDocs) in the browser, offline: a release brings it as
 /// Resources/manual (scripts/macos-release.sh), a dev build reads the source tree's site/.
 /// `page`: one of its pages (`how-to/learn-a-controller.html`), else its start.
@@ -3184,7 +3246,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source, mcu_config, mcu_set_config,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed
@@ -3243,11 +3305,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running fabelica")
         // (an APC process started from a window ends with fabelica)
-        .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop() });
+        // (what runs beside the app ends with it: the APC process, the MCU blocks' emulators)
+        .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop(); modelica::kill_chips(None) });
 }
 
 #[cfg(all(test, unix))]
 mod tests {
+    /// A traceback's link to VS Code for a Mac's path, a Windows drive's and a Windows share's
+    /// (its server kept), as `canonicalize` gives them; spaces and umlauts percent-encoded.
+    #[test]
+    fn a_source_link_names_the_file_vs_code_opens() {
+        assert_eq!(super::vscode_url("/Users/me/Kurs A/regler.py", 12), "vscode://file/Users/me/Kurs%20A/regler.py:12");
+        assert_eq!(super::vscode_url(r"\\?\C:\Kurs\Übung\pid.py", 5), "vscode://file/C:/Kurs/%C3%9Cbung/pid.py:5");
+        assert_eq!(super::vscode_url(r"\\?\UNC\server\share\kurs\regler.py", 3), "vscode://file//server/share/kurs/regler.py:3");
+    }
+
     /// A project's settings changed under their lock; a change that is refused writes nothing.
     #[test]
     fn a_refused_project_change_leaves_the_file_as_it_is() {

@@ -20,6 +20,7 @@ before it:
 | `modelica/syntax.rs` | the text read: tokens, annotation values, placements, statements (no file, no state) |
 | `modelica/diagram.rs` | a diagram loaded as items and written back; its name, scope, experiment |
 | `modelica/spice_block.rs` | a schematic as a block in a diagram |
+| `modelica/mcu_block.rs` | a microcontroller's firmware as a block in a diagram (`mcu_bridge.js`: its emulator) |
 | `modelica/molib.rs` | library classes: symbols from Icon annotations, `MoLib` (find, resolve, members, units) |
 | `modelica/edit.rs` | the icon editor, subsystems, the experiment's edits |
 | `modelica/prepare.rs` | signals, lint, open inputs, forcing, and the text the compiler gets (`Prepared`) |
@@ -657,6 +658,41 @@ blocks' Ts the export's cycle and the PLC task's.
 7. ✅ Co-simulation: a SPICE schematic with port labels is a block in a diagram, stepped by
    ngspice with the model (signals in and out; several blocks as subcircuits of one deck). Open:
    electrical connectors across the solvers.
+8. ⏳ MCU blocks (spike, branch `mcu-block`): `<Class>.mcu.json` in the diagram's folder (chip,
+   firmware, pins; with MicroPython as the firmware, `main`: the program, run over the USB REPL
+   as `mpremote run` does) is a block whose firmware runs in an emulator of its chip, stepped with
+   the model as a SPICE block is (the same stub, `spice__` signals and exchange). An input is the
+   voltage on its pin, held over the step (ADC pins GP26-GP29 converted, others a logic level),
+   an output its pin's mean voltage over the step. The RP2350's Arm core runs in rp2350js (with
+   fabelica's fixes, `scripts/rp2350js.patch`: its double coprocessor, FP context, `blx lr`,
+   UMAAL, the QSPI flash's command framing, ...), bundled into the app as `rp2350js.cjs` by
+   `scripts/rp2350js.sh`, in a node process of its own: the computer's Node.js 18 or later, else
+   Node.js 26 LTS downloaded once into the app's data folder (`FABELICA_NODE` names one;
+   `FABELICA_RP2350JS` a built rp2350js checkout to try instead). A block that names no firmware
+   runs MicroPython 1.29.0's official build (the Pico 2 W's with a network), downloaded so too;
+   each download is held against its SHA-256 in `mcu_block.rs` (`mcu_downloads_are_the_published_ones`).
+   UART0, the program's prints and its errors go to the run's log (`Tick::log`, the first 5000
+   lines); a firmware for another chip (a Pico's RP2040 UF2) is said before the run. The other
+   `.py` files beside a program go onto the chip's file system first; a program, module or
+   firmware saved during a run restarts its chip with it, the plant going on (developing in VS
+   Code beside a Real time run); a traceback in the log opens its line in VS Code (`open_source`).
+   The library's `Electronics` (scripts/library.py) are the parts at a chip's pins, Pin in V:
+   sensors in their circuits (PT1000 and NTC in dividers, potentiometer, push button, a ratiometric
+   pressure sensor, a 4-20 mA loop's shunt) and what an output drives (LED, relay module, hobby
+   servo, MOSFET stage), an output pin's mean taken as the duty of a 3.3 V push-pull source; the
+   examples `Pico*` (theme Microcontrollers) run them, each program in a folder of its own. While both cores sleep (WFI/WFE, no PIO running)
+   the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
+   bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
+   overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),
+   a busy loop without a sleep does not (0.6). `"network": "nat"`: a Pico 2 W's WiFi
+   (rp2350js's CYW43 model) on a user-mode network (`mcu_net.js`, as a virtual machine's NAT: DHCP gives it
+   10.0.2.15, 10.0.2.2 is this computer, TCP and UDP on its sockets; answers in real time, so a
+   run with it belongs to the paced mode). Open: inbound connections, a closed deterministic
+   network in fabelica (smoltcp) with its OPC UA server as a peer, a chip's pins in a SPICE block for timing in microseconds (an output a 0/3.3 V source with its
+   drive's resistance switched at the step's edges, PWL; an input high-impedance with its
+   thresholds or the ADC; ngspice in small steps, its node's edges back to the chip a step later:
+   servo pulses, an HC-SR04's echo, RC filters, a relay coil's flyback),
+   snapshots of the chip (rp2350js serializes), node bundled or rp2350js's C build.
 
 Solvers: a run takes the explicit solver (rk, the fastest) unless its model's experiment asks
 for another, `experiment(__fabelica_solver = "bdf")` (or "auto"), set in the model's

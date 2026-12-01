@@ -63,5 +63,11 @@
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"}
+  ]},
+  {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
+    {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},
+    {"name": "PicoHotWater", "title": "Hot water: two-point control by relay and PT1000"},
+    {"name": "PicoLevelControl", "title": "Level control: PWM pump and pressure sensor"},
+    {"name": "PicoRoomTemperature", "title": "Room temperature: a servo on the radiator's valve"}
   ]}
 ]

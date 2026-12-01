@@ -81,6 +81,12 @@ pub fn library_store() -> PathBuf {
     if let Some(d) = std::env::var_os("FABELICA_LIBRARIES").or_else(|| std::env::var_os("NOMOSIM_LIBRARIES")).filter(|d| !d.is_empty()) {
         return d.into();
     }
+    app_data().join("modelica-libraries")
+}
+
+/// The app's data folder (the same for the app and the command line): its libraries, the Node.js
+/// it downloaded for MCU blocks.
+pub fn app_data() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
     let data = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map_or_else(|| home.join("AppData").join("Local"), PathBuf::from)
@@ -89,7 +95,7 @@ pub fn library_store() -> PathBuf {
     } else {
         std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".local").join("share"), PathBuf::from)
     };
-    data.join("de.fabelica.app").join("modelica-libraries")
+    data.join("de.fabelica.app")
 }
 
 /// A project's settings file: `fabelica.json` in its folder, else one of the days fabelica was
@@ -762,7 +768,7 @@ pub fn uninstall(store: &Path, g: &GitHub) -> Result<(), String> {
     Ok(())
 }
 
-fn http() -> Result<reqwest::Client, String> {
+pub(super) fn http() -> Result<reqwest::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default(); // (there already: the updater's, the same)
     // (GitHub's API answers no client without a name; nothing of the user's goes along)
     // (no answer for a minute: given up; no limit on the whole, a large library's download takes what its line gives)

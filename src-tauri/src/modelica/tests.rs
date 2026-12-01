@@ -1790,6 +1790,362 @@ fn a_spice_block_co_simulates() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A firmware for another chip is said before the run, not run to do nothing: a Pico's (RP2040)
+/// UF2, one for the RP2350's RISC-V cores, a file that is no UF2 or HEX.
+#[test]
+fn an_mcu_block_s_firmware_is_checked() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-fw-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (UF2 blocks of 512 bytes: magics, flags (0x2000: a family named), the family last of the header)
+    let uf2 = |families: &[(u32, u32)]| -> Vec<u8> {
+        families.iter().flat_map(|&(flags, family)| {
+            let mut b = vec![0u8; 512];
+            for (k, w) in [0x0A32_4655u32, 0x9E5D_5157, flags, 0x1000_0000, 256, 0, 1, family].iter().enumerate() {
+                b[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
+            }
+            b[508..].copy_from_slice(&0x0AB1_6F30u32.to_le_bytes());
+            b
+        }).collect()
+    };
+    let fault = |name: &str, data: &[u8]| {
+        let f = dir.join(name);
+        std::fs::write(&f, data).unwrap();
+        mcu_block::firmware_fault(&f).unwrap_or_default()
+    };
+    // (as MicroPython's and pico-sdk's: an "absolute" block first, then Arm blocks)
+    assert_eq!(fault("pico2.uf2", &uf2(&[(0xa000, 0xe48b_ff57), (0x2000, 0xe48b_ff59), (0x2000, 0xe48b_ff59)])), "");
+    assert_eq!(fault("nofamily.uf2", &uf2(&[(0, 0)])), "");
+    assert!(fault("pico.uf2", &uf2(&[(0x2000, 0xe48b_ff56)])).contains("RP2040"));
+    assert!(fault("riscv.uf2", &uf2(&[(0xa000, 0xe48b_ff57), (0x2000, 0xe48b_ff5a)])).contains("RISC-V"));
+    assert_eq!(fault("text.uf2", b"hello"), "not a UF2 file");
+    assert_eq!(fault("empty.uf2", b""), "not a UF2 file");
+    assert_eq!(fault("ok.hex", b":020000041000EA\n"), "");
+    assert_eq!(fault("bad.hex", b"hello"), "not an Intel HEX file");
+    assert!(fault("fw.bin", b"x").contains(".uf2"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// What MCU blocks download is installed only as published: a file whose SHA-256 is another is
+/// refused and leaves nothing behind; of Node.js's archive its `bin/node` is taken, executable.
+#[test]
+fn an_mcu_block_s_downloads_are_checked() {
+    use sha2::Digest;
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-dl-{}", std::process::id()));
+    let sum = |b: &[u8]| sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let uf2 = b"UF2 bytes".to_vec();
+    let to = dir.join("mp").join("fw.uf2");
+    assert!(mcu_block::install(&uf2, "fw.uf2", &"0".repeat(64), &to).unwrap_err().contains("not the one published"));
+    assert!(!to.exists() && std::fs::read_dir(dir.join("mp")).map_or(true, |mut d| d.next().is_none()), "nothing left behind");
+    mcu_block::install(&uf2, "fw.uf2", &sum(&uf2), &to).unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), uf2);
+    // (an archive as nodejs.org's: node-v…/bin/node among other files)
+    let mut tgz = tar::Builder::new(flate2::write::GzEncoder::new(vec![], flate2::Compression::fast()));
+    for (name, data, mode) in [("node-vX/README.md", &b"read me"[..], 0o644), ("node-vX/bin/node", &b"#!node"[..], 0o755)] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(data.len() as u64);
+        h.set_mode(mode);
+        h.set_cksum();
+        tgz.append_data(&mut h, name, data).unwrap();
+    }
+    let tgz = tgz.into_inner().unwrap().finish().unwrap();
+    let node = dir.join("node").join("node");
+    mcu_block::install(&tgz, "node-vX-darwin-arm64.tar.gz", &sum(&tgz), &node).unwrap();
+    assert_eq!(std::fs::read(&node).unwrap(), b"#!node");
+    #[cfg(unix)]
+    assert!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&node).unwrap().permissions()) & 0o111 != 0);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The downloads MCU blocks fall back on are the ones published: this computer's Node.js build
+/// (it runs, as its version) and both MicroPython builds (Pico 2, Pico 2 W), each against the
+/// SHA-256 fabelica holds. Downloads some 60 MB from nodejs.org and micropython.org, so not in a
+/// plain test run: `cargo test --release --bin fabelica mcu_downloads -- --ignored`.
+#[test]
+#[ignore = "network: downloads Node.js and MicroPython"]
+fn mcu_downloads_are_the_published_ones() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-pub-{}", std::process::id()));
+    let (_, _, file, sum) = mcu_block::NODE_BUILDS.iter().find(|b| b.0 == std::env::consts::OS && b.1 == std::env::consts::ARCH).unwrap();
+    let node = dir.join(if cfg!(windows) { "node.exe" } else { "node" });
+    mcu_block::fetched(&format!("https://nodejs.org/dist/{}/{file}", mcu_block::NODE_VERSION), sum, &node, &|| ()).unwrap_or_else(|e| panic!("{e}"));
+    let v = std::process::Command::new(&node).arg("--version").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&v.stdout).trim(), mcu_block::NODE_VERSION);
+    for (file, sum) in mcu_block::MICROPYTHON {
+        let fw = dir.join(file);
+        mcu_block::fetched(&format!("https://micropython.org/resources/firmware/{file}"), sum, &fw, &|| ()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(mcu_block::firmware_fault(&fw), None, "{file}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Open class on an MCU block: its program, for an editor (a block without one: its .mcu.json).
+#[test]
+fn an_mcu_block_s_class_opens_its_program() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-class-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.py"), "print(1)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), r#"{"program": "src/main.py", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("C.mcu.json"), r#"{"firmware": "c.uf2", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("Old.mcu.json"), r#"{"main": "src/main.py", "out": ["GP4"]}"#).unwrap();
+    // (a C block's file before the board and the firmware were written out: its <Class>.uf2)
+    std::fs::write(dir.join("OldC.mcu.json"), r#"{"chip": "rp2350", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("OldC.uf2"), "").unwrap();
+    let old = read_mcu(&dir.join("OldC.mcu.json")).unwrap().mcu.unwrap();
+    assert_eq!((old.firmware, old.error), (Some(dir.join("OldC.uf2")), None));
+    std::fs::write(dir.join("OldW.mcu.json"), r#"{"network": "nat", "out": ["GP4"]}"#).unwrap();
+    let old = read_mcu(&dir.join("OldW.mcu.json")).unwrap().mcu.unwrap();
+    assert_eq!((old.board.as_str(), old.error), ("Pico 2 W", None));
+    assert_eq!(class_file("Py", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
+    assert_eq!(class_file("C", Some(&dir), &[], ""), Some(dir.join("C.mcu.json")));
+    assert_eq!(class_file("Old", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
+    assert_eq!(class_file("Gone", Some(&dir), &[], ""), None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// What a chip says comes line by line as printed: \r\n, \n and a lone \r (a progress line) end
+/// one; a very long one is cut where a character ends, not inside one.
+#[test]
+fn an_mcu_block_s_lines_are_read_as_printed() {
+    let long = "€".repeat(1000); // (3000 bytes of 3: 2000 falls inside one, cut before it)
+    let bytes = format!("eins\r\nzwei\ndrei\r\r\n{long}\nletzte ohne Ende");
+    let to = Mutex::new(vec![]);
+    mcu_block::read_lines(bytes.as_bytes(), &to);
+    let lines = to.into_inner().unwrap();
+    assert_eq!(&lines[..4], ["eins", "zwei", "drei", ""]);
+    assert_eq!(lines[4..6].concat(), long);
+    assert!(!lines[4].contains('\u{fffd}') && !lines[5].contains('\u{fffd}'));
+    assert_eq!(lines[6], "letzte ohne Ende");
+}
+
+/// A `.mcu.json` that cannot be read as it should is a block all the same, its error said when a
+/// run starts (not a class gone missing); pins are taken in any case; a pin listed twice, a key
+/// it does not know, a value of the wrong kind are said.
+#[test]
+fn an_mcu_block_s_description_is_checked() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-json-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Ok.mcu.json"), r#"{"firmware": "x.uf2", "in": ["gp26"], "out": ["Gp4"]}"#).unwrap();
+    std::fs::write(dir.join("Pins.mcu.json"), r#"{"firmware": "x.uf2", "in": ["ADC0", "GP30"], "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("Broken.mcu.json"), r#"{"in": ["GP26"],"#).unwrap();
+    // (a schematic of the same name: neither is taken by the folder's order, the MCU block says so)
+    std::fs::write(dir.join("Twin.asc"), crate::schematic::write_asc(&[Item::Flag { x: 0, y: 0, name: "u".into(), extra: vec!["IOPIN 0 0 In".into()] }])).unwrap();
+    std::fs::write(dir.join("Twin.mcu.json"), r#"{"firmware": "x.uf2", "in": ["GP26"]}"#).unwrap();
+    std::fs::write(dir.join("Slips.mcu.json"), r#"{"in": ["GP26"], "out": ["GP26"], "outs": ["GP4"], "network": true}"#).unwrap();
+    let blocks = spice_blocks(Some(&dir));
+    let get = |c: &str| blocks.iter().find(|b| b.class == c).unwrap_or_else(|| panic!("{c} missing"));
+    assert_eq!((&get("Ok").ins, &get("Ok").outs, &get("Ok").mcu.as_ref().unwrap().error), (&vec!["GP26".to_string()], &vec!["GP4".to_string()], &None));
+    let pins = get("Pins").mcu.as_ref().unwrap().error.clone().unwrap();
+    assert!(pins.contains("\"ADC0\" is no pin") && pins.contains("\"GP30\" is no pin"), "{pins}");
+    assert_eq!(blocks.iter().filter(|b| b.class == "Twin").count(), 1);
+    assert!(get("Twin").mcu.as_ref().unwrap().error.as_deref().is_some_and(|e| e.contains("Twin.asc and Twin.mcu.json both make a block Twin")));
+    let slips = get("Slips").mcu.as_ref().unwrap().error.clone().unwrap();
+    assert!(slips.contains("GP26 is listed twice") && slips.contains("\"outs\" is no key") && slips.contains("\"network\" is to be a text"), "{slips}");
+    let broken = get("Broken").mcu.as_ref().unwrap();
+    assert!(broken.error.as_deref().is_some_and(|e| e.starts_with("Broken.mcu.json: ")), "{:?}", broken.error);
+    // (said at the start, before the model is compiled)
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model P\n  Pins c {pl};\nend P;\n");
+    let e = simulate_in(&load(&src), Some(&dir)).err().unwrap_or_default();
+    assert!(e.starts_with("MCU block c: Pins.mcu.json: "), "{e}");
+    // (the Properties panel's: every key written out; a change written in their order, what is
+    // wrong with it said; a file that is no JSON object not shown, so not written over)
+    let ok = dir.join("Ok.mcu.json");
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&dir.join("Pins.mcu.json")).unwrap()["in"], serde_json::json!(["ADC0", "GP30"]));
+    let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "MicroPython", "program": " ", "network": "nat", "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
+    assert!(e.as_deref().is_some_and(|e| e.contains("a network needs the board Pico 2 W")), "{e:?}");
+    assert_eq!(std::fs::read_to_string(&ok).unwrap(), "{\n  \"board\": \"Pico 2\",\n  \"firmware\": \"MicroPython\",\n  \"network\": \"nat\",\n  \"in\": [\"GP26\"],\n  \"out\": [\"GP4\"]\n}\n");
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "pico 2 w", "network": "nat", "in": ["GP26"]})).unwrap(), None);
+    assert_eq!(mcu_config(&ok).unwrap()["board"], "Pico 2 W");
+    assert!(mcu_config(&dir.join("Broken.mcu.json")).is_err());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An MCU block in a diagram: an RP2350 running a PI controller's firmware (fabelica-uC's
+/// firmware/rp2350: ADC on GP26, PWM on GP4, setpoint 1 V, 2 V from 0.2 s) closes the loop over a
+/// plant of the model's (an RC 0.5 ms, then 0.9/(20 ms s + 1)). Needs node and
+/// FABELICA_MCU_FIRMWARE (that firmware's .uf2); without it it is skipped.
+#[test]
+fn an_mcu_block_co_simulates() {
+    let Some(fw) = std::env::var_os("FABELICA_MCU_FIRMWARE") else {
+        eprintln!("an_mcu_block_co_simulates: skipped (FABELICA_MCU_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Ctrl.mcu.json"), serde_json::json!({"board": "Pico 2", "firmware": fw.to_string_lossy(), "in": ["GP26"], "out": ["GP4", "GP5"]}).to_string()).unwrap();
+    let blocks = spice_blocks(Some(&dir));
+    assert_eq!((blocks.len(), blocks[0].class.as_str(), &blocks[0].ins, &blocks[0].outs), (1, "Ctrl", &vec!["GP26".to_string()], &vec!["GP4".to_string(), "GP5".to_string()]));
+    let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Ctrl").unwrap();
+    assert_eq!(sym.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["GP26", "GP4", "GP5"]);
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model McuLoop\n  Ctrl c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 0.4, Interval = 1e-4));\nend McuLoop;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("Y", id, None).unwrap().unwrap();
+    let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    // the controller holds the plant at its setpoints, 1 V and then 2 V (the ADC's 12 bits: 1 mV)
+    assert!((at(0.19) - 1.0).abs() < 0.01 && (at(0.39) - 2.0).abs() < 0.01, "{} {} {log:?}", at(0.19), at(0.39));
+    // the marker pin is high 2.7 us of each 1 ms control cycle: its mean over a step is that or 0
+    let (_, mark) = trace("c.GP5", id, None).unwrap().unwrap();
+    let most = mark.iter().cloned().fold(0.0, f64::max);
+    assert!((most - 3.3 * 2.68e-6 / 1e-4).abs() < 0.01, "{most}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An MCU block running MicroPython: the official firmware for the Pico 2 and a program of its
+/// own (`main`), run over the USB REPL, closes the same loop as the C firmware above. Needs
+/// FABELICA_MPY_FIRMWARE (RPI_PICO2-*.uf2); without it it is skipped.
+#[test]
+fn an_mcu_block_runs_a_micropython_program() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_runs_a_micropython_program: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (a PI controller every 1 ms: ADC on GP26, PWM on GP4, setpoint 1 V, then 2 V)
+    std::fs::write(dir.join("regler.py"), "from machine import ADC, PWM, Pin, Timer\nprint('Regler: 25 °C', 'OK')\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\nk = 0\ndef cycle(t):\n    global integ, k\n    y = adc.read_u16() * 3300 / 65535\n    e = (1000 if k < 200 else 2000) - y\n    k += 1\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model PyLoop\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 0.4, Interval = 1e-4));\nend PyLoop;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("Y", id, None).unwrap().unwrap();
+    let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    // (the program starts once MicroPython has booted, some 20 ms on: its setpoint steps later)
+    assert!((at(0.2) - 1.0).abs() < 0.01 && (at(0.39) - 2.0).abs() < 0.01, "{} {} {log:?}", at(0.2), at(0.39));
+    // (what it prints, in the log as printed: UTF-8, and a line that begins as the raw REPL's frame)
+    assert!(log.iter().any(|l| l == "c: Regler: 25 °C OK"), "{log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A MicroPython program in a folder of its own with a module beside it: the module goes onto
+/// the chip's file system first, `import pid` finds it, and a traceback names both files as the
+/// diagram's folder has them (a link in the window's log).
+#[test]
+fn an_mcu_block_s_program_imports_its_modules() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_s_program_imports_its_modules: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-mod-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    // (a module longer than a piece the raw REPL takes at once)
+    let pad: String = (0..40).map(|k| format!("# line {k} of a module longer than one piece of 1 KB, as written to the chip\n")).collect();
+    std::fs::write(dir.join("src/pid.py"), format!("def u(e):\n    return 0.5 * e\n\ndef fail():\n    raise ValueError('kaputt')\n{pad}")).unwrap();
+    std::fs::write(dir.join("src/regler.py"), "import pid\nprint('u', pid.u(4))\npid.fail()\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "src/regler.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend M;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: u 2.0", "c:   File \"src/regler.py\", line 3, in <module>", "c:   File \"src/pid.py\", line 5, in fail", "c: ValueError: kaputt"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A program saved while its run goes on (as from VS Code): the chip restarts with it, the
+/// plant going on from where it is; said in the log. Paced at 1: the save comes after a second.
+#[test]
+fn an_mcu_block_restarts_when_its_program_is_saved() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mcu_block_restarts_when_its_program_is_saved: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (the setpoint, mV: 1000, then saved as 2000)
+    let program = |sp: u32| format!("from machine import ADC, PWM, Pin, Timer\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\nprint('setpoint', {sp})\ndef cycle(t):\n    global integ\n    e = {sp} - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n");
+    std::fs::write(dir.join("regler.py"), program(1000)).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Saved\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Saved;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let before = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
+    std::fs::write(dir.join("regler.py"), program(2000)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    stop_run(st.id);
+    let ticks: Vec<Tick> = seen.iter().collect();
+    let log: Vec<String> = ticks.iter().flat_map(|t| t.log.clone()).collect();
+    let after = trace("Y", st.id, None).unwrap().unwrap().1.last().copied().unwrap_or_default();
+    assert!((before - 1.0).abs() < 0.02 && (after - 2.0).abs() < 0.02, "{before} {after} {log:?}");
+    assert!(log.iter().any(|l| l.starts_with("c: regler.py changed: its chip restarted at ")), "{log:?}");
+    assert!(log.iter().filter(|l| l.starts_with("c: setpoint")).count() == 2, "{log:?}");
+    assert!(ticks.last().is_some_and(|t| t.done && t.error.is_none()), "{:?}", ticks.last());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An MCU block on the network: a Pico 2 W running MicroPython joins WiFi (`"network": "nat"`),
+/// fetches its setpoint over HTTP from a server on this computer (10.0.2.2), then holds the
+/// plant there; what it prints is in the run's log. Needs FABELICA_MPY_W_FIRMWARE (RPI_PICO2_W-*.uf2).
+#[test]
+fn an_mcu_block_reaches_the_network() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_W_FIRMWARE") else {
+        eprintln!("an_mcu_block_reaches_the_network: skipped (FABELICA_MPY_W_FIRMWARE)");
+        return;
+    };
+    // the setpoint server: 1500 mV to whoever asks
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut c in server.incoming().flatten() {
+            use std::io::{Read, Write};
+            let mut req = [0u8; 512];
+            _ = c.read(&mut req);
+            _ = c.write_all(b"HTTP/1.0 200 OK\r\n\r\n1500");
+        }
+    });
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-net-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("regler.py"), format!("import network, socket, time\nfrom machine import ADC, PWM, Pin, Timer\nw = network.WLAN(network.STA_IF)\nw.active(True)\nw.connect('fabelica', 'fabelica123')\nwhile not w.isconnected():\n    time.sleep_ms(50)\ns = socket.socket()\ns.connect(socket.getaddrinfo('10.0.2.2', {port})[0][-1])\ns.send(b'GET /setpoint HTTP/1.0\\r\\n\\r\\n')\nr = b''\nwhile True:\n    d = s.recv(100)\n    if not d:\n        break\n    r += d\ns.close()\nsp = int(r.split(b'\\r\\n\\r\\n')[1])\nprint('setpoint', sp)\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\ndef cycle(t):\n    global integ\n    e = sp - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n")).unwrap();
+    std::fs::write(dir.join("PicoW.mcu.json"), serde_json::json!({"board": "Pico 2 W", "firmware": fw.to_string_lossy(), "program": "regler.py", "network": "nat", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model NetLoop\n  PicoW c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 2, Interval = 1e-4));\nend NetLoop;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("Y", id, None).unwrap().unwrap();
+    let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    assert!((at(1.95) - 1.5).abs() < 0.01, "{} {log:?}", at(1.95));
+    assert!(log.iter().any(|l| l == "c: setpoint 1500"), "{log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// MCU blocks keep real time: the loops above (C firmware; MicroPython if FABELICA_MPY_FIRMWARE),
+/// paced at 1, in steps of 100 us, go 3 s on the clock as 3 s of the model's, with no overrun.
+/// Needs FABELICA_MCU_FIRMWARE; without it it is skipped. Measured on the
+/// clock, so run alone: a machine busy with the other tests falls behind
+/// (`cargo test --release --bin fabelica mcu_blocks_keep_real_time -- --ignored`).
+#[test]
+#[ignore = "real time: run alone, see its comment"]
+fn mcu_blocks_keep_real_time() {
+    let Some(fw) = std::env::var_os("FABELICA_MCU_FIRMWARE") else {
+        eprintln!("mcu_blocks_keep_real_time: skipped (FABELICA_MCU_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-rt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Ctrl.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    let mut blocks = vec!["Ctrl"];
+    if let Some(mpy) = std::env::var_os("FABELICA_MPY_FIRMWARE") {
+        std::fs::write(dir.join("regler.py"), "from machine import ADC, PWM, Pin, Timer\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\ndef cycle(t):\n    global integ\n    e = 1000 - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n").unwrap();
+        std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": mpy.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+        blocks.push("Py");
+    }
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    for b in blocks {
+        let src = format!("model RtLoop\n  {b} c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-4));\nend RtLoop;\n");
+        let (ticks, seen) = std::sync::mpsc::channel();
+        let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+        let since = std::time::Instant::now();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let wall = since.elapsed().as_secs_f64();
+        stop_run(st.id);
+        let last = seen.iter().find(|t| t.done).unwrap();
+        eprintln!("{b}: {:.3} s of the model's in {wall:.3} s, {} overruns, Y {:?}", last.t, last.overruns, trace("Y", st.id, None).unwrap().unwrap().1.last());
+        assert!(last.error.is_none() && last.overruns == 0 && last.t > wall - 0.3 && last.t < wall + 0.1, "{b}: {} s in {wall} s, {} overruns, {:?}", last.t, last.overruns, last.error);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A SPICE block's schematic cannot run commands either: the co-simulation's deck is prepared
 /// as a run's and passes ngspice's last gate (nomospice's security fixes, its path too).
 #[test]

@@ -1,0 +1,643 @@
+//! MCU blocks: a microcontroller running its firmware as a block of a diagram, stepped with the
+//! model as a SPICE block is (spice_block.rs: the same stub, signals and exchange).
+//!
+//! `<Class>.mcu.json` in the diagram's folder is the block, every key of it also in the Properties
+//! panel: `{"board": "Pico 2", "firmware": "MicroPython", "program": "regler.py", "network":
+//! "none", "in": ["GP26"], "out": ["GP4", "GP5"]}`. The board is a Pico 2 or a Pico 2 W ([`BOARDS`],
+//! each an RP2350), the firmware MicroPython's official build for it (downloaded; also where none
+//! is named) or a file beside it, a C build's `.uf2` or `.hex`. The program, with MicroPython, runs
+//! over the USB REPL once it boots, as `mpremote run` does, the other `.py` files of its folder
+//! written to the chip's file system first ([`modules`]). A run restarts a chip
+//! whose program, modules or firmware are saved meanwhile ([`watched`], run.rs), and its log
+//! names a traceback's files as the folder has them.
+//! An input is the voltage on its pin, held over the model's step: an ADC pin's (GP26-GP29)
+//! converted, any other's a logic level (above VDD/2 high). An output is its pin's mean voltage
+//! over the step: a PWM's duty times VDD.
+//!
+//! The chip is rp2350js (an RP2350 emulator in JavaScript, with fabelica's fixes, bundled by
+//! scripts/rp2350js.sh into rp2350js.cjs) in a node process of its own on a line protocol
+//! (mcu_bridge.js): the computer's Node.js 18 or later (`FABELICA_NODE` names one). What the
+//! computer has not, Node.js, MicroPython, is downloaded on first use into fabelica's data folder,
+//! each checked against its SHA-256 here ([`node`], [`micropython`]). `FABELICA_RP2350JS`, a built
+//! rp2350js checkout, is taken instead of the bundled one (to try changes to it). What the chip
+//! says, UART0 and a program's prints and errors, and what its emulator says, goes to the run's
+//! log, line by line. `"network": "nat"` puts a Pico 2 W's WiFi on a user-mode network
+//! (mcu_net.js, as a virtual machine's NAT): DHCP gives it 10.0.2.15, 10.0.2.2 is this computer, TCP and
+//! UDP go out on its sockets. Their answers come in real time: a run with a network is for the
+//! paced mode.
+// ponytail: RP2350's Arm core only; outputs are means over the step (edge by edge, for a SPICE
+// circuit's PWM, is the next step); a run from a snapshot starts the chip from power-on.
+
+use super::*;
+use std::io::{BufRead, Write};
+
+const BRIDGE: &str = include_str!("mcu_bridge.js");
+const NET: &str = include_str!("mcu_net.js");
+const RP2350JS: &str = include_str!("rp2350js.cjs");
+
+/// The boards an MCU block can be, each an RP2350 (its Arm cores): the Pico 2 W has the WiFi.
+pub const BOARDS: [&str; 2] = ["Pico 2", "Pico 2 W"];
+
+/// An MCU block's board, firmware, program, network and pins (GPIO numbers).
+#[derive(Clone, Debug)]
+pub struct McuSpec {
+    /// one of [`BOARDS`]
+    pub board: String,
+    /// None: MicroPython, the official build for the board, downloaded ([`MICROPYTHON`])
+    pub firmware: Option<std::path::PathBuf>,
+    pub ins: Vec<u32>,
+    pub outs: Vec<u32>,
+    /// a MicroPython program, run over the REPL (`program`)
+    pub script: Option<std::path::PathBuf>,
+    /// "nat": a Pico 2 W's WiFi on a user-mode network, this computer its gateway (10.0.2.2);
+    /// None: no network
+    pub network: Option<String>,
+    /// what is wrong with its `.mcu.json`: said when a run starts (the block is listed all the
+    /// same, so that it is not just missing)
+    pub error: Option<String>,
+    /// the folder of its `.mcu.json`, which its paths are relative to
+    pub dir: std::path::PathBuf,
+}
+
+/// The modules beside a MicroPython program, put on the chip's file system before it runs (as
+/// `mpremote cp` would): the other `.py` files of its folder, at the file system's top, so that
+/// `import pid` finds `pid.py` as on the board. At most 512 KB in all, the rest left off.
+// ponytail: a folder's own files only, no packages (subfolders)
+pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
+    let Some(main) = &m.script else { return vec![] };
+    let mut found: Vec<std::path::PathBuf> = main.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py"))
+        .collect();
+    found.sort();
+    let mut total = 0;
+    found.retain(|p| {
+        total += std::fs::metadata(p).map_or(0, |m| m.len());
+        total <= 512 * 1024
+    });
+    found
+}
+
+/// What a running block's chip is restarted for when it changes (saved from an editor): its
+/// program, the modules beside it, the firmware it names.
+pub(super) fn watched(m: &McuSpec) -> Vec<std::path::PathBuf> {
+    m.script.iter().cloned().chain(modules(m)).chain(m.firmware.iter().cloned()).collect()
+}
+
+/// `path` as the run's log names it: relative to the block's folder where it is in it, with `/`.
+fn shown(m: &McuSpec, path: &std::path::Path) -> String {
+    path.strip_prefix(&m.dir).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// `<Class>.mcu.json` as a block: its connectors the pins' names (`GP26`). One that cannot be
+/// read as one is a block too, without the pins it could not read, its error said at a run's start.
+pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
+    let class = path.file_name()?.to_str()?.strip_suffix(".mcu.json")?.to_string();
+    if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let file = format!("{class}.mcu.json");
+    let mut errors = vec![];
+    let v: serde_json::Value = match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+        Ok(v @ serde_json::Value::Object(_)) => v,
+        Ok(_) => (errors.push(format!("{file} is to be a JSON object, {{\"in\": [...], ...}}")), serde_json::json!({})).1,
+        Err(e) => (errors.push(format!("{file}: {e}")), serde_json::json!({})).1,
+    };
+    // (keys it does not know, values of the wrong kind: said, not taken as their defaults)
+    for (k, val) in v.as_object().into_iter().flatten() {
+        match k.as_str() {
+            "in" | "out" => {}
+            // (its name before the board said it, the one chip there is)
+            "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
+            "board" | "firmware" | "program" | "main" | "network" if val.is_string() => {}
+            "board" | "firmware" | "program" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, in, out)")),
+        }
+    }
+    // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
+    // or an output)
+    let mut seen = std::collections::HashSet::new();
+    let mut pins = |k: &str| -> Vec<u32> {
+        let list = match v.get(k) {
+            None => vec![],
+            Some(serde_json::Value::Array(a)) => a.clone(),
+            Some(_) => (errors.push(format!("{file}: \"{k}\" is to be a list of pins, [\"GP26\"]")), vec![]).1,
+        };
+        list.iter().filter_map(|p| {
+            let n = p.as_str().and_then(|p| p.get(..2).filter(|g| g.eq_ignore_ascii_case("GP")).and(p.get(2..))).and_then(|n| n.parse::<u32>().ok()).filter(|n| *n < 30);
+            if n.is_none() {
+                errors.push(format!("{file}: {p} is no pin of the RP2350 (GP0 to GP29)"));
+            }
+            let n = n?;
+            if !seen.insert(n) {
+                errors.push(format!("{file}: GP{n} is listed twice"));
+                return None;
+            }
+            Some(n)
+        }).collect()
+    };
+    let (ins, outs) = (pins("in"), pins("out"));
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty());
+    let board = match text("board") {
+        // (none: the Pico 2, the Pico 2 W where a network is asked for, as a file before the board)
+        None => BOARDS[usize::from(text("network").is_some_and(|n| n.eq_ignore_ascii_case("nat")))].to_string(),
+        Some(b) => BOARDS.iter().find(|x| x.eq_ignore_ascii_case(b)).map(|x| x.to_string()).unwrap_or_else(|| {
+            errors.push(format!("{file}: board \"{b}\" is none fabelica has ({})", BOARDS.join(", ")));
+            BOARDS[0].to_string()
+        }),
+    };
+    // ("main": its name before, in examples already copied out)
+    let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
+    // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C
+    // build's. None and no program, as a C block's file before: `<Class>.uf2` where it is there)
+    let firmware = match text("firmware") {
+        None => Some(path.parent()?.join(format!("{class}.uf2"))).filter(|f| script.is_none() && f.is_file()),
+        Some(f) if f.eq_ignore_ascii_case("micropython") => None,
+        Some(f) => Some(path.parent()?.join(f)),
+    };
+    let network = match text("network") {
+        None => None,
+        Some(n) if n.eq_ignore_ascii_case("none") => None,
+        Some(n) if n.eq_ignore_ascii_case("nat") => Some("nat".to_string()),
+        Some(n) => (errors.push(format!("{file}: network \"{n}\" is none fabelica has (none, nat)")), None).1,
+    };
+    if network.is_some() && board != BOARDS[1] {
+        errors.push(format!("{file}: a network needs the board {} (its WiFi)", BOARDS[1]));
+    }
+    let name = |p: &u32| format!("GP{p}");
+    Some(SpiceBlock {
+        class,
+        path: path.to_path_buf(),
+        ins: ins.iter().map(name).collect(),
+        outs: outs.iter().map(name).collect(),
+        mcu: Some(McuSpec { board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf() }),
+    })
+}
+
+/// A block's `.mcu.json` as the Properties panel shows it: every key, its defaults written out
+/// (board, firmware "MicroPython", program "", network "none", in, out), and what is wrong with it.
+pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    // (a file that is no JSON object: said, not shown as defaults that a change would write over it;
+    // its pins as written, those that are none too, kept by a change of another key)
+    let raw = std::fs::read(path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&t).map_err(|e| e.to_string()))
+        .map_err(|e| format!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy()))?;
+    let b = read_mcu(path).ok_or_else(|| format!("{}: no MCU block", path.display()))?;
+    let m = b.mcu.ok_or("no MCU block")?;
+    let rel = |p: &std::path::Path| shown(&m, p);
+    let pins = |k: &str| raw.get(k).and_then(|a| a.as_array()).map_or(vec![], |a| a.iter().map(|p| p.as_str().map_or(p.to_string(), str::to_string)).collect::<Vec<_>>());
+    Ok(serde_json::json!({
+        "board": m.board,
+        "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
+        "program": m.script.as_deref().map_or(String::new(), rel),
+        "network": m.network.as_deref().unwrap_or("none"),
+        "in": pins("in"),
+        "out": pins("out"),
+        "error": m.error,
+    }))
+}
+
+/// A block's `.mcu.json` written from the Properties panel: its keys in their order, a key a line
+/// (a list of pins on its one), the empty left out; what is wrong with it then (None: nothing).
+pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Result<Option<String>, String> {
+    let show = |v: &serde_json::Value| match v {
+        serde_json::Value::Array(a) => format!("[{}]", a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")),
+        v => v.to_string(),
+    };
+    let lines: Vec<String> = ["board", "firmware", "program", "network", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())).map(|v| format!("  \"{k}\": {}", show(v))))
+        .collect();
+    let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(read_mcu(path).and_then(|b| b.mcu?.error))
+}
+
+/// What a block needs before its chip can start, all that needs no download: its `.mcu.json`
+/// read as it should be, its program there, a firmware it names there and for the RP2350's Arm
+/// cores. Checked before a run before it is stopped.
+pub(super) fn check(inst: &str, m: &McuSpec) -> Result<(), String> {
+    let fail = |e: String| Err(format!("MCU block {inst}: {e}"));
+    if let Some(e) = &m.error {
+        return fail(e.clone());
+    }
+    if let Some(s) = m.script.as_ref().filter(|s| !s.is_file()) {
+        return fail(format!("no program {}", s.display()));
+    }
+    if let Some(f) = &m.firmware {
+        if !f.is_file() {
+            return fail(format!("no firmware {}", f.display()));
+        }
+        if let Some(e) = firmware_fault(f) {
+            return fail(format!("{}: {e}", f.display()));
+        }
+    }
+    Ok(())
+}
+
+/// The firmware a block runs ([`check`]ed): the one it names, else MicroPython's, downloaded if
+/// it is not there yet (`downloading` said first).
+pub(super) fn firmware(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    match &m.firmware {
+        Some(f) => Ok(f.clone()),
+        None => micropython(m.board == BOARDS[1], downloading).map_err(|e| format!("MCU block {inst}: {e}")),
+    }
+}
+
+/// The chips' emulators under way, each by its run: a run given up, or fabelica's end, ends
+/// them, also where their run's thread waits for one that does not answer.
+static CHIPS: Mutex<Vec<(u64, Arc<Mutex<std::process::Child>>)>> = Mutex::new(Vec::new());
+
+/// Ends the chips' emulators of run `run` (None: all of them).
+pub fn kill_chips(run: Option<u64>) {
+    // (ended and waited for, and forgotten: a run thread left stuck in its solver keeps no zombie)
+    CHIPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(r, c)| {
+        if run.is_some_and(|run| *r != run) {
+            return true;
+        }
+        let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+        _ = c.kill();
+        _ = c.wait();
+        false
+    });
+}
+
+/// A running MCU block: its emulator's process, killed with it.
+pub(super) struct McuStepper {
+    child: Arc<Mutex<std::process::Child>>,
+    input: Option<std::process::ChildStdin>,
+    output: std::io::BufReader<std::process::ChildStdout>,
+    /// what it says on stderr, not yet taken (`said`)
+    said: Arc<Mutex<Vec<String>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    /// the firmware it runs (MicroPython's: the one downloaded)
+    pub(super) firmware: std::path::PathBuf,
+    /// the files a traceback names as the chip has them (the program as the raw REPL's `<stdin>`,
+    /// a module by its name), and as the log is to name them (relative to the block's folder)
+    files: Vec<(String, String)>,
+    /// the model's time at its power-on: its steps' times are since then
+    pub(super) born: f64,
+}
+
+/// What keeps a firmware file from running on the RP2350's Arm cores, if anything: the emulator
+/// loads any file and the chip then does nothing, said nowhere. A UF2 file's blocks say the chip
+/// they are for (a Pico's RP2040 firmware is the mistake to expect); Intel HEX starts with ':'.
+pub(super) fn firmware_fault(fw: &std::path::Path) -> Option<String> {
+    let data = match std::fs::read(fw) {
+        Ok(d) => d,
+        Err(e) => return Some(e.to_string()),
+    };
+    let word = |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+    match fw.extension().and_then(|e| e.to_str()) {
+        Some("uf2") => {
+            if data.is_empty() || data.len() % 512 != 0 || (0..data.len()).step_by(512).any(|b| word(b) != 0x0A32_4655 || word(b + 4) != 0x9E5D_5157) {
+                return Some("not a UF2 file".into());
+            }
+            // (the family of each block that names one: RP2350 Arm 0xe48bff59, its RISC-V 0xe48bff5a,
+            // 0xe48bff57 "absolute" and 0xe48bff58 data, which any RP2350 image may have; RP2040 0xe48bff56)
+            let families: Vec<u32> = (0..data.len()).step_by(512).filter(|b| word(b + 8) & 0x2000 != 0).map(|b| word(b + 28)).collect();
+            if families.contains(&0xe48b_ff56) {
+                Some("a firmware for the RP2040 (Raspberry Pi Pico), not for the RP2350: take the one for the Pico 2 (MicroPython: RPI_PICO2 or RPI_PICO2_W)".into())
+            } else if families.contains(&0xe48b_ff5a) && !families.contains(&0xe48b_ff59) {
+                Some("a firmware for the RP2350's RISC-V cores: fabelica runs its Arm cores (pico-sdk: PICO_PLATFORM=rp2350-arm-s)".into())
+            } else {
+                None
+            }
+        }
+        Some("hex") => (!String::from_utf8_lossy(&data).trim_start().starts_with(':')).then(|| "not an Intel HEX file".into()),
+        Some(x) if x.eq_ignore_ascii_case("uf2") || x.eq_ignore_ascii_case("hex") => Some(format!("its name is to end in .{} (lower case)", x.to_ascii_lowercase())),
+        _ => Some("a firmware is a .uf2 or a .hex file".into()),
+    }
+}
+
+/// The Node.js fabelica downloads where the computer has none of 18 or later: the official build
+/// of this version for the computer's system, from nodejs.org/dist/<version>/, checked against
+/// its SHA-256 here (that version's SHASUMS256.txt). An LTS release.
+pub(super) const NODE_VERSION: &str = "v26.13.1";
+pub(super) const NODE_BUILDS: [(&str, &str, &str, &str); 6] = [
+    ("macos", "aarch64", "node-v26.13.1-darwin-arm64.tar.gz", "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735"),
+    ("macos", "x86_64", "node-v26.13.1-darwin-x64.tar.gz", "82bb96078a24ca50b9c9a38f2379e6be6d87171fcd400fc14c8934b3bce96e2f"),
+    ("linux", "x86_64", "node-v26.13.1-linux-x64.tar.gz", "518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778"),
+    ("linux", "aarch64", "node-v26.13.1-linux-arm64.tar.gz", "80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d"),
+    ("windows", "x86_64", "win-x64/node.exe", "f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb"),
+    ("windows", "aarch64", "win-arm64/node.exe", "00edc356a01d7fe586beebe7519bb1acdff9dd62064ce4cf12ff1ed4a8d1810e"),
+];
+const NODE_EXE: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+/// The MicroPython a block that names no firmware runs: the official build for the Pico 2 (with a
+/// network, the Pico 2 W's), from micropython.org/resources/firmware/, checked against its SHA-256.
+pub(super) const MICROPYTHON: [(&str, &str); 2] = [
+    ("RPI_PICO2-20260824-v1.29.0.uf2", "6bfc5d110f293870f60150468dfeec8aec5323b57415a0b9a86e6c334e876e93"),
+    ("RPI_PICO2_W-20260824-v1.29.0.uf2", "c49c7ed93eb7eeaaa78436b17bd4329e5d4ccbaebc1e79503ad75e0a29c4530e"),
+];
+
+/// Node.js for the emulator: `FABELICA_NODE`; else the computer's, 18 or later, the first on the
+/// PATH or where its installers put it (an app started from the Finder has no shell's PATH:
+/// Homebrew's folder is not on it); else the one fabelica downloaded into its data folder
+/// (downloaded now if not yet, `downloading` said first: some 60 MB, once).
+pub(super) fn node(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    if let Some(n) = std::env::var_os("FABELICA_NODE") {
+        return Ok(n.into());
+    }
+    let path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let usable = |p: &std::path::Path| {
+        let v = crate::git::command(&p.to_string_lossy()).arg("--version").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        v.and_then(|v| v.trim().trim_start_matches('v').split('.').next()?.parse::<u32>().ok()).is_some_and(|major| major >= 18)
+    };
+    if let Some(n) = path.into_iter().chain(["/opt/homebrew/bin", "/usr/local/bin", r"C:\Program Files\nodejs"].map(std::path::PathBuf::from)).map(|d| d.join(NODE_EXE)).find(|p| p.is_file() && usable(p)) {
+        return Ok(n);
+    }
+    let (_, _, file, sum) = NODE_BUILDS.iter().find(|b| b.0 == std::env::consts::OS && b.1 == std::env::consts::ARCH)
+        .ok_or_else(|| format!("an MCU block's emulator needs Node.js 18 or later, and nodejs.org has no build for this computer ({} {}): name one in FABELICA_NODE", std::env::consts::OS, std::env::consts::ARCH))?;
+    let ours = app_data().join(format!("node-{NODE_VERSION}")).join(NODE_EXE);
+    // (one that does not run: damaged, cut short by a power cut or emptied by a virus scanner,
+    // fetched again; whole, it is a build this computer's system does not run, said, not fetched
+    // again each run)
+    let foreign = || format!("the Node.js fabelica downloaded ({NODE_VERSION}) does not run on this computer's system: install a Node.js of 18 or later that does (nodejs.org), or name one in FABELICA_NODE");
+    if ours.is_file() && !usable(&ours) {
+        if intact(&ours) {
+            return Err(foreign());
+        }
+        _ = std::fs::remove_file(&ours);
+    }
+    fetched(&format!("https://nodejs.org/dist/{NODE_VERSION}/{file}"), sum, &ours, downloading)
+        .map_err(|e| format!("an MCU block's emulator needs Node.js 18 or later; this computer has none of those, and its download failed ({e}): install it from nodejs.org, or name one in FABELICA_NODE"))?;
+    if !usable(&ours) {
+        return Err(foreign());
+    }
+    Ok(ours)
+}
+
+/// MicroPython's official build for the Pico 2 (`w`: the Pico 2 W's), downloaded into fabelica's
+/// data folder if it is not there yet.
+pub(super) fn micropython(w: bool, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    let (file, sum) = MICROPYTHON[w as usize];
+    let ours = app_data().join("micropython").join(file);
+    if ours.is_file() && firmware_fault(&ours).is_some() {
+        _ = std::fs::remove_file(&ours);
+    }
+    fetched(&format!("https://micropython.org/resources/firmware/{file}"), sum, &ours, downloading)
+        .map_err(|e| format!("MicroPython's download failed ({e}): name a firmware in the block's .mcu.json (\"firmware\": \"{file}\" from micropython.org, beside it)"))?;
+    match firmware_fault(&ours) {
+        Some(e) => Err(format!("{}: {e}", ours.display())),
+        None => Ok(ours),
+    }
+}
+
+/// `to`, downloaded from `url` if it is not there yet (`downloading` said first) and installed if
+/// its SHA-256 is `sum` (an archive: its `bin/node`). One download at a time: blocks of two
+/// windows' runs wait for the one.
+pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &dyn Fn()) -> Result<(), String> {
+    if to.is_file() {
+        return Ok(());
+    }
+    downloading(); // (said before waiting for another window's download of it)
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if to.is_file() {
+        return Ok(());
+    }
+    // (what a download that died left there, a day old: not another fabelica's under way)
+    for e in to.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let stale = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 86_400));
+        if stale && e.file_name().to_string_lossy().contains(".part") {
+            _ = std::fs::remove_file(e.path());
+        }
+    }
+    let host = url.split('/').nth(2).unwrap_or(url).to_string();
+    // (given up after 15 minutes in all: a line that trickles holds no start for good)
+    let bytes = tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(900), async {
+        let mut r = http()?.get(url).send().await.map_err(|e| format!("{host} is not reached: {e}"))?;
+        if !r.status().is_success() {
+            return Err(format!("{host} answered {}", r.status().as_u16()));
+        }
+        let mut bytes = vec![];
+        while let Some(c) = r.chunk().await.map_err(|e| format!("the download broke off: {e}"))? {
+            if bytes.len() + c.len() > 200 << 20 {
+                return Err("more than 200 MB".into());
+            }
+            bytes.extend_from_slice(&c);
+        }
+        Ok(bytes)
+    }).await.unwrap_or_else(|_| Err("it took longer than 15 minutes".into())) })?;
+    install(&bytes, url.rsplit('/').next().unwrap_or(url), sum, to)
+}
+
+/// Whether an installed download is as it was installed: its SHA-256 the one [`install`] noted.
+fn intact(file: &std::path::Path) -> bool {
+    use sha2::Digest;
+    let noted = std::fs::read_to_string(file.with_extension("sha256")).unwrap_or_default();
+    std::fs::read(file).is_ok_and(|b| sha2::Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>() == noted.trim())
+}
+
+/// A download (`file`: its name; a .tar.gz: Node.js's, of which its `bin/node` is taken) installed
+/// as `to`, if its SHA-256 is `sum`: written aside and renamed, never half there; what it installed
+/// noted beside it (`.sha256`, [`intact`]).
+pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path) -> Result<(), String> {
+    use sha2::Digest;
+    let got: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    if got != sum {
+        return Err(format!("{file} is not the one published (its SHA-256 is {got})"));
+    }
+    let dir = to.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let part = dir.join(format!(".{file}.part{}", std::process::id()));
+    let written = if file.ends_with(".tar.gz") {
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+        tar.set_preserve_mtime(false); // (written now: no stale part to another's cleanup)
+        let mut found = false;
+        for e in tar.entries().map_err(|e| e.to_string())? {
+            let mut e = e.map_err(|e| e.to_string())?;
+            if e.path().map_err(|e| e.to_string())?.ends_with("bin/node") {
+                e.unpack(&part).map_err(|e| e.to_string())?; // (its mode too: executable)
+                found = true;
+                break;
+            }
+        }
+        if found { Ok(()) } else { Err(format!("{file} holds no bin/node")) }
+    } else {
+        std::fs::write(&part, bytes).map_err(|e| e.to_string())
+    };
+    // (another fabelica's download there meanwhile, its node.exe running: that one stays; a
+    // virus scanner holding the new file a moment: tried again)
+    let rename = || {
+        for tries in 0.. {
+            match std::fs::rename(&part, to) {
+                Ok(()) => return Ok(()),
+                Err(_) if to.is_file() => return Ok(()),
+                Err(_) if tries < 10 => std::thread::sleep(std::time::Duration::from_millis(200)),
+                Err(e) => return Err(format!("{}: {e}", to.display())),
+            }
+        }
+        unreachable!()
+    };
+    // (the file's own SHA-256 noted, for a check of it that needs no download)
+    let noted = written.and_then(|()| {
+        use sha2::Digest;
+        let b = std::fs::read(&part).map_err(|e| e.to_string())?;
+        std::fs::write(to.with_extension("sha256"), sha2::Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>()).map_err(|e| e.to_string())
+    });
+    let done = noted.and_then(|()| rename());
+    _ = std::fs::remove_file(&part);
+    done
+}
+
+impl McuStepper {
+    /// The block `inst`'s chip of run `run`, from power-on, running `firmware` ([`check`]) in
+    /// `node` ([`node`]).
+    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64) -> Result<McuStepper, String> {
+        // (the bridge, its network module and the emulator as files, so the one requires the
+        // others: in the user's own data folder, not a temporary one other users share; each
+        // written where it is not as this build has it, aside and renamed: blocks starting at once
+        // never read a half-written file)
+        let dir = app_data().join(format!("mcu-{}", env!("CARGO_PKG_VERSION")));
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let put = |name: &str, text: &str| {
+            if std::fs::read(dir.join(name)).is_ok_and(|b| b == text.as_bytes()) {
+                return Ok(());
+            }
+            let tmp = dir.join(format!(".{name}.{}.{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+            std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, dir.join(name))).inspect_err(|_| _ = std::fs::remove_file(&tmp))
+        };
+        std::fs::create_dir_all(&dir).and_then(|_| put("mcu_bridge.js", BRIDGE)).and_then(|_| put("mcu_net.js", NET)).and_then(|_| put("rp2350js.cjs", RP2350JS))
+            .map_err(|e| format!("MCU block {inst}: {}: {e}", dir.display()))?;
+        let lib = std::env::var_os("FABELICA_RP2350JS").map(|d| std::path::PathBuf::from(d).join("dist/cjs/index.js")).unwrap_or_else(|| dir.join("rp2350js.cjs"));
+        let pins = |v: &[u32]| if v.is_empty() { "-".to_string() } else { v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",") };
+        let script = m.script.as_ref().map_or("-".into(), |s| s.as_os_str().to_owned());
+        // (no console window on Windows, as git's; no NODE_OPTIONS of the user's, a debugger's
+        // --inspect-brk would hold it before it answers)
+        let mut child = crate::git::command(&node.to_string_lossy())
+            .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
+            .env_remove("NODE_OPTIONS")
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+            .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
+        let (Some(input), Some(output), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(format!("MCU block {inst}: no pipes to node")) };
+        let child = Arc::new(Mutex::new(child));
+        CHIPS.lock().unwrap_or_else(|e| e.into_inner()).push((run, child.clone()));
+        let said = Arc::new(Mutex::new(vec![]));
+        let reader = { let to = said.clone(); std::thread::spawn(move || read_lines(err, &to)) };
+        let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
+            .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
+            .collect();
+        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born };
+        match me.line().map_err(|e| format!("MCU block {inst}: {e}"))?.as_str() {
+            "ready" => Ok(me),
+            other => Err(format!("MCU block {inst}: the emulator did not start ({other})")),
+        }
+    }
+
+    /// Its end, once its run is: its input closed, the emulator lets go of what it says and ends
+    /// (ended after a second if it does not), all it said read. What it said since the last
+    /// [`said`](Self::said), its last lines among it.
+    pub(super) fn finish(&mut self) -> Vec<String> {
+        drop(self.input.take());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while std::time::Instant::now() < until && self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().ok().flatten().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+        if let Some(r) = self.reader.take() {
+            _ = r.join();
+        }
+        self.said()
+    }
+
+    /// What the chip and its emulator said since the last call, line by line.
+    pub(super) fn said(&mut self) -> Vec<String> {
+        let mut said = std::mem::take(&mut *self.said.lock().unwrap_or_else(|e| e.into_inner()));
+        for l in said.iter_mut().filter(|l| l.contains("File \"")) {
+            for (chip, host) in &self.files {
+                for name in [format!("File \"{chip}\""), format!("File \"/{chip}\"")] {
+                    if l.contains(&name) {
+                        *l = l.replace(&name, &format!("File \"{host}\""));
+                    }
+                }
+            }
+        }
+        said
+    }
+
+    fn line(&mut self) -> Result<String, String> {
+        let mut l = String::new();
+        match self.output.read_line(&mut l) {
+            Ok(0) => {
+                // (its last words: what it said before it ended, all of it read; a chip given up
+                // by its run's watchdog ends so too)
+                if let Some(r) = self.reader.take() {
+                    _ = r.join();
+                }
+                // (its last lines in the error; those before them stay for the log)
+                let mut said = self.said();
+                let last = said.split_off(said.len().saturating_sub(12));
+                *self.said.lock().unwrap_or_else(|e| e.into_inner()) = said;
+                Err(match last.len() {
+                    0 => "its emulator ended".into(),
+                    _ => format!("its emulator ended: {}", last.join("\n")),
+                })
+            }
+            Ok(_) => Ok(l.trim().to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Runs the chip to `t_ns` after power-on with these inputs held; its outputs' mean voltages.
+    pub(super) fn step(&mut self, t_ns: u64, ins: &[f64]) -> Result<Vec<f64>, String> {
+        // (an infinite or NaN input as a voltage beyond the rails: the pin clamps it)
+        let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e9, 1e9).to_string()).collect();
+        let input = self.input.as_mut().ok_or("its emulator was ended")?;
+        writeln!(input, "step {t_ns} {}", vs.join(" ")).map_err(|e| e.to_string())?;
+        self.line()?.split_whitespace().map(|v| v.parse::<f64>().map_err(|e| e.to_string())).collect()
+    }
+}
+
+impl Drop for McuStepper {
+    fn drop(&mut self) {
+        {
+            let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+            _ = c.kill();
+            _ = c.wait();
+        }
+        CHIPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, c)| !Arc::ptr_eq(c, &self.child));
+    }
+}
+
+/// What the emulator says on stderr, line by line as it comes, whatever its bytes (UTF-8, else
+/// as near as it goes): a line ends at \n, \r\n or a lone \r (a program's `print(x, end="\r")`);
+/// one that does not end is said at its end, or once it is 2000 bytes long.
+pub(super) fn read_lines(from: impl std::io::Read, to: &Mutex<Vec<String>>) {
+    let (mut line, mut cr) = (Vec::new(), false);
+    let say = |line: &mut Vec<u8>| to.lock().unwrap_or_else(|e| e.into_inner()).push(String::from_utf8_lossy(&std::mem::take(line)).into_owned());
+    let mut from = std::io::BufReader::new(from);
+    loop {
+        let buf = match from.fill_buf() {
+            Ok([]) => break,
+            Ok(b) => b.to_vec(),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        from.consume(buf.len());
+        for b in buf {
+            match b {
+                b'\n' if cr => cr = false, // (\r\n: said at the \r)
+                b'\n' | b'\r' => {
+                    say(&mut line);
+                    cr = b == b'\r';
+                }
+                _ => {
+                    cr = false;
+                    line.push(b);
+                    if line.len() >= 2000 {
+                        // (cut where a character ends: one cut in two would be two U+FFFD)
+                        let cut = match std::str::from_utf8(&line) {
+                            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                            _ => line.len(),
+                        };
+                        let rest = line.split_off(cut);
+                        say(&mut line);
+                        line = rest;
+                    }
+                }
+            }
+        }
+    }
+    if !line.is_empty() {
+        say(&mut line);
+    }
+}

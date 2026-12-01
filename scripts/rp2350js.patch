@@ -1,0 +1,4058 @@
+diff --git a/src/cortex-m33/coprocessor.ts b/src/cortex-m33/coprocessor.ts
+index 601dbb1..25fc36d 100644
+--- a/src/cortex-m33/coprocessor.ts
++++ b/src/cortex-m33/coprocessor.ts
+@@ -4,8 +4,7 @@
+  */
+ import { CortexM33Core, Fault } from './core';
+ import { M33CoreState } from '../peripherals/ppb_rp2350';
+-import { floatToBits, bitsToFloat } from './execute-fpu';
+-import { Float64 } from '../utils/types';
++import { roundF32 } from './fpu-helpers';
+ 
+ 
+ /** Coprocessor dispatch entry point. */
+@@ -186,216 +185,344 @@ function cp0Gpioc(core: CortexM33Core, hw0: number, hw1: number): number {
+ // ============================================================================
+ // CP4/CP5 — Double-Precision Coprocessor (DCP)
+ // ============================================================================
+-
+-// Saturating f64→i32 cast: NaN→0, out-of-range→MAX/MIN, in-range→truncation
+-// toward zero.
+-function f64ToI32Sat(d: Float64): number {
+-  if (isNaN(d)) return 0;
+-  if (d >= 2147483647) return 0x7fffffff;
+-  if (d <= -2147483648) return -2147483648;
+-  return Math.trunc(d) | 0;
++//
++// RP2350 datasheet §3.6.2. The DCP holds two unpacked operands X and Y (sign, exponent,
++// a 64-bit mantissa whose top bits are 01 after a "write unpacked", flags zero/Inf/NaN)
++// and is driven by the SDK's canned sequences (hardware/dcp_canned.inc.S): write the
++// operands (WXUP, WYUP, WXYU, ...), step (ADD0, ADD1, NRDD, ...), read the result (RDDA,
++// RDDM, ...). The datasheet outlines the instructions but not every intermediate bit;
++// what it does state (§3.6.2.9) is what the canned sequences compute: IEEE 754 results,
++// rounded to nearest even, denormals flushed to zero on input and output. Hence:
++//  - the result reads compute that result from the operands (RDDA = X+Y, RDDD = X/Y,
++//    RDDQ = sqrt X, the conversions, RCMP), which the steps in between leave alone;
++//  - the multiplication tail works as on the chip, because the SDK's fma() drives it
++//    with a mantissa of its own: RXMS/RYMS give the Q62 mantissas, the CPU multiplies,
++//    WXMS/WXMO (WXFM) write the product's sticky and high (Q60) bits with the exponents
++//    added and the signs XORed, RDDM/RDFM round that once;
++//  - the reads within division and square root (RYMR, RXMQ, RXMS/RYMS n) give the
++//    mantissas and seeds of the right size; what the CPU writes back from them (WXDD,
++//    WXDQ, WXFD, WXFQ) is not needed for the result, which the final read computes.
++// ddiv_fast and sqrt_fast round correctly here; the chip's may differ by 1 ulp (§3.6.2.9).
++// The engaged flag (status bit, N of PCMP) is set by writes, steps and intermediate reads
++// and cleared by result reads; the P ("peek", MRC2/MRRC2) reads leave it.
++// ponytail: CP4 and CP5 (Secure and Non-secure instances) share one state.
++//
++// State, in M33CoreState.dcpHalves (saved with the core): X and Y mantissas (lo, hi),
++// X and Y words (sign << 31 | flags << 28 | kind << 24 | exponent & 0xffff), sticky;
++// dcpStatus: engaged (bit 0), rounding of the integer conversion (bit 1: NRDC).
++
++const D_XL = 0;
++const D_XH = 1;
++const D_YL = 2;
++const D_YH = 3;
++const D_XW = 4;
++const D_YW = 5;
++const D_STICKY = 6;
++
++const FL_ZERO = 1;
++const FL_INF = 2;
++const FL_NAN = 4;
++
++const K_DOUBLE = 1;
++const K_FLOAT = 2;
++const K_INT = 3;
++const K_UINT = 4;
++const K_PROD = 5; // mantissa Q60, from WXMO/WXFM
++
++const ST_ENGAGED = 1;
++const ST_ROUND = 2;
++
++const dcpF64 = new Float64Array(1);
++const dcpU64 = new Uint32Array(dcpF64.buffer);
++const dcpF32 = new Float32Array(1);
++const dcpU32 = new Uint32Array(dcpF32.buffer);
++
++function dcpSet(st: M33CoreState, y: number, s: number, flags: number, kind: number, e: number, hi: number, lo: number) {
++  st.dcpHalves[y ? D_YL : D_XL] = lo >>> 0;
++  st.dcpHalves[y ? D_YH : D_XH] = hi >>> 0;
++  st.dcpHalves[y ? D_YW : D_XW] = ((s << 31) | (flags << 28) | (kind << 24) | (e & 0xffff)) >>> 0;
+ }
+ 
+-// Saturating f64→u32 cast: NaN→0, negatives→0, out-of-range→MAX, in-range→
+-// truncation toward zero.
+-function f64ToU32Sat(d: Float64): number {
+-  if (isNaN(d) || d < 0) return 0;
+-  if (d >= 4294967296) return 0xffffffff;
+-  return Math.trunc(d) >>> 0;
++/** Write unpacked double-precision (WXUP, WYUP, WXDC); a denormal is a zero. */
++function dcpUnpackDouble(st: M33CoreState, y: number, lo: number, hi: number) {
++  const exp = (hi >>> 20) & 0x7ff;
++  const s = hi >>> 31;
++  if (exp === 0) dcpSet(st, y, s, FL_ZERO, K_DOUBLE, 0, 0, 0);
++  else if (exp === 0x7ff) dcpSet(st, y, s, (hi & 0xfffff) !== 0 || lo !== 0 ? FL_NAN : FL_INF, K_DOUBLE, 0, 0, 0);
++  else dcpSet(st, y, s, 0, K_DOUBLE, exp - 1023, 0x40000000 | ((hi & 0xfffff) << 10) | (lo >>> 22), lo << 10);
+ }
+ 
+-// Reinterprets an f64 as two uint32 halves (low word first) via a shared backing
+-// buffer (same idiom as execute-fpu.ts's f32/u32BitsScratch). Module-scope: cts2c
+-// replaces readDouble/writeDouble with hand-written C bodies, so this only runs
+-// under Node and needs no per-instance state.
+-const f64BitsScratch = new Float64Array(1);
+-const f64WordsScratch = new Uint32Array(f64BitsScratch.buffer);
+-function readDouble(st: M33CoreState, idx: number): Float64 {
+-  f64WordsScratch[0] = st.dcpHalves[idx * 2] >>> 0;
+-  f64WordsScratch[1] = st.dcpHalves[idx * 2 + 1] >>> 0;
+-  return f64BitsScratch[0];
++/** Write unpacked single-precision (WXYU, WXFC); a denormal is a zero. */
++function dcpUnpackFloat(st: M33CoreState, y: number, u: number) {
++  const exp = (u >>> 23) & 0xff;
++  const s = u >>> 31;
++  if (exp === 0) dcpSet(st, y, s, FL_ZERO, K_FLOAT, 0, 0, 0);
++  else if (exp === 0xff) dcpSet(st, y, s, (u & 0x7fffff) !== 0 ? FL_NAN : FL_INF, K_FLOAT, 0, 0, 0);
++  else dcpSet(st, y, s, 0, K_FLOAT, exp - 127, 0x40000000 | ((u & 0x7fffff) << 7), 0);
+ }
+-function writeDouble(st: M33CoreState, idx: number, val: Float64) {
+-  f64BitsScratch[0] = val;
+-  st.dcpHalves[idx * 2] = f64WordsScratch[0];
+-  st.dcpHalves[idx * 2 + 1] = f64WordsScratch[1];
++
++/** x * 2^k without an intermediate overflow or underflow. */
++function scale2(x: number, k: number): number {
++  while (k > 1000) {
++    x *= Math.pow(2, 1000);
++    k -= 1000;
++  }
++  while (k < -1000) {
++    x *= Math.pow(2, -1000);
++    k += 1000;
++  }
++  return x * Math.pow(2, k);
+ }
+ 
+-function cp45Dcp(core: CortexM33Core, hw0: number, hw1: number): number {
+-  const st = core.ppb();
++/** An operand's value (an integer for WXIC/WXUC). */
++function dcpValue(st: M33CoreState, y: number): number {
++  const w = st.dcpHalves[y ? D_YW : D_XW];
++  const kind = (w >>> 24) & 0xf;
++  const lo = st.dcpHalves[y ? D_YL : D_XL];
++  if (kind === K_INT) return lo | 0;
++  if (kind === K_UINT) return lo >>> 0;
++  const flags = (w >>> 28) & 7;
++  let v: number;
++  if ((flags & FL_NAN) !== 0) v = NaN;
++  else if ((flags & FL_INF) !== 0) v = Infinity;
++  else if ((flags & FL_ZERO) !== 0) v = 0;
++  else v = scale2(st.dcpHalves[y ? D_YH : D_XH] * 4294967296 + lo, ((w << 16) >> 16) - 62);
++  return w >>> 31 ? -v : v;
++}
+ 
+-  if (isMrcMcr(hw0, hw1)) {
+-    // MCR/MRC transfer.
+-    const opc1 = (hw0 >>> 5) & 0x7;
+-    if (opc1 !== 0) return 1; // NOP for non-zero opc1
+-    const opc2 = (hw1 >>> 5) & 0x7;
+-    const CRm = hw1 & 0xf;
+-    const Rt = (hw1 >>> 12) & 0xf;
+-    const isRead = ((hw0 >>> 4) & 1) !== 0;
+-    const halfIdx = (CRm & 0x7) * 2 + (opc2 & 1);
+-    if (isRead) {
+-      writeMrcResult(core, Rt, st.dcpHalves[halfIdx] >>> 0);
+-    } else {
+-      st.dcpHalves[halfIdx] = core.regs.r[Rt] >>> 0;
+-    }
+-    return 1;
++/** The product in X (WXMO/WXFM: Q60 mantissa, exponents added, signs XORed), rounded once. */
++function dcpProduct(st: M33CoreState, toFloat: boolean): number {
++  const xw = st.dcpHalves[D_XW];
++  const flags = ((xw >>> 28) | (st.dcpHalves[D_YW] >>> 28)) & 7;
++  if ((flags & FL_NAN) !== 0 || ((flags & FL_INF) !== 0 && (flags & FL_ZERO) !== 0)) return NaN;
++  let v: number;
++  if ((flags & FL_INF) !== 0) v = Infinity;
++  else if ((flags & FL_ZERO) !== 0) v = 0;
++  else {
++    const a = st.dcpHalves[D_XH] * 4294967296;
++    const b = st.dcpHalves[D_XL];
++    const r = a + b; // rounded to 53 bits, to nearest even
++    const bb = r - a;
++    const err = a - (r - bb) + (b - bb); // exact: r + err = a + b
++    const k = ((xw << 16) >> 16) - 60;
++    dcpF64[0] = r;
++    const e = ((dcpU64[1] >>> 20) & 0x7ff) - 1023 + k; // the result's exponent
++    if (toFloat) v = e < -150 ? 0 : e > 127 ? Infinity : roundF32(scale2(r, k), err);
++    else v = e < -1022 ? 0 : e > 1023 ? Infinity : scale2(r, k);
+   }
++  return xw >>> 31 ? -v : v;
++}
+ 
+-  // CDP fields
+-  //   opc1=(hw0>>4)&0xf, CRn=hw0&0x7 (source #1)
+-  //   CRd=(hw1>>12)&0x7 (destination), opc2=(hw1>>5)&0x7, CRm=hw1&0x7 (source #2)
+-  const opc1 = (hw0 >>> 4) & 0xf;
+-  const opc2 = (hw1 >>> 5) & 0x7;
+-  const Rd = (hw1 >>> 12) & 0x7;
+-  const Rn = hw0 & 0x7;
+-  const Rm = hw1 & 0x7;
++/** Denormal results are flushed to (signed) zero. */
++function dcpFlush(v: number, minNormal: number): number {
++  return v !== 0 && Math.abs(v) < minNormal ? (v < 0 ? -0 : 0) : v;
++}
++
++function dcpEngage(st: M33CoreState, on: boolean) {
++  st.dcpStatus = on ? st.dcpStatus | ST_ENGAGED : st.dcpStatus & ~ST_ENGAGED;
++}
+ 
++/** RDIC/RDUC: X to an integer, truncated (NTDC) or rounded to nearest even (NRDC), saturated. */
++function dcpToInt(st: M33CoreState, signed: boolean): number {
++  let v = dcpValue(st, 0);
++  if (isNaN(v)) return 0;
++  if ((st.dcpStatus & ST_ROUND) !== 0) {
++    const f = Math.floor(v);
++    const d = v - f;
++    v = d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f;
++  } else v = Math.trunc(v);
++  if (signed) return v >= 2147483647 ? 0x7fffffff : v <= -2147483648 ? 0x80000000 : (v | 0) >>> 0;
++  return v >= 4294967295 ? 0xffffffff : v <= 0 ? 0 : v >>> 0;
++}
++
++/** MCRR p4: write X/Y. */
++function dcpWrite(st: M33CoreState, opc1: number, CRm: number, lo: number, hi: number) {
++  const h = st.dcpHalves;
+   switch (opc1) {
+-    case 0: {
+-      // Arithmetic
+-      const a = readDouble(st, Rn);
+-      const b = readDouble(st, Rm);
+-      let result: number;
+-      switch (opc2) {
+-        case 0:
+-          result = a + b;
+-          break;
+-        case 1:
+-          result = a - b;
+-          break;
+-        case 2:
+-          result = a * b;
+-          break;
+-        case 3:
+-          // Native f64 division: finite/0 = ±Inf, 0/0 = NaN. No special-case.
+-          result = a / b;
+-          break;
+-        case 4:
+-          result = a < 0 ? NaN : Math.sqrt(a);
+-          break; // dsqrt (unary, uses Rn)
+-        default:
+-          return 1;
++    case 0:
++      if (CRm === 0) {
++        h[D_XL] = lo; // WXMD
++        h[D_XH] = hi;
++      } else if (CRm === 1) {
++        h[D_YL] = lo; // WYMD
++        h[D_YH] = hi;
++      } else {
++        // WEFD: the words REFD gave
++        h[D_XW] = (lo & 0xff00ffff) >>> 0;
++        h[D_YW] = hi;
++        h[D_STICKY] = (lo >>> 20) & 1;
++        st.dcpStatus = (lo >>> 22) & 3;
++        return;
+       }
+-      writeDouble(st, Rd, result);
+-      updateDcpStatus(st, result);
+-      return opc2 === 3 ? 18 : opc2 === 4 ? 28 : opc2 === 2 ? 5 : 4;
+-    }
+-    case 1: {
+-      // Compares
+-      const a = readDouble(st, Rn);
+-      const b = readDouble(st, Rm);
+-      let eq = false;
+-      switch (opc2) {
+-        case 0:
+-          eq = a === b;
+-          break;
+-        case 1:
+-          eq = a < b;
+-          break;
+-        case 2:
+-          eq = a <= b;
+-          break;
+-        case 3:
+-          eq = a > b;
+-          break;
+-        case 4:
+-          eq = a >= b;
+-          break;
+-        default:
+-          return 1;
++      break;
++    case 1:
++      if (CRm === 0) dcpUnpackDouble(st, 0, lo, hi); // WXUP
++      else if (CRm === 1) dcpUnpackDouble(st, 1, lo, hi); // WYUP
++      else {
++        dcpUnpackFloat(st, 0, lo); // WXYU
++        dcpUnpackFloat(st, 1, hi);
+       }
+-      st.dcpStatus = eq ? 1 : 0;
+-      return 4;
++      break;
++    case 2:
++      h[D_STICKY] = (lo | hi) !== 0 ? 1 : 0; // WXMS
++      break;
++    case 3: // WXMO
++    case 10: {
++      // WXFM
++      const xw = h[D_XW];
++      const yw = h[D_YW];
++      h[D_XL] = (opc1 === 3 ? lo | h[D_STICKY] : lo) >>> 0;
++      h[D_XH] = hi;
++      h[D_STICKY] = 0;
++      const e = ((xw << 16) >> 16) + ((yw << 16) >> 16);
++      h[D_XW] = ((((xw ^ yw) >>> 31) << 31) | (((xw >>> 28) & 7) << 28) | (K_PROD << 24) | (e & 0xffff)) >>> 0;
++      break;
+     }
+-    case 2: {
+-      // Conversions. Each updates the status register.
+-      switch (opc2) {
+-        case 0: {
+-          // i2d: half A of CRn holds an i32.
+-          const r = st.dcpHalves[Rn * 2] | 0;
+-          writeDouble(st, Rd, r);
+-          updateDcpStatus(st, r);
+-          return 4;
+-        }
+-        case 1: {
+-          // u2d: half A of CRn holds a u32.
+-          const r = st.dcpHalves[Rn * 2] >>> 0;
+-          writeDouble(st, Rd, r);
+-          updateDcpStatus(st, r);
+-          return 4;
+-        }
+-        case 2: {
+-          // d2i: saturating cast, not JS modular wrap (>>> 0 would silently wrap).
+-          const d = readDouble(st, Rn);
+-          st.dcpHalves[Rd * 2] = f64ToI32Sat(d) >>> 0;
+-          st.dcpHalves[Rd * 2 + 1] = 0;
+-          updateDcpStatus(st, d);
+-          return 4;
+-        }
+-        case 3: {
+-          // d2u: saturating cast.
+-          const d = readDouble(st, Rn);
+-          st.dcpHalves[Rd * 2] = f64ToU32Sat(d);
+-          st.dcpHalves[Rd * 2 + 1] = 0;
+-          updateDcpStatus(st, d);
+-          return 4;
+-        }
+-        case 4: {
+-          // d2f: f64 → f32 in half A (half B cleared). Math.fround rounds to float32
+-          // precision, then floatToBits reinterprets the bits — keeping all
+-          // scratch-field access inside the helpers that cts2c replaces with
+-          // hand-written C bodies.
+-          const d = readDouble(st, Rn);
+-          const f = Math.fround(d);
+-          const f32bits = floatToBits(f);
+-          st.dcpHalves[Rd * 2] = f32bits;
+-          st.dcpHalves[Rd * 2 + 1] = 0;
+-          updateDcpStatus(st, f);
+-          return 4;
+-        }
+-        case 5: {
+-          // f2d: f32 in half A of CRn → f64 in CRd.
+-          const r = bitsToFloat(st.dcpHalves[Rn * 2]);
+-          writeDouble(st, Rd, r);
+-          updateDcpStatus(st, r);
+-          return 4;
+-        }
+-        default:
+-          return 1;
+-      }
++    case 6:
++      dcpSet(st, 0, 0, 0, K_UINT, 0, 0, lo); // WXUC
++      break;
++    case 7:
++      dcpSet(st, 0, 0, 0, K_INT, 0, 0, lo); // WXIC
++      break;
++    case 8:
++      dcpUnpackDouble(st, 0, lo, hi); // WXDC
++      break;
++    case 9:
++      dcpUnpackFloat(st, 0, lo); // WXFC
++      break;
++    default:
++      break; // WXDD, WXDQ, WXFD, WXFQ: the result read computes the quotient / root itself
++  }
++  dcpEngage(st, true);
++}
++
++/** MRRC p4 (MRRC2: peek): read a pair. */
++function dcpReadPair(core: CortexM33Core, st: M33CoreState, opc1: number, CRm: number, Rt: number, Rt2: number, peek: boolean) {
++  const h = st.dcpHalves;
++  let lo = 0;
++  let hi = 0;
++  let final = false;
++  if (CRm === 8 || CRm === 9) {
++    lo = h[CRm === 8 ? D_XL : D_YL]; // RXMD, RYMD (RYMD clears engaged)
++    hi = h[CRm === 8 ? D_XH : D_YH];
++    final = CRm === 9;
++  } else if (CRm === 10) {
++    lo = (h[D_XW] | (h[D_STICKY] << 20) | ((st.dcpStatus & 3) << 22)) >>> 0; // REFD
++    hi = h[D_YW];
++  } else if (CRm === 4 || CRm === 5) {
++    // RXMS/RYMS: the mantissa as Q(62-s)
++    const ml = h[CRm === 4 ? D_XL : D_YL];
++    const mh = h[CRm === 4 ? D_XH : D_YH];
++    const s = opc1 & 31;
++    lo = s === 0 ? ml : ((ml >>> s) | (mh << (32 - s))) >>> 0;
++    hi = s === 0 ? mh : mh >>> s;
++    if (!peek) dcpEngage(st, true);
++  } else if (CRm === 1) {
++    // RXYH: ym hi, xm hi; RYMR: reciprocal seed, ym hi; RXMQ: reciprocal square root seed, xm hi
++    const xh = h[D_XH];
++    const yh = h[D_YH];
++    if (opc1 === 1) {
++      lo = yh;
++      hi = xh;
++    } else if (opc1 === 2) {
++      lo = yh === 0 ? 0xffffffff : Math.min(0xffffffff, Math.floor(Math.pow(2, 61) / yh)) >>> 0;
++      hi = yh;
++    } else {
++      lo = xh === 0 ? 0xffffffff : Math.min(0xffffffff, Math.floor(Math.pow(2, 46) / Math.sqrt(xh))) >>> 0;
++      hi = xh;
+     }
+-    case 3: {
+-      // Status
+-      if (opc2 === 0) {
+-        // dcpstat_get
+-        st.dcpHalves[Rd * 2] = st.dcpStatus;
+-        st.dcpHalves[Rd * 2 + 1] = 0;
+-      } else if (opc2 === 1) {
+-        // dcpstat_clr
+-        st.dcpStatus = 0;
+-      }
+-      return 1;
++    if (!peek) dcpEngage(st, true);
++  } else if (CRm === 0) {
++    // RDDA, RDDS, RDDM, RDDD, RDDQ, RDDG
++    const x = dcpValue(st, 0);
++    const y = dcpValue(st, 1);
++    const kind = (h[D_XW] >>> 24) & 0xf;
++    let v: number;
++    if (opc1 === 1) v = x + y;
++    else if (opc1 === 3) v = kind === K_INT || kind === K_UINT ? x : x - y;
++    else if (opc1 === 5) v = kind === K_PROD ? dcpProduct(st, false) : x * y;
++    else if (opc1 === 7) v = x / y;
++    else if (opc1 === 9) v = Math.sqrt(x);
++    else v = x;
++    dcpF64[0] = dcpFlush(v, Math.pow(2, -1022));
++    lo = dcpU64[0];
++    hi = dcpU64[1];
++    final = true;
++  }
++  if (final && !peek) dcpEngage(st, false);
++  core.regs.r[Rt] = lo >>> 0;
++  core.regs.r[Rt2] = hi >>> 0;
++}
++
++/** MRC p4 (MRC2: peek): read one word. */
++function dcpReadOne(st: M33CoreState, CRm: number, opc2: number, peek: boolean): number {
++  let r = 0;
++  if (CRm === 0) {
++    if (opc2 === 1) {
++      // RCMP: N engaged, Z C V as for CMP X, Y; V (unordered) alone for a NaN
++      const x = dcpValue(st, 0);
++      const y = dcpValue(st, 1);
++      const nzcv = isNaN(x) || isNaN(y) ? 1 : x === y ? 6 : x > y ? 2 : 0;
++      r = ((st.dcpStatus & ST_ENGAGED) << 31) | (nzcv << 28);
++    } else {
++      r = (st.dcpHalves[D_XW] & 0xf0000000) | 1; // RXVD: xf, VERSION
+     }
+-    default:
+-      return 1;
++  } else if (CRm === 2) {
++    // RDFA, RDFS, RDFM, RDFD, RDFQ, RDFG
++    const x = dcpValue(st, 0);
++    const y = dcpValue(st, 1);
++    const kind = (st.dcpHalves[D_XW] >>> 24) & 0xf;
++    let v: number;
++    if (opc2 === 0) v = Math.fround(x + y);
++    else if (opc2 === 1) v = Math.fround(kind === K_INT || kind === K_UINT ? x : x - y);
++    else if (opc2 === 2) v = kind === K_PROD ? dcpProduct(st, true) : Math.fround(x * y);
++    else if (opc2 === 3) v = Math.fround(x / y);
++    else if (opc2 === 4) v = Math.fround(Math.sqrt(x));
++    else v = Math.fround(x);
++    dcpF32[0] = dcpFlush(v, Math.pow(2, -126));
++    r = dcpU32[0];
++  } else if (CRm === 3) {
++    r = dcpToInt(st, opc2 === 0); // RDIC, RDUC
+   }
++  if (!peek) dcpEngage(st, false);
++  return r >>> 0;
+ }
+ 
+-// Sign-bit check: true for -0.0 and negative NaN too, where JS `val < 0`
+-// returns false. Same f64BitsScratch/f64WordsScratch bit-reinterpretation technique as
+-// readDouble/writeDouble above (see their comment) — module-scope for the same reason.
+-function isSignNegative(val: Float64): boolean {
+-  f64BitsScratch[0] = val;
+-  return (f64WordsScratch[1] & 0x80000000) !== 0;
++/** CDP p4: the steps. The result reads compute from the operands, so only INIT and the
++ * integer conversion's rounding (NTDC/NRDC) change state here. */
++function dcpStep(st: M33CoreState, opc1: number, CRm: number, opc2: number) {
++  if (opc1 === 0 && CRm === 0) {
++    st.dcpHalves.fill(0); // INIT
++    st.dcpStatus = 0;
++  }
++  if (opc1 === 8 && CRm === 0 && opc2 >= 2) {
++    st.dcpStatus = opc2 === 3 ? st.dcpStatus | ST_ROUND : st.dcpStatus & ~ST_ROUND; // NRDC / NTDC
++  }
++  dcpEngage(st, true);
+ }
+ 
+-function updateDcpStatus(st: M33CoreState, val: Float64) {
+-  let s = 0;
+-  if (val === 0) s |= 1; // includes +0 and -0
+-  if (isSignNegative(val)) s |= 2;
+-  if (!isNaN(val) && !isFinite(val)) s |= 4; // infinity only (excludes NaN)
+-  if (isNaN(val)) s |= 8;
+-  st.dcpStatus = s;
++function cp45Dcp(core: CortexM33Core, hw0: number, hw1: number): number {
++  const st = core.ppb();
++  const peek = hw0 >>> 12 === 0xf; // MRC2/MRRC2: the P variants
++  const Rt = (hw1 >>> 12) & 0xf;
++  if ((hw0 & 0x0fe0) === 0x0c40) {
++    // MCRR / MRRC: hw0 = 111x 1100 010 L Rt2, hw1 = Rt coproc opc1 CRm
++    const opc1 = (hw1 >>> 4) & 0xf;
++    const CRm = hw1 & 0xf;
++    const Rt2 = hw0 & 0xf;
++    if ((hw0 & 0x10) !== 0) dcpReadPair(core, st, opc1, CRm, Rt, Rt2, peek);
++    else dcpWrite(st, opc1, CRm, core.regs.r[Rt] >>> 0, core.regs.r[Rt2] >>> 0);
++    return 1;
++  }
++  if ((hw0 & 0x0f00) === 0x0e00) {
++    if ((hw1 & 0x10) !== 0) {
++      // MRC (MCR: no DCP instruction)
++      if ((hw0 & 0x10) !== 0) writeMrcResult(core, Rt, dcpReadOne(st, hw1 & 0xf, (hw1 >>> 5) & 7, peek));
++      return 1;
++    }
++    dcpStep(st, (hw0 >>> 4) & 0xf, hw1 & 0xf, (hw1 >>> 5) & 7); // CDP
++  }
++  return 1;
+ }
+ 
+ // ============================================================================
+diff --git a/src/cortex-m33/coprocessors.spec.ts b/src/cortex-m33/coprocessors.spec.ts
+index a0019bc..85c7462 100644
+--- a/src/cortex-m33/coprocessors.spec.ts
++++ b/src/cortex-m33/coprocessors.spec.ts
+@@ -155,55 +155,139 @@ describe('Cortex-M33 CP0 GPIOC, pico-sdk encodings', () => {
+   });
+ });
+ 
+-describe('Cortex-M33 CP4/5 DCP', () => {
+-  it('MCR/MRC transfers load/store DCP halves', () => {
++// The DCP's canned sequences as pico-sdk's hardware/dcp_canned.inc.S macros assemble them
++// (arm-none-eabi-as -mcpu=cortex-m33): operands in r0:r1 (x) and r2:r3 (y), the result
++// in r0 (:r1). They run on the core, the CPU's own multiplications included.
++const DCP = {
++  dadd: [0xec41, 0x0410, 0xec43, 0x2411, 0xee00, 0x0401, 0xee10, 0x0401, 0xee80, 0x0420, 0xec51, 0x0410],
++  dmul: [0xec41, 0x0410, 0xec43, 0x2411, 0xec51, 0x0404, 0xec53, 0x2405, 0xfba0, 0x4502, 0x2600, 0xfbe0, 0x5603, 0xfbe1, 0x5602, 0xec45, 0x4420, 0x2400, 0xfbe1, 0x6403, 0xec44, 0x6430, 0xee80, 0x0420, 0xec51, 0x0450],
++  ddiv: [0xec41, 0x0410, 0xec43, 0x2411, 0xec51, 0x0421, 0xfba0, 0x1201, 0xea6f, 0x0282, 0xfb52, 0x0010, 0xfb52, 0xf212, 0xfb52, 0x0010, 0xeba0, 0x7cd0, 0xec53, 0x2404, 0xfb5c, 0xf113, 0xec53, 0x2415, 0xfba1, 0x2002, 0xfb01, 0x0003, 0xec53, 0x2444, 0xeba2, 0x0000, 0xfb50, 0xf21c, 0xea4f, 0x1311, 0xeb12, 0x7001, 0xeb43, 0x71e2, 0xea40, 0x5051, 0xea20, 0x5091, 0xf020, 0x0007, 0xec53, 0x2475, 0xfba0, 0x3c02, 0xec53, 0x2475, 0xfb00, 0xcc03, 0xfb01, 0xcc02, 0xec53, 0x2404, 0xebac, 0x4c82, 0xea40, 0x705c, 0xf1a0, 0x0001, 0xec41, 0x0440, 0xee80, 0x0420, 0xec51, 0x0470],
++  dsqrt: [0xec41, 0x0410, 0xee20, 0x0401, 0xec53, 0x2441, 0xfba2, 0x0102, 0xfba1, 0x0103, 0xea4f, 0x01c1, 0xf1a1, 0x4100, 0xfb62, 0x2211, 0xfba2, 0x0102, 0xfba1, 0x0103, 0x0f00, 0xeb40, 0x1101, 0xfb51, 0xf012, 0xeba2, 0x0260, 0xfba2, 0x0103, 0xea4f, 0x0151, 0xfba1, 0x3001, 0xec5c, 0x0464, 0xeba0, 0x0303, 0xfb53, 0xf312, 0xeb01, 0x7123, 0xea4f, 0x1303, 0xf023, 0x03ff, 0xf043, 0x0380, 0xfba3, 0xc203, 0xfb01, 0xfc01, 0xfbe1, 0x2c03, 0xfbe1, 0x2c03, 0xebac, 0x0c00, 0xea43, 0x631c, 0xf1a3, 0x030b, 0xec41, 0x3450, 0xee80, 0x0420, 0xec51, 0x0490],
++  dcmp: [0xec41, 0x0410, 0xec43, 0x2411, 0xee00, 0x0401, 0xee10, 0xf430],
++  d2i: [0xec41, 0x0480, 0xee00, 0x0401, 0xee10, 0x0401, 0xee80, 0x0440, 0xee10, 0x0413],
++  d2u: [0xec41, 0x0480, 0xee00, 0x0401, 0xee10, 0x0401, 0xee80, 0x0440, 0xee10, 0x0433],
++  d2ir: [0xec41, 0x0480, 0xee00, 0x0401, 0xee10, 0x0401, 0xee80, 0x0460, 0xee10, 0x0413],
++  i2d: [0xec40, 0x0470, 0xee00, 0x0401, 0xee10, 0x0421, 0xee80, 0x0420, 0xec51, 0x0430],
++  d2f: [0xec41, 0x0410, 0xee80, 0x0422, 0xee10, 0x04b2],
++  f2d: [0xec40, 0x0412, 0xee80, 0x0420, 0xec51, 0x04b0],
++  wxupWyup: [0xec41, 0x0410, 0xec43, 0x2411],
++  save: [0xfc55, 0x4408, 0xfc57, 0x6409, 0xec59, 0x840a], // PXMD r4,r5; PYMD r6,r7; REFD r8,r9
++  restore: [0xec45, 0x4400, 0xec47, 0x6401, 0xec49, 0x8402], // WXMD; WYMD; WEFD
++  addTail: [0xee00, 0x0401, 0xee10, 0x0401, 0xee80, 0x0420, 0xec51, 0x0410], // ADD0 ADD1 NRDD RDDA
++  pcmp: [0xfe10, 0xf430], // mrc2 p4, #0, apsr_nzcv, c0, c0, #1
++};
++
++function words(x: number): number[] {
++  return Array.from(new Uint32Array(new Float64Array([x]).buffer));
++}
++function double(lo: number, hi: number): number {
++  return new Float64Array(new Uint32Array([lo, hi]).buffer)[0];
++}
++function single(x: number): number {
++  return new Uint32Array(new Float32Array([x]).buffer)[0];
++}
++
++/** Runs `seq` from SRAM with r0-r3 (and more) set, to its end. */
++function runSeq(chip: RP2350, core: RP2350['armCore0'], seq: number[], regs: number[] = []) {
++  seq.forEach((h, i) => chip.writeUint16(SRAM + 2 * i, h));
++  regs.forEach((v, i) => (core.regs.r[i] = v >>> 0));
++  core.PC = SRAM;
++  const end = SRAM + 2 * seq.length;
++  while (core.regs.pc >>> 0 < end) core.executeInstruction();
++}
++
++function dop(seq: number[], x: number, y = 0): number {
++  const { chip, core } = setup();
++  runSeq(chip, core, seq, [...words(x), ...words(y)]);
++  return double(core.regs.r[0], core.regs.r[1]);
++}
++
++function toInt(seq: number[], x: number): number {
++  const { chip, core } = setup();
++  runSeq(chip, core, seq, words(x));
++  return core.regs.r[0] >>> 0;
++}
++
++describe('Cortex-M33 CP4/5 DCP: pico-sdk canned sequences (datasheet §3.6.2)', () => {
++  it('dadd rounds to nearest even', () => {
++    expect(dop(DCP.dadd, 1.5, 2.25)).toBe(3.75);
++    expect(dop(DCP.dadd, 1, 2 ** -53)).toBe(1);
++    expect(dop(DCP.dadd, 1 + 2 ** -52, 2 ** -53)).toBe(1 + 2 ** -51);
++    expect(dop(DCP.dadd, 1e308, 1e308)).toBe(Infinity);
++  });
++
++  it('dmul: the CPU multiplies the mantissas (RXMS/RYMS), the DCP rounds the product once', () => {
++    const a = 1 + 2 ** -52;
++    const b = 3 - 2 ** -51;
++    expect(dop(DCP.dmul, a, b)).toBe(a * b);
++    expect(dop(DCP.dmul, -3, 7)).toBe(-21);
++    expect(dop(DCP.dmul, 0.1, 0.7)).toBe(0.1 * 0.7);
++    expect(dop(DCP.dmul, 2 ** 600, 2 ** 600)).toBe(Infinity);
++    expect(Object.is(dop(DCP.dmul, -0, 5), -0)).toBe(true);
++    expect(dop(DCP.dmul, Infinity, 0)).toBeNaN();
++  });
++
++  it('ddiv and dsqrt are correctly rounded, with Inf and NaN', () => {
++    expect(dop(DCP.ddiv, 1, 3)).toBe(1 / 3);
++    expect(dop(DCP.ddiv, 1, 0)).toBe(Infinity);
++    expect(dop(DCP.ddiv, -1, 0)).toBe(-Infinity);
++    expect(dop(DCP.ddiv, 0, 0)).toBeNaN();
++    expect(dop(DCP.dsqrt, 2)).toBe(Math.SQRT2);
++    expect(dop(DCP.dsqrt, -1)).toBeNaN();
++  });
++
++  it('denormals are flushed to zero on input and output (§3.6.2.9)', () => {
++    expect(dop(DCP.dadd, 2 ** -1074, 0)).toBe(0);
++    expect(dop(DCP.dmul, 2 ** -1022, 0.5)).toBe(0);
++  });
++
++  it('conversions to int truncate (NTDC) or round to nearest even (NRDC), and saturate', () => {
++    expect(toInt(DCP.d2i, -2.7)).toBe(-2 >>> 0);
++    expect(toInt(DCP.d2ir, 2.5)).toBe(2);
++    expect(toInt(DCP.d2ir, 3.5)).toBe(4);
++    expect(toInt(DCP.d2i, 3e9)).toBe(0x7fffffff);
++    expect(toInt(DCP.d2i, -3e9)).toBe(0x80000000);
++    expect(toInt(DCP.d2u, 5e9)).toBe(0xffffffff);
++    expect(toInt(DCP.d2u, -1)).toBe(0);
++  });
++
++  it('int2double, double2float, float2double', () => {
++    expect(dop(DCP.i2d, double(-7 >>> 0, 0))).toBe(-7);
+     const { chip, core } = setup();
+-    // MCR p4, 0, r0, c0, c0, 0 → hw0=0xee00, hw1=0x0410
+-    core.regs.r[0] = 0x40000000;
+-    put32(chip, SRAM, 0xee00, 0x0410);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // Read back via MRC.
+-    core.regs.r[0] = 0;
+-    put32(chip, SRAM + 4, 0xee10, 0x0410);
+-    core.PC = SRAM + 4;
+-    core.executeInstruction();
+-    expect(core.regs.r[0]).toBe(0x40000000);
++    runSeq(chip, core, DCP.d2f, words(1 + 2 ** -30));
++    expect(core.regs.r[0] >>> 0).toBe(single(1));
++    runSeq(chip, core, DCP.f2d, [single(0.1)]);
++    expect(double(core.regs.r[0], core.regs.r[1])).toBe(Math.fround(0.1));
+   });
+ 
+-  it('CDP dadd: d[0] = d[1] + d[2]', () => {
++  it('dcmp gives Z C V as CMP x, y, and V alone when unordered', () => {
++    const flags = (x: number, y: number) => {
++      const { chip, core } = setup();
++      runSeq(chip, core, DCP.dcmp, [...words(x), ...words(y)]);
++      expect(core.regs.pc >>> 0).toBe(SRAM + 2 * DCP.dcmp.length); // apsr_nzcv: not the PC
++      return [core.regs.Z, core.regs.C, core.regs.V];
++    };
++    expect(flags(1, 2)).toEqual([false, false, false]);
++    expect(flags(2, 2)).toEqual([true, true, false]);
++    expect(flags(3, 2)).toEqual([false, true, false]);
++    expect(flags(NaN, 2)).toEqual([false, false, true]);
++  });
++
++  it('the engaged flag (N of PCMP) is set within a sequence and cleared by its result read', () => {
+     const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    const buf = new ArrayBuffer(8);
+-    const view = new DataView(buf);
+-    // Load 1.5 into slot 1 (CRn=1), 2.5 into slot 2 (CRm=2).
+-    view.setFloat64(0, 1.5, true);
+-    st.dcpHalves[2] = view.getUint32(0, true);
+-    st.dcpHalves[3] = view.getUint32(4, true);
+-    view.setFloat64(0, 2.5, true);
+-    st.dcpHalves[4] = view.getUint32(0, true);
+-    st.dcpHalves[5] = view.getUint32(4, true);
+-    // cdp p4, 0, c0, c1, c2, 0 (dadd): CRd=0, CRn=1, CRm=2.
+-    // hw0 = 0xee00 | (opc1=0<<4) | CRn=1 = 0xee01.
+-    // hw1 = (CRd=0<<12) | (coproc=4<<8) | (opc2=0<<5) | 0 | CRm=2 = 0x0402.
+-    put32(chip, SRAM, 0xee01, 0x0402);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    view.setUint32(0, st.dcpHalves[0], true);
+-    view.setUint32(4, st.dcpHalves[1], true);
+-    expect(view.getFloat64(0, true)).toBeCloseTo(4.0, 10);
++    runSeq(chip, core, [...DCP.wxupWyup, ...DCP.pcmp], [...words(1), ...words(2)]);
++    expect(core.regs.N).toBe(true);
++    runSeq(chip, core, [...DCP.addTail, ...DCP.pcmp]);
++    expect(core.regs.N).toBe(false);
+   });
+ 
+-  it('dcpstat_get returns status', () => {
++  it("a sequence interrupted by another resumes after the SDK's save and restore", () => {
+     const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    st.dcpStatus = 5;
+-    // cdp p4, 3, c0, c0, c0, 0 (dcpstat_get)
+-    // hw0 = 0xee30, hw1 = 0x0400
+-    put32(chip, SRAM, 0xee30, 0x0400);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(st.dcpHalves[0]).toBe(5);
++    runSeq(chip, core, [...DCP.wxupWyup, ...DCP.save], [...words(1.5), ...words(2.25)]);
++    runSeq(chip, core, DCP.dadd, [...words(10), ...words(20)]);
++    expect(double(core.regs.r[0], core.regs.r[1])).toBe(30);
++    runSeq(chip, core, [...DCP.restore, ...DCP.addTail]);
++    expect(double(core.regs.r[0], core.regs.r[1])).toBe(3.75);
+   });
+ });
+ 
+@@ -324,141 +408,6 @@ function getDcpDouble(st: { dcpHalves: Uint32Array }, idx: number): number {
+ }
+ 
+ describe('Cortex-M33 coprocessor edge cases', () => {
+-  it('DCP d2i saturates for out-of-range positive (3e9 → 0x7FFFFFFF)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, 3e9);
+-    // cdp p4, 2, c0, c1, c0, 2 (d2i): opc1=2,opc2=2 → hw1=(2<<5)|4<<8=0x0440.
+-    put32(chip, SRAM, 0xee21, 0x0440);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(st.dcpHalves[0]).toBe(0x7fffffff);
+-  });
+-
+-  it('DCP d2u saturates for out-of-range (5e9 → 0xFFFFFFFF)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, 5e9);
+-    // cdp p4, 2, c0, c1, c0, 3 (d2u): opc1=2,opc2=3.
+-    put32(chip, SRAM, 0xee21, 0x0460); // hw1 = (3<<5)|0|coproc=4<<8 = 0x0460
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(st.dcpHalves[0]).toBe(0xffffffff >>> 0);
+-  });
+-
+-  it('DCP d2i saturates for negative out-of-range (-3e9 → 0x80000000)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, -3e9);
+-    put32(chip, SRAM, 0xee21, 0x0440); // d2i (opc2=2)
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(st.dcpHalves[0]).toBe(0x80000000 >>> 0);
+-  });
+-
+-  it('DCP division 1.0/0.0 = +Infinity (not NaN)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, 1.0);
+-    setDcpDouble(st, 2, 0.0);
+-    // cdp p4, 0, c0, c1, c2, 3 (ddiv): opc1=0,opc2=3, CRd=0,CRn=1,CRm=2.
+-    put32(chip, SRAM, 0xee01, 0x0462); // hw1 = (3<<5)|2|4<<8 = 0x0462
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(getDcpDouble(st, 0)).toBe(Infinity);
+-  });
+-
+-  it('DCP division -1.0/0.0 = -Infinity', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, -1.0);
+-    setDcpDouble(st, 2, 0.0);
+-    put32(chip, SRAM, 0xee01, 0x0462); // ddiv
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(getDcpDouble(st, 0)).toBe(-Infinity);
+-  });
+-
+-  it('DCP division 0.0/0.0 = NaN', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, 0.0);
+-    setDcpDouble(st, 2, 0.0);
+-    put32(chip, SRAM, 0xee01, 0x0462); // ddiv
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(isNaN(getDcpDouble(st, 0))).toBe(true);
+-  });
+-
+-  it('DCP status flags NaN correctly (NaN bit, not infinity bit)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, NaN);
+-    setDcpDouble(st, 2, 1.0);
+-    // dadd: opc1=0,opc2=0 → NaN + 1.0 = NaN.
+-    put32(chip, SRAM, 0xee01, 0x0402); // cdp p4, 0, c0, c1, c2, 0
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // Status: bit 3 (NaN) set, bit 2 (infinity) clear.
+-    expect(st.dcpStatus & 8).not.toBe(0); // NaN
+-    expect(st.dcpStatus & 4).toBe(0); // NOT infinity
+-  });
+-
+-  it('DCP status flags +Infinity as infinity (not NaN)', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    setDcpDouble(st, 1, Infinity);
+-    setDcpDouble(st, 2, 1.0);
+-    // dadd: Infinity + 1.0 = Infinity.
+-    put32(chip, SRAM, 0xee01, 0x0402);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    expect(st.dcpStatus & 4).not.toBe(0); // infinity
+-    expect(st.dcpStatus & 8).toBe(0); // NOT NaN
+-  });
+-
+-  it('DCP status flags -0.0 as negative+zero', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    // i2d from a -0.0 pattern: store -0.0 f64, then i2d gives 0.0.
+-    // Instead test dmul: -0.0 * 1.0 = -0.0.
+-    setDcpDouble(st, 1, -0.0);
+-    setDcpDouble(st, 2, 1.0);
+-    // dmul: opc1=0,opc2=2.
+-    put32(chip, SRAM, 0xee01, 0x0442); // cdp p4, 0, c0, c1, c2, 2
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // -0.0: zero bit (1) + negative bit (2).
+-    expect(st.dcpStatus & 1).not.toBe(0); // zero
+-    expect(st.dcpStatus & 2).not.toBe(0); // negative
+-  });
+-
+-  it('DCP d2i conversion updates the status register', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    st.dcpStatus = 0xff; // stale
+-    setDcpDouble(st, 1, 42.0);
+-    put32(chip, SRAM, 0xee21, 0x0440); // d2i (opc2=2)
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // 42.0 is positive and non-zero: only bit 1 (zero) clear, no neg/inf/nan.
+-    expect(st.dcpStatus).toBe(0);
+-  });
+-
+-  it('DCP i2d conversion updates the status register', () => {
+-    const { chip, core } = setup();
+-    const st = chip.ppb!.coreState[0];
+-    st.dcpStatus = 0xff;
+-    st.dcpHalves[2] = -5; // i32 = -5 in slot 1 half A
+-    put32(chip, SRAM, 0xee21, 0x0400); // opc1=2,opc2=0 (i2d), CRn=1
+-    // Wait — i2d reads half A of CRn. hw0 = 0xee20 | opc1=2<<4 | CRn=1 = 0xee21.
+-    // hw1 = (Rd=0<<12) | (coproc=4<<8) | (opc2=0<<5) | CRm=0 = 0x0400.
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // -5.0: negative bit (2), not zero, not inf/nan.
+-    expect(st.dcpStatus).toBe(2);
+-  });
+-
+   it('rcp_canary_status sets N=1 when salt valid, clears NZCV nibble', () => {
+     const { chip, core } = setup();
+     const st = chip.ppb!.coreState[0];
+@@ -549,21 +498,6 @@ describe('Cortex-M33 coprocessor edge cases', () => {
+     expect(chip.readUint32(0xd0000010)).toBe(0x12345678 & 0x3fffffff);
+   });
+ 
+-  it('T2 coprocessor prefix: DCP MCR2 transfer', () => {
+-    // MCR2 p4, 0, r0, c0, c0, 0 → hw0=0xfe00, hw1=0x0410.
+-    const { chip, core } = setup();
+-    core.regs.r[0] = 0xdeadbeef;
+-    put32(chip, SRAM, 0xfe00, 0x0410);
+-    core.PC = SRAM;
+-    core.executeInstruction();
+-    // Read back via MRC2 (0xfe10).
+-    core.regs.r[0] = 0;
+-    put32(chip, SRAM + 4, 0xfe10, 0x0410);
+-    core.PC = SRAM + 4;
+-    core.executeInstruction();
+-    expect(core.regs.r[0]).toBe(0xdeadbeef);
+-  });
+-
+   it('T2 coprocessor prefix: RCP rcp_canary_get via MRC2', () => {
+     const { chip, core } = setup();
+     const st = chip.ppb!.coreState[0];
+@@ -632,22 +566,6 @@ describe('Cortex-M33 coprocessor edge cases', () => {
+     // to the N/Z/C/V flags and leaves PC unchanged. Regression for the crash
+     // where the SDK's double routines did `mrc2 p4, ..., apsr_nzcv, ...` and
+     // the value was written straight to PC, jumping to address 0.
+-    it('DCP mrc2 p4, #0, apsr_nzcv, c0, c0, #1 updates NZCV from DCP half', () => {
+-      // hw0=0xfe10 (T2, L=1 → MRC2), hw1=0xf430 (Rt=15, coproc=4, opc2=1, CRm=0).
+-      // → halfIdx = (0&7)*2 + (1&1) = 1.
+-      const { chip, core } = setup();
+-      chip.ppb!.coreState[0].dcpHalves[1] = 0xf0000000; // N=Z=C=V all set
+-      put32(chip, SRAM, 0xfe10, 0xf430);
+-      core.PC = SRAM;
+-      core.executeInstruction();
+-      // PC advanced past the 32-bit insn normally; NOT set to the result (0).
+-      expect(core.regs.pc).toBe((SRAM + 4) >>> 0);
+-      expect(core.regs.N).toBe(true);
+-      expect(core.regs.Z).toBe(true);
+-      expect(core.regs.C).toBe(true);
+-      expect(core.regs.V).toBe(true);
+-    });
+-
+     it('GPIOC bulk read into apsr_nzcv sets flags from the GPIO word', () => {
+       // mrc p0, 0, apsr_nzcv, c0, c0: bulk OUT read. hw0=0xee10, hw1=0xf010
+       // (Rt=15 at bits[15:12]). Seed GPIO OUT to 0x20000000; the GPIOC mask
+diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
+index e9eded8..34dfc30 100644
+--- a/src/cortex-m33/core.ts
++++ b/src/cortex-m33/core.ts
+@@ -26,6 +26,7 @@ export const EXC_EXTERNAL = 16;
+ 
+ const CONTROL_FPCA = 1 << 2;
+ const FPCCR_LSPEN = 1 << 30;
++const FPCCR_ASPEN = 1 << 31;
+ const FPCCR_LSPACT = 1 << 0;
+ const UFSR_STKOF = 1 << 20;
+ const HFSR_FORCED = 1 << 30;
+@@ -177,6 +178,11 @@ export class CortexM33Core implements ICpuCore {
+     if (enableCoprocessors) {
+       this.ppb().cpacr = 0x00ffcf03;
+     }
++    // (the FP context's lazy state at its reset values: a frame reserved before a watchdog reboot
++    // is not written into the next run's stack by its first FP instruction)
++    this.ppb().fpccr = 0xc0000000;
++    this.ppb().fpcar = 0;
++    this.ppb().fpdscr = 0;
+ 
+     // ARMv8-M hardware reset: load initial MSP from [VTOR+0] and the reset
+     // vector from [VTOR+4] (bit0 forced to 1 in the vector table to select
+@@ -389,7 +395,7 @@ export class CortexM33Core implements ICpuCore {
+         st.fpccr |= FPCCR_LSPACT;
+       } else {
+         for (let i = 0; i < 16; i++) {
+-          this.chip.writeUint32((fpRegionSp + i * 4) >>> 0, regs.s[i] >>> 0);
++          this.chip.writeUint32((fpRegionSp + i * 4) >>> 0, regs.sb[i]);
+         }
+         this.chip.writeUint32((fpRegionSp + 64) >>> 0, regs.fpscr);
+         this.chip.writeUint32((fpRegionSp + 68) >>> 0, 0);
+@@ -426,13 +432,12 @@ export class CortexM33Core implements ICpuCore {
+     const returnToHandler = (excReturn & 0x8) === 0;
+     const hadFpFrame = (excReturn & 0x10) === 0;
+ 
+-    // Integrity check: FType must match lazy-FP state.
++    // (no check of FPCAR against an FP frame: ARMv8-M has none. A return with an FP frame and
++    // LSPACT clear is a frame written in full; a return without one while LSPACT is set is legal
++    // too: an exception nested in a handler that has run no FP instruction yet, the frame
++    // reserved for the code below it still pending, as a GPIO IRQ preempting PendSV in
++    // cyw43-driver's runs)
+     const lspact = (st.fpccr & FPCCR_LSPACT) !== 0;
+-    if (hadFpFrame ? !lspact && st.fpcar === 0 : lspact) {
+-      st.cfsr |= 1 << 17; // INVPC
+-      this.pendingFault = Fault.UsageFault;
+-      return;
+-    }
+ 
+     regs.syncSpToBanked();
+     const frameSp = returnToPsp ? regs.psp : regs.msp;
+@@ -451,11 +456,13 @@ export class CortexM33Core implements ICpuCore {
+     // basic frame), computed from the local popping SP — NOT from the global
+     // st.fpcar, which is overwritten by each FP-frame entry and would be wrong
+     // for nested FP exceptions.
+-    if (hadFpFrame && lspact) this.flushLazyFp();
+-    if (hadFpFrame) {
++    // Still lazy (LSPACT): the handler ran no FP instruction, so nothing was stacked and
++    // the registers are still the interrupted code's; ARMv8-M only clears LSPACT then.
++    if (hadFpFrame && lspact) st.fpccr &= ~FPCCR_LSPACT;
++    else if (hadFpFrame) {
+       const fpRegionSp = (frameSp + 0x20) >>> 0;
+       for (let i = 0; i < 16; i++) {
+-        regs.s[i] = this.chip.readUint32((fpRegionSp + i * 4) >>> 0);
++        regs.sb[i] = this.chip.readUint32((fpRegionSp + i * 4) >>> 0);
+       }
+       regs.fpscr = this.chip.readUint32((fpRegionSp + 64) >>> 0) >>> 0;
+     }
+@@ -505,6 +512,20 @@ export class CortexM33Core implements ICpuCore {
+     this.eventRegistered = true;
+   }
+ 
++  /** Before an FP instruction (ARMv8-M ExecuteFPCheck): a frame reserved lazily at an
++   * exception entry is written now, before the handler changes a register, and with
++   * FPCCR.ASPEN the FP context becomes active (CONTROL.FPCA), so the next exception
++   * entry stacks it. */
++  fpCheck() {
++    const st = this.ppb();
++    if (st.fpccr & FPCCR_LSPACT) this.flushLazyFp();
++    // (a new FP context, in a handler say: FPSCR's AHP, DN, FZ and RMode from FPDSCR)
++    if (st.fpccr & FPCCR_ASPEN && !(this.regs.control & CONTROL_FPCA)) {
++      this.regs.fpscr = (this.regs.fpscr & ~0x07c00000) | (st.fpdscr & 0x07c00000);
++      this.regs.control |= CONTROL_FPCA;
++    }
++  }
++
+   /** Flush lazy FP state to the reserved frame. */
+   flushLazyFp() {
+     const regs = this.regs;
+@@ -512,11 +533,10 @@ export class CortexM33Core implements ICpuCore {
+     if (!(st.fpccr & FPCCR_LSPACT)) return;
+     const fpRegionSp = st.fpcar;
+     for (let i = 0; i < 16; i++) {
+-      this.chip.writeUint32((fpRegionSp + i * 4) >>> 0, regs.s[i] >>> 0);
++      this.chip.writeUint32((fpRegionSp + i * 4) >>> 0, regs.sb[i]);
+     }
+     this.chip.writeUint32((fpRegionSp + 64) >>> 0, regs.fpscr);
+     st.fpccr &= ~FPCCR_LSPACT;
+-    regs.control |= CONTROL_FPCA;
+   }
+ 
+   /** Deliver a synchronous fault, escalating to HardFault if handler disabled. */
+diff --git a/src/cortex-m33/exceptions.spec.ts b/src/cortex-m33/exceptions.spec.ts
+index 364004b..d1a25b3 100644
+--- a/src/cortex-m33/exceptions.spec.ts
++++ b/src/cortex-m33/exceptions.spec.ts
+@@ -371,3 +371,13 @@ describe('Cortex-M33 exception entry/return + NVIC', () => {
+     });
+   });
+ });
++
++describe('Cortex-M33 NVIC priority registers', () => {
++  it('NVIC_IPR0 is at 0xe000e400 and sets the IRQs priorities (top nibble per byte)', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    chip.currentCore = 0;
++    chip.writeUint32(0xe000e400, 0x80406020); // IRQ0..3: 0x20, 0x60, 0x40, 0x80
++    expect(chip.readUint32(0xe000e400) >>> 0).toBe(0x80406020);
++    expect(Array.from(chip.ppb!.coreState[0].nvicPriority.slice(0, 4))).toEqual([2, 6, 4, 8]);
++  });
++});
+diff --git a/src/cortex-m33/execute-fpu.ts b/src/cortex-m33/execute-fpu.ts
+index 8c46732..5f09b61 100644
+--- a/src/cortex-m33/execute-fpu.ts
++++ b/src/cortex-m33/execute-fpu.ts
+@@ -34,9 +34,61 @@ export function bitsToFloat(bits: number): Float32 {
+   return f32BitsScratch[0];
+ }
+ 
++/** x rounded to an integral value: mode 0 nearest even, 1 towards +Inf, 2 towards -Inf,
++ * 3 towards zero (FPSCR.RMode's order), 4 nearest with ties away from zero. */
++function roundIntegral(x: number, mode: number): number {
++  if (!isFinite(x)) return x;
++  let r: number;
++  if (mode === 1) r = Math.ceil(x);
++  else if (mode === 2) r = Math.floor(x);
++  else if (mode === 3) r = Math.trunc(x);
++  else {
++    const f = Math.floor(x);
++    const d = x - f;
++    r = d > 0.5 || (d === 0.5 && (mode === 4 ? x > 0 : f % 2 !== 0)) ? f + 1 : f;
++  }
++  return r === 0 && (x < 0 || Object.is(x, -0)) ? -0 : r;
++}
++
++/** FPToFixed: x * 2^frac rounded by `mode` to a `size`-bit integer, saturated; NaN gives 0.
++ * Out-of-range and NaN raise IOC, an inexact result IXC. Returns the register's bits (a
++ * 16-bit result sign- or zero-extended). */
++function fpToFixed(core: CortexM33Core, x: number, frac: number, mode: number, size: number, unsigned: boolean): number {
++  const regs = core.regs;
++  let v: number;
++  if (isNaN(x)) {
++    v = 0;
++    regs.fpscr |= fpu.FPSCR_IOC;
++  } else {
++    const r = roundIntegral(x * Math.pow(2, frac), mode);
++    const max = unsigned ? Math.pow(2, size) - 1 : Math.pow(2, size - 1) - 1;
++    const min = unsigned ? 0 : -Math.pow(2, size - 1);
++    if (r > max || r < min) {
++      v = r > max ? max : min;
++      regs.fpscr |= fpu.FPSCR_IOC;
++    } else {
++      v = r;
++      if (r !== x * Math.pow(2, frac)) regs.fpscr |= fpu.FPSCR_IXC;
++    }
++  }
++  return size === 16 && unsigned ? v & 0xffff : (v | 0) >>> 0;
++}
++
++/** A signalling NaN's bits: all-ones exponent, quiet bit clear, a payload. */
++function isSNaN(bits: number): boolean {
++  return (bits & 0x7fc00000) === 0x7f800000 && (bits & 0x3fffff) !== 0;
++}
++
++/** IEEE maxNum/minNum (VMAXNM/VMINNM): a quiet NaN loses to a number; +0 > -0. */
++function maxMinNum(a: number, b: number, min: boolean): number {
++  if (isNaN(a)) return isNaN(b) ? NaN : b;
++  if (isNaN(b)) return a;
++  if (a === b) return min ? (Object.is(a, -0) ? a : b) : Object.is(a, -0) ? b : a;
++  return min ? (a < b ? a : b) : a > b ? a : b;
++}
++
+ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): number {
+   const regs = core.regs;
+-  let fpscr = regs.fpscr;
+   const coproc = (hw1 >>> 8) & 0xf;
+   if (coproc !== 10 && coproc !== 11) return -1;
+ 
+@@ -45,6 +97,8 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     core.ppb().cfsr |= 1 << 21; // NOCP
+     return -1; // caller dispatches UsageFault via pendingFault
+   }
++  core.fpCheck();
++  let fpscr = regs.fpscr;
+ 
+   // Three-register data processing: hw0[7:4] = opc1 (VADD/VSUB opc1=0x3 with
+   // hw1[6] distinguishing add/sub, VMUL opc1=0x2, VDIV opc1=0x8). Bit1 of
+@@ -87,6 +141,21 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     return 1;
+   }
+ 
++  // Multiply-accumulate, product rounded before the add (opc1=0x0: VMLA, VMLS with
++  // hw1[6]; opc1=0x1: VNMLS, VNMLA with hw1[6], which negate Sd):
++  //   VMLA Sd = Sd + Sn*Sm, VMLS Sd = Sd - Sn*Sm, VNMLS Sd = -Sd + Sn*Sm, VNMLA Sd = -Sd - Sn*Sm
++  // hw1[4]=0 tells it from VMOV Sn<->Rt (opc1=0x0, hw1[4]=1).
++  if ((hw0 & 0xff00) === 0xee00 && (opc1 === 0x0 || opc1 === 0x1) && (hw1 & 0x10) === 0) {
++    const sd = getSd(hw0, hw1);
++    fpu.f32mul(fpscr, regs.s[getSn(hw0, hw1)], regs.s[getSm(hw0, hw1)], core.fpResultScratch);
++    const product = (hw1 & 0x40) !== 0 ? -core.fpResultScratch.value : core.fpResultScratch.value;
++    const addend = opc1 === 0x1 ? -regs.s[sd] : regs.s[sd];
++    fpu.f32add(core.fpResultScratch.fpscr, addend, product, core.fpResultScratch);
++    regs.s[sd] = core.fpResultScratch.value;
++    regs.fpscr = core.fpResultScratch.fpscr;
++    return 1;
++  }
++
+   // Fused multiply-add family: VFMA/VFMS (opc1=0xa) and VFNMA/VFNMS
+   // (opc1=0x9), same D-bit-masked `opc1` as the three-register group above.
+   // hw1[6] negates the product in both families; opc1=0x9 additionally
+@@ -139,94 +208,65 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+       const notB = b ^ 1;
+       const repB = b ? 0x1f : 0;
+       const payload = imm8 & 0x3f;
+-      const bits = ((sign << 31) | (notB << 30) | (repB << 25) | (payload << 19)) >>> 0;
+-      regs.s[sd] = bitsToFloat(bits);
++      regs.sb[sd] = ((sign << 31) | (notB << 30) | (repB << 25) | (payload << 19)) >>> 0;
+       return 1;
+     }
+ 
+-    // Unary/misc: opcode = (hw0[3:0], hw1[7]).
++    // Unary/misc: opcode = (hw0[3:0], hw1[7]). VABS, VNEG and VMOV act on the bits
++    // (a NaN keeps its payload, VNEG flips a NaN's sign), as the FPU does.
+     const opc3 = hw0 & 0xf;
+     const nBit = (hw1 >>> 7) & 1;
+-    let result: Float32;
+     if (opc3 === 0 && nBit === 1) {
+-      result = Math.fround(Math.abs(regs.s[sm]));
+-      regs.s[sd] = result;
++      regs.sb[sd] = regs.sb[sm] & 0x7fffffff; // VABS
+     } else if (opc3 === 1 && nBit === 1) {
+       fpu.f32sqrt(fpscr, regs.s[sm], core.fpResultScratch);
+-      result = core.fpResultScratch.value;
+       fpscr = core.fpResultScratch.fpscr;
+-      regs.s[sd] = result;
++      regs.s[sd] = core.fpResultScratch.value;
+     } else if (opc3 === 1 && nBit === 0) {
+-      result = Math.fround(-regs.s[sm]);
+-      regs.s[sd] = result;
++      regs.sb[sd] = (regs.sb[sm] ^ 0x80000000) >>> 0; // VNEG
+     } else if (opc3 === 4 || opc3 === 5) {
+-      // VCMP.F32 Sd, Sm (opc3=4) or VCMP.F32 Sd, #0.0 (opc3=5, Sm field
+-      // unused/must be 0). hw1[7] additionally distinguishes VCMP from the
+-      // signaling-NaN VCMPE form in both cases; not modeled — same
+-      // simplification the existing register-register VCMP already made
+-      // (f32cmp treats every NaN as invalid regardless of E).
+-      const operand2: Float32 = opc3 === 5 ? 0 : regs.s[sm];
+-      fpscr = fpu.f32cmp(fpscr, regs.s[sd], operand2);
++      // VCMP{E}.F32 Sd, Sm (opc3=4) or Sd, #0.0 (opc3=5). hw1[7]=1 is VCMPE, which
++      // raises IOC for any NaN; VCMP only for a signalling one.
++      const before = fpscr;
++      fpscr = fpu.f32cmp(fpscr, regs.s[sd], opc3 === 5 ? 0 : regs.s[sm]);
++      if (!nBit && !isSNaN(regs.sb[sd]) && !(opc3 === 4 && isSNaN(regs.sb[sm]))) {
++        fpscr = (fpscr & ~fpu.FPSCR_IOC) | (before & fpu.FPSCR_IOC);
++      }
+     } else if (opc3 === 0 && nBit === 0) {
+-      regs.s[sd] = regs.s[sm];
++      regs.sb[sd] = regs.sb[sm]; // VMOV Sd, Sm
+     } else if (opc3 === 0x8) {
+-      // VCVT.F32.{U32,S32} Sd, Sm — int-to-float. `regs.s[sm]` holds the
+-      // source as a bit-reinterpreted integer (however it got there, e.g. a
+-      // preceding `VMOV Sm, Rt`), not a real float value, so reinterpret its
+-      // bits as an integer before converting — Math.fround(regs.s[sm]) would
+-      // wrongly treat the bit pattern as if it were already a float.
+-      // hw1[7]: 1 = signed (S32), 0 = unsigned (U32).
+-      const signed = (hw1 >>> 7) & 1;
+-      const bits = floatToBits(regs.s[sm]);
+-      regs.s[sd] = Math.fround(signed ? bits | 0 : bits >>> 0);
+-    } else if (opc3 === 0xa) {
+-      // VCVT.F32.{S32,U32} Sd, Sm, #fbits — fixed-point-to-float (the
+-      // "integer" form opc3=0x8 does no scaling). hw1[7]=1 signed, 0 unsigned.
+-      // fbits = 32 - esc, esc = 2*hw1[3:0] + hw1[5]. The source operand is
+-      // bit-reinterpreted from Sm; for this encoding Sm shares fields with
+-      // the scale so we use Sd as Sm (matches all firmware instances).
+-      const signed = (hw1 >>> 7) & 1;
+-      const esc = 2 * (hw1 & 0xf) + ((hw1 >>> 5) & 1);
+-      const fbits = 32 - esc;
+-      const src = regs.s[sd];
+-      const bits = floatToBits(src);
+-      const intVal = signed ? bits | 0 : bits >>> 0;
+-      const scale = Math.pow(2, fbits);
+-      regs.s[sd] = Math.fround(intVal / scale);
++      // VCVT.F32.{U32,S32} Sd, Sm: the integer in Sm's bits; hw1[7] 1 = signed.
++      const bits = regs.sb[sm];
++      regs.s[sd] = Math.fround(nBit ? bits | 0 : bits >>> 0);
++    } else if (opc3 === 0x6 || (opc3 === 0x7 && !nBit)) {
++      // VRINTR (opc3=6, hw1[7]=0: FPSCR's rounding), VRINTZ (hw1[7]=1: towards zero),
++      // VRINTX (opc3=7: FPSCR's rounding, IXC if inexact).
++      const x = regs.s[sm];
++      const r = roundIntegral(x, opc3 === 0x6 && nBit ? 3 : (fpscr >>> 22) & 3);
++      if (opc3 === 0x7 && r !== x && !isNaN(x)) fpscr |= fpu.FPSCR_IXC;
++      regs.s[sd] = r;
++    } else if (opc3 === 0xa || opc3 === 0xb || opc3 === 0xe || opc3 === 0xf) {
++      // VCVT between float and fixed point, in place on Sd: hw0[2] op (1 = to fixed),
++      // hw0[0] U (1 = unsigned), hw1[7] sx (1 = 32-bit, 0 = 16-bit fixed point),
++      // frac = size - imm4:i (hw1[3:0], hw1[5]). To fixed rounds towards zero.
++      const unsigned = (hw0 & 1) !== 0;
++      const size = nBit ? 32 : 16;
++      const frac = size - (((hw1 & 0xf) << 1) | ((hw1 >>> 5) & 1));
++      if ((hw0 & 4) !== 0) {
++        regs.fpscr = fpscr;
++        regs.sb[sd] = fpToFixed(core, regs.s[sd], frac, 3, size, unsigned);
++        return 1;
++      }
++      const bits = regs.sb[sd];
++      const v = size === 16 ? (unsigned ? bits & 0xffff : (bits << 16) >> 16) : unsigned ? bits >>> 0 : bits | 0;
++      regs.s[sd] = Math.fround(v / Math.pow(2, frac));
++    } else if (opc3 === 0xc || opc3 === 0xd) {
++      // VCVT{R}.{U32,S32}.F32 Sd, Sm: opc3=0xd signed. hw1[7]=1 rounds towards zero
++      // (C's cast), 0 (VCVTR) by FPSCR's rounding mode. NaN gives 0, out of range
++      // saturates, both with IOC (FPToFixed).
+       regs.fpscr = fpscr;
++      regs.sb[sd] = fpToFixed(core, regs.s[sm], 0, nBit ? 3 : (fpscr >>> 22) & 3, 32, opc3 === 0xc);
+       return 1;
+-    } else if (opc3 === 0xc || opc3 === 0xd) {
+-      // VCVT.{U32,S32}.F32 Sd, Sm — float-to-int, round-toward-zero form
+-      // (hw1[7]=1; the FPSCR-rounding-mode "VCVTR" form is hw1[7]=0 and isn't
+-      // implemented — real toolchains emit round-toward-zero for C-style
+-      // int-truncation semantics, which is what MicroPython/CPython need).
+-      // opc3 bit0: 0=unsigned dest (U32, 0xc), 1=signed dest (S32, 0xd).
+-      // Per ARM FPToFixed: NaN converts to 0 (+IOC); out-of-range saturates
+-      // to the destination type's min/max (+IOC).
+-      const signed = opc3 === 0xd;
+-      const src = regs.s[sm];
+-      let intVal: number;
+-      if (Number.isNaN(src)) {
+-        intVal = 0;
+-        fpscr |= fpu.FPSCR_IOC;
+-      } else {
+-        const truncated = Math.trunc(src);
+-        const min = signed ? -0x80000000 : 0;
+-        const max = signed ? 0x7fffffff : 0xffffffff;
+-        if (truncated < min) {
+-          intVal = min;
+-          fpscr |= fpu.FPSCR_IOC;
+-        } else if (truncated > max) {
+-          intVal = max;
+-          fpscr |= fpu.FPSCR_IOC;
+-        } else {
+-          intVal = truncated;
+-        }
+-      }
+-      // Sd stores the integer result bit-reinterpreted as a float, matching
+-      // the same convention `regs.s[]` already uses elsewhere in this file
+-      // (e.g. VMOV Sn,Rt) — a later `VMOV Rt, Sd` reads it back out.
+-      regs.s[sd] = bitsToFloat(intVal >>> 0);
+     } else {
+       return -1;
+     }
+@@ -237,21 +277,22 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+   // MCRR/MRRC VMOV (two ARM regs ↔ two FP regs). hw0[7:4]=0100 (MCRR, ARM→FP)
+   // or 0101 (MRRC, FP→ARM). opc1=hw1[7:4]=1, CRm=hw1[3:0] encodes the starting
+   // S register. Rt2=hw0[3:0], Rt=hw1[15:12], coproc=hw1[11:8]=10.
+-  if (((hw0 & 0xfff0) === 0xec40 || (hw0 & 0xfff0) === 0xec50) && coproc === 10) {
++  if (((hw0 & 0xfff0) === 0xec40 || (hw0 & 0xfff0) === 0xec50) && (coproc === 10 || coproc === 11)) {
+     const isLoad = (hw0 >>> 4) & 1; // 0=MCRR(ARM→FP), 1=MRRC(FP→ARM)
+     const rt = (hw1 >>> 12) & 0xf;
+     const rt2 = hw0 & 0xf;
+-    const crm = hw1 & 0xf;
+-    const sn = ((crm & 1) << 4) | ((crm >>> 1) << 1);
++    // coproc 10: VMOV Sm, Sm+1 with Sm = Vm:M (hw1[3:0], hw1[5]); coproc 11: VMOV Dm
++    // = S[2m], S[2m+1] with Dm = M:Vm (D0-D15: M is 0 on the M33).
++    const sn = coproc === 11 ? (hw1 & 0xf) << 1 : ((hw1 & 0xf) << 1) | ((hw1 >>> 5) & 1);
+     const sm = sn + 1;
+     if (isLoad) {
+       // MRRC: FP → ARM
+-      regs.r[rt] = floatToBits(regs.s[sn]);
+-      regs.r[rt2] = floatToBits(regs.s[sm]);
++      regs.r[rt] = regs.sb[sn];
++      regs.r[rt2] = regs.sb[sm];
+     } else {
+       // MCRR: ARM → FP
+-      regs.s[sn] = bitsToFloat(regs.r[rt] >>> 0);
+-      regs.s[sm] = bitsToFloat(regs.r[rt2] >>> 0);
++      regs.sb[sn] = regs.r[rt] >>> 0;
++      regs.sb[sm] = regs.r[rt2] >>> 0;
+     }
+     return 1;
+   }
+@@ -282,9 +323,9 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     // VMOV Sn, Rt (L=0) / VMOV Rt, Sn (L=1). Sn is independent of Rt.
+     const sn = getSn(hw0, hw1);
+     if (l === 0) {
+-      regs.s[sn] = bitsToFloat(regs.r[rt]);
++      regs.sb[sn] = regs.r[rt] >>> 0;
+     } else {
+-      regs.r[rt] = floatToBits(regs.s[sn]);
++      regs.r[rt] = regs.sb[sn];
+     }
+     return 1;
+   }
+@@ -305,31 +346,29 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     const base = rn === 15 ? (regs.pc & ~0x3) >>> 0 : regs.r[rn];
+     const addr = (u ? base + offset : base - offset) >>> 0;
+     if (isLoad) {
+-      regs.s[sd] = bitsToFloat(core.chip.readUint32(addr));
++      regs.sb[sd] = core.chip.readUint32(addr);
+       if (coproc === 11) {
+-        regs.s[sd + 1] = bitsToFloat(core.chip.readUint32((addr + 4) >>> 0));
++        regs.sb[sd + 1] = core.chip.readUint32((addr + 4) >>> 0);
+       }
+     } else {
+-      core.chip.writeUint32(addr, floatToBits(regs.s[sd]));
++      core.chip.writeUint32(addr, regs.sb[sd]);
+       if (coproc === 11) {
+-        core.chip.writeUint32((addr + 4) >>> 0, floatToBits(regs.s[sd + 1]));
++        core.chip.writeUint32((addr + 4) >>> 0, regs.sb[sd + 1]);
+       }
+     }
+     return 2;
+   }
+ 
+-  // VLDM/VSTM (load/store multiple single-precision registers). General form
+-  // that covers VPUSH/VPOP and arbitrary base registers. The 0xec/0xed prefix
+-  // plus coproc=10 identifies this class, EXCLUDING MCRR/MRRC (VMOV
+-  // two-register) which shares the prefix but has hw0[7:5]=0b010/0b11.
+-  // Fields: U=hw0[7], D=hw0[6], W=hw0[5], L=hw0[4], Rn=hw0[3:0];
+-  // hw1: Vd[15:12], coproc[11:8], imm8[7:0].
+-  // Verified against `arm-none-eabi-as`.
+-  if (
+-    ((hw0 & 0xff00) === 0xec00 || (hw0 & 0xff00) === 0xed00) &&
+-    coproc === 10 &&
+-    ((hw0 >>> 5) & 0x7) >= 0b100
+-  ) {
++  // VLDM/VSTM (load/store multiple S or D registers), any base register: increment after (P=0,
++  // U=1, writeback or not; VPOP is VLDMIA sp!) and decrement before (P=1, U=0, W=1; VPUSH is
++  // VSTMDB sp!, an RTOS's context switch VSTMDB r0!). P=0,U=0 is MCRR/MRRC (VMOV two-register),
++  // P=1,W=0 VLDR/VSTR. Fields: P=hw0[8], U=hw0[7], D=hw0[6], W=hw0[5], L=hw0[4], Rn=hw0[3:0];
++  // hw1: Vd[15:12], coproc[11:8], imm8[7:0] (words: a D register's two). Encodings checked
++  // against `arm-none-eabi-as`.
++  const p8 = (hw0 >>> 8) & 1;
++  const u7 = (hw0 >>> 7) & 1;
++  const w5 = (hw0 >>> 5) & 1;
++  if ((hw0 & 0xfe00) === 0xec00 && ((p8 === 0 && u7 === 1) || (p8 === 1 && u7 === 0 && w5 === 1))) {
+     const u = (hw0 >>> 7) & 1;
+     const w = (hw0 >>> 5) & 1;
+     const isLoad = (hw0 >>> 4) & 1;
+@@ -339,9 +378,9 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     let addr = u ? regs.r[rn] >>> 0 : (regs.r[rn] - count * 4) >>> 0;
+     for (let i = 0; i < count; i++) {
+       if (isLoad) {
+-        regs.s[sd + i] = bitsToFloat(core.chip.readUint32(addr));
++        regs.sb[sd + i] = core.chip.readUint32(addr);
+       } else {
+-        core.chip.writeUint32(addr, floatToBits(regs.s[sd + i]));
++        core.chip.writeUint32(addr, regs.sb[sd + i]);
+       }
+       addr = (addr + 4) >>> 0;
+     }
+@@ -351,29 +390,6 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+     return 2;
+   }
+ 
+-  // VPUSH/VPOP: hw0 is always 0xed2d (VPUSH) or 0xecbd (VPOP).
+-  if (hw0 === 0xed2d) {
+-    const sd = getSd(hw0, hw1);
+-    const imm8 = hw1 & 0xff;
+-    let addr = (regs.sp - imm8 * 4) >>> 0;
+-    for (let i = 0; i < imm8; i++) {
+-      core.chip.writeUint32(addr, floatToBits(regs.s[sd + i]));
+-      addr = (addr + 4) >>> 0;
+-    }
+-    regs.sp = (regs.sp - imm8 * 4) >>> 0;
+-    return 2;
+-  }
+-  if (hw0 === 0xecbd) {
+-    const sd = getSd(hw0, hw1);
+-    const imm8 = hw1 & 0xff;
+-    let addr = regs.sp;
+-    for (let i = 0; i < imm8; i++) {
+-      regs.s[sd + i] = bitsToFloat(core.chip.readUint32(addr));
+-      addr = (addr + 4) >>> 0;
+-    }
+-    regs.sp = (regs.sp + imm8 * 4) >>> 0;
+-    return 2;
+-  }
+ 
+   // VSEL{cc}.F32 Sd, Sn, Sm — ARMv8-M-specific conditional select: Sd = Sn if
+   // cc holds, else Sm. Distinct top-level prefix (hw0[15:8]=0xfe, not the
+@@ -382,7 +398,27 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+   // conditions are encodable (hw0[5:4]): EQ, VS, GE, GT — evaluated against
+   // the *APSR* condition flags (regs.N/Z/C/V, same ones a normal conditional
+   // branch reads), not FPSCR's comparison flags.
+-  if ((hw0 & 0xff00) === 0xfe00) {
++  // The other 0xfe-prefixed ARMv8 instructions share the prefix and must not be taken
++  // for it: VMAXNM/VMINNM (hw0 = 1111 1110 1D00 Vn), VRINT{A,N,P,M} (1111 1110 1D11
++  // 10 RM, hw1[7:6] = 01) and VCVT{A,N,P,M} (1111 1110 1D11 11 RM, hw1[6] = 1; hw1[7]
++  // signed). RM: 00 ties away, 01 nearest even, 10 towards +Inf, 11 towards -Inf.
++  if ((hw0 & 0xffb0) === 0xfe80 && (hw1 & 0x10) === 0) {
++    const r = maxMinNum(regs.s[getSn(hw0, hw1)], regs.s[getSm(hw0, hw1)], (hw1 & 0x40) !== 0);
++    regs.s[getSd(hw0, hw1)] = r;
++    return 1;
++  }
++  if ((hw0 & 0xffb8) === 0xfeb8 && (hw1 & 0x50) === 0x40) {
++    const mode = [4, 0, 1, 2][hw0 & 3];
++    const x = regs.s[getSm(hw0, hw1)];
++    if ((hw0 & 4) === 0) {
++      if ((hw1 & 0x80) !== 0) return -1;
++      regs.s[getSd(hw0, hw1)] = roundIntegral(x, mode); // VRINT{A,N,P,M}
++    } else {
++      regs.sb[getSd(hw0, hw1)] = fpToFixed(core, x, 0, mode, 32, (hw1 & 0x80) === 0); // VCVT{A,N,P,M}
++    }
++    return 1;
++  }
++  if ((hw0 & 0xff80) === 0xfe00 && (hw1 & 0x50) === 0) {
+     const cc = (hw0 >>> 4) & 0x3;
+     const sd = getSd(hw0, hw1);
+     const sn = getSn(hw0, hw1);
+@@ -402,7 +438,7 @@ export function fpuExecute(core: CortexM33Core, hw0: number, hw1: number): numbe
+         condHolds = !regs.Z && regs.N === regs.V;
+         break;
+     }
+-    regs.s[sd] = condHolds ? regs.s[sn] : regs.s[sm];
++    regs.sb[sd] = condHolds ? regs.sb[sn] : regs.sb[sm];
+     return 1;
+   }
+ 
+diff --git a/src/cortex-m33/execute-thumb16.ts b/src/cortex-m33/execute-thumb16.ts
+index bb77b6e..6f29575 100644
+--- a/src/cortex-m33/execute-thumb16.ts
++++ b/src/cortex-m33/execute-thumb16.ts
+@@ -298,8 +298,11 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+   // BLX (register)
+   else if (opcode >> 7 === 0b010001111 && (opcode & 0x7) === 0) {
+     const Rm = (opcode >> 3) & 0xf;
++    // The target is read before LR is written: `blx lr` (pico-sdk's DCP state save)
++    // branches to the old LR.
++    const target = regs.r[Rm];
+     regs.lr = (regs.pc | 0x1) >>> 0;
+-    regs.pc = (regs.r[Rm] & ~1) >>> 0;
++    regs.pc = (target & ~1) >>> 0;
+     deltaCycles++;
+     core.blTaken(core, true);
+   }
+diff --git a/src/cortex-m33/execute-thumb32.ts b/src/cortex-m33/execute-thumb32.ts
+index a6075fe..f5e3e5d 100644
+--- a/src/cortex-m33/execute-thumb32.ts
++++ b/src/cortex-m33/execute-thumb32.ts
+@@ -1304,6 +1304,19 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rd] = (prodHi + acc) >>> 0;
+     return 1;
+   }
++  if (op === 0b0110 && (op2 & 0xe) === 0) {
++    // SMMLS/SMMLSR: high word of (Ra:0 - Rn*Rm), rounded (+2^31) when hw1[4]
++    // is set. -(hi:lo) is ~hi:(-lo), or -hi:0 when lo is 0; Ra adds to the high
++    // word, the rounding carries in from the negated low word. pico_double's
++    // sqrt uses it (double_aeabi_dcp.S).
++    const round = (hw1 >>> 4) & 1;
++    mul64Signed(regs.r[rn], regs.r[rm], core.mul64Scratch);
++    const lo = core.mul64Scratch.lo >>> 0;
++    const nlo = (0x100000000 - lo) % 0x100000000;
++    const nhi = lo === 0 ? -(core.mul64Scratch.hi | 0) : ~(core.mul64Scratch.hi | 0);
++    regs.r[rd] = ((regs.r[ra] | 0) + nhi + (round && nlo >= 0x80000000 ? 1 : 0)) >>> 0;
++    return 1;
++  }
+   if (op === 0b0000) {
+     // op1 = 000: MUL/MLA vs MLS, discriminated by op2[1:0] (hw1[5:4]).
+     if ((op2 & 0x3) === 0b01) {
+@@ -1320,14 +1333,14 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rd] = (Math.imul(regs.r[rn] | 0, regs.r[rm] | 0) + (regs.r[ra] | 0)) >>> 0;
+     return 2;
+   }
+-  if (op === 0b1011) {
++  if (op === 0b1011 && op2 === 0xf) {
+     // UDIV — ARMv8-M without DIV_0_TRP returns 0 on divide-by-zero.
+     const divisor = regs.r[rm] >>> 0;
+     const dividend = regs.r[rn] >>> 0;
+     regs.r[rd] = divisor === 0 ? 0 : ((dividend >>> 0) / (divisor >>> 0)) >>> 0;
+     return 12;
+   }
+-  if (op === 0b1001) {
++  if (op === 0b1001 && op2 === 0xf) {
+     // SDIV
+     const divisor = regs.r[rm] | 0;
+     const dividend = regs.r[rn] | 0;
+@@ -1341,7 +1354,7 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+   // 64-bit-result long multiply. RdLo = hw1[15:12], RdHi = hw1[11:8].
+   const rdLo = ra;
+   const rdHi = rd;
+-  if (op === 0b1000) {
++  if (op === 0b1000 && op2 === 0) {
+     // SMULL: signed Rn * Rm → RdHi:RdLo
+     mul64Signed(regs.r[rn], regs.r[rm], core.mul64Scratch);
+     const hi = core.mul64Scratch.hi;
+@@ -1350,7 +1363,7 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rdHi] = hi;
+     return 2;
+   }
+-  if (op === 0b1010) {
++  if (op === 0b1010 && op2 === 0) {
+     // UMULL: unsigned Rn * Rm → RdHi:RdLo
+     mul64(regs.r[rn] >>> 0, regs.r[rm] >>> 0, core.mul64Scratch);
+     const hi = core.mul64Scratch.hi;
+@@ -1359,7 +1372,7 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rdHi] = hi;
+     return 2;
+   }
+-  if (op === 0b1100) {
++  if (op === 0b1100 && op2 === 0) {
+     // SMLAL: signed Rn*Rm + RdHi:RdLo → RdHi:RdLo
+     const accLo = regs.r[rdLo] >>> 0;
+     const accHi = regs.r[rdHi] >>> 0;
+@@ -1371,7 +1384,7 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rdHi] = ((core.mul64Scratch.hi >>> 0) + accHi + carry) >>> 0;
+     return 2;
+   }
+-  if (op === 0b1110) {
++  if (op === 0b1110 && op2 === 0) {
+     // UMLAL: unsigned Rn*Rm + RdHi:RdLo → RdHi:RdLo
+     const accLo = regs.r[rdLo] >>> 0;
+     const accHi = regs.r[rdHi] >>> 0;
+@@ -1382,6 +1395,41 @@ function dispatchMultiply(core: CortexM33Core, hw0: number, hw1: number): number
+     regs.r[rdHi] = ((core.mul64Scratch.hi >>> 0) + accHi + carry) >>> 0;
+     return 2;
+   }
++  if (op === 0b1110 && op2 === 0b0110) {
++    // UMAAL: Rn*Rm + RdLo + RdHi → RdHi:RdLo (unsigned; cannot overflow 64 bits).
++    // pico_double's sin/cos use it (double_sci_m33.S).
++    const accLo = regs.r[rdLo] >>> 0;
++    const accHi = regs.r[rdHi] >>> 0;
++    mul64(regs.r[rn] >>> 0, regs.r[rm] >>> 0, core.mul64Scratch);
++    const lo1 = ((core.mul64Scratch.lo >>> 0) + accLo) >>> 0;
++    const c1 = lo1 < accLo ? 1 : 0;
++    const lo2 = (lo1 + accHi) >>> 0;
++    const c2 = lo2 < accHi ? 1 : 0;
++    regs.r[rdLo] = lo2;
++    regs.r[rdHi] = ((core.mul64Scratch.hi >>> 0) + c1 + c2) >>> 0;
++    return 2;
++  }
++  if ((op === 0b1100 && (op2 & 0xc) === 0b1000) || ((op === 0b1100 || op === 0b1101) && (op2 & 0xe) === 0b1100)) {
++    // SMLALxy (op2 = 10NM: halves of Rn, Rm), SMLALD/SMLSLD (op2 = 110X: X swaps Rm's
++    // halves; SMLSLD subtracts the top product): a signed product of at most 2^31 in
++    // magnitude, added to RdHi:RdLo.
++    const nLo = (regs.r[rn] << 16) >> 16;
++    const nHi = regs.r[rn] >> 16;
++    const mLo = (regs.r[rm] << 16) >> 16;
++    const mHi = regs.r[rm] >> 16;
++    let v: number;
++    if ((op2 & 0xc) === 0b1000) v = ((op2 & 2) !== 0 ? nHi : nLo) * ((op2 & 1) !== 0 ? mHi : mLo);
++    else {
++      const x = (op2 & 1) !== 0;
++      const top = nHi * (x ? mLo : mHi);
++      v = nLo * (x ? mHi : mLo) + (op === 0b1101 ? -top : top);
++    }
++    const accLo = regs.r[rdLo] >>> 0;
++    const lo = (accLo + (v >>> 0)) >>> 0;
++    regs.r[rdLo] = lo;
++    regs.r[rdHi] = ((regs.r[rdHi] >>> 0) + (v < 0 ? 0xffffffff : 0) + (lo < accLo ? 1 : 0)) >>> 0;
++    return 2;
++  }
+   return -1;
+ }
+ 
+diff --git a/src/cortex-m33/fpu-helpers.ts b/src/cortex-m33/fpu-helpers.ts
+index ca90510..72991cd 100644
+--- a/src/cortex-m33/fpu-helpers.ts
++++ b/src/cortex-m33/fpu-helpers.ts
+@@ -104,6 +104,25 @@ export function f32cmp(fpscr: number, a: Float32, b: Float32): number {
+   return setFpscrNzcv(fpscr, n, z, c, v);
+ }
+ 
++const roundF32Scratch = new Float32Array(1);
++const roundU32Scratch = new Uint32Array(roundF32Scratch.buffer);
++
++/**
++ * x + err rounded to single precision once (to nearest even), where x is a double and
++ * err the exact remainder of a sum or product x was rounded from (|err| <= half an ulp
++ * of x). Math.fround(x) is that rounding, except where x lies exactly halfway between
++ * two singles: then err decides, unless it is 0.
++ */
++export function roundF32(x: number, err: number): Float32 {
++  const r = Math.fround(x);
++  if (err === 0 || r === x || !isFinite(r)) return r;
++  roundF32Scratch[0] = r;
++  roundU32Scratch[0] = Math.abs(x) > Math.abs(r) ? roundU32Scratch[0] + 1 : roundU32Scratch[0] - 1;
++  const o = roundF32Scratch[0]; // the single on x's other side
++  if (Math.abs(x - r) !== Math.abs(x - o)) return r;
++  return err > 0 === o > x ? o : r;
++}
++
+ /** F32 add/sub/mul/div with IEEE flag detection. */
+ export function f32add(fpscr: number, a: Float32, b: Float32, out: FpResult): void {
+   checkInput(a, fpscr, out);
+@@ -183,7 +202,13 @@ export function f32fma(
+   let product = a * b;
+   if (negateProduct) product = -product;
+   const signedAddend = negateAddend ? -addend : addend;
+-  const result = Math.fround(signedAddend + product);
++  // The sum in double precision is rounded once already; rounding that to single
++  // precision again could miss a tie the exact sum breaks. TwoSum gives the exact
++  // remainder, and roundF32 rounds the exact sum once.
++  const sum = signedAddend + product;
++  const bb = sum - signedAddend;
++  const err = signedAddend - (sum - bb) + (product - bb);
++  const result = roundF32(sum, err);
+   postProcess(result, signedAddend, product, fpscr, 'add', out);
+ }
+ 
+diff --git a/src/cortex-m33/fpu.spec.ts b/src/cortex-m33/fpu.spec.ts
+index 27533aa..e4b746a 100644
+--- a/src/cortex-m33/fpu.spec.ts
++++ b/src/cortex-m33/fpu.spec.ts
+@@ -149,6 +149,9 @@ describe('Cortex-M33 FPU (VFPv5-SP)', () => {
+ 
+   it('VMRS r0, FPSCR reads FPSCR', () => {
+     const { chip, core } = setup();
++    // (in an FP context already active: the first FP instruction of a new one takes FPSCR's
++    // modes from FPDSCR, as ARMv8-M's ExecuteFPCheck does)
++    core.regs.control |= 1 << 2; // CONTROL.FPCA
+     core.regs.fpscr = 0x12345678;
+     put32(chip, SRAM, 0xeef1, 0x0a10); // vmrs r0, fpscr
+     core.PC = SRAM;
+@@ -228,6 +231,59 @@ describe('Cortex-M33 FPU (VFPv5-SP)', () => {
+     expect(core.regs.s[10]).toBeCloseTo(3.0, 6);
+   });
+ 
++  it('a new FP context takes FPSCR modes from FPDSCR; a reset clears the lazy state', () => {
++    const { chip, core } = setup();
++    const st = (core as unknown as { ppb(): { fpccr: number; fpcar: number; fpdscr: number } }).ppb();
++    st.fpdscr = 0x03000000; // DN, FZ
++    core.regs.fpscr = 0x00c00000; // RMode: toward zero, from the code before
++    put32(chip, SRAM, 0xeef1, 0x0a10); // vmrs r0, fpscr
++    core.PC = SRAM;
++    core.executeInstruction();
++    expect(core.regs.r[0]).toBe(0x03000000);
++    expect(core.regs.control & (1 << 2)).toBeTruthy();
++    st.fpccr |= 1; // LSPACT: a frame reserved lazily
++    st.fpcar = SRAM + 0x100;
++    core.reset();
++    expect(st.fpccr).toBe(0xc0000000);
++    expect(st.fpcar).toBe(0);
++  });
++
++  it('VSTMDB r0!, {s16-s31} / VLDMIA r0!: an RTOS context switch, any base register', () => {
++    const { chip, core } = setup();
++    for (let i = 16; i < 32; i++) core.regs.sb[i] = 0x7fa00000 + i; // sNaN patterns: bit-exact
++    core.regs.r[0] = SRAM + 0x800;
++    put32(chip, SRAM, 0xed20, 0x8a10); // vstmdb r0!, {s16-s31}
++    put32(chip, SRAM + 4, 0xecb0, 0x8a10); // vldmia r0!, {s16-s31}
++    core.PC = SRAM;
++    core.executeInstruction();
++    expect(core.regs.r[0]).toBe(SRAM + 0x800 - 64);
++    expect(chip.readUint32(SRAM + 0x800 - 64)).toBe(0x7fa00010);
++    expect(chip.readUint32(SRAM + 0x800 - 4)).toBe(0x7fa0001f);
++    for (let i = 16; i < 32; i++) core.regs.sb[i] = 0;
++    core.executeInstruction();
++    expect(core.regs.r[0]).toBe(SRAM + 0x800);
++    expect(core.regs.sb[16]).toBe(0x7fa00010);
++    expect(core.regs.sb[31]).toBe(0x7fa0001f);
++  });
++
++  it('VSTMDB r2!, {d8-d9} and VLDMDB r1!, {s0-s1}', () => {
++    const { chip, core } = setup();
++    core.regs.sb[16] = 0x11111111;
++    core.regs.sb[19] = 0x44444444;
++    core.regs.r[2] = SRAM + 0x400;
++    core.regs.r[1] = SRAM + 0x400;
++    put32(chip, SRAM, 0xed22, 0x8b04); // vstmdb r2!, {d8-d9}
++    put32(chip, SRAM + 4, 0xed31, 0x0a02); // vldmdb r1!, {s0-s1}
++    core.PC = SRAM;
++    core.executeInstruction();
++    expect(core.regs.r[2]).toBe(SRAM + 0x400 - 16);
++    expect(chip.readUint32(SRAM + 0x400 - 16)).toBe(0x11111111);
++    expect(chip.readUint32(SRAM + 0x400 - 4)).toBe(0x44444444);
++    core.executeInstruction();
++    expect(core.regs.r[1]).toBe(SRAM + 0x400 - 8);
++    expect(core.regs.sb[0]).toBe(chip.readUint32(SRAM + 0x400 - 8));
++  });
++
+   it('VSTM r3!, {s0, s1} stores 2 S regs to arbitrary base', () => {
+     // vstmia r3, {s0, s1}: hw0=0xec80, hw1=0x0a02 (L=0, D=0, Vd=0, imm8=2)
+     const { chip, core } = setup();
+@@ -657,3 +713,144 @@ describe('Cortex-M33 FPU (VFPv5-SP)', () => {
+     });
+   });
+ });
++
++// Encodings from arm-none-eabi-as -mcpu=cortex-m33 -mfpu=fpv5-sp-d16.
++describe('Cortex-M33 FPU: bits, conversions and the ARMv8-M instructions pico-sdk uses', () => {
++  function run(chip: RP2350, core: RP2350['armCore0'], ...insns: [number, number][]) {
++    insns.forEach(([a, b], i) => put32(chip, SRAM + 4 * i, a, b));
++    core.PC = SRAM;
++    for (let i = 0; i < insns.length; i++) core.executeInstruction();
++  }
++
++  it('moves keep a signalling NaN pattern (VMOV, two singles, a double)', () => {
++    const { chip, core } = setup();
++    core.regs.r[0] = 0x7f800001;
++    core.regs.r[1] = 0xff812345;
++    run(chip, core, [0xee01, 0x0a90], [0xee11, 0x1a90]); // vmov s3, r0; vmov r1, s3
++    expect(core.regs.r[1] >>> 0).toBe(0x7f800001);
++    core.regs.r[1] = 0xff812345;
++    run(chip, core, [0xec41, 0x0a32], [0xec53, 0x2a32]); // vmov s5, s6, r0, r1; vmov r2, r3, s5, s6
++    expect([core.regs.sb[5], core.regs.sb[6]]).toEqual([0x7f800001, 0xff812345]);
++    expect([core.regs.r[2] >>> 0, core.regs.r[3] >>> 0]).toEqual([0x7f800001, 0xff812345]);
++    run(chip, core, [0xec41, 0x0b15], [0xec53, 0x2b15]); // vmov d5, r0, r1; vmov r2, r3, d5
++    expect([core.regs.sb[10], core.regs.sb[11]]).toEqual([0x7f800001, 0xff812345]);
++    expect([core.regs.r[2] >>> 0, core.regs.r[3] >>> 0]).toEqual([0x7f800001, 0xff812345]);
++  });
++
++  it('VCVT between float and fixed point: unsigned, 32 and 16 bits, both ways', () => {
++    const { chip, core } = setup();
++    core.regs.sb[0] = 0xc0000000;
++    run(chip, core, [0xeebb, 0x0ac0]); // vcvt.f32.u32 s0, s0, #32 (expf)
++    expect(core.regs.s[0]).toBe(0.75);
++    core.regs.s[0] = 2.75;
++    run(chip, core, [0xeebf, 0x0ac8]); // vcvt.u32.f32 s0, s0, #16
++    expect(core.regs.sb[0]).toBe(2.75 * 65536);
++    core.regs.s[0] = -1000;
++    run(chip, core, [0xeebe, 0x0a44]); // vcvt.s16.f32 s0, s0, #8: saturates, sign-extended
++    expect(core.regs.sb[0]).toBe(0xffff8000);
++  });
++
++  it('VMLA and VNMLS round the product before the add', () => {
++    const { chip, core } = setup();
++    core.regs.s[0] = 1;
++    core.regs.s[1] = 2;
++    core.regs.s[2] = 3;
++    run(chip, core, [0xee00, 0x0a81]); // vmla.f32 s0, s1, s2
++    expect(core.regs.s[0]).toBe(7);
++    run(chip, core, [0xee10, 0x0a81]); // vnmls.f32 s0, s1, s2: -s0 + s1*s2
++    expect(core.regs.s[0]).toBe(-1);
++  });
++
++  it('VFMA rounds once, where rounding the sum to double first would tie wrongly', () => {
++    const { chip, core } = setup();
++    // 1 + 2^-24 + 2^-60: a tie in double precision, rounds up to 1 + 2^-23 in single.
++    core.regs.s[0] = 1;
++    core.regs.s[1] = 1 + 2 ** -23;
++    core.regs.s[2] = 2 ** -24;
++    run(chip, core, [0xeea0, 0x0a81]); // vfma.f32 s0, s1, s2 = 1 + 2^-24 + 2^-47
++    expect(core.regs.s[0]).toBe(1 + 2 ** -23);
++  });
++
++  it('VRINTN, VRINTA, VCVTA and VMAXNM are not taken for VSEL', () => {
++    const { chip, core } = setup();
++    core.regs.s[1] = 2.5;
++    run(chip, core, [0xfeb9, 0x0a60]); // vrintn.f32 s0, s1
++    expect(core.regs.s[0]).toBe(2);
++    run(chip, core, [0xfeb8, 0x0a60]); // vrinta.f32 s0, s1
++    expect(core.regs.s[0]).toBe(3);
++    core.regs.s[1] = -2.5;
++    run(chip, core, [0xfebc, 0x0ae0]); // vcvta.s32.f32 s0, s1
++    expect(core.regs.sb[0] | 0).toBe(-3);
++    core.regs.s[1] = NaN;
++    core.regs.s[2] = 4;
++    run(chip, core, [0xfe80, 0x0a81]); // vmaxnm.f32 s0, s1, s2
++    expect(core.regs.s[0]).toBe(4);
++  });
++
++  it('VCVTR rounds by FPSCR.RMode', () => {
++    const { chip, core } = setup();
++    core.regs.s[1] = 2.5;
++    run(chip, core, [0xeebd, 0x0a60]); // vcvtr.s32.f32 s0, s1: nearest even
++    expect(core.regs.sb[0]).toBe(2);
++    core.regs.fpscr = 1 << 22; // towards +Inf
++    run(chip, core, [0xeebd, 0x0a60]);
++    expect(core.regs.sb[0]).toBe(3);
++  });
++
++  it('an FP instruction makes the FP context active, and an interrupt handler using the FPU leaves the interrupted code its registers', () => {
++    const { chip, core } = setup();
++    chip.writeUint32(SRAM + 16 * 4, SRAM + 0x200); // IRQ 0 handler
++    chip.writeUint32(0xe000e100, 1); // ISER0
++    put32(chip, SRAM + 0x100, 0xee30, 0x0a20); // vadd.f32 s0, s0, s1
++    chip.writeUint16(SRAM + 0x104, 0xbf00); // nop
++    put32(chip, SRAM + 0x200, 0xee00, 0x0a10); // vmov s0, r0 (handler clobbers s0)
++    chip.writeUint16(SRAM + 0x204, 0x4770); // bx lr
++    core.PC = SRAM + 0x100;
++    core.regs.sp = SRAM + 0x1000;
++    core.regs.msp = SRAM + 0x1000;
++    core.regs.s[0] = 1;
++    core.regs.s[1] = 2;
++    core.regs.r[0] = 0x42c60000; // 99.0
++    core.executeInstruction(); // vadd: s0 = 3, CONTROL.FPCA set (FPCCR.ASPEN)
++    expect(core.regs.control & 4).toBe(4);
++    chip.writeUint32(0xe000e200, 1); // pend IRQ 0
++    core.executeInstruction(); // entry: FP frame reserved (lazy)
++    core.executeInstruction(); // vmov s0, r0: the reserved frame is written first
++    expect(core.regs.s[0]).toBe(99);
++    core.executeInstruction(); // bx lr: return, FP frame restored
++    expect(core.regs.s[0]).toBe(3);
++  });
++});
++
++describe('Cortex-M33 lazy FP stacking with nested exceptions', () => {
++  it('an exception nested in a handler that ran no FP instruction returns while the lazy frame is pending', () => {
++    const { chip, core } = setup();
++    chip.writeUint32(SRAM + 16 * 4, SRAM + 0x200); // IRQ 0 handler (low priority)
++    chip.writeUint32(SRAM + 17 * 4, SRAM + 0x300); // IRQ 1 handler (high priority)
++    chip.writeUint32(0xe000e100, 0x3); // ISER0: IRQ 0, 1
++    chip.writeUint32(0xe000e400, 0x00004080); // IPR0: IRQ 0 at 0x80, IRQ 1 at 0x40
++    put32(chip, SRAM + 0x100, 0xee30, 0x0a20); // vadd.f32 s0, s0, s1 (FP context active)
++    chip.writeUint16(SRAM + 0x104, 0xbf00);
++    chip.writeUint16(SRAM + 0x200, 0xbf00); // IRQ 0: nop (no FP), nop, bx lr
++    chip.writeUint16(SRAM + 0x202, 0xbf00);
++    chip.writeUint16(SRAM + 0x204, 0x4770);
++    chip.writeUint16(SRAM + 0x300, 0x4770); // IRQ 1: bx lr
++    core.PC = SRAM + 0x100;
++    core.regs.sp = SRAM + 0x1000;
++    core.regs.msp = SRAM + 0x1000;
++    core.regs.s[0] = 1;
++    core.regs.s[1] = 2;
++    core.executeInstruction(); // vadd: s0 = 3
++    chip.writeUint32(0xe000e200, 0x1); // pend IRQ 0
++    core.executeInstruction(); // entry: FP frame reserved, LSPACT
++    core.executeInstruction(); // IRQ 0: nop
++    chip.writeUint32(0xe000e200, 0x2); // pend IRQ 1: preempts, no FP frame of its own
++    core.executeInstruction(); // entry of IRQ 1
++    core.executeInstruction(); // IRQ 1: bx lr — no INVPC fault
++    expect(core.ppb().cfsr & (1 << 17)).toBe(0);
++    for (let i = 0; i < 3; i++) core.executeInstruction(); // IRQ 0: nop, bx lr; back in thread
++    expect(core.ppb().cfsr).toBe(0);
++    expect(core.regs.s[0]).toBe(3);
++    expect(core.PC >>> 0).toBeGreaterThanOrEqual(SRAM + 0x104);
++  });
++});
+diff --git a/src/cortex-m33/registers.ts b/src/cortex-m33/registers.ts
+index 3e05dff..880180a 100644
+--- a/src/cortex-m33/registers.ts
++++ b/src/cortex-m33/registers.ts
+@@ -53,6 +53,10 @@ export class M33Registers {
+   control_ns = 0;
+   /** FPU single-precision registers S0-S31 (when CP10/11 enabled). */
+   readonly s = new Float32Array(32);
++  /** The same registers as raw bits. Every move (VMOV, VLDR/VSTR, stacking, ...) goes
++   * through these: through a JS number, a signalling NaN's bit pattern would be quieted,
++   * and such patterns are common in integer data and in the halves of doubles. */
++  readonly sb = new Uint32Array(this.s.buffer);
+   /** FP status/control register. */
+   fpscr = 0;
+ 
+@@ -80,7 +84,7 @@ export class M33Registers {
+     this.basepri_ns = s.i32(this.basepri_ns);
+     this.faultmask_ns = s.i32(this.faultmask_ns);
+     this.control_ns = s.i32(this.control_ns);
+-    s.f32array(this.s, 32);
++    s.u32array(this.sb, 32);
+     this.fpscr = s.i32(this.fpscr);
+   }
+ 
+diff --git a/src/cortex-m33/thumb16.spec.ts b/src/cortex-m33/thumb16.spec.ts
+index 6ae55a8..a7d7872 100644
+--- a/src/cortex-m33/thumb16.spec.ts
++++ b/src/cortex-m33/thumb16.spec.ts
+@@ -500,3 +500,15 @@ describe('Cortex-M33 Thumb-16 instruction execution', () => {
+     });
+   });
+ });
++
++describe('Cortex-M33 BLX (register)', () => {
++  it('blx lr branches to the old LR and links past itself', () => {
++    // pico-sdk's DCP state save (double_aeabi_dcp.S: generic_save_state) returns with blx lr.
++    const { chip, core } = setup();
++    put16(chip, SRAM, 0x47f0); // blx lr
++    core.regs.lr = (SRAM + 0x41) >>> 0;
++    core.executeInstruction();
++    expect(core.regs.pc >>> 0).toBe(SRAM + 0x40);
++    expect(core.regs.lr >>> 0).toBe(SRAM + 3);
++  });
++});
+diff --git a/src/cortex-m33/thumb32.spec.ts b/src/cortex-m33/thumb32.spec.ts
+index f185a6e..4427816 100644
+--- a/src/cortex-m33/thumb32.spec.ts
++++ b/src/cortex-m33/thumb32.spec.ts
+@@ -151,12 +151,12 @@ describe('Cortex-M33 Thumb-32 instructions', () => {
+       expect(r.r0).toBe(0);
+     });
+     it('SDIV r0, r1, r2', () => {
+-      // SDIV: 11111 01 1001 Rn | 1111 Rd Rm → fb91 f002.
+-      const r = step32(0xfb91, 0xf002, { r1: -20 >>> 0, r2: 4 });
++      // SDIV: 11111 01 1001 Rn | 1111 Rd 1111 Rm → fb91 f0f2 (arm-none-eabi-as).
++      const r = step32(0xfb91, 0xf0f2, { r1: -20 >>> 0, r2: 4 });
+       expect(r.r0).toBe(-5 >>> 0);
+     });
+     it('SDIV by zero returns 0', () => {
+-      const r = step32(0xfb91, 0xf002, { r1: -20 >>> 0, r2: 0 });
++      const r = step32(0xfb91, 0xf0f2, { r1: -20 >>> 0, r2: 0 });
+       expect(r.r0).toBe(0);
+     });
+     it('SMULL r0, r1, r2, r3', () => {
+@@ -1258,3 +1258,29 @@ describe('Cortex-M33 Thumb-32 instructions', () => {
+     });
+   });
+ });
++
++describe('Cortex-M33 long multiplies pico-sdk uses (arm-none-eabi-as encodings)', () => {
++  function exec(hw0: number, hw1: number, regs: Record<number, number>) {
++    const { chip, core } = setup();
++    for (const [r, v] of Object.entries(regs)) core.regs.r[Number(r)] = v >>> 0;
++    putInsn32(chip, SRAM, hw0, hw1);
++    core.executeInstruction();
++    return core.regs.r;
++  }
++
++  it('UMAAL adds both accumulator words to the product (not UMLAL)', () => {
++    // umaal r0, r1, r8, r9: (2^32-1)^2 + 2(2^32-1) = 2^64 - 1
++    const r = exec(0xfbe8, 0x0169, { 0: 0xffffffff, 1: 0xffffffff, 8: 0xffffffff, 9: 0xffffffff });
++    expect([r[0] >>> 0, r[1] >>> 0]).toEqual([0xffffffff, 0xffffffff]);
++    const s = exec(0xfbe8, 0x0169, { 0: 5, 1: 7, 8: 3, 9: 4 });
++    expect([s[0] >>> 0, s[1] >>> 0]).toEqual([24, 0]);
++  });
++
++  it('SMMLSR is the rounded high word of Ra:0 - Rn*Rm', () => {
++    // smmlsr r2, r2, r1, r2 (pico_double's sqrt)
++    const rn = 0x7fffffff;
++    const rm = 0x40000001;
++    const want = Number((((BigInt(rn) << 32n) - BigInt(rn) * BigInt(rm) + (1n << 31n)) >> 32n) & 0xffffffffn);
++    expect(exec(0xfb62, 0x2211, { 1: rm, 2: rn })[2] >>> 0).toBe(want);
++  });
++});
+diff --git a/src/index.ts b/src/index.ts
+index 275a44f..01e0642 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -4,6 +4,7 @@ export { GPIOPin, GPIOPinState } from './gpio-pin';
+ export { BasePeripheral, Peripheral } from './peripherals/peripheral';
+ export { RPI2C, I2CSpeed, I2CMode } from './peripherals/i2c';
+ export { RPUSBController } from './peripherals/usb';
++export { Cyw43, type Cyw43Network } from './peripherals/cyw43';
+ export { RP2040, RP2040Options } from './rp2040';
+ export { RP2350, CoreArch, RP2350Options } from './rp2350';
+ export { type ClockListener } from './rpchip';
+diff --git a/src/peripherals/adc.ts b/src/peripherals/adc.ts
+index 6cee8c7..453aac6 100644
+--- a/src/peripherals/adc.ts
++++ b/src/peripherals/adc.ts
+@@ -166,7 +166,7 @@ export class RPADC<ChipType extends IRPChip = IRPChip>
+ 
+   private set activeChannel(channel: number) {
+     this.cs &= ~(CS_AINSEL_MASK << CS_AINSEL_SHIFT);
+-    this.cs |= (channel & CS_AINSEL_SHIFT) << CS_AINSEL_SHIFT;
++    this.cs |= (channel & CS_AINSEL_MASK) << CS_AINSEL_SHIFT;
+   }
+ 
+   constructor(
+diff --git a/src/peripherals/adc_rp2350.spec.ts b/src/peripherals/adc_rp2350.spec.ts
+new file mode 100644
+index 0000000..9875a30
+--- /dev/null
++++ b/src/peripherals/adc_rp2350.spec.ts
+@@ -0,0 +1,17 @@
++import { describe, expect, it } from 'vitest';
++import { RP2350 } from '../rp2350';
++
++const ADC = 0x400a0000; // RP2350 ADC_BASE: CS at 0x00, RESULT at 0x04
++
++describe('RP2350 ADC round robin', () => {
++  it('moves AINSEL to the next channel RROBIN selects, after a conversion', () => {
++    const mcu = new RP2350({ coreArch: 'arm' });
++    mcu.adc.channelValues[1] = 200;
++    mcu.adc.channelValues[2] = 300;
++    // EN, START_ONCE, AINSEL 1, RROBIN channels 1 and 2
++    mcu.writeUint32(ADC, 1 | 4 | (1 << 12) | (0b110 << 16));
++    for (let i = 0; i < 10; i++) mcu.clock.tick(1000);
++    expect(mcu.readUint32(ADC + 4)).toBe(200);
++    expect((mcu.readUint32(ADC) >> 12) & 7).toBe(2);
++  });
++});
+diff --git a/src/peripherals/cyw43.spec.ts b/src/peripherals/cyw43.spec.ts
+new file mode 100644
+index 0000000..8c4065c
+--- /dev/null
++++ b/src/peripherals/cyw43.spec.ts
+@@ -0,0 +1,160 @@
++import { describe, expect, it } from 'vitest';
++import { RP2350 } from '../rp2350';
++import { ConsoleLogger, LogLevel } from '../utils/logging';
++import { DREQChannel2350 } from './dma_rp2350';
++
++// PIO0, state machine 0, as the cyw43-driver's gSPI program would claim it.
++const PIO0 = 0x50200000;
++const CTRL = 0x000;
++const FSTAT = 0x004;
++const FDEBUG = 0x008;
++const TXF0 = 0x010;
++const RXF0 = 0x020;
++const SM0_PINCTRL = 0x0dc;
++const FSTAT_RXEMPTY0 = 1 << 8;
++const FDEBUG_TXSTALL0 = 1 << 24;
++
++const bswap32 = (x: number) =>
++  (((x & 0xff) << 24) | ((x & 0xff00) << 8) | ((x >>> 8) & 0xff00) | (x >>> 24)) >>> 0;
++const rev16 = (x: number) => (((x & 0xff00ff00) >>> 8) | ((x & 0x00ff00ff) << 8)) >>> 0;
++const makeCmd = (write: boolean, fn: number, addr: number, size: number) =>
++  ((write ? 1 << 31 : 0) | (1 << 30) | (fn << 28) | ((addr & 0x1ffff) << 11) | size) >>> 0;
++
++describe('CYW43 gSPI over PIO', () => {
++  it('answers the FEEDBEAD handshake, then switches to 32-bit words', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    chip.logger = new ConsoleLogger(LogLevel.Error, true);
++    const pio = (offset: number) => chip.readUint32(PIO0 + offset);
++    // One transfer as cyw43_spi_transfer() makes it: restart, X/Y bit counts, then the
++    // DMA's words (it byte-swaps: TXF = bswap32(memory word)).
++    const transfer = (words: number[]) => {
++      chip.writeUint32(PIO0 + CTRL, 1 << 4);
++      chip.writeUint32(PIO0 + TXF0, 31);
++      chip.writeUint32(PIO0 + TXF0, 31);
++      for (const word of words) {
++        chip.writeUint32(PIO0 + TXF0, bswap32(word));
++      }
++    };
++
++    chip.writeUint32(PIO0 + SM0_PINCTRL, 29 << 10); // sideset base = WL_CLK
++    expect([chip.cyw43.pioNum, chip.cyw43.smNum]).toEqual([0, 0]);
++    expect(chip.pioActiveSmCount).toBe(0);
++
++    // read_reg_u32_swap(SPI_READ_TEST_REGISTER): 16-bit word mode, so SWAP32 both ways.
++    transfer([rev16(makeCmd(false, 0, 0x14, 4))]);
++    expect(pio(FSTAT) & FSTAT_RXEMPTY0).toBe(0);
++    expect(chip.dma.dreq[DREQChannel2350.DREQ_PIO0_RX0]).toBe(true);
++    expect(rev16(bswap32(pio(RXF0)))).toBe(0xfeedbead);
++    expect(pio(FSTAT) & FSTAT_RXEMPTY0).toBe(FSTAT_RXEMPTY0);
++    expect(chip.dma.dreq[DREQChannel2350.DREQ_PIO0_RX0]).toBe(false);
++
++    // write_reg_u32_swap(SPI_BUS_CONTROL, ...): the second and last swapped command.
++    transfer([rev16(makeCmd(true, 0, 0x00, 4)), rev16(0x000204b3)]);
++    expect(pio(FDEBUG) & FDEBUG_TXSTALL0).toBe(FDEBUG_TXSTALL0);
++
++    // Plain words from here on: the chip id over the backplane, after 4 words of padding.
++    transfer([makeCmd(true, 1, 0x1000c, 1), 0x18]); // backplane window 0x18000000
++    transfer([makeCmd(false, 1, 0x8000, 4)]);
++    const words = [0, 0, 0, 0, 0].map(() => bswap32(pio(RXF0)));
++    expect(words).toEqual([0, 0, 0, 0, 0x00a9a6a7]);
++  });
++
++  // (white-box: the model's own SDPCM side, without the gSPI transfers that carry it)
++  type Inside = {
++    wlanTxBuf: Uint8Array;
++    wlanTxOffset: number;
++    wlanTxComplete(): void;
++    backplaneWrite(addr: number, val: number): void;
++    rxCount: number;
++    rxFrames: Uint8Array[];
++    rxLens: Int32Array;
++    connected: boolean;
++    joinedSsid: Uint8Array;
++    joinedSsidLen: number;
++    connectPendingId: number;
++  };
++  const inside = (chip: RP2350) => chip.cyw43 as unknown as Inside;
++  // a frame from the driver: SDPCM header (size, ~size, seq, channel, header length), then `rest`
++  const fromDriver = (c: Inside, seq: number, channel: number, rest: number[]) => {
++    const b = [...new Array(12).fill(0), ...rest];
++    b[0] = b.length & 0xff;
++    b[1] = b.length >>> 8;
++    b[2] = ~b.length & 0xff;
++    b[3] = (~b.length >>> 8) & 0xff;
++    b[4] = seq;
++    b[5] = channel;
++    b[7] = 12;
++    c.wlanTxBuf.set(b);
++    c.wlanTxOffset = b.length;
++    c.wlanTxComplete();
++  };
++
++  it('gives new credit unasked while the driver sends frames nothing answers', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    const eth = new Array(6 + 60).fill(0); // BDC header (4) + pad (2), then an Ethernet frame
++    for (let seq = 0; seq <= 16; seq++) fromDriver(c, seq, 2, eth);
++    // (at seq 0 the credit is 0: given up to 20; at seq 16, 4 before it runs out, up to 36)
++    expect(c.rxCount).toBe(2);
++    expect(c.rxLens[1]).toBe(12);
++    expect(c.rxFrames[1][9]).toBe(36);
++  });
++
++  it('gives no credit with a frame it drops (the queue full): the next credit packet still comes', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    c.connected = true;
++    for (let i = 0; i < 27; i++) chip.cyw43.receiveFrame(new Uint8Array(60)); // credit 20 each
++    const eth = new Array(6 + 60).fill(0);
++    for (let seq = 1; seq <= 5; seq++) fromDriver(c, seq, 2, eth);
++    chip.cyw43.receiveFrame(new Uint8Array(60)); // dropped: would have said credit 25
++    for (let seq = 6; seq <= 16; seq++) fromDriver(c, seq, 2, eth);
++    // (the credit given stays 20: at seq 16 a credit packet goes out, up to 36)
++    expect(c.rxFrames[c.rxCount - 1][9]).toBe(36);
++  });
++
++  it('refuses frames longer than the driver takes, and drops the head frame when the driver says so', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    c.connected = true;
++    chip.cyw43.receiveFrame(new Uint8Array(1520));
++    expect(c.rxCount).toBe(0);
++    chip.cyw43.receiveFrame(new Uint8Array(1514));
++    expect(c.rxCount).toBe(1);
++    c.backplaneWrite(0x1000d, 1); // SPI_FRAME_CONTROL: frame terminate
++    expect(c.rxCount).toBe(0);
++  });
++
++  it('keeps room for ioctl responses when Ethernet frames fill the queue', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    c.connected = true;
++    for (let i = 0; i < 40; i++) chip.cyw43.receiveFrame(new Uint8Array(60));
++    expect(c.rxCount).toBe(27);
++    fromDriver(c, 0, 0, [...new Array(16).fill(0)]); // an ioctl: answered all the same
++    expect(c.rxCount).toBeGreaterThan(27);
++  });
++
++  it('joins with a BSSID through the "join" iovar', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    const cdc = new Array(16).fill(0);
++    cdc[0] = 263 & 0xff; // WLC_SET_VAR
++    cdc[1] = 263 >>> 8;
++    cdc[8] = 0x02; // set
++    cdc[10] = 7; // id 7
++    const payload = [...Buffer.from('join\0'), 4, 0, 0, 0, ...Buffer.from('labs'), ...new Array(28 + 20 + 14).fill(0)];
++    fromDriver(c, 0, 0, [...cdc, ...payload]);
++    expect(Buffer.from(c.joinedSsid.subarray(0, c.joinedSsidLen)).toString()).toBe('labs');
++    expect(c.connectPendingId).toBe(7);
++  });
++
++  it('leaves GPIO24 alone on a board without the chip (a Pico 2: VBUS sense)', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    chip.gpio[24].setInputValue(true);
++    chip.gpio[23].setInputValue(false); // (as the SMPS pin driven low would: WL_REG_ON on a Pico 2 W)
++    chip.cyw43.powerOff();
++    expect((chip.gpio[24] as unknown as { rawInputValue: boolean }).rawInputValue).toBe(true); // (the level the host set: inputValue also needs the pad's IE)
++  });
++});
++
+diff --git a/src/peripherals/cyw43.ts b/src/peripherals/cyw43.ts
+new file mode 100644
+index 0000000..a6a2818
+--- /dev/null
++++ b/src/peripherals/cyw43.ts
+@@ -0,0 +1,1117 @@
++// CYW43439 WLAN model for the Pico (2) W: the gSPI bus as the cyw43-driver drives it over
++// PIO + DMA, the backplane registers its bring-up polls, and SDPCM control/event/data
++// channels with just enough firmware behaviour (ioctls, escan, join events) for an
++// unmodified driver to scan, join and pass Ethernet frames.
++//
++// Port of the WLAN part of pico-emulator's src/cyw43.c (MIT). Left out: Bluetooth, soft-AP,
++// TAP/vnet, fake ICMP/IPv6 ND, tracing. The PIO glue lives in pio.ts (see `cyw43` there):
++// for the state machine whose sideset base is GPIO 29 (WL_CLK) the PIO serves TXF writes,
++// RXF reads, FSTAT and FDEBUG from this model and does not run the program.
++
++import { GPIOPinState } from '../gpio-pin';
++import { IRPChip } from '../rpchip';
++import { SaveStateStream } from '../utils/save-state';
++import { RPPIO } from './pio';
++
++export interface Cyw43Network {
++  /** An Ethernet frame the firmware sends. Only valid during the call. */
++  onFrame(frame: Uint8Array): void;
++}
++
++const WL_REG_ON = 23;
++const WL_HOST_WAKE = 24;
++const WL_CLK = 29;
++
++const FUNC_BUS = 0;
++const FUNC_BACKPLANE = 1;
++const FUNC_WLAN = 2;
++
++const CHIP_ID = 0x00a9a6a7;
++const HT_AVAIL = 0x80;
++const ALP_AVAIL = 0x40;
++const AIRC_RESET = 0x01;
++const BP_CHIPCLKCSR = 0x1000e;
++const BP_F2_WATERMARK = 0x10008;
++const BP_SLEEPCSR = 0x1001f;
++const WLAN_RESETCTRL = 0x18103800;
++const WLAN_IOCTRL = 0x18103408;
++const SOCRAM_RESETCTRL = 0x18104800;
++const SOCRAM_IOCTRL = 0x18104408;
++
++const BUS_INT_F2_PKT_AVAIL = 0x20;
++const STATUS_F2_RX_READY = 0x20;
++const STATUS_F2_PKT_AVAILABLE = 0x100;
++const STATUS_F2_PKT_LEN_SHIFT = 9;
++
++const CONTROL_CHANNEL = 0;
++const EVENT_CHANNEL = 1;
++const DATA_CHANNEL = 2;
++
++const WLC_DOWN = 3;
++const WLC_GET_BSSID = 23;
++const WLC_GET_SSID = 25;
++const WLC_SET_SSID = 26;
++const WLC_DISASSOC = 52;
++const WLC_SET_WPA_AUTH = 165;
++const WLC_GET_VAR = 262;
++const WLC_SET_VAR = 263;
++
++const EV_SET_SSID = 0;
++const EV_AUTH = 3;
++const EV_LINK = 16;
++const EV_PSK_SUP = 46;
++const EV_ESCAN_RESULT = 69;
++const STATUS_SUCCESS = 0;
++const STATUS_PARTIAL = 8;
++const SUP_KEYED = 6;
++
++const MAX_FRAME = 2048;
++const RX_QUEUE = 32; // as in C, one slot stays free: at most 31 frames queued
++// Ethernet frames take at most this many slots, the rest stay free for ioctl responses and events:
++// a fast inbound stream would else drop the response a driver's ioctl waits for.
++const RX_DATA_SLOTS = RX_QUEUE - 5;
++// The most a frame to the driver may have (SDPCM + BDC + Ethernet): one longer is refused by it
++// (cyw43_ll.c: bytes pending over LINK_MTU - overhead), and would block the queue's head.
++const MAX_PENDING = 1536;
++const RESP_WORDS = 512;
++const BACKPLANE_PAD_WORDS = 4; // CYW43_BACKPLANE_READ_PAD_LEN_BYTES / 4
++
++const PHASE_IDLE = 0;
++const PHASE_WRITE = 1;
++const PHASE_READ = 2;
++
++const DEFAULT_MAC = [0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe];
++const FAKE_BSSID = [0x02, 0xca, 0xfe, 0xba, 0xbe, 0x01];
++const FAKE_GW_MAC = [0x02, 0x12, 0x34, 0x56, 0x78, 0x01];
++const GW_IP = [192, 168, 4, 1];
++const CLIENT_IP = [192, 168, 4, 2];
++const SUBNET = [255, 255, 255, 0];
++const LEASE_TIME = [0, 0, 14, 16]; // 3600 s
++// Minimal RSN IE (WPA2-PSK, CCMP) for the secured scan result.
++const RSN_IE = [
++  0x30, 0x14, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04, 0x01, 0x00,
++  0x00, 0x0f, 0xac, 0x02, 0x00, 0x00,
++];
++const VERSION = 'wl0: rp2350js CYW43 model\n';
++
++// Frames are built here, then copied into the RX queue. Module-level: scratch, not state.
++const scratch = new Uint8Array(MAX_FRAME);
++
++function bswap32(x: number) {
++  return (((x & 0xff) << 24) | ((x & 0xff00) << 8) | ((x >>> 8) & 0xff00) | (x >>> 24)) >>> 0;
++}
++
++function rev16(x: number) {
++  return (((x & 0xff00ff00) >>> 8) | ((x & 0x00ff00ff) << 8)) >>> 0;
++}
++
++// TXF word back to the driver's make_cmd() value: TXF = bswap32(cmd) normally, and
++// bswap32(rev16(cmd)) for the first two (16-bit word mode) commands after power-up.
++function decodeTxf(val: number, isSwap: boolean) {
++  const b = bswap32(val);
++  return isSwap ? rev16(b) : b;
++}
++
++// What to put in RXF so the driver sees `expected` after its DMA bswap (and SWAP32).
++function encodeResp(expected: number, isSwap: boolean) {
++  return isSwap ? bswap32(rev16(expected)) : bswap32(expected);
++}
++
++function le32(b: Uint8Array, o: number) {
++  return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
++}
++
++function put32le(b: Uint8Array, o: number, v: number) {
++  b[o] = v & 0xff;
++  b[o + 1] = (v >>> 8) & 0xff;
++  b[o + 2] = (v >>> 16) & 0xff;
++  b[o + 3] = (v >>> 24) & 0xff;
++}
++
++function put32be(b: Uint8Array, o: number, v: number) {
++  b[o] = (v >>> 24) & 0xff;
++  b[o + 1] = (v >>> 16) & 0xff;
++  b[o + 2] = (v >>> 8) & 0xff;
++  b[o + 3] = v & 0xff;
++}
++
++function putBytes(b: Uint8Array, o: number, src: ArrayLike<number>, len: number) {
++  for (let i = 0; i < len; i++) {
++    b[o + i] = src[i];
++  }
++}
++
++function ipChecksum(b: Uint8Array, o: number, len: number) {
++  let sum = 0;
++  for (let i = 0; i < len; i += 2) {
++    sum += (b[o + i] << 8) | b[o + i + 1];
++  }
++  while (sum >>> 16) {
++    sum = (sum & 0xffff) + (sum >>> 16);
++  }
++  return ~sum & 0xffff;
++}
++
++// The NUL-terminated iovar name at the start of an ioctl payload equals `name`.
++function isIovar(b: Uint8Array, o: number, len: number, name: string) {
++  if (len <= name.length || b[o + name.length] !== 0) {
++    return false;
++  }
++  for (let i = 0; i < name.length; i++) {
++    if (b[o + i] !== name.charCodeAt(i)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++export class Cyw43 {
++  /** Receives the Ethernet frames the firmware sends (those the fake DHCP/ARP don't answer). */
++  network: Cyw43Network | null = null;
++  /** The one access point a scan reports (WPA2, any key is accepted). */
++  ssid = 'fabelica';
++  macAddress = new Uint8Array(DEFAULT_MAC);
++  /** Answer DHCP (192.168.4.2/24, gateway .1) and ARP for .1 inside the model. */
++  fakeDhcp = true;
++
++  // PIO state machine running the gSPI program, found by its sideset base (WL_CLK).
++  pioNum = -1;
++  smNum = -1;
++
++  // gSPI transfer state
++  private phase = PHASE_IDLE;
++  private cmdFunction = 0;
++  private cmdAddress = 0;
++  private cmdSize = 0;
++  private cmdIsSwap = false;
++  private wordsRemaining = 0;
++  private preDmaSkip = 0;
++  private initSwapRemaining = 2;
++  private readonly respBuf = new Uint32Array(RESP_WORDS);
++  private respCount = 0;
++  private respIdx = 0;
++
++  // Bus (function 0) and backplane (function 1) registers
++  private busCtrl = 0;
++  private busInt = 0;
++  private busIntMask = 0;
++  private busTestReg = 0;
++  private bpWindow = 0;
++  private chipClkCsr = HT_AVAIL | ALP_AVAIL;
++  private sleepCsr = 0x03;
++  private f2Watermark = 0;
++  private wlanResetCtrl = AIRC_RESET;
++  private wlanIoCtrl = 0;
++  private socramResetCtrl = AIRC_RESET;
++  private socramIoCtrl = 0;
++
++  // WLAN TX accumulation (host -> chip)
++  private readonly wlanTxBuf = new Uint8Array(MAX_FRAME);
++  private wlanTxOffset = 0;
++
++  // RX queue (chip -> host): slot 0 is the head. Slots are allocated on first use.
++  private readonly rxFrames: Uint8Array[] = new Array(RX_QUEUE);
++  private readonly rxLens = new Int32Array(RX_QUEUE);
++  private rxCount = 0;
++
++  // SDPCM / firmware state
++  private txSeq = 0;
++  private lastFwSeq = 0;
++  // the bus data credit last given (the firmware may send up to that sequence number)
++  private creditGiven = 0;
++  private connected = false;
++  // ioctl id of the WLC_SET_SSID whose response, once read, queues the join events (-1):
++  // the driver sets its join state to ACTIVE right after that response, and would wipe
++  // event bits that arrived earlier.
++  private connectPendingId = -1;
++  private lastWpaAuth = 0;
++  private readonly joinedSsid = new Uint8Array(32);
++  private joinedSsidLen = 0;
++
++  constructor(private readonly rpchip: IRPChip) {
++    for (const pio of rpchip.pio) {
++      pio.cyw43 = this;
++    }
++    // WL_REG_ON low powers the chip off: the driver toggles it on every init.
++    rpchip.gpio[WL_REG_ON].addListener((state: GPIOPinState) => {
++      if (state === GPIOPinState.Low) {
++        this.powerOff();
++      }
++    });
++  }
++
++  /** Queues an Ethernet frame for the firmware. Dropped while not joined or the queue is full. */
++  receiveFrame(frame: Uint8Array) {
++    if (this.connected) {
++      this.queueData(frame, frame.length);
++    }
++  }
++
++  /** Chip-side state back to power-on. The PIO wiring (pioNum/smNum) is the host's and stays. */
++  powerOff() {
++    this.phase = PHASE_IDLE;
++    this.wordsRemaining = 0;
++    this.preDmaSkip = 0;
++    this.initSwapRemaining = 2;
++    this.cmdIsSwap = false;
++    this.respCount = 0;
++    this.respIdx = 0;
++    this.busCtrl = 0;
++    this.busInt = 0;
++    this.busIntMask = 0;
++    this.busTestReg = 0;
++    this.bpWindow = 0;
++    this.chipClkCsr = HT_AVAIL | ALP_AVAIL;
++    this.sleepCsr = 0x03;
++    this.f2Watermark = 0;
++    this.wlanResetCtrl = AIRC_RESET;
++    this.wlanIoCtrl = 0;
++    this.socramResetCtrl = AIRC_RESET;
++    this.socramIoCtrl = 0;
++    this.wlanTxOffset = 0;
++    this.rxCount = 0;
++    this.txSeq = 0;
++    this.lastFwSeq = 0;
++    this.creditGiven = 0;
++    this.connected = false;
++    this.connectPendingId = -1;
++    this.lastWpaAuth = 0;
++    this.joinedSsidLen = 0;
++    this.updateRxDreq();
++    this.updateHostWake();
++  }
++
++  /* ---------------------------------------------------------------- */
++  /* PIO glue (called by RPPIO for the detected state machine)        */
++  /* ---------------------------------------------------------------- */
++
++  /** A PINCTRL write: the state machine whose sideset base is WL_CLK runs the gSPI program. */
++  pinctrlWritten(pio: RPPIO, sm: number, value: number) {
++    const isClk = ((value >>> 10) & 0x1f) + pio.gpiobase === WL_CLK;
++    if (isClk && (this.pioNum !== pio.index || this.smNum !== sm)) {
++      this.pioNum = pio.index;
++      this.smNum = sm;
++      this.rpchip.updatePioActiveLists();
++    }
++  }
++
++  get rxReady() {
++    return this.phase === PHASE_READ && this.respIdx < this.respCount;
++  }
++
++  get idle() {
++    return this.phase === PHASE_IDLE;
++  }
++
++  /** SM restart: the driver restarts the SM, then puts the X/Y bit counts, before every transfer. */
++  smRestart() {
++    this.preDmaSkip = 2;
++    this.phase = PHASE_IDLE;
++    this.wordsRemaining = 0;
++    this.respCount = 0;
++    this.respIdx = 0;
++    this.updateRxDreq();
++    this.updateHostWake();
++  }
++
++  txWrite(val: number) {
++    if (this.preDmaSkip > 0) {
++      this.preDmaSkip--;
++      return;
++    }
++    switch (this.phase) {
++      case PHASE_IDLE:
++        this.startCommand(val);
++        break;
++      case PHASE_WRITE: {
++        const decoded = decodeTxf(val, this.cmdIsSwap);
++        switch (this.cmdFunction) {
++          case FUNC_BUS:
++            this.busWrite(this.cmdAddress, decoded);
++            break;
++          case FUNC_BACKPLANE:
++            this.backplaneWrite(this.cmdAddress, decoded);
++            break;
++          case FUNC_WLAN:
++            if (this.wlanTxOffset + 4 <= MAX_FRAME) {
++              put32le(this.wlanTxBuf, this.wlanTxOffset, decoded);
++              this.wlanTxOffset += 4;
++            }
++            break;
++        }
++        this.cmdAddress += 4;
++        if (--this.wordsRemaining <= 0) {
++          if (this.cmdFunction === FUNC_WLAN) {
++            this.wlanTxComplete();
++          }
++          this.phase = PHASE_IDLE;
++          this.updateHostWake();
++        }
++        break;
++      }
++      case PHASE_READ:
++        this.phase = PHASE_IDLE;
++        this.updateRxDreq();
++        this.txWrite(val);
++        break;
++    }
++  }
++
++  rxRead() {
++    if (!this.rxReady) {
++      return 0;
++    }
++    const val = this.respBuf[this.respIdx++];
++    if (this.respIdx >= this.respCount) {
++      this.phase = PHASE_IDLE;
++      this.updateRxDreq();
++      this.updateHostWake();
++    }
++    return val;
++  }
++
++  private startCommand(val: number) {
++    this.cmdIsSwap = this.initSwapRemaining > 0;
++    if (this.cmdIsSwap) {
++      this.initSwapRemaining--;
++    }
++    const cmd = decodeTxf(val, this.cmdIsSwap);
++    this.cmdFunction = (cmd >>> 28) & 0x3;
++    this.cmdAddress = (cmd >>> 11) & 0x1ffff;
++    this.cmdSize = cmd & 0x7ff;
++    if (cmd >>> 31) {
++      this.phase = PHASE_WRITE;
++      this.wordsRemaining = Math.max(1, (this.cmdSize + 3) >>> 2);
++      if (this.cmdFunction === FUNC_WLAN) {
++        this.wlanTxOffset = 0;
++      }
++      return;
++    }
++
++    const { respBuf, cmdIsSwap } = this;
++    const words = Math.min(Math.max(1, (this.cmdSize + 3) >>> 2), RESP_WORDS);
++    respBuf.fill(0, 0, Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS));
++    this.respIdx = 0;
++    this.respCount = words;
++    switch (this.cmdFunction) {
++      case FUNC_BUS:
++        respBuf[0] = encodeResp(this.busRead(this.cmdAddress), cmdIsSwap);
++        break;
++      case FUNC_BACKPLANE:
++        // The driver reads 16 bytes of response delay padding before the data.
++        for (let j = 0; j < words && BACKPLANE_PAD_WORDS + j < RESP_WORDS; j++) {
++          const v = this.backplaneRead(this.cmdAddress + j * 4);
++          respBuf[BACKPLANE_PAD_WORDS + j] = encodeResp(v, cmdIsSwap);
++        }
++        this.respCount = Math.min(words + BACKPLANE_PAD_WORDS, RESP_WORDS);
++        break;
++      case FUNC_WLAN:
++        if (this.rxCount > 0) {
++          const f = this.rxFrames[0];
++          const len = Math.min(this.rxLens[0], this.cmdSize, RESP_WORDS * 4);
++          for (let j = 0; j < len; j += 4) {
++            const b1 = j + 1 < len ? f[j + 1] : 0;
++            const b2 = j + 2 < len ? f[j + 2] : 0;
++            const b3 = j + 3 < len ? f[j + 3] : 0;
++            respBuf[j >>> 2] = ((f[j] << 24) | (b1 << 16) | (b2 << 8) | b3) >>> 0;
++          }
++          // Reading the SET_SSID response: the driver goes ACTIVE right after, so the
++          // join events queue now.
++          if (
++            this.connectPendingId >= 0 &&
++            (f[5] & 0x0f) === CONTROL_CHANNEL &&
++            this.rxLens[0] >= 24 &&
++            (f[22] | (f[23] << 8)) === this.connectPendingId
++          ) {
++            this.connectPendingId = -1;
++            this.queueConnectEvents();
++          }
++          this.rxPop();
++        }
++        break;
++    }
++    this.phase = PHASE_READ;
++    this.updateRxDreq();
++  }
++
++  // The RX DREQ tracks whether a response word is waiting; TX always accepts, and its
++  // DREQ stays up through the state machine's own (always empty) TX FIFO.
++  private updateRxDreq() {
++    if (this.pioNum < 0) {
++      return;
++    }
++    const dreq = this.rpchip.pio[this.pioNum].machines[this.smNum].dreqRx;
++    if (this.rxReady) {
++      this.rpchip.dma_setDREQ(dreq);
++    } else {
++      this.rpchip.dma_clearDREQ(dreq);
++    }
++  }
++
++  // WL_HOST_WAKE (GPIO 24, shared with DIO) is high while a frame waits; it's level-
++  // triggered in the driver. Only driven between transfers, when the pin is an input.
++  private updateHostWake() {
++    // (not before a gSPI state machine is found: on a board without the chip, a Pico 2, GPIO24
++    // is another pin, VBUS sense, and stays the host's)
++    if (this.phase === PHASE_IDLE && this.pioNum >= 0) {
++      this.rpchip.gpio[WL_HOST_WAKE].setInputValue(this.rxCount > 0);
++    }
++  }
++
++  /* ---------------------------------------------------------------- */
++  /* Registers                                                        */
++  /* ---------------------------------------------------------------- */
++
++  private busRead(addr: number) {
++    switch (addr & 0xff) {
++      case 0x00:
++        return this.busCtrl;
++      case 0x04:
++        return this.rxCount > 0 ? this.busInt | BUS_INT_F2_PKT_AVAIL : this.busInt;
++      case 0x08: {
++        let val = STATUS_F2_RX_READY;
++        if (this.rxCount > 0 && this.rxLens[0] > 0) {
++          val |= STATUS_F2_PKT_AVAILABLE | ((this.rxLens[0] & 0x7ff) << STATUS_F2_PKT_LEN_SHIFT);
++        }
++        return val;
++      }
++      case 0x14:
++        return 0xfeedbead;
++      case 0x18:
++        return this.busTestReg;
++    }
++    return 0;
++  }
++
++  private busWrite(addr: number, val: number) {
++    switch (addr & 0xff) {
++      case 0x00:
++        this.busCtrl = val;
++        break;
++      case 0x04:
++        this.busInt &= ~val;
++        break;
++      case 0x08:
++        this.busIntMask = val;
++        break;
++      case 0x18:
++        this.busTestReg = val;
++        break;
++    }
++  }
++
++  private backplaneRead(addr: number) {
++    addr &= ~0x8000; // SBSDIO_SB_ACCESS_2_4B_FLAG
++    switch (addr) {
++      case BP_CHIPCLKCSR:
++        return this.chipClkCsr;
++      case 0x1000a:
++        return (this.bpWindow >>> 8) & 0xff;
++      case 0x1000b:
++        return (this.bpWindow >>> 16) & 0xff;
++      case 0x1000c:
++        return (this.bpWindow >>> 24) & 0xff;
++      case BP_F2_WATERMARK:
++        return this.f2Watermark;
++      case BP_SLEEPCSR:
++        return this.sleepCsr;
++    }
++    switch ((this.bpWindow | (addr & 0x7fff)) >>> 0) {
++      case 0x18000000:
++        return CHIP_ID;
++      case WLAN_RESETCTRL:
++        return this.wlanResetCtrl;
++      case WLAN_IOCTRL:
++        return this.wlanIoCtrl;
++      case SOCRAM_RESETCTRL:
++        return this.socramResetCtrl;
++      case SOCRAM_IOCTRL:
++        return this.socramIoCtrl;
++    }
++    return 0; // includes RAM: the firmware download is accepted, not run or read back
++  }
++
++  private backplaneWrite(addr: number, val: number) {
++    addr &= ~0x8000;
++    switch (addr) {
++      case 0x1000a:
++        this.bpWindow = (this.bpWindow & 0xffff00ff) | ((val & 0xff) << 8);
++        return;
++      case 0x1000b:
++        this.bpWindow = (this.bpWindow & 0xff00ffff) | ((val & 0xff) << 16);
++        return;
++      case 0x1000c:
++        this.bpWindow = (this.bpWindow & 0x00ffffff) | ((val & 0xff) << 24);
++        return;
++      case 0x1000d: // SPI_FRAME_CONTROL, bit 0: the driver gives up the frame at the head
++        if (val & 1 && this.rxCount > 0) {
++          this.rxPop();
++        }
++        return;
++      case BP_CHIPCLKCSR:
++        this.chipClkCsr = val | HT_AVAIL | ALP_AVAIL;
++        return;
++      case BP_SLEEPCSR:
++        this.sleepCsr = (val & 0x01) | 0x02;
++        return;
++      case BP_F2_WATERMARK:
++        this.f2Watermark = val & 0xff;
++        return;
++    }
++    switch ((this.bpWindow | (addr & 0x7fff)) >>> 0) {
++      case WLAN_RESETCTRL:
++        this.wlanResetCtrl = val & 0xff;
++        break;
++      case WLAN_IOCTRL:
++        this.wlanIoCtrl = val & 0xff;
++        break;
++      case SOCRAM_RESETCTRL:
++        this.socramResetCtrl = val & 0xff;
++        break;
++      case SOCRAM_IOCTRL:
++        this.socramIoCtrl = val & 0xff;
++        break;
++    }
++  }
++
++  /* ---------------------------------------------------------------- */
++  /* SDPCM                                                            */
++  /* ---------------------------------------------------------------- */
++
++  private rxPush(frame: Uint8Array, len: number) {
++    const limit = (frame[5] & 0x0f) === DATA_CHANNEL ? RX_DATA_SLOTS : RX_QUEUE - 1;
++    if (this.rxCount >= limit || len > MAX_FRAME) {
++      return;
++    }
++    let slot = this.rxFrames[this.rxCount];
++    if (!slot) {
++      slot = new Uint8Array(MAX_FRAME);
++      this.rxFrames[this.rxCount] = slot;
++    }
++    for (let i = 0; i < len; i++) {
++      slot[i] = frame[i];
++    }
++    this.rxLens[this.rxCount] = len;
++    this.rxCount++;
++    this.creditGiven = frame[9]; // (only a frame queued gives the driver its credit)
++    this.updateHostWake();
++  }
++
++  private rxPop() {
++    const head = this.rxFrames[0];
++    for (let i = 0; i < this.rxCount - 1; i++) {
++      this.rxFrames[i] = this.rxFrames[i + 1];
++      this.rxLens[i] = this.rxLens[i + 1];
++    }
++    this.rxCount--;
++    this.rxFrames[this.rxCount] = head; // reused by the next push
++    this.updateHostWake();
++  }
++
++  private sdpcmHeader(b: Uint8Array, size: number, channel: number, headerLen: number) {
++    b[0] = size & 0xff;
++    b[1] = (size >>> 8) & 0xff;
++    b[2] = ~size & 0xff;
++    b[3] = (~size >>> 8) & 0xff;
++    b[4] = this.txSeq;
++    this.txSeq = (this.txSeq + 1) & 0xff;
++    b[5] = channel;
++    b[6] = 0;
++    b[7] = headerLen;
++    b[8] = 0;
++    b[9] = (this.lastFwSeq + 20) & 0xff; // bus data credit (given once queued: rxPush)
++    b[10] = 0;
++    b[11] = 0;
++  }
++
++  // SDPCM (12) + pad (2) + BDC (4), around a payload already at b[18..len).
++  private bdcFrame(b: Uint8Array, len: number, channel: number) {
++    this.sdpcmHeader(b, len, channel, 14);
++    b[12] = 0;
++    b[13] = 0;
++    b[14] = 0x20; // BDC v2
++    b[15] = 0;
++    b[16] = 0; // interface: STA
++    b[17] = 0;
++    this.rxPush(b, len);
++  }
++
++  private queueIoctlResponse(cmd: number, id: number, payloadLen: number) {
++    const b = scratch;
++    this.sdpcmHeader(b, 28 + payloadLen, CONTROL_CHANNEL, 12);
++    put32le(b, 12, cmd);
++    put32le(b, 16, payloadLen);
++    put32le(b, 20, (id << 16) | 1); // CDC_REPLY
++    put32le(b, 24, 0);
++    this.rxPush(b, 28 + payloadLen);
++  }
++
++  // Ethernet + bcmilcp header + event message at scratch[18..]; returns the offset past it.
++  private eventHeader(type: number, status: number, flags: number) {
++    const b = scratch;
++    let o = 18;
++    b.fill(0xff, o, o + 6);
++    putBytes(b, o + 6, this.macAddress, 6);
++    b[o + 12] = 0x88; // ethertype 0x886c
++    b[o + 13] = 0x6c;
++    o += 14;
++    b[o++] = 0x00; // subtype 1
++    b[o++] = 0x01;
++    o += 2; // length, filled in by finishEvent()
++    b[o++] = 0x00;
++    b[o++] = 0x00; // OUI 00:10:18
++    b[o++] = 0x10;
++    b[o++] = 0x18;
++    b[o++] = 0x80; // user subtype
++    b[o++] = 0x02;
++    b[o++] = 0x00; // version
++    b[o++] = 0x02;
++    b[o++] = (flags >>> 8) & 0xff;
++    b[o++] = flags & 0xff;
++    put32be(b, o, type);
++    put32be(b, o + 4, status);
++    put32be(b, o + 8, 0); // reason
++    put32be(b, o + 12, 0); // auth type
++    put32be(b, o + 16, 0); // datalen
++    o += 20;
++    putBytes(b, o, this.macAddress, 6);
++    o += 6;
++    b.fill(0, o, o + 16); // ifname "wl0"
++    b[o] = 0x77;
++    b[o + 1] = 0x6c;
++    b[o + 2] = 0x30;
++    o += 16;
++    b[o++] = 0; // ifidx
++    b[o++] = 0; // bsscfgidx
++    return o;
++  }
++
++  private finishEvent(end: number) {
++    const evLen = end - 18 - 14 - 4; // bytes after the bcmilcp length field
++    scratch[18 + 16] = (evLen >>> 8) & 0xff;
++    scratch[18 + 17] = evLen & 0xff;
++    this.bdcFrame(scratch, end, EVENT_CHANNEL);
++  }
++
++  private queueEvent(type: number, status: number, flags: number) {
++    this.finishEvent(this.eventHeader(type, status, flags));
++  }
++
++  // One escan PARTIAL result: a wl_bss_info blob (driver struct offsets, LE) after the event.
++  private queueEscanResult() {
++    const b = scratch;
++    let o = this.eventHeader(EV_ESCAN_RESULT, STATUS_PARTIAL, 0);
++    const ieLen = RSN_IE.length;
++    put32le(b, o, 140 + ieLen); // buflen
++    put32le(b, o + 4, 107); // version
++    b[o + 8] = 0; // sync_id
++    b[o + 9] = 0;
++    b[o + 10] = 1; // bss_count
++    b[o + 11] = 0;
++    o += 12;
++    const bss = o;
++    b.fill(0, bss, bss + 128);
++    put32le(b, bss, 107); // version
++    put32le(b, bss + 4, 128 + ieLen); // length
++    let hash = 0x12345678;
++    const { ssid } = this;
++    for (let i = 0; i < ssid.length; i++) {
++      hash = (Math.imul(hash, 31) + ssid.charCodeAt(i)) >>> 0;
++    }
++    b[bss + 8] = 0x02; // bssid
++    put32be(b, bss + 9, hash);
++    b[bss + 13] = 0;
++    b[bss + 14] = 100; // beacon period
++    b[bss + 16] = 0x31; // capability: ESS, privacy
++    b[bss + 17] = 0x04;
++    const ssidLen = Math.min(ssid.length, 32);
++    b[bss + 18] = ssidLen;
++    for (let i = 0; i < ssidLen; i++) {
++      b[bss + 19 + i] = ssid.charCodeAt(i);
++    }
++    b[bss + 52] = 8; // rateset count
++    b[bss + 56] = 0x82;
++    b[bss + 57] = 0x84;
++    b[bss + 58] = 0x8b;
++    b[bss + 59] = 0x96;
++    b[bss + 72] = 6; // chanspec: channel 6
++    b[bss + 76] = 1; // dtim
++    b[bss + 78] = -45 & 0xff; // rssi
++    b[bss + 79] = 0xff;
++    b[bss + 80] = 0xb0; // phy noise
++    b[bss + 88] = 6; // ctl_ch
++    b[bss + 116] = 128; // ie_offset
++    b[bss + 120] = ieLen;
++    o = bss + 128;
++    putBytes(b, o, RSN_IE, ieLen);
++    this.finishEvent(o + ieLen);
++  }
++
++  private queueConnectEvents() {
++    this.queueEvent(EV_AUTH, STATUS_SUCCESS, 0);
++    this.queueEvent(EV_LINK, STATUS_SUCCESS, 1); // flags 1: link up
++    this.queueEvent(EV_SET_SSID, STATUS_SUCCESS, 0);
++    // Keyed only for a secured join: on an open one it wedges the driver's join state.
++    if (this.lastWpaAuth !== 0) {
++      this.queueEvent(EV_PSK_SUP, SUP_KEYED, 0);
++    }
++    this.connected = true;
++  }
++
++  private queueData(eth: Uint8Array, len: number) {
++    if (18 + len > MAX_PENDING) {
++      return;
++    }
++    putBytes(scratch, 18, eth, len);
++    this.bdcFrame(scratch, 18 + len, DATA_CHANNEL);
++  }
++
++  private wlanTxComplete() {
++    const buf = this.wlanTxBuf;
++    const len = Math.min(this.wlanTxOffset, buf[0] | (buf[1] << 8));
++    this.wlanTxOffset = 0;
++    if (len < 12) {
++      return;
++    }
++    this.lastFwSeq = buf[4];
++    this.handleTx(buf, len);
++    // Frames nothing answers (lwIP's IPv6, IGMP and mDNS chatter after a join) use up the credit
++    // the frames to the firmware gave: a real chip says new credit unasked, here a packet of the
++    // SDPCM header alone does ("flow control packet with no data" to the driver). Without it the
++    // driver stalls for good once the credit is used up.
++    if (((this.creditGiven - this.lastFwSeq) & 0xff) <= 4) {
++      const b = new Uint8Array(12);
++      this.sdpcmHeader(b, 12, CONTROL_CHANNEL, 12);
++      this.rxPush(b, 12);
++    }
++  }
++
++  private handleTx(buf: Uint8Array, len: number) {
++    switch (buf[5] & 0x0f) {
++      case CONTROL_CHANNEL:
++        this.handleIoctl(buf, len);
++        break;
++      case DATA_CHANNEL: {
++        const ethOffset = 18 + buf[17] * 4;
++        if (len <= ethOffset) {
++          break;
++        }
++        const eth = buf.subarray(ethOffset, len);
++        if (this.fakeDhcp && (this.handleDhcp(eth) || this.handleArp(eth))) {
++          break;
++        }
++        if (this.network) {
++          this.network.onFrame(eth);
++        }
++        break;
++      }
++    }
++  }
++
++  private handleIoctl(buf: Uint8Array, len: number) {
++    if (len < 28) {
++      return;
++    }
++    const cmd = le32(buf, 12);
++    const flags = le32(buf, 20);
++    const id = flags >>> 16;
++    const isSet = (flags & 0x02) !== 0;
++    const p = 28; // payload: after SDPCM (12) + CDC (16)
++    const payloadLen = len - 28;
++    const out = scratch;
++    const resp = 28; // response payload offset in scratch
++
++    switch (cmd) {
++      case WLC_SET_VAR:
++        if (isIovar(buf, p, payloadLen, 'escan')) {
++          this.queueEscanResult();
++          this.queueEvent(EV_ESCAN_RESULT, STATUS_SUCCESS, 0);
++        }
++        this.queueIoctlResponse(cmd, id, 0);
++        // a join with a BSSID ("join": SSID length, SSID, scan and assoc params), as SET_SSID
++        if (isIovar(buf, p, payloadLen, 'join') && payloadLen >= 5 + 36) {
++          this.joinedSsidLen = Math.min(le32(buf, p + 5), 32);
++          for (let i = 0; i < this.joinedSsidLen; i++) {
++            this.joinedSsid[i] = buf[p + 9 + i];
++          }
++          this.connectPendingId = id;
++        }
++        return;
++      case WLC_GET_VAR:
++        if (isIovar(buf, p, payloadLen, 'cur_etheraddr')) {
++          putBytes(out, resp, this.macAddress, 6);
++          this.queueIoctlResponse(cmd, id, 6);
++          return;
++        }
++        if (isIovar(buf, p, payloadLen, 'ver')) {
++          for (let i = 0; i < VERSION.length; i++) {
++            out[resp + i] = VERSION.charCodeAt(i);
++          }
++          out[resp + VERSION.length] = 0;
++          this.queueIoctlResponse(cmd, id, VERSION.length + 1);
++          return;
++        }
++        break; // zeros, below
++      case WLC_SET_SSID:
++        if (payloadLen >= 36) {
++          this.joinedSsidLen = Math.min(le32(buf, p), 32);
++          for (let i = 0; i < this.joinedSsidLen; i++) {
++            this.joinedSsid[i] = buf[p + 4 + i];
++          }
++        }
++        this.queueIoctlResponse(cmd, id, 0);
++        this.connectPendingId = id;
++        return;
++      case WLC_GET_SSID:
++        out.fill(0, resp, resp + 36);
++        put32le(out, resp, this.joinedSsidLen);
++        putBytes(out, resp + 4, this.joinedSsid, this.joinedSsidLen);
++        this.queueIoctlResponse(cmd, id, 36);
++        return;
++      case WLC_GET_BSSID:
++        putBytes(out, resp, FAKE_BSSID, 6);
++        this.queueIoctlResponse(cmd, id, 6);
++        return;
++      case WLC_SET_WPA_AUTH:
++        if (payloadLen >= 4) {
++          this.lastWpaAuth = le32(buf, p);
++        }
++        break;
++      case WLC_DISASSOC:
++      case WLC_DOWN:
++        this.connected = false;
++        break;
++    }
++    if (isSet) {
++      this.queueIoctlResponse(cmd, id, 0);
++    } else {
++      // GET: as many zeros as the request carried
++      const n = Math.min(payloadLen > 0 ? payloadLen : 4, 256);
++      out.fill(0, resp, resp + n);
++      this.queueIoctlResponse(cmd, id, n);
++    }
++  }
++
++  /* ---------------------------------------------------------------- */
++  /* Fake DHCP server and gateway ARP (fakeDhcp)                      */
++  /* ---------------------------------------------------------------- */
++
++  private handleDhcp(eth: Uint8Array) {
++    const len = eth.length;
++    if (len < 14 + 20 + 8 + 240 || eth[12] !== 0x08 || eth[13] !== 0x00) {
++      return false;
++    }
++    const ip = 14;
++    const ipHlen = (eth[ip] & 0x0f) * 4;
++    if (eth[ip] >>> 4 !== 4 || ipHlen < 20 || ipHlen > 60 || eth[ip + 9] !== 17) {
++      return false;
++    }
++    const udp = ip + ipHlen;
++    if (((eth[udp] << 8) | eth[udp + 1]) !== 68 || ((eth[udp + 2] << 8) | eth[udp + 3]) !== 67) {
++      return false;
++    }
++    const dhcp = udp + 8;
++    if (
++      len - dhcp < 240 ||
++      eth[dhcp + 236] !== 0x63 ||
++      eth[dhcp + 237] !== 0x82 ||
++      eth[dhcp + 238] !== 0x53 ||
++      eth[dhcp + 239] !== 0x63
++    ) {
++      return false;
++    }
++    let msgType = 0;
++    for (let i = dhcp + 240; i < len; ) {
++      const opt = eth[i++];
++      if (opt === 255) break;
++      if (opt === 0) continue;
++      if (i >= len) break;
++      const olen = eth[i++];
++      if (opt === 53 && olen === 1 && i < len) msgType = eth[i];
++      i += olen;
++    }
++    if (msgType !== 1 && msgType !== 3) {
++      return false;
++    }
++    this.sendDhcpReply(eth, dhcp, msgType === 1 ? 2 : 5); // DISCOVER -> OFFER, REQUEST -> ACK
++    return true;
++  }
++
++  private sendDhcpReply(req: Uint8Array, dhcp: number, replyType: number) {
++    const b = scratch;
++    const base = 18; // the Ethernet frame goes straight to its place in the SDPCM frame
++    b.fill(0, base, base + 512);
++    let o = base;
++    b.fill(0xff, o, o + 6);
++    putBytes(b, o + 6, this.macAddress, 6);
++    b[o + 12] = 0x08;
++    b[o + 13] = 0x00;
++    o += 14;
++    const ipOff = o;
++    b[o] = 0x45;
++    b[o + 5] = 0x01; // id
++    b[o + 8] = 0x80; // TTL
++    b[o + 9] = 0x11; // UDP
++    putBytes(b, o + 12, GW_IP, 4);
++    b.fill(0xff, o + 16, o + 20);
++    o += 20;
++    const udpOff = o;
++    b[o + 1] = 67;
++    b[o + 3] = 68;
++    o += 8;
++    b[o] = 0x02; // BOOTREPLY
++    b[o + 1] = 0x01;
++    b[o + 2] = 0x06;
++    for (let i = 0; i < 4; i++) b[o + 4 + i] = req[dhcp + 4 + i]; // xid
++    b[o + 10] = 0x80; // broadcast
++    putBytes(b, o + 16, CLIENT_IP, 4); // yiaddr
++    putBytes(b, o + 20, GW_IP, 4); // siaddr
++    for (let i = 0; i < 16; i++) b[o + 28 + i] = req[dhcp + 28 + i]; // chaddr
++    o += 236;
++    b[o++] = 0x63; // magic cookie
++    b[o++] = 0x82;
++    b[o++] = 0x53;
++    b[o++] = 0x63;
++    b[o++] = 53;
++    b[o++] = 1;
++    b[o++] = replyType;
++    const options: Array<[number, ArrayLike<number>]> = [
++      [54, GW_IP], // server id
++      [51, LEASE_TIME],
++      [1, SUBNET],
++      [3, GW_IP], // router
++      [6, GW_IP], // DNS
++    ];
++    for (const [code, value] of options) {
++      b[o++] = code;
++      b[o++] = 4;
++      putBytes(b, o, value, 4);
++      o += 4;
++    }
++    b[o++] = 255;
++    const ipTotal = o - ipOff;
++    const udpTotal = o - udpOff;
++    b[ipOff + 2] = ipTotal >>> 8;
++    b[ipOff + 3] = ipTotal & 0xff;
++    b[udpOff + 4] = udpTotal >>> 8;
++    b[udpOff + 5] = udpTotal & 0xff;
++    const csum = ipChecksum(b, ipOff, 20);
++    b[ipOff + 10] = csum >>> 8;
++    b[ipOff + 11] = csum & 0xff;
++    this.bdcFrame(b, o, DATA_CHANNEL);
++  }
++
++  // who-has 192.168.4.1 -> is-at FAKE_GW_MAC
++  private handleArp(eth: Uint8Array) {
++    if (eth.length < 14 + 28 || eth[12] !== 0x08 || eth[13] !== 0x06) {
++      return false;
++    }
++    const a = 14;
++    if (
++      eth[a] !== 0 ||
++      eth[a + 1] !== 1 ||
++      eth[a + 2] !== 0x08 ||
++      eth[a + 3] !== 0x00 ||
++      eth[a + 4] !== 6 ||
++      eth[a + 5] !== 4 ||
++      eth[a + 6] !== 0 ||
++      eth[a + 7] !== 1
++    ) {
++      return false;
++    }
++    for (let i = 0; i < 4; i++) {
++      if (eth[a + 24 + i] !== GW_IP[i]) return false;
++    }
++    const b = scratch;
++    const o = 18;
++    b.fill(0, o, o + 60);
++    for (let i = 0; i < 6; i++) b[o + i] = eth[a + 8 + i]; // to the requester
++    putBytes(b, o + 6, FAKE_GW_MAC, 6);
++    b[o + 12] = 0x08;
++    b[o + 13] = 0x06;
++    b[o + 15] = 0x01;
++    b[o + 16] = 0x08;
++    b[o + 18] = 0x06;
++    b[o + 19] = 0x04;
++    b[o + 21] = 0x02; // reply
++    putBytes(b, o + 22, FAKE_GW_MAC, 6);
++    putBytes(b, o + 28, GW_IP, 4);
++    for (let i = 0; i < 10; i++) b[o + 32 + i] = eth[a + 8 + i]; // target MAC + IP
++    this.bdcFrame(b, o + 60, DATA_CHANNEL);
++    return true;
++  }
++
++  /* ---------------------------------------------------------------- */
++
++  // `network`, `ssid` and `fakeDhcp` are host configuration, not saved.
++  transferState(s: SaveStateStream) {
++    this.pioNum = s.i32(this.pioNum);
++    this.smNum = s.i32(this.smNum);
++    if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3 || (this.pioNum === -1) !== (this.smNum === -1)) {
++      s.ok = false;
++      return;
++    }
++    this.phase = s.i32(this.phase);
++    this.cmdFunction = s.i32(this.cmdFunction);
++    this.cmdAddress = s.i32(this.cmdAddress);
++    this.cmdSize = s.i32(this.cmdSize);
++    this.cmdIsSwap = s.bool(this.cmdIsSwap);
++    this.wordsRemaining = s.i32(this.wordsRemaining);
++    this.preDmaSkip = s.i32(this.preDmaSkip);
++    this.initSwapRemaining = s.i32(this.initSwapRemaining);
++    s.u32array(this.respBuf, RESP_WORDS);
++    this.respCount = s.i32(this.respCount);
++    this.respIdx = s.i32(this.respIdx);
++    this.busCtrl = s.i32(this.busCtrl);
++    this.busInt = s.i32(this.busInt);
++    this.busIntMask = s.i32(this.busIntMask);
++    this.busTestReg = s.i32(this.busTestReg);
++    this.bpWindow = s.i32(this.bpWindow);
++    this.chipClkCsr = s.i32(this.chipClkCsr);
++    this.sleepCsr = s.i32(this.sleepCsr);
++    this.f2Watermark = s.i32(this.f2Watermark);
++    this.wlanResetCtrl = s.i32(this.wlanResetCtrl);
++    this.wlanIoCtrl = s.i32(this.wlanIoCtrl);
++    this.socramResetCtrl = s.i32(this.socramResetCtrl);
++    this.socramIoCtrl = s.i32(this.socramIoCtrl);
++    s.u8array(this.wlanTxBuf, MAX_FRAME);
++    this.wlanTxOffset = s.i32(this.wlanTxOffset);
++    this.txSeq = s.i32(this.txSeq);
++    this.lastFwSeq = s.i32(this.lastFwSeq);
++    this.creditGiven = s.i32(this.creditGiven);
++    this.connected = s.bool(this.connected);
++    this.connectPendingId = s.i32(this.connectPendingId);
++    this.lastWpaAuth = s.i32(this.lastWpaAuth);
++    s.u8array(this.joinedSsid, 32);
++    this.joinedSsidLen = s.i32(this.joinedSsidLen);
++    // (a state that indexes out of its buffers: refused, not thrown on later)
++    const bad = (v: number, hi: number) => v < 0 || v > hi;
++    if (bad(this.phase, PHASE_READ) || bad(this.respCount, RESP_WORDS) || bad(this.respIdx, this.respCount) || bad(this.wlanTxOffset, MAX_FRAME) || bad(this.joinedSsidLen, 32)) {
++      s.ok = false;
++      return;
++    }
++    s.u8array(this.macAddress, 6);
++    // RX queue: only the queued frames are state. Variable size: reserve the worst case.
++    if (s.measuring) {
++      s.skip(1 + RX_QUEUE + RX_QUEUE * (MAX_FRAME / 4));
++      return;
++    }
++    this.rxCount = s.i32(this.rxCount);
++    s.i32array(this.rxLens, RX_QUEUE);
++    if (this.rxCount < 0 || this.rxCount >= RX_QUEUE) {
++      s.ok = false;
++      return;
++    }
++    for (let i = 0; i < this.rxCount; i++) {
++      const len = this.rxLens[i];
++      if (len < 0 || len > MAX_FRAME) {
++        s.ok = false;
++        return;
++      }
++      if (!this.rxFrames[i]) {
++        this.rxFrames[i] = new Uint8Array(MAX_FRAME);
++      }
++      s.u8array(this.rxFrames[i], len);
++    }
++  }
++}
+diff --git a/src/peripherals/dma_rp2350.ts b/src/peripherals/dma_rp2350.ts
+index a9a3c35..a179f50 100644
+--- a/src/peripherals/dma_rp2350.ts
++++ b/src/peripherals/dma_rp2350.ts
+@@ -142,7 +142,7 @@ const DATA_SIZE_MASK = 0x3;
+ const DATA_SIZE_SHIFT = 2;
+ const HIGH_PRIORITY = 1 << 1;
+ const EN = 1 << 0;
+-const CHn_CTRL_TRIG_WRITE_MASK = 0xffffff;
++const CHn_CTRL_TRIG_WRITE_MASK = 0x3ffffff; // EN..SNIFF_EN (bits 0-25); BSWAP is bit 24
+ const CHn_CTRL_TRIG_WC_MASK = READ_ERROR | WRITE_ERROR;
+ 
+ // Which transfer function fire() uses — resolved once when CTRL is written
+diff --git a/src/peripherals/io_qspi_rp2350.ts b/src/peripherals/io_qspi_rp2350.ts
+index 185f180..2755803 100644
+--- a/src/peripherals/io_qspi_rp2350.ts
++++ b/src/peripherals/io_qspi_rp2350.ts
+@@ -1,6 +1,7 @@
+ import { IRPChip } from '../rpchip';
+ import { BasePeripheral, Peripheral } from './peripheral';
+ import { SaveStateStream } from '../utils/save-state';
++import type { RPXIPQMI } from './xip_rp2350';
+ 
+ // IO_QSPI pin block (QSPI flash pads + USB PHY debug pads).
+ //
+@@ -11,12 +12,16 @@ import { SaveStateStream } from '../utils/save-state';
+ // through these registers, so the previous all-ones reads made every
+ // flash_range_erase/program a silent no-op.
+ const PIN_REGS_BYTES = 0x40;
++const SS_STATUS = 0x18;
++const SS_CTRL = 0x1c;
+ 
+ export class RPIOQSPI<ChipType extends IRPChip = IRPChip>
+   extends BasePeripheral<ChipType>
+   implements Peripheral
+ {
+   private regs = new Uint32Array(PIN_REGS_BYTES >>> 2);
++  /** Wired by RP2350: whether QMI asserts CS0 (direct mode), for the SS pad's status. */
++  qmi: RPXIPQMI<ChipType> | null = null;
+ 
+   constructor(rpchip: ChipType, name: string) {
+     super(rpchip, name);
+@@ -31,7 +36,21 @@ export class RPIOQSPI<ChipType extends IRPChip = IRPChip>
+     return offset < PIN_REGS_BYTES ? this.regs[offset >>> 2] : 0;
+   }
+ 
++  /** GPIO_QSPI_SS_STATUS is the pad's live state, not a stored value: chip-select is high
++   * (idle) unless QMI asserts CS0 or SS_CTRL's OUTOVER drives it (1 inverts, 2 low, 3 high).
++   * MicroPython's flash timing setup waits for it to be high before it changes QMI's timing.
++   * OUTTOPAD bit 9, OETOPAD bit 13, INFROMPAD bit 17 (the pad reads its own output back). */
++  private ssStatus(): number {
++    const over = (this.regs[SS_CTRL >>> 2] >>> 12) & 3;
++    let out = over === 2 ? 0 : over === 3 ? 1 : this.qmi !== null && this.qmi.cs0Asserted() ? 0 : 1;
++    if (over === 1) out ^= 1;
++    return ((out << 9) | (1 << 13) | (out << 17)) >>> 0;
++  }
++
+   readUint32(offset: number) {
++    if (offset === SS_STATUS) {
++      return this.ssStatus();
++    }
+     if (offset < PIN_REGS_BYTES) {
+       return this.regs[offset >>> 2];
+     }
+diff --git a/src/peripherals/pio.ts b/src/peripherals/pio.ts
+index afafe8c..ee7c4bf 100644
+--- a/src/peripherals/pio.ts
++++ b/src/peripherals/pio.ts
+@@ -2,6 +2,7 @@ import { IRPChip } from '../rpchip';
+ import { FIFO } from '../utils/fifo';
+ import { BasePeripheral, Peripheral } from './peripheral';
+ import { SaveStateStream } from '../utils/save-state';
++import type { Cyw43 } from './cyw43';
+ 
+ // Generic registers
+ const CTRL = 0x000;
+@@ -1085,6 +1086,9 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+   irq1IntEnable = 0;
+   irq1IntForce = 0;
+ 
++  // Wiring set by the chip (RP2350): the CYW43 model serves one state machine's FIFOs.
++  cyw43: Cyw43 | null = null;
++
+   constructor(
+     rpchip: ChipType,
+     name: string,
+@@ -1109,6 +1113,18 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+     return !this.machinesRunning;
+   }
+ 
++  /** The state machine whose FIFOs the CYW43 model serves (its program is not run), or -1. */
++  get cyw43Sm() {
++    const { cyw43 } = this;
++    return cyw43 !== null && cyw43.pioNum === this.index ? cyw43.smNum : -1;
++  }
++
++  /** The CYW43 model if it serves state machine `sm`, else null. */
++  cyw43For(sm: number): Cyw43 | null {
++    const { cyw43 } = this;
++    return cyw43 !== null && cyw43.pioNum === this.index && cyw43.smNum === sm ? cyw43 : null;
++  }
++
+   get intRaw() {
+     return (
+       ((this.irq & 0xf) << 8) |
+@@ -1148,15 +1164,29 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+     switch (offset) {
+       case CTRL:
+         return this.machinesRunning;
+-      case FSTAT:
+-        return (
++      case FSTAT: {
++        let fstat =
+           this.machines[0].fifoStat |
+           this.machines[1].fifoStat |
+           this.machines[2].fifoStat |
+-          this.machines[3].fifoStat
+-        );
+-      case FDEBUG:
+-        return this.fdebug;
++          this.machines[3].fifoStat;
++        const { cyw43 } = this;
++        if (cyw43 !== null && cyw43.pioNum === this.index) {
++          const sm = cyw43.smNum;
++          // TX always has room; RX holds a word while a response is being read.
++          const rxEmpty = cyw43.rxReady ? 0 : FSTAT_RXEMPTY;
++          fstat &= ~((FSTAT_TXFULL | FSTAT_TXEMPTY | FSTAT_RXFULL | FSTAT_RXEMPTY) << sm);
++          fstat |= (FSTAT_TXEMPTY | rxEmpty) << sm;
++        }
++        return fstat;
++      }
++      case FDEBUG: {
++        // The driver waits for TXSTALL after a write-only transfer.
++        const { cyw43 } = this;
++        return cyw43 !== null && cyw43.pioNum === this.index && cyw43.idle
++          ? this.fdebug | (FDEBUG_TXSTALL << cyw43.smNum)
++          : this.fdebug;
++      }
+       case FLEVEL:
+         return (
+           (this.machines[0].txFIFO.itemCount & 0xf) |
+@@ -1170,13 +1200,13 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+         );
+ 
+       case RXF0:
+-        return this.machines[0].readFIFO();
+       case RXF1:
+-        return this.machines[1].readFIFO();
+       case RXF2:
+-        return this.machines[2].readFIFO();
+-      case RXF3:
+-        return this.machines[3].readFIFO();
++      case RXF3: {
++        const sm = (offset - RXF0) >> 2;
++        const cyw43 = this.cyw43For(sm);
++        return cyw43 !== null ? cyw43.rxRead() : this.machines[sm].readFIFO();
++      }
+       case IRQ_REG:
+         return this.irq;
+       case IRQ_FORCE:
+@@ -1217,6 +1247,15 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+       this.instructions[index] = value & 0xffff;
+       return;
+     }
++    if (
++      this.cyw43 !== null &&
++      (offset === SM0_PINCTRL ||
++        offset === SM1_PINCTRL ||
++        offset === SM2_PINCTRL ||
++        offset === SM3_PINCTRL)
++    ) {
++      this.cyw43.pinctrlWritten(this, (offset - SM0_PINCTRL) / (SM1_CLKDIV - SM0_CLKDIV), value);
++    }
+     if (offset >= SM0_CLKDIV && offset <= SM0_PINCTRL) {
+       this.machines[0].writeUint32(offset - SM0_CLKDIV, value);
+       return;
+@@ -1239,6 +1278,10 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+           this.machines[index].enabled = value & (1 << index) ? true : false;
+           if (value & (1 << (4 + index))) {
+             this.machines[index].restart();
++            const cyw43 = this.cyw43For(index);
++            if (cyw43 !== null) {
++              cyw43.smRestart();
++            }
+           }
+           if (value & (1 << (8 + index))) {
+             this.machines[index].clkDivRestart();
+@@ -1273,17 +1316,18 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+         this.fdebug &= ~this.rawWriteValue;
+         break;
+       case TXF0:
+-        this.machines[0].writeFIFO(value);
+-        break;
+       case TXF1:
+-        this.machines[1].writeFIFO(value);
+-        break;
+       case TXF2:
+-        this.machines[2].writeFIFO(value);
+-        break;
+-      case TXF3:
+-        this.machines[3].writeFIFO(value);
++      case TXF3: {
++        const sm = (offset - TXF0) >> 2;
++        const cyw43 = this.cyw43For(sm);
++        if (cyw43 !== null) {
++          cyw43.txWrite(value);
++        } else {
++          this.machines[sm].writeFIFO(value);
++        }
+         break;
++      }
+       case IRQ_REG:
+         this.irq &= ~this.rawWriteValue;
+         this.irqUpdated();
+@@ -1393,8 +1437,9 @@ export class RPPIO<ChipType extends IRPChip = IRPChip>
+     // machines without calling StateMachine.step() — this runs every cycle for every
+     // PIO, so otherwise each disabled machine would pay a full call just to bail out
+     // immediately.
++    const virtualSm = this.cyw43Sm;
+     for (let i = 0; i < this.machines.length; i++) {
+-      if (this.machinesRunning & (1 << i)) {
++      if (this.machinesRunning & (1 << i) && i !== virtualSm) {
+         this.machines[i].stepUnchecked();
+       }
+     }
+diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
+index d24c2a2..e648ed7 100644
+--- a/src/peripherals/ppb_rp2350.ts
++++ b/src/peripherals/ppb_rp2350.ts
+@@ -98,8 +98,8 @@ const NVIC_ICPR0 = 0x180;
+ const NVIC_ICPR1 = 0x184;
+ const NVIC_IABR0 = 0x200;
+ const NVIC_IABR1 = 0x204;
+-const NVIC_IPR0 = 0x400;
+-const NVIC_IPR_LAST = 0x43f; // 16 priority registers × 4 bytes
++const NVIC_IPR0 = 0x300; // 0xe000e400 (NVIC_BASE is ISER0, 0xe000e100)
++const NVIC_IPR_LAST = 0x33f; // 16 priority registers × 4 bytes
+ 
+ // ICSR bits.
+ const ICSR_NMIPENDSET = 1 << 31;
+@@ -287,7 +287,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+       cpacr: 0,
+       shpr2: 0,
+       shpr3: 0,
+-      fpccr: 0,
++      fpccr: 0xc0000000, // ASPEN, LSPEN: the M33's reset value
+       fpcar: 0,
+       fpdscr: 0,
+       dcpHalves: new Uint32Array(16),
+@@ -700,7 +700,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     st.cpacr = s.i32(st.cpacr);
+     st.shpr2 = s.i32(st.shpr2);
+     st.shpr3 = s.i32(st.shpr3);
+-    st.fpccr = s.i32(st.fpccr);
++    st.fpccr = s.u32(st.fpccr);
+     st.fpcar = s.i32(st.fpcar);
+     st.fpdscr = s.i32(st.fpdscr);
+     s.u32array(st.dcpHalves, 16);
+diff --git a/src/peripherals/pwm.ts b/src/peripherals/pwm.ts
+index d084226..90599cf 100644
+--- a/src/peripherals/pwm.ts
++++ b/src/peripherals/pwm.ts
+@@ -28,17 +28,22 @@ const CHn_TOP = 0x10;
+  * For each channel, there is only one physical EN register bit,
+  * which can be accessed through here or CHx_CSR.
+  */
+-const EN = 0xa0;
++// The registers after the slices (0x14 bytes each): RP2040 has 8 slices (EN at 0xa0),
++// RP2350 12 (EN at 0xf0) and a second wrap interrupt (IRQ1_INTE/F/S after IRQ0's).
++/** EN, relative to the end of the slices */
++const EN = 0x00;
+ /** Raw Interrupts */
+-const INTR = 0xa4;
+-/** Interrupt Enable */
+-const INTE = 0xa8;
++const INTR = 0x04;
++/** Interrupt Enable (IRQ0_INTE on RP2350) */
++const INTE = 0x08;
+ /** Interrupt Force */
+-const INTF = 0xac;
++const INTF = 0x0c;
+ /** Interrupt status after masking & forcing */
+-const INTS = 0xb0;
+-
+-const INT_MASK = 0xff;
++const INTS = 0x10;
++/** RP2350: the second interrupt's enable, force, status */
++const INTE1 = 0x14;
++const INTF1 = 0x18;
++const INTS1 = 0x1c;
+ 
+ /* CHn_CSR bits */
+ const CSR_PH_ADV = 1 << 7;
+@@ -108,8 +113,9 @@ class PWMChannel {
+   divMode = PWMDivMode.FreeRunning;
+ 
+   // GPIO pin indices: Table 525. Mapping of PWM channels to GPIO pins on RP2040
+-  readonly pinA1 = this.index * 2;
+-  readonly pinB1 = this.index * 2 + 1;
++  // RP2350's slices 8-11 are on GPIO 32-47 (RP2350B), which this model has none of.
++  readonly pinA1 = this.index < 8 ? this.index * 2 : -1;
++  readonly pinB1 = this.index < 8 ? this.index * 2 + 1 : -1;
+   readonly pinA2 = this.index < 7 ? 16 + this.index * 2 : -1;
+   readonly pinB2 = this.index < 7 ? 16 + this.index * 2 + 1 : -1;
+ 
+@@ -212,7 +218,7 @@ class PWMChannel {
+     if (this.csr & CSR_A_INV) {
+       value = !value;
+     }
+-    this.pwm.gpioSet(this.pinA1, value);
++    if (this.pinA1 >= 0) this.pwm.gpioSet(this.pinA1, value);
+     if (this.pinA2 >= 0) {
+       this.pwm.gpioSet(this.pinA2, value);
+     }
+@@ -222,7 +228,7 @@ class PWMChannel {
+     if (this.csr & CSR_B_INV) {
+       value = !value;
+     }
+-    this.pwm.gpioSet(this.pinB1, value);
++    if (this.pinB1 >= 0) this.pwm.gpioSet(this.pinB1, value);
+     if (this.pinB2 >= 0) {
+       this.pwm.gpioSet(this.pinB2, value);
+     }
+@@ -230,7 +236,7 @@ class PWMChannel {
+ 
+   get gpioBValue() {
+     return (
+-      this.pwm.gpioRead(this.pinB1) || (this.pinB2 > 0 ? this.pwm.gpioRead(this.pinB2) : false)
++      (this.pinB1 >= 0 && this.pwm.gpioRead(this.pinB1)) || (this.pinB2 > 0 ? this.pwm.gpioRead(this.pinB2) : false)
+     );
+   }
+ 
+@@ -313,19 +319,15 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+   extends BasePeripheral<ChipType>
+   implements Peripheral
+ {
+-  readonly channels = [
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 0),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 1),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 2),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 3),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 4),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 5),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 6),
+-    new PWMChannel(this, this.rpchip.clock as SimulationClock, 7),
+-  ];
++  readonly channels: PWMChannel[] = [];
++  /** Offset of EN: the slices' registers end there */
++  private readonly regsEnd: number;
++  private readonly intMask: number;
+   private intRaw = 0;
+   private intEnable = 0;
+   private intForce = 0;
++  private intEnable1 = 0;
++  private intForce1 = 0;
+ 
+   gpioValue = 0;
+   gpioDirection: Uint32 = 0;
+@@ -334,9 +336,17 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+     readonly rpchip: ChipType,
+     name: string,
+     readonly pwm_wrap_irq: number,
+-    readonly pwm_dreq_base: number
++    readonly pwm_dreq_base: number,
++    slices = 8,
++    /** RP2350's second wrap interrupt (PWM_IRQ_WRAP_1), -1 for none */
++    readonly pwm_wrap_irq1 = -1
+   ) {
+     super(rpchip, name);
++    for (let i = 0; i < slices; i++) {
++      this.channels.push(new PWMChannel(this, this.rpchip.clock as SimulationClock, i));
++    }
++    this.regsEnd = slices * 0x14;
++    this.intMask = (1 << slices) - 1;
+   }
+ 
+   get intStatus() {
+@@ -344,22 +354,17 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+   }
+ 
+   readUint32(offset: number) {
+-    if (offset < EN) {
++    if (offset < this.regsEnd) {
+       const channel = Math.floor(offset / 0x14);
+       return this.channels[channel].readRegister(offset % 0x14);
+     }
+-    switch (offset) {
+-      case EN:
+-        return (
+-          (this.channels[7].en << 7) |
+-          (this.channels[6].en << 6) |
+-          (this.channels[5].en << 5) |
+-          (this.channels[4].en << 4) |
+-          (this.channels[3].en << 3) |
+-          (this.channels[2].en << 2) |
+-          (this.channels[1].en << 1) |
+-          (this.channels[0].en << 0)
+-        );
++    const second = this.pwm_wrap_irq1 >= 0;
++    switch (offset - this.regsEnd) {
++      case EN: {
++        let en = 0;
++        for (let i = 0; i < this.channels.length; i++) en |= (this.channels[i].en ? 1 : 0) << i;
++        return en;
++      }
+       case INTR:
+         return this.intRaw;
+       case INTE:
+@@ -368,41 +373,45 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+         return this.intForce;
+       case INTS:
+         return this.intStatus;
++      case INTE1:
++        if (second) return this.intEnable1;
++        break;
++      case INTF1:
++        if (second) return this.intForce1;
++        break;
++      case INTS1:
++        if (second) return (this.intRaw & this.intEnable1) | this.intForce1;
++        break;
+     }
+     return super.readUint32(offset);
+   }
+ 
+   writeUint32(offset: number, value: number) {
+-    if (offset < EN) {
++    if (offset < this.regsEnd) {
+       const channel = Math.floor(offset / 0x14);
+       return this.channels[channel].writeRegister(offset % 0x14, value);
+     }
+-
+-    switch (offset) {
+-      case EN:
+-        this.channels[7].en = value & (1 << 7);
+-        this.channels[6].en = value & (1 << 6);
+-        this.channels[5].en = value & (1 << 5);
+-        this.channels[4].en = value & (1 << 4);
+-        this.channels[3].en = value & (1 << 3);
+-        this.channels[2].en = value & (1 << 2);
+-        this.channels[1].en = value & (1 << 1);
+-        this.channels[0].en = value & (1 << 0);
+-        break;
+-      case INTR:
+-        this.intRaw &= ~(value & INT_MASK);
+-        this.checkInterrupts();
+-        break;
+-      case INTE:
+-        this.intEnable = value & INT_MASK;
+-        this.checkInterrupts();
+-        break;
+-      case INTF:
+-        this.intForce = value & INT_MASK;
+-        this.checkInterrupts();
+-        break;
+-      default:
+-        super.writeUint32(offset, value);
++    const second = this.pwm_wrap_irq1 >= 0;
++    const rel = offset - this.regsEnd;
++    if (rel === EN) {
++      for (let i = 0; i < this.channels.length; i++) this.channels[i].en = value & (1 << i);
++    } else if (rel === INTR) {
++      this.intRaw &= ~(value & this.intMask);
++      this.checkInterrupts();
++    } else if (rel === INTE) {
++      this.intEnable = value & this.intMask;
++      this.checkInterrupts();
++    } else if (rel === INTF) {
++      this.intForce = value & this.intMask;
++      this.checkInterrupts();
++    } else if (second && rel === INTE1) {
++      this.intEnable1 = value & this.intMask;
++      this.checkInterrupts();
++    } else if (second && rel === INTF1) {
++      this.intForce1 = value & this.intMask;
++      this.checkInterrupts();
++    } else {
++      super.writeUint32(offset, value);
+     }
+   }
+ 
+@@ -427,6 +436,9 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+ 
+   checkInterrupts() {
+     this.rpchip.setInterrupt(this.pwm_wrap_irq, !!this.intStatus);
++    if (this.pwm_wrap_irq1 >= 0) {
++      this.rpchip.setInterrupt(this.pwm_wrap_irq1, !!((this.intRaw & this.intEnable1) | this.intForce1));
++    }
+   }
+ 
+   gpioSet(index: number, value: boolean) {
+@@ -479,6 +491,8 @@ export class RPPWM<ChipType extends IRPChip = IRPChip>
+     this.intRaw = s.i32(this.intRaw);
+     this.intEnable = s.i32(this.intEnable);
+     this.intForce = s.i32(this.intForce);
++    this.intEnable1 = s.i32(this.intEnable1);
++    this.intForce1 = s.i32(this.intForce1);
+     this.gpioValue = s.i32(this.gpioValue);
+     this.gpioDirection = s.u32(this.gpioDirection);
+     for (const channel of this.channels) {
+diff --git a/src/peripherals/pwm_rp2350.spec.ts b/src/peripherals/pwm_rp2350.spec.ts
+new file mode 100644
+index 0000000..80273cf
+--- /dev/null
++++ b/src/peripherals/pwm_rp2350.spec.ts
+@@ -0,0 +1,20 @@
++import { describe, expect, it } from 'vitest';
++import { RP2350 } from '../rp2350';
++
++const PWM = 0x400a8000; // RP2350 PWM_BASE
++
++describe('RP2350 PWM register layout', () => {
++  it('has 12 slices, EN at 0xf0, and its wrap interrupt enabled by IRQ0_INTE at 0xf8', () => {
++    const mcu = new RP2350({ coreArch: 'arm' });
++    mcu.writeUint32(PWM + 11 * 0x14 + 0x10, 7); // CH11_TOP: slice 11 exists
++    expect(mcu.readUint32(PWM + 11 * 0x14 + 0x10)).toBe(7);
++    mcu.writeUint32(PWM + 0x10, 99); // CH0_TOP
++    mcu.writeUint32(PWM + 0xf8, 1); // IRQ0_INTE: slice 0
++    mcu.writeUint32(PWM + 0xf0, 1); // EN: slice 0 (pwm_set_mask_enabled)
++    expect(mcu.readUint32(PWM) & 1).toBe(1); // CH0_CSR.EN is the same bit
++    for (let i = 0; i < 10; i++) mcu.clock.tick(1000); // 10 us: wraps every 100 clk_sys cycles
++    expect(mcu.readUint32(PWM + 0xf4) & 1).toBe(1); // INTR
++    expect(mcu.readUint32(PWM + 0x100) & 1).toBe(1); // IRQ0_INTS
++    expect(mcu.readUint32(PWM + 0x10c) & 1).toBe(0); // IRQ1_INTS: not enabled there
++  });
++});
+diff --git a/src/peripherals/qspi_flash_rp2350.spec.ts b/src/peripherals/qspi_flash_rp2350.spec.ts
+new file mode 100644
+index 0000000..458272e
+--- /dev/null
++++ b/src/peripherals/qspi_flash_rp2350.spec.ts
+@@ -0,0 +1,38 @@
++import { describe, expect, it } from 'vitest';
++import { RP2350 } from '../rp2350';
++
++const QMI = 0x400d0000; // DIRECT_CSR 0x00, DIRECT_TX 0x04, DIRECT_RX 0x08
++const IO_QSPI = 0x40030000; // GPIO_QSPI_SS_STATUS 0x18, _CTRL 0x1c
++
++describe('RP2350 QSPI flash in direct mode', () => {
++  it("GPIO_QSPI_SS_STATUS shows the chip-select pad's level: high when idle", () => {
++    const mcu = new RP2350({ coreArch: 'arm' });
++    const outToPad = () => (mcu.readUint32(IO_QSPI + 0x18) >> 9) & 1;
++    expect(outToPad()).toBe(1); // MicroPython waits for this before changing QMI's timing
++    mcu.writeUint32(QMI, 0x1 | 0x4); // EN, ASSERT_CS0N
++    expect(outToPad()).toBe(0);
++    mcu.writeUint32(QMI, 0);
++    mcu.writeUint32(IO_QSPI + 0x1c, 2 << 12); // OUTOVER: drive low
++    expect(outToPad()).toBe(0);
++  });
++
++  it("boot2's status register write (AUTO_CS0N frames) programs nothing", () => {
++    // pico-sdk's boot2: RDSR2, WREN, WRSR 00 02, then RDSR until not busy. Before the
++    // frames were kept, WRSR's data byte 02 was taken for PAGE_PROGRAM and the status
++    // polls for its address and data: page 0x050500 ANDed with 0x05 (MicroPython 1.29's
++    // RAM code was there).
++    const mcu = new RP2350({ coreArch: 'arm' });
++    const page = Array.from(mcu.flash.subarray(0x50500, 0x50600));
++    const frame = (...bytes: number[]) => {
++      for (const b of bytes) mcu.writeUint32(QMI + 4, b);
++      mcu.readUint32(QMI); // the CPU sees the TX FIFO drained: AUTO_CS0N deasserts
++      return bytes.map(() => mcu.readUint32(QMI + 8));
++    };
++    mcu.writeUint32(QMI, 0x1 | 0x40); // EN, AUTO_CS0N
++    expect(frame(0x35, 0x35)[1]).toBe(0x02); // RDSR2: QE set
++    frame(0x06);
++    frame(0x01, 0x00, 0x02);
++    for (let i = 0; i < 4; i++) expect(frame(0x05, 0x05)[1] & 1).toBe(0);
++    expect(Array.from(mcu.flash.subarray(0x50500, 0x50600))).toEqual(page);
++  });
++});
+diff --git a/src/peripherals/xip_rp2350.ts b/src/peripherals/xip_rp2350.ts
+index 8181992..60a37d5 100644
+--- a/src/peripherals/xip_rp2350.ts
++++ b/src/peripherals/xip_rp2350.ts
+@@ -23,6 +23,7 @@ enum QmiReadKind {
+   None,
+   Status,
+   ReadId,
++  Status2,
+ }
+ 
+ /** APS6404L JEDEC-style ID: KGD (known good die) 0x5D, EID density code 0x52 = 8MiB. */
+@@ -65,6 +66,10 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+   ioQspi: RPIOQSPI<ChipType> | null = null;
+   /** Chip-select is asserted via QMI ASSERT_CS0N or the IO_QSPI SS output
+    * override (OUTOVER=LOW), which is how the bootrom bitbangs CS. */
++  /** QMI's direct mode asserts CS0 (ASSERT_CS0N), for the SS pad's status. */
++  cs0Asserted(): boolean {
++    return (this.directCsr & 0x04) !== 0;
++  }
+   private csNow(): boolean {
+     if ((this.directCsr & 0x04) !== 0) {
+       return true;
+@@ -90,6 +95,9 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+   private readAddr = 0;
+   private dummySkip = 0;
+   private wel = false;
++  /** Status register 2: QE (bit 1) set, as on the Pico 2's flash, so pico-sdk's boot2
++   * finds quad mode enabled; WRSR/WRSR2 write it, RDSR2 reads it. */
++  private sr2 = 0x02;
+   private rxFifo = new Uint8Array(32);
+   private rxFifoHead = 0;
+   private rxFifoCount = 0;
+@@ -102,6 +110,11 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+       if (!this.cs1Explicit()) {
+         this.psramFrameOpen = false;
+       }
++      // ...and AUTO_CS0N the flash's (pico-sdk's boot2 frames its commands so): the
++      // command ends there, so a command's data bytes are never parsed as commands.
++      if (this.directCsrEn && (this.directCsr & 0x44) === 0x40 && this.cmd !== QMI_NO_COMMAND) {
++        this.endTransaction();
++      }
+       const rxEmpty = this.rxFifoCount === 0;
+       return (
+         ((this.directCsr & QMI_CSR_RW_MASK) |
+@@ -190,6 +203,9 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+       }
+       this.invalidateFlash(pageBase, 0x100);
+     }
++    if (this.cmd === 0x01 || this.cmd === 0x31) {
++      this.wel = false; // a status register write ends with WEL cleared
++    }
+     this.cmd = QMI_NO_COMMAND;
+     this.readKind = QmiReadKind.None;
+   }
+@@ -287,6 +303,13 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+         case 0x05: // RDSR
+           this.readKind = QmiReadKind.Status;
+           break;
++        case 0x35: // RDSR2
++          this.readKind = QmiReadKind.Status2;
++          break;
++        case 0x01: // WRSR (SR1, SR2): its data bytes follow, up to the frame's end
++        case 0x31: // WRSR2 (SR2)
++          this.readKind = QmiReadKind.None;
++          break;
+         case 0x9f: // RDID (W25Q128 JEDEC ID: EF 40 18, repeating)
+           this.readKind = QmiReadKind.ReadId;
+           this.rdidIdx = 0;
+@@ -318,6 +341,23 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+       }
+       return;
+     }
++    if (this.readKind === QmiReadKind.Status2) {
++      if (!nopush) {
++        this.pushRx(this.sr2);
++      }
++      return;
++    }
++    if (this.cmd === 0x01 || this.cmd === 0x31) {
++      // SR2 is WRSR's second data byte, WRSR2's first; written only after WREN.
++      const k = this.progBytesCount++;
++      if (this.wel && k === (this.cmd === 0x01 ? 1 : 0)) {
++        this.sr2 = byte;
++      }
++      if (!nopush) {
++        this.pushRx(0xff);
++      }
++      return;
++    }
+     if (this.readKind === QmiReadKind.ReadId) {
+       // W25Q128 JEDEC ID, repeating. Index advances on every clock (pushed
+       // or not) so NOPUSH clocks stay in step, mirroring the READ path.
+@@ -398,6 +438,7 @@ export class RPXIPQMI<ChipType extends IRPChip = IRPChip>
+     this.readAddr = s.i32(this.readAddr);
+     this.dummySkip = s.i32(this.dummySkip);
+     this.wel = s.bool(this.wel);
++    this.sr2 = s.i32(this.sr2);
+     s.u8array(this.rxFifo, 32);
+     this.rxFifoHead = s.i32(this.rxFifoHead);
+     this.rxFifoCount = s.i32(this.rxFifoCount);
+diff --git a/src/rp2350.ts b/src/rp2350.ts
+index 155d638..c3bd195 100644
+--- a/src/rp2350.ts
++++ b/src/rp2350.ts
+@@ -26,6 +26,7 @@ import { RP2350IO } from './peripherals/io_rp2350';
+ import { RP2350PADS } from './peripherals/pads_rp2350';
+ import { Peripheral, UnimplementedPeripheral } from './peripherals/peripheral';
+ import { RPPIO, StateMachine, WaitType } from './peripherals/pio';
++import { Cyw43 } from './peripherals/cyw43';
+ import { RPPWM } from './peripherals/pwm';
+ import { RP2350PLL } from './peripherals/pll_rp2350';
+ import { RPReset } from './peripherals/reset';
+@@ -236,7 +237,9 @@ export class RP2350 implements IRPChip {
+     this,
+     'PWM_BASE',
+     IRQ2350.PWM_IRQ_WRAP_0,
+-    DREQChannel2350.DREQ_PWM_WRAP0
++    DREQChannel2350.DREQ_PWM_WRAP0,
++    12,
++    IRQ2350.PWM_IRQ_WRAP_1
+   );
+   readonly adc = new RPADC(this, 'ADC', IRQ2350.ADC_IRQ_FIFO, DREQChannel2350.DREQ_ADC);
+ 
+@@ -280,6 +283,8 @@ export class RP2350 implements IRPChip {
+       DREQChannel2350.DREQ_PIO2_TX0
+     ),
+   ];
++  /** The Pico 2 W's CYW43439 WLAN chip on the gSPI PIO; inert until its program is set up. */
++  readonly cyw43 = new Cyw43(this);
+   readonly usbCtrl = new RPUSBController(this, 'USB', IRQ2350.USBCTRL_IRQ);
+   readonly spi = [
+     new RPSPI(this, 'SPI0', IRQ2350.SPI0_IRQ, {
+@@ -377,6 +382,7 @@ export class RP2350 implements IRPChip {
+ 
+   constructor(options: RP2350Options = {}) {
+     this.xipQmi.ioQspi = this.ioQspi; // QMI tracks the bootrom's bitbanged SS chip-select
++    this.ioQspi.qmi = this.xipQmi; // and the SS pad's status shows QMI's chip-select
+     this.coreArch = options.coreArch ?? 'riscv';
+     this.isArmCore = this.coreArch === 'arm';
+     if (this.isArmCore) {
+@@ -973,15 +979,18 @@ export class RP2350 implements IRPChip {
+     let smCount = 0;
+     let pioCount = 0;
+     for (const pio of this.pio) {
+-      if (pio.machinesRunning) {
++      // The CYW43 gSPI state machine is served by the model, not stepped.
++      const virtualSm = pio.cyw43Sm;
++      const firstSm = smCount;
++      for (let i = 0; i < 4; i++) {
++        if (pio.machinesRunning & (1 << i) && i !== virtualSm) {
++          this.pioActiveSms[smCount] = pio.machines[i];
++          smCount++;
++        }
++      }
++      if (smCount > firstSm) {
+         this.pioActivePios[pioCount] = pio;
+         pioCount++;
+-        for (let i = 0; i < 4; i++) {
+-          if (pio.machinesRunning & (1 << i)) {
+-            this.pioActiveSms[smCount] = pio.machines[i];
+-            smCount++;
+-          }
+-        }
+       }
+     }
+     this.pioActiveSmCount = smCount;
+@@ -1165,6 +1174,7 @@ export class RP2350 implements IRPChip {
+     this.sha256.transferState(s);
+     this.powman.transferState(s);
+     this.pllUsb.transferState(s);
++    this.cyw43.transferState(s);
+     // Explicit lengths: typed-array length is erased in C.
+     s.u32array(this.sram32, SRAM_SIZE / 4);
+     s.u8array(this.usbDPRAM, 4 * KB);
+diff --git a/src/savestate-coverage.spec.ts b/src/savestate-coverage.spec.ts
+index c843754..60ab7cc 100644
+--- a/src/savestate-coverage.spec.ts
++++ b/src/savestate-coverage.spec.ts
+@@ -281,6 +281,8 @@ const CONSTANT_FIELDS: Record<string, string[]> = {
+   RP2350: ['xoscFreq', 'roscFreq'],
+   // Recomputed from reg[] by every PLL write; only used in a log line.
+   RP2350PLL: ['foutpostdiv'],
++  // Host configuration of the simulated network, like its `network` hook and `ssid`.
++  Cyw43: ['fakeDhcp'],
+ };
+ 
+ // Construction wiring kept in plain objects, which the class rule cannot see.
+@@ -298,6 +300,8 @@ const BYTE_LIMIT: Record<string, (holder: any, index: number) => number> = {
+   // USBEndpointAlarm's pool slots are scratch beyond their queued length.
+   'USBEndpointAlarm.buffers': (alarm, index) =>
+     index < alarm.bufferCount ? alarm.lengths[index] : 0,
++  // Likewise the CYW43 RX queue's slots beyond each queued frame.
++  'Cyw43.rxFrames': (cyw43, index) => (index < cyw43.rxCount ? cyw43.rxLens[index] : 0),
+ };
+ 
+ // Saved through a narrower slot than the JS field: the restored value must equal the
+diff --git a/src/utils/save-state.ts b/src/utils/save-state.ts
+index 9121a89..43f89f2 100644
+--- a/src/utils/save-state.ts
++++ b/src/utils/save-state.ts
+@@ -9,7 +9,8 @@ export const SERIALIZATION_QUIRK_ENDIAN_DEPENDENT = 1 << 5;
+ export const SERIALIZATION_QUIRK_PLATFORM_DEPENDENT = 1 << 6;
+ 
+ export const SAVE_STATE_MAGIC = 0x52505353;
+-export const SAVE_STATE_VERSION = 2;
++// 3: the double coprocessor, the FP context, 12 PWM slices, the flash status register 2, CYW43
++export const SAVE_STATE_VERSION = 3;
+ // Header flags. _FLASH/_PSRAM: the image is in the state. _WRITTEN: something had
+ // written the image when the state was taken, so it no longer equals the firmware
+ // image. An image that is not in the state is left alone by unserialize(), which is

@@ -59,6 +59,8 @@ pub struct Live {
     abandoned: AtomicBool,
     /// its SPICE blocks are being loaded, before its first step: watched as a step is
     loading: AtomicBool,
+    /// the MCU block whose chip starts or steps, while it does (watched as a step is)
+    mcu: Mutex<Option<String>>,
 }
 static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
 
@@ -84,6 +86,8 @@ impl Drop for Over {
 /// it cannot solve there, steps without end) would otherwise hang it silently. A stop asked for
 /// gives up on such a step after a second.
 pub(super) const STALL: f64 = 30.0;
+/// The most lines of what MCU blocks' chips say that a run's log takes (mcu_block.rs).
+const MCU_LINES: usize = 5000;
 /// The run's first step has longer: the model's code is made ready in it and its first events are
 /// settled, seconds for a large plant, and many times that on a machine that is busy or slow. Given
 /// up after 30 s it was "stuck" where it was only waited for (a plant of 455 variables, beside
@@ -138,6 +142,9 @@ pub struct Tick {
     pub error: Option<String>,
     /// steps that took longer than their paced time
     pub overruns: u64,
+    /// lines for the run's log since the last tick: what its MCU blocks' chips said
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<String>,
 }
 
 /// A model's state at a time: every variable's value (its inputs' too). A run starts from one.
@@ -335,6 +342,19 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             break;
         }
     }
+    // (the MCU blocks: their chips' emulators step them, not ngspice; their outputs 0 until then)
+    let (mcus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.mcu.is_some());
+    // (what their chips need checked, and fetched where the computer has it not, before a run
+    // before is stopped: a slip in a .mcu.json does not end the run under way)
+    // (what needs no download first: a slip is said before anything is fetched)
+    mcus.iter().try_for_each(|(inst, b)| b.mcu.as_ref().map_or(Ok(()), |m| mcu_block::check(inst, m)))?;
+    let downloading = || phase("download");
+    let node = if mcus.is_empty() { None } else { Some(node(&downloading)?) };
+    let mcus: Vec<(String, SpiceBlock, std::path::PathBuf)> = mcus.into_iter().map(|(inst, b)| {
+        let fw = b.mcu.as_ref().map_or(Ok(Default::default()), |m| mcu_block::firmware(&inst, m, &downloading))?;
+        Ok((inst, b, fw))
+    }).collect::<Result<_, String>>()?;
+    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
     // (all blocks in one deck: ngspice holds one circuit)
     if preview && !placed.is_empty() {
         return Err("a model with SPICE blocks: its look at its start is shown by a run (Run)".into());
@@ -356,7 +376,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (ids of their own, apart from ngspice's: a run here leaves ngspice's latest results valid)
     static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
     let id = IDS.fetch_add(1, Ordering::SeqCst);
-    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false) });
+    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false), mcu: Mutex::new(None) });
     let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>, Vec<Shaped>, Option<[f64; 3]>), String>>();
     let signals: Vec<Signal> = sigs.iter().map(|s| s.0.clone()).collect();
     let me = live.clone();
@@ -369,20 +389,40 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         std::thread::spawn(move || {
             while !live.done.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
+                // (the chip first: one whose step ends now is seen as none, not its time as the solver's)
+                let mcu = live.mcu.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let busy = *live.stepping.lock().unwrap_or_else(|e| e.into_inner());
                 let Some((since, t, spice)) = busy else { continue };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
+                let loading = live.loading.load(Ordering::SeqCst);
                 // (a preview's, a millisecond of a run, waited for by all the previews after it: not long)
-                let stall = if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST } else { STALL };
+                // (a chip steps at a few times real time, a busy one at half: a step of a long
+                // Interval takes it that long; each chip's step and the solver's are timed apart)
+                let chip = if mcu.is_some() && !loading { 4.0 * dt } else { 0.0 };
+                let stall = if preview { PREVIEW_STALL } else if t <= begin { STALL_FIRST.max(chip) } else { STALL.max(chip) };
                 if waited < stall && !(stopped && waited > 1.0) {
                     continue;
                 }
                 live.abandoned.store(true, Ordering::SeqCst);
+                // (its chips ended: a run thread that waits for one's answer gets its end instead)
+                mcu_block::kill_chips(Some(id));
                 // (ngspice's step: halted if it lets itself be; else the engine is refused to
                 // whoever wants it next, not waited for)
                 let halted = spice.is_some_and(|id| crate::ngspice::give_up_step(id, std::time::Duration::from_secs(2)));
-                let error = if live.loading.load(Ordering::SeqCst) {
+                let error = if let Some(inst) = mcu {
+                    let said = if stopped {
+                        format!("MCU block {inst}: stopped while its emulator {}", if loading { "started" } else { "stepped" })
+                    } else if loading {
+                        format!("MCU block {inst}: its emulator has not started after {} s and is given up", num(waited.round()))
+                    } else {
+                        format!("stopped at {} s: MCU block {inst}'s step from there has not come back after {} s: its chip runs slower than the model's steps ask (a busy loop without a sleep runs at about half real time); a smaller Interval makes its steps shorter", num(t), num(waited.round()))
+                    };
+                    if loading {
+                        _ = ready.send(Err(said.clone()));
+                    }
+                    (!stopped || loading).then_some(said)
+                } else if loading {
                     // (ngspice's loading: asked to let go; while it does not, whoever wants the engine
                     // next is refused, not left waiting. Not yet a run for its start, which waits to
                     // hear of it: told)
@@ -401,7 +441,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 };
                 // (over once it is said, and also where saying it fails)
                 let _over = Over { live: live.clone(), watchdog: true };
-                tick(Tick { id, t, values: vec![], done: true, error, overruns: 0 });
+                tick(Tick { id, t, values: vec![], done: true, error, overruns: 0, log: vec![] });
             }
         });
     }
@@ -422,7 +462,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the switches and values that force signals by hand: off, 0)
         inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
         // (a block's outputs: 0 until ngspice has stepped)
-        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
+        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).chain(mcu_outs).collect();
         // (the session is made here: it stays on this thread)
         let roots = roots_with_library(&root, &libs);
         // (what rumoca warned of, compiling and building the simulation: said in the run's log)
@@ -512,6 +552,32 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             live.done.store(true, Ordering::SeqCst);
             return;
         }
+        // (the MCU blocks' chips, each in its emulator's process, from power-on; what they need
+        // that the computer has not, Node.js, MicroPython, downloaded first, once)
+        // (watched as a loading: an emulator that does not answer is given up, and ended)
+        let mut chips = vec![];
+        if let Some(node) = &node {
+            phase("mcu");
+            live.loading.store(true, Ordering::SeqCst);
+            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
+            let started = mcus.iter().try_for_each(|(inst, b, fw)| {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
+                *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
+                let m = b.mcu.as_ref().ok_or("no MCU block")?;
+                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0)?));
+                Ok::<(), String>(())
+            });
+            *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            live.loading.store(false, Ordering::SeqCst);
+            if live.abandoned.load(Ordering::SeqCst) {
+                return; // (given up meanwhile: said already)
+            }
+            if let Err(e) = started {
+                live.done.store(true, Ordering::SeqCst);
+                return void(ready.send(Err(e)));
+            }
+        }
         // (the inputs too, where the solver does not list them: a snapshot holds them)
         let mut names: Vec<String> = s.variable_names().to_vec();
         let extra: Vec<String> = inputs.iter().map(|i| i.0.clone()).filter(|n| !names.contains(n)).collect();
@@ -566,6 +632,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             run.push((owner, rec));
         }
         let mut log = vec![format!("rumoca: {name}, {} variables, steps of {} s{}", names.len(), num(dt), if endless { " until stopped".into() } else { format!(" to {} s", num(stop)) })];
+        for (inst, _, chip) in &chips {
+            log.push(format!("MCU block {inst}: {} on rp2350js{}", chip.firmware.display(), if t0 > t_start { ", from power-on at the snapshot's time" } else { "" }));
+        }
         // (each once: a session made again after a refused start value warns again)
         for w in warned.drain(..).chain(rumoca_sim::take_warnings()) {
             if !log.contains(&w) {
@@ -576,16 +645,35 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         log.extend(inputs.iter().filter(|(n, _)| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__"))).map(|(n, v)| format!("input {n} = {}", num(*v))));
         void(ready.send(Ok((names, log, shapes, up))));
 
-        let report = |s: &rumoca_sim::SimulationSession, inputs: &[(String, f64)], done: bool, error: Option<String>, overruns: u64| {
+        let report = |s: &rumoca_sim::SimulationSession, inputs: &[(String, f64)], done: bool, error: Option<String>, overruns: u64, log: &mut Vec<String>| {
             let values = sigs.iter().map(|(sig, _)| match inputs.iter().find(|i| i.0 == sig.name) {
                 Some(i) => i.1,
                 None => s.get(&sig.name).ok().flatten().unwrap_or(f64::NAN),
             }).collect();
-            tick(Tick { id, t: s.time(), values, done, error, overruns });
+            tick(Tick { id, t: s.time(), values, done, error, overruns, log: std::mem::take(log) });
         };
         let (mut k, mut overruns, mut error) = (0u64, 0u64, None);
         let (mut due, mut told) = (std::time::Instant::now(), std::time::Instant::now());
+        // (what each chip runs, as last seen: its files' times and sizes, looked at twice a second)
+        let stamp = |files: Vec<std::path::PathBuf>| -> Vec<(std::path::PathBuf, Option<(std::time::SystemTime, u64)>)> {
+            files.into_iter().map(|f| { let m = std::fs::metadata(&f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))); (f, m) }).collect()
+        };
+        let mut stamps: Vec<_> = chips.iter().map(|(_, b, _)| stamp(b.mcu.as_ref().map(mcu_block::watched).unwrap_or_default())).collect();
+        let mut looked = std::time::Instant::now();
         let mut shown_paused: Vec<(String, f64)> = vec![];
+        // (what the MCU blocks' chips said, for the next report; the first MCU_LINES lines of the
+        // run: a program printing every millisecond would else fill the log, and the window, in seconds)
+        let (mut said, mut said_n) = (vec![], 0usize);
+        let hear = |said: &mut Vec<String>, said_n: &mut usize, inst: &str, lines: Vec<String>| {
+            for l in lines {
+                *said_n += 1;
+                if *said_n <= MCU_LINES {
+                    said.push(format!("{inst}: {l}"));
+                } else if *said_n == MCU_LINES + 1 {
+                    said.push(format!("(what the MCU blocks say after {MCU_LINES} lines is not shown)"));
+                }
+            }
+        };
         // (the last step ends at StopTime: shorter where Interval does not divide the run)
         let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
         while !live.stop.load(Ordering::SeqCst) && !live.abandoned.load(Ordering::SeqCst) && (endless || (k as f64) < steps) {
@@ -598,7 +686,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     shown_paused = set.clone(); // (said once: not every 50 ms of a long pause)
                     let mut shown = inputs.clone();
                     set.iter().for_each(|(n, v)| shown.iter_mut().filter(|i| i.0 == *n).for_each(|i| i.1 = *v));
-                    report(&s, &shown, false, None, overruns);
+                    report(&s, &shown, false, None, overruns, &mut said);
                     told = std::time::Instant::now();
                 }
                 continue;
@@ -649,8 +737,30 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     b.2 = None;
                 }
             }
+            // the MCU blocks over this step, as the SPICE blocks: their pins' inputs the model's
+            // values at its start, their outputs (mean pin voltages) the model's inputs for it
+            for (inst, b, chip) in chips.iter_mut() {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
+                *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
+                let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
+                match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
+                    Ok(outs) => {
+                        for (p, v) in b.outs.iter().zip(outs) {
+                            if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
+                                error = Some(format!("MCU block {inst}.{p}: {e}"));
+                            }
+                        }
+                    }
+                    Err(e) => error = Some(format!("MCU block {inst} stopped at {} s: {e}", num(s.time()))),
+                }
+                hear(&mut said, &mut said_n, inst, chip.said());
+            }
+            *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if error.is_some() {
                 break;
+            }
+            if !chips.is_empty() {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
             }
             if let Err(e) = s.advance_to(to) {
                 error = Some(format!("stopped at {} s: {e}", num(s.time())));
@@ -683,6 +793,35 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     None => break, // (another run's results took its place)
                 }
             }
+            // (an MCU block's program, a module beside it or its firmware saved meanwhile, from an
+            // editor: its chip restarted from power-on with them, the model going on; one still
+            // being written, next time; one that does not start, said, the chip before going on)
+            if !chips.is_empty() && looked.elapsed().as_millis() >= 500 {
+                looked = std::time::Instant::now();
+                for (k, (inst, b, chip)) in chips.iter_mut().enumerate() {
+                    let (Some(m), Some(node)) = (&b.mcu, &node) else { continue };
+                    let now = stamp(mcu_block::watched(m));
+                    let fresh = now.iter().filter_map(|(_, t)| t.as_ref()).any(|(t, _)| t.elapsed().is_ok_and(|a| a.as_millis() < 300));
+                    if now == stamps[k] || fresh {
+                        continue;
+                    }
+                    let what: Vec<String> = now.iter().filter(|f| !stamps[k].contains(f)).map(|(f, _)| f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
+                    stamps[k] = now;
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
+                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
+                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| McuStepper::start(inst, m, &fw, node, id, s.time()));
+                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    match restarted {
+                        Ok(new) => {
+                            let mut old = std::mem::replace(chip, new);
+                            hear(&mut said, &mut said_n, inst, old.finish());
+                            said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
+                        }
+                        Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
+                    }
+                }
+            }
             let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());
             if pace <= 0.0 {
                 due = std::time::Instant::now(); // (unpaced: paced later, from then on, no overrun counted for the time before)
@@ -704,20 +843,24 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 }
             }
             if told.elapsed().as_millis() >= 50 {
-                report(&s, &inputs, false, None, overruns);
+                report(&s, &inputs, false, None, overruns, &mut said);
                 told = std::time::Instant::now();
             }
         }
         if live.abandoned.load(Ordering::SeqCst) {
             return; // (given up by the watchdog: said already)
         }
+        // (its chips' last lines, all they said)
+        for (inst, _, chip) in chips.iter_mut() {
+            hear(&mut said, &mut said_n, inst, chip.finish());
+        }
         // (its last report before it counts as over: a stop waits for it, and for what it ends, its coupling)
-        report(&s, &inputs, true, error, overruns);
+        report(&s, &inputs, true, error, overruns, &mut said);
         live.done.store(true, Ordering::SeqCst);
       }));
       if let Err(p) = ran {
           let what = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-          fail(Tick { id, t: f64::NAN, values: vec![], done: true, error: Some(format!("the simulation stopped: {what}")), overruns: 0 });
+          fail(Tick { id, t: f64::NAN, values: vec![], done: true, error: Some(format!("the simulation stopped: {what}")), overruns: 0, log: vec![] });
           guard.done.store(true, Ordering::SeqCst);
       }
     });
@@ -753,6 +896,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     live.done.store(true, Ordering::SeqCst);
                     LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| l.id != id);
+                    mcu_block::kill_chips(Some(id)); // (a chip's start that never answers: its thread gets its end)
                     return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until fabelica is restarted)", num(limit)));
                 }
             }
@@ -978,9 +1122,20 @@ pub fn run_to_end(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
 /// [`run_to_end`], what stopped the run before its end apart from its log (none: it ran to its end).
 pub fn run_to_end_said(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
     let (end, ended) = std::sync::mpsc::channel();
+    // (what its MCU blocks said, after the start's log)
+    let said = Arc::new(Mutex::new(vec![]));
+    let to = said.clone();
     // (this thread's run: another thread's, the app's among them, goes on beside it)
-    let st = start_of(this_thread(), items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}))?;
-    Ok((st.id, st.names, st.log, ended.recv().ok().flatten()))
+    let st = start_of(this_thread(), items, dir, libs, 0.0, false, None, move |t| {
+        to.lock().unwrap_or_else(|e| e.into_inner()).extend(t.log);
+        if t.done {
+            void(end.send(t.error));
+        }
+    }, Arc::new(|_| {}))?;
+    let error = ended.recv().ok().flatten();
+    let mut log = st.log;
+    log.append(&mut said.lock().unwrap_or_else(|e| e.into_inner()));
+    Ok((st.id, st.names, log, error))
 }
 
 /// A trace expression's value over a run: a number or a series.
