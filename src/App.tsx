@@ -4,12 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
   Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
-  PictureInPicture2,
+  PictureInPicture2, Box,
 } from "lucide-react";
 import type { Item } from "./types";
 import { exportSchematic, Schematic } from "./Schematic";
@@ -22,7 +22,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, sendPlotState } from "./store";
+import { analysesOf, closeTab, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -30,6 +30,10 @@ import { LinearPanel, useLinearOut } from "./LinearPanel";
 import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
+import { View3D } from "./View3D";
+import { Playback, runTime } from "./Playback";
+import { usePick } from "./lib/usePick";
+import { relay3dMenu, sentEdits, useView3dOut, view3dWindow } from "./View3DWindow";
 import { check, CheckLog, ProblemCount, ProblemsPanel, useProblems } from "./problems";
 import { mirror, modelSub, rotate, signalKind } from "./geom";
 import { ANALYSES, si, siFixed, tokens } from "./spice";
@@ -138,8 +142,37 @@ export function installGuards() {
       void invoke("quit_answer", { ok, asked: true });
     }
   });
-  // the menu bar's commands, for this window when it is the focused one
-  void getCurrentWebviewWindow().listen<string>("menu", (e) => command(e.payload));
+  // the menu bar's commands, for this window when it is the focused one. The 3D view's window of its own: a
+  // text field's of its properties where one has the keys, else its document's, that field left first (its
+  // edit into the document before the command); here, outside React, which a fault there may take down
+  const me = getCurrentWebviewWindow();
+  if (!me.label.startsWith("view3d-")) {
+    void me.listen<string>("menu", (e) => command(e.payload));
+    // (its 3D view's window's, not of a field there: the document's, not of a field here that kept the keys
+    // while that window was in front, which is left first, taking its edit as leaving a field does)
+    void me.listen<{ id: string; after: number }>("3d:menu", (e) => relay3dMenu(e.payload, (id) => void (textField()?.blur(), command(id))));
+  } else {
+    const forward = (id: string) => void (textField()?.blur(), emitTo(me.label.slice("view3d-".length), "3d:menu", { id, after: sentEdits() }));
+    void me.listen<string>("menu", ({ payload: id }) => {
+      const field = textField();
+      if (field && ["undo", "redo", "cut", "copy", "paste"].includes(id)) return void document.execCommand(id);
+      if (field && id === "select-all") return field.select();
+      if (field && ["duplicate", "delete", "rotate", "mirror"].includes(id)) return;
+      forward(id);
+    });
+    // (the document's keys as App takes them, where no field has them: Delete everywhere; Windows, Linux, which
+    // have no keys of a menu's, Ctrl's too)
+    // (not a key a field takes, a choice, a dialog, nor one while its menu is open, as App's `typing`)
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat || useS.getState().menu || (e.target instanceof Element && e.target.closest(`${TEXT_FIELD},select,dialog`))) return;
+      const k = e.key.toLowerCase();
+      // (Ctrl+W: this window closed, as ⌘W closes it, not its document)
+      if (e.ctrlKey && !MAC && k === "w") return void (e.preventDefault(), getCurrentWindow().close());
+      const id = e.ctrlKey && !MAC ? ({ z: e.shiftKey ? "redo" : "undo", y: "redo", s: e.shiftKey ? "save-as" : "save", d: "duplicate", enter: "run", a: "select-all", r: "rotate", e: "mirror", o: "open", k: "component", l: "panel", ",": "libraries" } as Record<string, string>)[k]
+        : !e.ctrlKey && !e.metaKey && (k === "delete" || k === "backspace") ? "delete" : undefined;
+      if (id) e.preventDefault(), forward(id);
+    });
+  }
   // Windows: WebView2's own browser keys never act, whatever the page does with the key: Ctrl+R
   // and F5 would reload the page and lose the schematic, Ctrl+P print, Ctrl+F find, Ctrl+N a window
   // (by the key's place, as WebView2 takes them: a Cyrillic layout's Ctrl+К is Ctrl+R; Alt+← → would
@@ -427,6 +460,12 @@ function exportCodeAsked(target: "c" | "st" | "plcopen") {
   useS.setState({ dialog: { k: "export-code", target } });
 }
 
+/** Export MTP: a Modelica diagram's, its endpoint and nodes asked. */
+function exportMtpAsked() {
+  if (!isModelicaDoc(useS.getState().path)) return void message("An MTP is exported from a Modelica diagram of Fabelica.Automation.MTP's blocks.", { title: "Export MTP" });
+  useS.setState({ dialog: { k: "export-mtp" } });
+}
+
 const viewsOffered = () => !isModelicaDoc(useS.getState().path) || useS.getState().moMode === "design";
 /** What the menu bar's items do, by id (see build_menu), as the toolbar, hotkeys and context menus. */
 const C: Record<string, () => unknown> = {
@@ -435,7 +474,7 @@ const C: Record<string, () => unknown> = {
   "export-svg": () => exportSchematic(),
   "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
   "export-raw": () => useS.getState().sim?.run && saveRaw(),
-  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"),
+  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mtp": exportMtpAsked,
   libraries: () => openLibraries(), "check-updates": () => checkForUpdate(true),
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),
@@ -502,7 +541,7 @@ export function App() {
   // (the run's state, not its ticks: those re-draw its clock only)
   const s = useS(useShallow((x) => ({
     hasItems: x.items.length > 0, sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
-    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents,
+    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, only3d: x.only3d,
   })));
   const [mode, setMode] = useState<ThemeMode>(() => initializeTheme().mode);
   const [split, setSplit] = useState(0.45);
@@ -539,22 +578,59 @@ export function App() {
   // (Simulate: no diagram, the plot instead; the plot in a window of its own: the diagram here)
   const simOnly = moDoc && s.moMode === "simulate" && s.view === "diagram" && !plotOut;
   // (the linear analysis in a window of its own: sent the diagram and run; closed, back here)
-  const linearOut = useLinearOut();
+  const linearOut = useLinearOut(), view3dOut = useView3dOut();
+  useEffect(() => useS.setState({ view3dOut }), [view3dOut]);
+  // (the 3D view alone, in the diagram's place: the diagram's, not the Text view's, the icon's or Simulate's plot)
+  const alone3d = moDoc && s.show3d && s.only3d && !view3dOut && s.view === "diagram" && !simOnly;
+  // (3D alone: a part picked in it, its properties beside it at once)
+  const partSel = useS((x) => x.sel.length === 1 && x.items[x.sel[0]]?.t === "sym");
   useEffect(() => useS.setState({ linearOut }), [linearOut]);
+  // (the time cursor with the plot's window: the diagram here shows the run at the one set there, and that
+  // window's follows this one's as the playback moves it. This window's is the cursor: each set there,
+  // numbered, is taken and answered with the number it took last (`ack`), so that the plot window keeps
+  // one of its own not yet taken over an answer to an older one, and two set at once end as one. Heard
+  // from the start, before that window can set one)
+  // (`epoch`: the run's state's, which clears the cursor: one set there before it is not taken here)
+  const cursorOut = useRef({ a: null as number | null, ack: 0, epoch: 0, run: "" });
   useEffect(() => {
-    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`;
-    const hello = me.listen<string>("plot:hello", ({ payload }) => { if (payload === plot) (setPlotOut(true), sendPlotState(plot)); });
+    const me = getCurrentWebviewWindow(), plot = `plot-${me.label}`, c = cursorOut.current;
+    const hello = me.listen<string>("plot:hello", ({ payload }) => {
+      if (payload !== plot) return;
+      setPlotOut(true);
+      sendPlotState(plot);
+      // (a window anew: its numbers from 0 again)
+      c.a = timeA(useS.getState().plot);
+      c.ack = 0;
+      void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
+    });
     const closed = me.listen<string>("plot:closed", ({ payload }) => payload === plot && setPlotOut(false));
-    return () => void Promise.all([hello, closed]).then((fs) => fs.forEach((f) => f()));
+    const cursor = me.listen<{ t: number | null; seq: number; epoch: number }>("plot:cursor", ({ payload: p }) => {
+      if (p.epoch !== c.epoch) return;
+      c.ack = p.seq;
+      c.a = p.t;
+      setTimeA(p.t);
+      void emitTo(plot, "plot:cursor", { t: p.t, ack: c.ack, epoch: c.epoch });
+    });
+    return () => void Promise.all([hello, closed, cursor]).then((fs) => fs.forEach((f) => f()));
   }, []);
   useEffect(() => {
     if (!plotOut) return;
-    const plot = `plot-${getCurrentWebviewWindow().label}`;
-    // (sent again when its run, the run's end or its traces change; the values it fetches itself)
+    const plot = `plot-${getCurrentWebviewWindow().label}`, c = cursorOut.current;
+    // (sent again when its run, the run's end or its traces change; the values it fetches itself; the
+    // time cursor as it moves here)
     let last = "";
-    return useS.subscribe((x) => {
+    c.run = runState(useS.getState().mo);
+    // (the store as it is now, not the state handed over: a change made in a listener before this one, the cursor's
+    // `at`, comes to the later listeners first, then the state from before it)
+    return useS.subscribe(() => {
+      const x = useS.getState();
       const key = `${x.sim?.run?.id}|${x.mo?.id}|${x.mo?.done}|${x.traces.map((t) => `${t.expr}:${t.unit}:${t.slot}`).join(",")}`;
       if (key !== last) (last = key), sendPlotState(plot);
+      // (the run's state changed: it cleared the cursor, a new epoch, sent though the cursor was clear
+      // before; the plot window takes it whatever it sent)
+      const fresh = runState(x.mo) !== c.run;
+      if (fresh) (c.run = runState(x.mo)), c.epoch++;
+      if (fresh || timeA(x.plot) !== c.a) (c.a = timeA(x.plot)), void emitTo(plot, "plot:cursor", { t: c.a, ack: c.ack, epoch: c.epoch });
     });
   }, [plotOut]);
 
@@ -755,6 +831,7 @@ export function App() {
                 className={cn("h-6 rounded-control px-2.5 text-xs", s.moMode === k ? "bg-surface-panel font-medium text-text-strong shadow-float" : "text-text-secondary hover:text-text-strong")}>{label}</button>
             ))}
           </div>
+          <ToolbarButton label="3D view beside the diagram: the run's MultiBody bodies as they move" icon={<Box />} pressable active={s.show3d} onClick={() => useS.setState({ show3d: !s.show3d })} />
           <ToolbarSeparator />
         </>)}
         {(!moDoc || drawing) && (<>
@@ -856,15 +933,17 @@ export function App() {
         )}
         {/* the schematic keeps a share: when the panes need more (a smaller window, the plot opening
             next to a tall panel) they give way (flex-shrink), the bottom panel first */}
-        <div data-fill style={{ minHeight: `${FILL_MIN * 100}%` }} className="flex flex-1">
+        <div data-fill style={{ minHeight: `${FILL_MIN * 100}%` }} className="relative flex flex-1">
           {/* (Design: library and components; Simulate: components and their variables; Real time: the diagram whole) */}
-          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && <MoBrowser />}
-          <div className="relative min-w-0 flex-1">
+          {/* (the 3D view alone: the diagram kept, out of sight) */}
+          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && !alone3d && <MoBrowser />}
+          {/* (out of sight with its size kept: not refitted when it is back, its pan and zoom as they were) */}
+          <div className={cn("relative min-w-0 flex-1", alone3d && "pointer-events-none invisible absolute inset-0")}>
           {/* (Simulate: the plot where the diagram was; the variables to plot are ticked in the tree) */}
           {simOnly ? (showWave ? <Waveform key={`${mode}:${plotKind(s.sim)}`} /> : (
             <div className="flex h-full items-center justify-center text-xs text-text-tertiary">Run the model ({keys("⌘↵")}): its variables then in the tree, ticked to plot.</div>
           )) : s.view === "text" ? <TextView /> : <Schematic />}
-          {moDoc && s.moMode === "realtime" && s.view === "diagram" && <Faceplates />}
+          {moDoc && s.moMode === "realtime" && s.view === "diagram" && !alone3d && <Faceplates />}
           {!s.hasItems && s.view === "diagram" && (tool.k === "select" || tool.k === "move") && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="pointer-events-auto max-h-full w-[520px] overflow-auto rounded-float border border-border bg-surface-panel p-4 shadow-float">
@@ -876,15 +955,25 @@ export function App() {
                   <button onClick={() => newDiagram()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New Modelica diagram</button>
                   <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open .asc…</button>
                 </div>
-                <ExampleTree builtIn={examples} openBuiltIn={(name) => void openNamedExample(name)} openClass={(name) => void openLibExample(name)} />
+                <ExampleTree builtIn={examples} openBuiltIn={(name) => void openNamedExample(name)} openClass={(name) => void openLibExample(name)} openPath={(path) => void openFile(path)} />
 
               </div>
             </div>
           )}
           </div>
-          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && <MoInspector />}
-          {moDoc && s.view === "icon" && <IconInspector />}
+          {/* (the 3D view alone in Real time: the faceplates over it, as over the diagram) */}
+          {/* (the 3D view in a window of its own: its place here says so, and brings it forward) */}
+          {moDoc && s.show3d && !view3dOut && <div className="relative min-w-0 flex-1 border-l border-border"><View3D />{alone3d && s.moMode === "realtime" && <Faceplates />}</div>}
+          {moDoc && s.show3d && view3dOut && (
+            <div className="flex w-[180px] shrink-0 items-center justify-center border-l border-border px-3 text-center text-2xs text-text-tertiary">
+              <p>The 3D view is in a window of its own. <button type="button" className="underline underline-offset-2 hover:text-text-strong" onClick={view3dWindow}>Bring it forward</button> (closed, it comes back here).</p>
+            </div>
+          )}
+          {moDoc && s.view === "diagram" && s.moMode !== "realtime" && (!alone3d || partSel) && <MoInspector />}
+          {moDoc && s.view === "icon" && !alone3d && <IconInspector />}
         </div>
+        {/* (a Modelica run over or paused: played back, the diagram, the plot and 3D at one time) */}
+        {moDoc && s.moMode !== "design" && <Playback />}
         {s.panel && <BottomPanel />}
       </div>
 
@@ -1117,34 +1206,60 @@ function Signals() {
   const { sim, mo, forced } = useS(useShallow((s) => ({ sim: s.sim, mo: s.mo, forced: s.forced })));
   const live = !!mo && !mo.done && mo.id === sim?.run?.id;
   const coupling = useS((s) => s.coupling);
+  // (a playback's cursor: the values then, as the diagram shows them; Set and By hand act on the run as it is)
+  const cursor = useS((s) => s.at != null), run = mo?.id === sim?.run?.id ? mo?.id ?? null : null, key = sim?.signals?.map((g) => g.name).join("\n") ?? "";
+  const names = useMemo(() => (key ? key.split("\n") : []), [key]);
+  // (asked only while there is a cursor; its answer says which time it is of)
+  const atPick = usePick(cursor ? run : null, names, false), atValues = cursor && atPick.at != null ? names.map((n) => atPick.v[n] ?? null) : null;
+  // (a PEA's MTP attributes, their nodes `Filling.CommandExt`: a group of each block, folded at first, below
+  // the plant's own signals)
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const doc = useS((s) => s.doc);
+  useEffect(() => setUnfolded(new Set()), [doc]); // (another document: its groups folded again)
   if (!sim?.signals?.length) return <div className="text-text-tertiary">No coupling signals: run a Modelica diagram that has input or output connectors.</div>;
   return (
     <table className="border-separate border-spacing-x-4">
-      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal">Value</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
+      <thead><tr className="text-left text-text-tertiary"><th className="font-normal">Signal</th><th className="font-normal">Direction</th><th className="font-normal">Type</th><th className="font-normal">{coupling.mode === "profinet" ? "PROFINET channel" : coupling.mode === "off" ? "Coupled to" : "OPC UA node"}</th><th className="w-28 text-right font-normal" title={atValues == null ? undefined : "At the playback's time (the plot's cursor A)"}>{atValues == null ? "Value" : `Value at ${runTime(atPick.at!, mo?.t ?? atPick.at!)}`}</th><th className="font-normal">Set</th><th className="font-normal" title="Forced by hand while the run goes (manual mode): the model's or the PLC's value does not count">By hand</th></tr></thead>
       <tbody>
-        {sim.signals.map((g, k) => {
-          const v = mo?.id === sim.run?.id ? mo?.values[k] : undefined;
-          return (
-            <tr key={g.name}>
-              <td className="text-text-strong">{g.name}</td>
-              <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
-              <td className="text-text-secondary">{signalKind(g)}</td>
-              <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
-              {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
-              <td className={cn("w-28 text-right tabular-nums", forced[g.name] != null ? "text-status-warning" : "text-text-strong")} title={forced[g.name] != null ? "by hand" : undefined}>{((x) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sim.units?.[g.name])))(forced[g.name] ?? v)}</td>
-              <td>
-                {g.input && live && (g.boolean
-                  ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!v} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
-                  : <input aria-label={`Set ${g.name}`} defaultValue={v ?? 0} key={`${sim.run?.id}${v == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
-                      onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
+        {(() => {
+          const groups = new Map<string, number[]>(), own: number[] = [];
+          sim.signals.forEach((g, k) => (g.node ? groups.set(g.node.split(".")[0], [...(groups.get(g.node.split(".")[0]) ?? []), k]) : own.push(k)));
+          const toggle = (b: string) => setUnfolded((u) => { const n = new Set(u); if (!n.delete(b)) n.add(b); return n; });
+          return [...own.map((k) => row(k)), ...[...groups].flatMap(([b, ks]) => [
+            <tr key={`mtp ${b}`} className="text-text-secondary">
+              <td colSpan={7} className="pt-1">
+                <button type="button" aria-expanded={unfolded.has(b)} onClick={() => toggle(b)} title="The block's MTP attributes, the nodes a POL reads and writes">{unfolded.has(b) ? "▾" : "▸"} {b} <span className="text-text-tertiary">· MTP, {ks.length} attributes</span></button>
               </td>
-              <td>{live && <Manual conn={g.name} boolean={g.boolean} live={v} />}</td>
-            </tr>
-          );
-        })}
+            </tr>,
+            ...(unfolded.has(b) ? ks.map((k) => row(k, sim.signals![k].node!.split(".")[1])) : []),
+          ])];
+        })()}
       </tbody>
     </table>
   );
+  function row(k: number, attribute?: string) {
+    const sg = sim!, g = sg.signals![k];
+    // (`now`: the run's present, which Set and By hand act on; `v`: the one shown, the cursor's while there is one)
+    const now = mo?.id === sg.run?.id ? mo?.values[k] : undefined, v = atValues ? atValues[k] ?? undefined : now, f = forced[g.name];
+    const cell = (x: number | undefined) => (x == null ? "–" : g.boolean ? (x ? "1" : "0") : g.integer ? String(Math.round(x)) : inUnit(x, sg.units?.[g.name]));
+    return (
+      <tr key={g.name}>
+        <td className="text-text-strong" title={attribute ? g.name : undefined}>{attribute ? <span className="pl-4">{attribute}</span> : g.name}</td>
+        <td className="text-text-secondary">{g.input ? "in" : "out"}</td>
+        <td className="text-text-secondary">{signalKind(g)}</td>
+        <td className="text-text-tertiary">{coupling.mode === "server" ? `ns=2;s=${g.node ?? g.name}` : coupling.mode === "client" ? coupling.nodes?.[g.name] || coupling.template.replace("{name}", g.name) : coupling.mode === "profinet" ? coupling.channels?.[g.name] || "–" : "–"}</td>
+        {/* (its digits kept, in a column of its own width: the table does not jump as a value changes) */}
+        <td className={cn("w-28 text-right tabular-nums", f != null ? "text-status-warning" : "text-text-strong")} title={f != null ? (atValues ? `by hand now: ${cell(f)}` : "by hand") : undefined}>{cell(atValues ? v : f ?? v)}</td>
+        <td>
+          {g.input && live && (g.boolean
+            ? <input type="checkbox" aria-label={`${g.name} on`} checked={!!now} onChange={(e) => moSet(g.name, e.target.checked ? 1 : 0)} />
+            : <input aria-label={`Set ${g.name}`} defaultValue={now ?? 0} key={`${sg.run?.id}${now == null}`} onInput={(e) => (e.currentTarget.dataset.typed = "1")} onKeyDown={(e) => { if (e.key === "Enter") setTyped(g.name, e.currentTarget); e.stopPropagation(); }}
+                onBlur={(e) => setTyped(g.name, e.currentTarget)} className="h-5 w-24 rounded-control border border-border-control bg-surface-panel px-1 text-right" />)}
+        </td>
+        <td>{live && <Manual conn={g.name} boolean={g.boolean} />}</td>
+      </tr>
+    );
+  }
 }
 
 /** A Modelica run's variables, to plot by a tick: those of the part or

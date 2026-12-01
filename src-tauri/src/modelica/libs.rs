@@ -247,6 +247,45 @@ pub fn github_installed(entry: &str) -> Result<Option<PathBuf>, String> {
 /// The library folders a diagram's classes are looked up in, in their order: the project's
 /// entries, the user's for every project, the user's own library folder (those there: a library
 /// not installed yet has none).
+/// The circuits a library keeps among its examples: the `.asc` files in a folder `Examples`, at any
+/// depth, of a package it loads, named as its models are (`lectures.HSD.EI.PLT.Examples.RC.asc`; a
+/// repository that is a package itself by its class's name, not its tag's folder; of `Lib 1.0` beside
+/// `Lib 2.0` the one loaded, [loaded_roots]), and of its folders that are no package's, beside them,
+/// under the library's name (a GitHub one's: its repository's). Each with its file. Not through
+/// links (a lecture's `docs/models` is the same models again), not hidden folders.
+pub fn asc_examples(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    // (`outside`: not into a package's folder, those are the loaded roots' own. A folder's name with a
+    // dot, `my.repo`, as `my_repo`: the start page parts a name at its dots, a package's has none)
+    fn walk(dir: &Path, segs: &mut Vec<String>, outside: bool, out: &mut Vec<(String, PathBuf)>) {
+        let Ok(read) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = read.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() && !name.starts_with('.') && !(outside && e.path().join("package.mo").is_file()) {
+                segs.push(name.replace('.', "_"));
+                walk(&e.path(), segs, outside, out);
+                segs.pop();
+            } else if kind.is_file() && name.to_lowercase().ends_with(".asc") && segs.last().is_some_and(|d| d == "Examples") {
+                out.push((format!("{}.{name}", segs.join(".")), e.path()));
+            }
+        }
+    }
+    let mut out = vec![];
+    for root in loaded_roots(folders).iter().filter(|r| r.is_dir()) {
+        if let Some(p) = package_at(root) {
+            walk(root, &mut vec![p.name], false, &mut out);
+        }
+    }
+    for f in folders.iter().filter(|f| f.is_dir() && !f.join("package.mo").is_file()) {
+        let own = if installed_file(f) { f.parent() } else { Some(f.as_path()) };
+        let name = own.and_then(|d| d.file_name()).map_or("Circuits".into(), |n| n.to_string_lossy().replace('.', "_"));
+        walk(f, &mut vec![name], true, &mut out);
+    }
+    out
+}
+
 pub fn library_folders(project: &[String]) -> Vec<PathBuf> {
     library_folders_in(&library_store(), project)
 }

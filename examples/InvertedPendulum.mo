@@ -112,7 +112,8 @@ model InvertedPendulum "An inverted pendulum on a cart, a MultiBody model: swung
       Rectangle(extent = {{-90, -40}, {90, -30}}, lineColor = {80, 80, 90}),
       Rectangle(extent = {{-24, -30}, {24, -10}}, lineColor = {40, 80, 120}, fillColor = {120, 175, 210}, fillPattern = FillPattern.Solid),
       Line(points = {{0, -10}, {0, 70}}, color = {30, 80, 130}, thickness = 2),
-      Ellipse(extent = {{-8, 62}, {8, 78}}, fillColor = {30, 80, 130}, fillPattern = FillPattern.Solid)}));
+      Ellipse(extent = {{-8, 62}, {8, 78}}, fillColor = {30, 80, 130}, fillPattern = FillPattern.Solid)}),
+      __fabelica(shape3d(file = "InvertedPendulum.scad", frames = {"world.frame_b", "slide.frame_b", "pivot.frame_b"})));
   end CartPendulum;
 
   block EnergySwingUp "Swings the pendulum up by its energy, E = J w^2/2 + m g l (cos(angle) - 1), toward zero, upright; keeps the cart off the rail's ends"

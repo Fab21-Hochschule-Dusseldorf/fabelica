@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import type { Item, LibEntry, LibSource, SymbolDef } from "./types";
-import { addTrace, analysisItem, commit, createSubsystem, currentTab, dirOf, exportCode, fileName, forDoc, isModelicaDoc, isSymbolDoc, loadSymbols, placePart, placeSymbol, setCoupling, type Coupling, setPlot, setYAxis, useS } from "./store";
+import { addTrace, analysisItem, commit, createSubsystem, currentTab, dirOf, exportCode, exportMtp, fileName, forDoc, isModelicaDoc, isSymbolDoc, loadSymbols, placePart, placeSymbol, setCoupling, type Coupling, setPlot, setYAxis, useS } from "./store";
 import { defOf, editMo, funcsIn, NET_DIRECTIVE, pinLine, portOf, POWER_ANY, powersIn, prefixOf, signalKind, signalOf, splitMods, symBox, symKey, twoPortIn, vexpr } from "./geom";
 import { MODEL_GROUPS, modelGroup, PART_GROUPS, partGroup, pinSide, remember, sourceGroups, type SourceGroup } from "./catalog";
 import { shapeEl, SymTexts } from "./Schematic";
@@ -1042,6 +1042,39 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
   );
 }
 
+/** Export MTP: where the POL finds the PEA (its OPC UA server, namespace, each attribute's node), then its
+ *  folder. At first as the project's coupling has it: fabelica's own server, or the PLC it is a client of. */
+function ExportMtpDialog() {
+  const c = useS((s) => s.coupling);
+  const plc = c.mode === "client";
+  const [endpoint, setEndpoint] = useState(() => (plc ? c.url : `opc.tcp://localhost:${c.port}`));
+  const [namespace, setNamespace] = useState("urn:fabelica:signals");
+  const [ids, setIds] = useState("{instance}.{attribute}");
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const bad = !/^opc\.tcp:\/\/\S+$/.test(endpoint.trim()) ? "an endpoint opc.tcp://host:port" : !ids.includes("{instance}") || !ids.includes("{attribute}") ? "node ids with {instance} and {attribute}" : null;
+  const submit = async () => {
+    if (bad || busy) return;
+    setBusy(true);
+    const path = useS.getState().path;
+    const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the MTP into" });
+    if (typeof out !== "string") return setBusy(false);
+    exportMtp(endpoint.trim(), namespace.trim(), ids.trim(), out).then((files) => {
+      close();
+      void message(`${files.map(fileName).join(", ")}: written into ${out}.`, { title: "MTP exported" });
+    }, (e) => (setErr(String(e)), setBusy(false)));
+  };
+  return (
+    <Modal title="Export MTP" onSubmit={submit}>
+      <p className="text-2xs text-text-secondary">The diagram as a process equipment assembly after VDI/VDE/NAMUR 2658: its services, procedures, parameters and values (the blocks of Fabelica.Automation.MTP), each attribute a node of the OPC UA server below, for a process orchestration layer (POL) to import. Written as &lt;Model&gt;.mtp, and as &lt;Model&gt;.aml beside it (for a POL that reads the AML alone). Their ids stay the same from export to export.</p>
+      <TextField label="Endpoint" value={endpoint} set={setEndpoint} autofocus compact />
+      <TextField label="Namespace" value={namespace} set={setNamespace} compact />
+      <TextField label="Node ids" value={ids} set={setIds} compact />
+      <p className="text-2xs text-text-secondary">fabelica's own server: {"{instance}.{attribute}"} in urn:fabelica:signals. A PLC's: as its OPC UA server names the variables, e.g. {"|var|PLC.Application.GVL_MTP.{instance}.{attribute}"}.</p>
+      {(bad || err) && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {bad ?? err}</p>}
+    </Modal>
+  );
+}
+
 /** The x axis from … to (the zoom, by number). */
 function XRangeDialog({ unit, log }: { unit: string; log: boolean }) {
   const z = useS((s) => s.plot.zoom);
@@ -1308,5 +1341,6 @@ export const Dialogs = memo(function Dialogs() {
     case "mo-libraries": return <MoLibrariesDialog />;
     case "subsystem": return <SubsystemDialog insts={dialog.insts} />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;
+    case "export-mtp": return <ExportMtpDialog />;
   }
 });

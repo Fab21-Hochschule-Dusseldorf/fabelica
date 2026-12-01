@@ -1,7 +1,7 @@
 // Self-check of src/plotRange.ts (a plot's y range): node scripts/plot-check.ts (pnpm check runs it)
 // Never two ends uPlot's ticks cannot tell apart: its loop over them would not end.
 import assert from "node:assert/strict";
-import { apart, niceStep, tickDecimals, tickDigits, wide, xTickSpace, yRange } from "../src/plotRange.ts";
+import { apart, niceStep, speedOf, speedsFor, tickDecimals, tickDigits, wide, xTickSpace, yRange } from "../src/plotRange.ts";
 
 for (const v of [-3e5, -1, 1e-6, 0.4345556386526741, 1, 70, 1e5, 1e9]) for (let e = -17; e <= 0; e++) {
   const [lo, hi] = [Math.min(v, v + Math.abs(v) * 10 ** e), Math.max(v, v + Math.abs(v) * 10 ** e)], [a, b] = yRange(lo, hi);
@@ -30,4 +30,9 @@ for (const [lo, hi, dim, unit] of [[4.995e-3, 5e-3, 1000, "s"], [-5.00444e-3, -5
   const label = tickDigits(Math.max(Math.abs(lo), Math.abs(hi)), step) + 2 + unit.length + (lo < 0 ? 1 : 0);
   assert.ok(label <= Math.min(12, Math.round(space / 6.6) - 1), `x ${lo} to ${hi} at ${dim} px: ${label} characters fit ${space} px`);
 }
+// a playback's speeds: the whole run in a second to ten minutes; a run of microseconds at 1e-6 ×
+assert.deepEqual(speedsFor(30), [0.05, 0.1, 0.5, 1, 2, 5, 10]);
+assert.ok(speedsFor(1e-5).includes(1e-6) && speedsFor(1e-5).every((v) => 1e-5 / v >= 1 && 1e-5 / v <= 600), String(speedsFor(1e-5)));
+assert.deepEqual(speedsFor(1e6), [600], "none plays it in ten minutes: the fastest");
+assert.deepEqual([speedOf(30, 2), speedOf(30, 600), speedOf(1e-5, 1)], [2, 2, 1e-6], "one of its list kept, else whole in about ten seconds");
 console.log("plot-check: ok");

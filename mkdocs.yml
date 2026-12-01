@@ -75,6 +75,8 @@ nav:
           - Frequency response: tutorial/frequency-response.md
           - Sweeps and measurements: tutorial/sweeps.md
           - Your own block: tutorial/blocks.md
+      - 3D:
+          - Build an inverted pendulum: tutorial/pendulum.md
   - Examples:
       - Overview: examples/index.md
       - Tanks and levels: examples/tanks-and-levels.md
@@ -86,6 +88,8 @@ nav:
       - Sequences and interlocks: examples/sequences-and-interlocks.md
       - Measurement chains: examples/measurement-chains.md
       - Mechanics: examples/mechanics.md
+      - Stations in 3D: examples/stations-in-3d.md
+      - Process equipment assemblies: examples/pea.md
       - Microcontrollers: examples/microcontrollers.md
   - How-to guides:
       - Overview: how-to/index.md
@@ -100,6 +104,7 @@ nav:
           - Build a control loop: how-to/controllers.md
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
           - Export a controller as code: how-to/export-code.md
+          - Make a plant a process equipment assembly (MTP): how-to/mtp.md
           - Use a model predictive controller: how-to/model-predictive-control.md
           - Test an exported controller on a PLC: how-to/plc-in-the-loop.md
           - Run an APC beside a PLC: how-to/advanced-process-control.md
@@ -114,6 +119,7 @@ nav:
           - Run a microcontroller in a diagram: how-to/microcontroller.md
           - Use Modelica libraries: how-to/modelica-libraries.md
           - Draw a diagram's icon: how-to/draw-an-icon.md
+          - Build a machine in 3D: how-to/machines-in-3d.md
       - Circuit simulation:
           - Open schematics, symbols and netlists: how-to/open-files.md
           - Use model libraries: how-to/model-libraries.md
@@ -147,6 +153,7 @@ nav:
       - The Fabelica library, an overview: explanation/library.md
       - Linearization: explanation/linearization.md
       - Advanced process control: explanation/advanced-process-control.md
+      - "MTP: a PEA, real or virtual": explanation/mtp.md
       - rumoca, the Modelica engine: explanation/rumoca.md
       - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md

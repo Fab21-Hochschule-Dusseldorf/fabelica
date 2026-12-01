@@ -309,6 +309,333 @@ different media, a part that needs a mixture in a net of a pure medium; a run st
 that message, the design marks the part red (its message on hover), and a failed run's errors
 mark the parts they name. Open fluid ports are warnings.
 
+## 3D
+
+A station in 3D, from the same `.mo` files: what moves is Modelica,
+what it looks like a parametric CAD file beside the class, drawn by three.js in the window.
+
+- **Kinematics: Modelica.Mechanics.MultiBody** (MSL 4.1.0). rumoca runs it: 36 of its examples
+  are certified in rumoca's MSL suite, closed loops among them (Fourbar1, Engine1a). Joints are
+  driven by position (`useAxisFlange`, a `Position` source with `exact = false`), so a station is
+  kinematic; its forces and torques are there when a drive is to be sized. A library
+  `Fabelica.Handling` (conveyor, cylinder with its end switches, axis, gripper, rotary table,
+  robot) shows the PLC signals, as Automation.Drives does. Where a part stands is the model
+  itself (`world`, `FixedTranslation`): no layout file of its own.
+- **The look: OpenSCAD beside the class.** `Conveyor.mo` names `Conveyor.scad` in
+  `annotation(__fabelica(shape3d(file = "Conveyor.scad", frames = {"frame_a"})))`; the class's
+  parameters go in as `-D L=…`, one run per moving part (`-D part="rod.frame_a"`: its frame's name), its origin the part's
+  frame. OpenSCAD 2026.11 (GPL-2.0-or-later) runs as its official WebAssembly build (10 MB, 3 MB zipped) in a
+  worker: no install, it sees only the files it is given, and its kernel (Manifold) gives a mesh
+  for any parameters. 22–27 ms a part, the module's start (0.3 s) once; meshes cached by file
+  and parameters. Parts of manufacturers and of the real model factory: glb files, converted from
+  STEP once (FreeCAD), named the same way.
+  Weighed against build123d and CadQuery (OpenCascade, exact B-rep, fillets, STEP): either needs
+  Python and OpenCascade in the app (a venv of 750 MB, CadQuery's 1.4 GB), runs a library's code
+  with the user's rights, and fails on parameters a fillet does not fit. build123d beats CadQuery
+  on every count measured (size, speed, glTF in metres with named parts, its errors); in the
+  browser (OCP.wasm, Pyodide) it is one person's project. The viewer takes meshes and part
+  names only, so a `.py` beside the class can come later without touching it.
+- **Mass properties from the mesh.** A closed mesh (every edge in two triangles, which Manifold
+  guarantees) gives volume, centre of mass and inertia tensor exactly, by the tetrahedra of its
+  triangles with the origin: against OpenCascade's exact values 0.2 % off at 1 000 triangles,
+  0.03 % at 5 000; an OpenSCAD mesh (circles of 48 edges) 0.014 % off the analytic volume. A
+  density per part, or the data sheet's mass scaling it, written into the part's `Body` as plain
+  Modelica (see 2b). A mesh that is not closed (a converted STEP): a warning, the data sheet's mass.
+- **The viewer: three.js in the window**, a centre view beside the diagram (Design: the start
+  pose; Real time: live). Not Godot: a second process, its own selection, and a physics engine
+  would split the state between two simulators (snapshots, a run alike each time, the corpus).
+  rumoca's own viewer is three.js as well. A run sends each step the poses (`frame_a.r_0`,
+  `frame_a.R.T`) of the parts that have a shape, not `mo_pick`'s four reads a second.
+- **Workpieces and sensors** in Modelica too: a fixed pool of workpieces, each a position on a
+  path; a light barrier a range on it. No physics engine.
+
+Real time (fabelica 0.2.10's `--mo-run`, M-series Mac): a station of 15 joints driven by position
+and 24 bodies (6 512 variables) runs 60 s in 2–5 s past its compilation, ≥ 12 times real time;
+RobotR3's mechanics driven by position (1 875 variables) 16 s in 10 s with its compilation.
+MSL's own shapes (`enableAnimation`) add 2 400 variables and nothing we draw: off. The cost is
+the compilation, 30–35 s for the station: what keeps a session (`check.rs`) matters more than
+the step. RobotR3's FullRobot (motors, gears with friction) stops at 1.35 s in rumoca: an event
+iteration over 14 relations, its mode search takes 4; drives with friction are rumoca's limit.
+
+Phases: (1) ✅ boxes at the frames of a running model: the toolbar's cube opens `View3D.tsx`
+beside the diagram (or the plot); a run's bodies are the parts with `r_0` and `frame_a.R.T` of
+their own, the outermost (`frames.ts`, checked by `scripts/frames-check.ts`), a link from
+frame_a to frame_b where there is one; their poses by `mo_pick` once a frame (every step of the
+run, no new command), the camera taking in where they have been until it is moved by hand.
+Which way is up: the model's World's `n` as the compiled model has it (see below), else y (MSL's
+own examples), a button to set it. (2) ✅ a class's
+look: `molib.rs` reads `__fabelica(shape3d(file, frames))` (its own or a base's) into its symbol
+(`Shape3d`: the file's text, the frames, its parameters' units), the file beside the class's
+file or `modelica://P/...` in package P's folder (`MoLib` keeps each file's path). For each
+part of the model whose class has one, `View3D.tsx` runs the file once a frame (`scad.ts`:
+`-D part="frame_a"` and the class's parameters that the file assigns at its top level, as the
+compiled model has them, m in mm, rad in degrees) in OpenSCAD's own WebAssembly build
+(`src/openscad`, 2026.11-RC0, 10 MB, in a worker: `scad.worker.ts`), reads its OFF mesh in its
+colors, draws it at that frame (mm to m) instead of the bodies inside the part; each file and
+its assignments made once a window. Open: the mass properties into the part's Body (2b); the
+look without a run (Design); `use`/`include` of another file; the licenses of what OpenSCAD's
+build links, listed by them, before a release.
+**Parameters from rumoca**: a run of a model with a part of a 3D look anywhere in it (a part of
+a part, `station.conv`; an array's, `bottle[]`), or a World of its own, finds them in its
+instance tree (`MoLib::shape_asks`: its own classes and theirs, not the MSL's, not a conditional
+part) and adds a variable for each of their parameters, protected ones too, to what it compiles
+(`Real shape3d__3 = station.conv.L;`, a Boolean as 1 or 0, an enumeration's literal by its number,
+an array's first element's; `shape3d__n` the World's `n`), read at its start: the run's `shapes`
+and `up`. The compiled model works out what the view would otherwise guess from the diagram's
+text: a modifier naming the model's parameters, a protected parameter's binding, a part inside
+another. A String parameter is none (said). Where the compiler refuses those variables the model
+is compiled without them, said; a model with no such part and no World compiles as it was.
+(2c) ✅ a look that changes as the run goes, and parts of an array: `shape3d(parts =
+{Part(name, frame, scale, opacity, visible)})`, each a DynamicSelect as an icon's (`molib.rs`
+hands its dynamic expression over: `Part3d`), worked out once a frame with the run's values of
+the variables it names and the parameters' (`frames.ts` `lookOf`): a bottle's liquid scaled to
+its level, a bottle drawn while it is on a belt. OpenSCAD runs once a part, not once a value:
+what moves or grows in the run is the view's (a pose, a scale), what the parameters make is
+OpenSCAD's. A part of an array (`Bottle bottle[N](…)`) is drawn for each element the run has
+(`frames.ts` `elementsOf`, arrays of arrays too), one mesh for all. A pose need not be a MultiBody frame:
+any `P.r_0`, `P.R` (`examples/3d/bottling/Pose.mo`). Example: `examples/3d/bottling/Line.mo`, a
+main belt (`L`, `B`, `H` from the model) with a filler, bottles (their `level` a variable), a
+pusher (`stroke`, `D`, `d`, its housing: OpenSCAD's) that pushes those too empty onto a cross
+belt; kinematic (`BottleFlow`: positions in closed form, the push a state; `noEvent` where
+rumoca has no events in array equations yet), each bottle's mass from its level and the main
+belt's load and the pull its drive needs already worked out: where friction and the drive's
+torque come in when the belt is kinetic (the belt's speed from its drive and inertia, a bottle's
+from its friction on it). (2b) ✅ mass properties: a part of a look says what it is made of,
+`Part(…, density = 7850)` or `mass = 0.3` (expressions of the class's parameters, the compiled
+model's values), and of which Body (the one whose frame_a it is drawn at: `rod` of `rod.frame_a`,
+a `body` it names only that one; a MultiBody Body only, its centre and inertia measured in that
+frame); the 3D view works out its mass, centre and inertia from its mesh, exactly
+(`frames.ts` `massOf`: the tetrahedra of its triangles, in its frame's axes and SI as a
+MultiBody Body has them), shows them, and on a button writes them into the part as placed:
+`pusher(rod(m = 0.5913, r_CM = {0.291, 0, 0}, I_11 = …))` (`withMass`; undone as an edit is).
+Not written with each edit: the mesh needs the compiled model's parameters, which the mass would
+change, so a written mass would always be a run behind and the file change unasked; by a
+button it is the one the user saw. A part inside a part, an array's: its class sets its Body's.
+(3) ✅ `Fabelica.Handling` (scripts/library.py): Conveyor, Cylinder, Swivel, Gripper, each a
+valve's or contactor's Boolean in and its end switches out, as Automation.Drives; kinematic (its
+way a state at the speed its times give, held at its ends, a `Position` source with `exact =
+false` and 50 Hz holding the joint there: the source starts at its reference, no jump at the
+start); its moving Body public, so that 2b can write it (`lift(rod(m = …))`); placed by its
+frames, z up (a station's world `n = {0, 0, -1}`), a Cylinder's and a Gripper's axis their x, the
+Swivel's tool flange `frame_b` x down, so that a Cylinder hangs from it as it is. Their looks are
+the bundled library's resources: `src-tauri/modelica/Fabelica/Resources/Handling/*.scad`,
+`modelica://Fabelica/Resources/Handling/…` (MLS 13.5), compiled in (`FABELICA_RESOURCES`) and
+written beside its package.mo by `fabelica_root` (its folder's name hashes them too), which is the
+bundled library's file in a MoLib now (`file_of`), and copied with it into a library folder
+(`copy_fabelica_lib`); a class copy opened alone resolves them all the same. Station:
+`examples/PickAndPlace.mo` (theme "Stations in 3D"): a swivel arm, a cylinder hanging from it, a
+gripper at its rod, two conveyors; a StepChain of eight steps on the end switches, the commands
+expressions of its active steps; 4.4 s a round, in Real time without overruns. Not yet: an axis
+(electric, to a position) and a robot; a conveyor's belt drawn moving (its marks would need a
+frame of their own).
+(3b) ✅ picking (pulled forward from 5): a click on a part in 3D (a raycast; a click, not a drag:
+that moves the camera, and only a drag or the wheel counts as moving it by hand) selects the
+diagram's part it is in (`station` of `station.lift`; an array's element, not drawn in the
+diagram, none) and tints it, itself (`station.lift`) while that selection stands; a part selected
+in the diagram is tinted in 3D with all that is in it; a click on nothing selects nothing. A right
+click (ctrl-click) opens its menu: Faceplate, Open class, Edit (of the diagram's part), plot its
+frame's position, its masses into the model, look at it, fit all. (2d) ✅ masses anywhere: written
+where the part is, `station(lift(rod(m = …)))`, `cells(each lift(…))`, and into an array's
+declaration, which the diagram keeps as text (`bottle[N](…, each V = …)`: `frames.ts` `withMod`,
+`declWith`); `Part(…, into = "mEmpty")` puts a part's mass (its volume where it has no density or
+mass: `Part(name = "liquid", into = "V")`) into a parameter of the class instead of a Body's, in
+that parameter's unit (SI, g, t, l, ml, dm3, cm3, mm3). The bottling line's bottles so: the glass a
+shell of 2500 kg/m3 (0.285 kg, not the 0.35 kg estimated), the liquid 454 ml full (not 700 ml), into
+`mEmpty` and `V` of `Bottle`, which `BottleFlow` takes (`feed(mEmpty = bottle[1].mEmpty, …)`):
+the belt's load. A class's default is not written (its own window does that); a level's volume
+where the bottle narrows (a table V(h) from the mesh) not yet.
+(3c) ✅ the view: the camera fits all that has been seen as it looks at it (`frames.ts`
+`fitDistance`: each corner of the box within the frame), from the view chosen (Iso, Front, Top,
+Side; Fit: all again, following it) or, none chosen, the scene's own (`autoView`: a scene thin
+across a horizontal axis, a pendulum on its rail, from the front, else from a corner); the floor a
+grid under it as big as it is across; a double click on a part looks at it; "3D only" puts the view
+in the diagram's place (the faceplates over it in Real time); the masses asked for, not over the scene.
+(3d) ✅ a MultiBody model built by hand (the inverted pendulum as a tutorial's walkthrough):
+MultiBody's own looks drawn as MSL draws them (`frames.ts` `mslShapes`, `mslMatrix`: each
+Visualizers.Advanced.Shape of the run, a Body's cylinder to its centre of mass and its sphere, a
+joint's box or cylinder, sized and coloured as the run says; its kind by its name, a shapeType set by
+hand not read), a body with them no stick; a class placed as its annotation asks
+(`defaultComponentName`, `defaultComponentPrefixes`: `inner ... World world`, which its parts'
+`outer world` find); the properties as MSL's dialogs have them (a tab other than the first folded,
+`Dialog(tab = "Animation")`; the start values of what is meant to be a state, `showStartAttribute`
+or a `stateSelect` of its own, a Revolute's `phi`, written `phi(start = 0.3, fixed = true)`); a
+parameter bound to nothing shows its start value (a Body's `m`); a conditional connector its class's
+defaults leave out there where the component sets it (`axis` of a Prismatic with `useAxisFlange =
+true`: `cond_pins`, geom.ts `instPins`).
+(3e) ✅ the pendulum's controller and its look, built in the app: the linear analysis's **State
+feedback** (beside LinearMPC) makes the LQR's gains for a channel's input over all the model's
+states (each weighed 1, the input 1; `linear.rs` `lqr`: the Riccati equation's stabilizing solution
+from the sign of the Hamiltonian, Newton's iteration scaled), at the linearization's point (its
+states' values, `LinOut.x0`), as a RealExpression to paste: `y = u0 - K (x - x0)`, each term its own
+sign (Modelica has no `a + -b`). A model's **own look**: its annotation's `shape3d`, its parts at its
+components' frames (`pendulum.frame_a`), its file beside the model saved (`shape_asks`: the model
+first, its parameters by their names); what it draws is no MultiBody look and no stick then.
+**Make its look in OpenSCAD** (the 3D view's menu): an OpenSCAD file of the bodies' MultiBody looks
+as they are (`frames.ts` `lookScad`: each body's at its frame_a, unit shapes by `multmatrix`, in mm,
+coloured), the annotation set (`edit.rs` `set_shape3d`); **Edit its look** opens the file in its
+program (`open_look`), and the view reads the looks' files again every 1.5 s (`mo_read_looks`):
+saved, drawn anew. Not yet: a part's masses into a model's own look's bodies.
+(3f) ✅ looks without a run: a document's 3D view without a run of its own shows its look at its
+start, a moment after each edit (`doc_preview`: itself run for no time, a millisecond from its
+start, as a slot of its own beside its run: its open inputs set as a run sets them); a part's class
+alone (`look_preview`: a model of it alone, mounted on a World at its frame_a, the World's up its
+look's, `shape3d(…, up = {0, 0, 1})`, the Handling parts' so; its parameters the part's own, or its
+class's defaults where they name the model's): in the properties' **3D look** (its file ✓ or why
+not, its parts at their frames, Edit for its own file, the look with the part's parameters) and
+below the library's tree for a class chosen there; a document that is a part's class, not running
+alone (its frame_a open), so too. A class's look seen alone draws all that is in it (no MultiBody
+look of its joints beside it).
+(3g) ✅ the 3D view in a window of its own ("Own window ↗", `view3d_window`: `?view3d=<the
+document's window>`, as the linear analysis's): its document sends it its diagram, selection,
+run's looks as they change and the run's progress each tick (`View3DWindow.tsx`); what it does to
+the document (a part selected, masses written, a look made, a faceplate, its properties, a plot) it
+sends back (`3d:do`, View3D's `toDoc`); closed, the view is back in its document's window, which
+closes it with itself.
+(3h) ✅ the tutorial "Build an inverted pendulum" (docs/tutorial/pendulum.md, its pictures by
+docs/scenes/pendulum.js; the model it builds: examples/3d/pendulum/Pendulum.mo): built of MSL's
+MultiBody parts by hand, a push by hand (`push`, an input of the diagram's own, set in the Signals
+tab in Real time), it falls; linearized upright (poles ±5.81 1/s), its State feedback added to the
+push by an Add block; pushed again, it catches itself; its own look made in OpenSCAD. The State
+feedback's note says so for an input of the diagram's own (an Add block), not "connect it to".
+(4) workpieces and sensors. Decided 2026-11-28, not begun (the 3D view as it is comes first): the
+workpieces live in a physics engine in the backend, Rapier (rapier3d, Apache-2.0), coupled to the
+run at each communication step (it reads the poses of what moves and the belts' speeds, steps on
+at a fixed 1–2 ms, writes the sensors back as inputs, as the PLC coupling does); the machines, drives,
+sensors' outputs and PLC signals stay Modelica; colliders are primitives (box, cylinder) of Modelica
+components and of the Handling classes' parameters, the looks stay OpenSCAD; deterministic. Not a
+pool of workpieces in Modelica (contacts N×M, no events in arrays, a source's count fixed) nor
+1D tracks (each of collision bodies, curves, rotary tables, magazines, grippers a rule of its own).
+Its cost: the workpieces are not in the .mo file (another Modelica tool sees no sensor switch), a
+sensor a step late (20 ms, a PLC's cycle). The user's list: P0 workpieces, sources and sinks,
+straight conveyors, cylinders and linear axes, light barriers and proximity sensors, parallel and
+vacuum grippers, passive collision bodies, stoppers and pushers, buttons and signal lights; P1
+rotary tables and curve conveyors, XYZ gantries, stack magazines and separators, encoders and
+distance sensors, scales and RFID, machining and assembly stations;
+(5) editing in 3D (a dragged part writes its `FixedTranslation.r`).
+
+The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds) before the next:
+
+1. Results played back in the diagram, the plot and 3D together (first: the 2D animation serves those
+   who use fabelica without 3D, as a plant simulator for a PLC):
+   - [x] a run played back with a timeline, pause and single steps (`Playback.tsx`: the recorded
+     steps `mo_step`, played at a speed, a slider);
+   - [x] one time cursor for the diagram, the plot and the 3D view: the plot's cursor A once the run
+     is over or paused (`cursorTime`, the store's `at`; `mo_pick`/`mo_values` at a time), sent to
+     the plot's and the 3D view's windows of their own (`plot:cursor`, `3d:at`);
+   - [x] the 2D diagram animated without 3D: the symbols' DynamicSelect in Simulate too; lines
+     (`lines.ts`): a true Binary signal green, a fluid's or heat's way by an arrow (`m_flow`,
+     `Q_flow`), faint without flow, a heat line by its temperature on the run's range (`mo_range`).
+     Open: a fluid line's temperature (its connector has none: a medium's `h_outflow`, or the
+     measuring points').
+2. MultiBody and geometry:
+   - [x] the common MSL MultiBody parts offered in the catalog: a package of its own, MultiBody 3D
+     (`catalog.ts` MULTIBODY), ranked in a search as the Fabelica library's;
+   - [x] more of MSL's visualizers and external geometry: a shape's shapeType and extra from the
+     diagram's modifiers or its class's default (`mslKind`): cone, pipe, spring, a FixedFrame's
+     arrows; STL, OBJ, DXF files by `modelica://` and `file:///` (`mo_shape_file`), in metres in
+     their frame (MSL's);
+   - [x] reusable assemblies with an OpenSCAD sidecar, their look following the MultiBody frames:
+     Handling.LinearAxis and Handling.RotaryTable beside Conveyor, Cylinder, Swivel, Gripper;
+   - [x] a stand-in look with a diagnosis one understands where geometry is missing: a file not read
+     a pale box of its size, a shapeType not known a cylinder, each said.
+3. Checking and parameterizing models through the 3D view:
+   - [x] a part picked in 3D opens its model parameters at once: its properties beside the view, also
+     with 3D alone and in its window of its own (an edit there into the document: `commit`'s sink);
+   - [x] dimensions and positions changed interactively, previewed, undone as any edit: handles in 3D
+     (TransformControls) and the properties' Position, x y z of the FixedTranslation that holds it
+     (`place3d.ts`: `mountOf`, one `at_<part>` put between where none does), a number's label dragged;
+     what moves along drawn so as it is dragged (`nudge`), one edit on release (`movePart`);
+   - [x] the start configuration checked before a run (its look at its start, made anew after each edit:
+     one that does not run said over the last that did, the parts it names marked, `startFault`);
+     changes traceable in the Modelica model: each is a modifier, or a FixedTranslation of its own.
+4. Animations exported:
+   - [x] a run as a video, its time range, camera and frame rate chosen: each frame posed at its time and
+     drawn at the size asked (`export3d.ts`, the view's `Scene3D`), H.264 by the webview's WebCodecs, MP4 by
+     mediabunny (1.66.0, MPL-2.0), written by `export_bytes` (raw IPC);
+   - [x] an exchangeable 3D animation format for further processing: glTF 2.0 (.glb, three's exporter), each
+     part a node with its mesh, its poses at the frames an animation (scale 0 where it is not drawn);
+   - [x] the exported animation checked against the playback in fabelica: read back, a video's frames and
+     length, a glTF played and its parts' poses compared at each frame with what the view drew.
+
+## MTP (branch `mtp`, issue #8)
+
+A diagram of plant, logic and blocks of `Fabelica.Automation.MTP` is a PEA after VDI/VDE/NAMUR 2658
+(Module Type Package), two ways with the same blocks, the same ids and the same recipe: **real**, its
+logic exported as Structured Text / PLCopen XML onto a PLC whose OPC UA nodes the MTP fabelica writes
+describes; **virtual**, fabelica itself the PEA, the model in real time behind its OPC UA server. Only
+endpoint, namespace and node template differ in the MTP. The test POL is Recipol (RWTH IAT, MIT).
+The handover (a spike that ran a recipe end to end, the plan, the standard) is issue #8.
+
+Decided (2026-11-30, as the plan recommends): the blocks are in the Fabelica library (D1); the PLC
+of phase 3 is a soft PLC on the VM (D2); a PLC's nodes are a STRUCT per block in `GVL_MTP` (D3).
+2026-12-01: each sheet's newest edition at hand is the reference, sheet 3 its draft of 2019 (the 2020
+file is damaged), and a second check beside Recipol is to be found (D4); Recipol's fixes go to the IAT,
+as a PR and an issue, drafts shown first (D5).
+
+Rules for every block: it goes through the ST and PLCopen export, and its C export gives cycle for
+cycle what the run gives, before it counts as done. One table, `modelica/mtp.rs`, knows the
+standard (each block's SUC path, each attribute's type, access and kind: Read, Held, Pulse,
+AckAtStart, Const); the lifting, the server, the acknowledgements, the MTP writer and the PLC frame
+all read it. A command is acknowledged by what runs the block (fabelica's server, the PLC frame),
+not by the block. What rumoca and GALEC need: every clocked value assigned in the `when`, ports by
+alias only (a clocked value read through an unclocked equation comes a tick late), plain variables
+left of `=` in a `when`, no strings, no `div` of a variable, `Done`/`Fault` read with `pre`, the
+blocks' Ts the export's cycle and the PLC task's.
+
+- [x] **1 The library, PLC-ready.** `Automation.MTP`: Service (the full state machine, 16 states,
+  its transient ones a cycle each; operation and source modes; CommandEn), Procedure,
+  Ana/DInt/BinServParam (procedure and configuration parameters), Ana/Bin/DIntView,
+  AnaProcessValueOut, AnaReportValue. Tests: the state machine through every loop and its refusals
+  (the spike's sequence), parameters taken over as their procedure starts, modes and sources; the
+  blocks exported as ST and PLCopen; their C export as the run, cycle for cycle; om-check alike.
+  Done 2026-11-30, with the example DosingPEA (brought forward from 5: every part is in an example):
+  OpenModelica computes it alike (26 signals, 498 inner variables within 8.6e-7 of their scale; it
+  writes Batch's four constant Integer limits into no result). Found on the way: a part whose class
+  binds a BooleanOutput or IntegerOutput (`Y = VOut`) could not be placed, the run's forcing switched
+  it as a Real.
+- [x] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
+  instances and `connect`s, AML (CAEX 3.0) with UUIDv5 ids, the `.mtp` package (OPC zip) and a bare
+  `.aml`; `--mo-export --to mtp`, File › Export MTP…, a lint. Done when Recipol reads it and a second
+  export is byte for byte the first. Done 2026-12-01: `modelica/mtp.rs`, `--to mtp`, File › Export MTP…
+  (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
+  own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
+  below its service, for a procedure (for D5's list). Valid against CAEX 3.0's schema (2026-12-01, `scripts/mtp-check.py --xsd`, AutomationML's XSD, not in the repository).
+- [x] **3 A real PEA on the PLC:** done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
+  writer's structures and frame program; the soft PLC's IDE imports and builds it, 0 errors; the frame's acknowledgement
+  tested in C. Its structures as the frame program's variables, not a `GVL_MTP`: a PLCopen file's global
+  variables are each vendor's own; the node template names them. The demo (its scripts outside the repository):
+  DosingPEA's logic on the soft PLC, its plant in fabelica as the PLC's OPC UA client, Recipol runs Fill then
+  Drain from the MTP pointed at the PLC (`scripts/mtp-e2e.py --pea`), every state seen, OK. Found on the way: a
+  view has no Ts, the export asked for one. The blocks' attributes lifted to the FB's inputs and outputs,
+  `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on the soft PLC, Recipol
+  runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
+- [x] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
+  types, acknowledged after the tick that took them; `fabelica --mo-serve`; the same recipe against
+  it, only the MTP changed. Done 2026-12-01 for the virtual side: Real time with the OPC UA server and
+  `--mo-serve` lift the attributes (`mtp::lift_for_run`), their nodes as the MTP names them in MTP types,
+  acknowledged after the tick (`mtp::acknowledged`, `opcua::acknowledge`); `scripts/mtp-e2e.py`: Recipol runs
+  Fill then Drain on DosingPEA, OK. Recipol reads a parameter's value as an integer only (for D5's list).
+  The same recipe against the PLC: with phase 3's demo.
+- [x] **Monitors** (brought forward, 2026-12-01): AnaMon (sheet 3, table 25: six limits, each enabled by the
+  PEA, set by the POL, active beyond it) and BinMon (table 35: flutter, counted once a cycle). A written
+  attribute may start at a parameter of its block (VAHLim at AHLim): the lifting gives it as the input's start,
+  the PLC frame as its structure's initial value; the table's test holds it against the library.
+- [ ] **A second check (D4):** `scripts/mtp-compare.py` against MTPPy's example MTPs (github.com/p2o-lab/MTPPy,
+  2026-12-01). MTPPy writes an older edition (CAEX 2.15: `OperationElement/AnaServParam`, `ServicesSet`,
+  `ServiceProcedure`, `HealthStateView`, `Sync`); ours follows sheets 1 and 4 of 2022 (CAEX 3.0: `ServiceElement/
+  ParameterElement`, `ServiceSet`, `ProcedureHealthView`, the Apply mechanism). By sheet 4 (2022) the table
+  gained (2026-12-01): ServiceControl's `CommandInt`, `ProcedureInt` and the PEA's logic's mode requests
+  (`StateOffAut` … `SrcExtAut`, with `ModeByLogic`/`SourceByLogic` its channels; tables 2, 3, 13), the parameters'
+  `OSLevel`, `VInt`, `ApplyInt` and the same requests (table 16), the procedure's `CommandInfo` and `WQC` (table 15),
+  the views' `OSLevel` (sheet 3: OSLevel and WQC). Left for phase 6, as the plan has them: `Sync` and the
+  service-wide `ProcParamApply*`/`ConfigParamApply*`, `ReportValueFreeze`, the operator interaction (`PosTextID`,
+  `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). The class libraries in the file (2026-12-01):
+  each class the MTP names, nested as its path has it, a data assembly's with its attributes and below its
+  parent (`mtp::libraries`); every path resolves (`an_mtp_carries_the_classes_it_names`), CAEX 3.0 schema valid.
+- [x] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
+  reference, explanation. The Signals tab groups a PEA's MTP attributes by block, folded at first; a run's
+  first plot leaves them out (4.5, 2026-12-01).
+
 ## Phases
 
 1. ✅ Fork; rumoca steps a fluid network with stream connectors.

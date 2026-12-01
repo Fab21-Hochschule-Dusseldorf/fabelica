@@ -1,6 +1,6 @@
 [package]
 name = "fabelica"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 
@@ -8,6 +8,10 @@ license = "AGPL-3.0-or-later"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# (the MTP: its ids UUIDs of version 5, its package a zip; all three already in the build, the updater's and OPC UA's)
+sha1 = "0.10"
+uuid = "1.29"
+zip = { version = "9.4", default-features = false }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

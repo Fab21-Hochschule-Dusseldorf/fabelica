@@ -1,4 +1,4 @@
-package Fabelica "Library for virtual commissioning in six fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), what sits at a microcontroller's pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
+package Fabelica "Library for virtual commissioning in seven fields: the plant's process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station's moving parts in 3D (Handling), what sits at a microcontroller's pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
   package Interfaces "Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's)"
     connector RealInput = input Real "Analog signal in" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid)}), __fabelica(placedWith = "start = 0, min = 0, max = 100"));
     connector RealOutput = output Real "Analog signal out" annotation(Icon(graphics = {Polygon(points = {{-75, 75}, {75, 0}, {-75, -75}, {-75, 75}}, lineColor = {37, 99, 235}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
@@ -2973,7 +2973,7 @@ of the modeller. Increase nPorts to add an additional port.
     end CombustionChamber;
   end Thermal;
 
-  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned)"
+  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP)"
     package Drives "Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed"
       type InitialValue = enumeration(Closed "Closed", Open "Open") "A valve drive's position at the start";
 
@@ -4833,7 +4833,727 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-55, 30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, 0}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-55, -30}, {-21, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, 12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -12}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, 12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -12}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{-7, -36}, {23, -36}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, 12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -12}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Line(points = {{37, -36}, {63, 0}}, color = {63, 63, 70}, thickness = 0.25), Ellipse(extent = {{-69, 37}, {-55, 23}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, 7}, {-55, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-69, -23}, {-55, -37}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 43}, {-7, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, 19}, {-7, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -5}, {-7, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-21, -29}, {-7, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 43}, {37, 29}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, 19}, {37, 5}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -5}, {37, -19}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{23, -29}, {37, -43}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{63, 7}, {77, -7}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end MLPController;
     end Learned;
+
+    package MTP "A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block's attributes are named as the guideline's; fabelica writes the MTP of a diagram of them"
+      package Types "The codes of VDI/VDE/NAMUR 2658: operation and source modes, the states (StateCur), the commands (CommandOp/Int/Ext, CommandEn's bits), the units (VUnit)"
+        constant Integer Off = 1, Operator = 2, Automatic = 3 "Operation modes";
+        constant Integer Int = 1, Ext = 2 "Source modes: internal (the PEA), external (the POL)";
+        constant Integer Stopped = 4, Starting = 8, Idle = 16, Paused = 32, Execute = 64, Stopping = 128, Aborting = 256, Aborted = 512, Holding = 1024, Held = 2048, Unholding = 4096, Pausing = 8192, Resuming = 16384, Resetting = 32768, Completing = 65536, Completed = 131072 "States: StateCur";
+        constant Integer Reset = 2, Start = 4, Stop = 8, Hold = 16, Unhold = 32, Pause = 64, Resume = 128, Abort = 256, Restart = 512, Complete = 1024 "Commands, and the bits of CommandEn";
+        type Unit = enumeration(percent "%", bar "bar", degC "°C", K "K", m3h "m³/h", kgs "kg/s", m "m", mm "mm", l "l", kW "kW", s "s", minute "min", none "no unit") "A value's unit, written as its MTP code (VUnit)";
+      end Types;
+
+      connector ProcedurePort "A service's port to one of its procedures"
+        output Integer State "The service's StateCur";
+        output Boolean Selected "This procedure is ProcedureCur";
+        output Boolean Online "The service is not Offline";
+        input Boolean Done "The procedure's logic is through";
+        input Boolean SelfCompleting "The procedure ends by itself (Done)";
+        annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
+      end ProcedurePort;
+      connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
+        input Integer State;
+        input Boolean Selected;
+        input Boolean Online;
+        output Boolean Done;
+        output Boolean SelfCompleting;
+        annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+      end ProcedureSocket;
+      connector ParameterPort "Where parameters and values connect: a procedure's (its procedure parameters, its process values and report values) or a service's Configuration"
+        output Integer State "The service's StateCur";
+        output Boolean Take "VOut takes VReq now";
+        annotation(Icon(graphics = {Polygon(points = {{0, 90}, {90, 0}, {0, -90}, {-90, 0}, {0, 90}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
+      end ParameterPort;
+      connector ParameterSocket "A parameter's or a value's link to its procedure or service"
+        input Integer State;
+        input Boolean Take;
+        annotation(Icon(graphics = {Polygon(points = {{0, 90}, {90, 0}, {0, -90}, {-90, 0}, {0, 90}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+      end ParameterSocket;
+
+      package Internal "The state machine's rules and the modes', as functions"
+        function mode "The operation mode after a cycle's requests: Off and Automatic each reached from Operator, Operator from both"
+          input Integer m;
+          input Boolean off, op, aut;
+          output Integer next;
+        algorithm
+          next := m;
+          if m == Types.Off and op then
+            next := Types.Operator;
+          elseif m == Types.Operator and aut then
+            next := Types.Automatic;
+          elseif m == Types.Operator and off then
+            next := Types.Off;
+          elseif m == Types.Automatic and op then
+            next := Types.Operator;
+          end if;
+        end mode;
+
+        function source "The source mode after a cycle's requests (Ext before Int)"
+          input Integer s;
+          input Boolean int, ext;
+          output Integer next;
+        algorithm
+          next := if ext then Types.Ext elseif int then Types.Int else s;
+        end source;
+
+        function selected "n flags, the p-th set"
+          input Integer p;
+          input Integer n;
+          output Boolean y[n];
+        algorithm
+          for i in 1:n loop
+            y[i] := i == p;
+          end for;
+        end selected;
+
+        function level "The level of state s (sheet 4, 6.2.2.1): a command of a level is taken in the states of that level and those below it"
+          input Integer s;
+          output Integer l;
+        algorithm
+          l := if s == Types.Execute or s == Types.Pausing or s == Types.Paused or s == Types.Resuming then 1
+            elseif s == Types.Starting or s == Types.Completing or s == Types.Unholding then 2
+            elseif s == Types.Holding or s == Types.Held then 3
+            elseif s == Types.Stopping or s == Types.Stopped then 4 else 5;
+        end level;
+
+        function commandEn "CommandEn: the bits of the commands state s takes (req: the procedure requested; cont: the current procedure is continuous)"
+          input Integer s;
+          input Integer req;
+          input Boolean cont;
+          output Integer en;
+        protected
+          Integer l = level(s);
+        algorithm
+          en := (if s == Types.Completed or s == Types.Stopped or s == Types.Aborted then Types.Reset else 0)
+            + (if s == Types.Idle and req > 0 then Types.Start else 0)
+            + (if l <= 3 then Types.Stop else 0)
+            + (if l <= 2 then Types.Hold else 0)
+            + (if s == Types.Held then Types.Unhold else 0)
+            + (if s == Types.Execute then Types.Pause + Types.Restart else 0)
+            + (if s == Types.Paused then Types.Resume else 0)
+            + (if l <= 4 then Types.Abort else 0)
+            + (if l == 1 and cont then Types.Complete else 0);
+        end commandEn;
+
+        function takes "Whether state s takes command cmd: CommandEn's rule without its bits (the code export has no div of a variable)"
+          input Integer s;
+          input Integer cmd;
+          input Integer req;
+          input Boolean cont;
+          output Boolean ok;
+        protected
+          Integer l = level(s);
+        algorithm
+          ok := cmd == Types.Reset and (s == Types.Completed or s == Types.Stopped or s == Types.Aborted)
+            or cmd == Types.Start and s == Types.Idle and req > 0
+            or cmd == Types.Stop and l <= 3
+            or cmd == Types.Hold and l <= 2
+            or cmd == Types.Unhold and s == Types.Held
+            or (cmd == Types.Pause or cmd == Types.Restart) and s == Types.Execute
+            or cmd == Types.Resume and s == Types.Paused
+            or cmd == Types.Abort and l <= 4
+            or cmd == Types.Complete and l == 1 and cont;
+        end takes;
+
+        function serviceNext "The service's state after a cycle: a fault aborts; else a command the state takes; else a transient state's end (a cycle each, its function empty); else Execute's own end, a self-completing procedure done"
+          input Integer s;
+          input Integer cmd;
+          input Integer req;
+          input Boolean cont;
+          input Boolean done;
+          input Boolean fault;
+          output Integer next;
+        protected
+          Integer c = if takes(s, cmd, req, cont) then cmd else 0 "The command, if taken";
+        algorithm
+          next := if fault and level(s) <= 4 then Types.Aborting
+            elseif c == Types.Abort then Types.Aborting
+            elseif c == Types.Stop then Types.Stopping
+            elseif c == Types.Hold then Types.Holding
+            elseif c == Types.Complete then Types.Completing
+            elseif c == Types.Pause then Types.Pausing
+            elseif c == Types.Resume then Types.Resuming
+            elseif c == Types.Unhold then Types.Unholding
+            elseif c == Types.Restart or c == Types.Start then Types.Starting
+            elseif c == Types.Reset then Types.Resetting
+            elseif s == Types.Starting or s == Types.Unholding or s == Types.Resuming then Types.Execute
+            elseif s == Types.Execute and done then Types.Completing
+            elseif s == Types.Completing then Types.Completed
+            elseif s == Types.Pausing then Types.Paused
+            elseif s == Types.Holding then Types.Held
+            elseif s == Types.Stopping then Types.Stopped
+            elseif s == Types.Aborting then Types.Aborted
+            elseif s == Types.Resetting then Types.Idle
+            else s;
+        end serviceNext;
+
+        function steady "Whether state s is not a transient one: a configuration parameter takes its request then"
+          input Integer s;
+          output Boolean y;
+        algorithm
+          y := s == Types.Idle or s == Types.Execute or s == Types.Paused or s == Types.Held or s == Types.Completed or s == Types.Stopped or s == Types.Aborted;
+        end steady;
+
+        function unitCode "A unit's MTP code (VUnit)"
+          input Types.Unit u;
+          output Integer code;
+        algorithm
+          code := if u == Types.Unit.percent then 1342 elseif u == Types.Unit.bar then 1137 elseif u == Types.Unit.degC then 1001 elseif u == Types.Unit.K then 1000 elseif u == Types.Unit.m3h then 1349 elseif u == Types.Unit.kgs then 1322 elseif u == Types.Unit.m then 1010 elseif u == Types.Unit.mm then 1013 elseif u == Types.Unit.l then 1038 elseif u == Types.Unit.kW then 1190 elseif u == Types.Unit.s then 1054 elseif u == Types.Unit.minute then 1058 else 0;
+        end unitCode;
+      end Internal;
+
+      model Service "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote"
+        parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";
+        parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
+        parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        ParameterPort Configuration "To its configuration parameters" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+        Interfaces.BooleanInput Fault "The PEA aborts it (an interlock)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        input Integer CommandOp = 0, CommandExt = 0, CommandInt = 0 "A command (a pulse): by the operator, by the POL, by the PEA";
+        input Integer ProcedureOp = 0, ProcedureExt = 0, ProcedureInt = 0 "The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level";
+        output Integer StateCur(start = Types.Idle, fixed = true) "Its state (Types: Idle 16, Execute 64 …)";
+        output Integer CommandEn(start = 0, fixed = true) "The commands it takes now, a bit each";
+        output Integer ProcedureCur(start = 0, fixed = true) "The procedure it runs (0: none)";
+        output Integer ProcedureReq(start = 0, fixed = true) "The procedure requested, kept";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
+        discrete Integer cmd(start = 0, fixed = true) "The command of this cycle, from the source its modes say";
+        discrete Integer req(start = 0, fixed = true) "The procedure requested this cycle";
+        discrete Boolean steady(start = true, fixed = true) "Not in a transient state: its configuration parameters take their requests";
+        discrete Boolean sel[NumberOfProcedures](each start = false, each fixed = true) "Which procedure is ProcedureCur";
+        Boolean finished = sum(if Procedures[i].Done and Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its self-completing procedure is through";
+        Boolean continuous = sum(if not Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its procedure is continuous: Complete ends it";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          SrcIntAct = src == Types.Int;
+          SrcExtAct = src == Types.Ext;
+          cmd = if m == Types.Operator then CommandOp elseif m == Types.Automatic then (if src == Types.Ext then CommandExt else CommandInt) else 0;
+          req = if m == Types.Operator then ProcedureOp elseif m == Types.Automatic then (if src == Types.Ext then ProcedureExt else ProcedureInt) else 0;
+          // (the request kept: what runs the PEA acknowledges ProcedureExt as the service starts)
+          ProcedureReq = if req > 0 then req else pre(ProcedureReq);
+          // (a command as the state before takes it, with this cycle's procedure request)
+          StateCur = if m == Types.Off then pre(StateCur) else Internal.serviceNext(pre(StateCur), cmd, ProcedureReq, pre(continuous), pre(finished), pre(Fault));
+          ProcedureCur = if StateCur == Types.Starting then ProcedureReq elseif StateCur == Types.Idle then 0 else pre(ProcedureCur);
+          CommandEn = if m == Types.Off then 0 else Internal.commandEn(StateCur, ProcedureReq, pre(continuous));
+          sel = Internal.selected(ProcedureCur, NumberOfProcedures);
+          steady = Internal.steady(StateCur);
+        end when;
+        // (ports by alias only: a clocked value read through an unclocked expression comes a tick late)
+        for i in 1:NumberOfProcedures loop
+          Procedures[i].State = StateCur;
+          Procedures[i].Selected = sel[i];
+          Procedures[i].Online = not StateOffAct;
+        end for;
+        Configuration.State = StateCur;
+        Configuration.Take = steady;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "SERVICE", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if StateCur == 4 then "Stopped" elseif StateCur == 8 then "Starting" elseif StateCur == 16 then "Idle" elseif StateCur == 32 then "Paused" elseif StateCur == 64 then "Execute" elseif StateCur == 128 then "Stopping" elseif StateCur == 256 then "Aborting" elseif StateCur == 512 then "Aborted" elseif StateCur == 1024 then "Holding" elseif StateCur == 2048 then "Held" elseif StateCur == 4096 then "Unholding" elseif StateCur == 8192 then "Pausing" elseif StateCur == 16384 then "Resuming" elseif StateCur == 32768 then "Resetting" elseif StateCur == 65536 then "Completing" elseif StateCur == 131072 then "Completed" else ""), textColor = {37, 99, 235}), Text(extent = {{-94, -14}, {94, -44}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Service;
+
+      model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters"
+        parameter Boolean SelfCompleting = true "It ends by itself, by Done; else it runs until Complete or Stop (continuous)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        ProcedureSocket Service "To its service's Procedures[i], i its ProcedureID" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanInput Done "Its logic is through (a self-completing procedure)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.BooleanOutput Execute(start = false, fixed = true) "It runs" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+        Interfaces.BooleanOutput Starting(start = false, fixed = true) "The cycle it starts: its logic resets" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        output Integer CommandInfo(start = 0, fixed = true) "The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        Service.Done = Done;
+        Service.SelfCompleting = SelfCompleting;
+        when sample(0, Ts) then
+          Execute = Service.Selected and Service.State == Types.Execute;
+          Starting = Service.Selected and Service.State == Types.Starting;
+          CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
+        end when;
+        Parameters.State = Service.State;
+        Parameters.Take = Starting;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PROC", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if Execute then "Execute" elseif Starting then "Starting" else ""), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end Procedure;
+
+      model AnaServParam "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic"
+        parameter Real Start = 0 "VOut at the start";
+        parameter Real Min = 0 "Least value taken (VMin)";
+        parameter Real Max = 100 "Greatest value taken (VMax)";
+        parameter Real SclMin = Min "Scale's start (VSclMin)";
+        parameter Real SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
+        parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.RealOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        input Real VExt = 0, VOp = 0, VInt = 0 "The value requested by the POL, by the operator, by the PEA";
+        input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Real VReq(start = Start, fixed = true) "The value requested";
+        output Real VOut(start = Start, fixed = true) "The value in force";
+        output Real VFbk = VOut "Its feedback: VOut";
+        output Real VMin = Min, VMax = Max "Its limits";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Boolean ApplyEn = true "It takes a request";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          SrcIntAct = src == Types.Int;
+          SrcExtAct = src == Types.Ext;
+          VReq = if m == Types.Operator and ApplyOp then min(Max, max(Min, VOp))
+            elseif m == Types.Automatic and src == Types.Ext and ApplyExt then min(Max, max(Min, VExt))
+            elseif m == Types.Automatic and src == Types.Int and ApplyInt then min(Max, max(Min, VInt))
+            else pre(VReq);
+          VOut = if Owner.Take then VReq else pre(VOut);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaServParam;
+
+      model DIntServParam "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic"
+        parameter Integer Start = 0 "VOut at the start";
+        parameter Integer Min = 0 "Least value taken (VMin)";
+        parameter Integer Max = 100 "Greatest value taken (VMax)";
+        parameter Integer SclMin = Min "Scale's start (VSclMin)";
+        parameter Integer SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
+        parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.IntegerOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        input Integer VExt = 0, VOp = 0, VInt = 0 "The value requested by the POL, by the operator, by the PEA";
+        input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer VReq(start = Start, fixed = true) "The value requested";
+        output Integer VOut(start = Start, fixed = true) "The value in force";
+        output Integer VFbk = VOut "Its feedback: VOut";
+        output Integer VMin = Min, VMax = Max "Its limits";
+        output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Boolean ApplyEn = true "It takes a request";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          SrcIntAct = src == Types.Int;
+          SrcExtAct = src == Types.Ext;
+          VReq = if m == Types.Operator and ApplyOp then min(Max, max(Min, VOp))
+            elseif m == Types.Automatic and src == Types.Ext and ApplyExt then min(Max, max(Min, VExt))
+            elseif m == Types.Automatic and src == Types.Int and ApplyInt then min(Max, max(Min, VInt))
+            else pre(VReq);
+          VOut = if Owner.Take then VReq else pre(VOut);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DIntServParam;
+
+      model BinServParam "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic"
+        parameter Boolean Start = false "VOut at the start";
+        parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
+        parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        ParameterSocket Owner "To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        Interfaces.BooleanOutput Y = VOut "VOut, to the logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        input Boolean VExt = false, VOp = false, VInt = false "The value requested by the POL, by the operator, by the PEA";
+        input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean VReq(start = Start, fixed = true) "The value requested";
+        output Boolean VOut(start = Start, fixed = true) "The value in force";
+        output Boolean VFbk = VOut "Its feedback: VOut";
+        output Boolean ApplyEn = true "It takes a request";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";
+        output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          SrcIntAct = src == Types.Int;
+          SrcExtAct = src == Types.Ext;
+          VReq = if m == Types.Operator and ApplyOp then VOp
+            elseif m == Types.Automatic and src == Types.Ext and ApplyExt then VExt
+            elseif m == Types.Automatic and src == Types.Int and ApplyInt then VInt
+            else pre(VReq);
+          VOut = if Owner.Take then VReq else pre(VOut);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN PAR", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VOut then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinServParam;
+
+      model AnaView "An analog indicator (AnaView): V is U, for the POL to read"
+        parameter Real SclMin = 0 "Scale's start (VSclMin)";
+        parameter Real SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        Interfaces.RealInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Real V = U "The value";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaView;
+
+      model DIntView "An integer indicator (DIntView): V is U, for the POL to read"
+        parameter Integer SclMin = 0 "Scale's start (VSclMin)";
+        parameter Integer SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        Modelica.Blocks.Interfaces.IntegerInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Integer V = U "The value";
+        output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DIntView;
+
+      model BinView "A binary indicator (BinView): V is U, for the POL to read"
+        Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Boolean V = U "The value";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN VIEW", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinView;
+
+      model AnaMon "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …)"
+        parameter Real SclMin = 0 "Scale's start (VSclMin)";
+        parameter Real SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean AHEn = false "Its alarm high limit monitored (VAHEn)";
+        parameter Real AHLim = 95 "Its alarm high limit at the start (VAHLim, which the POL may set)";
+        parameter Boolean WHEn = false "Its warning high limit monitored (VWHEn)";
+        parameter Real WHLim = 90 "Its warning high limit at the start (VWHLim, which the POL may set)";
+        parameter Boolean THEn = false "Its tolerance high limit monitored (VTHEn)";
+        parameter Real THLim = 85 "Its tolerance high limit at the start (VTHLim, which the POL may set)";
+        parameter Boolean TLEn = false "Its tolerance low limit monitored (VTLEn)";
+        parameter Real TLLim = 15 "Its tolerance low limit at the start (VTLLim, which the POL may set)";
+        parameter Boolean WLEn = false "Its warning low limit monitored (VWLEn)";
+        parameter Real WLLim = 10 "Its warning low limit at the start (VWLLim, which the POL may set)";
+        parameter Boolean ALEn = false "Its alarm low limit monitored (VALEn)";
+        parameter Real ALLim = 5 "Its alarm low limit at the start (VALLim, which the POL may set)";
+        Interfaces.RealInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Real V = U "The value";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real VAHLim = AHLim "The alarm high limit (the POL may set it)";
+        output Boolean VAHEn = AHEn "The alarm high limit monitored";
+        output Boolean VAHAct = AHEn and U > VAHLim "U beyond the alarm high limit";
+        input Real VWHLim = WHLim "The warning high limit (the POL may set it)";
+        output Boolean VWHEn = WHEn "The warning high limit monitored";
+        output Boolean VWHAct = WHEn and U > VWHLim "U beyond the warning high limit";
+        input Real VTHLim = THLim "The tolerance high limit (the POL may set it)";
+        output Boolean VTHEn = THEn "The tolerance high limit monitored";
+        output Boolean VTHAct = THEn and U > VTHLim "U beyond the tolerance high limit";
+        input Real VTLLim = TLLim "The tolerance low limit (the POL may set it)";
+        output Boolean VTLEn = TLEn "The tolerance low limit monitored";
+        output Boolean VTLAct = TLEn and U < VTLLim "U beyond the tolerance low limit";
+        input Real VWLLim = WLLim "The warning low limit (the POL may set it)";
+        output Boolean VWLEn = WLEn "The warning low limit monitored";
+        output Boolean VWLAct = WLEn and U < VWLLim "U beyond the warning low limit";
+        input Real VALLim = ALLim "The alarm low limit (the POL may set it)";
+        output Boolean VALEn = ALEn "The alarm low limit monitored";
+        output Boolean VALAct = ALEn and U < VALLim "U beyond the alarm low limit";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaMon;
+
+      model BinMon "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it"
+        parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";
+        parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";
+        parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Boolean V = U "The value";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";
+        input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";
+        output Boolean VFlutEn = FlutEn "Flutter monitored";
+        output Boolean VFlutAct(start = false, fixed = true) "U flutters";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Boolean first(start = true) "Its first cycle";
+        discrete Boolean last(start = false, fixed = true) "U at the cycle before (its first: U, no change)";
+        discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";
+        discrete Integer window(start = 0, fixed = true) "VFlutTi in cycles (whole ones: a sum of Ts compared with a time is off by its rounding)";
+        discrete Integer quiet(start = 0, fixed = true) "Cycles since U changed last";
+        discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";
+      equation
+        when sample(0, Ts) then
+          first = false;
+          changed = not pre(first) and (U and not pre(last) or not U and pre(last));
+          last = U;
+          window = integer(VFlutTi/Ts + 0.5);
+          quiet = if changed then 0 else min(pre(quiet) + 1, 1000000000);
+          count = if not changed then pre(count) elseif pre(quiet) < window then pre(count) + 1 else 1;
+          VFlutAct = FlutEn and count > VFlutCnt and quiet < window;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN MON", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VFlutAct then "flutters" elseif V then "1" else "0"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinMon;
+
+      model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
+        parameter Real SclMin = 0 "Scale's start (VSclMin)";
+        parameter Real SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        Interfaces.RealInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        ParameterSocket Owner "To its procedure's Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        output Real V = U "The value";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PV OUT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaProcessValueOut;
+
+      model AnaReportValue "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
+        parameter Real SclMin = 0 "Scale's start (VSclMin)";
+        parameter Real SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        Interfaces.RealInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        ParameterSocket Owner "To its procedure's Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
+        output Real V = U "The value";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "REPORT", textColor = {91, 33, 182}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaReportValue;
+    end MTP;
   end Automation;
+
+  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
+    model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
+      parameter Real Length(unit = "mm") = 1000 "Length";
+      parameter Real Width(unit = "mm") = 100 "Belt width";
+      parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
+      parameter Real Speed(unit = "mm/s") = 100 "Belt speed";
+      Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real Travel(unit = "mm", start = 0) "How far its belt has moved";
+    equation
+      der(Travel) = if Run then Speed else 0;
+      // (a look, as Visualizers.FixedShape: no force, no torque)
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Conveyor.scad", up = {0, 0, 1})));
+    end Conveyor;
+
+    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Stroke(unit = "mm") = 100 "Stroke";
+      parameter Real Bore(unit = "mm") = 32 "Bore: the piston's diameter";
+      parameter Real RodDiameter(unit = "mm") = 12 "Rod diameter";
+      parameter Real TExtend(unit = "s") = 0.5 "Time to run out";
+      parameter Real TRetract(unit = "s") = 0.5 "Time to run in";
+      Interfaces.BooleanInput Extend "1: out, 0: in (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsExtended "End switch: out" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsRetracted "End switch: in" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its housing's back; its axis along x" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "Its rod's end" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Travel(unit = "mm", start = 0) "The rod's travel: 0 in, Stroke out";
+      Modelica.Mechanics.MultiBody.Parts.Body rod(m = 7850*Modelica.Constants.pi/4*(RodDiameter/1000)^2*(Housing + RodOut)/1000, r_CM = {(Housing + RodOut)/2000, 0, 0}) "Its rod and piston, moving: their mass (steel; the 3D view works it out of its look)";
+    protected
+      parameter Real Housing(unit = "mm") = Stroke + 0.5*Bore + 44 "Housing length";
+      parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end";
+    equation
+      der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
+      drive.s_ref = Travel/1000;
+      IsExtended = Travel >= Stroke - 0.01;
+      IsRetracted = Travel <= 0.01;
+      connect(frame_a, slide.frame_a);
+      connect(slide.frame_b, rod.frame_a);
+      connect(slide.frame_b, tip.frame_a);
+      connect(tip.frame_b, frame_b);
+      connect(drive.flange, slide.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-80, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-74, 30}, {-68, -30}}, {{-74 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -30}}), lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-68, 5}, {30, -5}}, {{-68 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), 5}, {30 + 60*min(1, max(0, Travel/max(Stroke, 1e-9))), -5}}), lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-80, -34}, {80, -56}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Cylinder.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "rod.frame_a", frame = "rod.frame_a", density = 7850)}, up = {0, 0, 1})));
+    end Cylinder;
+
+    model Swivel "Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Angle(unit = "deg") = 180 "Turned by, counterclockwise from above (below 0: clockwise)";
+      parameter Real Reach(unit = "mm") = 200 "The arm's length: its axis to frame_b";
+      parameter Real Height(unit = "mm") = 400 "The arm above frame_a";
+      parameter Real TTurn(unit = "s") = 1 "Time to turn, either way";
+      Interfaces.BooleanInput Turn "1: turn by Angle, 0: back (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsTurned "End switch: turned by Angle" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsHome "End switch: back" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The column's foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The arm's end, turned with it; its x down" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Turned(unit = "deg", start = 0) "Its angle: 0 back, Angle turned";
+      Modelica.Mechanics.MultiBody.Parts.Body arm(m = 2.4*Reach/1000, r_CM = {Reach/2000, 0, 0.01}) "Its arm: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) "Up to its drive";
+      Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
+      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the arm at Turned";
+      Modelica.Mechanics.MultiBody.Parts.FixedRotation reach(r = {Reach/1000, 0, 0}, n = {0, 1, 0}, angle = 90, animation = false) "Out to the arm's end, turned so that its x points down";
+    equation
+      der(Turned) = if Turn and Turned*sign(Angle) < abs(Angle) then Angle/max(TTurn, 0.01) elseif not Turn and Turned*sign(Angle) > 0 then -Angle/max(TTurn, 0.01) else 0;
+      drive.phi_ref = Turned*Modelica.Constants.pi/180;
+      IsTurned = Turned*sign(Angle) >= abs(Angle) - 0.01;
+      IsHome = Turned*sign(Angle) <= 0.01;
+      connect(frame_a, column.frame_a);
+      connect(column.frame_b, joint.frame_a);
+      connect(joint.frame_b, arm.frame_a);
+      connect(joint.frame_b, reach.frame_a);
+      connect(reach.frame_b, frame_b);
+      connect(drive.flange, joint.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-50, 30}, {10, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-20, 0}, {70, 0}}, color = {63, 63, 70}, thickness = 0.5), Ellipse(extent = {{62, 8}, {78, -8}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-38, 36}, {-20, 44}, {0, 36}}, color = {63, 63, 70}), Polygon(points = {{4, 32}, {-8, 34}, {-2, 42}, {4, 32}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{20, 50}, {98, 28}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Swivel.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "arm.frame_a", frame = "arm.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end Swivel;
+
+    model Gripper "Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's); it holds nothing yet"
+      parameter Real Stroke(unit = "mm") = 10 "Each jaw's travel";
+      parameter Real Gap(unit = "mm") = 20 "The jaws' gap, closed";
+      parameter Real T(unit = "s") = 0.2 "Time to close, and to open";
+      Interfaces.BooleanInput Close "1: close, 0: open (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput IsClosed "End switch: closed" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.BooleanOutput IsOpen "End switch: open" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its flange; its axis along x" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real Opening(unit = "mm", start = Stroke) "Each jaw's way from closed: 0 closed, Stroke open";
+      Modelica.Mechanics.MultiBody.Parts.Body jaw1(m = 0.05, r_CM = {0.06, 0.005, 0}) "Its jaw along +y: its mass";
+      Modelica.Mechanics.MultiBody.Parts.Body jaw2(m = 0.05, r_CM = {0.06, -0.005, 0}) "Its jaw along -y: its mass";
+    protected
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide1(useAxisFlange = true, n = {0, 1, 0}) "Jaw 1's guide";
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide2(useAxisFlange = true, n = {0, -1, 0}) "Jaw 2's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds both jaws at Opening";
+    equation
+      der(Opening) = if Close and Opening > 0 then -Stroke/max(T, 0.01) elseif not Close and Opening < Stroke then Stroke/max(T, 0.01) else 0;
+      drive.s_ref = (Gap/2 + Opening)/1000;
+      IsClosed = Opening <= 0.01;
+      IsOpen = Opening >= Stroke - 0.01;
+      connect(frame_a, slide1.frame_a);
+      connect(frame_a, slide2.frame_a);
+      connect(slide1.frame_b, jaw1.frame_a);
+      connect(slide2.frame_b, jaw2.frame_a);
+      connect(drive.flange, slide1.axis);
+      connect(drive.flange, slide2.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 50}, {-10, -50}}, lineColor = {63, 63, 70}, fillColor = {191, 219, 254}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, 45}, {60, 30}}, {{-10, 20 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, 5 + 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-10, -30}, {60, -45}}, {{-10, -5 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}, {60, -20 - 25*min(1, max(0, Opening/max(Stroke, 1e-9)))}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if IsClosed then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Gripper.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "jaw1.frame_a", frame = "jaw1.frame_a"), Part(name = "jaw2.frame_a", frame = "jaw2.frame_a")}, up = {0, 0, 1})));
+    end Gripper;
+
+    model LinearAxis "Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Stroke(unit = "mm") = 500 "The carriage's travel";
+      parameter Real Speed(unit = "mm/s") = 250 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      parameter Real Height(unit = "mm") = 60 "The carriage's top above frame_a";
+      Interfaces.RealInput Target(unit = "mm") "Where the carriage goes, 0 to Stroke (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.5 mm of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Position(unit = "mm") "Where the carriage is" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The rail's start; its axis along x, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The carriage's top, moving with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Travel(unit = "mm", start = 0) "The carriage's way from the rail's start";
+      Modelica.Mechanics.MultiBody.Parts.Body carriage(m = 1, r_CM = {0.04, 0, (Height - 10)/1000}) "Its carriage: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "Its carriage's guide";
+      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the carriage at Travel";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) "Up to the carriage's top, its middle";
+    equation
+      der(Travel) = max(-Speed, min(Speed, (min(Stroke, max(0, Target)) - Travel)/max(TSettle, 0.001)));
+      Position = Travel;
+      drive.s_ref = Travel/1000;
+      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;
+      connect(frame_a, slide.frame_a);
+      connect(slide.frame_b, carriage.frame_a);
+      connect(slide.frame_b, top.frame_a);
+      connect(top.frame_b, frame_b);
+      connect(drive.flange, slide.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-90, -10}, {90, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = DynamicSelect({{-90, 30}, {-50, -10}}, {{-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), 30}, {-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9))), -10}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Travel, format = ".0f") + " mm"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LinearAxis.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "carriage.frame_a", frame = "carriage.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end LinearAxis;
+
+    model RotaryTable "Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture or a station on the plate mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+      parameter Real Diameter(unit = "mm") = 300 "The plate's diameter";
+      parameter Real Height(unit = "mm") = 120 "The plate's top above frame_a";
+      parameter Real Speed(unit = "deg/s") = 90 "Top speed";
+      parameter Real TSettle(unit = "s") = 0.05 "Its approach: over its last Speed*TSettle it slows to its target";
+      Interfaces.RealInput Target(unit = "deg") "Where the plate turns to, counterclockwise from above (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Interfaces.BooleanOutput InPosition "Within 0.1 deg of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Interfaces.RealOutput Angle(unit = "deg") "Where the plate is turned" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The plate's top, turning with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
+      Real Turned(unit = "deg", start = 0) "The plate's angle";
+      Modelica.Mechanics.MultiBody.Parts.Body plate(m = 1, r_CM = {0, 0, -0.01}) "Its plate: its mass (aluminium; the 3D view works it out of its look)";
+    protected
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) "Up to the plate's top";
+      Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
+      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the plate at Turned";
+    equation
+      der(Turned) = max(-Speed, min(Speed, (Target - Turned)/max(TSettle, 0.001)));
+      Angle = Turned;
+      drive.phi_ref = Turned*Modelica.Constants.pi/180;
+      InPosition = abs(Target - Turned) < 0.1;
+      connect(frame_a, column.frame_a);
+      connect(column.frame_b, joint.frame_a);
+      connect(joint.frame_b, plate.frame_a);
+      connect(joint.frame_b, frame_b);
+      connect(drive.flange, joint.axis);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {134, 239, 172} else {255, 255, 255}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {80, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f") + " deg"), textColor = {37, 99, 235}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a"), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700)}, up = {0, 0, 1})));
+    end RotaryTable;
+  end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
     type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED's colour, for its symbol";
@@ -5606,5 +6326,5 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(experiment(StopTime = 5, Interval = 0.01), __fabelica(preview(title = "Power and speed", x = "Time in s", y = "P in W, Speed in %", curves = {"P: time, 1000*d.P", "Speed: time, d.Speed"})));
     end PWMDriver;
   end Previews;
-  annotation(version = "0.3.1", uses(Modelica(version = "4.1.0")));
+  annotation(version = "0.4.0", uses(Modelica(version = "4.1.0")));
 end Fabelica;

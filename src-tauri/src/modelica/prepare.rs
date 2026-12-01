@@ -27,7 +27,7 @@ pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
                 }
             };
             let last = sym.rsplit('.').next().unwrap_or(sym);
-            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer") }, v)))
+            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer"), mtp: None, node: None }, v)))
         }
         _ => None,
     }).collect()
@@ -72,6 +72,8 @@ pub(super) struct Prepared {
     pub(super) prefix: &'static str,
     /// the signals that can be forced by hand while it runs: where each goes to, Boolean
     pub(super) forces: Vec<(String, bool)>,
+    /// a run's parts of a 3D look: what their parameters are read as (none: no such part)
+    pub(super) shaped: ShapeAsks,
 }
 
 impl Prepared {
@@ -279,7 +281,10 @@ pub fn lint(items: &[Item], lib: &MoLib, scope: &str) -> Vec<Finding> {
         let (inst, pin) = r.split_once('.').map_or((r, None), |(i, p)| (i, Some(p.split('[').next().unwrap_or(p))));
         let Some(Item::Sym { sym, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { return None };
         match pin {
-            Some(pin) => lib.symbol_in(scope, sym)?.pins.iter().find(|p| p.name == pin).map(|p| match p.domain.as_str() { "int" => "int", "real" => "real", _ => "" }),
+            Some(pin) => {
+                let d = lib.symbol_in(scope, sym)?;
+                d.pins.iter().chain(&d.cond_pins).find(|p| p.name == pin).map(|p| match p.domain.as_str() { "int" => "int", "real" => "real", _ => "" })
+            }
             None => lib.resolve(scope, sym).and_then(|q| lib.is_connector(&q).map(|c| lib.domain(&q, c))),
         }
     };
@@ -347,6 +352,13 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
     // (a loaded library made for another Standard Library: its classes will not compile)
     found.extend(library_misfits(libs).into_iter().map(|message| Finding { inst: String::new(), pin: String::new(), error: false, message }));
+    // (a diagram of MTP blocks that is no PEA: said at its part, before its MTP is exported; it runs all the same)
+    if items.iter().any(|it| matches!(it, Item::Sym { sym, .. } if all.resolve(&scope_of(&text), sym).is_some_and(|q| q.starts_with("Fabelica.Automation.MTP.")))) {
+        if let Err(e) = super::mtp::pea_of(&text, dir, libs) {
+            let inst = e.split_once(':').map(|(i, _)| i.split('.').next().unwrap_or(i).to_string()).filter(|i| items.iter().any(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(i)))).unwrap_or_default();
+            found.push(Finding { inst, pin: String::new(), error: false, message: format!("No MTP to export: {e}") });
+        }
+    }
     found
 }
 
@@ -513,6 +525,9 @@ pub(super) struct LinPlan {
     /// declarations and equations of its own, as they are (a training's inputs that give its
     /// learned controller's weights: `input Real learn__W1[8, 7];`, `net.W1 = learn__W1;`)
     pub(super) extra: Vec<(String, String)>,
+    /// without the variables for the parts of a 3D look ([MoLib::shape_asks]): a run's text when
+    /// the compile refused them
+    pub(super) plain: bool,
 }
 
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {
@@ -523,7 +538,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (its signal connections forceable by hand: an equation of their own, not a connect)
     let all = MoLib::for_dir(dir, libs);
     let lib = force.then_some(&all);
-    let scope0 = scope_of(&write(items)?);
+    let text0 = write(items)?;
+    let scope0 = scope_of(&text0);
     // (what fabelica can say in its own words before rumoca says it in its own: it stops here)
     let errors: Vec<String> = lint(items, &all, &scope0).into_iter().filter(|f| f.error).map(|f| f.message).collect();
     if !errors.is_empty() {
@@ -608,7 +624,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // `feed(T = …)`, stops nothing; its error is said if the model then lacks the class)
     let (mut used, mut broken): (Vec<(String, String)>, Vec<String>) = (vec![], vec![]);
     loop {
-        let found: Vec<usize> = (0..folder.len()).filter(|&k| uses(&src, &folder[k].1) || used.iter().any(|u| uses(&u.1, &folder[k].1))).collect();
+        // (and what the forceable copies extend: a folder's class of bound values is placed as one)
+        let found: Vec<usize> = (0..folder.len()).filter(|&k| uses(&src, &folder[k].1) || uses(&stubs, &folder[k].1) || used.iter().any(|u| uses(&u.1, &folder[k].1))).collect();
         if found.is_empty() {
             break;
         }
@@ -671,13 +688,33 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
             eqs.push(format!("{inst}.{p}_spice = spice__{inst}__{p};"));
         }
     }
+    // (the parts whose class has a 3D look, anywhere in the model: their parameters as the compiled
+    // model has them, a variable each, read at the run's start; a run's, not a library class's copy;
+    // where there is no such part, nothing: what any other model compiles is as it was. Asked of the
+    // diagram as written, `within` its package and its parts of their own classes, not the forceable
+    // copies, which extend them: the same names)
+    // (its own file, saved or not: `Name.mo` in its folder, as a run's compile takes it)
+    let own = dir.map(|d| d.join(format!("{}.mo", scope0.rsplit('.').next().unwrap_or(&scope0))));
+    let mut shaped = if force && !library { all.shape_asks(text0.trim_start_matches('\u{feff}'), &scope0, own.as_deref()) } else { ShapeAsks::default() };
+    // (compiled without its parts' asks, `plain`: the World's up kept, `shape3d__n`, the view upright; where
+    // that was all it asked, `st.arm.world.n` of an Arm redeclared one of no World: none)
+    if plan.plain {
+        let world_only = shaped.parts.is_empty();
+        shaped.parts.clear();
+        // (the model's own World only, `world.n`: a part's, `st.world.n`, may be what was refused)
+        shaped.decls.retain(|d| !world_only && ShapeAsks::own_world(d));
+        if shaped.decls.is_empty() {
+            shaped.world = None;
+        }
+    }
+    decls.extend(shaped.decls.iter().cloned());
     let added = insert(&mut src, &decls, &eqs)?;
     let prefix = if fabelica_lib_in(libs).is_some() { "" } else { FABELICA_LIB };
     let forces = forces.into_iter().map(|(_, to, b)| (to, b)).chain(value_forces.into_iter().filter(|_| !library)).collect();
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's

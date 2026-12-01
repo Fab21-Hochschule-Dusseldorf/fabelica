@@ -1,7 +1,8 @@
 // Self-check of the right-angled connections of src/geom.ts (squareLine, moveSegment, tidyLine, connShape):
 // node scripts/line-check.ts (pnpm check runs it)
-import { autoPlace, autoRoute, connShape, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
+import { autoPlace, autoRoute, connShape, instPins, modelicaItems, moveSegment, squareLine, symBox, tidyLine } from "../src/geom.ts";
 import assert from "node:assert/strict";
+import { lineLive, lineRefs } from "../src/lines.ts";
 const h = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "h" as const, domain: "" });
 const v = (x: number, y: number) => ({ p: [x, y] as [number, number], side: "v" as const, domain: "" });
 // routing: two along x across halfway (on the grid), two along y, one of each
@@ -27,6 +28,24 @@ assert.deepEqual(connShape(c, at({ "x.a": h(0, 0), "y.b": h(120, 64) })).pts, [[
 // a straight one: a corner now; a slanted one: its ends follow, as before
 assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 0] }, at({ "x.a": h(0, 0), "y.b": h(100, 48) })).pts, [[0, 0], [48, 0], [48, 48], [100, 48]]);
 assert.deepEqual(connShape({ ...c, p: [0, 0, 100, 50] }, at({ "x.a": h(0, 8), "y.b": h(100, 48) })).pts, [[0, 8], [100, 48]]);
+// a running diagram's lines: a flow into b is along the line, out of a too; none, still; a Boolean; a temperature in its range
+const vals = (o: Record<string, number>) => (n: string) => o[n];
+assert.deepEqual(lineRefs("fluid", "v1.B", "t1.N[1]"), ["v1.B.m_flow", "t1.N[1].m_flow"]);
+assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "t1.N[1].m_flow": 0.4 })), { flow: 1 });
+assert.deepEqual(lineLive("fluid", "v1.B", "t1.N[1]", vals({ "v1.B.m_flow": 0.4 })), { flow: -1 });
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": -1e-9 }), undefined, undefined, { fluid: 2, heat: 0 }), { flow: 0 }, "noise beside a flow of 2 kg/s");
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": 1e-8 }), undefined, undefined, { fluid: 1e-8, heat: 0 }), { flow: 0 }, "a plant standing still: its noise no flow");
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({ "b.A.m_flow": 1e-5 }), undefined, undefined, { fluid: 1e-5, heat: 0 }), { flow: 1 });
+assert.deepEqual(lineLive("fluid", "a.A", "b.A", vals({})), {});
+// a branch: src.port of two lines, its m_flow their sum; the line's own end says, both shared none
+const branch = vals({ "src.port.m_flow": -0.5, "p1.a.m_flow": 1, "p2.a.m_flow": -0.5 }), srcShared = (e: string) => e === "src.port";
+// a connector of the model's own: its flow into the model goes from it along the line
+assert.deepEqual([lineLive("fluid", "pipe.port_a", "port_a", vals({ "port_a.m_flow": 0.4 })), lineLive("fluid", "port_a", "pipe.port_a", vals({ "port_a.m_flow": 0.4 }))], [{ flow: -1 }, { flow: 1 }]);
+assert.deepEqual(lineLive("fluid", "src.port", "pipes[1].port_a", vals({ "pipes[1].port_a.m_flow": 0.4 })), { flow: 1 }, "a component array's element's connector is no own one");
+assert.deepEqual([lineLive("fluid", "p1.a", "src.port", branch, undefined, srcShared), lineLive("fluid", "p2.a", "src.port", branch, undefined, srcShared), lineLive("fluid", "p1.a", "src.port", branch, undefined, () => true)], [{ flow: -1 }, { flow: 1 }, {}]);
+assert.deepEqual([lineLive("bool", "s.y", "n.u", vals({ "s.y": 1 })), lineLive("bool", "s.y", "n.u", vals({ "n.u": 0 })), lineLive("bool", "s.y", "n.u", vals({}))], [{ on: true }, { on: false }, {}]);
+assert.deepEqual(lineLive("heat", "w.port", "r.port", vals({ "r.port.Q_flow": 50, "w.port.T": 330 }), [300, 340]), { flow: 1, heat: 0.75 });
+assert.deepEqual(lineLive("heat", "w.port", "r.port", vals({ "w.port.T": 330 }), [330, 330.05]), {}, "a range of no size: no color");
 console.log("line-check: ok");
 
 // autoRoute: a line from p1's B to p2's A goes round p3, in its way, never through it
@@ -48,4 +67,11 @@ for (let k = 2; k < line.length; k += 2) {
 const apart = autoPlace([sym("p1", 0, 0), sym("p2", 16, 0), { t: "conn", a: "p1.B", b: "p2.A", p: [] }], lib);
 const [b1, b2] = [apart[0], apart[1]].map((it) => symBox(it as Extract<Item, { t: "sym" }>, part));
 assert.ok(b2[0] - b1[2] >= 48 || b1[0] - b2[2] >= 48 || b2[1] - b1[3] >= 48 || b1[1] - b2[3] >= 48, "apart, with room for lines");
+// a class placed with the prefixes it asks for, `inner` of a World: a component, not an LTspice part pasted in
+const world: Item = { t: "sym", sym: "Modelica.Mechanics.MultiBody.World", x: 0, y: 0, rot: "R0", attrs: { InstName: "world", Prefixes: "inner" } };
+assert.equal(modelicaItems([], [world], {}).length, 1, "a World placed as inner stays");
+// a conditional connector its class leaves out (a Prismatic's `axis if useAxisFlange`): there where the part sets it
+const prismatic = { name: "p", prefix: "", value: "", spice_line: "", desc: "", pins: [{ x: -100, y: 0, name: "frame_a" }], shapes: [], windows: {}, pin_labels: false, params: [["useAxisFlange", "false", ""]], cond_pins: [{ x: 0, y: 40, name: "axis", cond: "useAxisFlange" }] } as unknown as SymbolDef;
+const slide = (mods: string) => ({ t: "sym", sym: "p", x: 0, y: 0, rot: "R0", attrs: { InstName: "slide", Modifiers: mods } }) as Extract<Item, { t: "sym" }>;
+assert.deepEqual([slide(""), slide("useAxisFlange = true")].map((it) => instPins(it, prismatic).map((p) => p.name)), [["frame_a"], ["frame_a", "axis"]]);
 console.log("line-check: autoRoute, autoPlace ok");

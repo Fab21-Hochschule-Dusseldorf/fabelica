@@ -12,6 +12,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": "/src" } },
   clearScreen: false,
+  // (scad.worker.ts: OpenSCAD's module reads import.meta)
+  worker: { format: "es" },
   // (NOMOSPICE_PORT: docs-shots.sh runs on another port, beside a `pnpm tauri dev` of one's own)
   server: { port: +(process.env.NOMOSPICE_PORT || 1420), strictPort: true, fs: { allow: [searchForWorkspaceRoot(process.cwd()), ...extra] } },
 });

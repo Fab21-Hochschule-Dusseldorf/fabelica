@@ -126,6 +126,19 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     if !(cycle > 0.0 && cycle.is_finite()) {
         return Err(format!("a cycle time of {cycle} s: it must be above 0"));
     }
+    // (a PEA's MTP blocks: what the POL writes and reads the block's inputs and outputs)
+    let (text, mtp) = super::mtp::lifted(text, dir, libs)?;
+    // (each MTP block that runs once a cycle run at the export's, as the PEA's frame acknowledges what the
+    // POL wrote after each call: a slower block would miss a command; a view has no Ts)
+    for it in load(&text) {
+        let Item::Sym { attrs, .. } = &it else { continue };
+        let Some(inst) = attrs.get("InstName").filter(|n| mtp.iter().any(|l| l.inst == **n && l.block.ts)) else { continue };
+        let ts = super::mtp::block_ts(inst, attrs.get("Modifiers").map_or("", |m| m.as_str()))?;
+        if (ts - cycle).abs() > 1e-9 * cycle.max(1.0) {
+            return Err(format!("{inst}: its Ts is {} s, the export's cycle {} s: an MTP block runs at the PLC task's cycle (the PEA's frame acknowledges what the POL wrote after each call)", num(ts), num(cycle)));
+        }
+    }
+    let text = text.as_str();
     let mut items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(&write(&items)?);
@@ -204,7 +217,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         }).collect(),
         CodeTarget::St | CodeTarget::Plcopen => {
             let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
-            let st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            let mut st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            // (a PEA's: its frame after the block, its structures and the program that holds them)
+            if !mtp.is_empty() {
+                st = format!("{st}\n{}", super::mtp::frame_st(&st, &name, &mtp));
+            }
             if target == CodeTarget::St {
                 vec![(format!("{name}.st"), st)]
             } else {

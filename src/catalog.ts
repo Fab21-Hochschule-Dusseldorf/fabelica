@@ -64,6 +64,21 @@ export function pinSide(d: SymbolDef, p: { x: number; y: number }): "left" | "ri
 /** A Modelica class as the library lists it (mo_classes): full name, description, kind. */
 export type MoClass = [string, string, string];
 
+/** The MSL's parts a machine in 3D is mostly made of (MultiBody's, and the 1D drives of a joint's
+ *  axis): a package of their own at the top of the library, `MULTIBODY_PACKAGE`, and ranked in a
+ *  search as the Fabelica library's, not among the MSL's thousands. */
+export const MULTIBODY_PACKAGE = "MultiBody 3D";
+const MB: [string, string[]][] = [
+  ["Bodies", ["MultiBody.World", "MultiBody.Parts.Body", "MultiBody.Parts.BodyBox", "MultiBody.Parts.BodyCylinder", "MultiBody.Parts.BodyShape", "MultiBody.Parts.PointMass", "MultiBody.Parts.Fixed", "MultiBody.Parts.FixedTranslation", "MultiBody.Parts.FixedRotation"]],
+  ["Joints", ["MultiBody.Joints.Revolute", "MultiBody.Joints.Prismatic", "MultiBody.Joints.Cylindrical", "MultiBody.Joints.Universal", "MultiBody.Joints.Spherical", "MultiBody.Joints.Planar", "MultiBody.Joints.FreeMotion"]],
+  ["Drives of a joint's axis", ["Translational.Sources.Force", "Translational.Sources.Position", "Rotational.Sources.Torque", "Rotational.Sources.Position"]],
+  ["Forces", ["MultiBody.Forces.WorldForce", "MultiBody.Forces.WorldTorque", "MultiBody.Forces.Spring", "MultiBody.Forces.Damper", "MultiBody.Forces.SpringDamperParallel"]],
+  ["Sensors", ["MultiBody.Sensors.AbsolutePosition", "MultiBody.Sensors.AbsoluteVelocity", "MultiBody.Sensors.RelativePosition", "MultiBody.Sensors.RelativeAngles", "MultiBody.Sensors.CutForce"]],
+  ["Looks", ["MultiBody.Visualizers.FixedShape", "MultiBody.Visualizers.FixedFrame", "MultiBody.Visualizers.FixedArrow", "MultiBody.Visualizers.SignalArrow"]],
+];
+export const MULTIBODY: [string, string[]][] = MB.map(([g, cs]) => [g, cs.map((c) => `Modelica.Mechanics.${c}`)]);
+const COMMON = new Set(MULTIBODY.flatMap(([, cs]) => cs));
+
 /** Whether `w` starts a word of a class's own name (`valve` in ControlValve) or its initials do (`cv`). */
 function wordStart(own: string, w: string) {
   // (no lookbehind: WebKit before Safari 16.4 cannot parse it, and the whole script would fail)
@@ -73,8 +88,8 @@ function wordStart(own: string, w: string) {
 
 /** The classes `q` finds, best first: each of its words in the class's own name (exactly, at its
  *  start, at a word of it or its initials, inside it), in its package's path or in its description;
- *  a library's base classes after the rest; then those used last, the Fabelica library's and the folder's before
- *  the MSL's, the shorter name. No `q`:
+ *  a library's base classes after the rest; then those used last, the Fabelica library's, the folder's and
+ *  the common MultiBody parts before the MSL's, the shorter name. No `q`:
  *  those used last. */
 export function rankClasses(q: string, all: MoClass[], recent: string[] = [], max = Infinity): MoClass[] {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -89,7 +104,7 @@ export function rankClasses(q: string, all: MoClass[], recent: string[] = [], ma
       score += s;
     }
     // (a library's base classes and interfaces: after the parts made of them)
-    if (score >= 0) hits.push({ c, score: score + (/\.(BaseClasses|Interfaces|Icons|Internal|Utilities)\./.test(c[0]) ? 3 : 0), rec: ((r) => (r < 0 ? 99 : r))(recent.indexOf(c[0])), msl: c[0].startsWith("Modelica.") ? 1 : 0 });
+    if (score >= 0) hits.push({ c, score: score + (/\.(BaseClasses|Interfaces|Icons|Internal|Utilities)\./.test(c[0]) ? 3 : 0), rec: ((r) => (r < 0 ? 99 : r))(recent.indexOf(c[0])), msl: c[0].startsWith("Modelica.") && !COMMON.has(c[0]) ? 1 : 0 });
   }
   hits.sort((a, b) => a.score - b.score || a.rec - b.rec || a.msl - b.msl || a.c[0].length - b.c[0].length || a.c[0].localeCompare(b.c[0]));
   return hits.slice(0, max).map((h) => h.c);

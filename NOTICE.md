@@ -12,6 +12,9 @@ the app shows them under About (the ⓘ button in the toolbar).
 | [React](https://react.dev) | User interface | MIT |
 | [CodeMirror 6](https://codemirror.net) | The Text view's editor | MIT |
 | [uPlot](https://github.com/leeoniya/uPlot) | Waveform plots | MIT |
+| [three.js](https://threejs.org) | The 3D view | MIT |
+| [Mediabunny](https://mediabunny.dev) | The 3D view's animation as a video (MP4) | MPL-2.0 |
+| [OpenSCAD](https://openscad.org) | The 3D view: a class's OpenSCAD file made its parts (its WebAssembly build, bundled) | GPL-2.0-or-later; the build links CGAL (GPL-3.0-or-later) and others |
 | [Zustand](https://github.com/pmndrs/zustand) | App state | MIT |
 | [Tailwind CSS, tailwind-merge, clsx](https://tailwindcss.com) | Styling | MIT |
 | [Lucide](https://lucide.dev) | Icons | ISC |

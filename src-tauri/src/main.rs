@@ -252,8 +252,9 @@ async fn save_asc(app: tauri::AppHandle, path: String, items: Vec<Item>) -> Resu
     // async workers, as the reading of what it is)
     let at = path.clone();
     let told = blocking(move || {
-        // (a library's own file, opened as a class of it: the MSL's and an installed library's stay as they came)
-        if modelica::is_diagram(&at) && (modelica::within(std::path::Path::new(&at), modelica::msl_dir()) || modelica::installed_file(std::path::Path::new(&at))) {
+        // (a library's own file, opened as a class of it: the MSL's and an installed library's stay as they came;
+        // an installed library's circuit, opened from the start page, too)
+        if (modelica::is_diagram(&at) && modelica::within(std::path::Path::new(&at), modelica::msl_dir())) || modelica::installed_file(std::path::Path::new(&at)) {
             return Err("this file is part of a library that is kept as it came (the Modelica Standard Library, a library installed from GitHub): Save As… for a copy of your own".into());
         }
         let data = if modelica::is_diagram(&at) {
@@ -338,6 +339,32 @@ async fn block_symbol(app: tauri::AppHandle, path: String, items: Vec<Item>, rep
     .map_err(|e| e.to_string())?
 }
 
+/// An animation's export (the 3D view's video, its glTF): its bytes as they are (`Request`'s raw body, not
+/// a JSON array of megabytes), the file chosen in a save dialog in the header `path`, URI-encoded (a name
+/// with umlauts); only .mp4 and .glb files, written like a schematic save.
+#[tauri::command]
+async fn export_bytes(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no bytes".into()) };
+    let path = request.headers().get("path").and_then(|v| v.to_str().ok()).map(uri_decoded).ok_or("no path")?;
+    if !path.to_lowercase().ends_with(".mp4") && !path.to_lowercase().ends_with(".glb") {
+        return Err(format!("{path}: not an .mp4 or .glb file"));
+    }
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || write_atomic(std::path::Path::new(&path), &bytes)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// A URI component decoded (`%C3%BC` …), as JavaScript's encodeURIComponent writes it.
+fn uri_decoded(s: &str) -> String {
+    let (b, mut out, mut i) = (s.as_bytes(), Vec::with_capacity(s.len()), 0);
+    while i < b.len() {
+        match (b[i], b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => (out.push(v), i += 3),
+            (c, _) => (out.push(c), i += 1),
+        };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Live netlist for the UI; includes are resolved too, only to surface their warnings.
 /// SVG export (schematic, plots): only .svg files, written like a schematic save.
 #[tauri::command]
@@ -378,6 +405,12 @@ struct Sim {
     /// a Modelica run's signals that can be forced by hand: where each goes to, Boolean
     #[serde(skip_serializing_if = "Vec::is_empty")]
     forces: Vec<(String, bool)>,
+    /// a Modelica run's parts of a 3D look, their parameters as the compiled model has them
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shapes: Vec<modelica::Shaped>,
+    /// a Modelica run's World's gravity, where it has such parts (which way is up)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    up: Option<[f64; 3]>,
 }
 
 /// The symbol library, set to the schematic's folder (its own .asy symbols): every netlisting goes
@@ -461,8 +494,8 @@ async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             vec![]
         };
         match res {
-            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![] },
-            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![] },
+            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], up: None },
+            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], up: None },
         }
     }).await.map_err(|e| e.to_string())
 }
@@ -487,6 +520,10 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
     let st = blocking(move || {
         let (coupled, w) = (opcua.is_some() || client.is_some() || profinet.is_some(), window.clone());
         let libs = lib_dirs(libraries);
+        // (served, a diagram of MTP blocks is a virtual PEA: their attributes the server's nodes, what the
+        // POL writes the run's inputs in place of what the diagram gives them)
+        let pea = if opcua.is_some() { modelica::mtp::lift_for_run(&items, dir.as_deref().map(std::path::Path::new), &libs)? } else { None };
+        let items = pea.as_ref().map_or(items, |p| p.0.clone());
         // (to the window that runs it: another window's run is not this one's)
         let to = tauri::EventTarget::webview_window(window.label());
         let to2 = to.clone();
@@ -512,6 +549,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             if coupled && c == Some(t.id) {
                 crate::coupling::publish(t.id, &t.values);
                 crate::opcua::publish(&t.values);
+                crate::opcua::acknowledge(t.t, &t.values);
             }
             // (the run's end ends its coupling: its server stops, a client's writes stop, the PLC's
             // side holding the last values as a device's would; one being made is waited for)
@@ -530,7 +568,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
             }
             _ = w.emit_to(to.clone(), "mo:tick", t);
         }, phase);
-        let st = match st {
+        let mut st = match st {
             Ok(st) => st,
             Err(e) => {
                 // (not started: a run before it may still go, its window's as before)
@@ -544,6 +582,9 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                 return Err(e);
             }
         };
+        if let Some(p) = &pea {
+            modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
+        }
         let mut coupling = COUPLED.lock().unwrap_or_else(|e| e.into_inner());
         // (stopped already, by another window's start: the coupling is that run's now, left alone)
         let coupled = coupled && modelica::is_live(st.id);
@@ -607,7 +648,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         None => {}
     }
     let run = ngspice::Run { id: st.id, plot: "tran1".into(), scale: "time".into(), vectors: st.names, ..Default::default() };
-    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces })
+    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces, shapes: st.shapes, up: st.up })
 }
 
 /// A Modelica diagram's source text as its items are now, and a text's items (the Text view).
@@ -797,6 +838,16 @@ async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec
         Ok(files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect())
     }).await?
 }
+/// A diagram's MTP (VDI/VDE/NAMUR 2658, see modelica::mtp) written into `out`: `<Model>.mtp` and `<Model>.aml`,
+/// the POL pointed at `endpoint`'s server, `namespace`, each attribute's node by `ids`; the files.
+#[tauri::command]
+async fn mo_export_mtp(text: String, dir: Option<String>, libraries: Option<Vec<String>>, endpoint: String, namespace: String, ids: String, out: String) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let to = modelica::mtp::MtpTarget { endpoint, namespace, ids };
+        let files = modelica::mtp::export_mtp(&text, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &to, &modelica::mtp::utc(std::time::SystemTime::now()), std::path::Path::new(&out))?;
+        Ok(files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect())
+    }).await?
+}
 /// An icon graphic with an attribute set or removed (the icon editor's properties; no key: as it
 /// is): its text and how it is drawn.
 #[tauri::command]
@@ -892,10 +943,17 @@ async fn mo_format(text: String) -> Result<String, String> {
 }
 
 /// The examples of the libraries a diagram in `dir` loads (the MSL's, a library's), for the start
-/// page: full name, description.
+/// page: full name, description, and for a library's circuit its file (a model's: none, Open class finds it).
 #[tauri::command]
-async fn mo_examples(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String)> {
-    blocking(move || modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries)).examples()).await.unwrap_or_default()
+async fn mo_examples(dir: Option<String>, libraries: Option<Vec<String>>) -> Vec<(String, String, Option<String>)> {
+    blocking(move || {
+        let folders = lib_dirs(libraries);
+        let models = modelica::MoLib::for_dir(dir.as_deref().map(std::path::Path::new), &folders).examples().into_iter().map(|(n, d)| (n, d, None));
+        let circuits = modelica::asc_examples(&folders).into_iter().map(|(n, f)| (n, String::new(), Some(f.to_string_lossy().into_owned())));
+        models.chain(circuits).collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// The Modelica classes a diagram in `dir` can place (the bundled library's, the folder's).
@@ -948,15 +1006,35 @@ async fn layout_boxes(layout: layout::Layout) -> Option<Vec<[i64; 2]>> {
     blocking(move || layout::place(&layout)).await.ok().flatten()
 }
 
-/// Run `run`'s latest values of component `inst`'s variables (a faceplate's, the inspector's).
+/// Run `run`'s values of component `inst`'s variables at time `at` (none: its latest; a faceplate's,
+/// the inspector's).
 #[tauri::command]
-async fn mo_values(run: u64, inst: String) -> Vec<(String, f64)> {
-    blocking(move || modelica::values(run, &inst)).await.unwrap_or_default()
+async fn mo_values(run: u64, inst: String, at: Option<f64>) -> Vec<(String, f64)> {
+    blocking(move || modelica::values(run, &inst, at)).await.unwrap_or_default()
 }
-/// A run's last values of `names` (a running diagram's dynamic graphics).
+/// A run's values of `names` at time `at` (none: its last; a running diagram's dynamic graphics, the
+/// 3D view's poses once a frame): off the main thread, which would wait for the run's records while
+/// it samples.
 #[tauri::command]
-fn mo_pick(run: u64, names: Vec<String>) -> Vec<Option<f64>> {
-    modelica::pick(run, &names)
+async fn mo_pick(run: u64, names: Vec<String>, at: Option<f64>) -> Vec<Option<f64>> {
+    blocking(move || modelica::pick(run, &names, at)).await.unwrap_or_default()
+}
+/// The least and greatest values of `names` over run `run`'s samples after time `after`, and its last
+/// time now (a heat line's color scale, gathered as the run goes).
+#[tauri::command]
+async fn mo_range(run: u64, names: Vec<String>, after: Option<f64>) -> (Vec<Option<(f64, f64)>>, Option<f64>) {
+    blocking(move || modelica::range(run, &names, after)).await.unwrap_or_default()
+}
+/// A playback's single step from run `run`'s time `at` (none: its end), after it (`dir` 1) or before
+/// (-1), and the run's first and last time.
+#[tauri::command]
+async fn mo_step(run: u64, at: Option<f64>, dir: i32) -> Option<(f64, f64, f64)> {
+    blocking(move || modelica::step_time(run, at, dir)).await.ok().flatten()
+}
+/// An external shape's file (`modelica://…`, `file:///…`), its bytes as they are (the 3D view's STL, OBJ, DXF).
+#[tauri::command]
+async fn mo_shape_file(uri: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<tauri::ipc::Response, String> {
+    blocking(move || modelica::shape_file(&uri, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await?.map(tauri::ipc::Response::new)
 }
 /// The file class `name` is written in (a diagram of the folder, a library's file), to open it.
 #[tauri::command]
@@ -1377,6 +1455,20 @@ async fn linear_window(app: tauri::AppHandle, window: tauri::WebviewWindow, titl
     Ok(())
 }
 
+/// The document's 3D view in a window of its own (`?view3d=<its window>`), or that one forward.
+#[tauri::command]
+async fn view3d_window(app: tauri::AppHandle, window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    use tauri::Manager;
+    let label = format!("view3d-{}", window.label());
+    if let Some(w) = app.get_webview_window(&label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let url = tauri::WebviewUrl::App(format!("index.html?view3d={}", window.label()).into());
+    tauri::WebviewWindowBuilder::new(&app, &label, url).title(title).inner_size(1000.0, 760.0).build().map_err(|e| e.to_string())?;
+    own_menu(&app, &label);
+    Ok(())
+}
+
 /// (async: building a window from a synchronous command deadlocks on Windows)
 #[tauri::command]
 async fn new_window(app: tauri::AppHandle, args: Vec<String>) -> Result<(), String> {
@@ -1386,7 +1478,7 @@ async fn new_window(app: tauri::AppHandle, args: Vec<String>) -> Result<(), Stri
 #[tauri::command]
 fn window_count(app: tauri::AppHandle) -> usize {
     use tauri::Manager;
-    app.webview_windows().keys().filter(|l| !l.starts_with("plot-")).count() // (documents' windows, not their plots')
+    app.webview_windows().keys().filter(|l| child_of(l).is_none()).count() // (documents' windows, not their plots', linear analyses' or 3D views')
 }
 
 /// The window's document is now `path` (None: untitled, or not written yet).
@@ -1462,7 +1554,7 @@ fn quit_all(app: &tauri::AppHandle) {
     std::thread::spawn(move || loop {
         let first = focused(&app);
         // (a document's plot window holds nothing to save: not asked)
-        let mut labels: Vec<String> = app.webview_windows().into_keys().filter(|l| !l.starts_with("plot-")).collect();
+        let mut labels: Vec<String> = app.webview_windows().into_keys().filter(|l| child_of(l).is_none()).collect();
         labels.sort_by_key(|l| Some(l) != first.as_ref());
         let (mut asked, mut mute) = (false, vec![]);
         for label in &labels {
@@ -1506,8 +1598,9 @@ fn quit_all(app: &tauri::AppHandle) {
                 None => {} // (closed meanwhile)
             }
         }
-        // (a window opened meanwhile, a restored one: one more round, so it is asked too)
-        if asked || app.webview_windows().keys().any(|l| !labels.contains(l)) {
+        // (a document's window opened meanwhile, a restored one: one more round, so it is asked too;
+        // a child's, never asked, not: else a round without end)
+        if asked || app.webview_windows().keys().any(|l| child_of(l).is_none() && !labels.contains(l)) {
             continue;
         }
         if let Ok(held) = OWN.lock() {
@@ -1547,22 +1640,39 @@ fn quit_waiting(window: tauri::Window) {
     }
 }
 
-/// The window menu commands go to: the focused one, else the one focused last, else any.
+/// The document in front: the focused window's (a plot's or a 3D view's window of its own: its
+/// document's), else the one focused last's, else any; where a new window goes, whom Quit asks first,
+/// the menu's state. The menu's commands go by `focused_window` (`on_menu`).
 fn focused(app: &tauri::AppHandle) -> Option<String> {
+    // (a document's plot or 3D view in a window of its own: the document's; its linear analysis's not,
+    // which has fields of its own to undo, select all, paste in)
+    focused_window(app).map(|l| ["plot-", "view3d-"].iter().find_map(|k| l.strip_prefix(k)).map(str::to_string).unwrap_or(l))
+}
+
+/// The window in front, as it is (its label); none open: the last one, else a document's.
+fn focused_window(app: &tauri::AppHandle) -> Option<String> {
     use tauri::Manager;
     let ws = app.webview_windows();
     let last = LAST_FOCUSED.lock().map(|l| l.clone()).unwrap_or_default();
-    let found = ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| !l.starts_with("plot-")).cloned());
-    // (a document's plot window: the document's)
-    found.map(|l| l.strip_prefix("plot-").map_or(l.clone(), str::to_string))
+    ws.iter().find(|(_, w)| w.is_focused().unwrap_or(false)).map(|(l, _)| l.clone()).or_else(|| ws.contains_key(&last).then_some(last)).or_else(|| ws.keys().find(|l| child_of(l).is_none()).cloned())
+}
+
+/// A document's windows of its own (its plot, its linear analysis, its 3D view), by their labels' beginning.
+const CHILDREN: [&str; 3] = ["plot-", "linear-", "view3d-"];
+
+/// The document's window a window is a child of (`plot-main`: `main`); none for a document's own.
+fn child_of(label: &str) -> Option<&str> {
+    CHILDREN.iter().find_map(|k| label.strip_prefix(k))
 }
 
 /// A window closed: what it held goes.
 fn forget_window(app: &tauri::AppHandle, label: &str) {
     drop(MENU_KINDS.lock().map(|mut k| k.retain(|(l, _)| l != label)));
-    // (its plot in a window of its own goes with it)
-    if let Some(w) = tauri::Manager::get_webview_window(app, &format!("plot-{label}")) {
-        _ = w.close();
+    // (its plot, its linear analysis and its 3D view in windows of their own go with it)
+    for child in CHILDREN.map(|k| format!("{k}{label}")) {
+        if let Some(w) = tauri::Manager::get_webview_window(app, &child) {
+            _ = w.close();
+        }
     }
     // its simulation or root locus stops (else another window waits for it, with no Halt for it).
     // ponytail: their counts stay, a few bytes per closed window (gone, a stopped run would go on)
@@ -1578,6 +1688,8 @@ fn forget_window(app: &tauri::AppHandle, label: &str) {
         if let Some((_, run, before)) = mine {
             [run, before].into_iter().filter(|r| *r != 0).for_each(modelica::stop_run);
         }
+        // (its 3D previews' runs, their results with them)
+        (0..8).filter_map(|k| preview_slot(&l, k).ok()).for_each(modelica::end_preview);
         recovery_release(&l);
         app.state::<Lib>().0.lock().unwrap_or_else(|e| e.into_inner()).forget(&l);
     });
@@ -2062,6 +2174,105 @@ fn mo_linear_mpc(lin: linear::Lin, input: usize, output: usize, u0: f64, y0: f64
     linear::linear_mpc(&lin, input, output, u0, y0)
 }
 
+/// A class's look at its start, alone (see `modelica::look_preview`): the run's id, its variables,
+/// its looks, which way is up, a note.
+#[tauri::command]
+async fn mo_look_preview(window: tauri::Window, class: String, scope: String, mods: String, slot: u64, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<(u64, Vec<String>, Vec<modelica::Shaped>, Option<[f64; 3]>, String), String> {
+    let slot = preview_slot(window.label(), slot)?;
+    // (the project's libraries as a run has them: an installed one's folder, those of every project)
+    blocking(move || modelica::look_preview(&class, &scope, &mods, slot, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await?
+}
+
+/// A preview's slot of its window's own (one run each: another window's preview does not take its place).
+/// Eight a window (ended with it, `forget_window`): one more is none.
+fn preview_slot(label: &str, slot: u64) -> Result<u64, String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    label.hash(&mut h);
+    (slot < 8).then(|| (h.finish() % (1 << 40)) * 8 + slot).ok_or_else(|| format!("no preview slot {slot}"))
+}
+
+/// A document's own look at its start (see `modelica::doc_preview`).
+#[tauri::command]
+async fn mo_doc_preview(window: tauri::Window, items: Vec<Item>, slot: u64, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<(u64, Vec<String>, Vec<modelica::Shaped>, Option<[f64; 3]>, String), String> {
+    let slot = preview_slot(window.label(), slot)?;
+    blocking(move || modelica::doc_preview(&items, slot, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))).await?
+}
+
+/// A look of the model's own made: its OpenSCAD file `scad` written beside the model `path` (one
+/// there already kept: said), its `shape3d` annotation naming `parts` (frames) set; the diagram's items.
+#[tauri::command]
+async fn mo_make_look(items: Vec<Item>, path: String, scad: String, parts: Vec<String>) -> Result<Vec<Item>, String> {
+    blocking(move || {
+        let model = std::path::Path::new(&path);
+        // (a file of no folder, an example not saved yet: none beside it, not the app's working folder)
+        let stem = model.file_stem().and_then(|s| s.to_str()).filter(|_| model.is_absolute()).ok_or("save the model first: its look is a file beside it")?;
+        // (its name in the annotation's string as it is: none of a quote or a backslash)
+        if stem.contains(['"', '\\']) {
+            return Err(format!("{stem}: a name with a quote or a backslash, which the model's annotation cannot name: rename the model's file first"));
+        }
+        let file = model.with_extension("scad");
+        if file.exists() {
+            // (not overwritten: it may be one written by hand; one an earlier make left, its model not saved, too)
+            return Err(format!("{} is there already: name it in the model's shape3d, or move it away to make one anew", file.display()));
+        }
+        let list = parts.iter().map(|f| format!("Part(name = \"{f}\", frame = \"{f}\")")).collect::<Vec<_>>().join(", ");
+        let call = format!("shape3d(file = \"{stem}.scad\", parts = {{{list}}})");
+        // (the model's text first: the file only once it names it, none left beside a model that does not)
+        let items = modelica::load(&modelica::set_shape3d(&modelica::write(&items)?, &call)?);
+        std::fs::write(&file, scad).map_err(|e| format!("{}: {e}", file.display()))?;
+        Ok(items)
+    })
+    .await?
+}
+
+/// The looks' files as they are now (the 3D view asks again and again while they are edited): each
+/// one's text, none where it cannot be read (an OpenSCAD file only, at most 1 MB).
+#[tauri::command]
+async fn mo_read_looks(paths: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    blocking(move || {
+        Ok(paths.iter().map(|p| {
+            let p = std::path::Path::new(p);
+            // (as the run read it: any encoding, its BOM off)
+            (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad")) && std::fs::metadata(p).is_ok_and(|m| m.len() <= 1 << 20)).then(|| std::fs::read(p).ok().map(|b| modelica::decode(&b).trim_start_matches('\u{feff}').to_string())).flatten()
+        }).collect())
+    })
+    .await?
+}
+
+/// A look's OpenSCAD file opened in the program the system opens such a file with.
+#[tauri::command]
+async fn open_look(path: String) -> Result<(), String> {
+    // (`open` waited for: not on the main thread)
+    blocking(move || open_look_now(&path)).await?
+}
+
+fn open_look_now(path: &str) -> Result<(), String> {
+    // (its separators the system's: `C:\proj/Pendulum.scad` as the 3D view joins one, Explorer's own)
+    let p: std::path::PathBuf = std::path::Path::new(path).components().collect();
+    let p = p.as_path();
+    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad")) || !p.is_file() {
+        return Err(format!("{path}: no OpenSCAD file"));
+    }
+    // (macOS: in the program that opens OpenSCAD files; none there, OpenSCAD not installed: the text editor)
+    if cfg!(target_os = "macos") {
+        let opened = std::process::Command::new("open").arg(p).status().map_err(|e| e.to_string())?;
+        if !opened.success() {
+            std::process::Command::new("open").arg("-t").arg(p).status().map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A state feedback (LQR) of a linearization's input: a block's expression, what to know of it.
+#[tauri::command]
+async fn mo_state_feedback(lin: linear::Lin, input: usize, x0: Vec<(String, f64)>, u0: f64) -> Result<(String, Vec<String>), String> {
+    // (its iteration, of a hundred states seconds: not on the main thread)
+    blocking(move || linear::state_feedback(&lin, input, &x0, u0)).await?
+}
+
 /// What a `fabelica --mo-preview` process runs: a class's preview experiment, where.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PreviewRequest {
@@ -2308,7 +2519,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         f.extend([it("export-plot", "Export Plot as SVG…", None)?, it("export-raw", "Export Results as .raw…", None)?]);
     }
     if diagram {
-        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?]);
+        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mtp", "Export MTP…", None)?]);
     }
     if !cfg!(target_os = "macos") {
         f.extend([sep()?, libraries()?, sep()?, it("quit", "Exit", None)?]);
@@ -2425,7 +2636,7 @@ static MENU_SHOWN: Mutex<String> = Mutex::new(String::new());
 fn show_menu(app: &tauri::AppHandle, label: &str) {
     use tauri::Manager;
     // (a document's plot or linear analysis window: the document's kind, as its commands go there)
-    let doc = label.strip_prefix("plot-").or_else(|| label.strip_prefix("linear-")).unwrap_or(label);
+    let doc = child_of(label).unwrap_or(label);
     let kind = MENU_KINDS.lock().ok().and_then(|k| k.iter().find(|(l, _)| l == doc).map(|(_, k)| k.clone())).unwrap_or_else(|| "schematic".into());
     #[cfg(target_os = "macos")]
     {
@@ -2555,6 +2766,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
     let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
+    let mut target = modelica::mtp::MtpTarget::default();
+    let (mut port, mut pace) = (4840u16, 1.0f64);
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -2575,6 +2788,11 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--to" => to = val(),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
+            "--endpoint" => target.endpoint = val(),
+            "--port" => port = val().parse().unwrap_or(4840),
+            "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),
+            "--namespace" => target.namespace = val(),
+            "--ids" => target.ids = val(),
             f if f.starts_with("--") => flags.push(f.to_string()),
             _ if file.is_none() => file = Some(started_in.join(&a)),
             _ => rest.push(a),
@@ -2599,6 +2817,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let items = modelica::load(&text);
     let dir = file.parent();
     let got: Result<serde_json::Value, String> = (|| {
+        if mode == "--mo-export" && to == "mtp" {
+            // (the diagram's MTP, the time it was saved its own: a second export the same bytes)
+            let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
+            let saved = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let files = modelica::mtp::export_mtp(&text, dir, &libs, &target, &modelica::mtp::utc(saved), &into)?;
+            return Ok(serde_json::json!({ "files": files }));
+        }
         if mode == "--mo-export" {
             let target: modelica::CodeTarget = to.parse().map_err(|e| format!("--to: {e}"))?;
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
@@ -2630,6 +2855,30 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 std::fs::write(&file, modelica::write(&block.written(&now, &r.theta))?).map_err(|e| format!("{}: {e}", file.display()))?;
             }
             return serde_json::to_value(&r).map_err(|e| e.to_string());
+        }
+        if mode == "--mo-serve" {
+            // (a virtual PEA, or any diagram's signals: its run paced, endless, behind the OPC UA server)
+            let pea = modelica::mtp::lift_for_run(&items, dir, &libs)?;
+            let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
+            let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {
+                crate::opcua::publish(&t.values);
+                crate::opcua::acknowledge(t.t, &t.values);
+                if t.done {
+                    eprintln!("the run ended at {} s{}", t.t, t.error.as_deref().map_or(String::new(), |e| format!(": {e}")));
+                    std::process::exit(1);
+                }
+            })?;
+            if let Some(p) = &pea {
+                modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
+            }
+            let run = st.id;
+            let url = crate::opcua::serve(port, None, None, false, &st.signals, move |n, v| modelica::set_input(run, n, v))?;
+            println!("{}", serde_json::json!({ "endpoint": url, "namespace": crate::opcua::NAMESPACE, "signals": st.signals.iter().map(|s| s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone())).collect::<Vec<_>>() }));
+            use std::io::Write;
+            _ = std::io::stdout().flush();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
         }
         if mode == "--mo-text" {
             // (--unforced: without the switches that force signals by hand, as a quick check compiles it)
@@ -2743,7 +2992,18 @@ fn on_menu(app: &tauri::AppHandle, id: &str) {
             tauri::async_runtime::spawn(async move { open_window(&app, vec![]) });
         }
         id => {
-            if let Some(label) = focused(app) {
+            // (Close in a document's window of its own, its 3D view, its plot, its linear analysis: that
+            // window, not the document, which `focused` takes it for)
+            if id == "close" {
+                use tauri::Manager;
+                if let Some(w) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false) && child_of(w.label()).is_some()) {
+                    let _ = w.close();
+                    return;
+                }
+            }
+            // (the menu's command to the window in front: a plot's to its document; the 3D view's window of its
+            // own takes it, its properties' fields their keys, and passes the rest to its document)
+            if let Some(label) = focused_window(app).map(|l| l.strip_prefix("plot-").map(str::to_string).unwrap_or(l)) {
                 let _ = app.emit_to(tauri::EventTarget::webview_window(label), "menu", id);
             }
         }
@@ -2760,7 +3020,8 @@ fn on_menu(app: &tauri::AppHandle, id: &str) {
 /// a dev build's first window.
 #[tauri::command]
 fn scene(window: tauri::Window) -> Option<(String, String)> {
-    let name = std::env::var("NOMOSPICE_SCENES").ok().filter(|_| cfg!(debug_assertions) && window.label() == "main")?;
+    // (the main window's 3D view in a window of its own too: a scene's part for it, `<name>.3d.js`, plays there)
+    let name = std::env::var("NOMOSPICE_SCENES").ok().filter(|_| cfg!(debug_assertions) && (window.label() == "main" || window.label() == "view3d-main"))?;
     let work = std::env::var("NOMOSPICE_SCENE_WORK").unwrap_or_else(|_| std::env::temp_dir().join("nomospice-scenes").to_string_lossy().into_owned());
     let _ = std::fs::create_dir_all(&work);
     Some((name, work))
@@ -2905,7 +3166,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -2967,7 +3228,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
@@ -2983,9 +3244,9 @@ fn main() {
         // updates from the GitHub releases (latest.json, signed with the key in ~/.tauri; see scripts/publish-release.sh)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
-            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source, mcu_config, mcu_set_config,
+        .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
+            new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source, mcu_config, mcu_set_config,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed
@@ -3078,6 +3339,12 @@ mod tests {
         let now = std::fs::read_to_string(&file).unwrap();
         assert!(now.contains("/b") && now.contains("\"mine\": 1") && !now.contains("/a"));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_uri_component_is_decoded() {
+        assert_eq!(super::uri_decoded("/Users/m%C3%BCller/a%20b%25.mp4"), "/Users/müller/a b%.mp4");
+        assert_eq!(super::uri_decoded("100%"), "100%");
     }
 
     #[test]

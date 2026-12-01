@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useShallow } from "zustand/react/shallow";
@@ -10,7 +10,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import {
   autoPlace, autoRoute, box, connectivity, connPins, connShape, defOf, instPins, moveSegment, pairs, pinNear, squareLine, scaleOf, pinLine, portOf, arcSpan, dragPlan, mirror, modelSub, outline, pins, prefixOf, rotate, dropZeroWires, dropZeroWiresKeepSel, GRID, hit, isNet, isShape, partCurrent, labelRect, leftLabels, matrix, shifted, snap, symBox,
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
-  unwiredPins, symKey,
+  unwiredPins, symKey, pinsOn,
 } from "./geom";
 import { canProbe, commit, currentNets, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, powerMode, powerName, probe, probeMode, recentMo, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
@@ -23,6 +23,8 @@ import { useSize } from "./lib/useSize";
 import { cn } from "@/lib/utils";
 import { inlineStyles, saveSvg, withLightTheme } from "./svgExport";
 import { DOMAINS, domainOfColor, domainStyle, inkVars, mainDomain } from "./domains";
+import { heatColor, lineLive, lineRefs, ON_COLOR, type LineLive } from "./lines";
+import { usePick } from "./lib/usePick";
 
 type View = { x: number; y: number; k: number };
 
@@ -244,7 +246,9 @@ function MoNames({ it, def }: { it: Extract<Item, { t: "sym" }>; def: SymbolDef 
 }
 
 /** The domain of a connector's look (an icon's other shapes: none). */
-const domOf = (def: SymbolDef, m: MoShape) => (m.pin ? def.pins.find((p) => p.name === m.pin)?.domain : undefined);
+// (a conditional connector's too, its look drawn where it is on: `cond_pins`)
+const pinOf = (def: SymbolDef, name?: string) => (name ? def.pins.find((p) => p.name === name) ?? def.cond_pins?.find((p) => p.name === name) : undefined);
+const domOf = (def: SymbolDef, m: MoShape) => pinOf(def, m.pin)?.domain;
 
 /** (a symbol's texts are drawn by each part, upright: see SymTexts) */
 function SymbolGraphics({ def }: { def: SymbolDef }) {
@@ -457,13 +461,17 @@ function Flag({ it, leftward }: { it: Extract<Item, { t: "flag" }>; leftward: bo
 }
 
 /** `conn`: a connection's line as drawn (connShape) and its domain; `sel`: drawn selected. */
-const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, shapes, ports }: { it: Shape; lib: Lib; leftward?: boolean; conn?: { pts: Pt[]; domain: string }; sel?: boolean; hide?: Set<string>; shapes?: MoShape[]; /** its connectors named (a diagram's design) */ ports?: boolean }) {
+const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, shapes, ports, flow, on, heat }: { it: Shape; lib: Lib; leftward?: boolean; conn?: { pts: Pt[]; domain: string }; sel?: boolean; hide?: Set<string>; shapes?: MoShape[]; /** its connectors named (a diagram's design) */ ports?: boolean } & LineLive) {
   switch (it.t) {
     case "wire": return <line x1={it.x1} y1={it.y1} x2={it.x2} y2={it.y2} />;
     case "conn": {
       const d = domainStyle(conn?.domain ?? ""), pts = conn?.pts ?? pairs(it.p);
+      // (a running diagram's: a true Binary signal solid in its color, a heat line in its temperature's,
+      // a line without flow faint, one with flow marked its way)
+      const color = sel ? "currentColor" : on ? ON_COLOR : heat !== undefined ? heatColor(heat) : d.color;
       return (<>
-        <polyline points={pts.map((q) => q.join(",")).join(" ")} fill="none" strokeLinejoin="round" stroke={sel ? "currentColor" : d.color} strokeWidth={d.width} strokeDasharray={d.dash} />
+        <polyline points={pts.map((q) => q.join(",")).join(" ")} fill="none" strokeLinejoin="round" stroke={color} strokeWidth={on ? d.width + 1 : d.width} strokeDasharray={on ? undefined : d.dash} strokeOpacity={flow === 0 ? 0.35 : undefined} />
+        {!!flow && <FlowMarks pts={pts} dir={flow} color={color} w={d.width} />}
         {(it.ap === "in" || it.ap === "out" || it.ap === "loop") && <AnalysisMark pts={pts} ap={it.ap} />}
       </>);
     }
@@ -478,6 +486,9 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
       );
     case "sym": {
       const def = defOf(lib, it), [kx, ky] = scaleOf(it);
+      // (a conditional connector the component sets, a Prismatic's `axis`: its look besides its class's)
+      // (its look once, a vector one's at each of its elements below, as a class's own)
+      const condMo = def?.cond_pins?.length ? pinsOn(it, def).flatMap((p) => (p.cond ? p.mo ?? [] : [])) : [];
       // (its connectors' look the same size whatever its own: a tank twice as big, its ports not)
       const sized = (kx !== 1 || ky !== 1) && !!def?.mo?.some((m) => m.pin);
       const same = (x: number, y: number) => (sized ? `translate(${x} ${y}) scale(${1 / kx} ${1 / ky}) translate(${-x} ${-y})` : undefined);
@@ -487,12 +498,12 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
           {/* (`shapes`: its graphics as a running diagram works them out, DynamicSelect) */}
           {/* (a vector connector, a tank's ports: its look at each of its elements) */}
           {/* (mirrored or half turned with texts of its own: drawn itself, its texts turned back) */}
-          {def && (hide?.size || shapes || sized || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
+          {def && (hide?.size || shapes || sized || condMo.length || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
             <g transform={matrix(it.rot, it.x, it.y, scaleOf(it))} strokeLinecap="round" strokeLinejoin="round" style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties}>
-              {(shapes ?? def.mo).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
-                def.pins.some((p) => p.dim && p.name === m.pin)
+              {[...(shapes ?? def.mo), ...condMo].filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
+                [...def.pins, ...(def.cond_pins ?? [])].some((p) => p.dim && p.name === m.pin)
                   ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m))}</g>)
-                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(def.pins.find((q) => q.name === m.pin))
+                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(pinOf(def, m.pin))
                   : [moEl(m, i, it.rot, domOf(def, m))])}
             </g>
           ) : def ? <use href={`#sym-${def.name}`} transform={matrix(it.rot, it.x, it.y, scaleOf(it))} style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties} />
@@ -652,35 +663,21 @@ export const Schematic = memo(function Schematic() {
     for (const it of items) {
       const def = it.t === "sym" ? defOf(lib, it) : undefined;
       if (it.t !== "sym" || !def?.mo?.some((m) => m.pin)) continue;
-      const inst = it.attrs.InstName ?? "", own = [...(unwired.get(inst) ?? []), ...def.pins.filter((p) => p.name && !p.dir).map((p) => p.name)];
+      const inst = it.attrs.InstName ?? "", own = [...(unwired.get(inst) ?? []), ...pinsOn(it, def).filter((p) => p.name && !p.dir).map((p) => p.name)];
       if (own.length) out.set(inst, new Set(own));
     }
     return out;
   }, [realtime, unwired, items, lib]);
-  // (Real time: the parts' dynamic graphics, their live state: a valve's opening, a tank's level;
-  // their values asked for together a few times a second while the run goes, once more at its end)
-  const refs = useMemo(() => (realtime ? dynamicRefs(items, lib) : []), [realtime, items, lib]);
-  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? `${s.mo.id}:${s.mo.done ? 1 : 0}` : null));
-  const [live, setLive] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!run || !refs.length) return setLive({});
-    const [id, done] = run.split(":").map(Number);
-    let on = true;
-    const get = () => void invoke<(number | null)[]>("mo_pick", { run: id, names: refs }).then((v) => on && setLive(Object.fromEntries(refs.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))))).catch(() => {});
-    get();
-    const t = done ? undefined : setInterval(get, 250);
-    return () => ((on = false), clearInterval(t));
-  }, [run, refs]);
-  const moving = useMemo(() => {
-    if (!realtime || !Object.keys(live).length) return null;
-    const out = new Map<string, MoShape[]>();
-    for (const it of items) {
-      const def = it.t === "sym" ? defOf(lib, it) : undefined;
-      const s = it.t === "sym" && def ? dynamicShapes(it, def, live) : undefined;
-      if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
-    }
-    return out;
-  }, [realtime, live, items, lib]);
+  // (Simulate and Real time: the parts' dynamic graphics, their state at the run's time cursor, else
+  // its latest: a valve's opening, a tank's level; their values asked for together a few times a
+  // second while the run goes, once more at its end, and as the cursor moves)
+  const animated = useS((s) => s.moMode !== "design") && moDoc;
+  // (by their text: an edit, a drag that names the same do not ask anew)
+  const refKey = useMemo(() => (animated ? dynamicRefs(items, lib).join("\n") : ""), [animated, items, lib]);
+  const refs = useMemo(() => (refKey ? refKey.split("\n") : []), [refKey]);
+  // (the run this diagram shows, and whether it goes: over or paused, asked as the cursor moves and for
+  // each single step, not every 250 ms)
+  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null)), going = useS((s) => !!s.mo && !s.mo.done && !s.mo.paused);
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
   // (what is wrong at which part: rumoca's check, fabelica's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
@@ -711,6 +708,69 @@ export const Schematic = memo(function Schematic() {
   // (each connection's shape once per change: the same object while nothing moves, so its view is not drawn anew)
   const connShapes = useMemo(() => new Map(shown.flatMap((it) => (it.t === "conn" ? [[it, connShape(it, connAt)] as const] : []))), [shown, connAt]);
   const main = mainDomain([...connShapes.values()].map((c) => c.domain)), inkStyle = useMemo(() => inkVars(main), [main]);
+  // (Simulate, Real time, a playback: what each connection shows of the run then, `lines.ts`: a Binary
+  // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
+  // scale over the run; asked as the symbols' values are)
+  // (by their text: a drag, an edit that names the same do not ask anew, nor scan the run's temperatures again)
+  const lineKey = animated && run != null ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? lineRefs(c.domain, it.a, it.b) : [])))].join("\n") : "";
+  const lineNames = useMemo(() => (lineKey ? lineKey.split("\n") : []), [lineKey]);
+  const pickNames = useMemo(() => [...new Set([...refs, ...lineNames])], [refs, lineNames]);
+  // (the symbols' and the lines' values: one question for both)
+  const { v: live } = usePick(run, pickNames, going);
+  const moving = useMemo(() => {
+    if (!animated || !Object.keys(live).length) return null;
+    const out = new Map<string, MoShape[]>();
+    for (const it of items) {
+      const def = it.t === "sym" ? defOf(lib, it) : undefined;
+      const s = it.t === "sym" && def ? dynamicShapes(it, def, live) : undefined;
+      if (s && it.t === "sym") out.set(it.attrs.InstName ?? "", s);
+    }
+    return out;
+  }, [animated, live, items, lib]);
+  // (the heat lines' temperatures over the run, their colors' scale: once it is over or paused, every
+  // few seconds while it goes; a scan of all it recorded, not with each value)
+  const tempKey = lineKey ? [...new Set([...connShapes].flatMap(([it, c]) => (it.t === "conn" && c.domain === "heat" ? [`${it.a}.T`, `${it.b}.T`] : [])))].join("\n") : "";
+  const temps = useMemo(() => (tempKey ? tempKey.split("\n") : []), [tempKey]);
+  const [heatRange, setHeatRange] = useState<[number, number]>();
+  const gathered = useRef({ of: "", after: null as number | null, lo: Infinity, hi: -Infinity });
+  useEffect(() => {
+    if (run == null || !temps.length) return setHeatRange(undefined);
+    // (gathered: each question scans only what the run recorded since the last, by time, the lock it shares
+    // with the run held briefly, one at a time; a paused run's single steps asked for too. Kept across a
+    // pause, a going on, its end: the same run's and temperatures' not scanned again)
+    // ponytail: the scale only grows, from the run's start: an endless run's dropped oldest samples stay in
+    // it; a scale of what the record still holds, rescanned now and then, if a day's run needs one
+    const g = gathered.current, of = `${run}|${temps.join("\n")}`;
+    if (g.of !== of) Object.assign(g, { of, after: null, lo: Infinity, hi: -Infinity });
+    let on = true, asking = false, again = false;
+    const get = () => {
+      if (asking) return void (again = true);
+      asking = true;
+      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after: g.after }).then(([r, last]) => {
+        if (!on || g.of !== of) return;
+        for (const x of r) if (x) (g.lo = Math.min(g.lo, x[0])), (g.hi = Math.max(g.hi, x[1]));
+        g.after = last;
+        setHeatRange(g.lo <= g.hi ? [g.lo, g.hi] : undefined);
+      }, () => {}).finally(() => ((asking = false), on && again && ((again = false), get())));
+    };
+    get();
+    let t = useS.getState().mo?.t;
+    const stepped = useS.subscribe(() => ((s) => !!s.mo?.paused && s.mo.t !== t && ((t = s.mo.t), get()))(useS.getState()));
+    const every = going ? setInterval(get, 3000) : undefined;
+    return () => ((on = false), stepped(), clearInterval(every));
+  }, [run, temps, going]);
+  // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
+  const shared = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const it of connShapes.keys()) if (it.t === "conn") for (const e of [it.a, it.b]) n.set(e, (n.get(e) ?? 0) + 1);
+    return (e: string) => (n.get(e) ?? 0) > 1;
+  }, [connShapes]);
+  // (a flow is none below a ten-thousandth of the largest of its kind on the diagram then: a stagnant pipe's numerical noise)
+  const lineLook = useMemo(() => {
+    const most = (q: string) => Math.max(0, ...lineNames.flatMap((n) => (n.endsWith(q) && live[n] !== undefined ? [Math.abs(live[n])] : [])));
+    const scale = { fluid: most(".m_flow"), heat: most(".Q_flow") };
+    return new Map([...connShapes].flatMap(([it, c]) => (it.t === "conn" ? [[it, lineLive(c.domain, it.a, it.b, (n) => live[n], heatRange, shared, scale)] as const] : [])));
+  }, [connShapes, live, lineNames, heatRange, shared]);
 
   // net of the hovered item (for net highlight + status bar)
   const hoverNet = hover >= 0 && nets && items[hover]?.t !== "sym" ? nets.nets[hover]?.[0] ?? null : null;
@@ -906,8 +966,10 @@ export const Schematic = memo(function Schematic() {
         // (numbered past the pasted parts' own names too: R1 R2 into a document with R1 -> R3 R2)
         if (!s.attrs.InstName || taken.has(s.attrs.InstName.toUpperCase())) s = { ...s, attrs: { ...s.attrs, InstName: nextInst([...items, ...its, ...out], prefix, !moDoc) } };
         taken.add(s.attrs.InstName.toUpperCase());
-        // (a copy is a new statement of the file: not the one it was copied from)
-        if (moDoc) renamed.set(before, s.attrs.InstName), (s = { ...s, extra: undefined });
+        // (a copy is a new statement of the file: not the one it was copied from; its prefixes kept,
+        // `inner` of a World, which its declaration's text had)
+        const pre = /^\s*((?:(?:inner|outer|replaceable|final|parameter|constant|input|output|flow|stream|discrete)\s+)+)/.exec(s.extra?.[0] ?? "")?.[1].trim();
+        if (moDoc) renamed.set(before, s.attrs.InstName), (s = { ...s, attrs: pre && !s.attrs.Prefixes ? { ...s.attrs, Prefixes: pre } : s.attrs, extra: undefined });
       }
       out.push(s);
     }
@@ -1298,7 +1360,7 @@ export const Schematic = memo(function Schematic() {
           const x = items.find((s) => s.t === "sym" && s.attrs.InstName === inst);
           if (x?.t !== "sym") return "";
           if (!pin) return /Input$/.test(x.sym) ? "out" : /Output$/.test(x.sym) ? "in" : ""; // (the diagram's own connector: its input feeds, its output takes)
-          return defOf(lib, x)?.pins.find((p) => p.name === pin)?.dir ?? "";
+          return ((d) => (d ? pinsOn(x, d).find((p) => p.name === pin)?.dir : undefined))(defOf(lib, x)) ?? "";
         };
         const signal = [dirOf(it.a), dirOf(it.b)].sort().join() === "in,out";
         const lin: MenuItem[] = moDoc && signal && connShapes.get(it)?.domain === "real" ? [
@@ -1452,7 +1514,7 @@ export const Schematic = memo(function Schematic() {
                 style={{ vectorEffect: "non-scaling-stroke", opacity: i === hover && !selected ? 0.75 : 1 }}
                 className="[&_*]:[vector-effect:non-scaling-stroke]"
               >
-                <ItemView it={it} lib={lib} leftward={it.t === "flag" && leftward.has(`${it.x},${it.y}`)} conn={it.t === "conn" ? connShapes.get(it) : undefined} sel={selected}
+                <ItemView it={it} lib={lib} leftward={it.t === "flag" && leftward.has(`${it.x},${it.y}`)} conn={it.t === "conn" ? connShapes.get(it) : undefined} {...(it.t === "conn" && lineLook.get(it))} sel={selected}
                   hide={it.t === "sym" && (realtime || !(selected || hover === i || connDraw || tool.k === "wire")) ? unshown.get(it.attrs.InstName ?? "") : undefined} shapes={it.t === "sym" ? moving?.get(it.attrs.InstName ?? "") ?? still.get(it.attrs.InstName ?? "") : undefined} ports={design} />
               </g>
             );
@@ -1591,7 +1653,7 @@ export const Schematic = memo(function Schematic() {
         </div>
       )}
       <Controls view={view} onZoom={zoomBy} onReset={() => zoomAt(1, size.w / 2, size.h / 2)} onFit={fit} />
-      <Legend shapes={connShapes} />
+      <Legend shapes={connShapes} live={lineLook} heat={heatRange} />
       <MiniMap items={items} lib={lib} view={view} size={size} onCenter={centerAt} />
       {quick && <QuickInsert x={quick.sx} y={quick.sy} w={size.w} h={size.h} mo={moDoc} onPick={(n) => (setQuick(null), void insertAt(n, quick.at))} onClose={() => setQuick(null)} />}
     </div>
@@ -1681,11 +1743,31 @@ function QuickInsert({ x, y, w, h, mo, onPick, onClose }: { x: number; y: number
   );
 }
 
-/** The domains of a Modelica diagram's connections, as they are drawn (none: none). */
-function Legend({ shapes }: { shapes: Map<Item, ReturnType<typeof connShape>> }) {
+/** A flow's way along a line: a chevron at the middle of each segment long enough for one. */
+function FlowMarks({ pts, dir, color, w }: { pts: Pt[]; dir: number; color: string; w: number }) {
+  const s = 2.5 * w;
+  return (
+    <g fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round">
+      {pts.slice(1).map((b, j) => {
+        const a = pts[j];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 6 * s) return null;
+        const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI + (dir < 0 ? 180 : 0);
+        return <path key={j} d={`M${-s} ${-s}L0 0L${-s} ${s}`} transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}) rotate(${deg})`} />;
+      })}
+    </g>
+  );
+}
+
+/** The domains of a Modelica diagram's connections, as they are drawn (none: none); a running
+ *  diagram's line looks. */
+function Legend({ shapes, live, heat }: { shapes: Map<Item, ReturnType<typeof connShape>>; live: Map<Item, LineLive>; heat?: [number, number] }) {
+  const gradient = useId(); // (its own: another diagram's legend has one too)
   const used = new Set([...shapes.values()].map((c) => c.domain || "other"));
   const shown = Object.entries(DOMAINS).filter(([k]) => used.has(k));
   if (!shown.length) return null;
+  // (a running diagram's: what its lines' looks say)
+  const looks = [...live.values()], on = looks.some((l) => l.on !== undefined), flow = looks.some((l) => l.flow !== undefined), hot = looks.some((l) => l.heat !== undefined) && heat;
+  const degC = (k: number) => `${+(k - 273.15).toFixed(1)} °C`;
   return (
     <div aria-label="Connector legend" className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 rounded-float border border-border bg-surface-panel/90 px-2.5 py-2 text-2xs text-text-secondary shadow-float backdrop-blur">
       {shown.map(([k, d]) => (
@@ -1694,6 +1776,24 @@ function Legend({ shapes }: { shapes: Map<Item, ReturnType<typeof connShape>> })
           {d.label}
         </div>
       ))}
+      {on && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><path d="M2 4H22" stroke={ON_COLOR} strokeWidth={3} strokeLinecap="round" /></svg>
+          true
+        </div>
+      )}
+      {flow && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><path d="M2 4H22M10 1L13 4L10 7" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" /></svg>
+          flow, faint: none
+        </div>
+      )}
+      {hot && (
+        <div className="flex items-center gap-2">
+          <svg width="24" height="8" aria-hidden="true"><defs><linearGradient id={gradient}><stop offset="0" stopColor={heatColor(0)} /><stop offset="1" stopColor={heatColor(1)} /></linearGradient></defs><rect x="2" y="2" width="20" height="4" rx="2" fill={`url(#${gradient})`} /></svg>
+          {degC(hot[0])} … {degC(hot[1])}
+        </div>
+      )}
     </div>
   );
 }
