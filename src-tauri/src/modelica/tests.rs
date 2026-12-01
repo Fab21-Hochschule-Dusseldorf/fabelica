@@ -2403,7 +2403,7 @@ end FillCtl;
         "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    TargetLevel : MTP_AnaServParam;\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
-        "Filling.CommandExt := 0;\n", "TargetLevel.ApplyExt := FALSE;\n", "IF pea.Filling_StateCur = 8 THEN\n    Filling.ProcedureOp := 0;\n    Filling.ProcedureExt := 0;\nEND_IF;\n", "END_PROGRAM\n"] {
+        "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 THEN\n        Filling.ProcedureOp := 0;\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
     // (what the POL reads is not acknowledged; a procedure, no attributes, has no structure)

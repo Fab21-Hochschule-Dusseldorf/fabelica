@@ -612,21 +612,23 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     for (n, _) in &pout {
         out += &format!("    {n} := {ctl}.{n};\n");
     }
-    out += "END_IF;\n(* Acknowledged: a pulse once its cycle has taken it; the procedure chosen as its service starts *)\n";
+    // (after a call that went through only: a failed one took nothing, its next is to take them)
+    out += "END_IF;\n(* Acknowledged after a call that went through: a pulse once its cycle has taken it; the procedure\n   chosen as its service starts *)\n";
+    out += &format!("IF NOT {ctl}.Error THEN\n");
     for l in &lifted {
         for a in l.block.attrs.iter().filter(|a| a.kind == Pulse) {
-            out += &format!("{}.{} := {};\n", l.inst, a.name, if a.ty == "BOOL" { "FALSE" } else { "0" });
+            out += &format!("    {}.{} := {};\n", l.inst, a.name, if a.ty == "BOOL" { "FALSE" } else { "0" });
         }
         let acks: Vec<&Attr> = l.block.attrs.iter().filter(|a| a.kind == AckAtStart).collect();
         if !acks.is_empty() {
-            out += &format!("IF {ctl}.{} = 8 THEN\n", l.signal(l.block.attrs.iter().find(|a| a.name == "StateCur").unwrap()));
+            out += &format!("    IF {ctl}.{} = 8 THEN\n", l.signal(l.block.attrs.iter().find(|a| a.name == "StateCur").unwrap()));
             for a in acks {
-                out += &format!("    {}.{} := 0;\n", l.inst, a.name);
+                out += &format!("        {}.{} := 0;\n", l.inst, a.name);
             }
-            out += "END_IF;\n";
+            out += "    END_IF;\n";
         }
     }
-    out + "END_PROGRAM\n"
+    out + "END_IF;\nEND_PROGRAM\n"
 }
 
 /// A virtual PEA's attribute on fabelica's OPC UA server: its node (`Filling.CommandExt`, as the MTP

@@ -144,9 +144,11 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
             let pulse = sig.mtp.as_ref().is_some_and(|m| matches!(m.kind, crate::modelica::mtp::AttrKind::Pulse | crate::modelica::mtp::AttrKind::AckAtStart));
             manager.inner().add_write_callback(id.clone(), move |dv, _| match dv.value.as_ref().and_then(number) {
                 Some(v) => {
+                    // (under the acknowledgements' lock: a write is all before an acknowledgement's reset, or all
+                    // after it, not overwritten by it)
+                    let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
                     write(&name, v);
                     if pulse && v != 0.0 {
-                        let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
                         p.retain(|x| x.sig != k);
                         p.push(crate::modelica::mtp::Pending { sig: k, value: v, due: None });
                     }
@@ -170,7 +172,9 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
 pub fn acknowledge(t: f64, values: &[f64]) {
     let srv = SRV.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = srv.as_ref().filter(|s| s.signals.len() == values.len() && s.signals.iter().any(|x| x.mtp.is_some())) else { return };
-    let acks = crate::modelica::mtp::acknowledged(&s.signals, &mut s.pending.lock().unwrap_or_else(|e| e.into_inner()), t, values);
+    // (the lock held until the inputs are reset: a POL's write meanwhile waits, and is not reset with them)
+    let mut pending = s.pending.lock().unwrap_or_else(|e| e.into_inner());
+    let acks = crate::modelica::mtp::acknowledged(&s.signals, &mut pending, t, values);
     for &k in &acks {
         (s.write)(&s.signals[k].name, 0.0);
     }
