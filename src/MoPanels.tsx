@@ -338,19 +338,22 @@ let mcuWrites: Promise<unknown> = Promise.resolve();
  *  written at once, the block's connectors its pins anew; every block of the class takes it. */
 function McuSettings({ cls }: { cls: string }) {
   const dir = useS((s) => dirOf(s.path));
-  const [cfg, setCfg] = useState<McuConfig | null>(null);
+  // (the settings with the folder they were read from: another folder's, after a Save As, not shown)
+  const [got, setGot] = useState<{ dir: string; cfg: McuConfig } | null>(null);
+  const cfg = got && got.dir === dir ? got.cfg : null;
   const [err, setErr] = useState("");
   useEffect(() => {
+    setErr("");
     if (!dir) return;
     let on = true;
-    void invoke<McuConfig>("mcu_config", { dir, class: cls }).then((c) => on && (setCfg(c), setErr(c.error ?? ""))).catch((e) => on && setErr(String(e)));
+    void invoke<McuConfig>("mcu_config", { dir, class: cls }).then((c) => on && (setGot({ dir, cfg: c }), setErr(c.error ?? ""))).catch((e) => on && setErr(String(e)));
     return () => void (on = false);
   }, [dir, cls]);
   if (!dir) return <div className="px-2 py-1 text-2xs text-text-secondary">Save the diagram: an MCU block's settings are its .mcu.json beside it.</div>;
   if (!cfg) return err ? <div className="px-2 py-1 text-2xs text-status-danger">{err}</div> : null;
   const save = (change: Partial<McuConfig>) => {
     const next = { ...cfg, ...change };
-    setCfg(next);
+    setGot({ dir, cfg: next });
     mcuWrites = mcuWrites.then(() => invoke<string | null>("mcu_set_config", { dir, class: cls, config: next })
       .then((e) => { setErr(e ?? ""); void loadSymbols(useS.getState().items, undefined, { force: true }).catch(() => {}); })
       .catch((e) => setErr(String(e))));
