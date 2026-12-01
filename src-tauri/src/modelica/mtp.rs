@@ -329,8 +329,8 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     let scope = scope_of(text);
     let (mut lifted, mut decls, mut placed) = (vec![], String::new(), 0);
     // (a connector of that name there already, a diagram lifted by hand: that one, not a second)
-    let there: Vec<String> = items.iter().filter_map(|it| match it {
-        Item::Sym { attrs, .. } => attrs.get("InstName").cloned(),
+    let there: Vec<(String, String, String)> = items.iter().filter_map(|it| match it {
+        Item::Sym { sym, attrs, extra, .. } => Some((attrs.get("InstName")?.clone(), sym.clone(), extra.concat())),
         _ => None,
     }).collect();
     for it in items.iter_mut() {
@@ -354,7 +354,14 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             // (placed beside the diagram, a column of them: a connector the run takes as one of its signals)
             let at = format!("annotation(Placement(transformation(origin = {{300, {}}}, extent = {{{{-2, -2}}, {{2, 2}}}})))", -4 * placed);
             placed += 1;
-            if there.contains(&n) {
+            // (one there is taken only as the connector it would be: an input of its kind, an output bound
+            // to the attribute; another of that name is said)
+            if let Some((_, ty, decl)) = there.iter().find(|(name, ..)| *name == n) {
+                let side = if a.kind == Read { "Output" } else { "Input" };
+                let fits = ty.rsplit('.').next() == Some(&format!("{k}{side}")) && (a.kind != Read || decl.replace(' ', "").contains(&format!("={inst}.{}", a.name)));
+                if !fits {
+                    return Err(format!("{n}: a part of that name is there, and {inst}.{}'s {} is lifted to it: rename it (or make it a {k}{side}{})", a.name, if a.kind == Read { "value" } else { "request" }, if a.kind == Read { format!(" = {inst}.{}", a.name) } else { String::new() }));
+                }
                 if a.kind != Read {
                     mods.push(format!("{} = {n}", a.name));
                 }

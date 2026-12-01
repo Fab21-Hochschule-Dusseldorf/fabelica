@@ -2225,6 +2225,9 @@ end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
     assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
+    // (a part of a lifted attribute's name that is not that connector: said)
+    let clash = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealOutput Dosing_StateCur = 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    assert!(mtp::lifted(&clash, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
     // (what the POL writes given by an equation: said, not defined twice; a Ts of no finite number neither)
     let by_eq = pea.replace("  Dosing.Fault = false;\n", "  Dosing.Fault = false;\n  Dosing.CommandExt = 0;\n");
     assert!(mtp::lifted(&by_eq, None, &[]).unwrap_err().contains("Dosing.CommandExt is given by an equation of the diagram"));
