@@ -2100,6 +2100,552 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+const MTP: &str = "Fabelica.Automation.MTP";
+/// A command for one cycle of 0.1 s, at k + 0.5 s.
+fn mtp_pulse(k: u32, cmd: &str) -> String {
+    format!("(if time > {k}.45 and time < {k}.55 then {MTP}.Types.{cmd} else 0)")
+}
+
+/// A service's state machine through each of its loops (VDI/VDE/NAMUR 2658-4, 6.2.2), a command at
+/// k + 0.5 s for a cycle, Automatic and External from the start, a continuous procedure: Abort in Idle
+/// refused, Start without a procedure refused; then Start, Pause, Resume, Hold, Unhold, Restart,
+/// Complete, Reset, Start, Stop, Abort (in Stopped), Reset, and Reset in Idle refused. Each transient
+/// state lasts a cycle. CommandEn each time by hand from the table: Idle with a procedure chosen 4
+/// (Start), Starting 280 (Stop, Hold, Abort), Execute 1880 (and Pause, Restart, Complete), Pausing 1304,
+/// Paused 1432, Holding 264, Held 296, Unholding 280, Completed 2, Stopping 256, Stopped 258, Aborted 2.
+#[test]
+fn an_mtp_service_runs_through_its_states() {
+    let cmds = [(0, "Abort"), (1, "Start"), (3, "Start"), (5, "Pause"), (6, "Resume"), (7, "Hold"), (8, "Unhold"), (9, "Restart"), (10, "Complete"), (11, "Reset"), (12, "Start"), (13, "Stop"), (14, "Abort"), (15, "Reset"), (16, "Reset")];
+    let cmd = cmds.iter().map(|(k, c)| mtp_pulse(*k, c)).collect::<Vec<_>>().join(" + ");
+    let src = format!("model M\n  {MTP}.Service S(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = if time > 2 then 1 else 0, CommandExt = {cmd});\n  {MTP}.Procedure P(SelfCompleting = false);\nequation\n  connect(S.Procedures[1], P.Service);\n  P.Done = false;\n  S.Fault = false;\n  annotation(experiment(StopTime = 17.5, Interval = 0.05));\nend M;\n");
+    let at = run_at(&src);
+    // (time, StateCur, CommandEn: just after the tick at k.5, and after the next)
+    for (t, state, en) in [(0.55, 16, 0), (1.55, 16, 0), (2.55, 16, 4), (3.55, 8, 280), (3.65, 64, 1880), (5.55, 8192, 1304), (5.65, 32, 1432),
+        (6.55, 16384, 1304), (6.65, 64, 1880), (7.55, 1024, 264), (7.65, 2048, 296), (8.55, 4096, 280), (8.65, 64, 1880), (9.55, 8, 280), (9.65, 64, 1880),
+        (10.55, 65536, 280), (10.65, 131072, 2), (11.55, 32768, 0), (11.65, 16, 4), (12.55, 8, 280), (12.65, 64, 1880), (13.55, 128, 256), (13.65, 4, 258),
+        (14.55, 256, 0), (14.65, 512, 2), (15.55, 32768, 0), (15.65, 16, 4), (16.55, 16, 4), (17.45, 16, 4)] {
+        assert_eq!((at("S.StateCur", t), at("S.CommandEn", t)), (state as f64, en as f64), "StateCur, CommandEn at {t} s");
+    }
+    // (the procedure: chosen as the service starts, let go in Idle; Execute while it runs)
+    assert_eq!((at("S.ProcedureCur", 3.55), at("S.ProcedureCur", 10.65), at("S.ProcedureCur", 11.65)), (1.0, 1.0, 0.0));
+    assert_eq!((at("P.Execute", 3.55), at("P.Starting", 3.55), at("P.Execute", 4.0), at("P.Execute", 5.65), at("P.Execute", 7.65)), (0.0, 1.0, 1.0, 0.0, 0.0));
+}
+
+/// Parameters: a dosing service in Automatic, its procedure self-completing when it has dosed Amount
+/// (a cycle a unit). Amount (a procedure parameter, 5 at the start, Max 50) is applied 30 at 1.3 s:
+/// VReq 30 at once, VOut 30 only as its procedure starts (1.5 s), 30 cycles dosed, done at 4.5 s,
+/// Completing at 4.6, Completed at 4.7. Applied 60 at 6.8 s: taken as 50, its Max; the procedure
+/// started again at 7.0 s takes it. A configuration parameter takes its request at once in Idle,
+/// not in Starting (transient), and the value it was given at once after.
+#[test]
+fn mtp_parameters_take_over_as_their_procedure_starts() {
+    let src = format!("model M
+  {MTP}.Service Dosing(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = {} + {} + {});
+  {MTP}.Procedure Dose;
+  {MTP}.AnaServParam Amount(Max = 50, Start = 5, ModeAtStart = {MTP}.Types.Automatic, VExt = if time < 6.5 then 30 else 60, ApplyExt = time > 1.25 and time < 1.35 or time > 6.75 and time < 6.85);
+  {MTP}.AnaServParam Rate(Start = 1, ModeAtStart = {MTP}.Types.Automatic, VExt = if time < 2 then 2 else 3, ApplyExt = time > 0.25 and time < 0.35 or time > 6.95 and time < 7.05);
+  {MTP}.AnaView DosedView(U = dosed);
+  discrete Real dosed(start = 0, fixed = true);
+equation
+  connect(Dosing.Procedures[1], Dose.Service);
+  connect(Dose.Parameters, Amount.Owner);
+  connect(Dosing.Configuration, Rate.Owner);
+  when sample(0, 0.1) then
+    dosed = if Dose.Execute then pre(dosed) + 1 elseif Dose.Starting then 0 else pre(dosed);
+  end when;
+  Dose.Done = dosed >= Amount.Y;
+  Dosing.Fault = false;
+  annotation(experiment(StopTime = 9, Interval = 0.05));
+end M;
+", mtp_pulse(1, "Start"), mtp_pulse(6, "Reset").replace("6.45", "5.95").replace("6.55", "6.05"), mtp_pulse(7, "Start").replace("7.45", "6.95").replace("7.55", "7.05"));
+    let at = run_at(&src);
+    assert_eq!((at("Amount.VReq", 1.45), at("Amount.VOut", 1.45), at("Amount.VOut", 1.55), at("Amount.Y", 1.55)), (30.0, 5.0, 30.0, 30.0));
+    assert_eq!((at("Dosing.StateCur", 4.55), at("Dosing.StateCur", 4.65), at("Dosing.StateCur", 4.75), at("DosedView.V", 4.75)), (64.0, 65536.0, 131072.0, 30.0));
+    assert_eq!((at("Amount.VReq", 6.85), at("Amount.VOut", 6.85), at("Amount.VOut", 7.05)), (50.0, 30.0, 50.0));
+    // (Rate: 2 in Idle at once; 3 asked at 7.0 s, as the service is Starting: taken a cycle later, in Execute)
+    assert_eq!((at("Rate.VOut", 0.35), at("Dosing.StateCur", 7.05), at("Rate.VReq", 7.05), at("Rate.VOut", 7.05), at("Rate.VOut", 7.15)), (2.0, 8.0, 3.0, 2.0, 3.0));
+    assert_eq!((at("Amount.VUnit", 1.0), at("Amount.VMax", 1.0), at("DosedView.VUnit", 1.0)), (1342.0, 50.0, 1342.0));
+}
+
+/// The operation and source modes: in Operator (its start) CommandOp counts, CommandExt not; asked
+/// for Automatic (1.3 s), CommandExt with the source External; asked for Internal (3.3 s), CommandInt;
+/// Off is reached from Operator only: asked in Automatic (5.3 s) nothing, after Operator (5.8 s) Off
+/// (6.3 s), where no command counts and CommandEn is 0.
+#[test]
+fn mtp_modes_and_sources_switch() {
+    let src = format!("model M
+  {MTP}.Service S(ProcedureOp = 1, ProcedureExt = 1, ProcedureInt = 1,
+    CommandOp = {} + {} + {}, CommandExt = {} + {} + {}, CommandInt = {} + {},
+    StateAutOp = time > 1.25 and time < 1.35, SrcIntOp = time > 3.25 and time < 3.35,
+    StateOffOp = time > 5.25 and time < 5.35 or time > 6.25 and time < 6.35, StateOpOp = time > 5.75 and time < 5.85);
+  {MTP}.Procedure P(SelfCompleting = false);
+equation
+  connect(S.Procedures[1], P.Service);
+  P.Done = false;
+  S.Fault = false;
+  annotation(experiment(StopTime = 7.5, Interval = 0.05));
+end M;
+", mtp_pulse(0, "Start"), mtp_pulse(2, "Stop"), mtp_pulse(7, "Stop"), mtp_pulse(1, "Start"), mtp_pulse(2, "Abort"), mtp_pulse(4, "Abort"), mtp_pulse(3, "Abort"), mtp_pulse(4, "Reset"));
+    let at = run_at(&src);
+    let modes = |t: f64| (at("S.StateOpAct", t), at("S.StateAutAct", t), at("S.StateOffAct", t), at("S.SrcExtAct", t), at("S.SrcIntAct", t));
+    assert_eq!(modes(0.05), (1.0, 0.0, 0.0, 1.0, 0.0));
+    // (Operator: CommandOp's Start; CommandExt's Start at 1.5 s, in Automatic, finds it running)
+    assert_eq!((at("S.StateCur", 0.65), at("S.StateCur", 1.65)), (64.0, 64.0));
+    assert_eq!(modes(1.35), (0.0, 1.0, 0.0, 1.0, 0.0));
+    // (Automatic, External: CommandOp's Stop at 2.5 s not taken, CommandExt's Abort is)
+    assert_eq!(at("S.StateCur", 2.65), 512.0);
+    // (Internal: CommandInt's Abort at 3.5 s is not taken in Aborted, its Reset at 4.5 s is; CommandExt's Abort at 4.5 s not)
+    assert_eq!((modes(3.35), at("S.StateCur", 3.65), at("S.StateCur", 4.65)), ((0.0, 1.0, 0.0, 0.0, 1.0), 512.0, 16.0));
+    // (Off from Automatic: no; from Operator: yes, nothing taken there)
+    assert_eq!((modes(5.35).2, modes(5.85).0, modes(6.35).2, at("S.CommandEn", 6.65), at("S.StateCur", 7.45)), (0.0, 1.0, 1.0, 0.0, 16.0));
+    // (the procedure's CommandInfo: its service's CommandEn while it is the one that runs; Offline 0)
+    assert_eq!((at("P.CommandInfo", 0.65), at("P.CommandInfo", 6.65)), (at("S.CommandEn", 0.65), 0.0));
+}
+
+/// The PEA's logic switches the modes (ModeByLogic, SourceByLogic: StateChannel and SrcChannel 1, sheet 4
+/// tables 2 and 3): its StateAutAut at 1 s makes it Automatic, its SrcIntAut at 2 s Internal; the operator's
+/// requests count no more (StateOffOp at 3 s).
+#[test]
+fn the_pea_s_logic_switches_its_modes_by_its_channel() {
+    let src = format!("model M
+  {MTP}.Service S(ModeByLogic = true, SourceByLogic = true, StateAutAut = time > 1, SrcIntAut = time > 2, StateOffOp = time > 2.95 and time < 3.05);
+  {MTP}.Procedure P;
+equation
+  connect(S.Procedures[1], P.Service);
+  P.Done = false;
+  S.Fault = false;
+  annotation(experiment(StopTime = 4, Interval = 0.05));
+end M;
+");
+    let at = run_at(&src);
+    assert_eq!((at("S.StateChannel", 0.05), at("S.SrcChannel", 0.05), at("S.StateOpAct", 0.95), at("S.StateAutAct", 1.15)), (1.0, 1.0, 1.0, 1.0));
+    assert_eq!((at("S.SrcExtAct", 1.95), at("S.SrcIntAct", 2.15), at("S.StateAutAct", 3.15), at("S.StateOffAct", 3.15)), (1.0, 1.0, 1.0, 0.0));
+}
+
+/// AnaMon: each limit enabled active while U is beyond it (alarm high 1.5, alarm low 0.5; warning high
+/// not enabled). BinMon: U changes every 0.5 s until 4.7 s; more than 3 changes, each within 2 s of the
+/// one before, are flutter (its fourth change seen at 2.0 s: U true at the start is none), cleared 2 s
+/// after the last (4.5 s). With FlutCnt 0, a U that stays true is no flutter.
+#[test]
+fn an_ana_mon_and_a_bin_mon_watch_their_values() {
+    let src = format!("model M
+  {MTP}.AnaMon L(SclMax = 2, AHEn = true, AHLim = 1.5, ALEn = true, ALLim = 0.5, WHLim = 1);
+  {MTP}.BinMon B(FlutTi = 2, FlutCnt = 3);
+  {MTP}.BinMon Steady(FlutCnt = 0);
+equation
+  L.U = time/10;
+  B.U = time < 4.7 and sin(6.283185307179586*time + 0.3) > 0;
+  Steady.U = true;
+  annotation(experiment(StopTime = 20, Interval = 0.05));
+end M;
+");
+    let at = run_at(&src);
+    assert_eq!((at("L.VALAct", 4.0), at("L.VALAct", 6.0), at("L.VAHAct", 14.0), at("L.VAHAct", 16.0), at("L.VWHAct", 16.0)), (1.0, 0.0, 0.0, 1.0, 0.0));
+    assert_eq!((at("L.VAHEn", 1.0), at("L.VWHEn", 1.0), at("L.V", 10.0)), (1.0, 0.0, 1.0));
+    assert_eq!((at("B.VFlutAct", 1.9), at("B.VFlutAct", 2.1), at("B.VFlutAct", 6.0), at("B.VFlutAct", 7.0), at("B.VFlutEn", 1.0), at("Steady.VFlutAct", 0.05)), (0.0, 1.0, 1.0, 0.0, 1.0, 0.0));
+}
+
+/// The table in `mtp.rs` is the library's: each block's attributes its class's inputs (what the POL
+/// writes) and outputs (what it reads), a start a parameter of its class, Ts its own where it runs once
+/// a cycle.
+#[test]
+fn the_mtp_table_is_the_library_s() {
+    for b in mtp::BLOCKS {
+        let class = FABELICA_LIB.split(&format!("    model {} \"", b.class)).nth(1).and_then(|c| c.split(&format!("    end {};", b.class)).next()).unwrap_or_else(|| panic!("{} in the library", b.class));
+        let declared = |side: &str, n: &str| class.lines().map(str::trim_start).filter(|l| l.starts_with(side)).any(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n));
+        for a in b.attrs {
+            // (what the POL reads an output, or an input the PEA's logic gives, CommandInt; what it writes an input)
+            let ok = if a.kind == mtp::AttrKind::Read { declared("output ", a.name) || declared("input ", a.name) } else { declared("input ", a.name) };
+            assert!(ok, "{}.{}: in the library as {}", b.class, a.name, if a.kind == mtp::AttrKind::Read { "output or input" } else { "input" });
+            if let Some(p) = a.start {
+                assert!(declared("parameter ", p), "{}.{p}: a parameter in the library", b.class);
+            }
+        }
+        assert_eq!(b.ts, class.contains("parameter Real Ts"), "{}: Ts", b.class);
+    }
+}
+
+/// A PEA of MTP blocks exported, its attributes the FB's inputs and outputs as the lifting will make
+/// them: as Structured Text and PLCopen XML its block and the state machine's functions are there; as
+/// C it runs as fabelica runs it, cycle for cycle: a dosing service started, done by itself, reset,
+/// its amount applied anew and started again; an AnaMon over the amount, a BinMon over a signal that
+/// flickers until 2 s. (The C part not without a C compiler.)
+#[test]
+fn mtp_blocks_export_and_run_as_exported() {
+    // (its recipe scripted in the diagram, as DosingPEA's: the export lifts what the POL writes over it)
+    let pea = format!("model Pea
+  {MTP}.Service Dosing(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = if time > 1 then {MTP}.Types.Start else 0) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.Procedure Dose annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  {MTP}.AnaServParam Amount(Max = 50, Start = 5, ModeAtStart = {MTP}.Types.Automatic) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
+  Modelica.Blocks.Interfaces.RealOutput Dosed = dosed annotation(Placement(transformation(extent = {{{{100, -30}}, {{120, -10}}}})));
+  discrete Real dosed(start = 0, fixed = true);
+  {MTP}.AnaMon Level(AHEn = true, AHLim = 10) annotation(Placement(transformation(extent = {{{{-50, -50}}, {{-30, -30}}}})));
+  {MTP}.BinMon Flicker(FlutTi = 1, FlutCnt = 2) annotation(Placement(transformation(extent = {{{{-50, -90}}, {{-30, -70}}}})));
+  discrete Boolean blink(start = false, fixed = true);
+equation
+  connect(Dosing.Procedures[1], Dose.Service);
+  connect(Dose.Parameters, Amount.Owner);
+  when sample(0, 0.1) then
+    dosed = if Dose.Execute then pre(dosed) + 1 elseif Dose.Starting then 0 else pre(dosed);
+    blink = if time < 2 then not pre(blink) else pre(blink);
+  end when;
+  Level.U = dosed;
+  Flicker.U = blink;
+  Dose.Done = dosed >= Amount.Y;
+  Dosing.Fault = false;
+end Pea;
+");
+    let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
+    assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount", "Level", "Flicker"]);
+    // (a part of a lifted attribute's name that is not that connector: said)
+    let clash = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealOutput Dosing_StateCur = 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    assert!(mtp::lifted(&clash, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
+    let made = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur + 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    assert!(mtp::lifted(&made, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
+    // (what the POL writes given by an equation: said, not defined twice; a Ts of no finite number neither)
+    let by_eq = pea.replace("  Dosing.Fault = false;\n", "  Dosing.Fault = false;\n  Dosing.CommandExt = 0;\n");
+    assert!(mtp::lifted(&by_eq, None, &[]).unwrap_err().contains("Dosing.CommandExt is given by an equation of the diagram"));
+    assert!(mtp::block_ts("S", "Ts = inf").is_err() && mtp::block_ts("S", "Ts = 0.5") == Ok(0.5) && mtp::block_ts("S", "") == Ok(0.1));
+    // (its declarations right after the model's head: public, whatever the sections after look like)
+    assert!(lifted.starts_with("model Pea\n  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandOp "), "{lifted}");
+    let (indented, _) = mtp::lifted(&pea.replace("\nequation\n", "\n  equation  \n"), None, &[]).unwrap();
+    assert!(indented.find("Dosing_CommandOp").unwrap() < indented.find("  equation").unwrap(), "{indented}");
+    // (a diagram lifted by hand, its own Dosing_CommandExt: that one, not a second)
+    let by_hand = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    let (twice, _) = mtp::lifted(&by_hand, None, &[]).unwrap();
+    assert!(twice.matches("IntegerInput Dosing_CommandExt").count() == 1 && twice.contains("CommandExt = Dosing_CommandExt"), "{twice}");
+    // (a limit's connector of the diagram's own: the limit's start still the frame's)
+    let own_limit = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealInput Level_VAHLim annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));\n  discrete Real dosed");
+    let (t2, l2) = mtp::lifted(&own_limit, None, &[]).unwrap();
+    assert!(l2.iter().any(|x| x.inst == "Level" && x.starts.contains(&("VAHLim", "10".to_string()))) && t2.contains("RealInput Level_VAHLim(start = 10)"), "{l2:?}\n{t2}");
+    // (one with a start of its own: that start, for the frame too)
+    let (t3, l3) = mtp::lifted(&own_limit.replace("RealInput Level_VAHLim annotation", "RealInput Level_VAHLim(start = 12) annotation"), None, &[]).unwrap();
+    assert!(l3.iter().any(|x| x.inst == "Level" && x.starts.contains(&("VAHLim", "12".to_string()))) && t3.contains("RealInput Level_VAHLim(start = 12)"), "{l3:?}\n{t3}");
+    let named = own_limit.replace("RealInput Level_VAHLim annotation", "RealInput Level_VAHLim(start = K) annotation");
+    assert!(mtp::lifted(&named, None, &[]).unwrap_err().contains("Level_VAHLim: its start `K`, a number, please"));
+    assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\" annotation(Placement(") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Pea.mo"), &pea).unwrap();
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION_BLOCK Pea\n") && st.contains("Dosing_CommandExt : DINT") && st.contains("Amount_VOut : LREAL") && st.contains("serviceNext"), "{st}");
+    let xml = export_code(&pea, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    let xml = std::fs::read_to_string(&xml[0]).unwrap();
+    assert!(xml.contains("<pou name=\"Pea\" pouType=\"functionBlock\">") && xml.contains("serviceNext"), "{xml}");
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("Pea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    // (the same inputs in its run, read at each cycle k*0.1 s: Start at 1.5 s, Reset at 6.0, Start at 7.0;
+    // the amount 30 applied at 1.3 s, 15 at 6.8)
+    let run = "model Run\n  Pea pea(Dosing(CommandExt = if time > 1.45 and time < 1.55 or time > 6.95 and time < 7.05 then 4 elseif time > 5.95 and time < 6.05 then 2 else 0, ProcedureExt = 1), Amount(VExt = if time < 6.5 then 30 else 15, ApplyExt = time > 1.25 and time < 1.35 or time > 6.75 and time < 6.85));\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()] };
+    let (state, en, vout, dosed) = (at("pea.Dosing.StateCur"), at("pea.Dosing.CommandEn"), at("pea.Amount.VOut"), at("pea.Dosed"));
+    let (high, flutter) = (at("pea.Level.VAHAct"), at("pea.Flicker.VFlutAct"));
+    let driver = "#include <stdio.h>\n#include \"Pea.h\"\nint main(void) {\n  static PeaState s;\n  Pea_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    s.Dosing_CommandExt = (k == 15 || k == 70) ? 4 : k == 60 ? 2 : 0;\n    s.Dosing_ProcedureExt = 1;\n    s.Amount_VExt = k < 65 ? 30.0f : 15.0f;\n    s.Amount_ApplyExt = k == 13 || k == 68;\n    s.Level_VAHLim = 10.0f;\n    s.Flicker_VFlutTi = 1.0f;\n    s.Flicker_VFlutCnt = 2;\n    Pea_dostep(&s);\n    printf(\"%d %d %.9g %.9g %u %d %d\\n\", (int)s.Dosing_StateCur, (int)s.Dosing_CommandEn, (double)s.Amount_VOut, (double)s.Dosed, (unsigned)s.rumoca_galec_error_signal_status, (int)s.Level_VAHAct, (int)s.Flicker_VFlutAct);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Pea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let (mut seen, mut monitors) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let t = k as f64 * 0.1 + 0.05;
+        assert_eq!((v[0], v[1], v[2], v[3], v[4], v[5], v[6]), (state(t), en(t), vout(t), dosed(t), 0.0, high(t), flutter(t)), "cycle {k}: StateCur, CommandEn, VOut, dosed, error, VAHAct, VFlutAct in C; its run's");
+        seen.insert(v[0] as i64);
+        monitors.insert((v[5] as i64, v[6] as i64));
+    }
+    // (it went through Starting, Execute, Completing, Completed, Resetting and back to Idle)
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![8, 16, 64, 32768, 65536, 131072]);
+    // (the amount above its limit and the flicker taken for flutter, each at some cycle; neither at others)
+    assert!(monitors.contains(&(1, 0)) && monitors.contains(&(0, 1)) && monitors.contains(&(0, 0)), "{monitors:?}");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// DosingPEA as its manual's entry says, by hand: its recipe fills to 1.2 m and drains to 0.2 m. The
+/// feed is Kvs 20 on 2 bar, 20*sqrt(2) m3/h of water (995.586 kg/m3): 7.822 kg/s, within 1 % (the tank's
+/// inlet a little below the feed). Filling Starting at 12 s, Execute at 12.5 (CommandEn 856, a
+/// self-completing procedure: Stop, Hold, Pause, Restart, Abort); the level 1.2 m after 0.9 m at 7.9 l/s
+/// and V101's travel, Completing at 132 s, Completed a cycle later, at rest at 1.24 m; reset, Idle at
+/// 200.5 s. Draining from 220.5 s, its pump from 221.5 s, Completed at 385 s near 0.2 m. Batch 7 taken
+/// as Fill starts. LevelLimits: below its warning low, 0.25 m, from 377 s, no other limit reached; the
+/// pump switched once, no flutter.
+#[test]
+fn the_dosing_pea_runs_its_recipe() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let at = run_at(text);
+    // (the value recorded at t, on its grid of 0.5 s: after that instant's tick)
+    let on = |n: &str, t: f64| at(n, t - 0.25);
+    let state = |s: &str, t: f64| on(&format!("{s}.StateCur"), t);
+    assert_eq!((state("Filling", 11.5), state("Filling", 12.0), state("Filling", 12.5), on("Filling.CommandEn", 12.5)), (16.0, 8.0, 64.0, 856.0));
+    let feed = 20.0 * 2f64.sqrt() / 3600.0 * 995.586;
+    assert!((on("v101.m_flow", 60.0) - feed).abs() < 0.01 * feed, "feed {} kg/s, by hand {feed}", on("v101.m_flow", 60.0));
+    assert_eq!((state("Filling", 131.5), state("Filling", 132.0), state("Filling", 132.5)), (64.0, 65536.0, 131072.0));
+    assert!((on("lt101.PV", 132.0) - 1.2).abs() < 0.01 && (on("lt101.PV", 190.0) - 1.24).abs() < 0.005, "{} m at 132 s, {} m at rest", on("lt101.PV", 132.0), on("lt101.PV", 190.0));
+    assert_eq!((state("Filling", 200.0), state("Filling", 200.5), state("Draining", 220.5), on("PumpRunning.V", 221.0), on("PumpRunning.V", 221.5)), (32768.0, 16.0, 64.0, 0.0, 1.0));
+    assert_eq!((state("Draining", 384.5), state("Draining", 385.0)), (65536.0, 131072.0));
+    assert!((on("lt101.PV", 450.0) - 0.19).abs() < 0.005 && on("Batch.VOut", 11.5) == 1.0 && on("Batch.VOut", 12.0) == 7.0 && on("BatchInTank.V", 12.0) == 7.0, "{} m drained", on("lt101.PV", 450.0));
+    assert_eq!((on("LevelLimits.VWLAct", 376.5), on("LevelLimits.VWLAct", 377.0), on("LevelLimits.VALAct", 600.0), on("LevelLimits.VWHAct", 150.0), on("PumpSwitching.VFlutAct", 400.0)), (0.0, 1.0, 0.0, 0.0, 0.0));
+}
+
+/// DosingPEA's MTP carries the classes it names: every RefBaseSystemUnitPath, RefBaseClassPath and
+/// RefAttributeType a class of a library in the file, nested as its path has it (what an AutomationML tool
+/// resolves); a data assembly's class with its attributes and below its parent.
+#[test]
+fn an_mtp_carries_the_classes_it_names() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-01T00:00:00Z");
+    // (the classes the libraries define, by their paths: the writer puts each tag on a line of its own)
+    let (mut stack, mut defined): (Vec<String>, std::collections::BTreeSet<String>) = (vec![], Default::default());
+    for line in aml.lines().map(str::trim) {
+        let name = |l: &str| l.split("Name=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string();
+        if ["<InterfaceClassLib ", "<SystemUnitClassLib ", "<AttributeTypeLib ", "<InterfaceClass ", "<SystemUnitClass ", "<AttributeType "].iter().any(|t| line.starts_with(t)) {
+            stack.push(name(line));
+            defined.insert(stack.join("/"));
+            if line.ends_with("/>") {
+                stack.pop();
+            }
+        } else if ["</InterfaceClassLib>", "</SystemUnitClassLib>", "</AttributeTypeLib>", "</InterfaceClass>", "</SystemUnitClass>", "</AttributeType>"].contains(&line) {
+            stack.pop();
+        }
+    }
+    let named: Vec<String> = ["RefBaseSystemUnitPath", "RefBaseClassPath", "RefAttributeType"].iter().flat_map(|r| aml.split(&format!(" {r}=\"")).skip(1).map(|p| p.split('"').next().unwrap().to_string()).collect::<Vec<_>>()).collect();
+    assert!(named.len() > 100 && named.iter().all(|p| defined.contains(p)), "unresolved: {:?}", named.iter().filter(|p| !defined.contains(*p)).collect::<Vec<_>>());
+    assert!(aml.contains("<SystemUnitClass Name=\"AnaMon\" RefBaseClassPath=\"MTPDataObjectSUCLib/DataAssembly/IndicatorElement/AnaView\">\n") && aml.contains("<Attribute Name=\"VAHLim\" AttributeDataType=\"xs:IDREF\" />"), "{aml}");
+}
+
+/// DosingPEA's MTP: its two services, Filling's procedure Fill (ProcedureID 1, self-completing) with its
+/// three parameters, its process value and its report value, Draining's Drain and its configuration
+/// parameter; each block a data assembly with an OPC UA item per attribute, read (1) or written (3); the
+/// limits as given or as the class sets them, the unit's code. Its ids UUIDs of version 5 of its path (as
+/// Python's uuid5 of NAMESPACE_URL and "fabelica:DosingPEA:Fill"); exported twice, the same bytes.
+#[test]
+fn a_diagram_s_mtp_is_its_pea() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let svc: Vec<(&str, Vec<(&str, usize, bool)>, &Vec<String>)> = pea.services.iter().map(|s| (s.name.as_str(), s.procedures.iter().map(|p| (p.name.as_str(), p.id, p.self_completing)).collect(), &s.config)).collect();
+    assert_eq!(svc, vec![("Filling", vec![("Fill", 1, true)], &vec![]), ("Draining", vec![("Drain", 1, true)], &vec!["DrainLevel".to_string()])]);
+    let fill = &pea.services[0].procedures[0];
+    assert_eq!((&fill.params, &fill.values, &fill.reports), (&vec!["TargetLevel".to_string(), "Slow".into(), "Batch".into()], &vec!["FillLevel".to_string()], &vec!["FilledLevel".to_string()]));
+    let statics = |n: &str| pea.blocks.iter().find(|b| b.name == n).unwrap().statics.iter().map(|(a, v)| format!("{a}={v}")).collect::<Vec<_>>().join(" ");
+    assert_eq!((statics("TargetLevel"), statics("Batch"), statics("Level")), ("VMin=0.2 VMax=1.8 VSclMin=0.2 VSclMax=1.8 VUnit=1010".into(), "VMin=1 VMax=9999 VSclMin=1 VSclMax=9999 VUnit=0".into(), "VSclMin=0 VSclMax=2 VUnit=1010".into()));
+    assert_eq!((mtp::gid(&["DosingPEA", "Fill"]), mtp::gid(&["DosingPEA", "TargetLevel", "VExt"])), ("65d8db2d-bf7f-5467-b55e-d2e0369d48a9".into(), "1396b41e-886e-5f3a-943d-47ed595fad5f".into()));
+    let to = mtp::MtpTarget { endpoint: "opc.tcp://plc:4840".into(), namespace: "urn:plc".into(), ids: "|var|PLC.Application.GVL_MTP.{instance}.{attribute}".into() };
+    let aml = mtp::aml(&pea, &to, "2026-11-30T12:00:00");
+    let items = pea.blocks.iter().map(|b| b.block.attrs.len()).sum::<usize>();
+    assert_eq!(aml.matches("RefBaseClassPath=\"MTPCommunicationICLib/DataItem/OPCUAItem\"").count(), items);
+    assert!(aml.contains("<Value>|var|PLC.Application.GVL_MTP.Filling.CommandExt</Value>") && aml.contains("<Value>opc.tcp://plc:4840</Value>") && aml.contains("<Value>urn:plc</Value>"), "{aml}");
+    // (the POL's command written, its state read)
+    let access = |item: &str| { let k = aml.find(&format!("Name=\"{item}\" ID=")).unwrap(); let rest = &aml[k..]; let a = rest.find("Name=\"Access\"").unwrap(); rest[a..].split("<Value>").nth(1).unwrap().split('<').next().unwrap().to_string() };
+    assert_eq!((access("Filling.CommandExt"), access("Filling.StateCur"), access("TargetLevel.VExt"), access("TargetLevel.VOut")), ("3".into(), "1".into(), "3".into(), "1".into()));
+    assert!(aml.contains("<DefaultValue>1010</DefaultValue>") && aml.contains("<Value>65d8db2d-bf7f-5467-b55e-d2e0369d48a9</Value>"), "{aml}");
+    let dir = std::env::temp_dir().join(format!("fabelica-mtp-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    let once = mtp::export_mtp(text, None, &[], &to, "2026-11-30T12:00:00", &dir.join("a")).unwrap();
+    let twice = mtp::export_mtp(text, None, &[], &to, "2026-11-30T12:00:00", &dir.join("b")).unwrap();
+    for (a, b) in once.iter().zip(&twice) {
+        assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap(), "{}", a.display());
+    }
+    assert_eq!(std::fs::read_to_string(&once[1]).unwrap(), aml);
+    assert_eq!(mtp::utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_123_045)), "2026-12-01T11:04:05");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A diagram that is no PEA is said so: a procedure of no service, two procedures on one ProcedureID, a
+/// parameter whose Owner is open, a value at a service's Configuration, a service without a procedure.
+#[test]
+fn an_mtp_says_what_makes_no_pea() {
+    let blk = |cls: &str, n: &str| format!("  {MTP}.{cls} {n} annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n");
+    let pea = |decls: &[(&str, &str)], conns: &[(&str, &str)]| {
+        let src = format!("model P\n{}equation\n{}end P;\n", decls.iter().map(|(c, n)| blk(c, n)).collect::<String>(), conns.iter().map(|(a, b)| format!("  connect({a}, {b});\n")).collect::<String>());
+        mtp::pea_of(&src, None, &[]).err().unwrap_or_default()
+    };
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("Procedure", "Q")], &[("S.Procedures[1]", "P.Service")]).contains("Q: a procedure of no service"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("Procedure", "Q")], &[("S.Procedures[1]", "P.Service"), ("S.Procedures[1]", "Q.Service")]).contains("two procedures on one ProcedureID"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaServParam", "A")], &[("S.Procedures[1]", "P.Service")]).contains("A: its Owner is open"));
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaView", "V"), ("AnaProcessValueOut", "O")], &[("S.Procedures[1]", "P.Service"), ("S.Configuration", "O.Owner")]).contains("O: a AnaProcessValueOut is a procedure's value"));
+    assert!(pea(&[("Service", "S")], &[]).contains("S: a service without a procedure"));
+    // (said in the problems, at its part; DosingPEA none)
+    let src = format!("model P\n{}{}equation\nend P;\n", blk("Service", "S"), blk("Procedure", "P"));
+    let found = lint_items(&load(&src), None, &[]);
+    assert!(found.iter().any(|f| f.inst == "P" && !f.error && f.message.starts_with("No MTP to export: P: a procedure of no service")), "{found:?}");
+    let dosing = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    assert!(!lint_items(&load(dosing), None, &[]).iter().any(|f| f.message.contains("MTP")));
+}
+
+/// The MTP's unit codes are the library's: its Types.Unit's literals and its unitCode's codes, in order.
+#[test]
+fn the_mtp_unit_codes_are_the_library_s() {
+    let f = FABELICA_LIB.split("function unitCode").nth(1).unwrap().split("end unitCode;").next().unwrap();
+    let codes: Vec<(String, i32)> = f.split("u == Types.Unit.").skip(1).map(|c| { let (n, rest) = c.split_once(" then ").unwrap(); (n.to_string(), rest.split_whitespace().next().unwrap().parse().unwrap()) }).collect();
+    let last: i32 = f.rsplit(" else ").next().unwrap().trim().trim_end_matches(';').parse().unwrap();
+    let ours: Vec<(String, i32)> = mtp::UNITS.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+    assert_eq!(codes, ours[..ours.len() - 1].to_vec());
+    assert_eq!(last, ours[ours.len() - 1].1);
+    let lits = FABELICA_LIB.split("type Unit = enumeration(").nth(1).unwrap().split(')').next().unwrap();
+    assert_eq!(lits.split(", ").map(|l| l.split(' ').next().unwrap()).collect::<Vec<_>>(), mtp::UNITS.iter().map(|u| u.0).collect::<Vec<_>>());
+}
+
+/// A PEA's controller exported for a PLC: its MTP blocks' attributes the block's inputs and outputs, a
+/// structure of each block (its attributes in their MTP types) and the frame program that holds them,
+/// converts them into and out of the block, passes the plant's signals and acknowledges as the table
+/// says; as Structured Text and as PLCopen XML (its data types, the frame in place of the example), the
+/// notes saying what to give the POL. And the acknowledgement itself, in the exported C as a PLC's cycle
+/// does it (the frame's rule from the same table): a Start the POL wrote once and left is taken once, the
+/// procedure chosen back to 0 as the service starts; reset, the service stays Idle.
+#[test]
+fn a_pea_for_a_plc_has_its_frame() {
+    let ctl = format!("model FillCtl
+  {MTP}.Service Filling(ModeAtStart = {MTP}.Types.Automatic) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.Procedure Fill annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  {MTP}.AnaServParam TargetLevel(Min = 0.2, Max = 1.8, Start = 1, ModeAtStart = {MTP}.Types.Automatic) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
+  Fabelica.Interfaces.RealInput Level annotation(Placement(transformation(extent = {{{{-120, 30}}, {{-100, 50}}}})));
+  Fabelica.Interfaces.BooleanOutput Valve annotation(Placement(transformation(extent = {{{{100, 30}}, {{120, 50}}}})));
+  {MTP}.AnaView LevelView annotation(Placement(transformation(extent = {{{{-50, 30}}, {{-30, 50}}}})));
+  {MTP}.AnaMon High(AHEn = true, AHLim = 1.9) annotation(Placement(transformation(extent = {{{{-50, 60}}, {{-30, 80}}}})));
+equation
+  connect(Filling.Procedures[1], Fill.Service);
+  connect(Fill.Parameters, TargetLevel.Owner);
+  connect(Fill.Execute, Valve);
+  connect(Level, LevelView.U);
+  connect(Level, High.U);
+  Fill.Done = Level >= TargetLevel.Y;
+  Filling.Fault = false;
+end FillCtl;
+");
+    let dir = std::env::temp_dir().join(format!("fabelica-pea-plc-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("FillCtl.mo"), &ctl).unwrap();
+    // (an MTP block slower than the cycle, or its Ts no number: refused, said)
+    let slow = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 0.5, ModeAtStart");
+    assert!(export_code(&slow, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("slow")).unwrap_err().contains("Filling: its Ts is 0.5 s, the export's cycle 0.1 s"));
+    let flutter = ctl.replace("equation\n", &format!("  {MTP}.BinMon Feed(Ts = 0.5) annotation(Placement(transformation(extent = {{{{-50, 90}}, {{-30, 110}}}})));\nequation\n  connect(Fill.Execute, Feed.U);\n"));
+    assert!(export_code(&flutter, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("flutter")).unwrap_err().contains("Feed: its Ts is 0.5 s, the export's cycle 0.1 s"));
+    // (a view, no Ts of its own, at any cycle)
+    let all = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 0.5, ModeAtStart").replace("Fill annotation", "Fill(Ts = 0.5) annotation").replace("Start = 1, ModeAtStart", "Start = 1, Ts = 0.5, ModeAtStart");
+    export_code(&all, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("all")).unwrap_or_else(|e| panic!("{e}"));
+    let named = ctl.replace("Filling(ModeAtStart", "Filling(Ts = 2*0.05, ModeAtStart");
+    assert!(export_code(&named, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("named")).unwrap_err().contains("its Ts is `2*0.05`"));
+    let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
+        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+        "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
+        "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
+        "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
+        "IF NOT pea.Error THEN\n    Filling.CommandOp := 0;\n    Filling.CommandExt := 0;\n", "    TargetLevel.ApplyExt := FALSE;\n", "    IF pea.Filling_StateCur = 8 AND Filling.ProcedureExt = DINT_TO_DWORD(pea.Filling_ProcedureCur) THEN\n        Filling.ProcedureExt := 0;\n    END_IF;\n", "END_IF;\nEND_PROGRAM\n"] {
+        assert!(st.contains(want), "{want:?} in\n{st}");
+    }
+    // (what the POL reads is not acknowledged; a procedure's CommandInfo read (sheet 4, table 15))
+    assert!(!st.contains("Filling.StateCur := 0") && st.contains("    Fill.CommandInfo := DINT_TO_DWORD(pea.Fill_CommandInfo);\n"), "{st}");
+    let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    let (notes, xml) = (std::fs::read_to_string(&xml[1]).unwrap(), std::fs::read_to_string(&xml[0]).unwrap());
+    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">"] {
+        assert!(xml.contains(want), "{want:?} in\n{xml}");
+    }
+    assert!(!xml.contains("FillCtl_Example") && notes.contains("the program FillCtl_PEA, the PEA's frame") && notes.contains("The MTP's nodes: give the POL the program's structures") && notes.contains("     Level  LREAL  a plant's signal"), "{notes}");
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    // (the frame's acknowledgements, from the table as frame_st writes them, after each cycle's call)
+    let (_, lifted) = mtp::lifted(&ctl, Some(&dir), &[]).unwrap();
+    let mut acks = String::new();
+    for l in &lifted {
+        for a in l.block.attrs {
+            match a.kind {
+                mtp::AttrKind::Pulse => acks += &format!("    s.{} = 0;\n", l.signal(a)),
+                mtp::AttrKind::AckAtStart => acks += &format!("    if (s.{0}_StateCur == 8 && s.{1} == s.{0}_ProcedureCur) s.{1} = 0;\n", l.inst, l.signal(a)),
+                _ => {}
+            }
+        }
+    }
+    _ = export_code(&ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    // (the POL: procedure 1 and the level 0.5 applied at cycle 5, Start written at 10 and left; Reset at 40)
+    let driver = format!("#include <stdio.h>\n#include \"FillCtl.h\"\nint main(void) {{\n  static FillCtlState s;\n  FillCtl_startup(&s);\n  for (int k = 0; k < 60; k++) {{\n    if (k == 5) {{ s.Filling_ProcedureExt = 1; s.TargetLevel_VExt = 0.5f; s.TargetLevel_ApplyExt = 1; }}\n    if (k == 10) s.Filling_CommandExt = 4;\n    if (k == 40) s.Filling_CommandExt = 2;\n    s.Level = k < 25 ? 0.1f : 0.6f;\n    FillCtl_dostep(&s);\n    printf(\"%d %d %d %.3g %d\\n\", (int)s.Filling_StateCur, (int)s.Filling_ProcedureExt, (int)s.Filling_ProcedureReq, (double)s.TargetLevel_VOut, (int)s.Valve);\n{acks}  }}\n  return 0;\n}}\n");
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "FillCtl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout).to_string();
+    let rows: Vec<Vec<f64>> = out.lines().map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect()).collect();
+    let states: Vec<i64> = rows.iter().map(|r| r[0] as i64).collect();
+    // (Starting once, at the cycle the Start is written; ProcedureExt taken back then, ProcedureReq kept)
+    assert_eq!((states[9], states[10], states[11]), (16, 8, 64), "{out}");
+    assert_eq!((rows[9][1], rows[10][1], rows[10][2], rows[11][1]), (1.0, 1.0, 1.0, 0.0), "{out}");
+    assert!((rows[10][3] - 0.5).abs() < 1e-6 && rows[12][4] == 1.0, "{out}");
+    // (done at the level, Completed; reset at 40, Idle, and Idle it stays: the Start was taken once)
+    assert!(states.iter().filter(|s| **s == 8).count() == 1 && states[30] == 131072 && states[41] == 16 && states[59] == 16, "{states:?}");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A virtual PEA's acknowledgements, as the guideline has them: a command the POL wrote (a pulse) is set
+/// back to 0 once the block's next sample instant after the write has passed, and only if it is still the
+/// value written; a procedure chosen (AckAtStart) once its service has started with it. With a cycle of 0.1 s and
+/// ticks of 0.04 s: written before the tick at 0.04, due at 0.1, acknowledged at the tick of 0.12; a block
+/// of its own cycle, 0.5 s, by its own.
+#[test]
+fn a_virtual_pea_acknowledges_as_the_guideline_says() {
+    let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into(), ts: 0.1 }), ..Default::default() };
+    let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read), sig("S_ProcedureCur", "S.ProcedureCur", mtp::AttrKind::Read)];
+    // (the POL's writes: Start, and procedure 1)
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None, idle_seen: false }, mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    // (values: CommandExt, ProcedureExt, StateCur, ProcedureCur)
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
+    assert_eq!((pending[0].due, pending[1].idle_seen), (Some(0.1), true));
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
+    // (taken at 0.1, the service Starting: the command and the procedure chosen back to 0)
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0, 1.0]), vec![0, 1]);
+    assert!(pending.is_empty());
+    // (a newer command written meanwhile, Stop where Start was: not acknowledged for the Start)
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1), idle_seen: false }];
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0, 1.0]), Vec::<usize>::new());
+    assert!(pending.is_empty());
+    // (a slower block's, Ts 0.5 s beside the others' 0.1: not before its own sample instant, 0.5)
+    let mut slow = signals.clone();
+    slow[0].mtp.as_mut().unwrap().ts = 0.5;
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0, 0.0]).is_empty() && pending[0].due == Some(0.5));
+    assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0, 0.0]).is_empty());
+    assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0, 1.0]), vec![0]);
+    // (a procedure chosen anew, 2, after the tick that saw the service Starting with 1: kept for its next start)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]).is_empty() && pending.len() == 1);
+    // (and written while the service is still Starting, the tick showing it: not the one it started with)
+    let mut pending = vec![];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.15, &[0.0, 2.0, 8.0, 1.0]).is_empty());
+    // (written in Idle, Starting passed between two reports, a fast pace: the service in Execute with it,
+    // back to 0 all the same)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.2, &[0.0, 1.0, 16.0, 0.0]).is_empty() && pending[0].idle_seen);
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.4, &[0.0, 1.0, 64.0, 1.0]), vec![1]);
+    // (written while it runs the same procedure: for its next start, kept until that one)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.4, &[0.0, 1.0, 64.0, 1.0]).is_empty() && pending.len() == 1);
+    // (the one it started with, written so: back to 0)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]) == vec![1] && pending.is_empty());
+}
+
+/// A part whose class binds a BooleanOutput (`Y = VOut`) and an IntegerOutput, placed: forceable as a
+/// Boolean, the Integer not at all (a run forces Reals and Booleans), and it runs.
+#[test]
+fn a_part_binding_a_boolean_or_integer_output_runs_placed() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  {MTP}.Service S {pl};\n  {MTP}.Procedure P {pl};\n  {MTP}.BinServParam B {pl};\n  {MTP}.DIntServParam D {pl};\nequation\n  connect(S.Procedures[1], P.Service);\n  connect(P.Parameters, B.Owner);\n  connect(P.Parameters, D.Owner);\n  P.Done = false;\n  S.Fault = false;\n  annotation(experiment(StopTime = 1, Interval = 0.1));\nend M;\n");
+    let p = prepare(&load(&src), None, &[], true).unwrap_or_else(|e| panic!("{e}"));
+    assert!(p.stubs.contains("Y = if force__Y then forceval__Y > 0.5 else VOut") && !p.stubs.contains("DIntServParam(Y = if"), "{}", p.stubs);
+    let at = run_at(&src);
+    assert_eq!((at("B.VOut", 0.5), at("D.VOut", 0.5)), (0.0, 0.0));
+}
+
 /// A learned controller's network, worked out by hand: one observation of 0.5, one neuron in each
 /// layer, every weight 1: Residual = 2 tanh(tanh(tanh(0.5))), Y = Baseline + it; with its weights
 /// at 0 it passes its baseline as it is.
@@ -2181,7 +2727,7 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
     assert!(code.contains("IF Error THEN\n") && code.contains("\n    pid_x := before_pid_x;\n") && code.contains("before_pid_x := pid_x;") && code.contains("(pid_I <> pid_I)"), "{st}");
     assert!(!code.contains('\'') && !code.contains("__") && !code.contains("IF TRUE THEN") && !code.contains("DINT_TO_LREAL(0)"), "{st}");
     assert_eq!(st.matches("IF ").count() - st.matches("ELSIF ").count() - st.matches("END_IF").count(), 0, "{st}");
-    // (no branch without a statement: CODESYS asks for one)
+    // (no branch without a statement: a PLC's IDE asks for one)
     let lines: Vec<&str> = code.lines().map(str::trim).collect();
     assert!(!lines.windows(2).any(|w| (w[0].ends_with("THEN") || w[0] == "ELSE") && (w[1].starts_with("END_IF") || w[1] == "ELSE" || w[1].starts_with("ELSIF"))), "{st}");
     let plant = ctl.replace("equation\n", "  Fabelica.Process.Valves.Valve v1 annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n");

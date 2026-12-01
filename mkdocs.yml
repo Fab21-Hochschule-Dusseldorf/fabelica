@@ -89,6 +89,7 @@ nav:
       - Measurement chains: examples/measurement-chains.md
       - Mechanics: examples/mechanics.md
       - Stations in 3D: examples/stations-in-3d.md
+      - Process equipment assemblies: examples/pea.md
   - How-to guides:
       - Overview: how-to/index.md
       - Process simulation:
@@ -102,6 +103,7 @@ nav:
           - Build a control loop: how-to/controllers.md
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
           - Export a controller as code: how-to/export-code.md
+          - Make a plant a process equipment assembly (MTP): how-to/mtp.md
           - Use a model predictive controller: how-to/model-predictive-control.md
           - Test an exported controller on a PLC: how-to/plc-in-the-loop.md
           - Run an APC beside a PLC: how-to/advanced-process-control.md
@@ -149,6 +151,7 @@ nav:
       - The Fabelica library, an overview: explanation/library.md
       - Linearization: explanation/linearization.md
       - Advanced process control: explanation/advanced-process-control.md
+      - "MTP: a PEA, real or virtual": explanation/mtp.md
       - rumoca, the Modelica engine: explanation/rumoca.md
       - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md

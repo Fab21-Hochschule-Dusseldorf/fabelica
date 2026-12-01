@@ -37,6 +37,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 
 ## Interfaces
@@ -124,7 +125,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 32 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 33 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -142,7 +143,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 29 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 30 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -406,7 +407,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 18 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 19 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -628,7 +629,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 4 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 5 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -805,7 +806,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 19 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 20 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -985,7 +986,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 16 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 17 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1983,7 +1984,7 @@ Preview (`Fabelica.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC throug
 
 Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2085,7 +2086,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 `Fabelica.Automation.Drives.ValvePositioner`: Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 3 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 4 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2112,7 +2113,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2170,7 +2171,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2440,13 +2441,13 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 ### LimitSwitch
 
 `Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
 
-See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence).
+See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
 
 Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5).
 
@@ -2604,7 +2605,7 @@ Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s 
 
 The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2713,7 +2714,7 @@ Preview (`Fabelica.Previews.Quantizer`): The input from 0 to 100 through 3 bits:
 
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 ### PIDController
 
@@ -3082,7 +3083,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 ### MPC
 
@@ -3179,7 +3180,7 @@ See the examples [Linear model predictive level control](../examples/tanks-and-l
 
 Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
 
 ### MLPController
 
@@ -3220,6 +3221,470 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Residual` | Real |  | The correction, -ResidualMax..ResidualMax, each cycle |
+
+## Automation.MTP
+
+A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block's attributes are named as the guideline's; fabelica writes the MTP of a diagram of them.
+
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+
+### Service
+
+`Fabelica.Automation.MTP.Service`: A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Procedures[NumberOfProcedures]` | `ProcedurePort` |  | To its procedures, Procedures[i] to the one whose ProcedureID is i |
+| `Configuration` | `ParameterPort` |  | To its configuration parameters |
+| `Fault` | Boolean input |  | The PEA aborts it (an interlock) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `NumberOfProcedures` | Integer | `1` |  | Its procedures: Procedures[1..n], each a ProcedureID |
+| `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
+| `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `CommandOp` | Integer |  | A command (a pulse): by the operator, by the POL, by the PEA |
+| `ProcedureOp` | Integer |  | The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level |
+| `StateCur` | Integer |  | Its state (Types: Idle 16, Execute 64 …) |
+| `CommandEn` | Integer |  | The commands it takes now, a bit each |
+| `ProcedureCur` | Integer |  | The procedure it runs (0: none) |
+| `ProcedureReq` | Integer |  | The procedure requested, kept |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `SrcIntAct` | Boolean |  | The source mode |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### Procedure
+
+`Fabelica.Automation.MTP.Procedure`: A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Service` | `ProcedureSocket` |  | To its service's Procedures[i], i its ProcedureID |
+| `Parameters` | `ParameterPort` |  | To its procedure parameters, process values and report values |
+| `Done` | Boolean input |  | Its logic is through (a self-completing procedure) |
+| `Execute` | Boolean output |  | It runs |
+| `Starting` | Boolean output |  | The cycle it starts: its logic resets |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SelfCompleting` | Boolean | `true` |  | It ends by itself, by Done; else it runs until Complete or Stop (continuous) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `CommandInfo` | Integer |  | The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaServParam
+
+`Fabelica.Automation.MTP.AnaServParam`: An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Y` | Real output |  | VOut, to the logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Real | `0` |  | VOut at the start |
+| `Min` | Real | `0` |  | Least value taken (VMin) |
+| `Max` | Real | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Real | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
+| `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VExt` | Real |  | The value requested by the POL, by the operator, by the PEA |
+| `ApplyExt` | Boolean |  | Its request applied (a pulse) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VReq` | Real |  | The value requested |
+| `VOut` | Real |  | The value in force |
+| `VFbk` | Real |  | Its feedback: VOut |
+| `VMin` | Real |  | Its limits |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `ApplyEn` | Boolean |  | It takes a request |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `SrcIntAct` | Boolean |  | The source mode |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### DIntServParam
+
+`Fabelica.Automation.MTP.DIntServParam`: An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Y` | Integer output |  | VOut, to the logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Integer | `0` |  | VOut at the start |
+| `Min` | Integer | `0` |  | Least value taken (VMin) |
+| `Max` | Integer | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Integer | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Integer | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
+| `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VExt` | Integer |  | The value requested by the POL, by the operator, by the PEA |
+| `ApplyExt` | Boolean |  | Its request applied (a pulse) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VReq` | Integer |  | The value requested |
+| `VOut` | Integer |  | The value in force |
+| `VFbk` | Integer |  | Its feedback: VOut |
+| `VMin` | Integer |  | Its limits |
+| `VSclMin` | Integer |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `ApplyEn` | Boolean |  | It takes a request |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `SrcIntAct` | Boolean |  | The source mode |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### BinServParam
+
+`Fabelica.Automation.MTP.BinServParam`: A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To a procedure's Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service's Configuration (at once) |
+| `Y` | Boolean output |  | VOut, to the logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Boolean | `false` |  | VOut at the start |
+| `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
+| `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VExt` | Boolean |  | The value requested by the POL, by the operator, by the PEA |
+| `ApplyExt` | Boolean |  | Its request applied (a pulse) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, External |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VReq` | Boolean |  | The value requested |
+| `VOut` | Boolean |  | The value in force |
+| `VFbk` | Boolean |  | Its feedback: VOut |
+| `ApplyEn` | Boolean |  | It takes a request |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `SrcIntAct` | Boolean |  | The source mode |
+| `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaView
+
+`Fabelica.Automation.MTP.AnaView`: An analog indicator (AnaView): V is U, for the POL to read.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Real | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### DIntView
+
+`Fabelica.Automation.MTP.DIntView`: An integer indicator (DIntView): V is U, for the POL to read.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | `Modelica.Blocks.Interfaces.IntegerInput` |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Integer | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Integer | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Integer |  | The value |
+| `VSclMin` | Integer |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### BinView
+
+`Fabelica.Automation.MTP.BinView`: A binary indicator (BinView): V is U, for the POL to read.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Boolean input |  | The value shown |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Boolean |  | The value |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaMon
+
+`Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …).
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Real | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `AHEn` | Boolean | `false` |  | Its alarm high limit monitored (VAHEn) |
+| `AHLim` | Real | `95` |  | Its alarm high limit at the start (VAHLim, which the POL may set) |
+| `WHEn` | Boolean | `false` |  | Its warning high limit monitored (VWHEn) |
+| `WHLim` | Real | `90` |  | Its warning high limit at the start (VWHLim, which the POL may set) |
+| `THEn` | Boolean | `false` |  | Its tolerance high limit monitored (VTHEn) |
+| `THLim` | Real | `85` |  | Its tolerance high limit at the start (VTHLim, which the POL may set) |
+| `TLEn` | Boolean | `false` |  | Its tolerance low limit monitored (VTLEn) |
+| `TLLim` | Real | `15` |  | Its tolerance low limit at the start (VTLLim, which the POL may set) |
+| `WLEn` | Boolean | `false` |  | Its warning low limit monitored (VWLEn) |
+| `WLLim` | Real | `10` |  | Its warning low limit at the start (VWLLim, which the POL may set) |
+| `ALEn` | Boolean | `false` |  | Its alarm low limit monitored (VALEn) |
+| `ALLim` | Real | `5` |  | Its alarm low limit at the start (VALLim, which the POL may set) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VAHLim` | Real |  | The alarm high limit (the POL may set it) |
+| `VAHEn` | Boolean |  | The alarm high limit monitored |
+| `VAHAct` | Boolean |  | U beyond the alarm high limit |
+| `VWHLim` | Real |  | The warning high limit (the POL may set it) |
+| `VWHEn` | Boolean |  | The warning high limit monitored |
+| `VWHAct` | Boolean |  | U beyond the warning high limit |
+| `VTHLim` | Real |  | The tolerance high limit (the POL may set it) |
+| `VTHEn` | Boolean |  | The tolerance high limit monitored |
+| `VTHAct` | Boolean |  | U beyond the tolerance high limit |
+| `VTLLim` | Real |  | The tolerance low limit (the POL may set it) |
+| `VTLEn` | Boolean |  | The tolerance low limit monitored |
+| `VTLAct` | Boolean |  | U beyond the tolerance low limit |
+| `VWLLim` | Real |  | The warning low limit (the POL may set it) |
+| `VWLEn` | Boolean |  | The warning low limit monitored |
+| `VWLAct` | Boolean |  | U beyond the warning low limit |
+| `VALLim` | Real |  | The alarm low limit (the POL may set it) |
+| `VALEn` | Boolean |  | The alarm low limit monitored |
+| `VALAct` | Boolean |  | U beyond the alarm low limit |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### BinMon
+
+`Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Boolean input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `FlutEn` | Boolean | `true` |  | Flutter monitored (VFlutEn) |
+| `FlutTi` | Real | `10` | s | VFlutTi at the start: U kept that long is no flutter |
+| `FlutCnt` | Integer | `5` |  | VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Boolean |  | The value |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VFlutTi` | Real |  | U kept that long is no flutter, in s (the POL may set it) |
+| `VFlutCnt` | Integer |  | The changes allowed, each within VFlutTi of the one before (the POL may set it) |
+| `VFlutEn` | Boolean |  | Flutter monitored |
+| `VFlutAct` | Boolean |  | U flutters |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaProcessValueOut
+
+`Fabelica.Automation.MTP.AnaProcessValueOut`: A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value shown |
+| `Owner` | `ParameterSocket` |  | To its procedure's Parameters: whose value it is |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Real | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### AnaReportValue
+
+`Fabelica.Automation.MTP.AnaReportValue`: A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | Real input |  | The value shown |
+| `Owner` | `ParameterSocket` |  | To its procedure's Parameters: whose value it is |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Real | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
 
 ## Handling
 

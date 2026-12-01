@@ -166,7 +166,7 @@ export interface Sim {
   /** the schematic folder's symbols changed (edited there): the drawing reloads them */
   symbols?: boolean;
   /** a Modelica diagram's coupling signals (a run's ticks hold their values in this order) */
-  signals?: { name: string; input: boolean; boolean: boolean; integer?: boolean }[];
+  signals?: { name: string; input: boolean; boolean: boolean; integer?: boolean; node?: string }[];
   /** a Modelica run's signals that can be forced by hand: where each goes to (a connector), Boolean */
   forces?: [string, boolean][];
   /** a Modelica run's variables' units (each plots in the pane of its unit) */

@@ -10,7 +10,7 @@
 ## Where to go
 
 - **[Tutorials](tutorial/index.md)**: learn fabelica by doing. Four lessons on process simulation (a first run, a plant of your own, a control loop analyzed, a model predictive controller made and exported), four on circuits, and one in 3D (an inverted pendulum built and caught by a state feedback).
-- **[Examples](examples/index.md)**: 40 plants to open and explore, by theme: tanks and levels, flow and pressure, heat, buildings, steam, gas and refrigeration, reactions, interlocks and measurement chains, stations in 3D; and the Modelica Standard Library's own.
+- **[Examples](examples/index.md)**: 43 plants to open and explore, by theme: tanks and levels, flow and pressure, heat, buildings, steam, gas and refrigeration, reactions, interlocks and measurement chains, stations in 3D, a process equipment assembly; and the Modelica Standard Library's own.
 - **[How-to guides](how-to/index.md)**: recipes for particular tasks, such as placing components, coupling to a PLC, operating a plant by hand, analyzing a loop or using your own Modelica libraries.
 - **[Reference](reference/index.md)**: the Fabelica library part by part, diagram files and their annotations, modes and panels, OPC UA, linear analysis, keys and menus.
 - **[Explanation](explanation/index.md)**: how a diagram runs, the Fabelica library and how it is built, what linearization means, advanced process control, and rumoca, the Modelica engine.

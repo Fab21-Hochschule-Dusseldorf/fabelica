@@ -76,7 +76,7 @@ parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
 GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
-          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned)"', ["Drives", "Control", "Logic", "Instrumentation", "Sampled", "Predictive", "Learned"])}
+          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP)"', ["Drives", "Control", "Logic", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP"])}
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
@@ -2311,6 +2311,375 @@ MLP_TRAINING = block("MLPTraining", "MLPController with its weights as inputs: w
 parts["Learned"] = ('"Controllers learned on the plant: a small neural network that corrects another controller\'s output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text"', [
     LEARNED_FUNCTIONS % "".join("  " + l if l.strip() else l for l in MLP_TRAINING.splitlines(True)),
     block("MLPController", MLP_DESC, mlp_decls(MLP_WEIGHTS), MLP_EQS, MLP_ICON, protected=MLP_X),
+])
+
+# MTP ----------------------------------------------------------------------------------------------
+# VDI/VDE/NAMUR 2658 (Module Type Package): a PEA's services, procedures, parameters and indicators as
+# blocks that a PLC runs. A block's public variables named as the guideline's attributes ARE its MTP
+# interface (CommandExt, StateCur, VExt, VOut …): what the POL writes is an input bound to nothing
+# (no command), which the coupling overrides by a modifier; what the PEA reports, an output. Each runs
+# in `when sample(0, Ts)` as a PLC task runs it, the same class simulated and exported. rumoca and
+# GALEC: every clocked value assigned in the `when`, ports by alias only (a clocked value read through
+# an unclocked equation comes a tick late), no strings, no `div` of a variable (a command checked
+# without its bits, `takes`), Done and Fault read with `pre` (a cycle later, as a PLC reads what the
+# logic after it wrote). The state machine after sheet 4, 6.2.2: its 16 states, the commands each
+# level takes, CommandEn; its transient states pass in a cycle each.
+MTP_STATES = [("Stopped", 4), ("Starting", 8), ("Idle", 16), ("Paused", 32), ("Execute", 64), ("Stopping", 128), ("Aborting", 256), ("Aborted", 512),
+              ("Holding", 1024), ("Held", 2048), ("Unholding", 4096), ("Pausing", 8192), ("Resuming", 16384), ("Resetting", 32768), ("Completing", 65536), ("Completed", 131072)]
+MTP_COMMANDS = [("Reset", 2), ("Start", 4), ("Stop", 8), ("Hold", 16), ("Unhold", 32), ("Pause", 64), ("Resume", 128), ("Abort", 256), ("Restart", 512), ("Complete", 1024)]
+# (VUnit: the MTP's unit codes, as sheet 3 (2019) has them in its table of units; kg/s, 1322, is not in it:
+# Recipol's, the PROFIBUS PA code; no unit, 0, neither. Minutes are `minute`: a literal `min` is a second
+# `min` beside the built-in function to OpenModelica)
+MTP_UNITS = [("percent", "%", 1342), ("bar", "bar", 1137), ("degC", "°C", 1001), ("K", "K", 1000), ("m3h", "m³/h", 1349), ("kgs", "kg/s", 1322),
+             ("m", "m", 1010), ("mm", "mm", 1013), ("l", "l", 1038), ("kW", "kW", 1190), ("s", "s", 1054), ("minute", "min", 1058), ("none", "no unit", 0)]
+MTP_TYPES = '''    package Types "The codes of VDI/VDE/NAMUR 2658: operation and source modes, the states (StateCur), the commands (CommandOp/Int/Ext, CommandEn's bits), the units (VUnit)"
+      constant Integer Off = 1, Operator = 2, Automatic = 3 "Operation modes";
+      constant Integer Int = 1, Ext = 2 "Source modes: internal (the PEA), external (the POL)";
+%s
+%s
+      type Unit = enumeration(%s) "A value's unit, written as its MTP code (VUnit)";
+    end Types;
+''' % ("      constant Integer " + ", ".join("%s = %d" % s for s in MTP_STATES) + ' "States: StateCur";',
+       "      constant Integer " + ", ".join("%s = %d" % c for c in MTP_COMMANDS) + ' "Commands, and the bits of CommandEn";',
+       ", ".join('%s "%s"' % (n, u) for n, u, _ in MTP_UNITS))
+MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its procedures"
+      output Integer State "The service's StateCur";
+      output Boolean Selected "This procedure is ProcedureCur";
+      output Boolean Online "The service is not Offline";
+      input Boolean Done "The procedure's logic is through";
+      input Boolean SelfCompleting "The procedure ends by itself (Done)";
+      annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
+    end ProcedurePort;
+    connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
+      input Integer State;
+      input Boolean Selected;
+      input Boolean Online;
+      output Boolean Done;
+      output Boolean SelfCompleting;
+      annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    end ProcedureSocket;
+    connector ParameterPort "Where parameters and values connect: a procedure's (its procedure parameters, its process values and report values) or a service's Configuration"
+      output Integer State "The service's StateCur";
+      output Boolean Take "VOut takes VReq now";
+      annotation(Icon(graphics = {Polygon(points = {{0, 90}, {90, 0}, {0, -90}, {-90, 0}, {0, 90}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
+    end ParameterPort;
+    connector ParameterSocket "A parameter's or a value's link to its procedure or service"
+      input Integer State;
+      input Boolean Take;
+      annotation(Icon(graphics = {Polygon(points = {{0, 90}, {90, 0}, {0, -90}, {-90, 0}, {0, 90}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    end ParameterSocket;
+'''
+MTP_INTERNAL = '''    package Internal "The state machine's rules and the modes', as functions"
+      function mode "The operation mode after a cycle's requests: Off and Automatic each reached from Operator, Operator from both"
+        input Integer m;
+        input Boolean off, op, aut;
+        output Integer next;
+      algorithm
+        next := m;
+        if m == Types.Off and op then
+          next := Types.Operator;
+        elseif m == Types.Operator and aut then
+          next := Types.Automatic;
+        elseif m == Types.Operator and off then
+          next := Types.Off;
+        elseif m == Types.Automatic and op then
+          next := Types.Operator;
+        end if;
+      end mode;
+
+      function source "The source mode after a cycle's requests (Ext before Int)"
+        input Integer s;
+        input Boolean int, ext;
+        output Integer next;
+      algorithm
+        next := if ext then Types.Ext elseif int then Types.Int else s;
+      end source;
+
+      function selected "n flags, the p-th set"
+        input Integer p;
+        input Integer n;
+        output Boolean y[n];
+      algorithm
+        for i in 1:n loop
+          y[i] := i == p;
+        end for;
+      end selected;
+
+      function level "The level of state s (sheet 4, 6.2.2.1): a command of a level is taken in the states of that level and those below it"
+        input Integer s;
+        output Integer l;
+      algorithm
+        l := if s == Types.Execute or s == Types.Pausing or s == Types.Paused or s == Types.Resuming then 1
+          elseif s == Types.Starting or s == Types.Completing or s == Types.Unholding then 2
+          elseif s == Types.Holding or s == Types.Held then 3
+          elseif s == Types.Stopping or s == Types.Stopped then 4 else 5;
+      end level;
+
+      function commandEn "CommandEn: the bits of the commands state s takes (req: the procedure requested; cont: the current procedure is continuous)"
+        input Integer s;
+        input Integer req;
+        input Boolean cont;
+        output Integer en;
+      protected
+        Integer l = level(s);
+      algorithm
+        en := (if s == Types.Completed or s == Types.Stopped or s == Types.Aborted then Types.Reset else 0)
+          + (if s == Types.Idle and req > 0 then Types.Start else 0)
+          + (if l <= 3 then Types.Stop else 0)
+          + (if l <= 2 then Types.Hold else 0)
+          + (if s == Types.Held then Types.Unhold else 0)
+          + (if s == Types.Execute then Types.Pause + Types.Restart else 0)
+          + (if s == Types.Paused then Types.Resume else 0)
+          + (if l <= 4 then Types.Abort else 0)
+          + (if l == 1 and cont then Types.Complete else 0);
+      end commandEn;
+
+      function takes "Whether state s takes command cmd: CommandEn's rule without its bits (the code export has no div of a variable)"
+        input Integer s;
+        input Integer cmd;
+        input Integer req;
+        input Boolean cont;
+        output Boolean ok;
+      protected
+        Integer l = level(s);
+      algorithm
+        ok := cmd == Types.Reset and (s == Types.Completed or s == Types.Stopped or s == Types.Aborted)
+          or cmd == Types.Start and s == Types.Idle and req > 0
+          or cmd == Types.Stop and l <= 3
+          or cmd == Types.Hold and l <= 2
+          or cmd == Types.Unhold and s == Types.Held
+          or (cmd == Types.Pause or cmd == Types.Restart) and s == Types.Execute
+          or cmd == Types.Resume and s == Types.Paused
+          or cmd == Types.Abort and l <= 4
+          or cmd == Types.Complete and l == 1 and cont;
+      end takes;
+
+      function serviceNext "The service's state after a cycle: a fault aborts; else a command the state takes; else a transient state's end (a cycle each, its function empty); else Execute's own end, a self-completing procedure done"
+        input Integer s;
+        input Integer cmd;
+        input Integer req;
+        input Boolean cont;
+        input Boolean done;
+        input Boolean fault;
+        output Integer next;
+      protected
+        Integer c = if takes(s, cmd, req, cont) then cmd else 0 "The command, if taken";
+      algorithm
+        next := if fault and level(s) <= 4 then Types.Aborting
+          elseif c == Types.Abort then Types.Aborting
+          elseif c == Types.Stop then Types.Stopping
+          elseif c == Types.Hold then Types.Holding
+          elseif c == Types.Complete then Types.Completing
+          elseif c == Types.Pause then Types.Pausing
+          elseif c == Types.Resume then Types.Resuming
+          elseif c == Types.Unhold then Types.Unholding
+          elseif c == Types.Restart or c == Types.Start then Types.Starting
+          elseif c == Types.Reset then Types.Resetting
+          elseif s == Types.Starting or s == Types.Unholding or s == Types.Resuming then Types.Execute
+          elseif s == Types.Execute and done then Types.Completing
+          elseif s == Types.Completing then Types.Completed
+          elseif s == Types.Pausing then Types.Paused
+          elseif s == Types.Holding then Types.Held
+          elseif s == Types.Stopping then Types.Stopped
+          elseif s == Types.Aborting then Types.Aborted
+          elseif s == Types.Resetting then Types.Idle
+          else s;
+      end serviceNext;
+
+      function steady "Whether state s is not a transient one: a configuration parameter takes its request then"
+        input Integer s;
+        output Boolean y;
+      algorithm
+        y := s == Types.Idle or s == Types.Execute or s == Types.Paused or s == Types.Held or s == Types.Completed or s == Types.Stopped or s == Types.Aborted;
+      end steady;
+
+      function unitCode "A unit's MTP code (VUnit)"
+        input Types.Unit u;
+        output Integer code;
+      algorithm
+        code := %s;
+      end unitCode;
+    end Internal;
+''' % (" elseif ".join(("if " if i == 0 else "") + "u == Types.Unit.%s then %d" % (n, c) for i, (n, _, c) in enumerate(MTP_UNITS[:-1])) + " else %d" % MTP_UNITS[-1][2])
+# (its state as the POL sees it, in the icon while it runs)
+MTP_STATE_TEXT = "if StateCur == %d then \"%s\" " % (MTP_STATES[0][1], MTP_STATES[0][0]) + " ".join('elseif StateCur == %d then "%s"' % (c, n) for n, c in MTP_STATES[1:]) + ' else ""'
+MTP_MODE_TEXT = 'if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"'
+VIOLET_MTP = "{91, 33, 182}"
+def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}", line=VIOLET_MTP), text("{{-90, 54}, {90, 26}}", tag, VIOLET_MTP), *gs, name("{{-150, 105}, {150, 70}}"))
+MTS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in, its service's")[:-2] + " annotation(Evaluate = true);\n"
+MODES = ('      parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";\n'
+         '      parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";\n'
+         '      parameter Boolean ModeByLogic = false "The PEA\'s logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";\n'
+         '      parameter Boolean SourceByLogic = false "The PEA\'s logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";\n')
+MODE_INPUTS = ('      input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";\n'
+               '      input Boolean SrcIntOp = false, SrcExtOp = false "The operator asks for the source Internal, External";\n'
+               '      input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA\'s logic asks for Off, Operator, Automatic (with ModeByLogic)";\n'
+               '      input Boolean SrcIntAut = false, SrcExtAut = false "The PEA\'s logic asks for the source Internal, External (with SourceByLogic)";\n')
+MODE_OUTPUTS = ('      output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";\n'
+                '      output Boolean SrcIntAct(start = false, fixed = true), SrcExtAct(start = false, fixed = true) "The source mode";\n'
+                '      output Boolean StateChannel = ModeByLogic, SrcChannel = SourceByLogic "Who switches the modes: 0 the operator (*Op), 1 the PEA\'s logic (*Aut)";\n'
+                '      output Integer WQC = 255 "Worst quality code: good";\n')
+MODE_STATE = ('      discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";\n'
+              '      discrete Integer src(start = SourceAtStart, fixed = true) "The source mode";\n')
+MODE_EQS = """        m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+        src = Internal.source(pre(src), if SrcChannel then SrcIntAut else SrcIntOp, if SrcChannel then SrcExtAut else SrcExtOp);
+        StateOffAct = m == Types.Off;
+        StateOpAct = m == Types.Operator;
+        StateAutAct = m == Types.Automatic;
+        SrcIntAct = src == Types.Int;
+        SrcExtAct = src == Types.Ext;
+"""
+SOCKET = '      ParameterSocket Owner "To a procedure\'s Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service\'s Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+OSLEVEL = '      input Integer OSLevel = 0 "The operator station\'s level (the POL writes it)";\n'
+VALUE_SOCKET = '      ParameterSocket Owner "To its procedure\'s Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
+    """A service parameter: requested (VExt by the POL, VOp by the operator, VInt by the PEA), applied
+    into VReq by its Apply, VOut taking VReq as its owner says (a procedure parameter as its procedure
+    starts, a configuration parameter at once, but not in a transient state)."""
+    return block(cls, desc,
+        extra_par + MODES + MTS + SOCKET + conn
+        + '      input %s VExt%s, VOp%s, VInt%s "The value requested by the POL, by the operator, by the PEA";\n' % ((typ,) + ((" = 0",) * 3 if typ != "Boolean" else (" = false",) * 3))
+        + '      input Boolean ApplyExt = false, ApplyOp = false, ApplyInt = false "Its request applied (a pulse)";\n' + MODE_INPUTS + OSLEVEL
+        + '      output %s VReq(start = Start, fixed = true) "The value requested";\n' % typ
+        + '      output %s VOut(start = Start, fixed = true) "The value in force";\n' % typ
+        + '      output %s VFbk = VOut "Its feedback: VOut";\n' % typ
+        + extra_out + '      output Boolean ApplyEn = true "It takes a request";\n' + MODE_OUTPUTS,
+        "      when sample(0, Ts) then\n" + MODE_EQS
+        + "        VReq = if m == Types.Operator and ApplyOp then %s\n          elseif m == Types.Automatic and src == Types.Ext and ApplyExt then %s\n          elseif m == Types.Automatic and src == Types.Int and ApplyInt then %s\n          else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
+        + "        VOut = if %s then VReq else pre(VOut);\n      end when;\n" % take,
+        mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, BLUE, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),
+        protected=MODE_STATE)
+ANA_LIM = lambda v: "min(Max, max(Min, %s))" % v
+ANA_PAR = ('      parameter Real Start = 0 "VOut at the start";\n      parameter Real Min = 0 "Least value taken (VMin)";\n      parameter Real Max = 100 "Greatest value taken (VMax)";\n'
+           '      parameter Real SclMin = Min "Scale\'s start (VSclMin)";\n      parameter Real SclMax = Max "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n')
+ANA_OUT = ('      output Real VMin = Min, VMax = Max "Its limits";\n      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n'
+           '      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n')
+DINT_PAR = ANA_PAR.replace("parameter Real", "parameter Integer")
+DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
+# (Owner.Take: a procedure's Starting, its service's not in a transient state)
+TAKE = "Owner.Take"
+def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner=""):
+    return block(cls, desc, extra_par + u + owner + v_decl + extra_out + OSLEVEL + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
+                 mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, BLUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"')))
+VIEW_PAR = '      parameter Real SclMin = 0 "Scale\'s start (VSclMin)";\n      parameter Real SclMax = 100 "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n'
+VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n'
+U_REAL = rin("U", pin_l(0), "", "The value shown")
+U_BOOL = rin("U", pin_l(0), "", "The value shown", boolean=True)
+U_INT = '      Modelica.Blocks.Interfaces.IntegerInput U "The value shown" annotation(Placement(transformation(extent = %s)));\n' % pin_l(0)
+# AnaMon (VDI/VDE/NAMUR 2658-3, Table 25): an AnaView with its limits, alarm, warning and tolerance, high and
+# low; each enabled by the PEA (V..En), its value set by the POL (V..Lim, its start the block's ..Lim), V..Act
+# while U is beyond it
+MON_LIMITS = [("AH", "alarm high", ">", 95), ("WH", "warning high", ">", 90), ("TH", "tolerance high", ">", 85),
+              ("TL", "tolerance low", "<", 15), ("WL", "warning low", "<", 10), ("AL", "alarm low", "<", 5)]
+MON_PAR = "".join('      parameter Boolean %sEn = false "Its %s limit monitored (V%sEn)";\n'
+                  '      parameter Real %sLim = %g "Its %s limit at the start (V%sLim, which the POL may set)";\n' % (l, d, l, l, v, d, l) for l, d, _, v in MON_LIMITS)
+MON_IO = "".join('      input Real V%sLim = %sLim "The %s limit (the POL may set it)";\n'
+                 '      output Boolean V%sEn = %sEn "The %s limit monitored";\n'
+                 '      output Boolean V%sAct = %sEn and U %s V%sLim "U beyond the %s limit";\n' % (l, l, d, l, l, d, l, l, op, l, d) for l, d, op, _ in MON_LIMITS)
+# BinMon (Table 35): a BinView that tells a fluttering signal, counted once a cycle
+BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it",
+    '      parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";\n'
+    + '      parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";\n'
+    + '      parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";\n' + MTS
+    + U_BOOL + '      output Boolean V = U "The value";\n' + OSLEVEL
+    + '      input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";\n'
+    + '      input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";\n'
+    + '      output Boolean VFlutEn = FlutEn "Flutter monitored";\n'
+    + '      output Boolean VFlutAct(start = false, fixed = true) "U flutters";\n'
+    + '      output Integer WQC = 255 "Worst quality code: good";\n',
+    """      when sample(0, Ts) then
+        first = false;
+        changed = not pre(first) and (U and not pre(last) or not U and pre(last));
+        last = U;
+        window = integer(VFlutTi/Ts + 0.5);
+        quiet = if changed then 0 else min(pre(quiet) + 1, 1000000000);
+        count = if not changed then pre(count) elseif pre(quiet) < window then pre(count) + 1 else 1;
+        VFlutAct = FlutEn and count > VFlutCnt and quiet < window;
+      end when;
+""",
+    mtp_ic("BIN MON", text("{{-94, 20}, {94, -20}}", None, BLUE, 'if VFlutAct then "flutters" elseif V then "1" else "0"')),
+    protected=FIRST + '      discrete Boolean last(start = false, fixed = true) "U at the cycle before (its first: U, no change)";\n'
+    + '      discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";\n'
+    + '      discrete Integer window(start = 0, fixed = true) "VFlutTi in cycles (whole ones: a sum of Ts compared with a time is off by its rounding)";\n'
+    + '      discrete Integer quiet(start = 0, fixed = true) "Cycles since U changed last";\n'
+    + '      discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";\n')
+SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote",
+    '      parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";\n' + MODES + MTS
+    + '      ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));\n'
+    + '      ParameterPort Configuration "To its configuration parameters" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));\n'
+    + rin("Fault", pin_l(0), "", "The PEA aborts it (an interlock)", boolean=True)
+    + '      input Integer CommandOp = 0, CommandExt = 0, CommandInt = 0 "A command (a pulse): by the operator, by the POL, by the PEA";\n'
+    + '      input Integer ProcedureOp = 0, ProcedureExt = 0, ProcedureInt = 0 "The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA";\n'
+    + MODE_INPUTS + '      input Integer OSLevel = 0 "The operator station\'s level";\n'
+    + '      output Integer StateCur(start = Types.Idle, fixed = true) "Its state (Types: Idle 16, Execute 64 …)";\n'
+    + '      output Integer CommandEn(start = 0, fixed = true) "The commands it takes now, a bit each";\n'
+    + '      output Integer ProcedureCur(start = 0, fixed = true) "The procedure it runs (0: none)";\n'
+    + '      output Integer ProcedureReq(start = 0, fixed = true) "The procedure requested, kept";\n' + MODE_OUTPUTS,
+    """      when sample(0, Ts) then
+""" + MODE_EQS + """        cmd = if m == Types.Operator then CommandOp elseif m == Types.Automatic then (if src == Types.Ext then CommandExt else CommandInt) else 0;
+        req = if m == Types.Operator then ProcedureOp elseif m == Types.Automatic then (if src == Types.Ext then ProcedureExt else ProcedureInt) else 0;
+        // (the request kept: what runs the PEA acknowledges ProcedureExt as the service starts)
+        ProcedureReq = if req > 0 then req else pre(ProcedureReq);
+        // (a command as the state before takes it, with this cycle's procedure request)
+        StateCur = if m == Types.Off then pre(StateCur) else Internal.serviceNext(pre(StateCur), cmd, ProcedureReq, pre(continuous), pre(finished), pre(Fault));
+        ProcedureCur = if StateCur == Types.Starting then ProcedureReq elseif StateCur == Types.Idle then 0 else pre(ProcedureCur);
+        CommandEn = if m == Types.Off then 0 else Internal.commandEn(StateCur, ProcedureReq, pre(continuous));
+        sel = Internal.selected(ProcedureCur, NumberOfProcedures);
+        steady = Internal.steady(StateCur);
+      end when;
+      // (ports by alias only: a clocked value read through an unclocked expression comes a tick late)
+      for i in 1:NumberOfProcedures loop
+        Procedures[i].State = StateCur;
+        Procedures[i].Selected = sel[i];
+        Procedures[i].Online = not StateOffAct;
+      end for;
+      Configuration.State = StateCur;
+      Configuration.Take = steady;
+""",
+    mtp_ic("SERVICE", text("{{-94, 22}, {94, -8}}", None, BLUE, MTP_STATE_TEXT), text("{{-94, -14}, {94, -44}}", None, VIOLET_MTP, MTP_MODE_TEXT)),
+    protected=MODE_STATE
+    + '      discrete Integer cmd(start = 0, fixed = true) "The command of this cycle, from the source its modes say";\n'
+    + '      discrete Integer req(start = 0, fixed = true) "The procedure requested this cycle";\n'
+    + '      discrete Boolean steady(start = true, fixed = true) "Not in a transient state: its configuration parameters take their requests";\n'
+    + '      discrete Boolean sel[NumberOfProcedures](each start = false, each fixed = true) "Which procedure is ProcedureCur";\n'
+    + '      Boolean finished = sum(if Procedures[i].Done and Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its self-completing procedure is through";\n'
+    + '      Boolean continuous = sum(if not Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its procedure is continuous: Complete ends it";\n')
+PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters",
+    '      parameter Boolean SelfCompleting = true "It ends by itself, by Done; else it runs until Complete or Stop (continuous)";\n' + MTS
+    + '      ProcedureSocket Service "To its service\'s Procedures[i], i its ProcedureID" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n'
+    + '      ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+    + rin("Done", pin_l(0), "", "Its logic is through (a self-completing procedure)", boolean=True)
+    + rout("Execute", pin_r(40), "", "It runs", boolean=True).replace("Execute ", "Execute(start = false, fixed = true) ")
+    + rout("Starting", pin_r(0), "", "The cycle it starts: its logic resets", boolean=True).replace("Starting ", "Starting(start = false, fixed = true) ")
+    + '      output Integer CommandInfo(start = 0, fixed = true) "The commands its service would take with it as its procedure: CommandEn\'s bits, 0 Offline";\n'
+    + '      output Integer WQC = 255 "Worst quality code: good";\n',
+    """      Service.Done = Done;
+      Service.SelfCompleting = SelfCompleting;
+      when sample(0, Ts) then
+        Execute = Service.Selected and Service.State == Types.Execute;
+        Starting = Service.Selected and Service.State == Types.Starting;
+        CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
+      end when;
+      Parameters.State = Service.State;
+      Parameters.Take = Starting;
+""",
+    mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, BLUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')))
+parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
+    MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
+    serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
+               "Real", rout("Y", pin_r(0), "", "VOut, to the logic").replace("RealOutput Y ", "RealOutput Y = VOut "), ANA_LIM, ANA_PAR, ANA_OUT, TAKE),
+    serv_param("DIntServParam", "DINT PAR", "An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic",
+               "Integer", rout("Y", pin_r(0), "", "VOut, to the logic").replace("Interfaces.RealOutput Y ", "Interfaces.IntegerOutput Y = VOut "), ANA_LIM, DINT_PAR, DINT_OUT, TAKE),
+    serv_param("BinServParam", "BIN PAR", "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic",
+               "Boolean", rout("Y", pin_r(0), "", "VOut, to the logic", boolean=True).replace("BooleanOutput Y ", "BooleanOutput Y = VOut "), lambda v: v,
+               '      parameter Boolean Start = false "VOut at the start";\n', "", TAKE),
+    view("AnaView", "ANA VIEW", "An analog indicator (AnaView): V is U, for the POL to read", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT),
+    view("DIntView", "DINT VIEW", "An integer indicator (DIntView): V is U, for the POL to read", U_INT, '      output Integer V = U "The value";\n', VIEW_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer")),
+    view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
+    view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO),
+    BIN_MON,
+    view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
+    view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

@@ -14,6 +14,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Build a control loop](controllers.md)
 - [Build interlocks and sequences](interlocks-and-sequences.md)
 - [Export a controller as code](export-code.md)
+- [Make a plant a process equipment assembly (MTP)](mtp.md)
 - [Use a model predictive controller](model-predictive-control.md)
 - [Train a learned controller](learn-a-controller.md)
 - [Test an exported controller on a PLC](plc-in-the-loop.md)

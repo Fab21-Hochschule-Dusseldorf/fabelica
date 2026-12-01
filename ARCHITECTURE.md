@@ -308,7 +308,7 @@ different media, a part that needs a mixture in a net of a pure medium; a run st
 that message, the design marks the part red (its message on hover), and a failed run's errors
 mark the parts they name. Open fluid ports are warnings.
 
-## 3D (branch `3d`, to be merged)
+## 3D
 
 A station in 3D, from the same `.mo` files: what moves is Modelica,
 what it looks like a parametric CAD file beside the class, drawn by three.js in the window.
@@ -555,6 +555,85 @@ The plan of 2026-11-29, in this order, each part reviewed (`/code-review` rounds
      part a node with its mesh, its poses at the frames an animation (scale 0 where it is not drawn);
    - [x] the exported animation checked against the playback in fabelica: read back, a video's frames and
      length, a glTF played and its parts' poses compared at each frame with what the view drew.
+
+## MTP (branch `mtp`, issue #8)
+
+A diagram of plant, logic and blocks of `Fabelica.Automation.MTP` is a PEA after VDI/VDE/NAMUR 2658
+(Module Type Package), two ways with the same blocks, the same ids and the same recipe: **real**, its
+logic exported as Structured Text / PLCopen XML onto a PLC whose OPC UA nodes the MTP fabelica writes
+describes; **virtual**, fabelica itself the PEA, the model in real time behind its OPC UA server. Only
+endpoint, namespace and node template differ in the MTP. The test POL is Recipol (RWTH IAT, MIT).
+The handover (a spike that ran a recipe end to end, the plan, the standard) is issue #8.
+
+Decided (2026-11-30, as the plan recommends): the blocks are in the Fabelica library (D1); the PLC
+of phase 3 is a soft PLC on the VM (D2); a PLC's nodes are a STRUCT per block in `GVL_MTP` (D3).
+2026-12-01: each sheet's newest edition at hand is the reference, sheet 3 its draft of 2019 (the 2020
+file is damaged), and a second check beside Recipol is to be found (D4); Recipol's fixes go to the IAT,
+as a PR and an issue, drafts shown first (D5).
+
+Rules for every block: it goes through the ST and PLCopen export, and its C export gives cycle for
+cycle what the run gives, before it counts as done. One table, `modelica/mtp.rs`, knows the
+standard (each block's SUC path, each attribute's type, access and kind: Read, Held, Pulse,
+AckAtStart, Const); the lifting, the server, the acknowledgements, the MTP writer and the PLC frame
+all read it. A command is acknowledged by what runs the block (fabelica's server, the PLC frame),
+not by the block. What rumoca and GALEC need: every clocked value assigned in the `when`, ports by
+alias only (a clocked value read through an unclocked equation comes a tick late), plain variables
+left of `=` in a `when`, no strings, no `div` of a variable, `Done`/`Fault` read with `pre`, the
+blocks' Ts the export's cycle and the PLC task's.
+
+- [x] **1 The library, PLC-ready.** `Automation.MTP`: Service (the full state machine, 16 states,
+  its transient ones a cycle each; operation and source modes; CommandEn), Procedure,
+  Ana/DInt/BinServParam (procedure and configuration parameters), Ana/Bin/DIntView,
+  AnaProcessValueOut, AnaReportValue. Tests: the state machine through every loop and its refusals
+  (the spike's sequence), parameters taken over as their procedure starts, modes and sources; the
+  blocks exported as ST and PLCopen; their C export as the run, cycle for cycle; om-check alike.
+  Done 2026-11-30, with the example DosingPEA (brought forward from 5: every part is in an example):
+  OpenModelica computes it alike (26 signals, 498 inner variables within 8.6e-7 of their scale; it
+  writes Batch's four constant Integer limits into no result). Found on the way: a part whose class
+  binds a BooleanOutput or IntegerOutput (`Y = VOut`) could not be placed, the run's forcing switched
+  it as a Real.
+- [x] **2 The attribute table and the MTP writer** (offline): the structure from the diagram's
+  instances and `connect`s, AML (CAEX 3.0) with UUIDv5 ids, the `.mtp` package (OPC zip) and a bare
+  `.aml`; `--mo-export --to mtp`, File › Export MTP…, a lint. Done when Recipol reads it and a second
+  export is byte for byte the first. Done 2026-12-01: `modelica/mtp.rs`, `--to mtp`, File › Export MTP…
+  (endpoint as the coupling has it), the problems say what makes no PEA; `scripts/mtp-check.py`: Recipol's
+  own parser reads DosingPEA's MTP. Recipol takes a configuration parameter, which sheet 4 (9.1.7) puts
+  below its service, for a procedure (for D5's list). Valid against CAEX 3.0's schema (2026-12-01, `scripts/mtp-check.py --xsd`, AutomationML's XSD, not in the repository).
+- [x] **3 A real PEA on the PLC:** done 2026-12-01: the lifting in the export, `frame_st`, the PLCopen
+  writer's structures and frame program; the soft PLC's IDE imports and builds it, 0 errors; the frame's acknowledgement
+  tested in C. Its structures as the frame program's variables, not a `GVL_MTP`: a PLCopen file's global
+  variables are each vendor's own; the node template names them. The demo (its scripts outside the repository):
+  DosingPEA's logic on the soft PLC, its plant in fabelica as the PLC's OPC UA client, Recipol runs Fill then
+  Drain from the MTP pointed at the PLC (`scripts/mtp-e2e.py --pea`), every state seen, OK. Found on the way: a
+  view has no Ts, the export asked for one. The blocks' attributes lifted to the FB's inputs and outputs,
+  `TYPE`s, `GVL_MTP` and a frame program with conversions and acknowledgements; on the soft PLC, Recipol
+  runs a recipe against the PLC while fabelica simulates the plant as its OPC UA client.
+- [x] **4 A virtual PEA in fabelica:** the attributes as run inputs and server nodes in their MTP
+  types, acknowledged after the tick that took them; `fabelica --mo-serve`; the same recipe against
+  it, only the MTP changed. Done 2026-12-01 for the virtual side: Real time with the OPC UA server and
+  `--mo-serve` lift the attributes (`mtp::lift_for_run`), their nodes as the MTP names them in MTP types,
+  acknowledged after the tick (`mtp::acknowledged`, `opcua::acknowledge`); `scripts/mtp-e2e.py`: Recipol runs
+  Fill then Drain on DosingPEA, OK. Recipol reads a parameter's value as an integer only (for D5's list).
+  The same recipe against the PLC: with phase 3's demo.
+- [x] **Monitors** (brought forward, 2026-12-01): AnaMon (sheet 3, table 25: six limits, each enabled by the
+  PEA, set by the POL, active beyond it) and BinMon (table 35: flutter, counted once a cycle). A written
+  attribute may start at a parameter of its block (VAHLim at AHLim): the lifting gives it as the input's start,
+  the PLC frame as its structure's initial value; the table's test holds it against the library.
+- [ ] **A second check (D4):** `scripts/mtp-compare.py` against MTPPy's example MTPs (github.com/p2o-lab/MTPPy,
+  2026-12-01). MTPPy writes an older edition (CAEX 2.15: `OperationElement/AnaServParam`, `ServicesSet`,
+  `ServiceProcedure`, `HealthStateView`, `Sync`); ours follows sheets 1 and 4 of 2022 (CAEX 3.0: `ServiceElement/
+  ParameterElement`, `ServiceSet`, `ProcedureHealthView`, the Apply mechanism). By sheet 4 (2022) the table
+  gained (2026-12-01): ServiceControl's `CommandInt`, `ProcedureInt` and the PEA's logic's mode requests
+  (`StateOffAut` … `SrcExtAut`, with `ModeByLogic`/`SourceByLogic` its channels; tables 2, 3, 13), the parameters'
+  `OSLevel`, `VInt`, `ApplyInt` and the same requests (table 16), the procedure's `CommandInfo` and `WQC` (table 15),
+  the views' `OSLevel` (sheet 3: OSLevel and WQC). Left for phase 6, as the plan has them: `Sync` and the
+  service-wide `ProcParamApply*`/`ConfigParamApply*`, `ReportValueFreeze`, the operator interaction (`PosTextID`,
+  `Interact*`: text lists, a STRING), the texts (`VState0/1`, TagName). The class libraries in the file (2026-12-01):
+  each class the MTP names, nested as its path has it, a data assembly's with its attributes and below its
+  parent (`mtp::libraries`); every path resolves (`an_mtp_carries_the_classes_it_names`), CAEX 3.0 schema valid.
+- [x] **5 Example and manual:** DosingPEA (tank, pump, valve, level; dosing and draining), how-to,
+  reference, explanation. The Signals tab groups a PEA's MTP attributes by block, folded at first; a run's
+  first plot leaves them out (4.5, 2026-12-01).
 
 ## Phases
 

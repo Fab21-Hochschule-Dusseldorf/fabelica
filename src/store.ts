@@ -49,6 +49,7 @@ export type Dialog =
   | { k: "subsystem"; insts: string[] }
   /** Export code: its cycle time asked, then its folder */
   | { k: "export-code"; target: "c" | "st" | "plcopen" }
+  | { k: "export-mtp" }
   /** the Modelica libraries of the project and the user, their versions (MoLibraries.tsx) */
   | { k: "mo-libraries" };
 
@@ -891,7 +892,7 @@ async function runOnce(): Promise<boolean> {
       autoPlotted.add(plotKind(sim));
       const nets = new Set(items.flatMap((it, i) => (it.t === "flag" ? [sim.netlist.nets[i]?.[0]] : [])));
       if (get().traces.length) { /* the user already plotted something */ }
-      else if (mo) for (const s of (sim.signals ?? []).filter((s) => !s.input).slice(0, 6)) await addTraceNow(s.name, s.name, sim.units?.[s.name] ?? ""); // what the plant reports
+      else if (mo) for (const s of (sim.signals ?? []).filter((s) => !s.input && !s.node).slice(0, 6)) await addTraceNow(s.name, s.name, sim.units?.[s.name] ?? ""); // what the plant reports (a PEA's MTP attributes not)
       else if (sim.run.plot.startsWith("noise")) await addTraceNow("onoise", "onoise_spectrum", "V/√Hz"); // .noise v(...): volts
       else {
         // (a .step run: fewer, each is a family of curves)
@@ -1159,6 +1160,14 @@ export async function exportCode(target: "c" | "st" | "plcopen", cycle: number, 
   const s = get();
   const text = await invoke<string>("mo_text", { items: s.items });
   return invoke<string[]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out });
+}
+/** The diagram's MTP (its blocks of Fabelica.Automation.MTP: a process equipment assembly) into a folder: the
+ *  POL pointed at `endpoint`'s OPC UA server, `namespace`, each attribute's node by `ids`; the files written. */
+export async function exportMtp(endpoint: string, namespace: string, ids: string, out: string) {
+  await applyView();
+  const s = get();
+  const text = await invoke<string>("mo_text", { items: s.items });
+  return invoke<string[]>("mo_export_mtp", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, endpoint, namespace, ids, out });
 }
 /** A view that could not be made: said in the log (a run's results and its run stay). */
 const failed = (e: unknown) => {

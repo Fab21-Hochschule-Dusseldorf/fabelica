@@ -27,7 +27,7 @@ pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
                 }
             };
             let last = sym.rsplit('.').next().unwrap_or(sym);
-            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer") }, v)))
+            Some(value.map(|v| (Signal { name, input: sym.ends_with("Input"), boolean: last.starts_with("Boolean"), integer: last.starts_with("Integer"), mtp: None, node: None }, v)))
         }
         _ => None,
     }).collect()
@@ -352,6 +352,13 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
     // (a loaded library made for another Standard Library: its classes will not compile)
     found.extend(library_misfits(libs).into_iter().map(|message| Finding { inst: String::new(), pin: String::new(), error: false, message }));
+    // (a diagram of MTP blocks that is no PEA: said at its part, before its MTP is exported; it runs all the same)
+    if items.iter().any(|it| matches!(it, Item::Sym { sym, .. } if all.resolve(&scope_of(&text), sym).is_some_and(|q| q.starts_with("Fabelica.Automation.MTP.")))) {
+        if let Err(e) = super::mtp::pea_of(&text, dir, libs) {
+            let inst = e.split_once(':').map(|(i, _)| i.split('.').next().unwrap_or(i).to_string()).filter(|i| items.iter().any(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(i)))).unwrap_or_default();
+            found.push(Finding { inst, pin: String::new(), error: false, message: format!("No MTP to export: {e}") });
+        }
+    }
     found
 }
 

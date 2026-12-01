@@ -1800,6 +1800,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "tar",
  "tauri",
  "tauri-build",
@@ -1807,7 +1808,9 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tokio",
+ "uuid",
  "z3",
+ "zip",
 ]
 
 [[package]]

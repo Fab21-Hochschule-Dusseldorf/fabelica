@@ -1070,8 +1070,14 @@ impl MoLib {
             if self.resolve(q, &ty).is_some_and(|t| self.has_parts(&t, 0)) {
                 continue;
             }
+            // (a Boolean's, a BooleanOutput's too, `BooleanOutput Y = VOut`, switched as one; an Integer's or a
+            // String's not at all: a run forces Reals and Booleans)
+            let last = ty.rsplit('.').next().unwrap_or("");
+            if last.starts_with("Integer") || last == "String" {
+                continue;
+            }
             out.retain(|(n, ..)| n != name); // (a derived class's own binding: its)
-            out.push((name.clone(), self.rooted(q, &binding.to_string()), ty.rsplit('.').next() == Some("Boolean")));
+            out.push((name.clone(), self.rooted(q, &binding.to_string()), last.starts_with("Boolean")));
         }
     }
 

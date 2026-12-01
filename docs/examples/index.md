@@ -1,6 +1,6 @@
 # Examples
 
-fabelica comes with 40 examples, each a small Modelica diagram that runs as it opens, most of them of the [Fabelica library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones fabelica's own tests check, worked out by hand, so a plot that shows them is right.
+fabelica comes with 43 examples, each a small Modelica diagram that runs as it opens, most of them of the [Fabelica library](../explanation/library.md). Here they are by theme. Each one's entry says what the plant is, what it shows, what to try, and what you should see: those numbers are the ones fabelica's own tests check, worked out by hand, so a plot that shows them is right.
 
 **Open one in the app** from the start page: a new window (++cmd+n++) has them under **Fabelica**, by theme (click a theme to open it, or type into the filter above). It opens as an unsaved diagram; its first save asks where.
 
@@ -99,3 +99,9 @@ Handling parts in a station, watched in the 3D view.
 
 - [**Pick and place by a step chain**](stations-in-3d.md#pickandplace) (`PickAndPlace`): a swivel arm with a cylinder and a gripper between two conveyors, run by a step chain.
 - [**An indexing station: a rotary table on a linear axis**](stations-in-3d.md#indexingstation) (`IndexingStation`): a servo axis carries a rotary table out and back, the table turns between, run by a step chain.
+
+## Process equipment assemblies
+
+A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its services run by a process orchestration layer.
+
+- [**A dosing tank as a process equipment assembly**](pea.md#dosingpea) (`DosingPEA`): the services Filling and Draining with their procedures, parameters and values, a recipe scripted in their inputs.
