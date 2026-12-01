@@ -2541,7 +2541,7 @@ end FillCtl;
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
-        "PROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+        "{attribute 'symbol' := 'readwrite'}\nPROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
         "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
@@ -2552,10 +2552,11 @@ end FillCtl;
     assert!(!st.contains("Filling.StateCur := 0") && st.contains("    Fill.CommandInfo := DINT_TO_DWORD(pea.Fill_CommandInfo);\n"), "{st}");
     let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     let (notes, xml) = (std::fs::read_to_string(&xml[1]).unwrap(), std::fs::read_to_string(&xml[0]).unwrap());
-    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">"] {
+    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">",
+        "          </localVars>\n          <addData>\n            <data name=\"http://www.3s-software.com/plcopenxml/attributes\" handleUnknown=\"implementation\">\n              <Attributes>\n                <Attribute Name=\"symbol\" Value=\"readwrite\" />\n              </Attributes>\n            </data>\n          </addData>\n        </interface>"] {
         assert!(xml.contains(want), "{want:?} in\n{xml}");
     }
-    assert!(!xml.contains("FillCtl_Example") && notes.contains("the program FillCtl_PEA, the PEA's frame") && notes.contains("The MTP's nodes: give the POL the program's structures") && notes.contains("     Level  LREAL  a plant's signal"), "{notes}");
+    assert!(!xml.contains("FillCtl_Example") && notes.contains("the program FillCtl_PEA, the PEA's frame") && notes.contains("The MTP's nodes: give the POL the program's structures") && notes.contains("add a symbol configuration with OPC UA to the application") && notes.contains("     Level  LREAL  a plant's signal"), "{notes}");
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         _ = std::fs::remove_dir_all(&dir);
         return;

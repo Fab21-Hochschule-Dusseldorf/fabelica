@@ -24,6 +24,8 @@ struct Pou {
     name: String,
     ret: Option<String>,
     vars: Vec<(&'static str, Vec<Var>)>,
+    /// (its pragmas `{attribute 'symbol' := 'readwrite'}`, the lines right before it)
+    attrs: Vec<(String, String)>,
     body: String,
     doc: Option<String>,
 }
@@ -37,15 +39,21 @@ fn esc(s: &str) -> String {
 fn pous(st: &str) -> R<Vec<Pou>> {
     let (mut out, mut cur): (Vec<Pou>, Option<Pou>) = (vec![], None);
     let (mut section, mut body, mut param) = (false, false, false);
+    let mut attrs: Vec<(String, String)> = vec![];
     for line in st.lines() {
         let Some(p) = &mut cur else {
+            // (an attribute pragma before a unit: the unit's)
+            if let Some((n, v)) = line.trim().strip_prefix("{attribute '").and_then(|r| r.strip_suffix("'}")).and_then(|r| r.split_once("' := '")) {
+                attrs.push((n.to_string(), v.to_string()));
+                continue;
+            }
             if let Some(n) = line.strip_prefix("FUNCTION_BLOCK ") {
-                cur = Some(Pou { kind: "functionBlock", name: n.trim().into(), ret: None, vars: vec![], body: String::new(), doc: None });
+                cur = Some(Pou { kind: "functionBlock", name: n.trim().into(), ret: None, vars: vec![], attrs: std::mem::take(&mut attrs), body: String::new(), doc: None });
             } else if let Some(n) = line.strip_prefix("PROGRAM ") {
-                cur = Some(Pou { kind: "program", name: n.trim().into(), ret: None, vars: vec![], body: String::new(), doc: None });
+                cur = Some(Pou { kind: "program", name: n.trim().into(), ret: None, vars: vec![], attrs: std::mem::take(&mut attrs), body: String::new(), doc: None });
             } else if let Some(r) = line.strip_prefix("FUNCTION ") {
                 let (n, t) = r.split_once(" : ").ok_or_else(|| format!("a function without its type: {line}"))?;
-                cur = Some(Pou { kind: "function", name: n.trim().into(), ret: Some(t.trim().into()), vars: vec![], body: String::new(), doc: None });
+                cur = Some(Pou { kind: "function", name: n.trim().into(), ret: Some(t.trim().into()), vars: vec![], attrs: std::mem::take(&mut attrs), body: String::new(), doc: None });
             }
             (section, body, param) = (false, false, false);
             continue;
@@ -158,6 +166,15 @@ fn pou_xml(p: &Pou) -> R<String> {
         }
         s += &format!("          </{tag}>\n");
     }
+    // (its attributes as the IDE that has them writes them, in the interface after the variables: other
+    // tools leave the vendor's data alone, handleUnknown)
+    if !p.attrs.is_empty() {
+        s += "          <addData>\n            <data name=\"http://www.3s-software.com/plcopenxml/attributes\" handleUnknown=\"implementation\">\n              <Attributes>\n";
+        for (n, v) in &p.attrs {
+            s += &format!("                <Attribute Name=\"{}\" Value=\"{}\" />\n", esc(n), esc(v));
+        }
+        s += "              </Attributes>\n            </data>\n          </addData>\n";
+    }
     // (what the unit is: a comment at the head of its body, as an import need not take a POU's documentation)
     let head = p.doc.as_ref().map_or(String::new(), |d| format!("(* {d} *)\n"));
     s += &format!("        </interface>\n        <body>\n          <ST><xhtml xmlns=\"http://www.w3.org/1999/xhtml\">{}{}</xhtml></ST>\n        </body>\n", esc(&head), esc(&p.body));
@@ -235,7 +252,7 @@ fn example(fb: &Pou, name: &str, units: &[String]) -> (Pou, Vec<[String; 3]>, St
         body += &format!("(* The outputs: held where the call failed *)\nIF NOT {ctl}.Error THEN\n{outs}END_IF;\n");
     }
     let doc = format!("An example of {}'s wiring: call it from a cyclic task, map its variables to the PLC's channels\n   and set their ranges (see {name}_notes.txt)", fb.name);
-    (Pou { kind: "program", name: format!("{}_Example", fb.name), ret: None, vars: vec![("localVars", vars)], body, doc: Some(doc) }, map, full)
+    (Pou { kind: "program", name: format!("{}_Example", fb.name), ret: None, vars: vec![("localVars", vars)], attrs: vec![], body, doc: Some(doc) }, map, full)
 }
 
 /// The Structured Text export `st` of the diagram `name` (a cycle of `cycle` seconds) as a PLCopen
@@ -310,7 +327,7 @@ pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, Stri
     }
     n += "\n";
     if frame.is_some() {
-        n += &format!("   The MTP's nodes: give the POL the program's structures through the PLC's OPC UA server,\n   read and written (the program {prog} and its structures, access read/write: in its symbol\n   configuration, for one). Then export the diagram's MTP for it: File > Export MTP…, its endpoint the\n   PLC's server, its node ids as the server names the structures' fields, for example\n   |var|<PLC>.Application.{prog}.{{instance}}.{{attribute}} (fabelica --mo-export ... --to mtp --ids ...).\n\n");
+        n += &format!("   The MTP's nodes: give the POL the program's structures through the PLC's OPC UA server,\n   read and written. The program carries the attribute that puts its variables into a symbol\n   configuration, read and written, where the IDE has one ({{attribute 'symbol' := 'readwrite'}}):\n   add a symbol configuration with OPC UA to the application. Then export the diagram's MTP for\n   it: File > Export MTP…, its endpoint the PLC's server, its node ids as the server names the\n   structures' fields, for example\n   |var|<PLC>.Application.{prog}.{{instance}}.{{attribute}} (fabelica --mo-export ... --to mtp --ids ...).\n\n");
     }
     if analog {
         n += &format!("4. The ranges\n   An analog value is a count, 0 at the start of its channel's range and {full} at its end.\n   Set in the program's declaration, as the channel has them:\n     <name>_lo, <name>_hi  the value at a count of 0 and at {full} (0.0 and 100.0 as exported;\n                           a level transmitter of 0 to 2 m: 0.0 and 2.0)\n     {full:<20}  the module's count at the end of its range (27648 as exported; its\n                           manual says)\n   (A name of the program that a signal of the block already has is numbered: {full}2.)\n   An input that comes from no channel, a set point from an operator station: give the call its\n   value itself in place of the scaled count.\n\n");

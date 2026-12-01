@@ -758,7 +758,9 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         "REAL" => format!("LREAL_TO_REAL({x})"),
         _ => x,
     };
-    out += &format!("PROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
+    // (its variables, the MTP's nodes, read and written by the POL: given to the OPC UA server by a symbol
+    // configuration where the IDE has one; a tool without the pragma leaves it alone)
+    out += &format!("{{attribute 'symbol' := 'readwrite'}}\nPROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
     for l in &lifted {
         // (what the POL may change, at its start until it does: the structure's initial value)
         let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else { v.clone() })).collect();
