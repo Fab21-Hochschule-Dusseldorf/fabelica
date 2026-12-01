@@ -2228,6 +2228,8 @@ end Pea;
     // (a part of a lifted attribute's name that is not that connector: said)
     let clash = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealOutput Dosing_StateCur = 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
     assert!(mtp::lifted(&clash, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
+    let made = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur + 1 annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
+    assert!(mtp::lifted(&made, None, &[]).unwrap_err().contains("Dosing_StateCur: a part of that name is there"));
     // (what the POL writes given by an equation: said, not defined twice; a Ts of no finite number neither)
     let by_eq = pea.replace("  Dosing.Fault = false;\n", "  Dosing.Fault = false;\n  Dosing.CommandExt = 0;\n");
     assert!(mtp::lifted(&by_eq, None, &[]).unwrap_err().contains("Dosing.CommandExt is given by an equation of the diagram"));
@@ -2469,38 +2471,42 @@ end FillCtl;
 fn a_virtual_pea_acknowledges_as_the_guideline_says() {
     let sig = |name: &str, node: &str, kind: mtp::AttrKind| Signal { name: name.into(), input: kind != mtp::AttrKind::Read, integer: true, mtp: Some(mtp::MtpNode { node: node.into(), ty: "DWORD", kind, inst: "S".into(), ts: 0.1 }), ..Default::default() };
     let signals = [sig("S_CommandExt", "S.CommandExt", mtp::AttrKind::Pulse), sig("S_ProcedureExt", "S.ProcedureExt", mtp::AttrKind::AckAtStart), sig("S_StateCur", "S.StateCur", mtp::AttrKind::Read), sig("S_ProcedureCur", "S.ProcedureCur", mtp::AttrKind::Read)];
-    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
+    // (the POL's writes: Start, and procedure 1)
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None, idle_seen: false }, mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
     // (values: CommandExt, ProcedureExt, StateCur, ProcedureCur)
     assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.04, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
-    assert_eq!(pending[0].due, Some(0.1));
+    assert_eq!((pending[0].due, pending[1].idle_seen), (Some(0.1), true));
     assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.08, &[4.0, 1.0, 16.0, 0.0]), Vec::<usize>::new());
     // (taken at 0.1, the service Starting: the command and the procedure chosen back to 0)
     assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[4.0, 1.0, 8.0, 1.0]), vec![0, 1]);
     assert!(pending.is_empty());
     // (a newer command written meanwhile, Stop where Start was: not acknowledged for the Start)
-    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1) }];
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: Some(0.1), idle_seen: false }];
     assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.12, &[8.0, 0.0, 64.0, 1.0]), Vec::<usize>::new());
     assert!(pending.is_empty());
     // (a slower block's, Ts 0.5 s beside the others' 0.1: not before its own sample instant, 0.5)
     let mut slow = signals.clone();
     slow[0].mtp.as_mut().unwrap().ts = 0.5;
-    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None }];
+    let mut pending = vec![mtp::Pending { sig: 0, value: 4.0, due: None, idle_seen: false }];
     assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0, 0.0]).is_empty() && pending[0].due == Some(0.5));
     assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0, 0.0]).is_empty());
     assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0, 1.0]), vec![0]);
     // (a procedure chosen anew, 2, after the tick that saw the service Starting with 1: kept for its next start)
-    let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None }];
+    let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None, idle_seen: false }];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]).is_empty() && pending.len() == 1);
     // (and written while the service is still Starting, the tick showing it: not the one it started with)
     let mut pending = vec![];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.15, &[0.0, 2.0, 8.0, 1.0]).is_empty());
-    // (Starting passed between two reports, a fast pace: the service in Execute with it, back to 0 all the same)
-    let mut pending = vec![];
-    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.3, &[0.0, 1.0, 64.0, 1.0]), vec![1]);
-    // (Idle, ProcedureCur 0: a choice for the next start, kept)
-    assert!(mtp::acknowledged(&signals, &mut pending, 0.3, &[0.0, 1.0, 16.0, 0.0]).is_empty());
+    // (written in Idle, Starting passed between two reports, a fast pace: the service in Execute with it,
+    // back to 0 all the same)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.2, &[0.0, 1.0, 16.0, 0.0]).is_empty() && pending[0].idle_seen);
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.4, &[0.0, 1.0, 64.0, 1.0]), vec![1]);
+    // (written while it runs the same procedure: for its next start, kept until that one)
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.4, &[0.0, 1.0, 64.0, 1.0]).is_empty() && pending.len() == 1);
     // (the one it started with, written so: back to 0)
-    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None }];
+    let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None, idle_seen: false }];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]) == vec![1] && pending.is_empty());
 }
 

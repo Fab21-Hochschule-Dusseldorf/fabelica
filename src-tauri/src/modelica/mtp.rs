@@ -358,7 +358,9 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             // to the attribute; another of that name is said)
             if let Some((_, ty, decl)) = there.iter().find(|(name, ..)| *name == n) {
                 let side = if a.kind == Read { "Output" } else { "Input" };
-                let fits = ty.rsplit('.').next() == Some(&format!("{k}{side}")) && (a.kind != Read || decl.replace(' ', "").contains(&format!("={inst}.{}", a.name)));
+                // (an output bound to the attribute itself, `= Filling.StateCur`, not to what is made of it)
+                let bound = |d: &str| { let (c, b) = (d.replace(' ', ""), format!("={inst}.{}", a.name)); c.find(&b).is_some_and(|i| { let r = &c[i + b.len()..]; r.starts_with('"') || r.starts_with(';') || r.starts_with("annotation") }) };
+                let fits = ty.rsplit('.').next() == Some(&format!("{k}{side}")) && (a.kind != Read || bound(decl));
                 if !fits {
                     return Err(format!("{n}: a part of that name is there, and {inst}.{}'s {} is lifted to it: rename it (or make it a {k}{side}{})", a.name, if a.kind == Read { "value" } else { "request" }, if a.kind == Read { format!(" = {inst}.{}", a.name) } else { String::new() }));
                 }
@@ -726,13 +728,15 @@ pub struct Pending {
     pub sig: usize,
     pub value: f64,
     pub due: Option<f64>,
+    /// (a procedure chosen: its service seen Idle since the write, so that its next start is a new one)
+    pub idle_seen: bool,
 }
 
 /// What to acknowledge after a tick of a virtual PEA at time `t` (its signals' values `values`), as the
 /// guideline has it (sheet 4, tables 13 and 16): a pulse the POL wrote, once its block's next sample
 /// instant after the first tick seen since the write has passed (its cycle, MtpNode::ts) and only if it is
 /// still the value written (a newer one is the POL's next command, not this one); a procedure chosen
-/// (AckAtStart) once its service has started with it (out of Idle, its ProcedureCur the choice). The
+/// (AckAtStart) once its service has started with it after the write (its ProcedureCur the choice). The
 /// signals to set back to 0; `pending` kept up to date.
 // (counted from the tick seen, not from the write, whose time in the run the server does not know: a
 // pulse is never cleared before its block has taken it, but may be taken a cycle twice, which changes
@@ -740,10 +744,23 @@ pub struct Pending {
 // an Apply and a mode's request taken twice are as taken once)
 pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, values: &[f64]) -> Vec<usize> {
     let mut out = vec![];
+    let of = |inst: &str, attr: &str| signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == inst && n.node.ends_with(attr))).and_then(|k| values.get(k)).copied();
     pending.retain_mut(|p| {
         let Some(m) = signals.get(p.sig).and_then(|s| s.mtp.as_ref()) else { return false };
-        // (a procedure chosen: by its service's start, below)
-        if m.kind != AttrKind::Pulse {
+        // (a procedure chosen: once its service has started with it after the write, a Starting seen, or out
+        // of an Idle seen since the write, however briefly the reports showed Starting, a cycle a fast pace
+        // passes between two of them; its ProcedureCur the choice, not a newer one written since)
+        if m.kind == AttrKind::AckAtStart {
+            let (state, cur) = (of(&m.inst, ".StateCur"), of(&m.inst, ".ProcedureCur"));
+            if state == Some(16.0) {
+                p.idle_seen = true;
+                return true;
+            }
+            let v = values.get(p.sig).copied();
+            if v == Some(p.value) && cur == v && (state == Some(8.0) || p.idle_seen) {
+                out.push(p.sig);
+                return false;
+            }
             return true;
         }
         let ts = m.ts;
@@ -760,19 +777,5 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
         }
         false
     });
-    for (i, s) in signals.iter().enumerate() {
-        let Some(m) = s.mtp.as_ref().filter(|m| m.kind == AttrKind::AckAtStart) else { continue };
-        // (started with it: out of Idle, its ProcedureCur the choice, however briefly the run's reports showed
-        // Starting, a cycle, which a fast pace passes between two of them)
-        let started = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)).is_some_and(|s| *s != 16.0);
-        // (the choice the service started with, its ProcedureCur, not a newer one the POL wrote since: while
-        // Starting, or after this tick)
-        let latest = pending.iter().find(|p| p.sig == i).map(|p| p.value);
-        let cur = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".ProcedureCur"))).and_then(|k| values.get(k));
-        if started && values.get(i).is_some_and(|v| *v != 0.0 && Some(v) == cur && latest.is_none_or(|l| l == *v)) {
-            out.push(i);
-            pending.retain(|p| p.sig != i);
-        }
-    }
     out
 }

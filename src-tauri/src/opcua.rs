@@ -150,7 +150,7 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
                     write(&name, v);
                     if pulse && v != 0.0 {
                         p.retain(|x| x.sig != k);
-                        p.push(crate::modelica::mtp::Pending { sig: k, value: v, due: None });
+                        p.push(crate::modelica::mtp::Pending { sig: k, value: v, due: None, idle_seen: false });
                     }
                     StatusCode::Good
                 }
