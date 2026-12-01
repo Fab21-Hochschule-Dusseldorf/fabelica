@@ -1902,12 +1902,17 @@ fn an_mcu_block_s_description_is_checked() {
     std::fs::write(dir.join("Ok.mcu.json"), r#"{"firmware": "x.uf2", "in": ["gp26"], "out": ["Gp4"]}"#).unwrap();
     std::fs::write(dir.join("Pins.mcu.json"), r#"{"firmware": "x.uf2", "in": ["ADC0", "GP30"], "out": ["GP4"]}"#).unwrap();
     std::fs::write(dir.join("Broken.mcu.json"), r#"{"in": ["GP26"],"#).unwrap();
+    // (a schematic of the same name: neither is taken by the folder's order, the MCU block says so)
+    std::fs::write(dir.join("Twin.asc"), crate::schematic::write_asc(&[Item::Flag { x: 0, y: 0, name: "u".into(), extra: vec!["IOPIN 0 0 In".into()] }])).unwrap();
+    std::fs::write(dir.join("Twin.mcu.json"), r#"{"firmware": "x.uf2", "in": ["GP26"]}"#).unwrap();
     std::fs::write(dir.join("Slips.mcu.json"), r#"{"in": ["GP26"], "out": ["GP26"], "outs": ["GP4"], "network": true}"#).unwrap();
     let blocks = spice_blocks(Some(&dir));
     let get = |c: &str| blocks.iter().find(|b| b.class == c).unwrap_or_else(|| panic!("{c} missing"));
     assert_eq!((&get("Ok").ins, &get("Ok").outs, &get("Ok").mcu.as_ref().unwrap().error), (&vec!["GP26".to_string()], &vec!["GP4".to_string()], &None));
     let pins = get("Pins").mcu.as_ref().unwrap().error.clone().unwrap();
     assert!(pins.contains("\"ADC0\" is no pin") && pins.contains("\"GP30\" is no pin"), "{pins}");
+    assert_eq!(blocks.iter().filter(|b| b.class == "Twin").count(), 1);
+    assert!(get("Twin").mcu.as_ref().unwrap().error.as_deref().is_some_and(|e| e.contains("Twin.asc and Twin.mcu.json both make a block Twin")));
     let slips = get("Slips").mcu.as_ref().unwrap().error.clone().unwrap();
     assert!(slips.contains("GP26 is listed twice") && slips.contains("\"outs\" is no key") && slips.contains("\"network\" is to be a text"), "{slips}");
     let broken = get("Broken").mcu.as_ref().unwrap();

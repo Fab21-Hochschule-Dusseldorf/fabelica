@@ -328,7 +328,7 @@ class VNet {
       }
       c = { key, sport, dport, dst, rcvNxt: (seq + 1) >>> 0, iss: (Math.random() * 2 ** 32) >>> 0, una: 0, out: Buffer.alloc(0),
             sent: 0, win, mss: Math.max(64, Math.min(mss, MSS)), fin: false, finSent: false, deviceFin: false, sock: null, open: false,
-            due: null, rto: RTO, tries: 0, dupAcks: 0, recover: null, paused: false, finAcked: false };
+            due: null, rto: RTO, tries: 0, probes: 0, dupAcks: 0, recover: null, paused: false, finAcked: false };
       c.una = c.iss;
       this.tcp.set(key, c);
       const host = dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst);
@@ -383,8 +383,13 @@ class VNet {
 
   // what the device acknowledges: the SYN, data, the FIN; three duplicate ACKs resend at once
   tcpAck(c, ack, win, bare) {
+    c.probes = 0; // (it answers)
     const update = win !== c.win; // (a window update: no duplicate ACK)
-    if (c.win === 0 && win > 0) c.rto = RTO; // (open again: the probes' backoff is over)
+    if (c.win === 0 && win > 0) {
+      // (open again: the probes' backoff over, the timeout anew)
+      c.rto = RTO;
+      c.due = null;
+    }
     c.win = win;
     if (!c.open) return;
     if (c.una === c.iss) { // the SYN-ACK
@@ -423,7 +428,8 @@ class VNet {
       this.tcpSend(c, (c.una + c.sent) >>> 0, 0x18, c.out.subarray(c.sent, c.sent + n)); // PSH+ACK (una + sent: no FIN sent before data)
       c.sent += n;
     }
-    if (c.fin && !c.finSent && c.sent === c.out.length) {
+    // (the FIN takes a byte of the window: one the device has shut would drop it)
+    if (c.fin && !c.finSent && c.sent === c.out.length && c.win - c.sent > 0) {
       this.tcpSend(c, (c.una + c.sent) >>> 0, 0x11, Buffer.alloc(0)); // FIN+ACK
       c.finSent = true;
     }
@@ -445,11 +451,17 @@ class VNet {
   }
 
   // a timeout: what is not acknowledged sent again, from `una` (given up after TRIES); nothing in
-  // flight but data waiting: the device asked for its window again (a keepalive's segment, seq
-  // una - 1, which it answers with an ACK: its window update may be lost)
+  // flight but data waiting, or the device's window shut (what is in flight then waits for it to
+  // open, not resent into it): the device asked for its window again (a keepalive's segment, seq
+  // una - 1, which it answers with an ACK: its window update may be lost), given up after TRIES
+  // such asks it does not answer
   tcpExpire(c) {
     if (this.tcp.get(c.key) !== c) return;
-    if (!inFlight(c)) {
+    if (!inFlight(c) || (c.win === 0 && c.una !== c.iss)) {
+      if (++c.probes > TRIES) {
+        this.tcpSend(c, sndNxt(c), 0x14, Buffer.alloc(0)); // given up: RST
+        return this.tcpClose(c);
+      }
       this.tcpSend(c, (c.una - 1) >>> 0, 0x10, Buffer.alloc(0));
       c.rto = Math.min(c.rto * 2, RTO_MAX);
       return this.tcpArm(c);

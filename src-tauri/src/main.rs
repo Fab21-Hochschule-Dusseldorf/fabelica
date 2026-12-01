@@ -2458,6 +2458,20 @@ fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
     }
 }
 
+/// The `vscode://file` link to a file's line: the path as the URL's, `/` for `\`, percent-encoded
+/// but for `/:-._~`, letters and digits. A Windows path as `canonicalize` gives it: `\\?\C:\x` is
+/// `/C:/x`; a share's `\\?\UNC\server\share\x` is `//server/share/x`, its server kept.
+fn vscode_url(path: &str, line: u32) -> String {
+    let path = match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!("//{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),
+    }
+    .replace('\\', "/");
+    let path = if path.starts_with("//") { path } else { format!("/{}", path.trim_start_matches('/')) };
+    let enc: String = path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("vscode://file{enc}:{line}")
+}
+
 /// A program's file at a line, from a traceback in the run's log (an MCU block's MicroPython):
 /// in the editor that takes `vscode://` links, VS Code as the course has it; on a Mac without
 /// one, the file as the system opens it.
@@ -2467,11 +2481,7 @@ fn open_source(path: String, line: u32) -> Result<(), String> {
     if !file.is_file() {
         return Err(format!("{path}: no file"));
     }
-    // (a path as a URL's: /, \ as /, Windows' \\?\ gone, the rest percent-encoded)
-    let text = file.to_string_lossy().replace('\\', "/");
-    let text = text.strip_prefix("//?/").unwrap_or(&text);
-    let enc: String = text.trim_start_matches('/').bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let url = format!("vscode://file/{enc}:{line}");
+    let url = vscode_url(&file.to_string_lossy(), line);
     let opened = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(&url).status().is_ok_and(|s| s.success()) || std::process::Command::new("open").arg(&file).status().is_ok_and(|s| s.success())
     } else if cfg!(windows) {
@@ -3012,6 +3022,15 @@ fn main() {
 
 #[cfg(all(test, unix))]
 mod tests {
+    /// A traceback's link to VS Code for a Mac's path, a Windows drive's and a Windows share's
+    /// (its server kept), as `canonicalize` gives them; spaces and umlauts percent-encoded.
+    #[test]
+    fn a_source_link_names_the_file_vs_code_opens() {
+        assert_eq!(super::vscode_url("/Users/me/Kurs A/regler.py", 12), "vscode://file/Users/me/Kurs%20A/regler.py:12");
+        assert_eq!(super::vscode_url(r"\\?\C:\Kurs\Übung\pid.py", 5), "vscode://file/C:/Kurs/%C3%9Cbung/pid.py:5");
+        assert_eq!(super::vscode_url(r"\\?\UNC\server\share\kurs\regler.py", 3), "vscode://file//server/share/kurs/regler.py:3");
+    }
+
     /// A project's settings changed under their lock; a change that is refused writes nothing.
     #[test]
     fn a_refused_project_change_leaves_the_file_as_it_is() {

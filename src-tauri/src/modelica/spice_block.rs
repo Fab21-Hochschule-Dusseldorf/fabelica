@@ -115,6 +115,15 @@ pub fn spice_blocks(dir: Option<&std::path::Path>) -> Vec<SpiceBlock> {
     let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let mut out: Vec<SpiceBlock> = rd.flatten().map(|e| e.path()).filter_map(|p| if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asc")) { spice_block(&p) } else { read_mcu(&p) }).collect();
     out.sort_by(|a, b| a.class.cmp(&b.class));
+    // (a schematic and a .mcu.json of one name: neither taken by the folder's order, the MCU
+    // block's start says so)
+    let twins: Vec<String> = out.windows(2).filter(|w| w[0].class == w[1].class).map(|w| w[0].class.clone()).collect();
+    out.retain(|b| b.mcu.is_some() || !twins.contains(&b.class));
+    for b in out.iter_mut().filter(|b| twins.contains(&b.class)) {
+        if let Some(m) = b.mcu.as_mut() {
+            m.error = Some(format!("{0}.asc and {0}.mcu.json both make a block {0}: rename one of them", b.class));
+        }
+    }
     out
 }
 
