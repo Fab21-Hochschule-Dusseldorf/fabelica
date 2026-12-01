@@ -6077,5 +6077,5 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(experiment(StopTime = 10, Interval = 0.05), __fabelica(preview(title = "Outlet temperature", x = "Q in kW", y = "T in °C", curves = {"outlet: cc.Q, cc.T"})));
     end CombustionChamber;
   end Previews;
-  annotation(version = "0.3.1", uses(Modelica(version = "4.1.0")));
+  annotation(version = "0.4.0", uses(Modelica(version = "4.1.0")));
 end Fabelica;

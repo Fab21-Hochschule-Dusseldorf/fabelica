@@ -48,6 +48,10 @@ models come from. It ships no files of other simulation or automation products.
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
   them, in looks of OpenSCAD (bundled) or from CAD files. A part is picked, moved and sized in the
   view, its start checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
+- **Process equipment assemblies (MTP)**: a diagram with the library's MTP blocks (services, procedures,
+  parameters, indicators after VDI/VDE/NAMUR 2658) is a PEA; its MTP is exported for a process
+  orchestration layer. Its logic runs on a PLC (Structured Text or PLCopen XML with the PEA's frame), or
+  fabelica itself is the PEA behind its OPC UA server.
 - **Identification**: parameters marked in a diagram are fitted to measured data.
 - **Learned controllers**: a small neural network corrects a controller's output, its weights
   trained on the diagram itself by an evolution strategy (CMA-ES) over scenarios you give; it
@@ -108,6 +112,9 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
   what the start is doing.
 - **Libraries from GitHub** are taken from public repositories only.
 - **Exported code** is not verified or certified, and not made for safety functions.
+- **MTP** covers services, their parameters and indicators, not yet the active elements (valves, drives,
+  the PID controller), interlocks, the operator's pictures or alarms. It is checked with one POL
+  (Recipol), not imported into a process control system.
 
 Problems and wishes: the [issues](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues).
 
