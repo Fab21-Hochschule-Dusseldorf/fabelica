@@ -340,6 +340,13 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let l = Lifted { inst: inst.clone(), block };
         let given = attrs.get("Modifiers").cloned().unwrap_or_default();
         let written: Vec<&Attr> = block.attrs.iter().filter(|a| a.kind != Read).collect();
+        // (what the POL writes given by an equation of the diagram: two definitions once lifted; said)
+        for a in &written {
+            let given = format!("{inst}.{}", a.name);
+            if text.lines().any(|l| l.trim_start().strip_prefix(&given).is_some_and(|r| r.trim_start().starts_with('=') && !r.trim_start().starts_with("=="))) {
+                return Err(format!("{given} is given by an equation of the diagram, and the POL writes it: take the equation out (a value of the block's own, `{}(…, {} = …)`, gives way to the POL's)", inst, a.name));
+            }
+        }
         // (its own modifiers kept but those of what is lifted)
         let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !written.iter().any(|a| mod_parts(m).0 == a.name)).collect();
         for a in block.attrs {
@@ -689,7 +696,7 @@ pub fn block_ts(inst: &str, mods: &str) -> Result<f64, String> {
         _ => None,
     }) {
         None => Ok(0.1),
-        Some(v) => v.parse::<f64>().ok().filter(|t| *t > 0.0).ok_or_else(|| format!("{inst}: its Ts is `{v}`: an MTP block's cycle is a number of seconds, the PEA's cycle (its acknowledgements are timed by it)")),
+        Some(v) => v.parse::<f64>().ok().filter(|t| *t > 0.0 && t.is_finite()).ok_or_else(|| format!("{inst}: its Ts is `{v}`: an MTP block's cycle is a number of seconds, the PEA's cycle (its acknowledgements are timed by it)")),
     }
 }
 

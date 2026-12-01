@@ -2225,6 +2225,10 @@ end Pea;
 ");
     let (lifted, l) = mtp::lifted(&pea, None, &[]).unwrap();
     assert_eq!(l.iter().map(|x| x.inst.as_str()).collect::<Vec<_>>(), vec!["Dosing", "Dose", "Amount"]);
+    // (what the POL writes given by an equation: said, not defined twice; a Ts of no finite number neither)
+    let by_eq = pea.replace("  Dosing.Fault = false;\n", "  Dosing.Fault = false;\n  Dosing.CommandExt = 0;\n");
+    assert!(mtp::lifted(&by_eq, None, &[]).unwrap_err().contains("Dosing.CommandExt is given by an equation of the diagram"));
+    assert!(mtp::block_ts("S", "Ts = inf").is_err() && mtp::block_ts("S", "Ts = 0.5") == Ok(0.5) && mtp::block_ts("S", "") == Ok(0.1));
     // (its declarations right after the model's head: public, whatever the sections after look like)
     assert!(lifted.starts_with("model Pea\n  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandOp "), "{lifted}");
     let (indented, _) = mtp::lifted(&pea.replace("\nequation\n", "\n  equation  \n"), None, &[]).unwrap();
