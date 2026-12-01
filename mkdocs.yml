@@ -110,6 +110,7 @@ nav:
           - Estimate a diagram's parameters from measured data: how-to/estimate-parameters.md
           - Simulate mixtures and reactions: how-to/mixtures-and-reactions.md
           - Use a circuit in a process diagram: how-to/spice-in-modelica.md
+          - Run a microcontroller in a diagram: how-to/microcontroller.md
           - Use Modelica libraries: how-to/modelica-libraries.md
           - Draw a diagram's icon: how-to/draw-an-icon.md
       - Circuit simulation:

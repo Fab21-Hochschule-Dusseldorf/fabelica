@@ -28,6 +28,8 @@ out += item("LLVM OpenMP runtime (Windows: libomp140.x86_64.dll, part of ngspice
 out += item("libsndfile (Windows: sndfile.dll, needed by ngspice.dll)\nhttps://github.com/libsndfile/libsndfile - LGPL-2.1-or-later - source: https://github.com/libsndfile/libsndfile/releases", third("libsndfile.txt"));
 out += item("Modelica Standard Library 4.1.0 - Modelica classes, bundled with the app (its .mo sources, without its Resources)\nhttps://github.com/modelica/ModelicaStandardLibrary - BSD-3-Clause", third("msl.txt"));
 out += item("libsamplerate (Windows: samplerate.dll, needed by ngspice.dll)\nhttps://github.com/libsndfile/libsamplerate - BSD-2-Clause", third("libsamplerate.txt"));
+out += item("rp2350js - the MCU blocks' RP2350 emulator, with fabelica's fixes (scripts/rp2350js.patch), bundled into the app as\nsrc-tauri/src/modelica/rp2350js.cjs and run in the computer's Node.js\nhttps://github.com/c1570/rp2350js - MIT", third("rp2350js.txt"));
+out += item("uf2 - reads UF2 firmware files, inside rp2350js.cjs\nhttps://github.com/wokwi/uf2 - MIT", third("uf2.txt"));
 
 // JavaScript packages in the frontend bundle: one entry per distinct license text
 const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"]));

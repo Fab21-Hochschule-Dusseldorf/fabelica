@@ -1,14 +1,24 @@
 // fabelica's MCU block engine (mcu_block.rs): an RP2350 in rp2350js, stepped on a line protocol.
-//   node mcu_bridge.js <rp2350js dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|->
+//   node mcu_bridge.js <rp2350js.cjs | rp2350js's dist/cjs/index.js> <firmware .uf2/.hex> <in pins> <out pins> <script.py|-> <network: nat|->
 // pins: GPIO numbers, comma-separated, "-" for none. It answers "ready", then each line
 //   step <t_ns> <v_in...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
-// pins' mean voltages over the step. UART0 goes to stderr.
+// pins' mean voltages over the step. UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
 // prompt and runs the script over the raw REPL, as `mpremote run` does; what it prints goes
 // to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
+// (an error ends it with one line, its message and where: fabelica's log shows its last words)
+process.on('uncaughtException', (e) => {
+  const where = String((e && e.stack) || '').split('\n').find((l) => /^\s+at /.test(l));
+  console.error(`${(e && e.message) || e}${where ? ` (${where.trim()})` : ''}`);
+  process.exit(1);
+});
+if (Number(process.versions.node.split('.')[0]) < 18) {
+  console.error(`the RP2350 emulator needs Node.js 18 or later, this is ${process.versions.node} (nodejs.org)`);
+  process.exit(1);
+}
 const args = process.argv.slice(2);
 const [lib, fw, insArg, outsArg] = args;
 const script = args[4] && args[4] !== '-' ? args[4] : null;
@@ -19,7 +29,15 @@ const ins = pins(insArg);
 const outs = pins(outsArg);
 const mcu = new RP2350({ coreArch: 'arm', loadFirmware: fw });
 mcu.logger.currentLogLevel = 3;
-mcu.uart[0].onByte = (b) => process.stderr.write(String.fromCharCode(b));
+// what the chip says, as its bytes (UTF-8 as a program prints it): collected, written once a step
+let said = [];
+const flush = (then) => {
+  const b = Buffer.from(said);
+  said = [];
+  if (b.length) process.stderr.write(b, then);
+  else if (then) then();
+};
+mcu.uart[0].onByte = (b) => said.push(b);
 if (args[5] === 'nat') {
   const { VNet } = require('./mcu_net.js');
   mcu.cyw43.fakeDhcp = false;
@@ -40,40 +58,51 @@ const idleSkip = (until) => {
   mcu.stepThings(cycles);
   return true;
 };
-// bytes for the chip's USB port, fed as its FIFO to the device has room (a host waits so too)
-const pending = [];
-let cdc = null;
+// The chip's USB port, with a host on it: what the chip sends there is said too (a C firmware's
+// stdio over USB, MicroPython's REPL). Bytes for it are fed as its FIFO has room (a host waits so).
+const cdc = new USBCDC(mcu.usbCtrl);
+let pending = [];
+let head = 0;
 const pump = () => {
-  while (pending.length && !cdc.txFIFO.full) cdc.sendSerialByte(pending.shift());
+  while (head < pending.length && !cdc.txFIFO.full) cdc.sendSerialByte(pending[head++]);
+  if (head === pending.length) (pending = []), (head = 0);
 };
-if (script) {
-  const code = require('fs').readFileSync(script);
-  cdc = new USBCDC(mcu.usbCtrl);
-  const send = (bytes) => {
-    pending.push(...bytes);
-    pump();
-  };
-  let seen = '';
-  let state = 'boot'; // boot: until ">>> "; raw: until the raw REPL's ">"; run: its output to stderr
-  cdc.onDeviceConnected = () => send([13, 10]);
-  cdc.onSerialData = (value, length) => {
-    const text = Buffer.from(value.subarray(0, length)).toString('latin1');
-    if (state === 'run') {
-      // (the raw REPL's frame: "OK", the output, \x04, an exception's text, \x04, ">")
-      process.stderr.write(text.replace(/^OK/, '').replace(/\x04+>?/g, ''));
-      return;
+const send = (bytes) => {
+  for (const b of bytes) pending.push(b);
+  pump();
+};
+let ran = !script; // (the program sent to the REPL: a firmware without one never says so)
+// With a program: boot, until MicroPython's prompt ">>> "; raw, until the raw REPL's ">"; run:
+// its output said, without the raw REPL's frame: "OK" before it, \x04 after it and after an
+// exception's text, then the prompt ">".
+let state = script ? 'boot' : 'run';
+let seen = '';
+let ok = script ? 2 : 0; // (the bytes of "OK" still to drop)
+let eot = false; // (a \x04 just came: a ">" after it is the prompt)
+if (script) cdc.onDeviceConnected = () => send([13, 10]);
+cdc.onSerialData = (value, length) => {
+  const bytes = value.subarray(0, length);
+  if (state === 'run') {
+    for (const b of bytes) {
+      if (ok && b === 'OK'.charCodeAt(2 - ok)) ok--;
+      else if (script && b === 4) eot = true;
+      else if (script && eot && b === 0x3e) eot = false;
+      else (ok = 0), (eot = false), said.push(b);
     }
-    seen += text;
-    if (state === 'boot' && seen.includes('>>> ')) {
-      seen = '';
-      state = 'raw';
-      send([1]); // Ctrl-A: raw REPL
-    } else if (state === 'raw' && seen.includes('CTRL-B to exit\r\n>')) {
-      state = 'run';
-      send([...code, 4]); // the script, Ctrl-D: run it
-    }
-  };
-}
+    return;
+  }
+  seen += Buffer.from(bytes).toString('latin1');
+  if (state === 'boot' && seen.includes('>>> ')) {
+    seen = '';
+    state = 'raw';
+    send([1]); // Ctrl-A: raw REPL
+  } else if (state === 'raw' && seen.includes('CTRL-B to exit\r\n>')) {
+    state = 'run';
+    ran = true;
+    send(require('fs').readFileSync(script)); // the program,
+    send([4]); // Ctrl-D: run it
+  }
+};
 // each out pin: its level, since when, and its time high in the step so far (ns)
 const level = outs.map((p) => (mcu.gpio[p].value === 1 ? 1 : 0));
 const since = outs.map(() => 0);
@@ -89,13 +118,17 @@ outs.forEach((p, k) =>
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })
+  // (its input closed: fabelica's run is over; what the chip said goes out, then the process ends,
+  // its network's sockets with it)
+  .on('close', () => flush(() => process.exit(0)))
   .on('line', (line) => {
     const w = line.split(' ');
     if (w[0] !== 'step') return;
     ins.forEach((p, k) => {
-      const v = Number(w[2 + k]);
+      const v = Number(w[2 + k]) || 0; // (NaN: 0)
+      // (an ADC pin's voltage converted; its digital input sees the level, as any pin's does)
       if (p >= 26 && p <= 29) mcu.adc.channelValues[p - 26] = Math.max(0, Math.min(4095, Math.round((v / VDD) * 4095)));
-      else mcu.gpio[p].setInputValue(v > VDD / 2);
+      mcu.gpio[p].setInputValue(v > VDD / 2);
     });
     const from = mcu.clock.nanos;
     outs.forEach((_, k) => {
@@ -107,11 +140,16 @@ require('readline')
       if (!idleSkip(target)) mcu.step();
       if (pending.length) pump();
     }
+    if (!ran && mcu.clock.nanos > 2e9) {
+      ran = true; // (said once)
+      said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));
+    }
     const now = mcu.clock.nanos;
     const span = now - from;
     const v = outs.map((_, k) => {
       const h = high[k] + (level[k] ? now - since[k] : 0);
       return span > 0 ? (VDD * h) / span : VDD * level[k];
     });
+    flush();
     process.stdout.write(v.join(' ') + '\n');
   });

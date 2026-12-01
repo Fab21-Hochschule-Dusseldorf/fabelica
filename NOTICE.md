@@ -28,6 +28,7 @@ the app shows them under About (the ⓘ button in the toolbar).
 | [LLVM OpenMP runtime](https://openmp.llvm.org) | Windows: needed by ngspice.dll | Apache-2.0 WITH LLVM-exception |
 | [libsndfile](https://github.com/libsndfile/libsndfile) | Windows: needed by ngspice.dll | LGPL-2.1-or-later |
 | [libsamplerate](https://github.com/libsndfile/libsamplerate) | Windows: needed by ngspice.dll | BSD-2-Clause |
+| [rp2350js](https://github.com/c1570/rp2350js) | The MCU blocks' RP2350 emulator (bundled, with fabelica's fixes; runs in Node.js) | MIT |
 | About 370 further Rust crates | Dependencies of Tauri, rumoca and the above | MIT, Apache-2.0, ISC, BSD, Zlib, Unicode-3.0, MPL-2.0 |
 
 ## Used, but not included

@@ -128,6 +128,12 @@
       "license": "BSD-2-Clause"
     },
     {
+      "name": "rp2350js",
+      "url": "https://github.com/c1570/rp2350js",
+      "use": "The MCU blocks' RP2350 emulator (bundled, with fabelica's fixes; runs in Node.js)",
+      "license": "MIT"
+    },
+    {
       "name": "About 370 further Rust crates",
       "url": "",
       "use": "Dependencies of Tauri, rumoca and the above",

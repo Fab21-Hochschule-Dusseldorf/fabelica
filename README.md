@@ -39,6 +39,10 @@ models come from. It ships no files of other simulation or automation products.
   signal a node; or it is the plant behind a PLC's PROFINET IO devices, simulated by pn-device-sim.
 - **Controllers as code.** A diagram of controllers and logic exports as C for a microcontroller or
   as IEC 61131-3 Structured Text for a PLC, as text or as PLCopen XML.
+- **A microcontroller in the loop** (in the making): a Raspberry Pi Pico 2's firmware, a
+  MicroPython program or a C build, runs as a block of the diagram in an emulator of its RP2350,
+  its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
+  Node.js and MicroPython are downloaded on first use where the computer has none.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
   linearization, and an APC process that runs the plant's model beside a PLC.
 - **Linear analysis**: analysis points on signals, an operating point where the run is (or its
@@ -141,6 +145,7 @@ cd src-tauri && cargo test --release                  # the core's tests (a rele
 python3 scripts/corpus.py check                       # the examples' results against those recorded
 pnpm tauri build                                      # installers
 node scripts/licenses.mjs                             # after dependency changes: THIRD-PARTY-LICENSES.txt
+scripts/rp2350js.sh                                   # after changing scripts/rp2350js.patch: the MCU blocks' emulator
 SKIP_CORPUS=1 scripts/macos-release.sh                # the macOS app with its own ngspice, as the build workflow makes it
 scripts/windows-release.sh                            # Windows installers, built on a Windows machine over ssh
 NOTES_FILE=notes.md scripts/publish-release.sh        # a release of the workflow's installers, with its updater files

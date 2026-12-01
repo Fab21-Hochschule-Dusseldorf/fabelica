@@ -1,0 +1,106 @@
+# Run a microcontroller in a diagram
+
+A Raspberry Pi Pico 2's firmware can run as a component of a diagram: an **MCU block**. Its RP2350 is emulated, the firmware unchanged, a MicroPython program or a C build of the pico-sdk. During a run the chip steps with the model: the model sets the voltages on its input pins, the voltages on its output pins are the block's outputs. A controller written for the Pico meets a simulated plant before it meets the real one.
+
+MCU blocks are in the making: what they do and do not do yet is under [Limits](#limits).
+
+## What it needs
+
+Nothing to install for MicroPython. The first run of a diagram with an MCU block fetches what the computer does not have yet, once, into fabelica's data folder: the start says *Downloading Node.js and MicroPython for the MCU blocks (once)*. Each download is checked against the SHA-256 fabelica holds for it.
+
+- **Node.js**, which the emulator runs in: the computer's own if it has one of version 18 or later (on the PATH, or where its installers put it), else the official Node.js 26 LTS from [nodejs.org](https://nodejs.org), some 60 MB. The environment variable `FABELICA_NODE` names another.
+- **MicroPython** for a block that names no firmware: the official build 1.29.0 from [micropython.org](https://micropython.org/download/RPI_PICO2/), `RPI_PICO2` for the Pico 2, `RPI_PICO2_W` for a block with a network.
+- **A firmware of your own**, a C build of the pico-sdk or another MicroPython, as a `.uf2` file for the Pico 2. A firmware for the first Pico (RP2040) does not run; the run says so.
+
+Without the Internet, name a firmware file and have Node.js 18 or later on the computer.
+
+## Describe the block
+
+The block is a file `<Name>.mcu.json` in the diagram's folder. Its file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter.
+
+A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
+
+```json
+{
+  "main": "regler.py",
+  "in": ["GP26"],
+  "out": ["GP4"]
+}
+```
+
+| Key | What it is |
+|---|---|
+| `firmware` | the firmware file, a `.uf2` (or Intel `.hex`), relative to the folder; `"micropython"`: the official MicroPython. Without it: MicroPython where there is a `main`, else `<Name>.uf2` |
+| `main` | with MicroPython: the program it runs once it has started, as `mpremote run` does |
+| `in` | the input pins, `GP0` to `GP29`: the block's inputs, in volts |
+| `out` | the output pins: the block's outputs, in volts |
+| `network` | `"nat"`: a Pico 2 W's WiFi on a network to this computer ([below](#network)) |
+| `chip` | `"rp2350"`, the one there is |
+
+- An **input** on an ADC pin (`GP26` to `GP29`) is converted, 0 to 3.3 V over 12 bits; on any other pin it is a logic level, high above 1.65 V. It holds over the model's step.
+- An **output** is its pin's mean voltage over the step: a PWM's duty cycle times 3.3 V, a pin switched high and low its share of the time high.
+
+The program reads and writes the pins as it would on the board:
+
+```python
+from machine import ADC, PWM, Pin, Timer
+
+adc = ADC(26)
+pwm = PWM(Pin(4), freq=20000, duty_u16=0)
+integ = 0.0
+
+def cycle(t):
+    global integ
+    e = 1000 - adc.read_u16() * 3300 / 65535   # set point 1 V, in mV
+    u = 0.0005 * e + integ
+    if (u < 1 or e < 0) and (u > 0 or e > 0):  # anti-windup
+        integ += 0.025 * e * 0.001
+    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))
+
+Timer(freq=1000, callback=cycle)
+```
+
+A C firmware needs no `main`: `"firmware": "ctrl.uf2"`, the `.uf2` the pico-sdk builds for the Pico 2 (`PICO_BOARD=pico2`, the Arm cores).
+
+## Place and connect the block
+
+1. In the diagram, in **Design**, open the Library panel's **This folder**, or type the block's name in the Component Library, and place it. Its symbol is a box marked *RP2350*: the input pins on the left, the output pins on the right.
+2. Connect them with signal connections, like any analog input and output: a PWM output into the plant's actuator, a sensor's voltage into an ADC pin.
+3. Set the diagram's **Interval** to a few PWM periods or more (20 kHz: 0.1 ms), so that a step's mean is a steady value.
+4. Run, in **Simulate** or **Real time**. The chip starts from power-on with the run; MicroPython takes some 20 ms to start the program.
+
+What the chip says goes to the run's **Log**, line by line with the block's name: the program's `print`s, its errors with their traceback (naming the program's file), and a C firmware's `printf` over UART0 (`pico_enable_stdio_uart`; over USB it does not show yet). A `.mcu.json` that cannot be read, a pin that is none, a firmware for another chip: the run says so as it starts. The first 5000 lines are shown.
+
+A firmware that waits for its timer between its cycles, as the program above does, runs many times faster than real time when unpaced and keeps real time in **Real time**. One that loops without waiting runs at about half real time.
+
+## Network
+
+With `"network": "nat"` (and the Pico 2 W's MicroPython, which a block with a network gets), the chip's WiFi is on a network of its own to this computer, as a virtual machine's is:
+
+- It joins any network name with any password (a scan shows one, `fabelica`) and gets its address by DHCP: `10.0.2.15`.
+- `10.0.2.2` is this computer: a server on it, at `localhost` there, is reached at that address. The names `localhost` and `host.fabelica` mean it too.
+- Other addresses and names reach the Internet through this computer, by TCP and UDP. Multicast and broadcast (mDNS, say) stay inside.
+
+The program reaches what this computer reaches, its own services on `localhost` among them, as any program on it would: run only programs you trust with a network.
+
+```python
+import network, socket, time
+w = network.WLAN(network.STA_IF)
+w.active(True)
+w.connect("fabelica", "any password")
+while not w.isconnected():
+    time.sleep_ms(50)
+s = socket.socket()
+s.connect(socket.getaddrinfo("10.0.2.2", 8080)[0][-1])
+```
+
+The network's answers come in real time, while the chip runs in the model's time: a run with a network belongs in **Real time**.
+
+## Limits
+
+- Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
+- Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, not each edge.
+- A run from a snapshot starts the chip from power-on.
+- The network takes no connections from outside: the chip connects, nothing connects to it.
+- MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.
+- **Open class** has no file to open for an MCU block: edit its `.mcu.json` and program in an editor of your own.

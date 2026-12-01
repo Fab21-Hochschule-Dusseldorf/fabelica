@@ -1,12 +1,16 @@
 // A user-mode network for an emulated device's Ethernet frames, as QEMU's "slirp" does:
 // the device is 10.0.2.15 (by DHCP) on 10.0.2.0/24, the gateway 10.0.2.2 is this host
 // (127.0.0.1), DNS at 10.0.2.3 uses the host's resolver. TCP and UDP the device opens are
-// carried on host sockets (NAT); ICMP echo to the gateway is answered.
+// carried on host sockets (NAT); ICMP echo to the gateway is answered. Multicast, broadcast and
+// the rest of 10.0.2.0/24 stay inside: they reach no network of the host's.
 //   const net = new VNet((frame) => device.receiveFrame(frame)); device.network = net;
-// Frames to the device come when host sockets have data, from Node's event loop: whoever
-// runs the emulator must let the loop run (no endless synchronous stepping).
-// ponytail: TCP for a lossless virtual link: no retransmission, no window scaling, no
-// inbound connections (port forwarding) yet; IPv4 only.
+// Frames to the device come when host sockets have data or a timer fires, from Node's event
+// loop: whoever runs the emulator must let the loop run (no endless synchronous stepping).
+// The link to the device loses frames (its driver's queues are short): TCP resends what the
+// device has not acknowledged, on a timer in real time and after three duplicate ACKs.
+// A frame that makes no sense is dropped, never thrown on: an exception would end the emulator.
+// ponytail: no window scaling, no inbound connections (port forwarding), no IP fragments
+// (dropped either way), IPv4 only.
 'use strict';
 const net = require('net');
 const dgram = require('dgram');
@@ -18,6 +22,14 @@ const GW_MAC = Buffer.from([0x52, 0x55, 0x0a, 0x00, 0x02, 0x02]);
 const BCAST_MAC = Buffer.alloc(6, 0xff);
 const MSS = 1460;
 const WINDOW = 65535;
+// host data waiting for the device: above this the host socket is paused
+const HIGH_WATER = 64 * 1024;
+// retransmission timeout (real time, ms): first, at most, and the tries before a connection is reset
+const RTO = 300;
+const RTO_MAX = 8000;
+const TRIES = 10;
+// a UDP mapping nobody has used for this long is closed (ms)
+const UDP_IDLE = 60000;
 
 function sum16(buf, acc = 0) {
   for (let i = 0; i + 1 < buf.length; i += 2) acc += buf.readUInt16BE(i);
@@ -29,6 +41,9 @@ function fold(acc) {
   return ~acc & 0xffff;
 }
 const ipStr = (b) => Array.from(b).join('.');
+// an address the device may reach outside: the gateway, or one beyond 10.0.2.0/24 that is
+// neither multicast nor broadcast
+const outside = (dst) => dst.equals(NET.gateway) || (dst[0] < 224 && !(dst[0] === 10 && dst[1] === 0 && dst[2] === 2) && dst[0] !== 0);
 
 class VNet {
   constructor(toDevice, opts = {}) {
@@ -36,23 +51,29 @@ class VNet {
     this.log = opts.log || (() => {});
     this.deviceMac = null;
     this.tcp = new Map(); // "sport:dst:dport" -> connection
-    this.udp = new Map(); // "sport" -> host socket
+    this.udp = new Map(); // "sport" -> { sock, used }
     this.ipId = 1;
+    this.sweep = setInterval(() => this.udpSweep(), UDP_IDLE / 4);
+    this.sweep.unref();
   }
 
   // ---- frames from the device
   onFrame(frame) {
-    const f = Buffer.from(frame);
-    if (f.length < 14) return;
-    const type = f.readUInt16BE(12);
-    this.deviceMac = f.subarray(6, 12);
-    if (type === 0x0806) this.arp(f);
-    else if (type === 0x0800) this.ipv4(f.subarray(14));
+    try {
+      const f = Buffer.from(frame);
+      if (f.length < 14) return;
+      const type = f.readUInt16BE(12);
+      this.deviceMac = f.subarray(6, 12);
+      if (type === 0x0806) this.arp(f);
+      else if (type === 0x0800) this.ipv4(f.subarray(14));
+    } catch (e) {
+      this.log(`dropped a frame: ${e.message}`);
+    }
   }
 
   arp(f) {
     const a = f.subarray(14);
-    if (a.readUInt16BE(6) !== 1) return; // request
+    if (a.length < 28 || a.readUInt16BE(6) !== 1) return; // request
     const target = a.subarray(24, 28);
     if (!target.equals(NET.gateway) && !target.equals(NET.dns)) return;
     const r = Buffer.alloc(28);
@@ -65,11 +86,14 @@ class VNet {
   }
 
   ipv4(p) {
+    if (p.length < 20 || p[0] >> 4 !== 4) return;
     const ihl = (p[0] & 0x0f) * 4;
     const len = Math.min(p.readUInt16BE(2), p.length);
+    if (ihl < 20 || len < ihl) return;
+    if (p.readUInt16BE(6) & 0x3fff) return; // a fragment (more to come, or an offset)
     const proto = p[9];
-    const src = p.subarray(12, 16);
-    const dst = p.subarray(16, 20);
+    const src = Buffer.from(p.subarray(12, 16));
+    const dst = Buffer.from(p.subarray(16, 20));
     const body = p.subarray(ihl, len);
     if (proto === 17) this.udpIn(src, dst, body);
     else if (proto === 6) this.tcpIn(src, dst, body);
@@ -111,7 +135,7 @@ class VNet {
 
   // ---- ICMP: echo replies for the gateway and DNS addresses
   icmpIn(src, dst, body) {
-    if (body[0] !== 8 || !(dst.equals(NET.gateway) || dst.equals(NET.dns))) return;
+    if (body.length < 8 || body[0] !== 8 || !(dst.equals(NET.gateway) || dst.equals(NET.dns))) return;
     const r = Buffer.from(body);
     r[0] = 0;
     r.writeUInt16BE(0, 2);
@@ -121,22 +145,38 @@ class VNet {
 
   // ---- UDP: DHCP, DNS, and NAT
   udpIn(src, dst, u) {
+    if (u.length < 8) return;
     const sport = u.readUInt16BE(0);
     const dport = u.readUInt16BE(2);
-    const data = u.subarray(8, u.readUInt16BE(4));
+    const data = u.subarray(8, Math.max(8, Math.min(u.readUInt16BE(4), u.length)));
     if (dport === 67) return this.dhcp(data);
     if (dport === 53 && dst.equals(NET.dns)) return this.dnsQuery(sport, data);
-    let s = this.udp.get(sport);
-    if (!s) {
-      s = dgram.createSocket('udp4');
-      s.on('message', (msg, rinfo) => {
+    if (!dport || !outside(dst)) return; // (mDNS, SSDP, a broadcast: not onto the host's LAN)
+    let m = this.udp.get(sport);
+    if (!m) {
+      const sock = dgram.createSocket('udp4');
+      sock.on('message', (msg, rinfo) => {
+        m.used = Date.now();
         const from = rinfo.address === '127.0.0.1' ? NET.gateway : ip(rinfo.address);
-        this.sendUdp(from, rinfo.port, sport, msg);
+        // (no IP fragments to the device: a datagram longer than one Ethernet frame is dropped)
+        if (msg.length <= 1472) this.sendUdp(from, rinfo.port, sport, msg);
       });
-      s.on('error', () => {});
-      this.udp.set(sport, s);
+      sock.on('error', () => {});
+      m = { sock, used: Date.now() };
+      this.udp.set(sport, m);
     }
-    s.send(data, dport, dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst));
+    m.used = Date.now();
+    m.sock.send(data, dport, dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst), () => {});
+  }
+
+  udpSweep() {
+    const now = Date.now();
+    for (const [port, m] of this.udp) {
+      if (now - m.used > UDP_IDLE) {
+        m.sock.close();
+        this.udp.delete(port);
+      }
+    }
   }
 
   sendUdp(from, fport, dport, data, dstIp = NET.device, dstMac) {
@@ -152,7 +192,7 @@ class VNet {
   dhcp(b) {
     if (b.length < 240 || b[0] !== 1) return;
     let type = 0;
-    for (let i = 240; i < b.length && b[i] !== 255; i += 2 + b[i + 1]) if (b[i] === 53) type = b[i + 2];
+    for (let i = 240; i + 1 < b.length && b[i] !== 255; i += b[i] === 0 ? 1 : 2 + b[i + 1]) if (b[i] === 53 && i + 2 < b.length) type = b[i + 2];
     const reply = type === 1 ? 2 : type === 3 ? 5 : 0; // DISCOVER -> OFFER, REQUEST -> ACK
     if (!reply) return;
     const r = Buffer.alloc(300);
@@ -172,12 +212,16 @@ class VNet {
   }
 
   dnsQuery(sport, q) {
+    if (q.length < 17) return;
     let i = 12;
     const labels = [];
+    // (a name of plain labels: a compression pointer or a label past the end is no question here)
     while (i < q.length && q[i]) {
-      labels.push(q.subarray(i + 1, i + 1 + q[i]).toString());
+      if (q[i] > 63 || i + 1 + q[i] >= q.length) return;
+      labels.push(q.subarray(i + 1, i + 1 + q[i]).toString('latin1'));
       i += 1 + q[i];
     }
+    if (i + 5 > q.length) return;
     const qtype = q.readUInt16BE(i + 1);
     const question = q.subarray(12, i + 5);
     const name = labels.join('.');
@@ -202,14 +246,31 @@ class VNet {
     };
     if (qtype !== 1) return answer(false); // A records only: none otherwise, not an error
     if (name === 'host.fabelica' || name === 'localhost') return answer(NET.gateway);
-    dns.lookup(name, { family: 4 }, (err, address) => {
-      this.log(`dns: ${name} -> ${err ? 'none' : address}`);
-      answer(err ? null : address === '127.0.0.1' ? NET.gateway : ip(address));
-    });
+    if (!name || /[\0-\x20]/.test(name)) return answer(null);
+    const found = (err, address) => {
+      this.log(`dns: ${name} -> ${err || !address ? 'none' : address}`);
+      if (err || typeof address !== 'string') return answer(null);
+      answer(address === '127.0.0.1' ? NET.gateway : ip(address));
+    };
+    try {
+      dns.lookup(name, { family: 4 }, (err, address) => {
+        try {
+          found(err, address);
+        } catch (e) {
+          this.log(`dns: ${name}: ${e.message}`);
+        }
+      });
+    } catch (e) {
+      found(e);
+    }
   }
 
   // ---- TCP: connections the device opens, ended on host sockets
+  // A connection: `iss` our initial sequence number; `una` the oldest byte the device has not
+  // acknowledged; `out` the host's bytes from `una` on (sent or not); `sent` how many of them
+  // are sent; `fin` the host has ended (a FIN to send after `out`), `finSent` it is sent.
   tcpIn(src, dst, t) {
+    if (t.length < 20) return;
     const sport = t.readUInt16BE(0);
     const dport = t.readUInt16BE(2);
     const seq = t.readUInt32BE(4);
@@ -217,96 +278,182 @@ class VNet {
     const off = (t[12] >> 4) * 4;
     const flags = t[13];
     const win = t.readUInt16BE(14);
+    if (off < 20 || off > t.length) return;
     const data = t.subarray(off);
     const key = `${sport}:${ipStr(dst)}:${dport}`;
     let c = this.tcp.get(key);
     if (flags & 0x04) { // RST
-      if (c) this.tcpClose(c, true);
+      if (c) this.tcpClose(c);
       return;
     }
     if (flags & 0x02 && !(flags & 0x10)) { // SYN
-      if (c) return; // a retransmitted SYN while the host connects
+      if (c && seq === ((c.rcvNxt - 1) >>> 0)) { // the same SYN again: our SYN-ACK was lost
+        if (c.open && c.una === c.iss) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
+        return;
+      }
+      if (c) this.tcpClose(c); // (a new connection on the same ports: the device rebooted, say)
+      if (!dport || !outside(dst)) return this.tcpRst(dst, t, data.length, flags);
       let mss = 536;
       for (let i = 20; i < off; ) {
         if (t[i] === 0) break;
         if (t[i] === 1) { i++; continue; }
-        if (t[i] === 2) mss = t.readUInt16BE(i + 2);
-        i += t[i + 1] || 1;
+        if (i + 1 >= off || t[i + 1] < 2) break;
+        if (t[i] === 2 && t[i + 1] === 4 && i + 4 <= off) mss = t.readUInt16BE(i + 2);
+        i += t[i + 1];
       }
-      c = { key, sport, dport, dst: Buffer.from(dst), rcvNxt: (seq + 1) >>> 0, iss: (Math.random() * 2 ** 32) >>> 0,
-            sndNxt: 0, sndUna: 0, win, mss: Math.min(mss, MSS), pending: Buffer.alloc(0), hostEnded: false, finSent: false,
-            deviceFin: false, sock: null, open: false };
-      c.sndNxt = c.sndUna = (c.iss + 1) >>> 0;
+      c = { key, sport, dport, dst, rcvNxt: (seq + 1) >>> 0, iss: (Math.random() * 2 ** 32) >>> 0, una: 0, out: Buffer.alloc(0),
+            sent: 0, win, mss: Math.max(64, Math.min(mss, MSS)), fin: false, finSent: false, deviceFin: false, sock: null, open: false,
+            timer: null, rto: RTO, tries: 0, dupAcks: 0, paused: false };
+      c.una = c.iss;
       this.tcp.set(key, c);
       const host = dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst);
-      c.sock = net.connect({ host, port: dport }, () => {
+      // (half-open: the host's FIN does not stop what the device still sends)
+      c.sock = net.connect({ host, port: dport, allowHalfOpen: true }, () => {
         c.open = true;
         this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true); // SYN+ACK
+        this.tcpArm(c);
         this.log(`tcp: ${key} open`);
       });
       c.sock.on('data', (d) => {
-        c.pending = Buffer.concat([c.pending, d]);
+        c.out = Buffer.concat([c.out, d]);
+        if (c.out.length > HIGH_WATER && !c.paused) (c.paused = true), c.sock.pause();
         this.tcpPump(c);
       });
       c.sock.on('end', () => {
-        c.hostEnded = true;
+        c.fin = true;
         this.tcpPump(c);
       });
       c.sock.on('error', () => {
-        if (!c.open) this.tcpSend(c, 0, 0x14, Buffer.alloc(0), false, (seq + 1) >>> 0); // RST+ACK: refused
-        this.tcpClose(c, false);
+        if (this.tcp.get(key) !== c) return;
+        // refused: RST+ACK to the SYN; reset once open: RST to the device, which else waits
+        if (!c.open) this.tcpSend(c, 0, 0x14, Buffer.alloc(0), false, c.rcvNxt);
+        else this.tcpSend(c, (c.una + c.sent) >>> 0, 0x14, Buffer.alloc(0));
+        this.tcpClose(c);
       });
       return;
     }
-    if (!c) {
-      if (!(flags & 0x04)) this.tcpRst(src, dst, t, data.length, flags);
+    if (!c) return this.tcpRst(dst, t, data.length, flags);
+    if (flags & 0x10) this.tcpAck(c, ack, win, data.length === 0 && !(flags & 0x01));
+    // data or FIN from the device, at rcvNxt (also what of a resent segment is new)
+    const skip = (c.rcvNxt - seq) | 0;
+    if (skip >= 0 && skip <= data.length) {
+      const fresh = data.subarray(skip);
+      if (fresh.length && !c.deviceFin) {
+        c.sock.write(Buffer.from(fresh));
+        c.rcvNxt = (c.rcvNxt + fresh.length) >>> 0;
+      }
+      if (flags & 0x01 && !c.deviceFin) {
+        c.rcvNxt = (c.rcvNxt + 1) >>> 0;
+        c.deviceFin = true;
+        c.sock.end();
+      }
+    }
+    // (an ACK for whatever the device sent: data, a FIN, one out of order or again, or a
+    // keepalive probe, seq rcvNxt - 1)
+    if (data.length || flags & 0x01 || seq !== c.rcvNxt) this.tcpSend(c, (c.una + c.sent + (c.finSent ? 1 : 0)) >>> 0, 0x10, Buffer.alloc(0));
+    this.tcpPump(c);
+    this.tcpDone(c);
+  }
+
+  // what the device acknowledges: the SYN, data, the FIN; three duplicate ACKs resend at once
+  tcpAck(c, ack, win, bare) {
+    const update = win !== c.win; // (a window update: no duplicate ACK)
+    c.win = win;
+    if (!c.open) return;
+    if (c.una === c.iss) { // the SYN-ACK
+      if (ack !== ((c.iss + 1) >>> 0)) return;
+      c.una = ack;
+      c.rto = RTO;
+      c.tries = 0;
+      this.tcpRearm(c);
       return;
     }
-    if (flags & 0x10) { // ACK
-      if (((ack - c.sndUna) | 0) > 0 && ((c.sndNxt - ack) | 0) >= 0) {
-        const acked = (ack - c.sndUna) | 0;
-        c.sndUna = ack >>> 0;
-        if (c.finSent && ack === c.sndNxt && c.deviceFin) this.tcpClose(c, false);
-        void acked;
-      }
-      c.win = win;
+    const acked = (ack - c.una) | 0;
+    const inFlight = c.sent + (c.finSent ? 1 : 0);
+    if (acked > 0 && acked <= inFlight) {
+      const bytes = Math.min(acked, c.sent);
+      c.out = c.out.subarray(bytes);
+      c.sent -= bytes;
+      c.una = (c.una + acked) >>> 0;
+      if (acked > bytes) c.finAcked = true;
+      c.rto = RTO;
+      c.tries = 0;
+      c.dupAcks = 0;
+      if (c.paused && c.out.length < HIGH_WATER / 4) (c.paused = false), c.sock.resume();
+      this.tcpRearm(c);
+    } else if (acked === 0 && bare && !update && inFlight && ++c.dupAcks === 3) {
+      this.tcpResend(c);
     }
-    if (data.length || flags & 0x01) {
-      if (seq === c.rcvNxt) {
-        if (data.length) {
-          c.sock.write(Buffer.from(data));
-          c.rcvNxt = (c.rcvNxt + data.length) >>> 0;
-        }
-        if (flags & 0x01) { // FIN
-          c.rcvNxt = (c.rcvNxt + 1) >>> 0;
-          c.deviceFin = true;
-          c.sock.end();
-        }
-      }
-      this.tcpSend(c, c.sndNxt, 0x10, Buffer.alloc(0)); // ACK (again, for one out of order)
-      if (c.deviceFin && c.finSent && c.sndUna === c.sndNxt) this.tcpClose(c, false);
-    }
-    this.tcpPump(c);
   }
 
   // host data to the device, within its window; then FIN once the host has ended
   tcpPump(c) {
-    if (!c.open) return;
-    while (c.pending.length) {
-      const inFlight = (c.sndNxt - c.sndUna) >>> 0;
-      const room = c.win - inFlight;
-      if (room <= 0) return;
-      const n = Math.min(room, c.mss, c.pending.length);
-      const chunk = c.pending.subarray(0, n);
-      c.pending = c.pending.subarray(n);
-      this.tcpSend(c, c.sndNxt, 0x18, chunk); // PSH+ACK
-      c.sndNxt = (c.sndNxt + n) >>> 0;
+    if (!c.open || c.una === c.iss) return; // (data after the SYN-ACK is acknowledged)
+    while (c.sent < c.out.length) {
+      const room = c.win - c.sent;
+      if (room <= 0) break;
+      const n = Math.min(room, c.mss, c.out.length - c.sent);
+      this.tcpSend(c, (c.una + c.sent) >>> 0, 0x18, c.out.subarray(c.sent, c.sent + n)); // PSH+ACK
+      c.sent += n;
     }
-    if (c.hostEnded && !c.finSent) {
-      this.tcpSend(c, c.sndNxt, 0x11, Buffer.alloc(0)); // FIN+ACK
-      c.sndNxt = (c.sndNxt + 1) >>> 0;
+    if (c.fin && !c.finSent && c.sent === c.out.length) {
+      this.tcpSend(c, (c.una + c.sent) >>> 0, 0x11, Buffer.alloc(0)); // FIN+ACK
       c.finSent = true;
     }
+    this.tcpArm(c);
+  }
+
+  // the retransmission timer: running while something sent is not acknowledged, or data waits
+  // for the device's window to open (then it asks the device for its window again: a keepalive's
+  // segment, seq una - 1, which the device answers with an ACK; its window update may be lost)
+  tcpArm(c) {
+    const inFlight = c.una === c.iss || c.sent > 0 || (c.finSent && !c.finAcked);
+    const waiting = c.open && (inFlight || c.sent < c.out.length || (c.fin && !c.finSent));
+    if (!waiting) {
+      clearTimeout(c.timer);
+      c.timer = null;
+      return;
+    }
+    if (c.timer) return;
+    c.timer = setTimeout(() => {
+      c.timer = null;
+      if (this.tcp.get(c.key) !== c) return;
+      if (!inFlight) {
+        this.tcpSend(c, (c.una - 1) >>> 0, 0x10, Buffer.alloc(0));
+        c.rto = Math.min(c.rto * 2, RTO_MAX);
+        return this.tcpArm(c);
+      }
+      if (++c.tries > TRIES) {
+        this.tcpSend(c, (c.una + c.sent) >>> 0, 0x14, Buffer.alloc(0)); // given up: RST
+        return this.tcpClose(c);
+      }
+      c.rto = Math.min(c.rto * 2, RTO_MAX);
+      this.tcpResend(c);
+    }, c.rto);
+    c.timer.unref();
+  }
+
+  // the timer anew, from now: something was acknowledged
+  tcpRearm(c) {
+    clearTimeout(c.timer);
+    c.timer = null;
+    this.tcpArm(c);
+  }
+
+  // everything not acknowledged sent again, from `una`
+  tcpResend(c) {
+    clearTimeout(c.timer);
+    c.timer = null;
+    c.dupAcks = 0;
+    if (c.una === c.iss) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
+    c.sent = 0;
+    if (!c.finAcked) c.finSent = false;
+    this.tcpPump(c);
+  }
+
+  // both sides ended, all acknowledged: gone
+  tcpDone(c) {
+    if (c.deviceFin && c.finAcked && this.tcp.get(c.key) === c) this.tcpClose(c);
   }
 
   tcpSend(c, seq, flags, data, synOpts = false, ackOverride) {
@@ -329,22 +476,26 @@ class VNet {
     this.sendIp(c.dst, NET.device, 6, t);
   }
 
-  tcpRst(src, dst, t, len, flags) {
-    const c = { dport: t.readUInt16BE(2), sport: t.readUInt16BE(0), dst: Buffer.from(dst), rcvNxt: 0 };
+  // a segment for no connection: RST (to a SYN: RST+ACK of it)
+  tcpRst(dst, t, len, flags) {
+    const c = { dport: t.readUInt16BE(2), sport: t.readUInt16BE(0), dst, rcvNxt: 0 };
     const seq = flags & 0x10 ? t.readUInt32BE(8) : 0;
     const ackNo = (t.readUInt32BE(4) + len + (flags & 0x03 ? 1 : 0)) >>> 0;
     this.tcpSend(c, seq, 0x14, Buffer.alloc(0), false, ackNo);
   }
 
-  tcpClose(c, destroy) {
-    if (destroy || !c.sock.destroyed) c.sock.destroy();
-    this.tcp.delete(c.key);
+  tcpClose(c) {
+    clearTimeout(c.timer);
+    if (c.sock) c.sock.destroy();
+    if (this.tcp.get(c.key) === c) this.tcp.delete(c.key);
     this.log(`tcp: ${c.key} closed`);
   }
 
   close() {
-    for (const c of this.tcp.values()) c.sock.destroy();
-    for (const s of this.udp.values()) s.close();
+    clearInterval(this.sweep);
+    for (const c of this.tcp.values()) this.tcpClose(c);
+    for (const m of this.udp.values()) m.sock.close();
+    this.udp.clear();
   }
 }
 

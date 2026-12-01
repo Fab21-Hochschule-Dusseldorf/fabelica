@@ -337,9 +337,15 @@ mark the parts they name. Open fluid ports are warnings.
    the model as a SPICE block is (the same stub, `spice__` signals and exchange). An input is the
    voltage on its pin, held over the step (ADC pins GP26-GP29 converted, others a logic level),
    an output its pin's mean voltage over the step. The RP2350's Arm core runs in rp2350js (with
-   fabelica-uC's fixes: its double coprocessor, FP context, `blx lr`, UMAAL, the QSPI flash's
-   command framing, ...) in a node process of its own (`FABELICA_RP2350JS`, `FABELICA_NODE`);
-   UART0 and the program's prints go to stderr. While both cores sleep (WFI/WFE, no PIO running)
+   fabelica's fixes, `scripts/rp2350js.patch`: its double coprocessor, FP context, `blx lr`,
+   UMAAL, the QSPI flash's command framing, ...), bundled into the app as `rp2350js.cjs` by
+   `scripts/rp2350js.sh`, in a node process of its own: the computer's Node.js 18 or later, else
+   Node.js 26 LTS downloaded once into the app's data folder (`FABELICA_NODE` names one;
+   `FABELICA_RP2350JS` a built rp2350js checkout to try instead). A block that names no firmware
+   runs MicroPython 1.29.0's official build (the Pico 2 W's with a network), downloaded so too;
+   each download is held against its SHA-256 in `mcu_block.rs` (`mcu_downloads_are_the_published_ones`).
+   UART0, the program's prints and its errors go to the run's log (`Tick::log`, the first 5000
+   lines); a firmware for another chip (a Pico's RP2040 UF2) is said before the run. While both cores sleep (WFI/WFE, no PIO running)
    the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),

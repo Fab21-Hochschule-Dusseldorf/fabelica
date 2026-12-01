@@ -2982,7 +2982,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running fabelica")
         // (an APC process started from a window ends with fabelica)
-        .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop() });
+        // (what runs beside the app ends with it: the APC process, the MCU blocks' emulators)
+        .run(|_, e| if let tauri::RunEvent::Exit = e { apc_stop(); modelica::kill_chips(None) });
 }
 
 #[cfg(all(test, unix))]
