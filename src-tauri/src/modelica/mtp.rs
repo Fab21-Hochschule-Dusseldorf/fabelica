@@ -369,6 +369,20 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         Item::Sym { sym, attrs, extra, .. } => Some((attrs.get("InstName")?.clone(), sym.clone(), extra.concat())),
         _ => None,
     }).collect();
+    // (a start of its own, `Level_VAHLim(start = 1.9)`, of a connector there)
+    let own_start = |n: &str| items.iter().find_map(|it| match it {
+        Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|i| i == n) => {
+            let m = attrs.get("Modifiers")?;
+            top_level(m).into_iter().find_map(|(a, b)| match mod_parts(m[a..b].trim()) {
+                ("start", _, Some(v)) => Some(v.trim().to_string()),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    let own: Vec<(String, Option<String>)> = there.iter().map(|(n, ..)| (n.clone(), own_start(n))).collect();
+    // (the connectors there that take their block's start, having none of their own)
+    let mut give: Vec<(String, String)> = vec![];
     for it in items.iter_mut() {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
@@ -393,9 +407,17 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             placed += 1;
             // (what the POL writes and may start at its block's parameter: until the POL writes it, as the
             // block would have it; a connector of the diagram's own too)
+            // (a connector there: its own start if it has one, else it is given the block's)
             let start = match a.start.filter(|_| a.kind != Read) {
                 Some(p) => {
-                    let v = pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?;
+                    let mine = own.iter().find(|(o, _)| *o == n);
+                    let v = match mine.and_then(|(_, s)| s.clone()) {
+                        Some(v) => v,
+                        None => pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?,
+                    };
+                    if mine.is_some_and(|(_, s)| s.is_none()) {
+                        give.push((n.clone(), v.clone()));
+                    }
                     l.starts.push((a.name, v.clone()));
                     format!("(start = {v})")
                 }
@@ -425,6 +447,13 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         }
         attrs.insert("Modifiers".into(), mods.join(", "));
         lifted.push(l);
+    }
+    for it in items.iter_mut() {
+        let Item::Sym { attrs, .. } = it else { continue };
+        if let Some((_, v)) = attrs.get("InstName").and_then(|i| give.iter().find(|(n, _)| n == i)) {
+            let m = attrs.get("Modifiers").cloned().unwrap_or_default();
+            attrs.insert("Modifiers".into(), if m.trim().is_empty() { format!("start = {v}") } else { format!("{m}, start = {v}") });
+        }
     }
     if lifted.is_empty() {
         return Ok((text.to_string(), lifted));
