@@ -10,9 +10,11 @@
 // to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
 // (an error ends it with one line, its message and where: fabelica's log shows its last words)
+// (what the chip said before it, written out first and at once: process.exit drops what waits)
+let said = [];
 process.on('uncaughtException', (e) => {
   const where = String((e && e.stack) || '').split('\n').find((l) => /^\s+at /.test(l));
-  console.error(`${(e && e.message) || e}${where ? ` (${where.trim()})` : ''}`);
+  require('fs').writeSync(2, Buffer.concat([Buffer.from(said), Buffer.from(`\n${(e && e.message) || e}${where ? ` (${where.trim()})` : ''}\n`)]));
   process.exit(1);
 });
 if (Number(process.versions.node.split('.')[0]) < 18) {
@@ -29,8 +31,8 @@ const ins = pins(insArg);
 const outs = pins(outsArg);
 const mcu = new RP2350({ coreArch: 'arm', loadFirmware: fw });
 mcu.logger.currentLogLevel = 3;
-// what the chip says, as its bytes (UTF-8 as a program prints it): collected, written once a step
-let said = [];
+// what the chip says, as its bytes (UTF-8 as a program prints it): collected in `said`, written
+// once a step
 const flush = (then) => {
   const b = Buffer.from(said);
   said = [];
@@ -38,10 +40,13 @@ const flush = (then) => {
   else if (then) then();
 };
 mcu.uart[0].onByte = (b) => said.push(b);
+// (its TCP timeouts on the chip's clock: ticked after each step)
+let vnet = null;
 if (args[5] === 'nat') {
   const { VNet } = require('./mcu_net.js');
   mcu.cyw43.fakeDhcp = false;
-  mcu.cyw43.network = new VNet((frame) => mcu.cyw43.receiveFrame(frame));
+  vnet = new VNet((frame) => mcu.cyw43.receiveFrame(frame), { now: () => mcu.clock.nanos / 1e6 });
+  mcu.cyw43.network = vnet;
 }
 // Both cores asleep (WFI/WFE), no PIO running: nothing happens before the clock's next alarm
 // (or an input, which comes at a step's start), so the chip jumps there, at most to the step's
@@ -58,8 +63,8 @@ const idleSkip = (until) => {
   mcu.stepThings(cycles);
   return true;
 };
-// The chip's USB port, with a host on it: what the chip sends there is said too (a C firmware's
-// stdio over USB, MicroPython's REPL). Bytes for it are fed as its FIFO has room (a host waits so).
+// The chip's USB port, with a host on it: what the chip sends there is said too (MicroPython's
+// REPL; a pico-sdk firmware's stdio over USB does not enumerate in rp2350js yet). Bytes for it are fed as its FIFO has room (a host waits so).
 const cdc = new USBCDC(mcu.usbCtrl);
 let pending = [];
 let head = 0;
@@ -138,8 +143,9 @@ require('readline')
     const target = Number(w[1]);
     while (mcu.clock.nanos < target) {
       if (!idleSkip(target)) mcu.step();
-      if (pending.length) pump();
+      if (head < pending.length) pump();
     }
+    if (vnet) vnet.tick();
     if (!ran && mcu.clock.nanos > 2e9) {
       ran = true; // (said once)
       said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));

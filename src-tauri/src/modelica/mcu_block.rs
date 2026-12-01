@@ -62,7 +62,17 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         Ok(_) => (errors.push(format!("{file} is to be a JSON object, {{\"in\": [...], ...}}")), serde_json::json!({})).1,
         Err(e) => (errors.push(format!("{file}: {e}")), serde_json::json!({})).1,
     };
-    // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once)
+    // (keys it does not know, values of the wrong kind: said, not taken as their defaults)
+    for (k, val) in v.as_object().into_iter().flatten() {
+        match k.as_str() {
+            "in" | "out" => {}
+            "chip" | "firmware" | "main" | "network" if val.is_string() => {}
+            "chip" | "firmware" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (in, out, firmware, main, network, chip)")),
+        }
+    }
+    // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
+    // or an output)
     let mut seen = std::collections::HashSet::new();
     let mut pins = |k: &str| -> Vec<u32> {
         let list = match v.get(k) {
@@ -75,7 +85,12 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             if n.is_none() {
                 errors.push(format!("{file}: {p} is no pin of the RP2350 (GP0 to GP29)"));
             }
-            n.filter(|n| seen.insert(*n))
+            let n = n?;
+            if !seen.insert(n) {
+                errors.push(format!("{file}: GP{n} is listed twice"));
+                return None;
+            }
+            Some(n)
         }).collect()
     };
     let (ins, outs) = (pins("in"), pins("out"));
@@ -99,11 +114,10 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     })
 }
 
-/// What a block needs before its chip can start, checked before a run before it is stopped: its
-/// `.mcu.json` read, its chip one there is, its firmware there and for the RP2350's Arm cores
-/// (MicroPython's downloaded if it names none, `downloading` said first), its program there. Its
-/// firmware's file.
-pub(super) fn check(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+/// What a block needs before its chip can start, all that needs no download: its `.mcu.json`
+/// read, its chip one there is, its network one there is, its program there, a firmware it names
+/// there and for the RP2350's Arm cores. Checked before a run before it is stopped.
+pub(super) fn check(inst: &str, m: &McuSpec) -> Result<(), String> {
     let fail = |e: String| Err(format!("MCU block {inst}: {e}"));
     if let Some(e) = &m.error {
         return fail(e.clone());
@@ -117,17 +131,24 @@ pub(super) fn check(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<s
     if let Some(s) = m.script.as_ref().filter(|s| !s.is_file()) {
         return fail(format!("no program {}", s.display()));
     }
-    let firmware = match &m.firmware {
-        Some(f) => f.clone(),
-        None => micropython(m.network.is_some(), downloading).or_else(fail)?,
-    };
-    if !firmware.is_file() {
-        return fail(format!("no firmware {}", firmware.display()));
+    if let Some(f) = &m.firmware {
+        if !f.is_file() {
+            return fail(format!("no firmware {}", f.display()));
+        }
+        if let Some(e) = firmware_fault(f) {
+            return fail(format!("{}: {e}", f.display()));
+        }
     }
-    if let Some(e) = firmware_fault(&firmware) {
-        return fail(format!("{}: {e}", firmware.display()));
+    Ok(())
+}
+
+/// The firmware a block runs ([`check`]ed): the one it names, else MicroPython's, downloaded if
+/// it is not there yet (`downloading` said first).
+pub(super) fn firmware(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    match &m.firmware {
+        Some(f) => Ok(f.clone()),
+        None => micropython(m.network.is_some(), downloading).map_err(|e| format!("MCU block {inst}: {e}")),
     }
-    Ok(firmware)
 }
 
 /// The chips' emulators under way, each by its run: a run given up, or fabelica's end, ends
@@ -136,9 +157,16 @@ static CHIPS: Mutex<Vec<(u64, Arc<Mutex<std::process::Child>>)>> = Mutex::new(Ve
 
 /// Ends the chips' emulators of run `run` (None: all of them).
 pub fn kill_chips(run: Option<u64>) {
-    for (_, c) in CHIPS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(r, _)| run.is_none_or(|run| *r == run)) {
-        _ = c.lock().unwrap_or_else(|e| e.into_inner()).kill();
-    }
+    // (ended and waited for, and forgotten: a run thread left stuck in its solver keeps no zombie)
+    CHIPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(r, c)| {
+        if run.is_some_and(|run| *r != run) {
+            return true;
+        }
+        let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+        _ = c.kill();
+        _ = c.wait();
+        false
+    });
 }
 
 /// A running MCU block: its emulator's process, killed with it.
@@ -181,6 +209,7 @@ pub(super) fn firmware_fault(fw: &std::path::Path) -> Option<String> {
             }
         }
         Some("hex") => (!String::from_utf8_lossy(&data).trim_start().starts_with(':')).then(|| "not an Intel HEX file".into()),
+        Some(x) if x.eq_ignore_ascii_case("uf2") || x.eq_ignore_ascii_case("hex") => Some(format!("its name is to end in .{} (lower case)", x.to_ascii_lowercase())),
         _ => Some("a firmware is a .uf2 or a .hex file".into()),
     }
 }
@@ -225,6 +254,10 @@ pub(super) fn node(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String>
     let (_, _, file, sum) = NODE_BUILDS.iter().find(|b| b.0 == std::env::consts::OS && b.1 == std::env::consts::ARCH)
         .ok_or_else(|| format!("an MCU block's emulator needs Node.js 18 or later, and nodejs.org has no build for this computer ({} {}): name one in FABELICA_NODE", std::env::consts::OS, std::env::consts::ARCH))?;
     let ours = app_data().join(format!("node-{NODE_VERSION}")).join(NODE_EXE);
+    // (one that does not run, cut short by a power cut or emptied by a virus scanner: fetched again)
+    if ours.is_file() && !usable(&ours) {
+        _ = std::fs::remove_file(&ours);
+    }
     fetched(&format!("https://nodejs.org/dist/{NODE_VERSION}/{file}"), sum, &ours, downloading)
         .map_err(|e| format!("an MCU block's emulator needs Node.js 18 or later; this computer has none of those, and its download failed ({e}): install it from nodejs.org, or name one in FABELICA_NODE"))?;
     Ok(ours)
@@ -235,23 +268,40 @@ pub(super) fn node(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String>
 pub(super) fn micropython(w: bool, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
     let (file, sum) = MICROPYTHON[w as usize];
     let ours = app_data().join("micropython").join(file);
+    if ours.is_file() && firmware_fault(&ours).is_some() {
+        _ = std::fs::remove_file(&ours);
+    }
     fetched(&format!("https://micropython.org/resources/firmware/{file}"), sum, &ours, downloading)
         .map_err(|e| format!("MicroPython's download failed ({e}): name a firmware in the block's .mcu.json (\"firmware\": \"{file}\" from micropython.org, beside it)"))?;
-    Ok(ours)
+    match firmware_fault(&ours) {
+        Some(e) => Err(format!("{}: {e}", ours.display())),
+        None => Ok(ours),
+    }
 }
 
 /// `to`, downloaded from `url` if it is not there yet (`downloading` said first) and installed if
 /// its SHA-256 is `sum` (an archive: its `bin/node`). One download at a time: blocks of two
 /// windows' runs wait for the one.
 pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &dyn Fn()) -> Result<(), String> {
+    if to.is_file() {
+        return Ok(());
+    }
+    downloading(); // (said before waiting for another window's download of it)
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if to.is_file() {
         return Ok(());
     }
-    downloading();
+    // (what a download that died left there, a day old: not another fabelica's under way)
+    for e in to.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let stale = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 86_400));
+        if stale && e.file_name().to_string_lossy().contains(".part") {
+            _ = std::fs::remove_file(e.path());
+        }
+    }
     let host = url.split('/').nth(2).unwrap_or(url).to_string();
-    let bytes = tauri::async_runtime::block_on(async {
+    // (given up after 15 minutes in all: a line that trickles holds no start for good)
+    let bytes = tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(900), async {
         let mut r = http()?.get(url).send().await.map_err(|e| format!("{host} is not reached: {e}"))?;
         if !r.status().is_success() {
             return Err(format!("{host} answered {}", r.status().as_u16()));
@@ -264,7 +314,7 @@ pub(super) fn fetched(url: &str, sum: &str, to: &std::path::Path, downloading: &
             bytes.extend_from_slice(&c);
         }
         Ok(bytes)
-    })?;
+    }).await.unwrap_or_else(|_| Err("it took longer than 15 minutes".into())) })?;
     install(&bytes, url.rsplit('/').next().unwrap_or(url), sum, to)
 }
 
@@ -294,8 +344,20 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
     } else {
         std::fs::write(&part, bytes).map_err(|e| e.to_string())
     };
-    // (another fabelica's download there meanwhile, its node.exe running: that one stays)
-    let done = written.and_then(|()| std::fs::rename(&part, to).or_else(|e| if to.is_file() { Ok(()) } else { Err(format!("{}: {e}", to.display())) }));
+    // (another fabelica's download there meanwhile, its node.exe running: that one stays; a
+    // virus scanner holding the new file a moment: tried again)
+    let rename = || {
+        for tries in 0.. {
+            match std::fs::rename(&part, to) {
+                Ok(()) => return Ok(()),
+                Err(_) if to.is_file() => return Ok(()),
+                Err(_) if tries < 10 => std::thread::sleep(std::time::Duration::from_millis(200)),
+                Err(e) => return Err(format!("{}: {e}", to.display())),
+            }
+        }
+        unreachable!()
+    };
+    let done = written.and_then(|()| rename());
     _ = std::fs::remove_file(&part);
     done
 }
@@ -376,10 +438,13 @@ impl McuStepper {
                 if let Some(r) = self.reader.take() {
                     _ = r.join();
                 }
-                let said = self.said();
-                Err(match said.len() {
+                // (its last lines in the error; those before them stay for the log)
+                let mut said = self.said();
+                let last = said.split_off(said.len().saturating_sub(12));
+                *self.said.lock().unwrap_or_else(|e| e.into_inner()) = said;
+                Err(match last.len() {
                     0 => "its emulator ended".into(),
-                    n => format!("its emulator ended: {}", said[n.saturating_sub(12)..].join("\n")),
+                    _ => format!("its emulator ended: {}", last.join("\n")),
                 })
             }
             Ok(_) => Ok(l.trim().to_string()),
@@ -411,14 +476,16 @@ impl Drop for McuStepper {
 /// What the emulator says on stderr, line by line as it comes, whatever its bytes (UTF-8, else
 /// as near as it goes): a line ends at \n, \r\n or a lone \r (a program's `print(x, end="\r")`);
 /// one that does not end is said at its end, or once it is 2000 bytes long.
-fn read_lines(from: impl std::io::Read, to: &Mutex<Vec<String>>) {
+pub(super) fn read_lines(from: impl std::io::Read, to: &Mutex<Vec<String>>) {
     let (mut line, mut cr) = (Vec::new(), false);
     let say = |line: &mut Vec<u8>| to.lock().unwrap_or_else(|e| e.into_inner()).push(String::from_utf8_lossy(&std::mem::take(line)).into_owned());
     let mut from = std::io::BufReader::new(from);
     loop {
         let buf = match from.fill_buf() {
-            Ok([]) | Err(_) => break,
+            Ok([]) => break,
             Ok(b) => b.to_vec(),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
         };
         from.consume(buf.len());
         for b in buf {
@@ -432,7 +499,14 @@ fn read_lines(from: impl std::io::Read, to: &Mutex<Vec<String>>) {
                     cr = false;
                     line.push(b);
                     if line.len() >= 2000 {
+                        // (cut where a character ends: one cut in two would be two U+FFFD)
+                        let cut = match std::str::from_utf8(&line) {
+                            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                            _ => line.len(),
+                        };
+                        let rest = line.split_off(cut);
                         say(&mut line);
+                        line = rest;
                     }
                 }
             }

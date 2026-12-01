@@ -1877,20 +1877,39 @@ fn mcu_downloads_are_the_published_ones() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// What a chip says comes line by line as printed: \r\n, \n and a lone \r (a progress line) end
+/// one; a very long one is cut where a character ends, not inside one.
+#[test]
+fn an_mcu_block_s_lines_are_read_as_printed() {
+    let long = "ä".repeat(1500); // (3000 bytes: cut at 2000, a character boundary)
+    let bytes = format!("eins\r\nzwei\ndrei\r\r\n{long}\nletzte ohne Ende");
+    let to = Mutex::new(vec![]);
+    mcu_block::read_lines(bytes.as_bytes(), &to);
+    let lines = to.into_inner().unwrap();
+    assert_eq!(&lines[..4], ["eins", "zwei", "drei", ""]);
+    assert_eq!(lines[4..6].concat(), long);
+    assert!(!lines[4].contains('\u{fffd}') && !lines[5].contains('\u{fffd}'));
+    assert_eq!(lines[6], "letzte ohne Ende");
+}
+
 /// A `.mcu.json` that cannot be read as it should is a block all the same, its error said when a
-/// run starts (not a class gone missing); pins are taken in any case, each once.
+/// run starts (not a class gone missing); pins are taken in any case; a pin listed twice, a key
+/// it does not know, a value of the wrong kind are said.
 #[test]
 fn an_mcu_block_s_description_is_checked() {
     let dir = std::env::temp_dir().join(format!("fabelica-mcu-json-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Ok.mcu.json"), r#"{"firmware": "x.uf2", "in": ["gp26", "GP26"], "out": ["Gp4"]}"#).unwrap();
+    std::fs::write(dir.join("Ok.mcu.json"), r#"{"firmware": "x.uf2", "in": ["gp26"], "out": ["Gp4"]}"#).unwrap();
     std::fs::write(dir.join("Pins.mcu.json"), r#"{"firmware": "x.uf2", "in": ["ADC0", "GP30"], "out": ["GP4"]}"#).unwrap();
     std::fs::write(dir.join("Broken.mcu.json"), r#"{"in": ["GP26"],"#).unwrap();
+    std::fs::write(dir.join("Slips.mcu.json"), r#"{"in": ["GP26"], "out": ["GP26"], "outs": ["GP4"], "network": true}"#).unwrap();
     let blocks = spice_blocks(Some(&dir));
     let get = |c: &str| blocks.iter().find(|b| b.class == c).unwrap_or_else(|| panic!("{c} missing"));
     assert_eq!((&get("Ok").ins, &get("Ok").outs, &get("Ok").mcu.as_ref().unwrap().error), (&vec!["GP26".to_string()], &vec!["GP4".to_string()], &None));
     let pins = get("Pins").mcu.as_ref().unwrap().error.clone().unwrap();
     assert!(pins.contains("\"ADC0\" is no pin") && pins.contains("\"GP30\" is no pin"), "{pins}");
+    let slips = get("Slips").mcu.as_ref().unwrap().error.clone().unwrap();
+    assert!(slips.contains("GP26 is listed twice") && slips.contains("\"outs\" is no key") && slips.contains("\"network\" is to be a text"), "{slips}");
     let broken = get("Broken").mcu.as_ref().unwrap();
     assert!(broken.error.as_deref().is_some_and(|e| e.starts_with("Broken.mcu.json: ")), "{:?}", broken.error);
     // (said at the start, before the model is compiled)

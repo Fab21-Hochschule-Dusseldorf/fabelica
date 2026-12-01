@@ -4,10 +4,13 @@
 // carried on host sockets (NAT); ICMP echo to the gateway is answered. Multicast, broadcast and
 // the rest of 10.0.2.0/24 stay inside: they reach no network of the host's.
 //   const net = new VNet((frame) => device.receiveFrame(frame)); device.network = net;
-// Frames to the device come when host sockets have data or a timer fires, from Node's event
-// loop: whoever runs the emulator must let the loop run (no endless synchronous stepping).
-// The link to the device loses frames (its driver's queues are short): TCP resends what the
-// device has not acknowledged, on a timer in real time and after three duplicate ACKs.
+// Frames to the device come when host sockets have data, from Node's event loop: whoever runs
+// the emulator must let the loop run (no endless synchronous stepping). The link to the device
+// loses frames (its driver's queues are short): TCP resends what the device has not
+// acknowledged, after its timeout and after three duplicate ACKs. The timeouts are the device's
+// time: `opts.now` (ms) is the emulator's clock, and whoever steps it calls `tick()` after a
+// step (a paused emulator resets no connection; one faster than real time waits as the device
+// would); without it, the real clock on a timer of its own.
 // A frame that makes no sense is dropped, never thrown on: an exception would end the emulator.
 // ponytail: no window scaling, no inbound connections (port forwarding), no IP fragments
 // (dropped either way), IPv4 only.
@@ -24,7 +27,7 @@ const MSS = 1460;
 const WINDOW = 65535;
 // host data waiting for the device: above this the host socket is paused
 const HIGH_WATER = 64 * 1024;
-// retransmission timeout (real time, ms): first, at most, and the tries before a connection is reset
+// retransmission timeout (the device's ms): first, at most, and the tries before a connection is reset
 const RTO = 300;
 const RTO_MAX = 8000;
 const TRIES = 10;
@@ -45,6 +48,10 @@ const ipStr = (b) => Array.from(b).join('.');
 // neither multicast nor broadcast
 const outside = (dst) => dst.equals(NET.gateway) || (dst[0] < 224 && !(dst[0] === 10 && dst[1] === 0 && dst[2] === 2) && dst[0] !== 0);
 
+// what of ours the device has not acknowledged (the SYN, data, the FIN), and the next sequence number
+const inFlight = (c) => (c.una === c.iss ? 1 : c.sent + (c.finSent && !c.finAcked ? 1 : 0));
+const sndNxt = (c) => (c.una + inFlight(c)) >>> 0;
+
 class VNet {
   constructor(toDevice, opts = {}) {
     this.toDevice = toDevice;
@@ -55,6 +62,22 @@ class VNet {
     this.ipId = 1;
     this.sweep = setInterval(() => this.udpSweep(), UDP_IDLE / 4);
     this.sweep.unref();
+    this.now = opts.now || (() => Date.now());
+    if (!opts.now) {
+      this.ticker = setInterval(() => this.tick(), 50);
+      this.ticker.unref();
+    }
+  }
+
+  // the connections' timeouts that are due by now
+  tick() {
+    const now = this.now();
+    for (const c of [...this.tcp.values()]) {
+      if (c.due !== null && now >= c.due) {
+        c.due = null;
+        this.tcpExpire(c);
+      }
+    }
   }
 
   // ---- frames from the device
@@ -287,11 +310,13 @@ class VNet {
       return;
     }
     if (flags & 0x02 && !(flags & 0x10)) { // SYN
-      if (c && seq === ((c.rcvNxt - 1) >>> 0)) { // the same SYN again: our SYN-ACK was lost
-        if (c.open && c.una === c.iss) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
+      // the same SYN again during the handshake: our SYN-ACK was lost (after it, the same port and
+      // ISN again are a new connection: the device rebooted, and MicroPython starts with the same)
+      if (c && c.una === c.iss && seq === ((c.rcvNxt - 1) >>> 0)) {
+        if (c.open) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
         return;
       }
-      if (c) this.tcpClose(c); // (a new connection on the same ports: the device rebooted, say)
+      if (c) this.tcpClose(c);
       if (!dport || !outside(dst)) return this.tcpRst(dst, t, data.length, flags);
       let mss = 536;
       for (let i = 20; i < off; ) {
@@ -303,7 +328,7 @@ class VNet {
       }
       c = { key, sport, dport, dst, rcvNxt: (seq + 1) >>> 0, iss: (Math.random() * 2 ** 32) >>> 0, una: 0, out: Buffer.alloc(0),
             sent: 0, win, mss: Math.max(64, Math.min(mss, MSS)), fin: false, finSent: false, deviceFin: false, sock: null, open: false,
-            timer: null, rto: RTO, tries: 0, dupAcks: 0, paused: false };
+            due: null, rto: RTO, tries: 0, dupAcks: 0, recover: null, paused: false, finAcked: false };
       c.una = c.iss;
       this.tcp.set(key, c);
       const host = dst.equals(NET.gateway) ? '127.0.0.1' : ipStr(dst);
@@ -327,13 +352,14 @@ class VNet {
         if (this.tcp.get(key) !== c) return;
         // refused: RST+ACK to the SYN; reset once open: RST to the device, which else waits
         if (!c.open) this.tcpSend(c, 0, 0x14, Buffer.alloc(0), false, c.rcvNxt);
-        else this.tcpSend(c, (c.una + c.sent) >>> 0, 0x14, Buffer.alloc(0));
+        else this.tcpSend(c, sndNxt(c), 0x14, Buffer.alloc(0));
         this.tcpClose(c);
       });
       return;
     }
     if (!c) return this.tcpRst(dst, t, data.length, flags);
-    if (flags & 0x10) this.tcpAck(c, ack, win, data.length === 0 && !(flags & 0x01));
+    // (a duplicate ACK: no data, no FIN, in order; a keepalive or a probe is none)
+    if (flags & 0x10) this.tcpAck(c, ack, win, data.length === 0 && !(flags & 0x01) && seq === c.rcvNxt);
     // data or FIN from the device, at rcvNxt (also what of a resent segment is new)
     const skip = (c.rcvNxt - seq) | 0;
     if (skip >= 0 && skip <= data.length) {
@@ -350,7 +376,7 @@ class VNet {
     }
     // (an ACK for whatever the device sent: data, a FIN, one out of order or again, or a
     // keepalive probe, seq rcvNxt - 1)
-    if (data.length || flags & 0x01 || seq !== c.rcvNxt) this.tcpSend(c, (c.una + c.sent + (c.finSent ? 1 : 0)) >>> 0, 0x10, Buffer.alloc(0));
+    if (data.length || flags & 0x01 || seq !== c.rcvNxt) this.tcpSend(c, sndNxt(c), 0x10, Buffer.alloc(0));
     this.tcpPump(c);
     this.tcpDone(c);
   }
@@ -369,8 +395,7 @@ class VNet {
       return;
     }
     const acked = (ack - c.una) | 0;
-    const inFlight = c.sent + (c.finSent ? 1 : 0);
-    if (acked > 0 && acked <= inFlight) {
+    if (acked > 0 && acked <= inFlight(c)) {
       const bytes = Math.min(acked, c.sent);
       c.out = c.out.subarray(bytes);
       c.sent -= bytes;
@@ -379,10 +404,11 @@ class VNet {
       c.rto = RTO;
       c.tries = 0;
       c.dupAcks = 0;
+      if (c.recover !== null && ((c.una - c.recover) | 0) >= 0) c.recover = null; // (recovered)
       if (c.paused && c.out.length < HIGH_WATER / 4) (c.paused = false), c.sock.resume();
       this.tcpRearm(c);
-    } else if (acked === 0 && bare && !update && inFlight && ++c.dupAcks === 3) {
-      this.tcpResend(c);
+    } else if (acked === 0 && bare && !update && inFlight(c) && c.recover === null && ++c.dupAcks === 3) {
+      this.tcpFastResend(c);
     }
   }
 
@@ -393,7 +419,7 @@ class VNet {
       const room = c.win - c.sent;
       if (room <= 0) break;
       const n = Math.min(room, c.mss, c.out.length - c.sent);
-      this.tcpSend(c, (c.una + c.sent) >>> 0, 0x18, c.out.subarray(c.sent, c.sent + n)); // PSH+ACK
+      this.tcpSend(c, (c.una + c.sent) >>> 0, 0x18, c.out.subarray(c.sent, c.sent + n)); // PSH+ACK (una + sent: no FIN sent before data)
       c.sent += n;
     }
     if (c.fin && !c.finSent && c.sent === c.out.length) {
@@ -403,52 +429,52 @@ class VNet {
     this.tcpArm(c);
   }
 
-  // the retransmission timer: running while something sent is not acknowledged, or data waits
-  // for the device's window to open (then it asks the device for its window again: a keepalive's
-  // segment, seq una - 1, which the device answers with an ACK; its window update may be lost)
+  // the retransmission timeout: due while something sent is not acknowledged, or data waits for
+  // the device's window to open
   tcpArm(c) {
-    const inFlight = c.una === c.iss || c.sent > 0 || (c.finSent && !c.finAcked);
-    const waiting = c.open && (inFlight || c.sent < c.out.length || (c.fin && !c.finSent));
-    if (!waiting) {
-      clearTimeout(c.timer);
-      c.timer = null;
-      return;
-    }
-    if (c.timer) return;
-    c.timer = setTimeout(() => {
-      c.timer = null;
-      if (this.tcp.get(c.key) !== c) return;
-      if (!inFlight) {
-        this.tcpSend(c, (c.una - 1) >>> 0, 0x10, Buffer.alloc(0));
-        c.rto = Math.min(c.rto * 2, RTO_MAX);
-        return this.tcpArm(c);
-      }
-      if (++c.tries > TRIES) {
-        this.tcpSend(c, (c.una + c.sent) >>> 0, 0x14, Buffer.alloc(0)); // given up: RST
-        return this.tcpClose(c);
-      }
-      c.rto = Math.min(c.rto * 2, RTO_MAX);
-      this.tcpResend(c);
-    }, c.rto);
-    c.timer.unref();
+    const waiting = c.open && (inFlight(c) > 0 || c.sent < c.out.length || (c.fin && !c.finSent));
+    if (!waiting) c.due = null;
+    else if (c.due === null) c.due = this.now() + c.rto;
   }
 
-  // the timer anew, from now: something was acknowledged
+  // the timeout anew, from now: something was acknowledged
   tcpRearm(c) {
-    clearTimeout(c.timer);
-    c.timer = null;
+    c.due = null;
     this.tcpArm(c);
   }
 
-  // everything not acknowledged sent again, from `una`
-  tcpResend(c) {
-    clearTimeout(c.timer);
-    c.timer = null;
+  // a timeout: what is not acknowledged sent again, from `una` (given up after TRIES); nothing in
+  // flight but data waiting: the device asked for its window again (a keepalive's segment, seq
+  // una - 1, which it answers with an ACK: its window update may be lost)
+  tcpExpire(c) {
+    if (this.tcp.get(c.key) !== c) return;
+    if (!inFlight(c)) {
+      this.tcpSend(c, (c.una - 1) >>> 0, 0x10, Buffer.alloc(0));
+      c.rto = Math.min(c.rto * 2, RTO_MAX);
+      return this.tcpArm(c);
+    }
+    if (++c.tries > TRIES) {
+      this.tcpSend(c, sndNxt(c), 0x14, Buffer.alloc(0)); // given up: RST
+      return this.tcpClose(c);
+    }
+    c.rto = Math.min(c.rto * 2, RTO_MAX);
     c.dupAcks = 0;
+    c.recover = null;
     if (c.una === c.iss) this.tcpSend(c, c.iss, 0x12, Buffer.alloc(0), true);
     c.sent = 0;
     if (!c.finAcked) c.finSent = false;
     this.tcpPump(c);
+    this.tcpArm(c);
+  }
+
+  // three duplicate ACKs: the one segment at `una` again (the device lost it, and holds what came
+  // after), and no more duplicate ACKs counted until what was in flight then is acknowledged
+  tcpFastResend(c) {
+    c.dupAcks = 0;
+    c.recover = sndNxt(c);
+    if (c.sent > 0) this.tcpSend(c, c.una, 0x18, c.out.subarray(0, Math.min(c.mss, c.sent)));
+    else if (c.finSent && !c.finAcked) this.tcpSend(c, c.una, 0x11, Buffer.alloc(0));
+    this.tcpRearm(c);
   }
 
   // both sides ended, all acknowledged: gone
@@ -485,7 +511,7 @@ class VNet {
   }
 
   tcpClose(c) {
-    clearTimeout(c.timer);
+    c.due = null;
     if (c.sock) c.sock.destroy();
     if (this.tcp.get(c.key) === c) this.tcp.delete(c.key);
     this.log(`tcp: ${c.key} closed`);
@@ -493,6 +519,7 @@ class VNet {
 
   close() {
     clearInterval(this.sweep);
+    clearInterval(this.ticker);
     for (const c of this.tcp.values()) this.tcpClose(c);
     for (const m of this.udp.values()) m.sock.close();
     this.udp.clear();

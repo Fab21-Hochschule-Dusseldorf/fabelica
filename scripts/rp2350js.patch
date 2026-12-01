@@ -919,7 +919,7 @@ index a0019bc..85c7462 100644
        // mrc p0, 0, apsr_nzcv, c0, c0: bulk OUT read. hw0=0xee10, hw1=0xf010
        // (Rt=15 at bits[15:12]). Seed GPIO OUT to 0x20000000; the GPIOC mask
 diff --git a/src/cortex-m33/core.ts b/src/cortex-m33/core.ts
-index e9eded8..8e396eb 100644
+index e9eded8..34dfc30 100644
 --- a/src/cortex-m33/core.ts
 +++ b/src/cortex-m33/core.ts
 @@ -26,6 +26,7 @@ export const EXC_EXTERNAL = 16;
@@ -930,7 +930,7 @@ index e9eded8..8e396eb 100644
  const FPCCR_LSPACT = 1 << 0;
  const UFSR_STKOF = 1 << 20;
  const HFSR_FORCED = 1 << 30;
-@@ -177,6 +178,10 @@ export class CortexM33Core implements ICpuCore {
+@@ -177,6 +178,11 @@ export class CortexM33Core implements ICpuCore {
      if (enableCoprocessors) {
        this.ppb().cpacr = 0x00ffcf03;
      }
@@ -938,10 +938,11 @@ index e9eded8..8e396eb 100644
 +    // is not written into the next run's stack by its first FP instruction)
 +    this.ppb().fpccr = 0xc0000000;
 +    this.ppb().fpcar = 0;
++    this.ppb().fpdscr = 0;
  
      // ARMv8-M hardware reset: load initial MSP from [VTOR+0] and the reset
      // vector from [VTOR+4] (bit0 forced to 1 in the vector table to select
-@@ -389,7 +394,7 @@ export class CortexM33Core implements ICpuCore {
+@@ -389,7 +395,7 @@ export class CortexM33Core implements ICpuCore {
          st.fpccr |= FPCCR_LSPACT;
        } else {
          for (let i = 0; i < 16; i++) {
@@ -950,7 +951,7 @@ index e9eded8..8e396eb 100644
          }
          this.chip.writeUint32((fpRegionSp + 64) >>> 0, regs.fpscr);
          this.chip.writeUint32((fpRegionSp + 68) >>> 0, 0);
-@@ -426,13 +431,12 @@ export class CortexM33Core implements ICpuCore {
+@@ -426,13 +432,12 @@ export class CortexM33Core implements ICpuCore {
      const returnToHandler = (excReturn & 0x8) === 0;
      const hadFpFrame = (excReturn & 0x10) === 0;
  
@@ -969,7 +970,7 @@ index e9eded8..8e396eb 100644
  
      regs.syncSpToBanked();
      const frameSp = returnToPsp ? regs.psp : regs.msp;
-@@ -451,11 +455,13 @@ export class CortexM33Core implements ICpuCore {
+@@ -451,11 +456,13 @@ export class CortexM33Core implements ICpuCore {
      // basic frame), computed from the local popping SP — NOT from the global
      // st.fpcar, which is overwritten by each FP-frame entry and would be wrong
      // for nested FP exceptions.
@@ -986,7 +987,7 @@ index e9eded8..8e396eb 100644
        }
        regs.fpscr = this.chip.readUint32((fpRegionSp + 64) >>> 0) >>> 0;
      }
-@@ -505,6 +511,20 @@ export class CortexM33Core implements ICpuCore {
+@@ -505,6 +512,20 @@ export class CortexM33Core implements ICpuCore {
      this.eventRegistered = true;
    }
  
@@ -1007,7 +1008,7 @@ index e9eded8..8e396eb 100644
    /** Flush lazy FP state to the reserved frame. */
    flushLazyFp() {
      const regs = this.regs;
-@@ -512,11 +532,10 @@ export class CortexM33Core implements ICpuCore {
+@@ -512,11 +533,10 @@ export class CortexM33Core implements ICpuCore {
      if (!(st.fpccr & FPCCR_LSPACT)) return;
      const fpRegionSp = st.fpcar;
      for (let i = 0; i < 16; i++) {
@@ -1987,10 +1988,10 @@ index 0000000..9875a30
 +});
 diff --git a/src/peripherals/cyw43.spec.ts b/src/peripherals/cyw43.spec.ts
 new file mode 100644
-index 0000000..4d99044
+index 0000000..8c4065c
 --- /dev/null
 +++ b/src/peripherals/cyw43.spec.ts
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,160 @@
 +import { describe, expect, it } from 'vitest';
 +import { RP2350 } from '../rp2350';
 +import { ConsoleLogger, LogLevel } from '../utils/logging';
@@ -2093,6 +2094,19 @@ index 0000000..4d99044
 +    expect(c.rxFrames[1][9]).toBe(36);
 +  });
 +
++  it('gives no credit with a frame it drops (the queue full): the next credit packet still comes', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const c = inside(chip);
++    c.connected = true;
++    for (let i = 0; i < 27; i++) chip.cyw43.receiveFrame(new Uint8Array(60)); // credit 20 each
++    const eth = new Array(6 + 60).fill(0);
++    for (let seq = 1; seq <= 5; seq++) fromDriver(c, seq, 2, eth);
++    chip.cyw43.receiveFrame(new Uint8Array(60)); // dropped: would have said credit 25
++    for (let seq = 6; seq <= 16; seq++) fromDriver(c, seq, 2, eth);
++    // (the credit given stays 20: at seq 16 a credit packet goes out, up to 36)
++    expect(c.rxFrames[c.rxCount - 1][9]).toBe(36);
++  });
++
 +  it('refuses frames longer than the driver takes, and drops the head frame when the driver says so', () => {
 +    const chip = new RP2350({ coreArch: 'arm' });
 +    const c = inside(chip);
@@ -2140,10 +2154,10 @@ index 0000000..4d99044
 +
 diff --git a/src/peripherals/cyw43.ts b/src/peripherals/cyw43.ts
 new file mode 100644
-index 0000000..3d54c2a
+index 0000000..a6a2818
 --- /dev/null
 +++ b/src/peripherals/cyw43.ts
-@@ -0,0 +1,1111 @@
+@@ -0,0 +1,1117 @@
 +// CYW43439 WLAN model for the Pico (2) W: the gSPI bus as the cyw43-driver drives it over
 +// PIO + DMA, the backplane registers its bring-up polls, and SDPCM control/event/data
 +// channels with just enough firmware behaviour (ioctls, escan, join events) for an
@@ -2739,6 +2753,7 @@ index 0000000..3d54c2a
 +    }
 +    this.rxLens[this.rxCount] = len;
 +    this.rxCount++;
++    this.creditGiven = frame[9]; // (only a frame queued gives the driver its credit)
 +    this.updateHostWake();
 +  }
 +
@@ -2764,8 +2779,7 @@ index 0000000..3d54c2a
 +    b[6] = 0;
 +    b[7] = headerLen;
 +    b[8] = 0;
-+    b[9] = (this.lastFwSeq + 20) & 0xff; // bus data credit
-+    this.creditGiven = b[9];
++    b[9] = (this.lastFwSeq + 20) & 0xff; // bus data credit (given once queued: rxPush)
 +    b[10] = 0;
 +    b[11] = 0;
 +  }
@@ -3193,7 +3207,7 @@ index 0000000..3d54c2a
 +  transferState(s: SaveStateStream) {
 +    this.pioNum = s.i32(this.pioNum);
 +    this.smNum = s.i32(this.smNum);
-+    if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3) {
++    if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3 || (this.pioNum === -1) !== (this.smNum === -1)) {
 +      s.ok = false;
 +      return;
 +    }
@@ -3230,6 +3244,12 @@ index 0000000..3d54c2a
 +    this.lastWpaAuth = s.i32(this.lastWpaAuth);
 +    s.u8array(this.joinedSsid, 32);
 +    this.joinedSsidLen = s.i32(this.joinedSsidLen);
++    // (a state that indexes out of its buffers: refused, not thrown on later)
++    const bad = (v: number, hi: number) => v < 0 || v > hi;
++    if (bad(this.phase, PHASE_READ) || bad(this.respCount, RESP_WORDS) || bad(this.respIdx, this.respCount) || bad(this.wlanTxOffset, MAX_FRAME) || bad(this.joinedSsidLen, 32)) {
++      s.ok = false;
++      return;
++    }
 +    s.u8array(this.macAddress, 6);
 +    // RX queue: only the queued frames are state. Variable size: reserve the worst case.
 +    if (s.measuring) {

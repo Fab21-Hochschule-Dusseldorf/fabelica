@@ -220,10 +220,12 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     let (mcus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.mcu.is_some());
     // (what their chips need checked, and fetched where the computer has it not, before a run
     // before is stopped: a slip in a .mcu.json does not end the run under way)
+    // (what needs no download first: a slip is said before anything is fetched)
+    mcus.iter().try_for_each(|(inst, b)| b.mcu.as_ref().map_or(Ok(()), |m| mcu_block::check(inst, m)))?;
     let downloading = || phase("download");
     let node = if mcus.is_empty() { None } else { Some(node(&downloading)?) };
     let mcus: Vec<(String, SpiceBlock, std::path::PathBuf)> = mcus.into_iter().map(|(inst, b)| {
-        let fw = b.mcu.as_ref().map_or(Ok(Default::default()), |m| mcu_block::check(&inst, m, &downloading))?;
+        let fw = b.mcu.as_ref().map_or(Ok(Default::default()), |m| mcu_block::firmware(&inst, m, &downloading))?;
         Ok((inst, b, fw))
     }).collect::<Result<_, String>>()?;
     let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
@@ -263,9 +265,10 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
                 let mcu = live.mcu.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let loading = live.loading.load(Ordering::SeqCst);
                 // (a chip steps at a few times real time, a busy one at half: a step of a long
-                // Interval takes it that long)
-                let stall = if t <= begin { STALL_FIRST } else { STALL }.max(if mcu.is_some() { 4.0 * dt } else { 0.0 });
+                // Interval takes it that long; each chip's step and the solver's are timed apart)
+                let stall = if t <= begin { STALL_FIRST } else { STALL }.max(if mcu.is_some() && !loading { 4.0 * dt } else { 0.0 });
                 if waited < stall && !(stopped && waited > 1.0) {
                     continue;
                 }
@@ -276,16 +279,18 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 // whoever wants it next, not waited for)
                 let halted = spice.is_some_and(|id| crate::ngspice::give_up_step(id, std::time::Duration::from_secs(2)));
                 let error = if let Some(inst) = mcu {
-                    let said = if live.loading.load(Ordering::SeqCst) {
-                        format!("MCU block {inst}: its emulator has not started after {} s and is given up", num(stall))
+                    let said = if stopped {
+                        format!("MCU block {inst}: stopped while its emulator {}", if loading { "started" } else { "stepped" })
+                    } else if loading {
+                        format!("MCU block {inst}: its emulator has not started after {} s and is given up", num(waited.round()))
                     } else {
-                        format!("stopped at {} s: MCU block {inst}'s step from there has not come back after {} s: its chip runs slower than the model's steps ask (a busy loop without a sleep runs at about half real time); a smaller Interval makes its steps shorter", num(t), num(stall))
+                        format!("stopped at {} s: MCU block {inst}'s step from there has not come back after {} s: its chip runs slower than the model's steps ask (a busy loop without a sleep runs at about half real time); a smaller Interval makes its steps shorter", num(t), num(waited.round()))
                     };
-                    if live.loading.load(Ordering::SeqCst) {
+                    if loading {
                         _ = ready.send(Err(said.clone()));
                     }
-                    (!stopped || live.loading.load(Ordering::SeqCst)).then_some(said)
-                } else if live.loading.load(Ordering::SeqCst) {
+                    (!stopped || loading).then_some(said)
+                } else if loading {
                     // (ngspice's loading: asked to let go; while it does not, whoever wants the engine
                     // next is refused, not left waiting. Not yet a run for its start, which waits to
                     // hear of it: told)
@@ -405,6 +410,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             live.loading.store(true, Ordering::SeqCst);
             *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
             let started = mcus.iter().try_for_each(|(inst, b, fw)| {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
                 chips.push((inst, b, McuStepper::start(inst, m, fw, node, id)?));
@@ -555,6 +561,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // the MCU blocks over this step, as the SPICE blocks: their pins' inputs the model's
             // values at its start, their outputs (mean pin voltages) the model's inputs for it
             for (inst, b, chip) in chips.iter_mut() {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
                 let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
                 match chip.step(((to - t0) * 1e9).round() as u64, &ins) {
@@ -572,6 +579,9 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if error.is_some() {
                 break;
+            }
+            if !chips.is_empty() {
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
             }
             if let Err(e) = s.advance_to(to) {
                 error = Some(format!("stopped at {} s: {e}", num(s.time())));
@@ -678,6 +688,7 @@ fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     live.done.store(true, Ordering::SeqCst);
                     LIVE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l)| l.id != id);
+                    mcu_block::kill_chips(Some(id)); // (a chip's start that never answers: its thread gets its end)
                     return Err(format!("the run's start has not come back {} s after its model compiled and is given up (its SPICE blocks' loading: if ngspice does not come back at all, SPICE runs are refused until fabelica is restarted)", num(limit)));
                 }
             }

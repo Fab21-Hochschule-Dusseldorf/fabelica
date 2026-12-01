@@ -1692,6 +1692,7 @@ var require_cyw43 = __commonJS({
         }
         this.rxLens[this.rxCount] = len;
         this.rxCount++;
+        this.creditGiven = frame[9];
         this.updateHostWake();
       }
       rxPop() {
@@ -1716,7 +1717,6 @@ var require_cyw43 = __commonJS({
         b[7] = headerLen;
         b[8] = 0;
         b[9] = this.lastFwSeq + 20 & 255;
-        this.creditGiven = b[9];
         b[10] = 0;
         b[11] = 0;
       }
@@ -2116,7 +2116,7 @@ var require_cyw43 = __commonJS({
       transferState(s) {
         this.pioNum = s.i32(this.pioNum);
         this.smNum = s.i32(this.smNum);
-        if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3) {
+        if (this.pioNum < -1 || this.pioNum >= this.rpchip.pio.length || this.smNum < -1 || this.smNum > 3 || this.pioNum === -1 !== (this.smNum === -1)) {
           s.ok = false;
           return;
         }
@@ -2153,6 +2153,11 @@ var require_cyw43 = __commonJS({
         this.lastWpaAuth = s.i32(this.lastWpaAuth);
         s.u8array(this.joinedSsid, 32);
         this.joinedSsidLen = s.i32(this.joinedSsidLen);
+        const bad = (v, hi) => v < 0 || v > hi;
+        if (bad(this.phase, PHASE_READ) || bad(this.respCount, RESP_WORDS) || bad(this.respIdx, this.respCount) || bad(this.wlanTxOffset, MAX_FRAME) || bad(this.joinedSsidLen, 32)) {
+          s.ok = false;
+          return;
+        }
         s.u8array(this.macAddress, 6);
         if (s.measuring) {
           s.skip(1 + RX_QUEUE + RX_QUEUE * (MAX_FRAME / 4));
@@ -16524,6 +16529,7 @@ var require_core = __commonJS({
         }
         this.ppb().fpccr = 3221225472;
         this.ppb().fpcar = 0;
+        this.ppb().fpdscr = 0;
         const vtor = this.ppb().vtor >>> 0;
         const initialSp = this.chip.readUint32(vtor) >>> 0;
         this.regs.msp = initialSp;
