@@ -732,8 +732,8 @@ pub struct Pending {
 /// guideline has it (sheet 4, tables 13 and 16): a pulse the POL wrote, once its block's next sample
 /// instant after the first tick seen since the write has passed (its cycle, MtpNode::ts) and only if it is
 /// still the value written (a newer one is the POL's next command, not this one); a procedure chosen
-/// (AckAtStart) as its service's StateCur is Starting. The signals to set back to 0; `pending` kept up
-/// to date.
+/// (AckAtStart) once its service has started with it (out of Idle, its ProcedureCur the choice). The
+/// signals to set back to 0; `pending` kept up to date.
 // (counted from the tick seen, not from the write, whose time in the run the server does not know: a
 // pulse is never cleared before its block has taken it, but may be taken a cycle twice, which changes
 // nothing: every command leads to a state that takes it no more, Start to Starting, Pause to Pausing;
@@ -762,12 +762,14 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
     });
     for (i, s) in signals.iter().enumerate() {
         let Some(m) = s.mtp.as_ref().filter(|m| m.kind == AttrKind::AckAtStart) else { continue };
-        let starting = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)) == Some(&8.0);
+        // (started with it: out of Idle, its ProcedureCur the choice, however briefly the run's reports showed
+        // Starting, a cycle, which a fast pace passes between two of them)
+        let started = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".StateCur"))).and_then(|k| values.get(k)).is_some_and(|s| *s != 16.0);
         // (the choice the service started with, its ProcedureCur, not a newer one the POL wrote since: while
         // Starting, or after this tick)
         let latest = pending.iter().find(|p| p.sig == i).map(|p| p.value);
         let cur = signals.iter().position(|q| q.mtp.as_ref().is_some_and(|n| n.inst == m.inst && n.node.ends_with(".ProcedureCur"))).and_then(|k| values.get(k));
-        if starting && values.get(i).is_some_and(|v| *v != 0.0 && Some(v) == cur && latest.is_none_or(|l| l == *v)) {
+        if started && values.get(i).is_some_and(|v| *v != 0.0 && Some(v) == cur && latest.is_none_or(|l| l == *v)) {
             out.push(i);
             pending.retain(|p| p.sig != i);
         }

@@ -2462,7 +2462,7 @@ end FillCtl;
 
 /// A virtual PEA's acknowledgements, as the guideline has them: a command the POL wrote (a pulse) is set
 /// back to 0 once the block's next sample instant after the write has passed, and only if it is still the
-/// value written; a procedure chosen (AckAtStart) once its service is Starting. With a cycle of 0.1 s and
+/// value written; a procedure chosen (AckAtStart) once its service has started with it. With a cycle of 0.1 s and
 /// ticks of 0.04 s: written before the tick at 0.04, due at 0.1, acknowledged at the tick of 0.12; a block
 /// of its own cycle, 0.5 s, by its own.
 #[test]
@@ -2494,6 +2494,11 @@ fn a_virtual_pea_acknowledges_as_the_guideline_says() {
     // (and written while the service is still Starting, the tick showing it: not the one it started with)
     let mut pending = vec![];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.15, &[0.0, 2.0, 8.0, 1.0]).is_empty());
+    // (Starting passed between two reports, a fast pace: the service in Execute with it, back to 0 all the same)
+    let mut pending = vec![];
+    assert_eq!(mtp::acknowledged(&signals, &mut pending, 0.3, &[0.0, 1.0, 64.0, 1.0]), vec![1]);
+    // (Idle, ProcedureCur 0: a choice for the next start, kept)
+    assert!(mtp::acknowledged(&signals, &mut pending, 0.3, &[0.0, 1.0, 16.0, 0.0]).is_empty());
     // (the one it started with, written so: back to 0)
     let mut pending = vec![mtp::Pending { sig: 1, value: 1.0, due: None }];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]) == vec![1] && pending.is_empty());
