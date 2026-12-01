@@ -750,6 +750,10 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
         // (a procedure chosen: once its service has started with it after the write, a Starting seen, or out
         // of an Idle seen since the write, however briefly the reports showed Starting, a cycle a fast pace
         // passes between two of them; its ProcedureCur the choice, not a newer one written since)
+        // (one the POL writes again while its service is Starting with that very procedure is taken back too:
+        // Starting is when the guideline has it acknowledged, and the block keeps it as its ProcedureReq for the
+        // next start all the same; waiting for a Starting the write is seen before would leave the common
+        // procedure-and-Start written at once unacknowledged)
         if m.kind == AttrKind::AckAtStart {
             let (state, cur) = (of(&m.inst, ".StateCur"), of(&m.inst, ".ProcedureCur"));
             if state == Some(16.0) {
