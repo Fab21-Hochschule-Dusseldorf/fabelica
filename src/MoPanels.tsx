@@ -330,6 +330,8 @@ const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : uni
 /** An MCU block's settings (its class's `.mcu.json`): */
 type McuConfig = { board: string; firmware: string; program: string; network: string; in: string[]; out: string[]; error: string | null };
 const BOARDS = ["Pico 2", "Pico 2 W"];
+/** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
+let mcuWrites: Promise<unknown> = Promise.resolve();
 
 /** An MCU block's settings, its class's `.mcu.json` beside the diagram: board, firmware
  *  (MicroPython's own, downloaded, or a file: a C build), program, network, pins. A change is
@@ -349,9 +351,9 @@ function McuSettings({ cls }: { cls: string }) {
   const save = (change: Partial<McuConfig>) => {
     const next = { ...cfg, ...change };
     setCfg(next);
-    void invoke<string | null>("mcu_set_config", { dir, class: cls, config: next })
+    mcuWrites = mcuWrites.then(() => invoke<string | null>("mcu_set_config", { dir, class: cls, config: next })
       .then((e) => { setErr(e ?? ""); void loadSymbols(useS.getState().items, undefined, { force: true }).catch(() => {}); })
-      .catch((e) => setErr(String(e)));
+      .catch((e) => setErr(String(e))));
   };
   // (a file picked: relative to the diagram's folder where it is in it, with /)
   const pick = async (name: string, extensions: string[]) => {

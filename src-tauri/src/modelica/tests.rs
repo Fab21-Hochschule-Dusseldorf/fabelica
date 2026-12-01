@@ -1891,6 +1891,9 @@ fn an_mcu_block_s_class_opens_its_program() {
     std::fs::write(dir.join("OldC.uf2"), "").unwrap();
     let old = read_mcu(&dir.join("OldC.mcu.json")).unwrap().mcu.unwrap();
     assert_eq!((old.firmware, old.error), (Some(dir.join("OldC.uf2")), None));
+    std::fs::write(dir.join("OldW.mcu.json"), r#"{"network": "nat", "out": ["GP4"]}"#).unwrap();
+    let old = read_mcu(&dir.join("OldW.mcu.json")).unwrap().mcu.unwrap();
+    assert_eq!((old.board.as_str(), old.error), ("Pico 2 W", None));
     assert_eq!(class_file("Py", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
     assert_eq!(class_file("C", Some(&dir), &[], ""), Some(dir.join("C.mcu.json")));
     assert_eq!(class_file("Old", Some(&dir), &[], ""), Some(dir.join("src/main.py")));

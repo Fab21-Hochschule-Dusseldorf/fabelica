@@ -138,7 +138,8 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     let (ins, outs) = (pins("in"), pins("out"));
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty());
     let board = match text("board") {
-        None => BOARDS[0].to_string(),
+        // (none: the Pico 2, the Pico 2 W where a network is asked for, as a file before the board)
+        None => BOARDS[usize::from(text("network").is_some_and(|n| n.eq_ignore_ascii_case("nat")))].to_string(),
         Some(b) => BOARDS.iter().find(|x| x.eq_ignore_ascii_case(b)).map(|x| x.to_string()).unwrap_or_else(|| {
             errors.push(format!("{file}: board \"{b}\" is none fabelica has ({})", BOARDS.join(", ")));
             BOARDS[0].to_string()
