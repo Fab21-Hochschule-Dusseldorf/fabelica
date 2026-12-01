@@ -1897,6 +1897,7 @@ fn an_mcu_block_s_class_opens_its_program() {
     assert_eq!(class_file("Py", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
     assert_eq!(class_file("C", Some(&dir), &[], ""), Some(dir.join("C.mcu.json")));
     assert_eq!(class_file("Old", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
+    assert_eq!(class_file("Gone", Some(&dir), &[], ""), None);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1948,7 +1949,8 @@ fn an_mcu_block_s_description_is_checked() {
     // (the Properties panel's: every key written out; a change written in their order, what is
     // wrong with it said; a file that is no JSON object not shown, so not written over)
     let ok = dir.join("Ok.mcu.json");
-    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "in": ["GP26"], "out": ["GP4"], "error": null}));
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&dir.join("Pins.mcu.json")).unwrap()["in"], serde_json::json!(["ADC0", "GP30"]));
     let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "MicroPython", "program": " ", "network": "nat", "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
     assert!(e.as_deref().is_some_and(|e| e.contains("a network needs the board Pico 2 W")), "{e:?}");
     assert_eq!(std::fs::read_to_string(&ok).unwrap(), "{\n  \"board\": \"Pico 2\",\n  \"firmware\": \"MicroPython\",\n  \"network\": \"nat\",\n  \"in\": [\"GP26\"],\n  \"out\": [\"GP4\"]\n}\n");

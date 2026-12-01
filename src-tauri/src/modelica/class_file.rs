@@ -33,6 +33,9 @@ pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::
             // (an MCU block: its program, else its .mcu.json: for an editor, not a window of fabelica's)
             .or_else(|| {
                 let json = dir?.join(format!("{}.mcu.json", segs[0]));
+                if !json.is_file() {
+                    return None;
+                }
                 let m = read_mcu(&json)?.mcu?;
                 Some(m.script.filter(|s| s.is_file()).unwrap_or(json))
             });

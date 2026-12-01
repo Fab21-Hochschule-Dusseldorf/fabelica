@@ -376,11 +376,11 @@ function McuSettings({ cls }: { cls: string }) {
           {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       </Row>
-      <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; a file: a C build (.uf2, .hex) beside the diagram">
+      <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; a file: a C build (.uf2, .hex) beside the diagram, or a MicroPython of your own">
         <span className="flex items-center gap-1">
           <select aria-label="Firmware" value={micro ? "micropython" : "file"} className={INPUT} onChange={(e) => {
             if (e.target.value === "micropython") return save({ firmware: "MicroPython" });
-            void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f, program: "" }));
+            void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f }));
           }}>
             <option value="micropython">MicroPython 1.29</option>
             <option value="file">{micro ? "A firmware file…" : cfg.firmware}</option>
@@ -388,14 +388,12 @@ function McuSettings({ cls }: { cls: string }) {
           {!micro && browse("Another firmware file", () => void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f })))}
         </span>
       </Row>
-      {micro && (
-        <Row label="Program" hint="the MicroPython program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it">
-          <span className="flex items-center gap-1">
-            <Field label="Program" value={cfg.program} placeholder="none: the REPL" onDone={(v) => save({ program: v.trim() })} />
-            {browse("Pick the program", () => void pick("Python", ["py"]).then((f) => f && save({ program: f })))}
-          </span>
-        </Row>
-      )}
+      <Row label="Program" hint="with MicroPython, the program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it. A C build: none">
+        <span className="flex items-center gap-1">
+          <Field label="Program" value={cfg.program} placeholder="none: the REPL" onDone={(v) => save({ program: v.trim() })} />
+          {browse("Pick the program", () => void pick("Python", ["py"]).then((f) => f && save({ program: f })))}
+        </span>
+      </Row>
       <Row label="Network" hint="NAT: the Pico 2 W's WiFi on a network to this computer (10.0.2.2)">
         <select aria-label="Network" value={cfg.network} disabled={cfg.board !== BOARDS[1]} className={INPUT} onChange={(e) => save({ network: e.target.value })}>
           <option value="none">none</option>

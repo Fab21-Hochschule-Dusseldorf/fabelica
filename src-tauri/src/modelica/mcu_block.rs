@@ -176,19 +176,21 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
 /// A block's `.mcu.json` as the Properties panel shows it: every key, its defaults written out
 /// (board, firmware "MicroPython", program "", network "none", in, out), and what is wrong with it.
 pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
-    // (a file that is no JSON object: said, not shown as defaults that a change would write over it)
-    std::fs::read(path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&t).map_err(|e| e.to_string()))
+    // (a file that is no JSON object: said, not shown as defaults that a change would write over it;
+    // its pins as written, those that are none too, kept by a change of another key)
+    let raw = std::fs::read(path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&t).map_err(|e| e.to_string()))
         .map_err(|e| format!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy()))?;
     let b = read_mcu(path).ok_or_else(|| format!("{}: no MCU block", path.display()))?;
     let m = b.mcu.ok_or("no MCU block")?;
     let rel = |p: &std::path::Path| shown(&m, p);
+    let pins = |k: &str| raw.get(k).and_then(|a| a.as_array()).map_or(vec![], |a| a.iter().map(|p| p.as_str().map_or(p.to_string(), str::to_string)).collect::<Vec<_>>());
     Ok(serde_json::json!({
         "board": m.board,
         "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
         "program": m.script.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
-        "in": b.ins,
-        "out": b.outs,
+        "in": pins("in"),
+        "out": pins("out"),
         "error": m.error,
     }))
 }
