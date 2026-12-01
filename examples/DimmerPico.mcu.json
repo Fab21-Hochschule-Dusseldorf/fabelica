@@ -1,1 +1,8 @@
-{"main": "dimmer/main.py", "in": ["GP26", "GP14"], "out": ["GP15"]}
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "dimmer/main.py",
+  "network": "none",
+  "in": ["GP26", "GP14"],
+  "out": ["GP15"]
+}

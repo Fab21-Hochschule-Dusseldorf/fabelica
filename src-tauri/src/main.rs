@@ -2465,6 +2465,27 @@ fn menu_kind(app: tauri::AppHandle, window: tauri::Window, kind: String) {
     }
 }
 
+/// An MCU block's `.mcu.json` in the diagram's folder `dir`, its class `class`: for the Properties
+/// panel, every key written out, and what is wrong with it (`error`).
+#[tauri::command]
+fn mcu_config(dir: String, class: String) -> Result<serde_json::Value, String> {
+    modelica::mcu_config(&mcu_file(&dir, &class)?)
+}
+
+/// An MCU block's `.mcu.json` written from the Properties panel; what is wrong with it then.
+#[tauri::command]
+fn mcu_set_config(dir: String, class: String, config: serde_json::Value) -> Result<Option<String>, String> {
+    modelica::set_mcu_config(&mcu_file(&dir, &class)?, &config)
+}
+
+/// `<class>.mcu.json` in `dir`, the class a name Modelica takes (not a path elsewhere).
+fn mcu_file(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
+    if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return Err(format!("{class}: no MCU block's name"));
+    }
+    Ok(std::path::Path::new(dir).join(format!("{class}.mcu.json")))
+}
+
 /// The `vscode://file` link to a file's line: the path as the URL's, `/` for `\`, percent-encoded
 /// but for `/:-._~`, letters and digits. A Windows path as `canonicalize` gives it: `\\?\C:\x` is
 /// `/C:/x`; a share's `\\?\UNC\server\share\x` is `//server/share/x`, its server kept.
@@ -2964,7 +2985,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source, mcu_config, mcu_set_config,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

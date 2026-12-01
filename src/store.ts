@@ -1027,6 +1027,8 @@ export const closeFaceplate = (inst: string) => set({ faceplates: get().faceplat
 export async function openClass(name: string) {
   const path = await invoke<string | null>("mo_class_file", { name, dir: dirOf(get().path), libraries: get().libraries, scope: moScope(get().items) });
   if (!path) return void message(`${name}: no file of it found (a class of the MSL or a library is opened by its package's file)`, { title: "fabelica" });
+  // (an MCU block: its program or its .mcu.json, in the editor, VS Code)
+  if (/\.(py|mcu\.json)$/i.test(path)) return void invoke("open_source", { path, line: 1 }).catch((e) => void message(String(e), { title: "fabelica" }));
   if (await invoke<string | null>("doc_window", { path, focus: true, claim: false }).catch(() => null)) return;
   await invoke("new_window", { args: [path] });
 }

@@ -1877,6 +1877,21 @@ fn mcu_downloads_are_the_published_ones() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Open class on an MCU block: its program, for an editor (a block without one: its .mcu.json).
+#[test]
+fn an_mcu_block_s_class_opens_its_program() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-class-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.py"), "print(1)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), r#"{"program": "src/main.py", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("C.mcu.json"), r#"{"firmware": "c.uf2", "out": ["GP4"]}"#).unwrap();
+    std::fs::write(dir.join("Old.mcu.json"), r#"{"main": "src/main.py", "out": ["GP4"]}"#).unwrap();
+    assert_eq!(class_file("Py", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
+    assert_eq!(class_file("C", Some(&dir), &[], ""), Some(dir.join("C.mcu.json")));
+    assert_eq!(class_file("Old", Some(&dir), &[], ""), Some(dir.join("src/main.py")));
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// What a chip says comes line by line as printed: \r\n, \n and a lone \r (a progress line) end
 /// one; a very long one is cut where a character ends, not inside one.
 #[test]
@@ -1922,6 +1937,16 @@ fn an_mcu_block_s_description_is_checked() {
     let src = format!("model P\n  Pins c {pl};\nend P;\n");
     let e = simulate_in(&load(&src), Some(&dir)).err().unwrap_or_default();
     assert!(e.starts_with("MCU block c: Pins.mcu.json: "), "{e}");
+    // (the Properties panel's: every key written out; a change written in their order, what is
+    // wrong with it said; a file that is no JSON object not shown, so not written over)
+    let ok = dir.join("Ok.mcu.json");
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "in": ["GP26"], "out": ["GP4"], "error": null}));
+    let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "MicroPython", "program": " ", "network": "nat", "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
+    assert!(e.as_deref().is_some_and(|e| e.contains("a network needs the board Pico 2 W")), "{e:?}");
+    assert_eq!(std::fs::read_to_string(&ok).unwrap(), "{\n  \"board\": \"Pico 2\",\n  \"firmware\": \"MicroPython\",\n  \"network\": \"nat\",\n  \"in\": [\"GP26\"],\n  \"out\": [\"GP4\"]\n}\n");
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "pico 2 w", "network": "nat", "in": ["GP26"]})).unwrap(), None);
+    assert_eq!(mcu_config(&ok).unwrap()["board"], "Pico 2 W");
+    assert!(mcu_config(&dir.join("Broken.mcu.json")).is_err());
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1937,7 +1962,7 @@ fn an_mcu_block_co_simulates() {
     };
     let dir = std::env::temp_dir().join(format!("fabelica-mcu-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Ctrl.mcu.json"), serde_json::json!({"chip": "rp2350", "firmware": fw.to_string_lossy(), "in": ["GP26"], "out": ["GP4", "GP5"]}).to_string()).unwrap();
+    std::fs::write(dir.join("Ctrl.mcu.json"), serde_json::json!({"board": "Pico 2", "firmware": fw.to_string_lossy(), "in": ["GP26"], "out": ["GP4", "GP5"]}).to_string()).unwrap();
     let blocks = spice_blocks(Some(&dir));
     assert_eq!((blocks.len(), blocks[0].class.as_str(), &blocks[0].ins, &blocks[0].outs), (1, "Ctrl", &vec!["GP26".to_string()], &vec!["GP4".to_string(), "GP5".to_string()]));
     let sym = MoLib::for_dir(Some(&dir), &[]).symbol("Ctrl").unwrap();
@@ -1969,7 +1994,7 @@ fn an_mcu_block_runs_a_micropython_program() {
     std::fs::create_dir_all(&dir).unwrap();
     // (a PI controller every 1 ms: ADC on GP26, PWM on GP4, setpoint 1 V, then 2 V)
     std::fs::write(dir.join("regler.py"), "from machine import ADC, PWM, Pin, Timer\nprint('Regler: 25 °C', 'OK')\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\nk = 0\ndef cycle(t):\n    global integ, k\n    y = adc.read_u16() * 3300 / 65535\n    e = (1000 if k < 200 else 2000) - y\n    k += 1\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n").unwrap();
-    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model PyLoop\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 0.4, Interval = 1e-4));\nend PyLoop;\n");
     let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
@@ -1997,7 +2022,7 @@ fn an_mcu_block_s_program_imports_its_modules() {
     let pad: String = (0..40).map(|k| format!("# line {k} of a module longer than one piece of 1 KB, as written to the chip\n")).collect();
     std::fs::write(dir.join("src/pid.py"), format!("def u(e):\n    return 0.5 * e\n\ndef fail():\n    raise ValueError('kaputt')\n{pad}")).unwrap();
     std::fs::write(dir.join("src/regler.py"), "import pid\nprint('u', pid.u(4))\npid.fail()\n").unwrap();
-    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "src/regler.py", "out": ["GP4"]}).to_string()).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "src/regler.py", "out": ["GP4"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend M;\n");
     let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
@@ -2020,7 +2045,7 @@ fn an_mcu_block_restarts_when_its_program_is_saved() {
     // (the setpoint, mV: 1000, then saved as 2000)
     let program = |sp: u32| format!("from machine import ADC, PWM, Pin, Timer\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\nprint('setpoint', {sp})\ndef cycle(t):\n    global integ\n    e = {sp} - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n");
     std::fs::write(dir.join("regler.py"), program(1000)).unwrap();
-    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model Saved\n  Py c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Saved;\n");
     let (ticks, seen) = std::sync::mpsc::channel();
@@ -2063,7 +2088,7 @@ fn an_mcu_block_reaches_the_network() {
     let dir = std::env::temp_dir().join(format!("fabelica-mcu-net-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("regler.py"), format!("import network, socket, time\nfrom machine import ADC, PWM, Pin, Timer\nw = network.WLAN(network.STA_IF)\nw.active(True)\nw.connect('fabelica', 'fabelica123')\nwhile not w.isconnected():\n    time.sleep_ms(50)\ns = socket.socket()\ns.connect(socket.getaddrinfo('10.0.2.2', {port})[0][-1])\ns.send(b'GET /setpoint HTTP/1.0\\r\\n\\r\\n')\nr = b''\nwhile True:\n    d = s.recv(100)\n    if not d:\n        break\n    r += d\ns.close()\nsp = int(r.split(b'\\r\\n\\r\\n')[1])\nprint('setpoint', sp)\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\ndef cycle(t):\n    global integ\n    e = sp - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n")).unwrap();
-    std::fs::write(dir.join("PicoW.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "main": "regler.py", "network": "nat", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+    std::fs::write(dir.join("PicoW.mcu.json"), serde_json::json!({"board": "Pico 2 W", "firmware": fw.to_string_lossy(), "program": "regler.py", "network": "nat", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model NetLoop\n  PicoW c {pl};\n  Modelica.Blocks.Continuous.FirstOrder rc(T = 0.5e-3) {pl};\n  Modelica.Blocks.Continuous.FirstOrder plant(k = 0.9, T = 0.02) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, rc.u);\n  connect(rc.y, plant.u);\n  connect(plant.y, c.GP26);\n  connect(plant.y, Y);\n  annotation(experiment(StopTime = 2, Interval = 1e-4));\nend NetLoop;\n");
     let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
@@ -2092,7 +2117,7 @@ fn mcu_blocks_keep_real_time() {
     let mut blocks = vec!["Ctrl"];
     if let Some(mpy) = std::env::var_os("FABELICA_MPY_FIRMWARE") {
         std::fs::write(dir.join("regler.py"), "from machine import ADC, PWM, Pin, Timer\nadc = ADC(26)\npwm = PWM(Pin(4), freq=20000, duty_u16=0)\ninteg = 0.0\ndef cycle(t):\n    global integ\n    e = 1000 - adc.read_u16() * 3300 / 65535\n    u = 0.0005 * e + integ\n    if (u < 1 or e < 0) and (u > 0 or e > 0):\n        integ += 0.025 * e * 0.001\n    pwm.duty_u16(int(min(max(u, 0.0), 1.0) * 65535 + 0.5))\nTimer(freq=1000, callback=cycle)\n").unwrap();
-        std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": mpy.to_string_lossy(), "main": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
+        std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": mpy.to_string_lossy(), "program": "regler.py", "in": ["GP26"], "out": ["GP4"]}).to_string()).unwrap();
         blocks.push("Py");
     }
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";

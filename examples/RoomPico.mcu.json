@@ -1,1 +1,8 @@
-{"main": "room/main.py", "in": ["GP26", "GP27", "GP28"], "out": ["GP16"]}
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "room/main.py",
+  "network": "none",
+  "in": ["GP26", "GP27", "GP28"],
+  "out": ["GP16"]
+}

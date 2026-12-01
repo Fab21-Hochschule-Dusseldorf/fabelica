@@ -28,7 +28,7 @@ impl SpiceBlock {
     /// co-simulation feeds (`<out>_spice`).
     pub(super) fn stub(&self) -> String {
         let y = |k: usize, n: usize| 20 * (n as i32 - 1) - 40 * k as i32;
-        let kind = self.mcu.as_ref().map_or("SPICE".to_string(), |m| m.chip.to_uppercase());
+        let kind = self.mcu.as_ref().map_or("SPICE".to_string(), |m| m.board.clone());
         let mut s = format!("model {} \"{kind} block {}\"\n", self.class, self.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()));
         let mut texts = String::new();
         for (k, p) in self.ins.iter().enumerate() {

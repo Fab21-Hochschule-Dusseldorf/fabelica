@@ -1,12 +1,13 @@
 //! MCU blocks: a microcontroller running its firmware as a block of a diagram, stepped with the
 //! model as a SPICE block is (spice_block.rs: the same stub, signals and exchange).
 //!
-//! `<Class>.mcu.json` in the diagram's folder names the chip, the firmware and the pins:
-//! `{"chip": "rp2350", "firmware": "ctrl.uf2", "in": ["GP26"], "out": ["GP4", "GP5"]}` (the
-//! firmware beside it, `<Class>.uf2` if not named). With MicroPython, `"main": "regler.py"` is the
-//! program: run over the USB REPL once it boots, as `mpremote run` does, the other `.py` files of
-//! its folder written to the chip's file system first ([`modules`]); MicroPython's official build
-//! is the firmware where none is named (or `"firmware": "micropython"`). A run restarts a chip
+//! `<Class>.mcu.json` in the diagram's folder is the block, every key of it also in the Properties
+//! panel: `{"board": "Pico 2", "firmware": "MicroPython", "program": "regler.py", "network":
+//! "none", "in": ["GP26"], "out": ["GP4", "GP5"]}`. The board is a Pico 2 or a Pico 2 W ([`BOARDS`],
+//! each an RP2350), the firmware MicroPython's official build for it (downloaded; also where none
+//! is named) or a file beside it, a C build's `.uf2` or `.hex`. The program, with MicroPython, runs
+//! over the USB REPL once it boots, as `mpremote run` does, the other `.py` files of its folder
+//! written to the chip's file system first ([`modules`]). A run restarts a chip
 //! whose program, modules or firmware are saved meanwhile ([`watched`], run.rs), and its log
 //! names a traceback's files as the folder has them.
 //! An input is the voltage on its pin, held over the model's step: an ADC pin's (GP26-GP29)
@@ -34,17 +35,22 @@ const BRIDGE: &str = include_str!("mcu_bridge.js");
 const NET: &str = include_str!("mcu_net.js");
 const RP2350JS: &str = include_str!("rp2350js.cjs");
 
-/// An MCU block's chip, firmware and pins (GPIO numbers).
+/// The boards an MCU block can be, each an RP2350 (its Arm cores): the Pico 2 W has the WiFi.
+pub const BOARDS: [&str; 2] = ["Pico 2", "Pico 2 W"];
+
+/// An MCU block's board, firmware, program, network and pins (GPIO numbers).
 #[derive(Clone, Debug)]
 pub struct McuSpec {
-    pub chip: String,
+    /// one of [`BOARDS`]
+    pub board: String,
     /// None: MicroPython, the official build for the board, downloaded ([`MICROPYTHON`])
     pub firmware: Option<std::path::PathBuf>,
     pub ins: Vec<u32>,
     pub outs: Vec<u32>,
-    /// a MicroPython program, run over the REPL
+    /// a MicroPython program, run over the REPL (`program`)
     pub script: Option<std::path::PathBuf>,
-    /// "nat": a Pico 2 W's WiFi on a user-mode network, this computer its gateway (10.0.2.2)
+    /// "nat": a Pico 2 W's WiFi on a user-mode network, this computer its gateway (10.0.2.2);
+    /// None: no network
     pub network: Option<String>,
     /// what is wrong with its `.mcu.json`: said when a run starts (the block is listed all the
     /// same, so that it is not just missing)
@@ -100,9 +106,9 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     for (k, val) in v.as_object().into_iter().flatten() {
         match k.as_str() {
             "in" | "out" => {}
-            "chip" | "firmware" | "main" | "network" if val.is_string() => {}
-            "chip" | "firmware" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
-            _ => errors.push(format!("{file}: \"{k}\" is no key of it (in, out, firmware, main, network, chip)")),
+            "board" | "firmware" | "program" | "main" | "network" if val.is_string() => {}
+            "board" | "firmware" | "program" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, in, out)")),
         }
     }
     // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
@@ -128,39 +134,83 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         }).collect()
     };
     let (ins, outs) = (pins("in"), pins("out"));
-    // (a file beside it; "micropython", or none named for a program to run: MicroPython's own)
-    let firmware = match v.get("firmware").and_then(|f| f.as_str()) {
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty());
+    let board = match text("board") {
+        None => BOARDS[0].to_string(),
+        Some(b) => BOARDS.iter().find(|x| x.eq_ignore_ascii_case(b)).map(|x| x.to_string()).unwrap_or_else(|| {
+            errors.push(format!("{file}: board \"{b}\" is none fabelica has ({})", BOARDS.join(", ")));
+            BOARDS[0].to_string()
+        }),
+    };
+    // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C build's)
+    let firmware = match text("firmware") {
+        None => None,
         Some(f) if f.eq_ignore_ascii_case("micropython") => None,
         Some(f) => Some(path.parent()?.join(f)),
-        None if v.get("main").is_some() => None,
-        None => Some(path.parent()?.join(format!("{class}.uf2"))),
     };
-    let chip = v.get("chip").and_then(|c| c.as_str()).unwrap_or("rp2350").to_string();
-    let script = v.get("main").and_then(|f| f.as_str()).and_then(|f| Some(path.parent()?.join(f)));
-    let network = v.get("network").and_then(|n| n.as_str()).map(String::from);
+    // ("main": its name before, in examples already copied out)
+    let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
+    let network = match text("network") {
+        None => None,
+        Some(n) if n.eq_ignore_ascii_case("none") => None,
+        Some(n) if n.eq_ignore_ascii_case("nat") => Some("nat".to_string()),
+        Some(n) => (errors.push(format!("{file}: network \"{n}\" is none fabelica has (none, nat)")), None).1,
+    };
+    if network.is_some() && board != BOARDS[1] {
+        errors.push(format!("{file}: a network needs the board {} (its WiFi)", BOARDS[1]));
+    }
     let name = |p: &u32| format!("GP{p}");
     Some(SpiceBlock {
         class,
         path: path.to_path_buf(),
         ins: ins.iter().map(name).collect(),
         outs: outs.iter().map(name).collect(),
-        mcu: Some(McuSpec { chip, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf() }),
+        mcu: Some(McuSpec { board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf() }),
     })
 }
 
+/// A block's `.mcu.json` as the Properties panel shows it: every key, its defaults written out
+/// (board, firmware "MicroPython", program "", network "none", in, out), and what is wrong with it.
+pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    // (a file that is no JSON object: said, not shown as defaults that a change would write over it)
+    std::fs::read(path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&t).map_err(|e| e.to_string()))
+        .map_err(|e| format!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy()))?;
+    let b = read_mcu(path).ok_or_else(|| format!("{}: no MCU block", path.display()))?;
+    let m = b.mcu.ok_or("no MCU block")?;
+    let rel = |p: &std::path::Path| shown(&m, p);
+    Ok(serde_json::json!({
+        "board": m.board,
+        "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
+        "program": m.script.as_deref().map_or(String::new(), rel),
+        "network": m.network.as_deref().unwrap_or("none"),
+        "in": b.ins,
+        "out": b.outs,
+        "error": m.error,
+    }))
+}
+
+/// A block's `.mcu.json` written from the Properties panel: its keys in their order, a key a line
+/// (a list of pins on its one), the empty left out; what is wrong with it then (None: nothing).
+pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Result<Option<String>, String> {
+    let show = |v: &serde_json::Value| match v {
+        serde_json::Value::Array(a) => format!("[{}]", a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")),
+        v => v.to_string(),
+    };
+    let lines: Vec<String> = ["board", "firmware", "program", "network", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())).map(|v| format!("  \"{k}\": {}", show(v))))
+        .collect();
+    let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(read_mcu(path).and_then(|b| b.mcu?.error))
+}
+
 /// What a block needs before its chip can start, all that needs no download: its `.mcu.json`
-/// read, its chip one there is, its network one there is, its program there, a firmware it names
-/// there and for the RP2350's Arm cores. Checked before a run before it is stopped.
+/// read as it should be, its program there, a firmware it names there and for the RP2350's Arm
+/// cores. Checked before a run before it is stopped.
 pub(super) fn check(inst: &str, m: &McuSpec) -> Result<(), String> {
     let fail = |e: String| Err(format!("MCU block {inst}: {e}"));
     if let Some(e) = &m.error {
         return fail(e.clone());
-    }
-    if m.chip != "rp2350" {
-        return fail(format!("chip {} is not one fabelica emulates (rp2350)", m.chip));
-    }
-    if m.network.as_deref().is_some_and(|n| n != "nat") {
-        return fail(format!("network {:?} is not one fabelica has (\"nat\")", m.network.as_deref().unwrap_or("")));
     }
     if let Some(s) = m.script.as_ref().filter(|s| !s.is_file()) {
         return fail(format!("no program {}", s.display()));
@@ -181,7 +231,7 @@ pub(super) fn check(inst: &str, m: &McuSpec) -> Result<(), String> {
 pub(super) fn firmware(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
     match &m.firmware {
         Some(f) => Ok(f.clone()),
-        None => micropython(m.network.is_some(), downloading).map_err(|e| format!("MCU block {inst}: {e}")),
+        None => micropython(m.board == BOARDS[1], downloading).map_err(|e| format!("MCU block {inst}: {e}")),
     }
 }
 

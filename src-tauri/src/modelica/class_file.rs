@@ -29,7 +29,13 @@ pub fn class_file(name: &str, dir: Option<&std::path::Path>, libs: &[std::path::
         return files.iter().find(|p| p.file_stem().is_some_and(|s| s == segs[0])).cloned()
             .or_else(|| files.into_iter().find(|p| std::fs::read(p).ok().map(|b| decode(&b)).and_then(|t| model_name(t.trim_start_matches('\u{feff}'))).as_deref() == Some(segs[0])))
             // (a SPICE block: its schematic)
-            .or_else(|| dir.map(|d| d.join(format!("{}.asc", segs[0]))).filter(|p| p.is_file()));
+            .or_else(|| dir.map(|d| d.join(format!("{}.asc", segs[0]))).filter(|p| p.is_file()))
+            // (an MCU block: its program, else its .mcu.json: for an editor, not a window of fabelica's)
+            .or_else(|| {
+                let json = dir?.join(format!("{}.mcu.json", segs[0]));
+                let m = read_mcu(&json)?.mcu?;
+                Some(m.script.filter(|s| s.is_file()).unwrap_or(json))
+            });
     }
     // (a package in folders: `A/B/C.mo`, `A/B/C/package.mo`, or the file of a package above that
     // holds it; the MSL's top folder has its version in its name, `Modelica 4.1.0`)
