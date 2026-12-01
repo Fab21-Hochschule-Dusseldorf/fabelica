@@ -2291,6 +2291,10 @@ end Pea;
     let by_hand = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  discrete Real dosed");
     let (twice, _) = mtp::lifted(&by_hand, None, &[]).unwrap();
     assert!(twice.matches("IntegerInput Dosing_CommandExt").count() == 1 && twice.contains("CommandExt = Dosing_CommandExt"), "{twice}");
+    // (a limit's connector of the diagram's own: the limit's start still the frame's)
+    let own_limit = pea.replace("  discrete Real dosed", "  Modelica.Blocks.Interfaces.RealInput Level_VAHLim annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));\n  discrete Real dosed");
+    let (_, l2) = mtp::lifted(&own_limit, None, &[]).unwrap();
+    assert!(l2.iter().any(|x| x.inst == "Level" && x.starts.contains(&("VAHLim", "10".to_string()))), "{l2:?}");
     assert!(lifted.contains("Modelica.Blocks.Interfaces.IntegerInput Dosing_CommandExt \"MTP: Dosing.CommandExt, written\" annotation(Placement(") && lifted.contains("Modelica.Blocks.Interfaces.IntegerOutput Dosing_StateCur = Dosing.StateCur") && lifted.contains("CommandExt = Dosing_CommandExt") && !lifted.contains("then Fabelica.Automation.MTP.Types.Start"), "{lifted}");
     let dir = std::env::temp_dir().join(format!("fabelica-export-mtp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);

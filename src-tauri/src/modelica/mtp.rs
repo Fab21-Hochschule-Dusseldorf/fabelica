@@ -391,6 +391,16 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             // (placed beside the diagram, a column of them: a connector the run takes as one of its signals)
             let at = format!("annotation(Placement(transformation(origin = {{300, {}}}, extent = {{{{-2, -2}}, {{2, 2}}}})))", -4 * placed);
             placed += 1;
+            // (what the POL writes and may start at its block's parameter: until the POL writes it, as the
+            // block would have it; a connector of the diagram's own too)
+            let start = match a.start.filter(|_| a.kind != Read) {
+                Some(p) => {
+                    let v = pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?;
+                    l.starts.push((a.name, v.clone()));
+                    format!("(start = {v})")
+                }
+                None => String::new(),
+            };
             // (one there is taken only as the connector it would be: an input of its kind, an output bound
             // to the attribute; another of that name is said)
             if let Some((_, ty, decl)) = there.iter().find(|(name, ..)| *name == n) {
@@ -409,15 +419,6 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             if a.kind == Read {
                 decls += &format!("  Modelica.Blocks.Interfaces.{k}Output {n} = {inst}.{} \"MTP: {inst}.{}, read\" {at};\n", a.name, a.name);
             } else {
-                // (its start, its block's parameter's: until the POL writes it, as the block would have it)
-                let start = match a.start {
-                    Some(p) => {
-                        let v = pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?;
-                        l.starts.push((a.name, v.clone()));
-                        format!("(start = {v})")
-                    }
-                    None => String::new(),
-                };
                 decls += &format!("  Modelica.Blocks.Interfaces.{k}Input {n}{start} \"MTP: {inst}.{}, written\" {at};\n", a.name);
                 mods.push(format!("{} = {n}", a.name));
             }
