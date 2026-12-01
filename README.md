@@ -106,6 +106,12 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
 - **Platforms.** Releases are an app for macOS on Apple Silicon and an installer for Windows x64.
   Neither is signed with a developer certificate: macOS and Windows ask before they open them the
   first time ([Install](docs/install.md) says how). Linux and Intel Macs build from source.
+- **A microcontroller is emulated, and in part.** An MCU block runs a Pico 2's firmware in an
+  emulator of its RP2350, on its Arm cores only (not its RISC-V ones). Its timing is the emulator's,
+  close to the board's but not cycle-exact; only signals cross, an output pin as its mean over the
+  model's step, so a PWM's edges in microseconds are not seen. A C firmware's output over USB is not
+  shown yet. The first run downloads Node.js (some 60 MB, where the computer has none) and
+  MicroPython, once: it needs the Internet then. MCU blocks are tested on macOS, not yet on Windows.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
 - **Libraries from GitHub** are taken from public repositories only.

@@ -22,7 +22,7 @@
 //! rp2350js checkout, is taken instead of the bundled one (to try changes to it). What the chip
 //! says, UART0 and a program's prints and errors, and what its emulator says, goes to the run's
 //! log, line by line. `"network": "nat"` puts a Pico 2 W's WiFi on a user-mode network
-//! (mcu_net.js, as QEMU's slirp): DHCP gives it 10.0.2.15, 10.0.2.2 is this computer, TCP and
+//! (mcu_net.js, as a virtual machine's NAT): DHCP gives it 10.0.2.15, 10.0.2.2 is this computer, TCP and
 //! UDP go out on its sockets. Their answers come in real time: a run with a network is for the
 //! paced mode.
 // ponytail: RP2350's Arm core only; outputs are means over the step (edge by edge, for a SPICE

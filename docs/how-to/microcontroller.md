@@ -115,6 +115,9 @@ The network's answers come in real time, while the chip runs in the model's time
 ## Limits
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
+- An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
+- The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
+- Tested on macOS; on Windows not yet.
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, not each edge.
 - A run from a snapshot starts the chip from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.

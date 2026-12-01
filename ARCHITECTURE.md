@@ -358,7 +358,7 @@ mark the parts they name. Open fluid ports are warnings.
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),
    a busy loop without a sleep does not (0.6). `"network": "nat"`: a Pico 2 W's WiFi
-   (rp2350js's CYW43 model) on a user-mode network (`mcu_net.js`, as QEMU's slirp: DHCP gives it
+   (rp2350js's CYW43 model) on a user-mode network (`mcu_net.js`, as a virtual machine's NAT: DHCP gives it
    10.0.2.15, 10.0.2.2 is this computer, TCP and UDP on its sockets; answers in real time, so a
    run with it belongs to the paced mode). Open: inbound connections, a closed deterministic
    network in fabelica (smoltcp) with its OPC UA server as a peer, a chip's pins in a SPICE block for timing in microseconds (an output a 0/3.3 V source with its

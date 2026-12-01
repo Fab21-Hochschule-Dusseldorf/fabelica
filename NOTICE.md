@@ -35,6 +35,8 @@ the app shows them under About (the ⓘ button in the toolbar).
 
 | Component | Used for | License |
 |---|---|---|
+| [Node.js](https://nodejs.org) | MCU blocks: runs their emulator; the installed one (18 or later), else the official 26 LTS build downloaded on first use, checked against its SHA-256 | MIT (with its bundled parts' licenses) |
+| [MicroPython](https://micropython.org) | MCU blocks: the firmware MicroPython, the official build 1.29.0 for the Pico 2 / Pico 2 W, downloaded on first use, checked against its SHA-256 | MIT |
 | [Git](https://git-scm.com) | Version history: runs the installed git | GPL-2.0 |
 | tar / unzip | Micro-Cap library: unpacking the archive the user chose (system tools) | BSD-2-Clause / Info-ZIP |
 | WebView2 (Windows), WebKit (macOS, Linux) | The system's web view | Microsoft license; LGPL-2.1 and BSD |

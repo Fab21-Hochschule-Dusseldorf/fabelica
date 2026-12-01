@@ -1,4 +1,4 @@
-// A user-mode network for an emulated device's Ethernet frames, as QEMU's "slirp" does:
+// A user-mode network for an emulated device's Ethernet frames, as a virtual machine's NAT is:
 // the device is 10.0.2.15 (by DHCP) on 10.0.2.0/24, the gateway 10.0.2.2 is this host
 // (127.0.0.1), DNS at 10.0.2.3 uses the host's resolver. TCP and UDP the device opens are
 // carried on host sockets (NAT); ICMP echo to the gateway is answered. Multicast, broadcast and
