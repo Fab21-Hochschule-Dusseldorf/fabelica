@@ -32,7 +32,8 @@ trap 'rm -rf "$TMP"' EXIT
 # platform's job failed.
 RUN=
 ci() {
-  [ -n "$RUN" ] || RUN=$(gh run list -R $REPO --commit "$SHA" --workflow build.yml --status completed --json databaseId --jq '.[0].databaseId')
+  # (not --status completed: with --commit, GitHub then finds no run whose jobs were re-run)
+  [ -n "$RUN" ] || RUN=$(gh run list -R $REPO --commit "$SHA" --workflow build.yml --json databaseId,status --jq '[.[] | select(.status == "completed")][0].databaseId')
   [ -n "$RUN" ] && [ "$RUN" != null ] || { echo "no completed run of the build workflow for $SHA (yet): gh workflow run build.yml -R $REPO --ref <branch>" >&2; exit 1; }
   gh run download "$RUN" -R $REPO -n "$1" -D "$2" || { echo "run $RUN has no $1" >&2; exit 1; }
 }
