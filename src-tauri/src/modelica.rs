@@ -28,6 +28,7 @@ mod class_file;
 mod linearize;
 mod export;
 mod sequence;
+mod guard;
 mod preview;
 mod libs;
 pub mod mtp;

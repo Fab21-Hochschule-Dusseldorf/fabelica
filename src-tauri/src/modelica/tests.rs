@@ -2993,7 +2993,7 @@ fn a_sequence_s_net_is_checked() {
     let none = good.replace("InitialStep a1", "Step a1");
     assert!(said(&none).iter().any(|p| p.contains("has no InitialStep")), "{:?}", said(&none));
     // (two alternatives joined: the join never fires, the sequence stops in c1 or c2, c3 never active)
-    let alt = model(&["InitialStep c0(nIn = 0, nOut = 2)", "Transition tc1", "Transition tc2", "Step c1", "Step c2", "Transition tj(nIn = 2)", "Step c3(nOut = 0)"],
+    let alt = model(&["InitialStep c0(nIn = 0, nOut = 2)", "Transition tc1(WaitTime = 1)", "Transition tc2", "Step c1", "Step c2", "Transition tj(nIn = 2)", "Step c3(nOut = 0)"],
         &["c0.outPort[1], tc1.inPort[1]", "c0.outPort[2], tc2.inPort[1]", "tc1.outPort[1], c1.inPort[1]", "tc2.outPort[1], c2.inPort[1]", "c1.outPort[1], tj.inPort[1]", "c2.outPort[1], tj.inPort[2]", "tj.outPort[1], c3.inPort[1]"]);
     let p = said(&alt);
     assert!(p.iter().any(|p| p.starts_with("tj: tj never fires: its steps c1, c2 are never active together")), "{p:?}");
@@ -3006,6 +3006,50 @@ fn a_sequence_s_net_is_checked() {
     // (a port left open: what to connect, or the size to set)
     let open = good.replace("InitialStep a1 ", "InitialStep a1(nIn = 2) ");
     assert!(said(&open).iter().any(|p| p.starts_with("a1: a1.inPort[2] is open: no transition enters it there (connect one, or set nIn = 1)")), "{:?}", said(&open));
+}
+
+/// The Check reads a sequence's conditions too (z3): a condition that never holds; one that holds
+/// only where that of a transition before it at its step does (which goes first), unless that one
+/// waits longer; a signal's, through the logic before it; one that reads which steps are active;
+/// a sequence that never gets back to its start. BatchBranches: nothing.
+#[test]
+fn a_sequence_s_conditions_are_checked() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let said = |text: &str| -> Vec<String> {
+        match check_model(text, None, &[]) {
+            Ok(c) => c.problems.into_iter().map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect(),
+            Err(e) => e.into_iter().map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect(),
+        }
+    };
+    // (a1 to a2 by ta or tb, back by tc; the level and the switch the diagram's inputs)
+    let net = |ta: &str, tb: &str, tc: &str, more: &str, eqs: &str| format!(
+        "model Net\n  Fabelica.Interfaces.RealInput level {pl};\n  Fabelica.Interfaces.BooleanInput go {pl};\n  {s}.InitialStep a1(nOut = 2) {pl};\n  {s}.Transition ta({ta}) {pl};\n  {s}.Transition tb({tb}) {pl};\n  {s}.Step a2(nIn = 2) {pl};\n  {s}.Transition tc({tc}) {pl};\n{more}equation\n  connect(a1.outPort[1], ta.inPort[1]);\n  connect(a1.outPort[2], tb.inPort[1]);\n  connect(ta.outPort[1], a2.inPort[1]);\n  connect(tb.outPort[1], a2.inPort[2]);\n  connect(a2.outPort[1], tc.inPort[1]);\n  connect(tc.outPort[1], a1.inPort[1]);\n{eqs}end Net;\n",
+        s = "Fabelica.Automation.Sequence");
+    // (right: two alternatives on the level, apart)
+    let good = net("Condition = level > 2", "Condition = level < 1", "Condition = go", "", "");
+    assert_eq!(said(&good), Vec::<String>::new());
+    // (a condition that never holds)
+    let dead = net("Condition = level > 2 and level < 1", "Condition = level < 1", "Condition = go", "", "");
+    assert!(said(&dead).iter().any(|p| p.starts_with("ta: ta never fires: its condition (level > 2 and level < 1) can never hold")), "{:?}", said(&dead));
+    // (tb's within ta's: ta goes first, tb never fires; ta waiting 10 s, tb may in the meantime)
+    let shadowed = net("Condition = level > 1", "Condition = level > 2", "Condition = go", "", "");
+    assert!(said(&shadowed).iter().any(|p| p.starts_with("tb: tb never fires: whenever its condition holds, that of ta does too, which goes first")), "{:?}", said(&shadowed));
+    assert_eq!(said(&net("Condition = level > 1, WaitTime = 10", "Condition = level > 2", "Condition = go", "", "")), Vec::<String>::new());
+    // (a signal: through an And of two thresholds on the level, which never hold together)
+    let logic = format!("  Modelica.Blocks.Logical.GreaterThreshold high(threshold = 5) {pl};\n  Modelica.Blocks.Logical.LessThreshold low(threshold = 2) {pl};\n  Modelica.Blocks.Logical.And both {pl};\n  Fabelica.Automation.Sequence.TransitionWithSignal ts {pl};\n");
+    let wires = "  connect(level, high.u);\n  connect(level, low.u);\n  connect(high.y, both.u1);\n  connect(low.y, both.u2);\n  connect(both.y, ts.Condition);\n";
+    let signal = net("Condition = level > 2", "Condition = level < 1", "Condition = go", &logic, wires).replace("Transition tc(Condition = go)", "Transition tc0").replace("a2.outPort[1], tc.inPort[1]", "a2.outPort[1], ts.inPort[1]").replace("tc.outPort[1], a1.inPort[1]", "ts.outPort[1], a1.inPort[1]").replace("  Fabelica.Automation.Sequence.Transition tc0", "  //");
+    assert!(said(&signal).iter().any(|p| p.starts_with("ts: ts never fires: the signal at its Condition can never be 1")), "{:?}", said(&signal));
+    // (back from a2 only once a1 is active: never; the sequence then stops in a2)
+    let active = net("Condition = level > 2", "Condition = level < 1", "Condition = a1.Active", "", "");
+    let p = said(&active);
+    assert!(p.iter().any(|p| p.starts_with("tc: tc never fires: where a2 is active, its condition cannot hold")), "{p:?}");
+    // (a2 and a3 in a loop of their own: never back to a1)
+    let more = format!("  Fabelica.Automation.Sequence.Step a3 {pl};\n  Fabelica.Automation.Sequence.Transition td {pl};\n");
+    let lost = net("Condition = level > 2", "Condition = level < 1", "Condition = go", &more, "").replace("connect(tc.outPort[1], a1.inPort[1]);", "connect(tc.outPort[1], a3.inPort[1]);\n  connect(a3.outPort[1], td.inPort[1]);\n  connect(td.outPort[1], a2.inPort[3]);").replace("Step a2(nIn = 2)", "Step a2(nIn = 3)").replace("InitialStep a1(nOut = 2)", "InitialStep a1(nIn = 0, nOut = 2)");
+    assert!(said(&lost).iter().any(|p| p.contains("the sequence never gets back to a1 nor to an end step")), "{:?}", said(&lost));
+    let src = EXAMPLES.iter().find(|e| e.0 == "BatchBranches").unwrap().1;
+    assert_eq!(said(src).into_iter().filter(|p| p.contains("never") || p.contains("stop")).collect::<Vec<_>>(), Vec::<String>::new());
 }
 
 /// A PEA's controller exported for a PLC: its MTP blocks' attributes the block's inputs and outputs, a
@@ -6367,3 +6411,4 @@ fn a_project_of_nomosim_s_days_is_converted() {
     assert!(convert_nomosim_project(&dir).is_empty(), "a second time: nothing");
     let _ = std::fs::remove_dir_all(&root);
 }
+

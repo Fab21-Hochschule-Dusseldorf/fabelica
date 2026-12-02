@@ -1,11 +1,15 @@
 //! A diagram's sequences (Fabelica.Automation.Sequence) checked as the nets of steps and transitions
-//! they are, their conditions left aside (any may hold, as the plant decides): what the Check says of
-//! them beside the compiler. A port left open; a cycle time other than its sequence's; a sequence
-//! without an initial step; and from the markings the initial steps reach: a step never active, a
-//! join that never fires, a step entered while still active (two branches become one, or a
-//! parallel branch runs on unjoined), a sequence that can come to a stop outside its end steps.
-
+//! they are, their conditions read as formulas (guard.rs, z3): what the Check says of them beside the
+//! compiler. A port left open; a cycle time other than its sequence's; a sequence without an initial
+//! step; a transition whose condition never holds, or holds only where one before it at its step
+//! does; and from the markings the initial steps reach (a transition firing where its condition may
+//! hold): a step never active, a join that never fires, a step entered while still active (two
+//! branches become one, or a parallel branch runs on unjoined), a sequence that can come to a stop
+//! outside its end steps, or that never gets back to its start nor to an end.
 use super::*;
+use std::collections::{BTreeSet, HashMap};
+use z3::ast::Bool;
+use z3::{Params, SatResult, Solver};
 
 const SEQ: &str = "Fabelica.Automation.Sequence.";
 /// More markings than these: the reachability checks left out (a net of many parallel branches)
@@ -18,6 +22,21 @@ struct Block {
     n_in: usize,
     n_out: usize,
     ts: String,
+    /// a transition's: its condition written as an expression; its signal (TransitionWithSignal)
+    cond: Option<String>,
+    signal: bool,
+    /// its wait in s (none: an expression)
+    wait: Option<f64>,
+}
+
+/// Whether `fs` may hold together (z3; undecided in 0.5 s: as if they may).
+fn may(fs: &[Bool]) -> bool {
+    let s = Solver::new();
+    let mut p = Params::new();
+    p.set_u32("timeout", 500);
+    s.set_params(&p);
+    fs.iter().for_each(|f| s.assert(f));
+    s.check() != SatResult::Unsat
 }
 
 /// `inst.port[k]` as (inst, port, k); `inst.port` as port 1 (a vector of one).
@@ -50,7 +69,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // (a size by an expression: not worked out here, its sequence not checked)
         let (Some(n_in), Some(n_out)) = (count("nIn"), count("nOut")) else { return vec![] };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
-        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()) });
+        let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
+        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait });
     }
     if blocks.is_empty() {
         return vec![];
@@ -65,6 +85,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut outs: Vec<Vec<usize>> = vec![vec![]; blocks.len()];
     let mut taken = std::collections::BTreeSet::new();
     let mut linked: Vec<Vec<usize>> = vec![vec![]; blocks.len()];
+    // (a step's transitions after it, by its port: the first goes first)
+    let mut after: Vec<Vec<(usize, usize)>> = vec![vec![]; blocks.len()];
     for it in &items {
         let Item::Conn { a, b, .. } = it else { continue };
         let (Some(ea), Some(eb)) = (end_of(a), end_of(b)) else { continue };
@@ -74,14 +96,56 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         linked[ia].push(ib);
         linked[ib].push(ia);
         // (a step's out port to a transition's in port, a transition's out port to a step's in port)
-        for ((i, p), (j, _)) in [((ia, ea.1), (ib, eb.1)), ((ib, eb.1), (ia, ea.1))] {
+        for ((i, (_, p, k)), j) in [((ia, ea), ib), ((ib, eb), ia)] {
             match (blocks[i].step, blocks[j].step, p) {
-                (true, false, "outPort") => ins[j].push(i),
+                (true, false, "outPort") => {
+                    ins[j].push(i);
+                    after[i].push((k, j));
+                }
                 (false, true, "outPort") => outs[i].push(j),
                 _ => {}
             }
         }
     }
+    after.iter_mut().for_each(|a| a.sort());
+    // (each transition's condition as a formula, and the steps it reads; its wait up whenever that
+    // of a transition before it at one of its steps is, the other's condition false: else that one fires)
+    let mut g = guard::Guards::new(&items, &lib, &scope, blocks.iter().enumerate().filter(|(_, b)| b.step).map(|(i, b)| (b.inst.clone(), i)).collect());
+    let mut cond: Vec<(Bool, BTreeSet<usize>)> = vec![];
+    for b in &blocks {
+        let c = match (b.step, b.signal, &b.cond) {
+            (true, ..) => Bool::from_bool(true),
+            (false, true, _) => g.input(&format!("{}.Condition", b.inst)),
+            (false, false, Some(c)) => g.expr(c),
+            (false, false, None) => Bool::from_bool(true),
+        };
+        cond.push((c, g.read()));
+    }
+    let first: Vec<Vec<usize>> = (0..blocks.len()).map(|t| {
+        let mut us = BTreeSet::new();
+        for &s in &ins[t] {
+            let at = after[s].iter().find(|(_, u)| *u == t).map_or(0, |(k, _)| *k);
+            for &(_, u) in after[s].iter().filter(|(k, u)| *k < at && *u != t) {
+                let sooner = matches!((blocks[u].wait, blocks[t].wait), (Some(a), Some(b)) if a <= b);
+                if sooner && ins[u].iter().all(|s| ins[t].contains(s)) {
+                    us.insert(u);
+                }
+            }
+        }
+        us.into_iter().collect()
+    }).collect();
+    // (what a transition fires on: its condition, those before it not holding, its steps active)
+    let fires = |t: usize| -> (Vec<Bool>, BTreeSet<usize>) {
+        let mut fs = vec![cond[t].0.clone()];
+        let mut read = cond[t].1.clone();
+        for &u in &first[t] {
+            fs.push(cond[u].0.not());
+            read.extend(cond[u].1.iter().copied());
+        }
+        fs.extend(ins[t].iter().map(|&s| guard::Guards::step(s)));
+        (fs, read)
+    };
+    let mut never = BTreeSet::new();
     let mut out = vec![];
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
@@ -91,6 +155,20 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 let fix = if b.step { format!("connect one, or set {size} = {}", n - open.len()) } else { format!("connect one, or set {size} = {}", (n - open.len()).max(1)) };
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
+        }
+    }
+    // (a transition whose condition never holds; one whose condition holds only where that of one
+    // before it does, which goes first)
+    for (t, b) in blocks.iter().enumerate().filter(|(t, b)| !b.step && !ins[*t].is_empty()) {
+        let what = if b.signal { "the signal at its Condition can never be 1".to_string() } else { format!("its condition ({}) can never hold", b.cond.as_deref().unwrap_or("true")) };
+        let steps = ins[t].iter().map(|&s| guard::Guards::step(s));
+        if !may(&std::iter::once(cond[t].0.clone()).chain(steps).collect::<Vec<_>>()) {
+            out.push(at(&b.inst, format!("{} never fires: {what}", b.inst)));
+            never.insert(t);
+        } else if !may(&fires(t).0) {
+            let us: Vec<&str> = first[t].iter().map(|&u| blocks[u].inst.as_str()).collect();
+            out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, which goes first (an earlier port of its step); give it the earlier port, or narrow the other condition", b.inst, us.join(", "))));
+            never.insert(t);
         }
     }
     // (each sequence: the blocks its connections hold together)
@@ -125,19 +203,34 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             out.push(at(&blocks[first].inst, format!("the sequence of {} has no InitialStep: none of its steps is ever active", blocks[first].inst)));
             continue;
         }
-        // (the markings from the initial steps', each step a bit; any transition whose steps are all
-        // active may fire, as any condition may hold)
-        let bit: std::collections::HashMap<usize, usize> = steps.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+        // (the markings from the initial steps', each step a bit; a transition whose steps are all
+        // active may fire where its condition may hold, the steps it reads as the marking has them)
+        let bit: HashMap<usize, usize> = steps.iter().enumerate().map(|(k, &i)| (i, k)).collect();
         let trans: Vec<usize> = members.iter().copied().filter(|&i| !blocks[i].step && !ins[i].is_empty()).collect();
+        let mut known: HashMap<(usize, Vec<bool>), bool> = HashMap::new();
+        let mut can = |t: usize, m: &[bool]| -> bool {
+            if never.contains(&t) {
+                return false;
+            }
+            let (fs, read) = fires(t);
+            let read: Vec<usize> = read.into_iter().filter(|s| bit.contains_key(s)).collect();
+            let key = (t, read.iter().map(|s| m[bit[s]]).collect::<Vec<_>>());
+            *known.entry(key).or_insert_with(|| may(&fs.into_iter().chain(read.iter().map(|&s| { let v = guard::Guards::step(s); if m[bit[&s]] { v } else { v.not() } })).collect::<Vec<_>>()))
+        };
         let start: Vec<bool> = steps.iter().map(|&i| blocks[i].initial).collect();
-        let (mut seen, mut todo) = (std::collections::HashSet::from([start.clone()]), vec![start]);
-        let (mut active, mut fired) = (vec![false; steps.len()], std::collections::BTreeSet::new());
+        let (mut index, mut marks, mut todo, mut edges) = (HashMap::from([(start.clone(), 0)]), vec![start], vec![0], vec![]);
+        let (mut active, mut fired, mut together) = (vec![false; steps.len()], BTreeSet::new(), BTreeSet::new());
         let (mut twice, mut stuck) = (std::collections::BTreeMap::new(), None);
-        while let Some(m) = todo.pop() {
+        while let Some(mi) = todo.pop() {
+            let m = marks[mi].clone();
             m.iter().enumerate().filter(|(_, on)| **on).for_each(|(k, _)| active[k] = true);
             let mut any = false;
             for &t in &trans {
                 if !ins[t].iter().all(|s| m[bit[s]]) {
+                    continue;
+                }
+                together.insert(t);
+                if !can(t, &m) {
                     continue;
                 }
                 any = true;
@@ -150,31 +243,62 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                     }
                     next[bit[s]] = true;
                 }
-                if seen.len() < MARKINGS && seen.insert(next.clone()) {
-                    todo.push(next);
-                }
+                let ni = match index.get(&next) {
+                    Some(&ni) => ni,
+                    None if marks.len() < MARKINGS => {
+                        index.insert(next.clone(), marks.len());
+                        marks.push(next);
+                        todo.push(marks.len() - 1);
+                        marks.len() - 1
+                    }
+                    None => continue,
+                };
+                edges.push((mi, ni));
             }
             if !any && stuck.is_none() && m.iter().enumerate().any(|(k, on)| *on && blocks[steps[k]].n_out > 0) {
                 stuck = Some(m);
             }
         }
-        if seen.len() >= MARKINGS {
+        if marks.len() >= MARKINGS {
             continue;
         }
         for (_, &s) in steps.iter().enumerate().filter(|(k, _)| !active[*k]) {
             out.push(at(&blocks[s].inst, format!("{} is never active: no transitions from the initial step lead to it", blocks[s].inst)));
         }
-        for &t in trans.iter().filter(|t| !fired.contains(t) && ins[**t].len() > 1 && ins[**t].iter().all(|s| active[bit[s]])) {
+        for &t in trans.iter().filter(|t| !fired.contains(t) && !never.contains(t) && ins[**t].iter().all(|s| active[bit[s]])) {
             let from: Vec<&str> = ins[t].iter().map(|&s| blocks[s].inst.as_str()).collect();
-            out.push(at(&blocks[t].inst, format!("{} never fires: its steps {} are never active together (a join's steps are the ends of parallel branches, not of alternatives)", blocks[t].inst, from.join(", "))));
+            if !together.contains(&t) {
+                out.push(at(&blocks[t].inst, format!("{} never fires: its steps {} are never active together (a join's steps are the ends of parallel branches, not of alternatives)", blocks[t].inst, from.join(", "))));
+            } else {
+                out.push(at(&blocks[t].inst, format!("{} never fires: where {} {} active, its condition cannot hold (it reads which steps are active)", blocks[t].inst, from.join(" and "), if from.len() > 1 { "are" } else { "is" })));
+            }
         }
         for (s, t) in twice {
             out.push(at(&blocks[s].inst, format!("{} can be entered by {} while it is still active: it then stays active once, and a branch is lost (end parallel branches in a join, a transition out of all of them)", blocks[s].inst, blocks[t].inst)));
         }
+        let named = |m: &[bool]| m.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| blocks[steps[k]].inst.as_str()).collect::<Vec<_>>().join(", ");
         if let Some(m) = stuck {
-            let on: Vec<&str> = m.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| blocks[steps[k]].inst.as_str()).collect();
             let s = steps[m.iter().position(|on| *on).unwrap_or(0)];
-            out.push(at(&blocks[s].inst, format!("the sequence can come to a stop with {} active: none of their transitions can fire (a join waits for a step that is not active); only an end step (nOut = 0) may end it", on.join(", "))));
+            out.push(at(&blocks[s].inst, format!("the sequence can come to a stop with {} active: none of their transitions can fire (a join waits for a step that is not active, or no condition can hold); only an end step (nOut = 0) may end it", named(&m))));
+            continue;
+        }
+        // (back to its start: from each marking, the initial one or an end step's reached)
+        let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && blocks[steps[k]].n_out == 0)).collect();
+        let mut before: Vec<Vec<usize>> = vec![vec![]; marks.len()];
+        edges.iter().for_each(|&(a, b)| before[b].push(a));
+        let mut todo: Vec<usize> = (0..marks.len()).filter(|&i| back[i]).collect();
+        while let Some(i) = todo.pop() {
+            for &a in &before[i] {
+                if !back[a] {
+                    back[a] = true;
+                    todo.push(a);
+                }
+            }
+        }
+        if let Some(i) = back.iter().position(|b| !b) {
+            let s = steps[marks[i].iter().position(|on| *on).unwrap_or(0)];
+            let home: Vec<&str> = steps.iter().filter(|&&s| blocks[s].initial).map(|&s| blocks[s].inst.as_str()).collect();
+            out.push(at(&blocks[s].inst, format!("once {} {} active, the sequence never gets back to {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), if marks[i].iter().filter(|on| **on).count() > 1 { "are" } else { "is" }, home.join(", "))));
         }
     }
     out
