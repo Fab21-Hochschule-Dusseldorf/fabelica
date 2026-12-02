@@ -761,7 +761,7 @@ impl MoLib {
     }
 
     /// The type of class `q`'s component at `path` (`sub.rod`), its bases' components too.
-    fn type_at(&self, q: &str, path: &str) -> Option<String> {
+    pub(super) fn type_at(&self, q: &str, path: &str) -> Option<String> {
         path.split('.').try_fold(q.to_string(), |cur, seg| self.members("", &cur).into_iter().find(|m| m.0 == seg).map(|m| m.1))
     }
 
@@ -1226,7 +1226,10 @@ impl MoLib {
                     d.starts.push((name.clone(), comp.modifications.get("start").map(|e| e.to_string()).unwrap_or_default(), desc()));
                     d.tabs.extend(tab.clone().map(|t| (name.clone(), t)));
                 }
-                if variability.contains("Parameter") && !comp.is_protected && !d.params.iter().any(|p| p.0 == *name) {
+                // (and an input its class puts into the dialog, MLS 18.7: a StateGraph transition's
+                // `condition`, a BooleanExpression's `y`: an expression the instance binds)
+                let asked = format!("{:?}", comp.causality).starts_with("Input") && dialog.is_some() && comp.binding.is_some();
+                if (variability.contains("Parameter") || asked) && !comp.is_protected && !d.params.iter().any(|p| p.0 == *name) {
                     // (none bound: its start value, what Modelica takes then, a Body's `m(start = 1)`)
                     let dflt = comp.binding.as_ref().map(|e| e.to_string()).or_else(|| comp.modifications.get("start").map(|e| e.to_string())).unwrap_or_default();
                     d.params.push((name.clone(), dflt, desc()));

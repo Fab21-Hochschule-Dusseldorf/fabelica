@@ -76,7 +76,7 @@ parts = {}
 # (a package of packages: its description, its packages; where the first of them stands)
 GROUPS = {"Process": ('"The plant\'s process parts: the net\'s medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid"',
                      ["Net", "Fittings", "Valves", "Pumps", "Vessels", "Measurements", "HeatExchangers", "Combustion", "Separators", "Reactors", "Refrigeration"]),
-          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP)"', ["Drives", "Control", "Logic", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP"])}
+          "Automation": ('"The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence)"', ["Drives", "Control", "Logic", "Sequence", "Instrumentation", "Sampled", "Predictive", "Learned", "MTP"])}
 
 # System -----------------------------------------------------------------------------------------
 parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
@@ -1395,6 +1395,166 @@ Active = Fabelica.Internal.oneHot(pre(k), N);
       discrete Boolean done(start = false) "Done, as this cycle leaves it";
       discrete Integer k(start = 0) "The step this cycle leaves active (0: idle)";
 """),
+])
+
+# Sequence ---------------------------------------------------------------------------------------
+# Sequences drawn as steps and transitions (a StateGraph's way of drawing, an SFC's branches), run as a
+# PLC's cycle runs them, simulated and exported alike: each block in `when sample(0, Ts)`. A step's
+# Active is the step at the cycle's start, so a condition may read any step (its own too) without a
+# loop; a step is active from the cycle after its transition fires. In one cycle all flows one way:
+# a step's Active (pre: what the cycle before left) -> its transitions' Want -> the step's Grant (the
+# first of its out ports that wants: their order its priority) -> the transitions' Fire (each of its
+# steps granted it: a join fires only where no step's other transition of more priority does) ->
+# the steps it leaves and enters. (rumoca: a block's when-clause read by another's in the same tick
+# while it reads that one's comes a tick late, so a transition times its steps itself, by cycles,
+# and reads only their Active; a port array of size 0, an end step's or a first step's, only in a
+# branch of a structural if, as rumoca flattens no field of an empty array and keeps no empty one in
+# a when.)
+SEQ = "{63, 63, 70}"
+SEQ_CONNECTORS = '''    connector StepOut "A step's port to a transition that leaves it: its Active and Grant to it, the transition's Want and Fire from it"
+      output Boolean Active "The step is active, as the cycle starts";
+      output Boolean Grant "The step lets this transition fire: of its transitions that want to, the first by port";
+      input Boolean Want "The transition wants to fire: its steps active, its wait over, its condition holding";
+      input Boolean Fire "The transition fires: the step is left";
+      annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = %(c)s, fillColor = %(c)s, fillPattern = FillPattern.Solid)}));
+    end StepOut;
+    connector StepIn "A step's port from a transition that enters it"
+      input Boolean Fire "The transition fires: the step is entered";
+      annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = %(c)s, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    end StepIn;
+    connector TransitionIn "A transition's port from a step it leaves: to the step's outPort[i]"
+      input Boolean Active;
+      input Boolean Grant;
+      output Boolean Want;
+      output Boolean Fire;
+      annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = %(c)s, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+    end TransitionIn;
+    connector TransitionOut "A transition's port to a step it enters: to the step's inPort[i]"
+      output Boolean Fire;
+      annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = %(c)s, fillColor = %(c)s, fillPattern = FillPattern.Solid)}));
+    end TransitionOut;
+''' % {"c": SEQ}
+SEQ_INTERNAL = '''    package Internal "What the steps and transitions are made of"
+      function anyTrue "Whether any of u is true"
+        input Boolean u[:];
+        output Boolean y;
+      algorithm
+        y := false;
+        for i in 1:size(u, 1) loop
+          y := y or u[i];
+        end for;
+      end anyTrue;
+
+      function allTrue "Whether all of u are true"
+        input Boolean u[:];
+        output Boolean y;
+      algorithm
+        y := true;
+        for i in 1:size(u, 1) loop
+          y := y and u[i];
+        end for;
+      end allTrue;
+
+      function firstTrue "u's first true element alone: the transition of most priority that wants to fire"
+        input Boolean u[:];
+        output Boolean y[size(u, 1)];
+      protected
+        Boolean seen;
+      algorithm
+        seen := false;
+        for i in 1:size(u, 1) loop
+          y[i] := u[i] and not seen;
+          seen := seen or u[i];
+        end for;
+      end firstTrue;
+    end Internal;
+'''
+SEQ_TS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in")[:-2] + " annotation(Evaluate = true);\n"
+def seq_bar(x, n): return "Line(points = %s, color = %s, visible = DynamicSelect(false, %s > 1))" % (pts([(x, 40), (x, -40)]), SEQ, n)
+def seq_bars(x, n): return [seq_bar(x, n), seq_bar(x + (6 if x < 0 else -6), n)]
+def seq_step(cls, initial):
+    desc = ("The first step of a sequence: active at the start" if initial else "A step of a sequence") + (
+        ": entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. "
+        "Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none")
+    return block(cls, desc,
+        '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);\n'
+        '      parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);\n'
+        + SEQ_TS
+        + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
+        + '      StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
+        + rout("Active", pin_b(0), "", "The step is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = %s, fixed = true) " % ("true" if initial else "false")),
+        '''      when sample(0, Ts) then
+        Active = pre(x);
+        if nOut > 0 then
+          g = Internal.firstTrue(outPort.Want);
+          left = Internal.anyTrue(outPort.Fire);
+        else
+          g = {false};
+          left = false;
+        end if;
+        if nIn > 0 then
+          entered = Internal.anyTrue(inPort.Fire);
+        else
+          entered = false;
+        end if;
+        x = Active and not left or entered;
+      end when;
+      for i in 1:nOut loop
+        outPort[i].Active = Active;
+        outPort[i].Grant = g[i];
+      end for;
+''',
+        icon(rect("{{-60, 60}, {60, -60}}", fill=dynfill("if Active then %s else %s" % (LAMP, W))),
+             *([rect("{{-50, 50}, {50, -50}}", pat="None")] if initial else []),
+             "Line(points = %s, color = %s, visible = DynamicSelect(true, nIn > 0))" % (pts([(-100, 0), (-60, 0)]), SEQ),
+             "Line(points = %s, color = %s, visible = DynamicSelect(true, nOut > 0))" % (pts([(60, 0), (100, 0)]), SEQ),
+             seq_bar(-100, "nIn"), seq_bar(100, "nOut"), name("{{-150, 115}, {150, 85}}")),
+        protected='''      discrete Boolean x(start = %s, fixed = true) "Active, as this cycle leaves it";
+      discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+      discrete Boolean left(start = false, fixed = true) "A transition out of it fires this cycle";
+      discrete Boolean g[max(nOut, 1)](each start = false, each fixed = true) "Which of its transitions it lets fire this cycle";
+''' % ("true" if initial else "false"))
+def seq_transition(cls, signal):
+    desc = ("A transition of a sequence, its condition a signal" if signal else "A transition of a sequence, its condition an expression") + (
+        ": it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it "
+        "(of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each")
+    cond = (rin("Condition", "{{-10, -70}, {10, -50}}", "", "It may fire while this is 1", boolean=True, rot=90)
+            if signal else '      input Boolean Condition = true "It may fire while this holds: an expression of the diagram\'s signals" annotation(Dialog(group = "Fire condition"));\n')
+    return block(cls, desc,
+        '      parameter Integer nIn = 1 "Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run)" annotation(Evaluate = true);\n'
+        '      parameter Integer nOut = 1 "Steps it enters: outPort[1..nOut]; more than one, parallel branches start (set before a run)" annotation(Evaluate = true);\n'
+        + par("Real", "WaitTime", "0", "s", "How long its steps must have been active before it may fire")
+        + SEQ_TS + cond
+        + '      TransitionIn inPort[nIn] "From the steps it leaves, each to a step\'s outPort[i]" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
+        + '      TransitionOut outPort[nOut] "To the steps it enters, each to a step\'s inPort[i]" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
+        + '      output Boolean Fire(start = false, fixed = true) "1 for the cycle it fires";\n',
+        '''      when sample(0, Ts) then
+        n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+        Want = Condition and n > NW;
+        Fire = Want and Internal.allTrue(inPort.Grant);
+      end when;
+      for i in 1:nIn loop
+        inPort[i].Want = Want;
+        inPort[i].Fire = Fire;
+      end for;
+      for i in 1:nOut loop
+        outPort[i].Fire = Fire;
+      end for;
+''',
+        icon(line([(-100, 0), (100, 0)], color=SEQ), rect("{{-7, 50}, {7, -50}}", fill=SEQ, line=SEQ),
+             *seq_bars(-100, "nIn"), *seq_bars(100, "nOut"),
+             # (its condition where one is written, else its wait where it has one: upright, beside the bar)
+             *([] if signal else [vis(text("{{-150, -105}, {150, -135}}", "%Condition"), "visible = DynamicSelect(true, not Condition)")]),
+             vis(text("{{-150, -105}, {150, -135}}" if not signal else "{{0, -80}, {120, -110}}", "%WaitTime s"), "visible = DynamicSelect(false, WaitTime > 0%s)" % ("" if signal else " and Condition")),
+             name("{{-150, 110}, {150, 80}}")),
+        protected='''      parameter Integer NW = integer(ceil(WaitTime/Ts - 1e-6)) "WaitTime, in cycles";
+      discrete Integer n(start = 0, fixed = true) "Cycles its steps have all been active, this one the first";
+      discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
+''')
+parts["Sequence"] = ('"Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC\'s cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step\'s Active is the step as the cycle starts, so a condition may read any step"', [
+    SEQ_CONNECTORS, SEQ_INTERNAL,
+    seq_step("InitialStep", True), seq_step("Step", False),
+    seq_transition("Transition", False), seq_transition("TransitionWithSignal", True),
 ])
 
 # Predictive ---------------------------------------------------------------------------------------
@@ -4665,7 +4825,8 @@ def place_name(cls):
     return cls[:a] + cls[a:b].replace(g, new, 1) + cls[b:]
 
 def package(pkg, desc, classes):
-    if pkg not in ("Interfaces", "Previews", "Internal", "Media"):
+    # (a sequence's blocks: their names clear of a step's box and a transition's bar, turned too)
+    if pkg not in ("Interfaces", "Previews", "Internal", "Media", "Sequence"):
         classes = [place_name(leads(c)) for c in classes]
     return "\n  package %s %s\n" % (pkg, desc) + "\n".join(("    " + c) if c.startswith("type ") else c for c in classes) + "  end %s;\n" % pkg
 def deeper(s): return "".join("  " + l if l.strip() else l for l in s.splitlines(True))

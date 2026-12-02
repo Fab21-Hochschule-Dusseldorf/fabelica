@@ -61,5 +61,5 @@ A group of parts that belong together, a heating circuit's return boost or a pum
 
 fabelica writes `ReturnBoost.mo` beside the diagram: the parts as they were set, the connections among them, and a connector for each connection that left them, of the inner connector's type (a fluid port, a signal's input or output, a measuring point's). Its fluid parts take its own replaceable `Medium`, by default the one they had. In its icon, inputs sit on the left, outputs on the right, fluid ports on the side of what they connect to. In the diagram, one `ReturnBoost` part takes their place and the connections that left them now end at its connectors, routed anew. Open it with **Open class** to arrange it; its icon is drawn in its **Icon** view.
 
-A part that is named outside its connections, in an equation or another part's modifier, is not moved: fabelica refuses and says where. ++cmd+z++ takes the diagram back; the new model's file stays.
+A part that names a signal staying outside, as a transition's `Condition = lsh730.Above`, gets it through an input of the new model (`lsh730_Above`), connected to that signal in the diagram. A part that is named outside its connections, in an equation or another part's modifier, is not moved: fabelica refuses and says where. ++cmd+z++ takes the diagram back; the new model's file stays.
 

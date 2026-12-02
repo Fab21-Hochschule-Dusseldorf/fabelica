@@ -2973,7 +2973,7 @@ of the modeller. Increase nPorts to add an additional port.
     end CombustionChamber;
   end Thermal;
 
-  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP)"
+  package Automation "The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence)"
     package Drives "Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed"
       type InitialValue = enumeration(Closed "Closed", Open "Open") "A valve drive's position at the start";
 
@@ -3468,6 +3468,196 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 58}, {0, -58}}, color = {63, 63, 70}), Line(points = DynamicSelect({{-15, 36}, {15, 36}}, {{-15, 60 - 120*1/N}, {15, 60 - 120*1/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 1)), Line(points = DynamicSelect({{-15, 12}, {15, 12}}, {{-15, 60 - 120*2/N}, {15, 60 - 120*2/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 2)), Line(points = DynamicSelect({{-15, -12}, {15, -12}}, {{-15, 60 - 120*3/N}, {15, 60 - 120*3/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 3)), Line(points = DynamicSelect({{-15, -36}, {15, -36}}, {{-15, 60 - 120*4/N}, {15, 60 - 120*4/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, N > 4)), Line(points = DynamicSelect({{-15, -60}, {15, -60}}, {{-15, 60 - 120*5/N}, {15, 60 - 120*5/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 5)), Line(points = DynamicSelect({{-15, -84}, {15, -84}}, {{-15, 60 - 120*6/N}, {15, 60 - 120*6/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 6)), Line(points = DynamicSelect({{-15, -108}, {15, -108}}, {{-15, 60 - 120*7/N}, {15, 60 - 120*7/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 7)), Line(points = DynamicSelect({{-15, -132}, {15, -132}}, {{-15, 60 - 120*8/N}, {15, 60 - 120*8/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 8)), Line(points = DynamicSelect({{-15, -156}, {15, -156}}, {{-15, 60 - 120*9/N}, {15, 60 - 120*9/N}}), color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, N > 9)), Rectangle(extent = DynamicSelect({{-40, 56.4}, {40, 39.6}}, {{-40, 60 - 120*(1 - 0.5)/N + 42/N}, {40, 60 - 120*(1 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 1 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 1)), Rectangle(extent = DynamicSelect({{-40, 32.4}, {40, 15.6}}, {{-40, 60 - 120*(2 - 0.5)/N + 42/N}, {40, 60 - 120*(2 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 2 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 2)), Rectangle(extent = DynamicSelect({{-40, 8.4}, {40, -8.4}}, {{-40, 60 - 120*(3 - 0.5)/N + 42/N}, {40, 60 - 120*(3 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 3 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 3)), Rectangle(extent = DynamicSelect({{-40, -15.6}, {40, -32.4}}, {{-40, 60 - 120*(4 - 0.5)/N + 42/N}, {40, 60 - 120*(4 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 4 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 4)), Rectangle(extent = DynamicSelect({{-40, -39.6}, {40, -56.4}}, {{-40, 60 - 120*(5 - 0.5)/N + 42/N}, {40, 60 - 120*(5 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 5 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(true, N >= 5)), Rectangle(extent = DynamicSelect({{-40, -63.6}, {40, -80.4}}, {{-40, 60 - 120*(6 - 0.5)/N + 42/N}, {40, 60 - 120*(6 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 6 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 6)), Rectangle(extent = DynamicSelect({{-40, -87.6}, {40, -104.4}}, {{-40, 60 - 120*(7 - 0.5)/N + 42/N}, {40, 60 - 120*(7 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 7 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 7)), Rectangle(extent = DynamicSelect({{-40, -111.6}, {40, -128.4}}, {{-40, 60 - 120*(8 - 0.5)/N + 42/N}, {40, 60 - 120*(8 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 8 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 8)), Rectangle(extent = DynamicSelect({{-40, -135.6}, {40, -152.4}}, {{-40, 60 - 120*(9 - 0.5)/N + 42/N}, {40, 60 - 120*(9 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 9 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 9)), Rectangle(extent = DynamicSelect({{-40, -159.6}, {40, -176.4}}, {{-40, 60 - 120*(10 - 0.5)/N + 42/N}, {40, 60 - 120*(10 - 0.5)/N - 42/N}}), lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Step == 10 then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, N >= 10)), Text(extent = {{-90, -66}, {90, -94}}, textString = DynamicSelect("", if Done then "done" elseif Step > 0 then "step " + String(Step) else "idle"), textColor = {37, 99, 235}), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
       end StepChain;
     end Logic;
+
+    package Sequence "Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step"
+      connector StepOut "A step's port to a transition that leaves it: its Active and Grant to it, the transition's Want and Fire from it"
+        output Boolean Active "The step is active, as the cycle starts";
+        output Boolean Grant "The step lets this transition fire: of its transitions that want to, the first by port";
+        input Boolean Want "The transition wants to fire: its steps active, its wait over, its condition holding";
+        input Boolean Fire "The transition fires: the step is left";
+        annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid)}));
+      end StepOut;
+      connector StepIn "A step's port from a transition that enters it"
+        input Boolean Fire "The transition fires: the step is entered";
+        annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+      end StepIn;
+      connector TransitionIn "A transition's port from a step it leaves: to the step's outPort[i]"
+        input Boolean Active;
+        input Boolean Grant;
+        output Boolean Want;
+        output Boolean Fire;
+        annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+      end TransitionIn;
+      connector TransitionOut "A transition's port to a step it enters: to the step's inPort[i]"
+        output Boolean Fire;
+        annotation(Icon(graphics = {Polygon(points = {{-80, 80}, {80, 0}, {-80, -80}, {-80, 80}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid)}));
+      end TransitionOut;
+
+      package Internal "What the steps and transitions are made of"
+        function anyTrue "Whether any of u is true"
+          input Boolean u[:];
+          output Boolean y;
+        algorithm
+          y := false;
+          for i in 1:size(u, 1) loop
+            y := y or u[i];
+          end for;
+        end anyTrue;
+
+        function allTrue "Whether all of u are true"
+          input Boolean u[:];
+          output Boolean y;
+        algorithm
+          y := true;
+          for i in 1:size(u, 1) loop
+            y := y and u[i];
+          end for;
+        end allTrue;
+
+        function firstTrue "u's first true element alone: the transition of most priority that wants to fire"
+          input Boolean u[:];
+          output Boolean y[size(u, 1)];
+        protected
+          Boolean seen;
+        algorithm
+          seen := false;
+          for i in 1:size(u, 1) loop
+            y[i] := u[i] and not seen;
+            seen := seen or u[i];
+          end for;
+        end firstTrue;
+      end Internal;
+
+      model InitialStep "The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none"
+        parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        Interfaces.BooleanOutput Active(start = true, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        discrete Boolean x(start = true, fixed = true) "Active, as this cycle leaves it";
+        discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+        discrete Boolean left(start = false, fixed = true) "A transition out of it fires this cycle";
+        discrete Boolean g[max(nOut, 1)](each start = false, each fixed = true) "Which of its transitions it lets fire this cycle";
+      equation
+        when sample(0, Ts) then
+          Active = pre(x);
+          if nOut > 0 then
+            g = Internal.firstTrue(outPort.Want);
+            left = Internal.anyTrue(outPort.Fire);
+          else
+            g = {false};
+            left = false;
+          end if;
+          if nIn > 0 then
+            entered = Internal.anyTrue(inPort.Fire);
+          else
+            entered = false;
+          end if;
+          x = Active and not left or entered;
+        end when;
+        for i in 1:nOut loop
+          outPort[i].Active = Active;
+          outPort[i].Grant = g[i];
+        end for;
+        annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 50}, {50, -50}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
+      end InitialStep;
+
+      model Step "A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none"
+        parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        Interfaces.BooleanOutput Active(start = false, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
+        discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+        discrete Boolean left(start = false, fixed = true) "A transition out of it fires this cycle";
+        discrete Boolean g[max(nOut, 1)](each start = false, each fixed = true) "Which of its transitions it lets fire this cycle";
+      equation
+        when sample(0, Ts) then
+          Active = pre(x);
+          if nOut > 0 then
+            g = Internal.firstTrue(outPort.Want);
+            left = Internal.anyTrue(outPort.Fire);
+          else
+            g = {false};
+            left = false;
+          end if;
+          if nIn > 0 then
+            entered = Internal.anyTrue(inPort.Fire);
+          else
+            entered = false;
+          end if;
+          x = Active and not left or entered;
+        end when;
+        for i in 1:nOut loop
+          outPort[i].Active = Active;
+          outPort[i].Grant = g[i];
+        end for;
+        annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
+      end Step;
+
+      model Transition "A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each"
+        parameter Integer nIn = 1 "Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Steps it enters: outPort[1..nOut]; more than one, parallel branches start (set before a run)" annotation(Evaluate = true);
+        parameter Real WaitTime(unit = "s") = 0 "How long its steps must have been active before it may fire";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        input Boolean Condition = true "It may fire while this holds: an expression of the diagram's signals" annotation(Dialog(group = "Fire condition"));
+        TransitionIn inPort[nIn] "From the steps it leaves, each to a step's outPort[i]" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        TransitionOut outPort[nOut] "To the steps it enters, each to a step's inPort[i]" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        output Boolean Fire(start = false, fixed = true) "1 for the cycle it fires";
+      protected
+        parameter Integer NW = integer(ceil(WaitTime/Ts - 1e-6)) "WaitTime, in cycles";
+        discrete Integer n(start = 0, fixed = true) "Cycles its steps have all been active, this one the first";
+        discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
+      equation
+        when sample(0, Ts) then
+          n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+          Want = Condition and n > NW;
+          Fire = Want and Internal.allTrue(inPort.Grant);
+        end when;
+        for i in 1:nIn loop
+          inPort[i].Want = Want;
+          inPort[i].Fire = Fire;
+        end for;
+        for i in 1:nOut loop
+          outPort[i].Fire = Fire;
+        end for;
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {100, 0}}, color = {63, 63, 70}), Rectangle(extent = {{-7, 50}, {7, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{-94, 40}, {-94, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Line(points = {{94, 40}, {94, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, -105}, {150, -135}}, textString = "%Condition", visible = DynamicSelect(true, not Condition)), Text(extent = {{-150, -105}, {150, -135}}, textString = "%WaitTime s", visible = DynamicSelect(false, WaitTime > 0 and Condition)), Text(extent = {{-150, 110}, {150, 80}}, textString = "%name")}));
+      end Transition;
+
+      model TransitionWithSignal "A transition of a sequence, its condition a signal: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each"
+        parameter Integer nIn = 1 "Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Steps it enters: outPort[1..nOut]; more than one, parallel branches start (set before a run)" annotation(Evaluate = true);
+        parameter Real WaitTime(unit = "s") = 0 "How long its steps must have been active before it may fire";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        Interfaces.BooleanInput Condition "It may fire while this is 1" annotation(Placement(transformation(origin = {0, -60}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        TransitionIn inPort[nIn] "From the steps it leaves, each to a step's outPort[i]" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        TransitionOut outPort[nOut] "To the steps it enters, each to a step's inPort[i]" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        output Boolean Fire(start = false, fixed = true) "1 for the cycle it fires";
+      protected
+        parameter Integer NW = integer(ceil(WaitTime/Ts - 1e-6)) "WaitTime, in cycles";
+        discrete Integer n(start = 0, fixed = true) "Cycles its steps have all been active, this one the first";
+        discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
+      equation
+        when sample(0, Ts) then
+          n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+          Want = Condition and n > NW;
+          Fire = Want and Internal.allTrue(inPort.Grant);
+        end when;
+        for i in 1:nIn loop
+          inPort[i].Want = Want;
+          inPort[i].Fire = Fire;
+        end for;
+        for i in 1:nOut loop
+          outPort[i].Fire = Fire;
+        end for;
+        annotation(Icon(graphics = {Line(points = {{-100, 0}, {100, 0}}, color = {63, 63, 70}), Rectangle(extent = {{-7, 50}, {7, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{-94, 40}, {-94, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Line(points = {{94, 40}, {94, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{0, -80}, {120, -110}}, textString = "%WaitTime s", visible = DynamicSelect(false, WaitTime > 0)), Text(extent = {{-150, 110}, {150, 80}}, textString = "%name")}));
+      end TransitionWithSignal;
+    end Sequence;
 
     package Instrumentation "The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller"
       type LagOrder = enumeration(First "One lag, T1", Second "Two lags in series, T1 and T2 (a sensor in a thermowell)") "A sensor's order";

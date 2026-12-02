@@ -44,6 +44,20 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 [Download BatchSequence.mo](BatchSequence.mo){ download="BatchSequence.mo" }
 
+## Batch by a sequence with branches {#batchbranches}
+
+![The BatchBranches diagram: on the left the sequence from top to bottom, Idle, the start, Fill with its two transitions (full, or the fill's timeout to Fault), the parallel branches Dwell and Heat, their join, Drain and the way back to Idle; on the right tank T730 with its stirrer and heater, the fill valve with its drive at its top, drain pump P732 with its drive at its bottom, the level and temperature switches](../img/examples/BatchBranches.png)
+
+**The plant.** Tank T730 as in the step chain's batch (2 m, 1 m², 150 kW, a stirrer), filled through V731 and drained by P732. The batch is a [sequence](../how-to/interlocks-and-sequences.md#a-sequence-with-branches) of steps and transitions, drawn as an SFC from top to bottom. The operator's start at 10 s leaves Idle for Fill. Fill has two transitions: full (`lsh730.Above`), or not full within 10 minutes (WaitTime 600 s) to Fault, an end step. The full tank's is the step's first transition, so it wins should both hold at once. Full, the transition opens two parallel branches: Heat (the heater on until 60 °C, `ti730.Above`) and Dwell (at least 5 minutes). Their join waits for both, then Drain runs the pump down to 0.1 m (`lsl730.Below`), and the sequence is back in Idle. The conditions are written at the transitions; each step's Active drives its actuator.
+
+**What it shows.** Branches as an SFC has them, a choice of two transitions and parallel branches with their join, in blocks that run as a PLC's cycle runs them, every 0.1 s. Export the sequence as code and it runs alike on the PLC. The Check tests its net: no branch lost, no join that never fires, no step it cannot reach.
+
+**Try it.** Set t3's WaitTime to 100 s in the design: the fill takes longer, so the sequence ends in Fault and FAULT730 comes on. Set Drain's nOut to 2 and Check: Drain's second port is open, and the Check says which transition to connect there or which nOut to set.
+
+**What you should see.** Fill from 10.1 s: the valve opens within 10 s, the level rises 2.78 mm a second and passes 0.5 m at 177 s. Heat and Dwell from then on. Dwell is done at 477 s and waits in Dwelt. The heater warms the 499 kg by 45 K in some 640 s (499 kg × 4.184 kJ/(kg·K) × 45 K over 150 kW is 626 s, the rest the valve's closing and the water's mixing). At 60 °C, at 820 s, Hot is passed in a cycle, as the join's other step has long been active: Drain, the pump drains 4.3 kg/s, and at 0.1 m, at 918 s, the sequence is back in Idle.
+
+[Download BatchBranches.mo](BatchBranches.mo){ download="BatchBranches.mo" }
+
 ## Filtration station with backwash {#filtrationstation}
 
 ![The FiltrationStation diagram: in the middle the waste water tank VA1 with its stirrer, pump PL1, check valve VH4, the filter FL1, butterfly valve AF3 and the process water tank VE2, below it pump PL2 with the 3-way ball valve VV6, check valve VH5 and the hand valve VV7 to the downstream station; above it the compressed air through solenoid valve MB1, the proportional pressure regulator VC1, pressure sensor BP1 and check valve VH12 with the pressure controller PIC BP1; top left the rinse's step chain with its timers, bottom left the filtering's step chain, the overflow relay and the pumps' power](../img/examples/FiltrationStation.png)

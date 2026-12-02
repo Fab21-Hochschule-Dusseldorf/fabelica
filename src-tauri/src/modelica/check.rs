@@ -247,13 +247,13 @@ fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
             // unknown each, not the model's own)
             let asks: usize = c.flat.variables.values().filter(|v| v.name.to_string().starts_with("shape3d__")).map(|v| v.dims.iter().product::<i64>().max(0) as usize).sum();
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
-            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).collect() })
+            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).collect() })
         }
         // (refused, with the variables a run's 3D view reads its parts' parameters by: checked without
         // them, as the run then runs: no error of what the model does not say)
         Err(_) if !plain && p.shaped.may_be_refused() => check_as(text, dir, libs, true),
         Err(rumoca::CompilerError::CompileDiagnosticsError { failures, .. }) if !failures.is_empty() => {
-            Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label.as_ref(), &f.error) }).chain(broken).collect())
+            Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label.as_ref(), &f.error) }).chain(broken).chain(super::sequence::problems(text, dir, libs)).collect())
         }
         Err(e) => Err(std::iter::once(Problem::of(said(&format!("{e:#}")))).chain(broken).collect()),
     }

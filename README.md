@@ -30,8 +30,9 @@ models come from. It ships no files of other simulation or automation products.
   they carry: fluid, analog or binary signals. A diagram is a `.mo` file any Modelica tool reads.
 - **The Fabelica library**, bundled: process parts on `Modelica.Fluid` (vessels, valves, pumps,
   pipes, heat exchangers, separators, reactors, a column, combustion, refrigeration), heat (walls,
-  radiators, rooms), drives, controllers, interlocks, step chains and measurement chains, and the
-  media of a net. Its parameters and signals are in plant units (bar, °C, %, m³/h, mm, kW).
+  radiators, rooms), drives, controllers, interlocks, step chains, sequences with branches (drawn as
+  an SFC, exported to a PLC as they run) and measurement chains, and the media of a net. Its
+  parameters and signals are in plant units (bar, °C, %, m³/h, mm, kW).
 - **Three modes.** *Design* to draw, *Simulate* to run the experiment and plot it, *Real time* to
   run it paced, with live values and faceplates on the diagram and its inputs at hand; snapshots to
   start a run from.

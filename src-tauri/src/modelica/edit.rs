@@ -192,7 +192,9 @@ pub fn set_icon(src: &str, graphics: &[String]) -> Result<String, String> {
 /// output, a measuring point's); its fluid parts take its own replaceable Medium. Returned: the model
 /// with one part of the new class in their place (where the first of them was written), the connections
 /// that left them now at its connectors; and the new class's text. One of them named elsewhere in the
-/// model (an equation, a modifier): refused, so named.
+/// model (an equation, a modifier): refused, so named. A signal left outside that one of them names (a
+/// transition's `Condition = lsh730.Above`): an input of the subsystem's, the name inside that input's,
+/// connected outside to it (an equation where it is no connector).
 pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result<(String, String), String> {
     if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("“{name}”: a model's name is letters, digits and _, a letter first"));
@@ -226,6 +228,62 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
     }
     if !used.is_empty() {
         return Err(format!("named outside its connections, not moved: {}", used.join("; ")));
+    }
+    // (a part left outside that one of them names, a transition's `Condition = lsh730.Above`: its value
+    // in through an input of the subsystem's own, the name inside that input's; outside, a connection
+    // to it where it is a connector, else an equation)
+    struct Named { path: String, port: String, ty: String, conn: bool, y: f64 }
+    let mut named: Vec<Named> = vec![];
+    let mut rewrites: Vec<(usize, usize, usize)> = vec![];
+    for (st, part) in &moved {
+        let text = &src[st.s..st.e];
+        let t = lex(text);
+        let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+        let mut k = 0;
+        while k < t.len() {
+            let outside = (t[k].k == Kind::Ident && !(k > 0 && tx(k - 1) == ".")).then(|| comps.iter().find(|(_, o)| o.inst == tx(k) && !inner.contains(o.inst.as_str()))).flatten();
+            let Some((_, o)) = outside else {
+                k += 1;
+                continue;
+            };
+            let mut e = k;
+            while tx(e + 1) == "." && t.get(e + 2).is_some_and(|t| t.k == Kind::Ident) {
+                e += 2;
+            }
+            let path = text[t[k].s..t[e].e].to_string();
+            if !named.iter().any(|n| n.path == path) {
+                let class = lib.resolve(&scope, &o.ty).unwrap_or_else(|| o.ty.clone());
+                let ty = match path.split_once('.') {
+                    Some((_, member)) => lib.type_at(&class, member).unwrap_or_default(),
+                    None => class,
+                };
+                let last = ty.rsplit('.').next().unwrap_or(&ty).to_string();
+                let conn = last.ends_with("Input") || last.ends_with("Output");
+                // (a variable: of a type of Real's, Integer's or Boolean's, `Modelica.Units.SI.Height`, each base looked up)
+                let mut base = ty.clone();
+                for _ in 0..8 {
+                    if conn || ["Real", "Integer", "Boolean"].contains(&base.as_str()) {
+                        break;
+                    }
+                    let Some(b) = lib.find(&base).and_then(|c| c.extends.first().map(|e| e.base_name.to_string())) else { break };
+                    base = lib.resolve(base.rsplit_once('.').map_or("", |p| p.0), &b).unwrap_or(b);
+                }
+                let of = if conn { last.as_str() } else { base.as_str() };
+                let kind = if of.contains("Boolean") { "Boolean" } else if of.contains("Integer") { "Integer" } else if of.contains("Real") { "Real" } else { "" };
+                if kind.is_empty() || !(conn || of == kind) {
+                    return Err(format!("{}: names {path}, which stays outside and is no signal ({}): move it too, or connect it", part.inst, if ty.is_empty() { "of no type found" } else { &ty }));
+                }
+                let mut port = path.replace('.', "_");
+                while comps.iter().any(|(_, o)| o.inst == port) || named.iter().any(|n| n.port == port) {
+                    port.push('_');
+                }
+                let ty = if kind == "Integer" { "Modelica.Blocks.Interfaces.IntegerInput".to_string() } else { format!("Fabelica.Interfaces.{kind}Input") };
+                named.push(Named { path: path.clone(), port, ty, conn, y: part.place.y as f64 });
+            }
+            let n = named.iter().position(|n| n.path == path).unwrap();
+            rewrites.push((st.s + t[k].s, st.s + t[e].e, n));
+            k = e + 1;
+        }
     }
     // (its fluid parts' medium: the subsystem's own, by default the one they had)
     let medium_at = |text: &str| -> Option<(usize, usize, String)> {
@@ -289,6 +347,9 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
         let _ = r_out;
         edits.push((st.s + at, st.s + at + r_in.len(), format!("@SUB@.{}", ports.iter().find(|p| p.inner == *r_in).unwrap().name)));
     }
+    for n in &named {
+        ports.push(Port { name: n.port.clone(), inner: String::new(), ty: n.ty.clone(), medium: false, side: -1.0, y: n.y });
+    }
     // their places: in its diagram beside its parts, at their heights, apart; in its icon on its sides, spread
     let mut decls = String::new();
     let mut lines = String::new();
@@ -305,8 +366,10 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             let mods = if p.medium { "(redeclare package Medium = Medium)" } else { "" };
             decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n",
                 p.ty, p.name, num(x / K), num(-p.y / K), num(side * 110.0), num(iy));
-            let (_, part) = moved.iter().find(|(_, m)| m.inst == head(&p.inner)).unwrap();
-            lines += &format!("  connect({}, {}) annotation(Line(points = {{{{{}, {}}}, {{{}, {}}}}}));\n", p.name, p.inner, num(x / K), num(-p.y / K), num(part.place.x as f64 / K), num(-part.place.y as f64 / K));
+            // (a named one's: none, its name the part's own now)
+            if let Some((_, part)) = moved.iter().find(|(_, m)| m.inst == head(&p.inner)) {
+                lines += &format!("  connect({}, {}) annotation(Line(points = {{{{{}, {}}}, {{{}, {}}}}}));\n", p.name, p.inner, num(x / K), num(-p.y / K), num(part.place.x as f64 / K), num(-part.place.y as f64 / K));
+            }
         }
     }
     let within = src.trim_start().strip_prefix("within").and_then(|r| r.split_once(';')).map(|(w, _)| format!("within{w};\n")).unwrap_or_default();
@@ -316,11 +379,14 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
     }
     body += &decls;
     for (s, _) in &moved {
-        let text = &src[s.s..s.e];
+        let mut text = src[s.s..s.e].to_string();
+        for (a, b, n) in rewrites.iter().rev().filter(|(a, ..)| (s.s..s.e).contains(a)) {
+            text.replace_range(a - s.s..b - s.s, &named[*n].port);
+        }
         body += "  ";
-        body += &match medium_at(text) {
+        body += &match medium_at(&text) {
             Some((a, b, _)) => format!("{}Medium{}", &text[..a], &text[b..]),
-            None => text.to_string(),
+            None => text,
         };
         body += "\n";
     }
@@ -354,6 +420,15 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             let (a, b) = whole_line(st.s, st.e);
             edits.push((a, b, String::new()));
         }
+    }
+    // (the named ones outside: after the connections, or at the head of the equations)
+    if !named.is_empty() {
+        let extra: String = named.iter().map(|n| if n.conn { format!("  connect({}, @SUB@.{});\n", n.path, n.port) } else { format!("  @SUB@.{} = {};\n", n.port, n.path) }).collect();
+        let at = match conns.iter().map(|(st, _)| st.e).max() {
+            Some(e) => src[e..].find('\n').map_or(src.len(), |n| e + n + 1),
+            None => src.find("\nequation").and_then(|k| src[k + 1..].find('\n').map(|n| k + 1 + n + 1)).ok_or("no equations to connect the subsystem in")?,
+        };
+        edits.push((at, at, extra));
     }
     edits.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut out = src.to_string();

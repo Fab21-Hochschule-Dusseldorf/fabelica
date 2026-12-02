@@ -210,7 +210,8 @@ values from a data sheet go in as they are); the drives (ValveDrive, ValveDriveO
 PumpDrive, PumpDrivePulse: what the PLC sees, their `Y` to a valve's `Position`, a pump's `Speed`) in Automation.Drives,
 controllers and a loop's blocks (PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime,
 SetpointRamp, LookupTable1D/2D) in Automation.Control, interlocks and sequences (LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3,
-EdgeDetector, StepChain) in Automation.Logic, the measurement as the PLC sees it (SensorLag, Transmitter, Noise, Quantizer) in
+EdgeDetector, StepChain) in Automation.Logic, sequences drawn step by step with branches (InitialStep, Step, Transition,
+TransitionWithSignal; sequence.rs checks their nets in the Check) in Automation.Sequence, the measurement as the PLC sees it (SensorLag, Transmitter, Noise, Quantizer) in
 Automation.Instrumentation, heat's losses and delays (HeatLoss, WallCapacity, Radiator, Room, CombustionChamber) in Thermal; Process and Automation are packages of packages (the generator's `GROUPS`).
 Its fluid ports are Modelica.Fluid's `FluidPort_a/b`, its heat ports Modelica.Thermal's, so
 the Fabelica library and the MSL connect. A component holds the MSL one it is (protected): PressureBoundary

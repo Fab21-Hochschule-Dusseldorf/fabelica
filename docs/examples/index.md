@@ -77,6 +77,7 @@ Protection and sequences beside the plant.
 - [**Pump dry-run protection**](sequences-and-interlocks.md#pumpdryrunprotection) (`PumpDryRunProtection`): a low level trips the pump and holds it off until acknowledged.
 - [**Two-out-of-three heater trip**](sequences-and-interlocks.md#heatertrip2oo3) (`HeaterTrip2oo3`): three temperature switches voted, a discrepancy reported.
 - [**Batch by a step chain**](sequences-and-interlocks.md#batchsequence) (`BatchSequence`): fill, heat, hold and drain as a sequence of steps.
+- [**Batch by a sequence with branches**](sequences-and-interlocks.md#batchbranches) (`BatchBranches`): an SFC of steps and transitions, a fault branch beside the fill, heating and a dwell in parallel; exported to a PLC as it runs.
 - [**Filtration station with backwash**](sequences-and-interlocks.md#filtrationstation) (`FiltrationStation`): a training plant's filter, its cake knocked off by compressed air under a pressure controller, run by two step chains.
 
 ## Measurement chains

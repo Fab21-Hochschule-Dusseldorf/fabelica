@@ -33,6 +33,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
 | [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
+| [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, Transition, TransitionWithSignal |
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
@@ -126,7 +127,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 36 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 37 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -144,7 +145,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 32 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 33 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -376,7 +377,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Valves.Valve`: Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 14 more of the [examples](../examples/index.md).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 15 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -630,7 +631,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 6 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 7 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -807,7 +808,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 22 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 23 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -929,7 +930,7 @@ See example [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatch
 
 `Fabelica.Process.Vessels.ElectricJacket`: Electric heating jacket of a tank: the heating power Q_In in kW to the tank (Q, to its Q).
 
-See the examples [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter).
+See the examples [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter).
 
 **Connectors**
 
@@ -942,7 +943,7 @@ See the examples [Two-point control with dead time](../examples/heat-and-tempera
 
 `Fabelica.Process.Vessels.Agitator`: Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway.
 
-See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 **Connectors**
 
@@ -987,7 +988,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 18 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 19 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1039,7 +1040,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.TemperatureIndicator`: Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 13 more of the [examples](../examples/index.md).
+See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 14 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1985,7 +1986,7 @@ Preview (`Fabelica.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC throug
 
 Drives of valves and pumps (ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner; PumpDrive, PumpDrivePulse): what the PLC sees; their Y to a valve's Position, a pump's Speed.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 | Type | Values | Description |
 |---|---|---|
@@ -1995,7 +1996,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -2114,7 +2115,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2172,7 +2173,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 Controllers and the blocks a control loop is built of: PID and two-point controller, split range, selector, ratio station, lead-lag, dead time, set point ramp, characteristic curve and map; a controller's output in %, its SP and PV in the measured unit.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2442,7 +2443,7 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 ### LimitSwitch
 
@@ -2602,11 +2603,119 @@ Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s 
 |---|---|---|---|---|
 | `N` | Integer | `5` |  | Number of steps |
 
+## Automation.Sequence
+
+Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step.
+
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+
+### InitialStep
+
+`Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
+
+See example [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `inPort[nIn]` | `StepIn` |  | From the transitions that enter it |
+| `outPort[nOut]` | `StepOut` |  | To the transitions that leave it, outPort[1] the one of most priority |
+| `Active` | Boolean output |  | The step is active, as the cycle starts |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn]; 0, none (set before a run) |
+| `nOut` | Integer | `1` |  | Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+### Step
+
+`Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
+
+See example [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `inPort[nIn]` | `StepIn` |  | From the transitions that enter it |
+| `outPort[nOut]` | `StepOut` |  | To the transitions that leave it, outPort[1] the one of most priority |
+| `Active` | Boolean output |  | The step is active, as the cycle starts |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn]; 0, none (set before a run) |
+| `nOut` | Integer | `1` |  | Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+### Transition
+
+`Fabelica.Automation.Sequence.Transition`: A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
+
+See example [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `inPort[nIn]` | `TransitionIn` |  | From the steps it leaves, each to a step's outPort[i] |
+| `outPort[nOut]` | `TransitionOut` |  | To the steps it enters, each to a step's inPort[i] |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `nIn` | Integer | `1` |  | Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run) |
+| `nOut` | Integer | `1` |  | Steps it enters: outPort[1..nOut]; more than one, parallel branches start (set before a run) |
+| `WaitTime` | Real | `0` | s | How long its steps must have been active before it may fire |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Condition` | Boolean |  | It may fire while this holds: an expression of the diagram's signals |
+| `Fire` | Boolean |  | 1 for the cycle it fires |
+
+### TransitionWithSignal
+
+`Fabelica.Automation.Sequence.TransitionWithSignal`: A transition of a sequence, its condition a signal: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
+
+See example [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Condition` | Boolean input |  | It may fire while this is 1 |
+| `inPort[nIn]` | `TransitionIn` |  | From the steps it leaves, each to a step's outPort[i] |
+| `outPort[nOut]` | `TransitionOut` |  | To the steps it enters, each to a step's inPort[i] |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `nIn` | Integer | `1` |  | Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run) |
+| `nOut` | Integer | `1` |  | Steps it enters: outPort[1..nOut]; more than one, parallel branches start (set before a run) |
+| `WaitTime` | Real | `0` | s | How long its steps must have been active before it may fire |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Fire` | Boolean |  | 1 for the cycle it fires |
+
 ## Automation.Instrumentation
 
 The measurement as the PLC sees it: a sensor's lag, a 4-20 mA transmitter with NE 43's fault signals, noise, an ADC's steps; signal blocks between a measured value and a controller.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 | Type | Values | Description |
 |---|---|---|
@@ -2715,7 +2824,7 @@ Preview (`Fabelica.Previews.Quantizer`): The input from 0 to 100 through 3 bits:
 
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 ### PIDController
 
@@ -3084,7 +3193,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 ### MPC
 
@@ -3181,7 +3290,7 @@ See the examples [Linear model predictive level control](../examples/tanks-and-l
 
 Controllers learned on the plant: a small neural network that corrects another controller's output, its weights trained by fabelica on the diagram (Learn). Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 ### MLPController
 
@@ -3227,7 +3336,7 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 
 A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block's attributes are named as the guideline's; fabelica writes the MTP of a diagram of them.
 
-In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP).
+In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
 ### Service
 

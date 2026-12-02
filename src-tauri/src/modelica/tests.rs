@@ -2893,8 +2893,119 @@ fn a_state_graph_is_not_exported_and_the_step_chain_is_named() {
     let text = "model SG\n  inner Modelica.StateGraph.StateGraphRoot stateGraphRoot annotation(Placement(transformation(extent = {{-10, 30}, {10, 50}})));\n  Modelica.StateGraph.InitialStep s1(nIn = 1, nOut = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Modelica.StateGraph.TransitionWithSignal t1 annotation(Placement(transformation(extent = {{20, -10}, {40, 10}})));\n  Modelica.Blocks.Interfaces.BooleanInput go annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\nequation\n  connect(s1.outPort[1], t1.inPort);\n  connect(t1.outPort, s1.inPort[1]);\n  connect(go, t1.condition);\nend SG;\n";
     let dir = std::env::temp_dir().join(format!("fabelica-stategraph-{}", std::process::id()));
     let e = export_code(text, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("st")).unwrap_err();
-    assert!(e.contains("Modelica.StateGraph.") && e.contains("is not exported as code") && e.contains("Fabelica.Automation.Logic.StepChain"), "{e}");
+    assert!(e.contains("Modelica.StateGraph.") && e.contains("is not exported as code") && e.contains("Fabelica.Automation.Sequence") && e.contains("StepChain"), "{e}");
     _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A sequence of steps and transitions (the library's Sequence) with a first step none enters, a
+/// transition into two steps (parallel branches), a step with two transitions out and a join of the
+/// two branches, two end steps: its declarations and connections, the condition of t0 as `c0`.
+fn seq_net(c0: &str, extra: &str) -> String {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    format!("model Seq\n  {s}.InitialStep s1(nIn = 0) {pl};\n  {s}.Transition tf(Condition = go, nOut = 2) {pl};\n  {s}.Step s2(nOut = 2) {pl};\n  {s}.Step s3 {pl};\n  {s}.TransitionWithSignal t0 {pl};\n  {s}.Transition tj(nIn = 2, WaitTime = 1) {pl};\n  {s}.Step s4(nOut = 0) {pl};\n  {s}.Step s5(nOut = 0) {pl};\n{extra}equation\n  t0.Condition = {c0};\n  connect(s1.outPort[1], tf.inPort[1]);\n  connect(tf.outPort[1], s2.inPort[1]);\n  connect(tf.outPort[2], s3.inPort[1]);\n  connect(s2.outPort[1], t0.inPort[1]);\n  connect(s2.outPort[2], tj.inPort[1]);\n  connect(s3.outPort[1], tj.inPort[2]);\n  connect(t0.outPort[1], s4.inPort[1]);\n  connect(tj.outPort[1], s5.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend Seq;\n")
+}
+
+/// A sequence runs as a PLC's cycle runs it, every 0.1 s: a step is active from the cycle after its
+/// transition fires (go from 1.1 s: s2 and s3 from 1.2 s); the join waits its WaitTime of 1 s in
+/// cycles of its steps (it may fire at 2.2 s). Where t0's condition holds then too, the step's
+/// first port's transition, t0, fires and the join does not: s3 stays active, its branch not lost.
+/// Without it the join fires and both branches end in s5.
+#[test]
+fn a_sequence_runs_as_a_plc_cycle_does() {
+    for (c0, (s3, s4, s5)) in [("time > 2.15", (1.0, 1.0, 0.0)), ("time > 100", (0.0, 0.0, 1.0))] {
+        let text = seq_net(c0, "  Boolean go = time > 1;\n");
+        let (id, _, log) = simulate(&load(&text)).unwrap_or_else(|e| panic!("{e}"));
+        let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+        let steps = |t: f64| ["s1", "s2", "s3", "s4", "s5"].map(|s| at(&format!("{s}.Active"), t));
+        // (mid-cycle: what each cycle left)
+        assert_eq!(steps(1.15), [1.0, 0.0, 0.0, 0.0, 0.0], "{c0}: s1 still, as tf fires at 1.1 s");
+        assert_eq!((at("tf.Fire", 1.15), steps(1.25)), (1.0, [0.0, 1.0, 1.0, 0.0, 0.0]), "{c0}: both branches from 1.2 s");
+        assert_eq!(steps(2.15), [0.0, 1.0, 1.0, 0.0, 0.0], "{c0}: the join still waits");
+        assert_eq!(steps(2.35), [0.0, 0.0, s3, s4, s5], "{c0}");
+        assert_eq!(steps(3.95), [0.0, 0.0, s3, s4, s5], "{c0}: at the end");
+    }
+}
+
+/// A sequence exported as C runs as fabelica runs it, cycle by cycle; as Structured Text and as
+/// PLCopen XML at another cycle too: its blocks' Ts the export's cycle. (The C part not without a
+/// C compiler.)
+#[test]
+fn a_sequence_exported_runs_as_its_run_does() {
+    let io = "  Fabelica.Interfaces.BooleanInput go annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n  Fabelica.Interfaces.BooleanInput c0 annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n  Fabelica.Interfaces.IntegerOutput state annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n";
+    let ctl = seq_net("c0", io).replace("model Seq", "model SeqCtl").replace("end Seq;", "end SeqCtl;").replace("equation\n", "equation\n  state = (if s1.Active then 1 else 0) + (if s2.Active then 2 else 0) + (if s3.Active then 4 else 0) + (if s4.Active then 8 else 0) + (if s5.Active then 16 else 0);\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-seq-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SeqCtl.mo"), &ctl).unwrap();
+    // (at a cycle of 0.2 s: the blocks' Ts of 0.1 s set to it, else the code would run every 0.1 s)
+    let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.2, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(std::fs::read_to_string(&st[0]).unwrap().contains("FUNCTION_BLOCK SeqCtl\n"));
+    let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.2, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(xml[0].ends_with("SeqCtl.xml"), "{xml:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    export_code(&ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    let run = "model Run\n  SeqCtl ctl;\nequation\n  ctl.go = time > 1.05;\n  ctl.c0 = time > 2.15;\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("ctl.state", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let state = |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()];
+    let driver = "#include <stdio.h>\n#include \"SeqCtl.h\"\nint main(void) {\n  static SeqCtlState s;\n  SeqCtl_startup(&s);\n  for (int k = 0; k < 39; k++) {\n    double t = k*0.1;\n    s.go = t > 1.05;\n    s.c0 = t > 2.15;\n    SeqCtl_dostep(&s);\n    printf(\"%d %u\\n\", (int)s.state, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "SeqCtl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(c.join("drv")).output().unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        assert_eq!((v[0], v[1]), (state(k as f64 * 0.1 + 0.05), 0.0), "cycle {k}: the steps in C, in its run");
+        seen.insert(v[0] as i32);
+    }
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [1, 6, 12], "s1; s2 and s3; s3 and s4");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Check says what is wrong with a sequence's net, its conditions left aside: a sequence without
+/// an initial step; a join of two alternatives (never fires), the sequence stopping before it, and
+/// the step after it never active; parallel branches that are not joined (a step entered while
+/// active); a step of another cycle time. A right one, nothing; a port left open, with what to do.
+#[test]
+fn a_sequence_s_net_is_checked() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    let decl = |d: &[&str]| d.iter().map(|d| format!("  {s}.{d} {pl};\n")).collect::<String>();
+    let eqs = |c: &[&str]| c.iter().map(|c| format!("  connect({c});\n")).collect::<String>();
+    let model = |d: &[&str], c: &[&str]| format!("model Net\n{}equation\n{}end Net;\n", decl(d), eqs(c));
+    let said = |text: &str| -> Vec<String> {
+        match check_model(text, None, &[]) {
+            Ok(c) => c.problems.into_iter().map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect(),
+            Err(e) => e.into_iter().map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect(),
+        }
+    };
+    // (a loop of two steps: right)
+    let good = model(&["InitialStep a1", "Transition ta", "Step a2", "Transition tb"], &["a1.outPort[1], ta.inPort[1]", "ta.outPort[1], a2.inPort[1]", "a2.outPort[1], tb.inPort[1]", "tb.outPort[1], a1.inPort[1]"]);
+    assert_eq!(said(&good), Vec::<String>::new());
+    // (the same of another cycle time at one of its transitions; without an initial step)
+    let ts = good.replace("Transition tb ", "Transition tb(Ts = 0.2) ");
+    assert!(said(&ts).iter().any(|p| p.starts_with("tb: tb runs every 0.2 s, its sequence every 0.1 s")), "{:?}", said(&ts));
+    let none = good.replace("InitialStep a1", "Step a1");
+    assert!(said(&none).iter().any(|p| p.contains("has no InitialStep")), "{:?}", said(&none));
+    // (two alternatives joined: the join never fires, the sequence stops in c1 or c2, c3 never active)
+    let alt = model(&["InitialStep c0(nIn = 0, nOut = 2)", "Transition tc1", "Transition tc2", "Step c1", "Step c2", "Transition tj(nIn = 2)", "Step c3(nOut = 0)"],
+        &["c0.outPort[1], tc1.inPort[1]", "c0.outPort[2], tc2.inPort[1]", "tc1.outPort[1], c1.inPort[1]", "tc2.outPort[1], c2.inPort[1]", "c1.outPort[1], tj.inPort[1]", "c2.outPort[1], tj.inPort[2]", "tj.outPort[1], c3.inPort[1]"]);
+    let p = said(&alt);
+    assert!(p.iter().any(|p| p.starts_with("tj: tj never fires: its steps c1, c2 are never active together")), "{p:?}");
+    assert!(p.iter().any(|p| p.starts_with("c3: c3 is never active")), "{p:?}");
+    assert!(p.iter().any(|p| p.contains("can come to a stop with c1 active") || p.contains("can come to a stop with c2 active")), "{p:?}");
+    // (two parallel branches, each back to the first step: it is entered while active)
+    let par = model(&["InitialStep d0(nIn = 2)", "Transition tf(nOut = 2)", "Step d1", "Step d2", "Transition td1", "Transition td2"],
+        &["d0.outPort[1], tf.inPort[1]", "tf.outPort[1], d1.inPort[1]", "tf.outPort[2], d2.inPort[1]", "d1.outPort[1], td1.inPort[1]", "d2.outPort[1], td2.inPort[1]", "td1.outPort[1], d0.inPort[1]", "td2.outPort[1], d0.inPort[2]"]);
+    assert!(said(&par).iter().any(|p| p.contains(": d0 can be entered by td") && p.contains("while it is still active")), "{:?}", said(&par));
+    // (a port left open: what to connect, or the size to set)
+    let open = good.replace("InitialStep a1 ", "InitialStep a1(nIn = 2) ");
+    assert!(said(&open).iter().any(|p| p.starts_with("a1: a1.inPort[2] is open: no transition enters it there (connect one, or set nIn = 1)")), "{:?}", said(&open));
 }
 
 /// A PEA's controller exported for a PLC: its MTP blocks' attributes the block's inputs and outputs, a
@@ -3419,6 +3530,41 @@ fn a_subsystem_is_made_of_parts() {
     assert!(before.iter().zip(&after).all(|(a, b)| (a - b).abs() < 1e-3), "{before:?} {after:?}");
     let named = src.replacen("  inner Modelica.Fluid.System", "  Real s = pstove.Speed;\n  inner Modelica.Fluid.System", 1);
     assert!(subsystem(&named, &insts, "ReturnBoost", &lib).unwrap_err().contains("Real s = pstove.Speed"));
+}
+
+/// Create subsystem on BatchBranches' sequence: the switches its transitions' conditions name
+/// (`Condition = lsh730.Above`) stay in the plant, and are inputs of the subsystem, connected to them
+/// outside; the start, connected, an input as well. The plant with the subsystem runs as before, and
+/// the subsystem exports for a PLC, the switches and the start its inputs.
+#[test]
+fn a_sequence_s_conditions_are_inputs_of_its_subsystem() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "BatchBranches").unwrap().1;
+    let lib = MoLib::for_dir(None, &[]);
+    let insts: Vec<String> = ["idle", "t1", "fill", "t2", "t3", "fault", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain", "t7"].map(String::from).into();
+    let (outer, model) = subsystem(src, &insts, "BatchCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
+    assert!(model.contains("Fabelica.Interfaces.BooleanInput lsh730_Above ") && model.contains("t2(Condition = lsh730_Above, nOut = 2)") && model.contains("t7(Condition = lsl730_Below)") && !model.contains("lsh730.Above"), "{model}");
+    assert!(outer.contains("  connect(lsh730.Above, batchCtl.lsh730_Above);\n") && outer.contains("  connect(ti730.Above, batchCtl.ti730_Above);\n") && outer.contains("batchCtl.t1_Condition"), "{outer}");
+    let dir = std::env::temp_dir().join(format!("fabelica-batch-ctl-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("BatchCtl.mo"), &model).unwrap();
+    let steps = |text: &str, dir: Option<&std::path::Path>, at: &str| {
+        let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
+        let (t, y) = trace(&format!("{at}drain.Active"), id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}"));
+        let (_, l) = trace("t730.level", id, None).unwrap().unwrap();
+        (t[y.iter().position(|v| *v == 1.0).unwrap()], *l.last().unwrap())
+    };
+    let (before, after) = (steps(src, None, ""), steps(&outer, Some(&dir), "batchCtl."));
+    assert!((before.0 - after.0).abs() < 1e-9 && (before.1 - after.1).abs() < 1e-6, "{before:?} {after:?}");
+    let st = export_code(&model, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("FUNCTION_BLOCK BatchCtl\n") && st.contains("    lsh730_Above : BOOL := FALSE;\n") && st.contains("    drain_Active : BOOL := FALSE;\n"), "{st}");
+    // (the start, by the simulation's time, moved in too: refused, the start named, what to do said)
+    let (_, timed) = subsystem(src, &[insts.clone(), vec!["start730".into()]].concat(), "BatchCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(dir.join("BatchCtl.mo"), &timed).unwrap();
+    let e = export_code(&timed, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_err();
+    assert!(e.contains("(start730)") && e.contains("outside the subsystem"), "{e}");
+    _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the
@@ -4165,6 +4311,29 @@ fn batch_sequence_runs_its_batch_through_its_steps() {
     assert!(ts.iter().any(|t| *t > t2 + 10.0 && *t < t3 && at("e720.Q", *t) == 150.0) && at("sc720.Done", 1199.0) == 1.0, "reheated in the hold, done");
     let sig = signals(&load(EXAMPLES[20].1)).unwrap();
     assert!(sig.iter().any(|(g, _)| g.name == "B720_STEP" && g.integer && !g.boolean && !g.input), "{sig:?}");
+}
+
+/// BatchBranches, the batch as a sequence with branches. Started at 10 s, Fill from the cycle after (its
+/// valve open 10 s later); full at 0.5 m (LSH730) after some 177 s, the fill's timeout to Fault not
+/// taken. Then Heat and Dwell in parallel: Dwell done 300 s on, waiting in Dwelt; the heater on in
+/// Heat alone, until 60 degC; the join then, Drain by the pump to 0.1 m, back to Idle. Its net as the
+/// Check sees it: nothing to say.
+#[test]
+fn batch_branches_runs_its_batch_through_its_branches() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "BatchBranches").unwrap().1;
+    let ts: Vec<f64> = (0..2400).map(|k| k as f64 * 0.5).collect();
+    let at = run_at(text);
+    let from = |s: &str| *ts.iter().find(|t| at(&format!("{s}.Active"), **t) == 1.0).unwrap_or_else(|| panic!("{s} never active"));
+    let (fill, heat, dwelt, drain) = (from("fill"), from("heat"), from("dwelt"), from("drain"));
+    assert!(fill == 10.5 && at("idle.Active", 9.5) == 1.0 && (at("v731_ACT.Y", 30.0) - 100.0).abs() < 1e-3, "fill from {fill} s");
+    assert!((heat - 177.0).abs() < 2.0 && (at("lsh730.PV", heat) - 0.5).abs() < 0.01 && at("dwell.Active", heat) == 1.0 && at("e730.Q", heat + 1.0) == 150.0, "full at {heat} s");
+    assert!((dwelt - heat - 300.0).abs() <= 0.5 && at("heat.Active", dwelt) == 1.0, "dwelt at {dwelt} s, heated from {heat} s");
+    let m = at("lsh730.PV", heat) * 995.586;
+    assert!(at("ti730.PV", drain) >= 60.0 && drain - heat > m * 4.184 * 45.0 / 150.0 && at("e730.Q", drain + 1.0) == 0.0 && at("p732_ACT.IsRunning", drain + 3.0) == 1.0, "drained from {drain} s, {m} kg");
+    assert!(at("idle.Active", 1199.0) == 1.0 && (at("lsl730.PV", 1199.0) - 0.1).abs() < 0.01 && ts.iter().all(|t| at("fault.Active", *t) == 0.0), "back in Idle, never in Fault");
+    let checked = check_model(text, None, &[]).unwrap_or_else(|e| panic!("{e:?}"));
+    let steps = ["idle", "t1", "fill", "t2", "t3", "fault", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain", "t7"];
+    assert!(!checked.problems.iter().any(|p| p.inst.as_deref().is_some_and(|i| steps.contains(&i))), "{:?}", checked.problems);
 }
 
 /// FiltrationStation. As it starts, it rinses its half clogged filter (Clogging 0.5): SM2 opens in 2 s

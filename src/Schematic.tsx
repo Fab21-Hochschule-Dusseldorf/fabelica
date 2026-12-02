@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { useShallow } from "zustand/react/shallow";
 import { Maximize, Minus, Plus } from "lucide-react";
 import type { Item, MoShape, Shape, SymbolDef } from "./types";
-import { dynamicRefs, dynamicShapes, hasVisibility } from "./moexpr";
+import { dynamicRefs, dynamicShapes, evalMo, hasVisibility, paramsOf, parseMo } from "./moexpr";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import {
@@ -235,9 +235,16 @@ function MoNames({ it, def }: { it: Extract<Item, { t: "sym" }>; def: SymbolDef 
     const v = value(n!);
     return m === "%%" ? "%" : n === "name" ? it.attrs.InstName ?? "" : n === "class" ? it.sym.split(".").pop()! : v === undefined ? m : def.enums?.includes(n!) && /^\.?[\w.]+$/.test(v) ? v.split(".").pop()! : v;
   });
+  // (one its class shows only where its parameters say, `visible = DynamicSelect(false, WaitTime > 0)`:
+  // as the design has it, the part's values alone, so that a run does not make it come and go)
+  const get = paramsOf(it, def);
+  const shown = (m: MoShape) => {
+    const e = m.dyn?.find(([a]) => a === "visible")?.[1], n = e ? parseMo(e) : null, v = n ? evalMo(n, get) : undefined;
+    return typeof v === "number" ? v !== 0 : !m.off;
+  };
   return (
     <g stroke="none" className="fill-[var(--sch-label)]" style={{ fontSize: "clamp(13px, calc(10px / var(--k, 1)), 30px)" }} textAnchor="middle" dominantBaseline="central">
-      {def.mo!.filter((m) => m.k === "text" && m.text?.includes("%")).map((m, k) => {
+      {def.mo!.filter((m) => m.k === "text" && m.text?.includes("%") && shown(m)).map((m, k) => {
         const [dx, dy] = xform(it.rot, ((m.p[0] + m.p[2]) / 2) * kx, ((m.p[1] + m.p[3]) / 2) * ky);
         return <text key={k} x={it.x + dx} y={it.y + dy} className={m.text!.includes("%name") ? undefined : "fill-[var(--text-secondary)]"} style={m.text!.includes("%name") ? undefined : { fontSize: "clamp(11px, calc(9px / var(--k, 1)), 26px)" }}>{fill(m.text!)}</text>;
       })}

@@ -62,6 +62,25 @@ end DryRun;
 
 The level falls from 1 m and passes 0.3 m after some 410 s; 5 s later the permissive `ok.Q` goes to 0 and the pump stops. The feed alone fills the tank again, past 0.4 m, but the pump stays off: `ack` is never 1. In a diagram, `run` and `ack` are inputs of the diagram (BooleanInput), set by the PLC or by hand in Real time; there the AND is a `Modelica.Blocks.Logical.And`.
 
+## A sequence with branches
+
+A StepChain runs its steps one after the other. A sequence that chooses between transitions, or runs branches in parallel, is drawn with the package `Fabelica.Automation.Sequence`, step by step and transition by transition, as a StateGraph or an SFC is:
+
+| Block | What it is |
+|---|---|
+| **InitialStep**, **Step** | a step: entered by its transitions in (**inPort[1..nIn]**), left by its transitions out (**outPort[1..nOut]**); **Active** while it is active |
+| **Transition** | a transition, its **Condition** an expression you write in its dialog (`lsh730.Above`, `level.PV > 0.5`), shown at its bar |
+| **TransitionWithSignal** | the same, its condition a Boolean signal connected to it |
+
+- **Connections.** A step's `outPort[i]` goes to a transition's `inPort[j]`, a transition's `outPort[j]` to a step's `inPort[i]`. Set nIn and nOut to as many as are connected: a first step that none enters has nIn = 0, an end step that none leaves nOut = 0.
+- **Alternative branches.** A step with several transitions out (nOut > 1) is left by one of them, the first that may fire: `outPort[1]` before `outPort[2]`. Where two may fire at once, the first port's does. A step with several transitions in (nIn > 1) joins alternatives again.
+- **Parallel branches.** A transition with several steps out (nOut > 1) starts them all; one with several steps in (nIn > 1) is a join: it fires once all of them are active, and leaves them all.
+- **When a transition fires.** Once all its steps are active and have been for **WaitTime**, its condition holds and each of its steps lets it (a step lets the first of its transitions that may fire).
+- **The cycle.** Each block runs every **Ts** (0.1 s), as a PLC's cyclic task does, and a step is left by at most one transition a cycle. **Active** is the step as the cycle starts: a step is active from the cycle after its transition fires, and so a condition may read any step, its own too, without a loop. A step whose transition holds as it is entered is passed in one cycle.
+- **Drawn as an SFC.** Rotate the blocks so that the sequence runs from top to bottom: each block's in port then at its top, its out port at its bottom, its Active or its condition's pin at its side.
+- **On a PLC.** [Export the code](export-code.md): the sequence runs on the PLC as it runs in fabelica, its blocks' Ts the export's cycle. Modelica's own StateGraph is not exported, its steps and transitions deciding each other within an instant.
+- **The Check** tests the sequence's net, as if any condition might hold: a port left open, a block of another Ts, a sequence without an InitialStep, a step that is never active, a join whose steps are never active together, a step entered while it is still active (a branch lost, parallel branches not joined), a sequence that can come to a stop outside its end steps.
+
 ## The examples
 
 Each block is at work in one of the examples:
@@ -71,5 +90,6 @@ Each block is at work in one of the examples:
 | [PumpDryRunProtection](../examples/sequences-and-interlocks.md#pumpdryrunprotection) | a pump's dry-run protection: a low level switch with hysteresis, an on delay against short dips, a permissive latch that holds the trip until acknowledged |
 | [HeaterTrip2oo3](../examples/sequences-and-interlocks.md#heatertrip2oo3) | a heater's two-out-of-three temperature trip: three switches a degree apart, the second trips, one alone only reports a discrepancy; the trip held, after the tank has cooled, until acknowledged on a rising edge |
 | [BatchSequence](../examples/sequences-and-interlocks.md#batchsequence) | a batch by a step chain: fill, heat, hold, drain; the hold timed in its step at temperature, the heater keeping it there through a switch's hysteresis; the fill valve's and the drain pump's pulse drives started by edge detectors, the stirrer running on after the drain by an off delay |
+| [BatchBranches](../examples/sequences-and-interlocks.md#batchbranches) | a batch by a sequence with branches, drawn as an SFC: the fill's two transitions (full, or a timeout to a fault step), heating and a dwell in parallel and their join, the conditions written at the transitions |
 
 In PumpDryRunProtection set P710_ACK while the level is still low: nothing happens. Set it once the level is above 0.4 m: the pump runs again.

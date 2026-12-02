@@ -61,9 +61,14 @@ fn twins_in(text: &str, twin: impl Fn(&str) -> bool) -> String {
     out + rest
 }
 
-/// What GALEC refuses, with what to do about it (by its words, `words`; all it said after).
-fn export_hint(e: &str, words: &str) -> String {
-    let hint = if words.contains("residual") {
+/// What GALEC refuses, with what to do about it (by its words, `words`; all it said after);
+/// `timed`: the parts whose modifiers read the simulation's time.
+fn export_hint(e: &str, words: &str, timed: &[String]) -> String {
+    let at = if timed.is_empty() { String::new() } else { format!(" ({})", timed.join(", ")) };
+    let timing = format!("a switch at a time of the simulation{at}, a source by `time` or a start time: a PLC has no simulation time. Leave the source outside the subsystem, so it becomes the code's input, or time it by the cycle (a transition's WaitTime, a timer block)");
+    let hint = if words.contains("runtime event") {
+        timing.as_str()
+    } else if words.contains("residual") {
         "equations that must be solved together (an algebraic loop): the code computes each variable in turn. Break the loop, a signal through a sampled block (Automation.Sampled), or a part of the plant left out"
     } else if words.contains("external") {
         "an external C function: the code calls none"
@@ -149,7 +154,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         // (the MSL's StateGraph: its steps and transitions decide each other in one instant, an event
         // iteration a simulation does; a cycle's code has to order them, and cannot)
         if q.starts_with("Modelica.StateGraph.") {
-            return Err(format!("{inst}: {q} is a part of Modelica's StateGraph: it is not exported as code (its steps and transitions decide each other in the same instant, which a PLC's cycle cannot order); for a sequence on a PLC use the library's StepChain (Fabelica.Automation.Logic.StepChain), which is exported"));
+            return Err(format!("{inst}: {q} is a part of Modelica's StateGraph: it is not exported as code (its steps and transitions decide each other in the same instant, which a PLC's cycle cannot order); for a sequence on a PLC draw it with the library's Fabelica.Automation.Sequence (steps, transitions, branches as the StateGraph's) or a StepChain, which are exported"));
         }
         let Some(rest) = q.strip_prefix("Fabelica.") else { continue };
         let group: Vec<&str> = rest.split('.').collect();
@@ -164,11 +169,20 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 let ts = format!("Ts = {}", num(cycle));
                 attrs.insert("Modifiers".into(), if mods.trim().is_empty() { ts } else { format!("{mods}, {ts}") });
             }
+            // (a sequence's steps and transitions: sampled already, run at the export's cycle)
+            ["Automation", "Sequence", _] => {
+                let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+                attrs.insert("Modifiers".into(), super::linearize::with_modifiers(&mods, &[("Ts".into(), num(cycle))]));
+            }
             // (a fluid's or heat's plant: Modelica.Fluid's and Media's equations solved together)
             ["Process" | "Thermal" | "Media", ..] => return Err(format!("{inst}: {q} is a part of the plant (fluids, heat): it is not exported as code; export the controller (Create subsystem)")),
             _ => {}
         }
     }
+    let timed: Vec<String> = items.iter().filter_map(|it| match it {
+        Item::Sym { attrs, .. } if attrs.get("Modifiers").is_some_and(|m| m.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == "time")) => attrs.get("InstName").cloned(),
+        _ => None,
+    }).collect();
     let mut p = prepare(&items, dir, libs, false)?;
     if p.library {
         return Err(format!("{} is a class of the Fabelica library: place it in a diagram of your own and export that", p.name));
@@ -193,7 +207,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     let render = |target: &str| rumoca::render_target_files(&c, &model, target, None).map_err(|e| {
         let r: &(dyn std::error::Error + Send + Sync + 'static) = e.as_ref();
         let (said, words) = rumoca_said(r, format!("{e:#}"), &place);
-        export_hint(&said, &words)
+        export_hint(&said, &words, &timed)
     });
     let name = model.rsplit('.').next().unwrap_or(&model).to_string();
     // the algorithm code (a target folder of its own, as exports may run at once; removed after)
