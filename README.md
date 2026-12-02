@@ -109,8 +109,7 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
 - **Results are checked against one other tool.** 38 of the examples (all
   but the inverted pendulum and the circuit in a plant) were compared with OpenModelica: all translate there, and the plants' steady and smooth behaviour
   agrees to a thousandth of a signal's scale. The comparison found four defects of fabelica's at
-  events and dead times, all fixed since; on the implicit solver a level that reaches an overflow's
-  edge still rises 1.7 mm past it for 0.2 s. The manual's
+  events and dead times, all fixed since. The manual's
   [account of the comparison](docs/explanation/openmodelica.md) has the numbers. Nothing beyond those
   examples is checked.
 - **Platforms.** Releases are an app for macOS on Apple Silicon and an installer for Windows x64.
