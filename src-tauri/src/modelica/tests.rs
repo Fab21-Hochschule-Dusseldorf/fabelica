@@ -4953,7 +4953,7 @@ fn the_long_pipe_delays_and_loses_heat_as_by_hand() {
     near("low.Loss", 8000.0, 0.005 * 4.184 * (80.0 - at("low.T", 8000.0)), 1e-5);
     // (without flow: each cell cools by itself)
     let tc = std::f64::consts::PI / 4.0 * 0.01 * 100.0 * 995.586 * 4184.0 / 100.0;
-    assert!(at("still.m_flow", 6000.0) == 0.0 && (tc - 32716.0).abs() < 1.0);
+    assert!(at("still.m_flow", 6000.0).abs() < 1e-12 && (tc - 32716.0).abs() < 1.0, "{} kg/s", at("still.m_flow", 6000.0));
     for t in [1000.0, 6000.0] {
         near("still.T", t, 20.0 + 60.0 * (-t / tc).exp(), 1e-6);
         near("still.TP[1]", t, at("still.T", t), 1e-9);

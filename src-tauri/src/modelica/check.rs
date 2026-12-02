@@ -253,7 +253,7 @@ fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
         // them, as the run then runs: no error of what the model does not say)
         Err(_) if !plain && p.shaped.may_be_refused() => check_as(text, dir, libs, true),
         Err(rumoca::CompilerError::CompileDiagnosticsError { failures, .. }) if !failures.is_empty() => {
-            Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label.as_ref(), &f.error) }).chain(broken).chain(super::sequence::problems(text, dir, libs)).collect())
+            Err(failures.iter().map(|f| Problem { code: f.error_code.clone(), notes: f.notes.clone(), ..placed(f.primary_label(), &f.error) }).chain(broken).chain(super::sequence::problems(text, dir, libs)).collect())
         }
         Err(e) => Err(std::iter::once(Problem::of(said(&format!("{e:#}")))).chain(broken).collect()),
     }
