@@ -60,3 +60,18 @@ The **Signals** tab lists the diagram's own signals first, then a group for each
 ![DosingPEA in Real time behind fabelica's OPC UA server: the Signals tab with a group for each MTP block, Filling's unfolded, each attribute with its node ns=2;s=Filling.StateCur and its value](../img/mtp/02-signals.png)
 
 Without a window, for a POL's tests: `fabelica --mo-serve DosingPEA.mo --port 4840` runs it in real time behind the server until stopped ([Command line](../reference/command-line.md)). fabelica's own test, `scripts/mtp-e2e.py`, has the POL Recipol run a recipe on DosingPEA so: fill to a level, then drain.
+
+## A recipe in the PEA's diagram
+
+A recipe, the steps a POL runs (fill to a level, then drain), is drawn in the PEA's diagram and simulated with it: a sequence of the [Sequence](../reference/library.md#automationsequence) package ([Build interlocks and sequences](interlocks-and-sequences.md#a-sequence-with-branches)) whose steps call the procedures. The example [DosingRecipe](../examples/pea.md#dosingrecipe) is one.
+
+1. **Its steps.** An InitialStep to begin with (nIn = 0), a **ServiceStep** for each procedure it calls, a step with nOut = 0 at its end, transitions between them.
+2. **Each ServiceStep to its procedure.** Connect its **Service** (at its top) to the procedure's **Call[1]** (at its bottom); a procedure that two steps call gets `NumberOfCalls = 2`, a step at each Call[i].
+3. **Its values.** In the ServiceStep's properties, **Values**: its procedure's parameters by their names, `TargetLevel = 1.2, Batch = 7`; its service's configuration parameters too (`DrainLevel = 0.3`). A number, a whole number for a DIntServParam, true or false for a BinServParam. A name that is none of them: the run says so.
+4. **Its transitions.** After a ServiceStep, `fillStep.Done`: its service has completed its procedure. The first transition, `true`.
+
+In a run the steps call in the POL's place, where the service is in Automatic with the source External (`ModeAtStart`, as the POL needs it): a ServiceStep's values written to its parameters as it is entered (VExt, applied), its procedure started from Idle (Start, its ProcedureID), and once the step is left, its service reset (Reset). A command the POL writes still comes first. A procedure whose Call is open is the POL's, as before.
+
+For the PEA itself the recipe is left out, and the export says so: **Export Code**, **Export MTP**, and a run behind the OPC UA server (**Real time** coupled as the server, `fabelica --mo-serve`), where the POL calls.
+
+**File › Export BatchML…** writes the recipe as BatchML (`<Model>.batchml.xml`, B2MML's BatchInformation with a MasterRecipe) for the POL: its steps and transitions, ControlLinks between them; its InitialStep a Begin, its end steps End, each ServiceStep an Operation by its procedure's ID in the PEA's MTP (with its number before it, `001:…`) and its values by their parameters' IDs there; a transition `true` as `True`, `fillStep.Done` as `Step 001:… == Completed`. Export the MTP of the same diagram, so that the IDs are the same. What BatchML does not say here is refused, the part named: a transition that waits or whose condition is a signal or another expression, a plain step in the middle of the recipe, a recipe that comes back to its InitialStep. fabelica's test `scripts/mtp-e2e.py --model examples/DosingRecipe.mo --recipe DosingRecipe.batchml.xml --level 1.2` has the POL Recipol run it against the diagram served.

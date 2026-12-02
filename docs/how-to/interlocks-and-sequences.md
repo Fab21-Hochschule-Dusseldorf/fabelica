@@ -71,6 +71,7 @@ A StepChain runs its steps one after the other. A sequence that chooses between 
 | **InitialStep**, **Step** | a step: entered by its transitions in (**inPort[1..nIn]**), left by its transitions out (**outPort[1..nOut]**); **Active** while it is active |
 | **Transition** | a transition, its **Condition** an expression you write in its dialog (`lsh730.Above`, `level.PV > 0.5`), shown at its bar |
 | **TransitionWithSignal** | the same, its condition a Boolean signal connected to it |
+| **ServiceStep** | a step of a recipe: it calls a procedure of a PEA in the POL's place, its **Done** once the service has completed ([A recipe in the PEA's diagram](mtp.md#a-recipe-in-the-peas-diagram)) |
 
 - **Connections.** A step's `outPort[i]` goes to a transition's `inPort[j]`, a transition's `outPort[j]` to a step's `inPort[i]`. Set nIn and nOut to as many as are connected: a first step that none enters has nIn = 0, an end step that none leaves nOut = 0.
 - **Alternative branches.** A step with several transitions out (nOut > 1) is left by one of them, the first that may fire: `outPort[1]` before `outPort[2]`. Where two may fire at once, the first port's does. A step with several transitions in (nIn > 1) joins alternatives again.

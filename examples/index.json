@@ -63,7 +63,8 @@
     {"name": "IndexingStation", "title": "An indexing station: a rotary table on a linear axis"}
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
-    {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"}
+    {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},
+    {"name": "DosingRecipe", "title": "A recipe that calls a PEA's procedures"}
   ]},
   {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
     {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},

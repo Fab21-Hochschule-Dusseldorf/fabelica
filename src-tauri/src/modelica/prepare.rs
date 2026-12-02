@@ -549,6 +549,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let open = if force { vec![] } else { open_inputs(items, &all, &scope0) };
     let forces = lib.map_or(vec![], |lib| forceable(items, lib, &scope0));
     let mut kept: Vec<Item> = items.iter().enumerate().filter(|(k, _)| !forces.iter().any(|f| f.0 == *k) && !plan.points.iter().any(|p| p.0 == *k)).map(|(_, it)| it.clone()).collect();
+    // (a recipe's values given to its procedures' parameters, as the POL gives them)
+    super::recipe::give_values(&mut kept, &all, &scope0)?;
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),

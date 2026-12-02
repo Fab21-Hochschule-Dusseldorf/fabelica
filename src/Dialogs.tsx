@@ -1027,9 +1027,9 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
     const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the code into" });
     if (typeof out !== "string") return setBusy(false);
     try { localStorage.setItem("fabelica:export-cycle", cycle); } catch { /* (a convenience) */ }
-    exportCode(target, ts!, out).then((files) => {
+    exportCode(target, ts!, out).then(([files, note]) => {
       close();
-      void message(`${files.map(fileName).join(", ")}: written into ${out}.`, { title: "Code exported" });
+      void message(`${files.map(fileName).join(", ")}: written into ${out}.${note ? `\n\n${note}` : ""}`, { title: "Code exported" });
     }, (e) => (setErr(String(e)), setBusy(false)));
   };
   return (
@@ -1058,9 +1058,9 @@ function ExportMtpDialog() {
     const path = useS.getState().path;
     const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the MTP into" });
     if (typeof out !== "string") return setBusy(false);
-    exportMtp(endpoint.trim(), namespace.trim(), ids.trim(), out).then((files) => {
+    exportMtp(endpoint.trim(), namespace.trim(), ids.trim(), out).then(([files, note]) => {
       close();
-      void message(`${files.map(fileName).join(", ")}: written into ${out}.`, { title: "MTP exported" });
+      void message(`${files.map(fileName).join(", ")}: written into ${out}.${note ? `\n\n${note}` : ""}`, { title: "MTP exported" });
     }, (e) => (setErr(String(e)), setBusy(false)));
   };
   return (

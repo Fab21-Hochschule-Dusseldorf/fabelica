@@ -29,6 +29,7 @@ mod linearize;
 mod export;
 mod sequence;
 mod guard;
+mod recipe;
 mod preview;
 mod libs;
 pub mod mtp;
@@ -50,6 +51,7 @@ pub use linearize::*;
 pub use export::*;
 pub use preview::*;
 pub use libs::*;
+pub use recipe::{export_batchml, recipe_note};
 
 const K: f64 = 8.0;
 
@@ -74,7 +76,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 48] = [
+pub const EXAMPLES: [(&str, &str); 49] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -123,6 +125,7 @@ pub const EXAMPLES: [(&str, &str); 48] = [
     ("PicoLevelControl", include_str!("../../examples/PicoLevelControl.mo")),
     ("PicoRoomTemperature", include_str!("../../examples/PicoRoomTemperature.mo")),
     ("BatchBranches", include_str!("../../examples/BatchBranches.mo")),
+    ("DosingRecipe", include_str!("../../examples/DosingRecipe.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

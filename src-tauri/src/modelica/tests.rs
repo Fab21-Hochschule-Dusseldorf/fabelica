@@ -3679,6 +3679,55 @@ fn the_dosing_pea_s_logic_is_a_subsystem_for_a_plc() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recipe in DosingPEA's diagram (DosingRecipe): its ServiceSteps call Fill, its values TargetLevel
+/// 1.2 m and batch 7 given as the POL gives them, and then Drain, in the POL's place; each service back
+/// to Idle once its step is left. Its BatchML as Recipol reads it, the procedures and parameters by
+/// their IDs in the PEA's MTP. A value of no parameter of the step's procedure, a recipe's transition
+/// that waits: refused. Its logic with the recipe a subsystem exported for a PLC: the recipe left out,
+/// said so. The Check: nothing.
+#[test]
+fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "DosingRecipe").unwrap().1;
+    let (id, _, log) = simulate(&load(src)).unwrap_or_else(|e| panic!("{e}"));
+    let tr = |n: &str| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e} {log:?}"));
+    let (t, filling) = tr("Filling.StateCur");
+    let at = |y: &[f64], s: f64| y[t.iter().position(|v| *v >= s - 0.25).unwrap()];
+    let (level, batch, end, draining) = (tr("lt101.PV").1, tr("BatchInTank.V").1, tr("End.Active").1, tr("Draining.StateCur").1);
+    let k = filling.iter().position(|s| *s == 131072.0).expect("Filling completes");
+    assert!((level[k] - 1.2).abs() < 0.02 && batch[k] == 7.0, "completed at {} m, batch {}", level[k], batch[k]);
+    let last = *t.last().unwrap();
+    assert!(at(&end, last) == 1.0 && at(&filling, last) == 16.0 && at(&draining, last) == 16.0 && at(&level, last) < 0.25, "the recipe through, both Idle, the tank drained");
+    let problems = match check_model(src, None, &[]) { Ok(c) => c.problems, Err(e) => e };
+    assert_eq!(problems.into_iter().filter(|p| p.code.is_none() || p.severity == "error").map(|p| p.message).collect::<Vec<_>>(), Vec::<String>::new());
+    let dir = std::env::temp_dir().join(format!("fabelica-recipe-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    let x = std::fs::read_to_string(&export_batchml(src, None, &[], &dir).unwrap_or_else(|e| panic!("{e}"))[0]).unwrap();
+    let fill = format!("001:{}", mtp::gid(&["DosingRecipe", "Fill"]));
+    assert!(x.contains(&format!("<b2mml:RecipeElementID>{fill}</b2mml:RecipeElementID>")) && x.contains(&format!("<b2mml:Condition>Step {fill} == Completed</b2mml:Condition>")), "{x}");
+    assert!(x.contains(&format!("<b2mml:ID>{}</b2mml:ID>", mtp::gid(&["DosingRecipe", "TargetLevel"]))) && x.contains("<b2mml:ValueString>1.2</b2mml:ValueString>") && x.contains("<b2mml:DataType>integer</b2mml:DataType>"), "{x}");
+    assert!(x.matches("<b2mml:Link>").count() == 6 && x.contains("<b2mml:RecipeElementType>Begin</b2mml:RecipeElementType>") && x.contains("<b2mml:RecipeElementType>End</b2mml:RecipeElementType>"), "{x}");
+    // (the IDs the PEA's MTP gives them)
+    let aml = mtp::export_mtp(src, None, &[], &mtp::MtpTarget::default(), "2026-12-02T00:00:00Z", &dir).unwrap_or_else(|e| panic!("{e}"));
+    let aml = std::fs::read_to_string(aml.iter().find(|f| f.extension().is_some_and(|e| e == "aml")).unwrap()).unwrap();
+    assert!(aml.contains(&format!("ID=\"{}\"", &fill[4..])), "Fill's ID in the MTP");
+    let waits = src.replace("Transition t1(Condition = fillStep.Done, Ts = 0.5)", "Transition t1(Condition = fillStep.Done, WaitTime = 5, Ts = 0.5)");
+    assert!(export_batchml(&waits, None, &[], &dir).unwrap_err().starts_with("t1: it waits"));
+    let wrong = src.replace("Values = \"TargetLevel = 1.2, Batch = 7\"", "Values = \"Level = 1.2\"");
+    let e = simulate(&load(&wrong)).map(|_| ()).unwrap_err();
+    assert!(e.contains("fillStep: its Values name Level, which is no parameter of its procedure Fill (its parameters: "), "{e}");
+    // (exported for a PLC: its logic and the recipe a subsystem; the recipe left out)
+    let lib = MoLib::for_dir(None, &[]);
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching", "Init", "t0", "fillStep", "t1", "drainStep", "t2", "End"].map(String::from).into();
+    let (_, model) = subsystem(src, &insts, "RecipeCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(dir.join("RecipeCtl.mo"), &model).unwrap();
+    let st = export_code(&model, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("PROGRAM RecipeCtl_PEA") && !st.contains("fillStep"), "{st}");
+    assert!(recipe_note(&model, Some(&dir), &[]).is_some_and(|n| n.contains("fillStep") && n.contains("left out")));
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The hybrid heating HybridHeating a day at 0 degC outside: the supply held at the heating curve's 50 degC,
 /// the house at 21 degC (its gains 0.5 kW), the CHP unit running throughout, the heat pump now and then; what
 /// the two give, the house takes (the buffers' losses and what they hold within some kWh).

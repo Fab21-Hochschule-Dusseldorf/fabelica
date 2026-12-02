@@ -821,6 +821,9 @@ pub struct MtpNode {
 /// recipe scripted there); and each block's cycle, Ts, by its instance (a pulse is acknowledged once its
 /// block's cycle has taken it). None: no MTP blocks in it.
 pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Option<(Vec<Item>, Vec<Lifted>, Vec<(String, f64)>)>, String> {
+    // (a recipe in its diagram left out: served, the POL calls its procedures)
+    let text = write(items)?;
+    let items = &super::recipe::without_recipe(items, &MoLib::for_dir(dir, libs), &scope_of(&text)).0;
     let text = write(items)?;
     let (lifted_text, lifted) = lifted(&text, dir, libs)?;
     if lifted.is_empty() {

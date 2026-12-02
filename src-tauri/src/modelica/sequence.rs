@@ -63,7 +63,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         // (its steps and transitions; its connectors, a subsystem's ports, not)
-        let Some(cls) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "Transition", "TransitionWithSignal"].contains(&c.as_str())) else { continue };
+        let Some(cls) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "ServiceStep", "Transition", "TransitionWithSignal"].contains(&c.as_str())) else { continue };
         let mods = linearize::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         let get = |n: &str| mods.iter().find(|(k, _)| k == n).map(|(_, v)| v.trim().to_string());
         let count = |n: &str| get(n).map_or(Some(1), |v| v.parse::<usize>().ok());

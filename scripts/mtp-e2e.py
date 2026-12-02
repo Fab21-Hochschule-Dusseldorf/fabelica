@@ -11,6 +11,11 @@ pointed at the PLC's OPC UA server, the same recipe run against it:
 
     scripts/mtp-e2e.py --recipol R --pea opc.tcp://PLC:4840 --model DosingCtl.mo --namespace URI --ids TEMPLATE
 
+A recipe of fabelica's own (a diagram's ServiceSteps, exported as BatchML), run by Recipol against the
+diagram served (its recipe left out there: the POL calls):
+
+    scripts/mtp-e2e.py --recipol R --model examples/DosingRecipe.mo --recipe DosingRecipe.batchml.xml --level 1.2
+
 Recipol as its repository has it writes a command without waiting for CommandEn and the PEA's
 acknowledgement, and polls without a pause; this takes Recipol with the fixes for both (see #8). It reads
 a parameter's value as an integer: the level is a whole number of metres here.
@@ -36,7 +41,8 @@ def opt(name, default):
 recipol = Path(opt("--recipol", os.environ.get("RECIPOL", ""))).expanduser()
 fabelica = opt("--fabelica", str(ROOT / "src-tauri/target/release/fabelica"))
 # (a whole number of metres: Recipol reads a parameter's value as an integer)
-port, pace, level = int(opt("--port", "48450")), opt("--pace", "10"), int(opt("--level", "1"))
+port, pace, level = int(opt("--port", "48450")), opt("--pace", "10"), float(opt("--level", "1"))
+recipe = opt("--recipe", None)
 pea, model = opt("--pea", None), Path(opt("--model", str(ROOT / "examples/DosingPEA.mo"))).resolve()
 namespace, template = opt("--namespace", "urn:fabelica:signals"), opt("--ids", "{instance}.{attribute}")
 if not (recipol / "src/backend/control.py").is_file():
@@ -59,7 +65,7 @@ try:
         sys.exit(f"--to mtp: {out.stderr[-2000:]}")
     aml = (work / f"{model.stem}.aml").read_text(encoding="utf-8")
     ids = dict(re.findall(r'<InternalElement Name="([^"]+)" ID="([^"]+)" RefBaseSystemUnitPath="MTPDataObjectSUCLib/', aml))
-    # 3. the recipe: Fill to `level`, then Drain (BatchML, as Recipol reads it: a step's RecipeElementID
+    # 3. the recipe: fabelica's, exported as BatchML; else made here: Fill to `level`, then Drain (BatchML, as Recipol reads it: a step's RecipeElementID
     # its procedure's id, a parameter's ID its data assembly's)
     ns = "http://www.mesa.org/xml/B2MML"
     q = lambda t: f"{{{ns}}}{t}"
@@ -108,6 +114,8 @@ try:
                 child(v, f, x)
     ET.indent(root)
     ET.ElementTree(root).write(work / "recipe.xml", encoding="utf-8", xml_declaration=True)
+    if recipe:
+        (work / "recipe.xml").write_bytes(Path(recipe).read_bytes())
     # 4. Recipol runs it; the PEA watched meanwhile
     watch = subprocess.Popen([py, "-c", WATCH := f'''
 import asyncio, time

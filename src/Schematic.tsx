@@ -233,7 +233,8 @@ function MoNames({ it, def }: { it: Extract<Item, { t: "sym" }>; def: SymbolDef 
     // (an enumeration's literal by its own name, as other tools show it: PI, not
     // Modelica.Blocks.Types.SimpleController.PI)
     const v = value(n!);
-    return m === "%%" ? "%" : n === "name" ? it.attrs.InstName ?? "" : n === "class" ? it.sym.split(".").pop()! : v === undefined ? m : def.enums?.includes(n!) && /^\.?[\w.]+$/.test(v) ? v.split(".").pop()! : v;
+    // (a string's text without its quotes)
+    return m === "%%" ? "%" : n === "name" ? it.attrs.InstName ?? "" : n === "class" ? it.sym.split(".").pop()! : v === undefined ? m : def.enums?.includes(n!) && /^\.?[\w.]+$/.test(v) ? v.split(".").pop()! : /^"[^"]*"$/.test(v) ? v.slice(1, -1) : v;
   });
   // (one its class shows only where its parameters say, `visible = DynamicSelect(false, WaitTime > 0)`:
   // as the design has it, the part's values alone, so that a run does not make it come and go)

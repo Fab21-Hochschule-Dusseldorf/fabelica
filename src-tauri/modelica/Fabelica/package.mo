@@ -3469,7 +3469,7 @@ of the modeller. Increase nPorts to add an additional port.
       end StepChain;
     end Logic;
 
-    package Sequence "Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step"
+    package Sequence "Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML"
       connector StepOut "A step's port to a transition that leaves it: its Active and Grant to it, the transition's Want and Fire from it"
         output Boolean Active "The step is active, as the cycle starts";
         output Boolean Grant "The step lets this transition fire: of its transitions that want to, the first by port";
@@ -3599,6 +3599,48 @@ of the modeller. Increase nPorts to add an additional port.
         end for;
         annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
       end Step;
+
+      model ServiceStep "A recipe's step: while active, it calls the procedure of a PEA its Service is connected to (a Procedure's Call[i]) in the POL's place, its Values (TargetLevel = 1.2) the procedure's parameters' by their names, written and applied as it is entered; Done once the service has completed (the service is reset once it is left). Further a step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none"
+        parameter String Values = "" "Its procedure's parameters' values, by their names: TargetLevel = 1.2, Slow = 0.8" annotation(Dialog(group = "Recipe"));
+        Fabelica.Automation.MTP.CallPort Service "To the procedure it calls: a Procedure's Call[i]" annotation(Placement(transformation(extent = {{-10, 100}, {10, 120}})));
+        output Boolean Done(start = false, fixed = true) "Its service has completed the procedure (while it is active)";
+        parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        Interfaces.BooleanOutput Active(start = false, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      protected
+        discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
+        discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+        discrete Boolean left(start = false, fixed = true) "A transition out of it fires this cycle";
+        discrete Boolean g[max(nOut, 1)](each start = false, each fixed = true) "Which of its transitions it lets fire this cycle";
+      equation
+        when sample(0, Ts) then
+          Active = pre(x);
+          if nOut > 0 then
+            g = Internal.firstTrue(outPort.Want);
+            left = Internal.anyTrue(outPort.Fire);
+          else
+            g = {false};
+            left = false;
+          end if;
+          if nIn > 0 then
+            entered = Internal.anyTrue(inPort.Fire);
+          else
+            entered = false;
+          end if;
+          x = Active and not left or entered;
+          Done = Active and Service.State == Fabelica.Automation.MTP.Types.Completed;
+        end when;
+        for i in 1:nOut loop
+          outPort[i].Active = Active;
+          outPort[i].Grant = g[i];
+        end for;
+        Service.Present = true;
+        Service.Request = Active;
+        annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{0, 60}, {0, 100}}, color = {91, 33, 182}), Text(extent = {{-56, 40}, {56, -40}}, textString = "S", textColor = {91, 33, 182}), Text(extent = {{-150, -95}, {150, -125}}, textString = "%Values", visible = DynamicSelect(true, Values <> "")), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
+      end ServiceStep;
 
       model Transition "A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each"
         parameter Integer nIn = 1 "Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run)" annotation(Evaluate = true);
@@ -5039,6 +5081,8 @@ of the modeller. Increase nPorts to add an additional port.
         output Boolean Online "The service is not Offline";
         input Boolean Done "The procedure's logic is through";
         input Boolean SelfCompleting "The procedure ends by itself (Done)";
+        input Boolean Recipe "A recipe's step is connected to the procedure (a ServiceStep): it calls it, not the POL";
+        input Boolean Request "A recipe's step calls the procedure now";
         annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
       end ProcedurePort;
       connector ProcedureSocket "A procedure's link to its service: to the service's Procedures[i], i its ProcedureID"
@@ -5047,6 +5091,8 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean Online;
         output Boolean Done;
         output Boolean SelfCompleting;
+        output Boolean Recipe;
+        output Boolean Request;
         annotation(Icon(graphics = {Rectangle(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
       end ProcedureSocket;
       connector ParameterPort "Where parameters and values connect: a procedure's (its procedure parameters, its process values and report values) or a service's Configuration"
@@ -5059,6 +5105,18 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean Take;
         annotation(Icon(graphics = {Polygon(points = {{0, 90}, {90, 0}, {0, -90}, {-90, 0}, {0, 90}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
       end ParameterSocket;
+      connector CallPort "A recipe's step's link to the procedure it calls (a ServiceStep's Service, to a procedure's Call[i])"
+        output Boolean Present "The step is there: the recipe calls the procedure, not the POL";
+        output Boolean Request "The step calls the procedure: while it is active";
+        input Integer State "The service's StateCur";
+        annotation(Icon(graphics = {Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {91, 33, 182}, fillPattern = FillPattern.Solid)}));
+      end CallPort;
+      connector CallSocket "A procedure's link to a recipe's step that calls it (left open: the POL calls it)"
+        input Boolean Present;
+        input Boolean Request;
+        output Integer State;
+        annotation(Icon(graphics = {Ellipse(extent = {{-80, 80}, {80, -80}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid)}));
+      end CallSocket;
 
       package Internal "The state machine's rules and the modes', as functions"
         function mode "The operation mode after a cycle's requests: Off and Automatic each reached from Operator, Operator from both"
@@ -5145,6 +5203,28 @@ of the modeller. Increase nPorts to add an additional port.
             or cmd == Types.Complete and l == 1 and cont;
         end takes;
 
+        function called "The first procedure a recipe's step calls, its ProcedureID; 0: none"
+          input Boolean r[:];
+          output Integer i;
+        algorithm
+          i := 0;
+          for k in size(r, 1):-1:1 loop
+            if r[k] then
+              i := k;
+            end if;
+          end for;
+        end called;
+
+        function anyOf "Whether any of r is true"
+          input Boolean r[:];
+          output Boolean y;
+        algorithm
+          y := false;
+          for k in 1:size(r, 1) loop
+            y := y or r[k];
+          end for;
+        end anyOf;
+
         function serviceNext "The service's state after a cycle: a fault aborts; else a command the state takes; else a transient state's end (a cycle each, its function empty); else Execute's own end, a self-completing procedure done"
           input Integer s;
           input Integer cmd;
@@ -5192,7 +5272,7 @@ of the modeller. Increase nPorts to add an additional port.
         end unitCode;
       end Internal;
 
-      model Service "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote"
+      model Service "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); where a recipe's ServiceStep is connected to one of its procedures, the steps do so in the POL's place (Start from Idle, Reset once none calls). StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote"
         parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
@@ -5224,6 +5304,9 @@ of the modeller. Increase nPorts to add an additional port.
         discrete Integer req(start = 0, fixed = true) "The procedure requested this cycle";
         discrete Boolean steady(start = true, fixed = true) "Not in a transient state: its configuration parameters take their requests";
         discrete Boolean sel[NumberOfProcedures](each start = false, each fixed = true) "Which procedure is ProcedureCur";
+        discrete Integer called(start = 0, fixed = true) "The procedure a recipe's step calls this cycle (0: none)";
+        discrete Integer rcmd(start = 0, fixed = true) "The recipe's command this cycle";
+        Boolean recipe = Internal.anyOf(Procedures.Recipe) "A recipe's steps call its procedures, in the POL's place";
         Boolean finished = sum(if Procedures[i].Done and Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its self-completing procedure is through";
         Boolean continuous = sum(if not Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its procedure is continuous: Complete ends it";
       equation
@@ -5235,8 +5318,12 @@ of the modeller. Increase nPorts to add an additional port.
           StateAutAct = m == Types.Automatic;
           SrcIntAct = src == Types.Int;
           SrcExtAct = src == Types.Ext;
-          cmd = if m == Types.Operator then CommandOp elseif m == Types.Automatic then (if src == Types.Ext then CommandExt else CommandInt) else 0;
-          req = if m == Types.Operator then ProcedureOp elseif m == Types.Automatic then (if src == Types.Ext then ProcedureExt else ProcedureInt) else 0;
+          // (a recipe's steps in the POL's place where one is connected, the POL's commands first: the
+          // procedure a step calls started from Idle, the service reset once no step calls any more)
+          called = Internal.called(Procedures.Request);
+          rcmd = if not recipe then 0 elseif called > 0 and pre(StateCur) == Types.Idle then Types.Start elseif called == 0 and (pre(StateCur) == Types.Completed or pre(StateCur) == Types.Stopped or pre(StateCur) == Types.Aborted) then Types.Reset else 0;
+          cmd = if m == Types.Operator then CommandOp elseif m == Types.Automatic then (if src == Types.Ext then (if CommandExt <> 0 then CommandExt else rcmd) else CommandInt) else 0;
+          req = if m == Types.Operator then ProcedureOp elseif m == Types.Automatic then (if src == Types.Ext then (if ProcedureExt > 0 then ProcedureExt else called) else ProcedureInt) else 0;
           // (the request kept: what runs the PEA acknowledges ProcedureExt as the service starts)
           ProcedureReq = if req > 0 then req else pre(ProcedureReq);
           // (a command as the state before takes it, with this cycle's procedure request)
@@ -5257,20 +5344,33 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {91, 33, 182}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "SERVICE", textColor = {91, 33, 182}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if StateCur == 4 then "Stopped" elseif StateCur == 8 then "Starting" elseif StateCur == 16 then "Idle" elseif StateCur == 32 then "Paused" elseif StateCur == 64 then "Execute" elseif StateCur == 128 then "Stopping" elseif StateCur == 256 then "Aborting" elseif StateCur == 512 then "Aborted" elseif StateCur == 1024 then "Holding" elseif StateCur == 2048 then "Held" elseif StateCur == 4096 then "Unholding" elseif StateCur == 8192 then "Pausing" elseif StateCur == 16384 then "Resuming" elseif StateCur == 32768 then "Resetting" elseif StateCur == 65536 then "Completing" elseif StateCur == 131072 then "Completed" else ""), textColor = {37, 99, 235}), Text(extent = {{-94, -14}, {94, -44}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Service;
 
-      model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters"
+      model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (open: the POL calls it)"
         parameter Boolean SelfCompleting = true "It ends by itself, by Done; else it runs until Complete or Stop (continuous)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        parameter Integer NumberOfCalls = 1 "Recipe steps that call it (ServiceSteps): Call[1..n]; open, the POL calls it" annotation(Evaluate = true);
         ProcedureSocket Service "To its service's Procedures[i], i its ProcedureID" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        CallSocket Call[NumberOfCalls] "From the recipe's steps that call it (ServiceSteps); open, the POL calls it" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
         ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.BooleanInput Done "Its logic is through (a self-completing procedure)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Interfaces.BooleanOutput Execute(start = false, fixed = true) "It runs" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
         Interfaces.BooleanOutput Starting(start = false, fixed = true) "The cycle it starts: its logic resets" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
         output Integer CommandInfo(start = 0, fixed = true) "The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline";
         output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Boolean present(start = false, fixed = true) "A recipe's step is connected to it: the recipe calls, not the POL";
+        discrete Boolean request(start = false, fixed = true) "A recipe's step calls it this cycle";
       equation
         Service.Done = Done;
         Service.SelfCompleting = SelfCompleting;
+        // (Call read in the cycle only: a Call left open is false there, as the POL's procedure)
+        Service.Recipe = present;
+        Service.Request = request;
+        for i in 1:NumberOfCalls loop
+          Call[i].State = Service.State;
+        end for;
         when sample(0, Ts) then
+          present = Internal.anyOf(Call.Present);
+          request = Internal.anyOf(Call.Request);
           Execute = Service.Selected and Service.State == Types.Execute;
           Starting = Service.Selected and Service.State == Types.Starting;
           CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;

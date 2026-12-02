@@ -1171,7 +1171,14 @@ export async function exportCode(target: "c" | "st" | "plcopen", cycle: number, 
   await applyView(); // (the Text view's edits, the Icon view's drawing: the diagram)
   const s = get();
   const text = await invoke<string>("mo_text", { items: s.items });
-  return invoke<string[]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out });
+  return invoke<[string[], string | null]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out });
+}
+/** The diagram's recipe (its sequence of ServiceSteps) as BatchML into a folder; the files written. */
+export async function exportBatchml(out: string) {
+  await applyView();
+  const s = get();
+  const text = await invoke<string>("mo_text", { items: s.items });
+  return invoke<string[]>("mo_export_batchml", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, out });
 }
 /** The diagram's MTP (its blocks of Fabelica.Automation.MTP: a process equipment assembly) into a folder: the
  *  POL pointed at `endpoint`'s OPC UA server, `namespace`, each attribute's node by `ids`; the files written. */
@@ -1179,7 +1186,7 @@ export async function exportMtp(endpoint: string, namespace: string, ids: string
   await applyView();
   const s = get();
   const text = await invoke<string>("mo_text", { items: s.items });
-  return invoke<string[]>("mo_export_mtp", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, endpoint, namespace, ids, out });
+  return invoke<[string[], string | null]>("mo_export_mtp", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, endpoint, namespace, ids, out });
 }
 /** A view that could not be made: said in the log (a run's results and its run stay). */
 const failed = (e: unknown) => {

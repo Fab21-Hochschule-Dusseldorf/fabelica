@@ -131,6 +131,8 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     if !(cycle > 0.0 && cycle.is_finite()) {
         return Err(format!("a cycle time of {cycle} s: it must be above 0"));
     }
+    // (a recipe in the diagram, a sequence of ServiceSteps: left out, on the PLC the POL calls)
+    let text = &write(&super::recipe::without_recipe(&load(text), &MoLib::for_dir(dir, libs), &scope_of(text)).0)?;
     // (a PEA's MTP blocks: what the POL writes and reads the block's inputs and outputs)
     let (text, mtp) = super::mtp::lifted(text, dir, libs)?;
     // (each MTP block that runs once a cycle run at the export's, as the PEA's frame acknowledges what the

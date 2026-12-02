@@ -17,3 +17,17 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 **Its logic for a PLC.** Save the example in a folder of your own, select its logic (the services, procedures, parameters, views and monitors, open101, slow101, setpoint101, open102, LSHH101, fillDone and drainDone) and right-click one of them: **Create subsystem…**. The new model holds the PEA's logic, the level its input, the valves' set points and the pump its outputs; export it for the PLC and export its MTP ([Make a plant a process equipment assembly](../how-to/mtp.md#run-its-logic-on-a-plc)).
 
 [Download DosingPEA.mo](DosingPEA.mo){ download="DosingPEA.mo" }
+
+## A recipe that calls a PEA's procedures {#dosingrecipe}
+
+![The DosingRecipe diagram: DosingPEA's plant and logic, and below them its recipe from left to right, Init, t0, fillStep, t1, drainStep, t2 and End, fillStep's line to Fill's Call and drainStep's to Drain's](../img/examples/DosingRecipe.png)
+
+**The plant and its PEA.** DosingPEA's ([above](#dosingpea)), its services Filling and Draining, without the POL's commands and values scripted in their inputs.
+
+**What it shows.** A recipe in the PEA's diagram, a sequence of the library's [Sequence](../reference/library.md#automationsequence) package: its InitialStep Init, the ServiceStep fillStep, which calls Fill (its Service connected to Fill's Call[1]), its Values `TargetLevel = 1.2, Batch = 7`; the ServiceStep drainStep, which calls Drain; the end step End. A transition after a ServiceStep fires on its Done (`fillStep.Done`): its service has completed. The steps call in the POL's place: a ServiceStep's values go to its procedure's parameters as the POL writes them (VExt, applied), its procedure is started from Idle, and once the step is left, its service is reset. Exported for a PLC or as an MTP, or run behind the OPC UA server for a POL, the recipe is left out: there the POL calls. **File › Export BatchML…** writes it for the POL ([A recipe in the PEA's diagram](../how-to/mtp.md#a-recipe-in-the-peas-diagram)).
+
+**Try it.** Run it in Simulate and plot Filling.StateCur, Draining.StateCur and lt101.PV. Set fillStep's Values to `TargetLevel = 1.5, Batch = 8`: Fill runs on until 1.5 m, BatchInTank shows 8. Export its BatchML and open it: Fill and Drain are its operations, by their IDs in the PEA's MTP.
+
+**What you should see.** Filling is Starting at 0.5 s (StateCur 8), its TargetLevel 1.2 m and BatchInTank 7, in Execute from 1 s (64) and Completed at 121 s (131072), the level at 1.2 m. fillStep is left: Filling is reset (Resetting at 121.5 s, Idle at 122 s), and Draining starts at 121.5 s, the cycle after, in Execute from 122 s until it is Completed at 286.5 s, the level at 0.2 m. End is active from 287 s on, Draining Idle at 287.5 s; the level comes to rest at 0.19 m.
+
+[Download DosingRecipe.mo](DosingRecipe.mo){ download="DosingRecipe.mo" }

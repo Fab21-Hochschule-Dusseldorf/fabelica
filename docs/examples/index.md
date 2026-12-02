@@ -106,6 +106,7 @@ Handling parts in a station, watched in the 3D view.
 A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its services run by a process orchestration layer.
 
 - [**A dosing tank as a process equipment assembly**](pea.md#dosingpea) (`DosingPEA`): the services Filling and Draining with their procedures, parameters and values, a recipe scripted in their inputs.
+- [**A recipe that calls a PEA's procedures**](pea.md#dosingrecipe) (`DosingRecipe`): DosingPEA with a recipe in its diagram, ServiceSteps that fill and drain in the POL's place, exported as BatchML.
 
 ## Microcontrollers
 
