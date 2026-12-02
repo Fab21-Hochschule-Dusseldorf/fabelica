@@ -146,6 +146,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let Some(q) = lib.resolve(&scope, sym) else { continue };
+        // (the MSL's StateGraph: its steps and transitions decide each other in one instant, an event
+        // iteration a simulation does; a cycle's code has to order them, and cannot)
+        if q.starts_with("Modelica.StateGraph.") {
+            return Err(format!("{inst}: {q} is a part of Modelica's StateGraph: it is not exported as code (its steps and transitions decide each other in the same instant, which a PLC's cycle cannot order); for a sequence on a PLC use the library's StepChain (Fabelica.Automation.Logic.StepChain), which is exported"));
+        }
         let Some(rest) = q.strip_prefix("Fabelica.") else { continue };
         let group: Vec<&str> = rest.split('.').collect();
         match group.as_slice() {

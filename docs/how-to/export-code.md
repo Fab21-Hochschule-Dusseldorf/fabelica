@@ -12,7 +12,7 @@ A diagram exports as one block of code:
 - **its open inputs** take the values their properties give them, as in a run;
 - **parameters** become inputs with their values as defaults (in C, members of the state).
 
-Fabelica's fluid and heat parts (Process, Thermal) are not exported: export says which one is in the way. A diagram that holds both the plant and its controller is split first. Select the controller's blocks, right-click and choose **Create subsystem**: the controller becomes a model of its own, its connections to the plant its connectors. Open that model and export it.
+Fabelica's fluid and heat parts (Process, Thermal) are not exported: export says which one is in the way. Neither is the Modelica Standard Library's StateGraph: its steps and transitions decide each other in the same instant, which a PLC's cycle cannot order. For a sequence on a PLC, use the library's **StepChain** ([Build interlocks and sequences](interlocks-and-sequences.md)). A diagram that holds both the plant and its controller is split first. Select the controller's blocks, right-click and choose **Create subsystem**: the controller becomes a model of its own, its connections to the plant its connectors. Open that model and export it.
 
 ## How a continuous model is discretized
 

@@ -2885,6 +2885,18 @@ fn the_mtp_unit_codes_are_the_library_s() {
     assert_eq!(lits.split(", ").map(|l| l.split(' ').next().unwrap()).collect::<Vec<_>>(), mtp::UNITS.iter().map(|u| u.0).collect::<Vec<_>>());
 }
 
+/// The MSL's StateGraph is not exported as code (its steps and transitions decide each other in one
+/// instant, which a cycle's code cannot order): said at the part, the library's StepChain named, in place
+/// of the discretization's message about its initial equations.
+#[test]
+fn a_state_graph_is_not_exported_and_the_step_chain_is_named() {
+    let text = "model SG\n  inner Modelica.StateGraph.StateGraphRoot stateGraphRoot annotation(Placement(transformation(extent = {{-10, 30}, {10, 50}})));\n  Modelica.StateGraph.InitialStep s1(nIn = 1, nOut = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Modelica.StateGraph.TransitionWithSignal t1 annotation(Placement(transformation(extent = {{20, -10}, {40, 10}})));\n  Modelica.Blocks.Interfaces.BooleanInput go annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\nequation\n  connect(s1.outPort[1], t1.inPort);\n  connect(t1.outPort, s1.inPort[1]);\n  connect(go, t1.condition);\nend SG;\n";
+    let dir = std::env::temp_dir().join(format!("fabelica-stategraph-{}", std::process::id()));
+    let e = export_code(text, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("st")).unwrap_err();
+    assert!(e.contains("Modelica.StateGraph.") && e.contains("is not exported as code") && e.contains("Fabelica.Automation.Logic.StepChain"), "{e}");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A PEA's controller exported for a PLC: its MTP blocks' attributes the block's inputs and outputs, a
 /// structure of each block (its attributes in their MTP types) and the frame program that holds them,
 /// converts them into and out of the block, passes the plant's signals and acknowledges as the table
