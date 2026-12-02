@@ -312,3 +312,10 @@ pub fn export_batchml(text: &str, dir: Option<&std::path::Path>, libs: &[std::pa
     std::fs::write(&to, x).map_err(|e| format!("{}: {e}", to.display()))?;
     Ok(vec![to])
 }
+
+/// What a run served to a POL over OPC UA says of the diagram's recipe: left out, the POL calls.
+pub fn recipe_served_note(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Option<String> {
+    let text = write(items).ok()?;
+    let (_, gone) = without_recipe(items, &MoLib::for_dir(dir, libs), &scope_of(&text));
+    (!gone.is_empty()).then(|| format!("This run is served to a POL over OPC UA: the recipe in the diagram ({}) is left out, and the POL calls the procedures. To see the recipe call them, run it without the server coupling.", gone.join(", ")))
+}

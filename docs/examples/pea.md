@@ -18,7 +18,7 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 
 [Download DosingPEA.mo](DosingPEA.mo){ download="DosingPEA.mo" }
 
-## A recipe that calls a PEA's procedures {#dosingrecipe}
+## A dosing tank with its recipe {#dosingrecipe}
 
 ![The DosingRecipe diagram: DosingPEA's plant and logic, and below them its recipe from left to right, Init, t0, fillStep, t1, drainStep, t2 and End, fillStep's line to Fill's Call and drainStep's to Drain's](../img/examples/DosingRecipe.png)
 

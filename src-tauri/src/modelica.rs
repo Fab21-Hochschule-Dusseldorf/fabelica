@@ -51,7 +51,7 @@ pub use linearize::*;
 pub use export::*;
 pub use preview::*;
 pub use libs::*;
-pub use recipe::{export_batchml, recipe_note};
+pub use recipe::{export_batchml, recipe_note, recipe_served_note};
 
 const K: f64 = 8.0;
 

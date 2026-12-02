@@ -867,6 +867,7 @@ async function runOnce(): Promise<boolean> {
     moEarlyLog = { id: -1, lines: [] };
     if (early) sim.log = [...sim.log, early];
     if (mo && (early || sim.log.some((l) => l.startsWith("error:")))) set({ panel: "log" }); // (the OPC UA port taken, say)
+    if (mo && sim.notice) void message(sim.notice, { title: "Recipe left out" }); // (the run goes on meanwhile)
     else if (mo && sim.signals?.length && (get().pace > 0 || get().endless)) set({ panel: "signals" });
     // (a run to look into: its variables are in the model tree on the left, the bottom panel stays as it is)
     if (mo && sim.run && get().mo?.id !== sim.run.id) set({ mo: { id: sim.run.id, t: 0, values: [], done: false, paused: false, overruns: 0 }, forced: {} });

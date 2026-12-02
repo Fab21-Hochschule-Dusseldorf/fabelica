@@ -161,6 +161,8 @@ export interface Sim {
   simulated: string;
   run: Run | null;
   log: string[];
+  /** what a Modelica run's start tells explicitly (a recipe left out of a run served to a POL) */
+  notice?: string;
   /** what a root locus can vary: .param names and R/C/L instances (by the sweep's own rules) */
   sweepable: string[];
   /** the schematic folder's symbols changed (edited there): the drawing reloads them */

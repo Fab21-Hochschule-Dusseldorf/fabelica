@@ -64,7 +64,7 @@
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},
-    {"name": "DosingRecipe", "title": "A recipe that calls a PEA's procedures"}
+    {"name": "DosingRecipe", "title": "A dosing tank with its recipe"}
   ]},
   {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
     {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},

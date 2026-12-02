@@ -408,6 +408,9 @@ struct Sim {
     /// a Modelica run's parts of a 3D look, their parameters as the compiled model has them
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<modelica::Shaped>,
+    /// what a Modelica run's start tells explicitly (a recipe left out of a run served to a POL)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<String>,
     /// a Modelica run's World's gravity, where it has such parts (which way is up)
     #[serde(skip_serializing_if = "Option::is_none")]
     up: Option<[f64; 3]>,
@@ -494,8 +497,8 @@ async fn simulate(window: tauri::Window, items: Vec<Item>, dir: Option<String>, 
             vec![]
         };
         match res {
-            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], up: None },
-            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], up: None },
+            Ok(mut run) => Sim { netlist, simulated, sweepable, symbols, log: std::mem::take(&mut run.log), run: Some(run), signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], notice: None, up: None },
+            Err(log) => Sim { netlist, simulated, sweepable, symbols, run: None, log, signals: vec![], units: Default::default(), forces: vec![], shapes: vec![], notice: None, up: None },
         }
     }).await.map_err(|e| e.to_string())
 }
@@ -522,6 +525,8 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         let libs = lib_dirs(libraries);
         // (served, a diagram of MTP blocks is a virtual PEA: their attributes the server's nodes, what the
         // POL writes the run's inputs in place of what the diagram gives them)
+        // (a recipe in it left out there, the POL calling: said as the run starts)
+        let notice = if opcua.is_some() { modelica::recipe_served_note(&items, dir.as_deref().map(std::path::Path::new), &libs) } else { None };
         let pea = if opcua.is_some() { modelica::mtp::lift_for_run(&items, dir.as_deref().map(std::path::Path::new), &libs)? } else { None };
         let items = pea.as_ref().map_or(items, |p| p.0.clone());
         // (to the window that runs it: another window's run is not this one's)
@@ -632,9 +637,9 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
                 return Err("the run stopped: its window was closed".into());
             }
         }
-        Ok::<_, String>((st, served, client))
+        Ok::<_, String>((st, served, client, notice))
     }).await??;
-    let (st, served, client) = st;
+    let (st, served, client, notice) = st;
     let login_set = login_given;
     let mut log = st.log;
     match client {
@@ -648,7 +653,10 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         None => {}
     }
     let run = ngspice::Run { id: st.id, plot: "tran1".into(), scale: "time".into(), vectors: st.names, ..Default::default() };
-    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces, shapes: st.shapes, up: st.up })
+    if let Some(n) = &notice {
+        log.push(format!("note: {n}"));
+    }
+    Ok(Sim { netlist: Netlist::default(), simulated: String::new(), run: Some(run), log, sweepable: vec![], symbols: false, signals: st.signals, units: st.units, forces: st.forces, shapes: st.shapes, notice, up: st.up })
 }
 
 /// A Modelica diagram's source text as its items are now, and a text's items (the Text view).
@@ -2873,6 +2881,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         }
         if mode == "--mo-serve" {
             // (a virtual PEA, or any diagram's signals: its run paced, endless, behind the OPC UA server)
+            if let Some(n) = modelica::recipe_served_note(&items, dir, &libs) {
+                eprintln!("note: {n}");
+            }
             let pea = modelica::mtp::lift_for_run(&items, dir, &libs)?;
             let items = pea.as_ref().map_or_else(|| items.clone(), |p| p.0.clone());
             let mut st = modelica::start(&items, dir, &libs, pace, true, None, |t| {

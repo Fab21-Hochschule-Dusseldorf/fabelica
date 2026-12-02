@@ -3725,6 +3725,7 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     let st = std::fs::read_to_string(&st[0]).unwrap();
     assert!(st.contains("PROGRAM RecipeCtl_PEA") && !st.contains("fillStep"), "{st}");
     assert!(recipe_note(&model, Some(&dir), &[]).is_some_and(|n| n.contains("fillStep") && n.contains("left out")));
+    assert!(recipe_served_note(&load(src), None, &[]).is_some_and(|n| n.contains("fillStep") && n.contains("served to a POL")));
     _ = std::fs::remove_dir_all(&dir);
 }
 
