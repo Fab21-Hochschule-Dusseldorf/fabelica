@@ -18,7 +18,7 @@ A recipe drawn and simulated in fabelica ([A recipe in the PEA's diagram](mtp.md
 
 - **fabelica**.
 - **A PLC** programmable in IEC 61131-3 with an OPC UA server, whose IDE imports PLCopen XML. A soft PLC on the same PC (in a virtual machine) will do.
-- **A POL** that reads an MTP and a recipe in BatchML, such as Recipol.
+- **A POL** that reads an MTP and a recipe in BatchML, such as Recipol. Recipol as its repository has it needs the fixes its [issues 8 to 11](https://github.com/rwth-iat/Recipol/issues) describe for this recipe: a parameter's value that is no whole number (1.2 m), the parameter's source set to External, a command sent only once `CommandEn` enables it; fabelica's tests run with them.
 
 ## 1. The logic and the recipe as one model
 
