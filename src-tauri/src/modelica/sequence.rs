@@ -62,7 +62,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
-        let Some(cls) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(SEQ).map(String::from)) else { continue };
+        // (its steps and transitions; its connectors, a subsystem's ports, not)
+        let Some(cls) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "Transition", "TransitionWithSignal"].contains(&c.as_str())) else { continue };
         let mods = linearize::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         let get = |n: &str| mods.iter().find(|(k, _)| k == n).map(|(_, v)| v.trim().to_string());
         let count = |n: &str| get(n).map_or(Some(1), |v| v.parse::<usize>().ok());
@@ -87,10 +88,20 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut linked: Vec<Vec<usize>> = vec![vec![]; blocks.len()];
     // (a step's transitions after it, by its port: the first goes first)
     let mut after: Vec<Vec<(usize, usize)>> = vec![vec![]; blocks.len()];
+    let mut beyond = vec![false; blocks.len()];
     for it in &items {
         let Item::Conn { a, b, .. } = it else { continue };
-        let (Some(ea), Some(eb)) = (end_of(a), end_of(b)) else { continue };
-        let (Some(ia), Some(ib)) = (idx(ea.0), idx(eb.0)) else { continue };
+        let (ea, eb) = (end_of(a), end_of(b));
+        // (a step's or a transition's port to what is not one, a subsystem's or the diagram's
+        // connector: its sequence goes on in another diagram, here only a part of it)
+        let (ia, ib) = (ea.and_then(|e| idx(e.0)), eb.and_then(|e| idx(e.0)));
+        if let (Some(i), None, Some(e)) | (None, Some(i), Some(e)) = (ia, ib, if ia.is_some() { ea } else { eb }) {
+            if matches!(e.1, "inPort" | "outPort") {
+                taken.insert((i, e.1.to_string(), e.2));
+                beyond[i] = true;
+            }
+        }
+        let (Some(ea), Some(eb), Some(ia), Some(ib)) = (ea, eb, ia, ib) else { continue };
         taken.insert((ia, ea.1.to_string(), ea.2));
         taken.insert((ib, eb.1.to_string(), eb.2));
         linked[ia].push(ib);
@@ -198,6 +209,11 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let ts = &blocks[members.iter().copied().find(|&i| blocks[i].initial).unwrap_or(first)].ts;
         for &i in members.iter().filter(|&&i| blocks[i].ts != *ts) {
             out.push(at(&blocks[i].inst, format!("{} runs every {} s, its sequence every {ts} s: a step and its transitions run in the same cycle (set the same Ts)", blocks[i].inst, blocks[i].ts)));
+        }
+        // ponytail: a sequence that goes on in a subsystem or the diagram around it is checked here in
+        // its parts alone (ports, conditions); its markings would need its other parts, read from there
+        if members.iter().any(|&i| beyond[i]) {
+            continue;
         }
         if !steps.iter().any(|&i| blocks[i].initial) {
             out.push(at(&blocks[first].inst, format!("the sequence of {} has no InitialStep: none of its steps is ever active", blocks[first].inst)));

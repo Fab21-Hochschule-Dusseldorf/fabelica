@@ -3611,6 +3611,43 @@ fn a_sequence_s_conditions_are_inputs_of_its_subsystem() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Create subsystem on parts of BatchBranches' sequence: its parallel part (t2 to the join t6), a step
+/// with its transitions (fill, t3, fault), a branch (heat, t4, hot), its end (drain, t7), its start
+/// (idle, t1, fill). The sequence runs through the subsystem's connectors as before, the Check says
+/// nothing of it in either diagram (each a part of one sequence), and the part exports for a PLC.
+#[test]
+fn a_part_of_a_sequence_is_a_subsystem() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "BatchBranches").unwrap().1;
+    let lib = MoLib::for_dir(None, &[]);
+    let steps = |text: &str, dir: Option<&std::path::Path>| {
+        let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
+        let (t, y) = trace("drain.Active", id, None).unwrap().or_else(|_| trace("branches.drain.Active", id, None).unwrap()).unwrap_or_else(|e| panic!("{e} {log:?}"));
+        let (_, l) = trace("t730.level", id, None).unwrap().unwrap();
+        (t[y.iter().position(|v| *v == 1.0).unwrap()], *l.last().unwrap())
+    };
+    let before = steps(src, None);
+    for part in [&["t2", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6"][..], &["fill", "t3", "fault"], &["heat", "t4", "hot"], &["drain", "t7"], &["idle", "t1", "fill"]] {
+        let insts: Vec<String> = part.iter().map(|s| s.to_string()).collect();
+        let (outer, model) = subsystem(src, &insts, "Branches", &lib).unwrap_or_else(|e| panic!("{part:?}: {e}"));
+        let dir = std::env::temp_dir().join(format!("fabelica-branches-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Branches.mo"), &model).unwrap();
+        let said = |text: &str| match check_model(text, Some(&dir), &[]) {
+            Ok(c) => c.problems,
+            Err(e) => e,
+        }.into_iter().filter(|p| p.severity == "error" || p.code.is_none()).map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect::<Vec<_>>();
+        assert_eq!(said(&model), Vec::<String>::new(), "{part:?}: the subsystem");
+        assert_eq!(said(&outer), Vec::<String>::new(), "{part:?}: the diagram");
+        let after = steps(&outer, Some(&dir));
+        assert!((before.0 - after.0).abs() < 1e-9 && (before.1 - after.1).abs() < 1e-6, "{part:?}: {before:?} {after:?}");
+        for t in [CodeTarget::St, CodeTarget::C, CodeTarget::Plcopen] {
+            export_code(&model, Some(&dir), &[], t, 0.1, &dir.join("code")).unwrap_or_else(|e| panic!("{part:?}: {e}"));
+        }
+        _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the
 /// comparisons that end Fill and Drain parts of the diagram, not equations of its text) made the
 /// model DosingCtl, the level its input, the valves' set points and the pump its outputs. The plant

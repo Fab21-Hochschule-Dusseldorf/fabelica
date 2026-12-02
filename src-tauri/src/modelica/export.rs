@@ -170,7 +170,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 attrs.insert("Modifiers".into(), if mods.trim().is_empty() { ts } else { format!("{mods}, {ts}") });
             }
             // (a sequence's steps and transitions: sampled already, run at the export's cycle)
-            ["Automation", "Sequence", _] => {
+            ["Automation", "Sequence", "InitialStep" | "Step" | "Transition" | "TransitionWithSignal"] => {
                 let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
                 attrs.insert("Modifiers".into(), super::linearize::with_modifiers(&mods, &[("Ts".into(), num(cycle))]));
             }
