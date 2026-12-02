@@ -3660,6 +3660,8 @@ fn the_dosing_pea_s_logic_is_a_subsystem_for_a_plc() {
     let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
         "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
     let (outer, model) = subsystem(src, &insts, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
+    // (the level, which feeds seven of its blocks: one input, named after it; connected once outside)
+    assert!(model.contains("  Fabelica.Interfaces.RealInput lt101_PV ") && !model.contains("fillDone_u1") && outer.matches("connect(lt101.PV, dosingCtl.").count() == 1, "{model}\n{outer}");
     let dir = std::env::temp_dir().join(format!("fabelica-dosing-ctl-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -6498,4 +6500,3 @@ fn a_project_of_nomosim_s_days_is_converted() {
     assert!(convert_nomosim_project(&dir).is_empty(), "a second time: nothing");
     let _ = std::fs::remove_dir_all(&root);
 }
-

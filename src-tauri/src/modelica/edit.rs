@@ -300,7 +300,7 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
     media.sort();
     let medium = media.iter().max_by_key(|m| media.iter().filter(|n| n == m).count()).cloned();
     // the connectors: one for each inner connector a connection leaves them from
-    struct Port { name: String, inner: String, ty: String, medium: bool, side: f64, y: f64 }
+    struct Port { name: String, key: String, inners: Vec<String>, ty: String, medium: bool, side: f64, y: f64 }
     let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
     for (_, c) in &moved {
         let (w, h) = (80.0 * c.place.kx, 80.0 * c.place.ky);
@@ -313,6 +313,9 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
     let mut ports: Vec<Port> = vec![];
     let mut edits: Vec<(usize, usize, String)> = vec![];
     let mut internal = vec![];
+    // (each connection that leaves them: its inner end, its outer end, the inner connector's type and
+    // direction)
+    let mut crossing = vec![];
     for (st, c) in &conns {
         let (ia, ib) = (inner.contains(head(&c.a).as_str()), inner.contains(head(&c.b).as_str()));
         if ia && ib {
@@ -323,32 +326,50 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             continue;
         }
         let (r_in, r_out) = if ia { (&c.a, &c.b) } else { (&c.b, &c.a) };
-        if !ports.iter().any(|p| p.inner == *r_in) {
-            let (_, part) = moved.iter().find(|(_, m)| m.inst == head(r_in)).unwrap();
-            let pin = r_in.split_once('.').map_or("", |p| p.1);
-            let pin_name = pin.split('[').next().unwrap_or(pin);
-            let Some((_, ty, ..)) = lib.members(&scope, &part.ty).into_iter().find(|m| m.0 == pin_name) else {
-                return Err(format!("{r_in}: no such connector in {}", part.ty));
-            };
-            let medium = lib.member(&ty, "Medium", 0).is_some();
-            let dir = lib.symbol_in(&scope, &part.ty).and_then(|d| d.pins.into_iter().chain(d.cond_pins).find(|p| p.name == pin || p.name == pin_name)).map(|p| p.dir).unwrap_or_default();
+        let (_, part) = moved.iter().find(|(_, m)| m.inst == head(r_in)).unwrap();
+        let pin = r_in.split_once('.').map_or("", |p| p.1);
+        let pin_name = pin.split('[').next().unwrap_or(pin);
+        let Some((_, ty, ..)) = lib.members(&scope, &part.ty).into_iter().find(|m| m.0 == pin_name) else {
+            return Err(format!("{r_in}: no such connector in {}", part.ty));
+        };
+        let dir = lib.symbol_in(&scope, &part.ty).and_then(|d| d.pins.into_iter().chain(d.cond_pins).find(|p| p.name == pin || p.name == pin_name)).map(|p| p.dir).unwrap_or_default();
+        crossing.push((st, r_in.clone(), r_out.clone(), ty, dir, part.place.y as f64));
+    }
+    // (an input fed from outside by one signal that feeds several of them: one connector for all, named
+    // after that signal, connected once outside)
+    let shared = |r_out: &str| crossing.iter().filter(|c| c.2 == r_out && c.4 == "in").count() > 1;
+    for (st, r_in, r_out, ty, dir, y) in &crossing {
+        let key = if dir == "in" && shared(r_out) { format!("<{r_out}") } else { r_in.clone() };
+        let first = !ports.iter().any(|p| p.key == key);
+        if first {
+            let medium = lib.member(ty, "Medium", 0).is_some();
             // (an input in from the left, an output out to the right; any other on the side of what it connects to)
             let partner = comps.iter().find(|(_, o)| o.inst == head(r_out)).map_or(cx, |(_, o)| o.place.x as f64);
             let side = if dir == "in" { -1.0 } else if dir == "out" { 1.0 } else if partner < cx { -1.0 } else { 1.0 };
-            let mut port = r_in.replace(['.', '['], "_").replace(']', "");
+            let mut port = key.trim_start_matches('<').replace(['.', '['], "_").replace(']', "");
             while comps.iter().any(|(_, o)| o.inst == port) || ports.iter().any(|p| p.name == port) {
                 port.push('_');
             }
-            ports.push(Port { name: port, inner: r_in.clone(), ty, medium, side, y: part.place.y as f64 });
+            ports.push(Port { name: port, key: key.clone(), inners: vec![], ty: ty.clone(), medium, side, y: *y });
         }
-        // (the connection, outside, now at the subsystem's connector)
+        let p = ports.iter_mut().find(|p| p.key == key).unwrap();
+        if !p.inners.contains(r_in) {
+            p.inners.push(r_in.clone());
+        }
+        // (the connection, outside, now at the subsystem's connector; a shared one's once)
         let text = &src[st.s..st.e];
         let at = text.find(r_in.as_str()).ok_or_else(|| format!("{text}: its end {r_in} not as written"))?;
-        let _ = r_out;
-        edits.push((st.s + at, st.s + at + r_in.len(), format!("@SUB@.{}", ports.iter().find(|p| p.inner == *r_in).unwrap().name)));
+        if first || !key.starts_with('<') {
+            edits.push((st.s + at, st.s + at + r_in.len(), format!("@SUB@.{}", p.name)));
+        } else {
+            let a = line_start(src, st.s);
+            let a = if src[a..st.s].trim().is_empty() { a } else { st.s };
+            let b = src[st.e..].find('\n').filter(|&n| src[st.e..st.e + n].trim().is_empty()).map_or(st.e, |n| st.e + n + 1);
+            edits.push((a, b, String::new()));
+        }
     }
     for n in &named {
-        ports.push(Port { name: n.port.clone(), inner: String::new(), ty: n.ty.clone(), medium: false, side: -1.0, y: n.y });
+        ports.push(Port { name: n.port.clone(), key: String::new(), inners: vec![], ty: n.ty.clone(), medium: false, side: -1.0, y: n.y });
     }
     // their places: in its diagram beside its parts, at their heights, apart; in its icon on its sides, spread
     let mut decls = String::new();
@@ -367,8 +388,10 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n",
                 p.ty, p.name, num(x / K), num(-p.y / K), num(side * 110.0), num(iy));
             // (a named one's: none, its name the part's own now)
-            if let Some((_, part)) = moved.iter().find(|(_, m)| m.inst == head(&p.inner)) {
-                lines += &format!("  connect({}, {}) annotation(Line(points = {{{{{}, {}}}, {{{}, {}}}}}));\n", p.name, p.inner, num(x / K), num(-p.y / K), num(part.place.x as f64 / K), num(-part.place.y as f64 / K));
+            for inner_end in &p.inners {
+                if let Some((_, part)) = moved.iter().find(|(_, m)| m.inst == head(inner_end)) {
+                    lines += &format!("  connect({}, {}) annotation(Line(points = {{{{{}, {}}}, {{{}, {}}}}}));\n", p.name, inner_end, num(x / K), num(-p.y / K), num(part.place.x as f64 / K), num(-part.place.y as f64 / K));
+                }
             }
         }
     }
