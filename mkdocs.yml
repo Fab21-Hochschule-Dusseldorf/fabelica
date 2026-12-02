@@ -105,6 +105,7 @@ nav:
           - Build interlocks and sequences: how-to/interlocks-and-sequences.md
           - Export a controller as code: how-to/export-code.md
           - Make a plant a process equipment assembly (MTP): how-to/mtp.md
+          - Run a recipe against a PEA on a PLC: how-to/recipe-on-a-plc.md
           - Use a model predictive controller: how-to/model-predictive-control.md
           - Test an exported controller on a PLC: how-to/plc-in-the-loop.md
           - Run an APC beside a PLC: how-to/advanced-process-control.md

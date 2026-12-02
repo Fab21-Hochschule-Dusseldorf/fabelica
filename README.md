@@ -58,7 +58,8 @@ models come from. It ships no files of other simulation or automation products.
 - **Process equipment assemblies (MTP)**: a diagram with the library's MTP blocks (services, procedures,
   parameters, indicators after VDI/VDE/NAMUR 2658) is a PEA; its MTP is exported for a process
   orchestration layer. Its logic runs on a PLC (Structured Text or PLCopen XML with the PEA's frame), or
-  fabelica itself is the PEA behind its OPC UA server.
+  fabelica itself is the PEA behind its OPC UA server. A recipe drawn in its diagram (ServiceSteps that
+  call its procedures) is simulated with it and exported as BatchML for the POL.
 - **Identification**: parameters marked in a diagram are fitted to measured data.
 - **Learned controllers**: a small neural network corrects a controller's output, its weights
   trained on the diagram itself by an evolution strategy (CMA-ES) over scenarios you give; it

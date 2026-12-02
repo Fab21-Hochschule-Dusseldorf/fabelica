@@ -25,6 +25,11 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 is a plant module wi
 
 In both, the POL runs the same recipe with the same ids. Only three things in the MTP differ: the endpoint, the namespace and the template of the node ids. A POL can thus be put into service against the virtual PEA, before there is a PLC, and the recipe runs unchanged against the real one.
 
+
+## The recipe
+
+What the POL runs, a recipe, can be drawn in fabelica too: in the PEA's diagram, a sequence of [ServiceSteps](../how-to/mtp.md#a-recipe-in-the-peas-diagram), each connected to the procedure it calls, its values the procedure's parameters'. Simulated, the steps are the POL: they start the procedures, set their parameters and wait for their services to complete, so that the recipe and the PEA are tried together before a POL is there. For the PEA itself the recipe is no part: its code, its MTP and the run behind the OPC UA server leave it out, and say so, as there the POL calls. Exported as BatchML (B2MML's master recipe), the same recipe goes to the POL, its steps by the IDs of the procedures and parameters in the PEA's MTP: the MTP and the recipe are therefore exported from the same diagram. [Run a recipe against a PEA on a PLC](../how-to/recipe-on-a-plc.md) goes the whole way.
+
 ## The blocks
 
 The library's [MTP](../reference/library.md#automationmtp) blocks are the guideline's data objects: Service (the state machine of sheet 4), Procedure, the service parameters, the views and the monitors (AnaMon, BinMon). Each block's variables are named as its attributes are: `CommandExt`, `StateCur`, `VExt`, `ApplyExt`, `VAHLim`. They are written for a PLC: services, procedures, parameters and BinMon run once a cycle `Ts`, as a PLC task does, and they go through fabelica's code export like any sampled block. Their C export gives cycle for cycle what the run gives.

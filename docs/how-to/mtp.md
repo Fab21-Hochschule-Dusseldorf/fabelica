@@ -48,6 +48,8 @@ A real PEA: its services and their logic run on a PLC, fabelica simulates the pl
 4. **Its MTP**: **File › Export MTP…** on the same diagram, the endpoint the PLC's OPC UA server, the node ids as it names the structures' fields, for example `|var|PLC.Application.<Model>_PEA.{instance}.{attribute}`.
 5. **The plant**: a diagram of the plant coupled to the PLC as its OPC UA client ([Couple to a PLC over OPC UA](opc-ua.md)), its signals the PLC's channels.
 
+[Run a recipe against a PEA on a PLC](recipe-on-a-plc.md) goes through these steps with DosingRecipe, its recipe run by a POL against the PLC.
+
 ## Run it as a virtual PEA
 
 fabelica itself can be the PEA, the whole diagram (plant and logic) run behind its own OPC UA server, so that a POL is put into service without a PLC:
