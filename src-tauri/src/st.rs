@@ -657,7 +657,8 @@ fn reads(e: &V, written: &HashSet<String>, read: &mut HashSet<String>) {
 /// Through a statement list: what it reads of the block before writing it into `read`, what it
 /// writes whole on every way on into `written`. True where every way ends in an error signal.
 fn walk(list: &[V], written: &mut HashSet<String>, read: &mut HashSet<String>) -> bool {
-    // (a whole variable written; an element's subscripts read, the variable not written whole)
+    // (a whole variable written; an element's subscripts read, the variable not written whole; a
+    // local's subscripts read too)
     let write = |t: &V, written: &mut HashSet<String>, read: &mut HashSet<String>| {
         if t["kind"] == "state" {
             let part = &t["value"][0];
@@ -665,6 +666,8 @@ fn walk(list: &[V], written: &mut HashSet<String>, read: &mut HashSet<String>) -
             if part["subscripts"].as_array().is_none_or(Vec::is_empty) {
                 written.extend(galec_name(&part["name"]).ok());
             }
+        } else {
+            reads(&t["value"]["subscripts"], written, read);
         }
     };
     for w in list {
@@ -1368,6 +1371,13 @@ fn unroll(list: &[V]) -> Vec<V> {
             *x = serde_json::json!({ "rank": 0, "extents": [], "scalar": { "kind": "integer" }, "kind": "integer", "value": if neg { -i } else { i } });
             return;
         }
+        // (an inner loop over an iterator of the same name: its own within its body)
+        if x["kind"] == "for" && galec_name(&x["value"]["iterator"]).is_ok_and(|n| n == it) {
+            for k in ["start", "stop", "step"] {
+                put(&mut x["value"][k], it, i);
+            }
+            return;
+        }
         match x {
             V::Object(o) => o.values_mut().for_each(|v| put(v, it, i)),
             V::Array(a) => a.iter_mut().for_each(|v| put(v, it, i)),
@@ -1482,21 +1492,35 @@ fn inline(list: &[V], defs: &HashMap<String, V>, decls: &mut Vec<(String, V)>, n
                     let params = f["parameters"].as_array().cloned().unwrap_or_default();
                     let (ins, outs): (Vec<&V>, Vec<&V>) = params.iter().partition(|p| p["direction"]["kind"] != "output");
                     let args = call["arguments"].as_array().cloned().unwrap_or_default();
+                    let n_targets = if kind == "call" { 0 } else { s["value"]["targets"].as_array().map_or(0, Vec::len) };
+                    if args.len() != ins.len() || n_targets > outs.len() {
+                        return Err(format!("a call of {short} with {} arguments and {n_targets} results", args.len()));
+                    }
                     let mut map = HashMap::new();
                     let mut body = vec![];
-                    let fresh = |g: &str, d: &V, decls: &mut Vec<(String, V)>| {
-                        let name = format!("{tag}.{g}");
-                        let mut d = d.clone();
-                        d["name"] = serde_json::json!({ "kind": "quoted", "value": [name] });
-                        decls.push((name.clone(), d.clone()));
-                        local(&name, &d)
+                    // (a call's numbers count in its method: one of Startup and the same one of
+                    // Recalibrate name their locals alike, one variable of the same type)
+                    let fresh = |g: &str, d: &V, decls: &mut Vec<(String, V)>| -> R<V> {
+                        let (mut name, mut d) = (format!("{tag}.{g}"), d.clone());
+                        loop {
+                            d["name"] = serde_json::json!({ "kind": "quoted", "value": [name] });
+                            match decls.iter().find(|(n, _)| *n == name) {
+                                None => decls.push((name.clone(), d.clone())),
+                                Some((_, was)) if decl_type(was)? != decl_type(&d)? => {
+                                    name += "_";
+                                    continue;
+                                }
+                                Some(_) => {}
+                            }
+                            return Ok(local(&name, &d));
+                        }
                     };
                     for (p, x) in ins.iter().zip(&args) {
                         let g = galec_name(&p["decl"]["name"])?;
                         if x["kind"] == "ref" {
                             map.insert(g, x["value"].clone());
                         } else {
-                            let r = fresh(&g, &p["decl"], decls);
+                            let r = fresh(&g, &p["decl"], decls)?;
                             body.push(serde_json::json!({ "node": { "kind": "assignment", "value": { "target": r, "value": x } } }));
                             map.insert(g, r);
                         }
@@ -1504,13 +1528,13 @@ fn inline(list: &[V], defs: &HashMap<String, V>, decls: &mut Vec<(String, V)>, n
                     let mut results = vec![];
                     for p in &outs {
                         let g = galec_name(&p["decl"]["name"])?;
-                        let r = fresh(&g, &p["decl"], decls);
+                        let r = fresh(&g, &p["decl"], decls)?;
                         results.push(r.clone());
                         map.insert(g, r);
                     }
                     for l in f["locals"].as_array().into_iter().flatten() {
                         let g = galec_name(&l["name"])?;
-                        let r = fresh(&g, l, decls);
+                        let r = fresh(&g, l, decls)?;
                         map.insert(g, r);
                     }
                     let mut stmts = f["statements"].clone();
@@ -1729,10 +1753,9 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
     let inlinable: HashMap<String, V> = defs.iter().filter(|f| {
         f["signals"].as_array().is_none_or(Vec::is_empty) && plain(&f["statements"]) && f["statements"].as_array().is_some_and(|l| size(l) <= 16) && f["parameters"].as_array().into_iter().flatten().all(|p| fixed(&p["decl"])) && f["locals"].as_array().into_iter().flatten().all(fixed)
     }).filter_map(|f| Some((galec_name(&f["name"]).ok()?, f.clone()))).collect();
-    let mut k = 0;
-    startup = inline(&startup, &inlinable, &mut local_decls, &mut k)?;
-    recal = inline(&recal, &inlinable, &mut local_decls, &mut k)?;
-    step = inline(&step, &inlinable, &mut local_decls, &mut k)?;
+    startup = inline(&startup, &inlinable, &mut local_decls, &mut 0)?;
+    recal = inline(&recal, &inlinable, &mut local_decls, &mut 0)?;
+    step = inline(&step, &inlinable, &mut local_decls, &mut 0)?;
     // (an array named only element by element, each by a number: each element a variable of its
     // own, which the passes below take as any other; a sequence's step keeps its grants so)
     let extents = |d: &V| -> Option<Vec<i64>> {
@@ -2170,6 +2193,49 @@ mod tests {
         let st = structured_text(&ac, "B", 0.1, "B").unwrap();
         assert!(st.contains("t := (u + 1);\no := (-t);"), "{st}");
         assert!(st.contains("arr[1] := y[2];\narr[2] := y[1];\ny := arr;"), "{st}");
+    }
+
+    /// Three things the passes must see: a variable read only as an index into a local array, an
+    /// inner loop over an iterator of the outer one's name in a function put in place (2 × (1 + 2
+    /// + 3)), and the same small function in Startup and Recalibrate (Recalibrate written once).
+    #[test]
+    fn what_the_passes_must_see() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let int = |n: &str, dims: usize| serde_json::json!({ "dimensions": if dims > 0 { serde_json::json!([{ "kind": "expr", "value": { "kind": "integer", "value": dims } }]) } else { serde_json::json!([]) }, "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "integer" } } });
+        let var = |kind: &str, n: &str, subs: Vec<V>| {
+            let part = serde_json::json!({ "name": name(n), "subscripts": subs });
+            serde_json::json!({ "kind": kind, "scalar": { "kind": "integer" }, "extents": [], "value": if kind == "state" { serde_json::json!([part]) } else { part } })
+        };
+        let lit = |v: i64| serde_json::json!({ "kind": "integer", "scalar": { "kind": "integer" }, "extents": [], "value": v });
+        let read = |r: V| serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": [], "value": r });
+        let set = |t: V, e: V| serde_json::json!({ "node": { "kind": "assignment", "value": { "target": t, "value": e } } });
+        let add = |a: V, b: V| serde_json::json!({ "kind": "binary", "scalar": { "kind": "integer" }, "extents": [], "value": { "op": { "kind": "add" }, "lhs": a, "rhs": b } });
+        let block = |protected: V, iface: V, funcs: V, startup: V, recal: V, step: V, locals: V| serde_json::json!({ "package": { "block": {
+            "name": name("B"), "compartments": [], "protected_functions": funcs, "public_functions": [], "protected": protected, "interface": iface,
+            "startup": { "locals": [], "statements": startup }, "recalibrate": { "locals": [], "statements": recal }, "do_step": { "locals": locals, "statements": step } } } });
+        let io = serde_json::json!([{ "kind": { "kind": "input" }, "decl": int("u", 0), "start": lit(0) }, { "kind": { "kind": "output" }, "decl": int("y", 0), "start": lit(0) }]);
+        // (idx only an index into tmp: still read by the next call, its write kept)
+        let idx = || read(var("state", "idx", vec![]));
+        let ac = block(serde_json::json!([{ "kind": { "kind": "variable" }, "decl": int("idx", 0), "start": lit(1) }]), io.clone(), serde_json::json!([]),
+            serde_json::json!([set(var("state", "idx", vec![]), lit(1))]), serde_json::json!([]),
+            serde_json::json!([set(var("local", "tmp", vec![lit(1)]), lit(0)), set(var("local", "tmp", vec![lit(2)]), lit(0)), set(var("local", "tmp", vec![idx()]), read(var("state", "u", vec![]))),
+                set(var("state", "y", vec![]), read(var("local", "tmp", vec![lit(1)]))), set(var("state", "idx", vec![]), lit(2))]),
+            serde_json::json!([int("tmp", 2)]));
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(st.contains("idx := 2;"), "{st}");
+        // (for i in 1:2 loop for i in 1:3 loop s := s + i: the inner i its own)
+        let inner = serde_json::json!({ "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(3), "step": null, "body": [set(var("local", "s", vec![]), add(read(var("local", "s", vec![])), read(var("local", "i", vec![]))))] } } });
+        let sum = serde_json::json!({ "name": name("sum"), "kind": { "kind": "stateless" }, "signals": [], "locals": [], "parameters": [{ "decl": int("s", 0), "direction": { "kind": "output" } }],
+            "statements": [set(var("local", "s", vec![]), lit(0)), { "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(2), "step": null, "body": [inner] } } }] });
+        let call = |t: &str| serde_json::json!({ "node": { "kind": "multi_assignment", "value": { "targets": [var("state", t, vec![])], "call": { "function": name("sum"), "arguments": [] } } } });
+        let ac = block(serde_json::json!([]), io.clone(), serde_json::json!([sum.clone()]), serde_json::json!([]), serde_json::json!([]), serde_json::json!([call("y")]), serde_json::json!([]));
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(st.matches(" + 1)").count() == 2 && st.matches(" + 3)").count() == 2, "{st}");
+        // (q := sum() in Startup and Recalibrate: Recalibrate's at every call, no Initialized)
+        let ac = block(serde_json::json!([{ "kind": { "kind": "variable" }, "decl": int("q", 0), "start": lit(0) }]), io, serde_json::json!([sum]),
+            serde_json::json!([call("q")]), serde_json::json!([call("q")]), serde_json::json!([set(var("state", "y", vec![]), read(var("state", "q", vec![])))]), serde_json::json!([]));
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(!st.contains("Initialized"), "{st}");
     }
 
     /// `(P) := f(P)` of an array P: f's array input is a VAR_IN_OUT, so its result goes to P
