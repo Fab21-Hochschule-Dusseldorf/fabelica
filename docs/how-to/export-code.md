@@ -135,7 +135,12 @@ fabelica translates the diagram with rumoca into eFMI's **GALEC** algorithm code
 
 The Structured Text holds what its code needs:
 - a value that nothing reads afterwards is not computed;
-- a copy (a connection between blocks) is read where it comes from;
+- a copy (a connection between blocks) is read where it comes from, and a value set only to be copied on is set where it goes (a step's state straight into its value for the next cycle);
 - an IF that only picks one of two values is one assignment: `c AND a` or `c OR b` for a Boolean, `SEL(c, b, a)` otherwise, where both values may be worked out without harm (no division, no index but a number);
-- a number fixed for the run, such as a block's Ts, is a number in the code, not a variable;
-- a failed call is taken back only in what the next call reads before it writes it, and in the outputs a call does not always write. Where nothing can fail, there is nothing to take back.
+- a number fixed for the run, such as a block's Ts, is a number in the code, not a variable, and what it decides is worked out (`TRUE AND x` is `x`);
+- an array named only by numbered elements, such as a step's grants, is a variable per element;
+- a function of a few statements without an error signal, such as a sequence's test of all its branches, stands where it is called, its short loops unrolled; a larger one stays a FUNCTION;
+- what Startup and Recalibrate both work out, the parameters' derived values, is written once: Recalibrate runs at every call, the rest of Startup at the first;
+- a failed call is taken back only where it may fail after it wrote what the next call reads before it writes it, or an output a call does not always write. Where it fails before, as on a parameter out of range, it ends there and nothing is to be taken back.
+
+A sequence of eight steps and transitions with a parallel branch and its join gives about 125 lines.
