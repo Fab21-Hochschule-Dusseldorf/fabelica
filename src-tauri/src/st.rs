@@ -146,28 +146,17 @@ pub(crate) fn real(v: f64) -> R<String> {
     })
 }
 
-/// A real literal in an expression: beyond REAL's range (1e±37) an exact product of powers of two
-/// within it (`2.2250738585072014E-308`: 1.0 times 2^-100 ten times times 2^-22), as matiec checks
-/// an LREAL literal against REAL's range (the standard does not). It takes no product as a start.
+/// A real literal in an expression: beyond REAL's range (1e±37) a number within it times a power of
+/// two, `(1.0 * EXPT(LREAL#2.0, -1022))` for LREAL's least normal number, exact: matiec checks an
+/// LREAL literal against REAL's range (the standard does not), and works a product of numbers out
+/// from 15 digits again; EXPT it leaves to the run. A declaration's start takes no call.
 fn real_expr(v: f64) -> R<String> {
     if v == 0.0 || !v.is_finite() || (1e-37..=1e37).contains(&v.abs()) {
         return real(v);
     }
-    // (LREAL's largest, as the MSL's inf: times EXPT(2.0, 1023), which matiec does not fold. It
-    // reads a folded number again from its 15 digits, which are beyond LREAL's range there.)
-    if format!("{:.14e}", v.abs()).parse::<f64>().is_ok_and(f64::is_infinite) {
-        return Ok(format!("({} * EXPT(2.0, 1023))", real(v / 2f64.powi(1023))?));
-    }
-    let e = v.abs().log2().floor() as i32;
-    // (scaled in two halves: 2^-1074, a subnormal's, is no f64, nor 2^1074)
-    let mut factors = vec![real(v * 2f64.powi(-e / 2) * 2f64.powi(-e - -e / 2))?];
-    let mut rest = e;
-    while rest.abs() > 100 {
-        factors.push(real(2f64.powi(100 * rest.signum()))?);
-        rest -= 100 * rest.signum();
-    }
-    factors.push(real(2f64.powi(rest))?);
-    Ok(format!("({})", factors.join(" * ")))
+    // (its number scaled in two halves: 2^1074, a subnormal's, is no f64)
+    let e = (v.abs().log2().floor() as i32).clamp(-1074, 1023);
+    Ok(format!("({} * EXPT(LREAL#2.0, {e}))", real(v * 2f64.powi(-e / 2) * 2f64.powi(-e - -e / 2))?))
 }
 
 fn is_literal(e: &V) -> bool {
@@ -514,9 +503,18 @@ impl Printer<'_> {
                     let val = self.expr(x, &mut pre, depth)?;
                     binds.push(format!("{} := {val}", names.get(p)?));
                 }
+                // (a result into a variable the call is given by reference, an array: through a
+                // temporary, so that no runtime writes it while the function still reads it)
+                let mut after = String::new();
                 for (t, p) in targets.iter().zip(outputs) {
                     let r = self.reference(t, &mut pre, depth)?;
-                    binds.push(format!("{} => {r}", names.get(p)?));
+                    if var_of(t).is_some_and(|(k, _)| args.iter().any(|x| x["extents"].as_array().is_some_and(|e| !e.is_empty()) && self::names(x, &k))) {
+                        let tmp = self.temp("result", value_type(t)?);
+                        binds.push(format!("{} => {tmp}", names.get(p)?));
+                        after += &format!("{ind}{r} := {tmp};\n");
+                    } else {
+                        binds.push(format!("{} => {r}", names.get(p)?));
+                    }
                 }
                 let c = match self.called.clone() {
                     Some(c) => c,
@@ -529,9 +527,9 @@ impl Printer<'_> {
                 if *signals {
                     let failed = self.temp("failed", "BOOL".into());
                     binds.push(format!("Error => {failed}"));
-                    format!("{ind}{c} := {st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n{after}", binds.join(", "))
                 } else {
-                    format!("{ind}{c} := {st}({});\n", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n{after}", binds.join(", "))
                 }
             }
             // (an IF TRUE alone: its body)
@@ -1871,8 +1869,8 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None };
         let body = p.stmts(&f["statements"], 0)?;
         let mut text = format!("FUNCTION {st} : BOOL\n");
-        // (an array input by reference, VAR_IN_OUT: not copied at each call, and matiec's C passes no
-        // array by value; a Modelica function does not assign its inputs)
+        // (an array input by reference, VAR_IN_OUT: matiec's C takes no array input by value (it
+        // copies a VAR_IN_OUT in and back out); a Modelica function does not assign its inputs)
         let (mut outs, mut ins, mut refs) = (String::new(), String::new(), String::new());
         for q in f["parameters"].as_array().into_iter().flatten() {
             let t = decl_type(&q["decl"])?;
@@ -1949,7 +1947,8 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             kept_g.insert(g.clone());
         }
         // (a NaN in a Real it keeps or gives: x <> x; an array's element by element, a loop a
-        // dimension. One that a call only compares, as a sensor's NaN at an input, is none: it
+        // dimension. One that a call only compares, a sensor's NaN at an input or one it works out
+        // (a root of a negative number), is none: it
         // makes the comparison FALSE, which may change a Boolean's state, as in the C, which
         // checks no NaN. The manual says so.)
         if !read.contains(&g) && e["kind"]["kind"] != "output" {
@@ -2173,6 +2172,31 @@ mod tests {
         assert!(st.contains("arr[1] := y[2];\narr[2] := y[1];\ny := arr;"), "{st}");
     }
 
+    /// `(P) := f(P)` of an array P: f's array input is a VAR_IN_OUT, so its result goes to P
+    /// through a temporary after the call, never while f reads P.
+    #[test]
+    fn a_result_into_an_array_given_goes_through_a_temporary() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let arr = |n: &str| serde_json::json!({ "dimensions": [{ "kind": "expr", "value": { "kind": "integer", "value": 2 } }], "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "real" } } });
+        let p = serde_json::json!({ "kind": "state", "scalar": { "kind": "real" }, "extents": [2], "value": [{ "name": name("P"), "subscripts": [] }] });
+        let local = |n: &str| serde_json::json!({ "kind": "local", "scalar": { "kind": "real" }, "extents": [2], "value": { "name": name(n), "subscripts": [] } });
+        let f = serde_json::json!({
+            "name": name("next"), "kind": { "kind": "stateless" }, "signals": [name("e")], "locals": [],
+            "parameters": [{ "decl": arr("M"), "direction": { "kind": "input" } }, { "decl": arr("N"), "direction": { "kind": "output" } }],
+            "statements": [{ "node": { "kind": "assignment", "value": { "target": local("N"), "value": { "kind": "ref", "scalar": { "kind": "real" }, "extents": [2], "value": local("M") } } } }],
+        });
+        let call = serde_json::json!({ "node": { "kind": "multi_assignment", "value": { "targets": [p.clone()], "call": { "function": name("next"), "arguments": [{ "kind": "ref", "scalar": { "kind": "real" }, "extents": [2], "value": p }] } } } });
+        let zeros = serde_json::json!({ "kind": "array", "value": [{ "kind": "real", "value": 0.0 }, { "kind": "real", "value": 0.0 }] });
+        let ac = serde_json::json!({ "package": { "block": {
+            "name": name("B"), "protected": [], "compartments": [], "protected_functions": [f], "public_functions": [],
+            "interface": [{ "kind": { "kind": "output" }, "decl": arr("P"), "start": zeros }],
+            "startup": { "locals": [], "statements": [] }, "recalibrate": { "locals": [], "statements": [] },
+            "do_step": { "locals": [], "statements": [call] },
+        } } });
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(st.contains("B_next(M := P, N => result, Error => failed);") && st.contains("END_IF;\nP := result;"), "{st}");
+    }
+
     /// `(t, k) := f(); best[k] := t;` stays two statements: as `(best[k], k) := f()` the call's
     /// binding would take k before the call.
     #[test]
@@ -2232,17 +2256,15 @@ mod tests {
         assert_eq!(real(-2.5e10).unwrap(), "-25000000000.0");
         assert_eq!(real(1.5e300).unwrap(), "1.5E300");
         assert!(real(f64::NAN).is_err());
-        // (in an expression one beyond REAL's range a product, exact, of factors within it)
-        let factors = |s: &str| s.trim_matches(['(', ')']).split(" * ").map(|f| f.parse::<f64>().unwrap()).collect::<Vec<_>>();
-        for v in [f64::MIN_POSITIVE, 1.0E300, -1.0E-60, 1.0E60, -3.4E38, 5e-324, -1e-310, 1.79e308] {
+        // (in an expression one beyond REAL's range a number within it times a power of two, exact)
+        for v in [f64::MIN_POSITIVE, 1.0E300, -1.0E-60, 1.0E60, -3.4E38, 5e-324, -1e-310, f64::MAX, -f64::MAX] {
             let s = real_expr(v).unwrap();
-            let f = factors(&s);
-            assert!(s.starts_with('(') && f.iter().product::<f64>() == v && f.iter().all(|x| (1e-37..=1e37).contains(&x.abs())), "{v}: {s}");
+            let (m, e) = s.strip_prefix('(').and_then(|s| s.strip_suffix("))")).and_then(|s| s.split_once(" * EXPT(LREAL#2.0, ")).unwrap_or_else(|| panic!("{v}: {s}"));
+            let (m, e): (f64, i32) = (m.parse().unwrap(), e.parse().unwrap());
+            assert!((1.0..2.0).contains(&m.abs()) && m * 2f64.powi(e / 2) * 2f64.powi(e - e / 2) == v, "{v}: {s}");
         }
         assert_eq!(real_expr(0.25).unwrap(), "0.25");
-        // (the largest, as matiec takes it: 2^1023 not folded)
-        assert_eq!(real_expr(f64::MAX).unwrap(), "(1.9999999999999998 * EXPT(2.0, 1023))");
-        assert_eq!(real_expr(-f64::MAX).unwrap(), "(-1.9999999999999998 * EXPT(2.0, 1023))");
+        assert_eq!(real_expr(f64::MAX).unwrap(), "(1.9999999999999998 * EXPT(LREAL#2.0, 1023))");
     }
 
     /// A matrix's initial value flat, as ST takes one.

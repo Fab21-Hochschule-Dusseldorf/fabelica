@@ -2441,7 +2441,7 @@ fn an_mpc_exported_as_structured_text_runs_as_its_run_does() {
     std::fs::write(dir.join("Tc.mo"), &ctl).unwrap();
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 2.0, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
-    assert!(st.contains("EXPT(2.0, 1023)"), "inf as LREAL's largest");
+    assert!(st.contains("(1.9999999999999998 * EXPT(LREAL#2.0, 1023))"), "inf as LREAL's largest");
     if let Some(out) = st_runs(&st, "Tc", 2.0, 40, "fb.SP.value = 1.5;\n    fb.PV.value = 1.2 + 0.3*sin(0.05*t);", "printf(\"%.17g %d\\n\", fb.Y.value, (int)fb.ERROR.value);") {
         let run = "model Run\n  Tc ctl;\nequation\n  ctl.SP = 1.5;\n  ctl.PV = 1.2 + 0.3*sin(0.05*time);\n  annotation(experiment(StopTime = 80, Interval = 1));\nend Run;\n";
         let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
@@ -3028,7 +3028,7 @@ fn exported_structured_text_compiles_in_iec2c() {
         std::fs::write(dir.join(format!("{name}.mo")), text).unwrap();
         let st = export_code(text, Some(&dir), &[], CodeTarget::St, *cycle, &dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let text = std::fs::read_to_string(&st[0]).unwrap();
-        assert!(name != "LimPidCtl" || text.contains(">= (1.0 * 7.888609052210118E-31 * "), "{name}: its literal beyond REAL's range not a product");
+        assert!(name != "LimPidCtl" || text.contains(">= (1.0 * EXPT(LREAL#2.0, -1022))"), "{name}: its literal beyond REAL's range not times EXPT");
         let out = st_runs(&text, name, *cycle, 10, "", "printf(\"%d\\n\", (int)fb.ERROR.value);").unwrap();
         assert_eq!(out, "0\n".repeat(10), "{name}: ten cycles without an error");
     }
