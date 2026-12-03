@@ -2398,15 +2398,24 @@ fn exported_c_runs_as_its_run_does() {
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Ctl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let out = std::process::Command::new(c.join("drv")).output().unwrap();
-    let mut moved = (false, 0);
-    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
-        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        let s = k as f64 * 0.1 + 0.05;
-        assert!((v[0] - y(s)).abs() < 1e-3 + 1e-4 * y(s).abs(), "cycle {k}: Y {} in C, {} in its run", v[0], y(s));
-        assert_eq!((v[1], v[2], v[3]), (on(s), step(s), 0.0), "cycle {k}: ON, STEP in C, its run's {} {}", on(s), step(s));
-        moved = (moved.0 || v[1] == 1.0, moved.1.max(v[2] as i32));
+    let runs_alike = |out: &str, lang: &str, tol: f64| {
+        let mut moved = (false, 0);
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let s = k as f64 * 0.1 + 0.05;
+            assert!((v[0] - y(s)).abs() < tol * (10.0 + y(s).abs()), "cycle {k}: Y {} in {lang}, {} in its run", v[0], y(s));
+            assert_eq!((v[1], v[2], v[3]), (on(s), step(s), 0.0), "cycle {k}: ON, STEP in {lang}, its run's {} {}", on(s), step(s));
+            moved = (moved.0 || v[1] == 1.0, moved.1.max(v[2] as i32));
+        }
+        assert_eq!(moved, (true, 3), "{lang}: the delay switched, the chain went through its steps");
+    };
+    runs_alike(&String::from_utf8_lossy(&out.stdout), "C", 1e-4);
+    // (as Structured Text through iec2c's C: the same; ON and STEP keywords there, ON2 and STEP2)
+    let st = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    if let Some(out) = st_runs(&st, "Ctl", 0.1, 99, "fb.SP.value = 50.0;\n    fb.PV.value = 40.0 + 15.0*sin(0.7*t);\n    fb.START.value = t > 1.05;\n    fb.HOLD.value = t > 6.05 && t < 7.55;", "printf(\"%.17g %d %d %d\\n\", fb.Y.value, (int)fb.ON2.value, (int)fb.STEP2.value, (int)fb.ERROR.value);") {
+        runs_alike(&out, "Structured Text", 1e-9);
     }
-    assert_eq!(moved, (true, 3), "the delay switched, the chain went through its steps");
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2427,6 +2436,8 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     let xml = export_code(ctl, Some(&dir), &[], CodeTarget::Plcopen, 5.0, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     assert!(xml[0].ends_with("Lc.xml") && xml[1].ends_with("Lc_notes.txt"), "{xml:?}");
     let (xml, notes) = (std::fs::read_to_string(&xml[0]).unwrap(), std::fs::read_to_string(&xml[1]).unwrap());
+    // (a function's array input by reference, VAR_IN_OUT, its inOutVars in the XML)
+    assert!(st.contains("VAR_IN_OUT\n    A : Lc_ARRAY_LREAL_2x2;\n") && xml.contains("<inOutVars>\n            <variable name=\"A\">"), "{st}");
     assert!(xml.contains("<pou name=\"Lc_covarianceNext\" pouType=\"function\">") && xml.contains("<pou name=\"Lc_Example\" pouType=\"program\">") && xml.contains("ctl(SP := SP_lo + INT_TO_LREAL(SP_raw)") && notes.contains("Make a cyclic task of 5 s"), "{notes}");
     let c = export_code(ctl, Some(&dir), &[], CodeTarget::C, 5.0, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
     // (every exported file says that it comes without warranty)
@@ -2450,15 +2461,22 @@ fn a_linear_mpc_exported_as_c_runs_as_its_run_does() {
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let out = std::process::Command::new(c.join("drv")).output().unwrap();
-    let (mut worst, mut span) = (0.0f64, (f64::MAX, f64::MIN));
-    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
-        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        let want = y[t.iter().position(|x| *x >= k as f64 * 5.0 + 2.5 - 1e-9).unwrap()];
-        assert_eq!(v[1], 0.0, "cycle {k}: an error");
-        worst = worst.max((v[0] - want).abs());
-        span = (span.0.min(want), span.1.max(want));
+    let runs_alike = |out: &str, lang: &str, tol: f64| {
+        let (mut worst, mut span) = (0.0f64, (f64::MAX, f64::MIN));
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let want = y[t.iter().position(|x| *x >= k as f64 * 5.0 + 2.5 - 1e-9).unwrap()];
+            assert_eq!(v[1], 0.0, "cycle {k}: an error in {lang}");
+            worst = worst.max((v[0] - want).abs());
+            span = (span.0.min(want), span.1.max(want));
+        }
+        assert!(worst < tol && span.1 - span.0 > 1.0, "Y in {lang} {worst} off its run's, which moved over {span:?}");
+    };
+    runs_alike(&String::from_utf8_lossy(&out.stdout), "C", 0.01);
+    // (as Structured Text through iec2c's C: the same, as it reckons in LREAL closer)
+    if let Some(out) = st_runs(&st, "Lc", 5.0, 39, "fb.SP.value = 3.0;\n    fb.PV.value = 2.2 + 0.5*sin(0.02*t);", "printf(\"%.17g %d\\n\", fb.Y.value, (int)fb.ERROR.value);") {
+        runs_alike(&out, "Structured Text", 1e-7);
     }
-    assert!(worst < 0.01 && span.1 - span.0 > 1.0, "Y in C {worst} off its run's, which moved over {span:?}");
     // (a new model, its version changed while it runs: the observer starts anew with it, the
     // disturbance it had estimated by the old model gone, and estimated again from there)
     let driver = "#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 30; k++) {\n    s.SP = 3.0f;\n    s.PV = 2.5f;\n    if (k == 20) {\n      s.ModelVersion = 1;\n      Lc_recalibrate(&s);\n    }\n    Lc_dostep(&s);\n    printf(\"%.9g\\n\", (double)s.lmpc_Disturbance);\n  }\n  return 0;\n}\n";
@@ -2929,20 +2947,15 @@ fn a_sequence_runs_as_a_plc_cycle_does() {
 
 /// The Structured Text fabelica exports is IEC 61131-3 as an independent compiler takes it: matiec's
 /// iec2c (scripts/matiec.sh; FABELICA_IEC2C its folder, else the test says so and passes) compiles
-/// what controllers, logic, a model predictive controller, a sequence and a PEA with its frame export
-/// to. Only literals beyond REAL's range are written otherwise for it (exact products of powers of
-/// two): iec2c checks an LREAL literal against REAL's range, the standard does not.
+/// what controllers (the MSL's too), logic, a model predictive controller, a sequence and a PEA with
+/// its frame export to, and its C runs ten cycles without an error (that it runs as fabelica runs it: the tests of the
+/// C export).
 #[test]
 fn exported_structured_text_compiles_in_iec2c() {
-    let Some(iec) = std::env::var_os("FABELICA_IEC2C").map(std::path::PathBuf::from) else {
+    if std::env::var_os("FABELICA_IEC2C").is_none() {
         eprintln!("FABELICA_IEC2C unset: the Structured Text not compiled by iec2c (scripts/matiec.sh builds it)");
         return;
-    };
-    // (the rewrite exact: LREAL's least normal number is its product again; a literal in range kept)
-    let w = in_real_range("x >= 2.2250738585072014E-308 AND y < 1.0E300 AND z > 0.25;");
-    let product = |p: &str| p.trim_matches(['(', ')']).split(" * ").map(|f| f.parse::<f64>().unwrap()).product::<f64>();
-    let parts: Vec<&str> = w.split(['(', ')']).collect();
-    assert!(product(parts[1]) == f64::MIN_POSITIVE && product(parts[3]) == 1.0E300 && w.ends_with("z > 0.25;"), "{w}");
+    }
     let dir = std::env::temp_dir().join(format!("fabelica-iec2c-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2953,6 +2966,8 @@ fn exported_structured_text_compiles_in_iec2c() {
         ("PidCtl".into(), format!("model PidCtl\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Automation.Control.PIDController pid(Kp = 2, Tn = 30, Tv = 5) {pl};\nequation\n  connect(SP, pid.SP);\n  connect(PV, pid.PV);\n  connect(pid.Y, Y);\nend PidCtl;\n"), 0.1),
         ("AlarmCtl".into(), format!("model AlarmCtl\n  Fabelica.Interfaces.RealInput level {pl};\n  Fabelica.Interfaces.BooleanInput reset {pl};\n  Fabelica.Interfaces.BooleanOutput alarm {pl};\n  Fabelica.Automation.Logic.LimitSwitch high(UpperLimit = 1.8, Hysteresis = 0.05, UseLowerLimit = false) {pl};\n  Fabelica.Automation.Logic.OnDelay late(T = 2) {pl};\n  Fabelica.Automation.Logic.Latch held {pl};\nequation\n  connect(level, high.U);\n  connect(high.Above, late.U);\n  connect(late.Y, held.Set);\n  connect(reset, held.Reset);\n  connect(held.Q, alarm);\nend AlarmCtl;\n"), 0.1),
         ("TankController".into(), format!("model TankController\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Automation.Predictive.MPC mpc(YMax = 1.75) {pl};\nequation\n  connect(SP, mpc.SP);\n  connect(PV, mpc.PV);\n  connect(mpc.Y, Y);\nend TankController;\n"), 2.0),
+        // (the MSL's PI with limits: it checks its gain against the least normal LREAL, beyond REAL's range)
+        ("LimPidCtl".into(), format!("model LimPidCtl\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Modelica.Blocks.Continuous.LimPID pid(controllerType = Modelica.Blocks.Types.SimpleController.PI, k = 0.05, Ti = 4, yMax = 100, yMin = 0) {pl};\nequation\n  connect(SP, pid.u_s);\n  connect(PV, pid.u_m);\n  connect(pid.y, Y);\nend LimPidCtl;\n"), 0.1),
     ];
     // (a part of a sequence with branches; a PEA's logic, which exports with its frame)
     let branches: Vec<String> = ["t2", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6"].map(String::from).into();
@@ -2963,57 +2978,37 @@ fn exported_structured_text_compiles_in_iec2c() {
     for (name, text, cycle) in &models {
         std::fs::write(dir.join(format!("{name}.mo")), text).unwrap();
         let st = export_code(text, Some(&dir), &[], CodeTarget::St, *cycle, &dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let file = dir.join(format!("{name}.iec.st"));
-        std::fs::write(&file, in_real_range(&std::fs::read_to_string(&st[0]).unwrap())).unwrap();
-        let out = dir.join(format!("{name}.c"));
-        std::fs::create_dir_all(&out).unwrap();
-        let r = std::process::Command::new(iec.join("iec2c")).arg("-I").arg(iec.join("lib")).arg("-T").arg(&out).arg(&file).output().unwrap();
-        assert!(r.status.success(), "{name}: iec2c refuses it:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+        let text = std::fs::read_to_string(&st[0]).unwrap();
+        assert!(name != "LimPidCtl" || text.contains(">= (1.0 * 7.888609052210118E-31 * "), "{name}: its literal beyond REAL's range not a product");
+        let out = st_runs(&text, name, *cycle, 10, "", "printf(\"%d\\n\", (int)fb.ERROR.value);").unwrap();
+        assert_eq!(out, "0\n".repeat(10), "{name}: ten cycles without an error");
     }
     _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `st` with each real literal beyond REAL's range written as an exact product of powers of two
-/// within it (`2.2250738585072014E-308`, LREAL's least normal number: 0.5 times 2^-100 ten times
-/// times 2^-21), for a compiler that checks LREAL literals against REAL's range.
-fn in_real_range(st: &str) -> String {
-    let b = st.as_bytes();
-    let (mut out, mut k) = (String::new(), 0);
-    while k < b.len() {
-        let after_name = k > 0 && (b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_' || b[k - 1] == b'#' || b[k - 1] == b'.');
-        if !b[k].is_ascii_digit() || after_name {
-            out.push(b[k] as char);
-            k += 1;
-            continue;
-        }
-        let s = k;
-        while k < b.len() && (b[k].is_ascii_digit() || b[k] == b'.') {
-            k += 1;
-        }
-        if k < b.len() && (b[k] == b'E' || b[k] == b'e') && b.get(k + 1).is_some_and(|c| c.is_ascii_digit() || *c == b'-' || *c == b'+') {
-            k += 2;
-            while k < b.len() && b[k].is_ascii_digit() {
-                k += 1;
-            }
-        }
-        let lit = &st[s..k];
-        match lit.parse::<f64>() {
-            Ok(v) if lit.contains(['.', 'E', 'e']) && v != 0.0 && !(1e-37..=1e37).contains(&v) => {
-                let e = v.log2().floor() as i32;
-                let mut factors = vec![format!("{:?}", v / 2f64.powi(e))];
-                let mut rest = e;
-                while rest.abs() > 100 {
-                    let step = 100 * rest.signum();
-                    factors.push(format!("{:?}", 2f64.powi(step)));
-                    rest -= step;
-                }
-                factors.push(format!("{:?}", 2f64.powi(rest)));
-                out += &format!("({})", factors.join(" * ").replace('e', "E"));
-            }
-            _ => out += lit,
-        }
-    }
-    out
+/// What `st`, the Structured Text of the function block `fb`, prints as iec2c's C (FABELICA_IEC2C; None
+/// without it) compiled by cc, called `cycles` times: before each call `set` (C: `k` the cycle, `t` its
+/// time at `cycle` s, an input `fb.SP.value`, names in capitals), after it `print`.
+fn st_runs(st: &str, fb: &str, cycle: f64, cycles: usize, set: &str, print: &str) -> Option<String> {
+    let iec = std::path::PathBuf::from(std::env::var_os("FABELICA_IEC2C")?);
+    let dir = std::env::temp_dir().join(format!("fabelica-st-run-{fb}-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("fb.st"), st).unwrap();
+    let r = std::process::Command::new(iec.join("iec2c")).arg("-I").arg(iec.join("lib")).arg("-T").arg(&dir).arg(dir.join("fb.st")).output().unwrap();
+    assert!(r.status.success(), "{fb}: iec2c refuses it:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    // (what a PLC's runtime gives matiec's C: its time, its math)
+    let f = fb.to_ascii_uppercase();
+    let math: String = ["acos", "asin", "atan", "cos", "exp", "log", "log10", "sin", "sqrt", "tan"].map(|m| format!("double iec_lib_{m}(double x) {{ return {m}(x); }}\n")).concat()
+        + "double iec_lib_fmod(double x, double y) { return fmod(x, y); }\ndouble iec_lib_pow(double x, double y) { return pow(x, y); }\n";
+    let driver = format!("#include <math.h>\n#include <stdio.h>\n#include \"POUS.h\"\n#include \"POUS.c\"\nTIME __CURRENT_TIME;\n{math}int main(void) {{\n  static {f}_data__ fb;\n  {f}_init__(&fb, 0);\n  for (int k = 0; k < {cycles}; k++) {{\n    double t = k*{cycle:?};\n    {set}\n    {f}_body__(&fb);\n    {print}\n  }}\n  return 0;\n}}\n");
+    std::fs::write(dir.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&dir).args(["-std=gnu99", "-w", "-O2", "-I."]).arg("-I").arg(iec.join("lib/C")).args(["drv.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{fb}: iec2c's C does not compile:\n{}", String::from_utf8_lossy(&built.stderr));
+    let out = std::process::Command::new(dir.join("drv")).output().unwrap();
+    assert!(out.status.success(), "{fb}: its run failed: {out:?}");
+    _ = std::fs::remove_dir_all(&dir);
+    Some(String::from_utf8_lossy(&out.stdout).into())
 }
 
 /// A sequence exported as C runs as fabelica runs it, cycle by cycle; as Structured Text and as
@@ -3050,13 +3045,21 @@ fn a_sequence_exported_runs_as_its_run_does() {
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "SeqCtl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let out = std::process::Command::new(c.join("drv")).output().unwrap();
-    let mut seen = std::collections::BTreeSet::new();
-    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
-        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        assert_eq!((v[0], v[1]), (state(k as f64 * 0.1 + 0.05), 0.0), "cycle {k}: the steps in C, in its run");
-        seen.insert(v[0] as i32);
+    let runs_alike = |out: &str, lang: &str| {
+        let mut seen = std::collections::BTreeSet::new();
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1]), (state(k as f64 * 0.1 + 0.05), 0.0), "cycle {k}: the steps in {lang}, in its run");
+            seen.insert(v[0] as i32);
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [1, 6, 12], "{lang}: s1; s2 and s3; s3 and s4");
+    };
+    runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    // (as Structured Text through iec2c's C, at its run's cycle: the same)
+    let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st01")).unwrap_or_else(|e| panic!("{e}"));
+    if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SeqCtl", 0.1, 39, "fb.GO.value = t > 1.05;\n    fb.C0.value = t > 2.15;", "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
+        runs_alike(&out, "Structured Text");
     }
-    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [1, 6, 12], "s1; s2 and s3; s3 and s4");
     _ = std::fs::remove_dir_all(&dir);
 }
 

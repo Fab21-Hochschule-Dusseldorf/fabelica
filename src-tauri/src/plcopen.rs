@@ -81,6 +81,7 @@ fn pous(st: &str) -> R<Vec<Pou>> {
             let tag = match line {
                 "VAR_INPUT" => "inputVars",
                 "VAR_OUTPUT" => "outputVars",
+                "VAR_IN_OUT" => "inOutVars",
                 "VAR" => "localVars",
                 "VAR_TEMP" => "tempVars",
                 _ => "",

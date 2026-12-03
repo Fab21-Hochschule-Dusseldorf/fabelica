@@ -146,6 +146,24 @@ fn real(v: f64) -> R<String> {
     })
 }
 
+/// A real literal in an expression: beyond REAL's range (1e±37) an exact product of powers of two
+/// within it (`2.2250738585072014E-308`: 1.0 times 2^-100 ten times times 2^-22), as matiec checks
+/// an LREAL literal against REAL's range (the standard does not). It takes no product as a start.
+fn real_expr(v: f64) -> R<String> {
+    if v == 0.0 || !v.is_finite() || (1e-37..=1e37).contains(&v.abs()) {
+        return real(v);
+    }
+    let e = v.abs().log2().floor() as i32;
+    let mut factors = vec![real(v / 2f64.powi(e))?];
+    let mut rest = e;
+    while rest.abs() > 100 {
+        factors.push(real(2f64.powi(100 * rest.signum()))?);
+        rest -= 100 * rest.signum();
+    }
+    factors.push(real(2f64.powi(rest))?);
+    Ok(format!("({})", factors.join(" * ")))
+}
+
 fn is_literal(e: &V) -> bool {
     match e["kind"].as_str() {
         Some("bool" | "integer" | "real") => true,
@@ -251,7 +269,7 @@ impl Printer<'_> {
         let v = &e["value"];
         match e["kind"].as_str() {
             Some("bool" | "integer" | "real") => {
-                let s = literal(e, false)?;
+                let s = if e["kind"] == "real" { real_expr(v.as_f64().ok_or("a real without its value")?)? } else { literal(e, false)? };
                 Ok(if s.starts_with('-') { format!("({s})") } else { s })
             }
             Some("ref") => self.reference(v, pre, depth),
@@ -639,17 +657,23 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let (st, names, signals) = (fu.st.clone(), fu.names.clone(), fu.signals);
         let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None };
         let body = p.stmts(&f["statements"], 0)?;
-        let mut text = format!("FUNCTION {st} : BOOL\nVAR_INPUT\n");
-        let (mut outs, mut ins) = (String::new(), String::new());
+        let mut text = format!("FUNCTION {st} : BOOL\n");
+        // (an array input by reference, VAR_IN_OUT: not copied at each call, and matiec's C passes no
+        // array by value; a Modelica function does not assign its inputs)
+        let (mut outs, mut ins, mut refs) = (String::new(), String::new(), String::new());
         for q in f["parameters"].as_array().into_iter().flatten() {
-            let line = format!("    {} : {};\n", p.names.get(&galec_name(&q["decl"]["name"])?)?, decl_type(&q["decl"])?);
-            if q["direction"]["kind"] == "output" { outs += &line } else { ins += &line }
+            let t = decl_type(&q["decl"])?;
+            let line = format!("    {} : {t};\n", p.names.get(&galec_name(&q["decl"]["name"])?)?);
+            if q["direction"]["kind"] == "output" { outs += &line } else if t.starts_with("ARRAY[") { refs += &line } else { ins += &line }
         }
         if signals {
             outs += "    Error : BOOL;\n";
         }
-        text += &ins;
-        text += &format!("END_VAR\nVAR_OUTPUT\n{outs}END_VAR\n");
+        for (section, vars) in [("VAR_INPUT", ins), ("VAR_IN_OUT", refs), ("VAR_OUTPUT", outs)] {
+            if !vars.is_empty() {
+                text += &format!("{section}\n{vars}END_VAR\n");
+            }
+        }
         let locals: Vec<String> = f["locals"].as_array().into_iter().flatten().map(|l| Ok(format!("    {} : {};\n", p.names.get(&galec_name(&l["name"])?)?, decl_type(l)?))).collect::<R<_>>()?;
         if !locals.is_empty() || !p.temps.is_empty() {
             text += "VAR\n";
@@ -773,8 +797,12 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         }
     }
     rollback.finish();
-    let temps: String = locals.iter().map(|(g, t)| Ok(format!("    {} : {t};\n", p.names.get(g)?))).collect::<R<Vec<_>>>()?.concat()
-        + &p.temps.iter().map(|(n, t)| format!("    {n} : {t};\n")).collect::<String>();
+    // (an array among them kept in the block, VAR: not set to zero at each call, and matiec's C has no
+    // start for an array of VAR_TEMP; each is set before it is read)
+    let mut temps = String::new();
+    for (n, t) in locals.iter().map(|(g, t)| Ok((p.names.get(g)?, t.clone()))).collect::<R<Vec<_>>>()?.into_iter().chain(p.temps.iter().cloned()) {
+        if t.starts_with("ARRAY[") { vars += &format!("    {n} : {t};\n") } else { temps += &format!("    {n} : {t};\n") }
+    }
     // (an input's, output's or parameter's name ST takes otherwise: said)
     let renamed: Vec<String> = iface.iter().filter_map(|e| galec_name(&e["decl"]["name"]).ok()).filter_map(|g| {
         let n = p.names.get(&g).ok()?;
@@ -883,6 +911,14 @@ mod tests {
         assert_eq!(real(-2.5e10).unwrap(), "-25000000000.0");
         assert_eq!(real(1.5e300).unwrap(), "1.5E300");
         assert!(real(f64::NAN).is_err());
+        // (in an expression one beyond REAL's range a product, exact, of factors within it)
+        let factors = |s: &str| s.trim_matches(['(', ')']).split(" * ").map(|f| f.parse::<f64>().unwrap()).collect::<Vec<_>>();
+        for v in [f64::MIN_POSITIVE, 1.0E300, -1.0E-60, 1.0E60, -3.4E38] {
+            let s = real_expr(v).unwrap();
+            let f = factors(&s);
+            assert!(s.starts_with('(') && f.iter().product::<f64>() == v && f.iter().all(|x| (1e-37..=1e37).contains(&x.abs())), "{v}: {s}");
+        }
+        assert_eq!(real_expr(0.25).unwrap(), "0.25");
     }
 
     /// A matrix's initial value flat, as ST takes one.
