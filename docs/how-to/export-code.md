@@ -92,7 +92,7 @@ One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named
 
 - **Call it once a cycle of its cycle time**: from a cyclic task of that period.
 - **Its parameters** are inputs with their defaults. Set them in the call or before it; changed while it runs, what depends on them follows. A sampled block's Ts is not among them: it is the cycle, fixed in the code.
-- **Error** is 1 for a cycle that failed (a NaN, an index out of range, a number beyond DINT's range). Its outputs are not to be trusted, and the next call starts from the state before it.
+- **Error** is 1 for a cycle that failed: a NaN in what the block keeps from cycle to cycle or in an output, an index out of range, a number beyond DINT's range. Its outputs are not to be trusted, and the next call starts from the state before it.
 - A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
 - **Its array types** have names of their own (`Model_ARRAY_LREAL_3`), each a TYPE at its head, which goes into a data type (DUT) of the PLC's project: the standard makes each anonymous `ARRAY[…] OF …` a type of its own, which a strict compiler will not pass to a function's parameter.
 - **A function's array input** is a VAR_IN_OUT: passed by reference, not copied at each call. The function only reads it.
@@ -133,4 +133,9 @@ The device configuration is not in the file: the PLC, its fieldbus, the modules 
 
 fabelica translates the diagram with rumoca into eFMI's **GALEC** algorithm code: a block with its methods Startup, Recalibrate and DoStep, no recursion, no dynamic memory, every loop bounded. The C is rumoca's own from it; the Structured Text is fabelica's, and the PLCopen XML is that Structured Text unit by unit. fabelica's tests compile the C, drive it and the diagram's run with the same inputs and compare their outputs cycle by cycle: of Fabelica's sampled blocks, and of a controller of the MSL's continuous blocks, discretized. The Structured Text of controllers, logic, a model predictive controller, a sequence and a PEA with its frame is compiled by an independent IEC 61131-3 compiler, matiec's iec2c, in each build of the repository's workflow. Its C is compiled and run too: the Structured Text of a controller, a linear model predictive controller, a sequence and a PEA's logic, driven like the diagram's run, gives the same outputs cycle by cycle (to 1e-7 and closer, as it reckons in LREAL), and a failed call is taken back as though it had not been made. So the Structured Text also runs on the PLC runtimes built on matiec.
 
-The Structured Text holds what its code needs: a value that nothing reads afterwards is not computed, and a failed call is taken back only in what the next call reads before it writes it (and in the outputs a call does not always write). Where nothing can fail, there is nothing to take back.
+The Structured Text holds what its code needs:
+- a value that nothing reads afterwards is not computed;
+- a copy (a connection between blocks) is read where it comes from;
+- an IF that only picks one of two values is one assignment: `c AND a` or `c OR b` for a Boolean, `SEL(c, b, a)` otherwise, where both values may be worked out without harm (no division, no index but a number);
+- a number fixed for the run, such as a block's Ts, is a number in the code, not a variable;
+- a failed call is taken back only in what the next call reads before it writes it, and in the outputs a call does not always write. Where nothing can fail, there is nothing to take back.

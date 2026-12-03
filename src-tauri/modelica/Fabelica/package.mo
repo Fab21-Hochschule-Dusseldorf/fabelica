@@ -3543,14 +3543,19 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         when sample(0, Ts) then
           Active = pre(x);
-          if nOut > 0 then
+          if nOut == 1 then
+            g = {outPort[1].Want};
+            left = outPort[1].Fire;
+          elseif nOut > 1 then
             g = Internal.firstTrue(outPort.Want);
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
             left = false;
           end if;
-          if nIn > 0 then
+          if nIn == 1 then
+            entered = inPort[1].Fire;
+          elseif nIn > 1 then
             entered = Internal.anyTrue(inPort.Fire);
           else
             entered = false;
@@ -3579,14 +3584,19 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         when sample(0, Ts) then
           Active = pre(x);
-          if nOut > 0 then
+          if nOut == 1 then
+            g = {outPort[1].Want};
+            left = outPort[1].Fire;
+          elseif nOut > 1 then
             g = Internal.firstTrue(outPort.Want);
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
             left = false;
           end if;
-          if nIn > 0 then
+          if nIn == 1 then
+            entered = inPort[1].Fire;
+          elseif nIn > 1 then
             entered = Internal.anyTrue(inPort.Fire);
           else
             entered = false;
@@ -3618,14 +3628,19 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         when sample(0, Ts) then
           Active = pre(x);
-          if nOut > 0 then
+          if nOut == 1 then
+            g = {outPort[1].Want};
+            left = outPort[1].Fire;
+          elseif nOut > 1 then
             g = Internal.firstTrue(outPort.Want);
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
             left = false;
           end if;
-          if nIn > 0 then
+          if nIn == 1 then
+            entered = inPort[1].Fire;
+          elseif nIn > 1 then
             entered = Internal.anyTrue(inPort.Fire);
           else
             entered = false;
@@ -3657,9 +3672,14 @@ of the modeller. Increase nPorts to add an additional port.
         discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
       equation
         when sample(0, Ts) then
-          n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+          if nIn == 1 then
+            n = if inPort[1].Active then pre(n) + 1 else 0;
+            Fire = Want and inPort[1].Grant;
+          else
+            n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+            Fire = Want and Internal.allTrue(inPort.Grant);
+          end if;
           Want = Condition and n > NW;
-          Fire = Want and Internal.allTrue(inPort.Grant);
         end when;
         for i in 1:nIn loop
           inPort[i].Want = Want;
@@ -3686,9 +3706,14 @@ of the modeller. Increase nPorts to add an additional port.
         discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
       equation
         when sample(0, Ts) then
-          n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+          if nIn == 1 then
+            n = if inPort[1].Active then pre(n) + 1 else 0;
+            Fire = Want and inPort[1].Grant;
+          else
+            n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+            Fire = Want and Internal.allTrue(inPort.Grant);
+          end if;
           Want = Condition and n > NW;
-          Fire = Want and Internal.allTrue(inPort.Grant);
         end when;
         for i in 1:nIn loop
           inPort[i].Want = Want;

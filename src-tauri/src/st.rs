@@ -319,6 +319,13 @@ impl Printer<'_> {
                 Ok(format!("({a} {o} {b})"))
             }
             Some("call") => self.builtin(v, pre, depth),
+            // (an IF of two ways folded, `fold`'s: both worked out, one taken)
+            Some("sel") => {
+                let c = self.expr(&v["cond"], pre, depth)?;
+                let real = e["scalar"]["kind"] == "real";
+                let (a, b) = if real { (self.as_real(&v["else"], pre, depth)?, self.as_real(&v["then"], pre, depth)?) } else { (self.expr(&v["else"], pre, depth)?, self.expr(&v["then"], pre, depth)?) };
+                Ok(format!("SEL({c}, {a}, {b})"))
+            }
             Some("if") => {
                 let branches: Vec<(V, V)> = v["branches"].as_array().ok_or("a conditional without branches")?.iter().map(|b| (b[0].clone(), b[1].clone())).collect();
                 self.select(e, &branches, &v["else_value"], pre, depth)
@@ -804,6 +811,300 @@ fn prune(list: &[V], live: &mut HashSet<String>) -> Vec<V> {
     out
 }
 
+/// A reference's variable (`s:` the block's, `l:` a local's) and its subscripts.
+fn var_of(r: &V) -> Option<(String, &V)> {
+    let (kind, part) = match r["kind"].as_str()? {
+        "state" => ("s", &r["value"][0]),
+        "local" => ("l", &r["value"]),
+        _ => return None,
+    };
+    Some((format!("{kind}:{}", galec_name(&part["name"]).ok()?), &part["subscripts"]))
+}
+
+/// A reference's variable where it is the whole of it.
+fn whole(r: &V) -> Option<String> {
+    var_of(r).filter(|(_, s)| s.as_array().is_none_or(Vec::is_empty)).map(|(k, _)| k)
+}
+
+/// `e` with each reference to a copy (`copies`) one to what it is a copy of, an element's subscripts
+/// kept; a value read of one that holds a literal (a copy of it too) the literal.
+fn substitute(e: &mut V, copies: &HashMap<String, V>) {
+    // (a value read of a variable that holds a literal: the literal)
+    if e["kind"] == "ref" {
+        if let Some(lit) = whole(&e["value"]).and_then(|k| copies.get(&k)).filter(|s| is_literal(s)) {
+            *e = lit.clone();
+            return;
+        }
+    }
+    if let Some((src, subs)) = var_of(e).and_then(|(k, s)| Some((copies.get(&k)?.clone(), s.clone()))).filter(|(src, _)| !is_literal(src)) {
+        *e = src;
+        if e["kind"] == "state" { e["value"][0]["subscripts"] = subs } else { e["value"]["subscripts"] = subs }
+        return substitute_subscripts(e, copies);
+    }
+    match e {
+        V::Object(o) => o.values_mut().for_each(|v| substitute(v, copies)),
+        V::Array(a) => a.iter_mut().for_each(|v| substitute(v, copies)),
+        _ => {}
+    }
+}
+
+/// The variables a statement may write, whole or an element (as `var_of` names them).
+fn writes(s: &V, out: &mut HashSet<String>) {
+    let v = &s["value"];
+    let list = |b: &V, out: &mut HashSet<String>| b.as_array().into_iter().flatten().for_each(|w| writes(&w["node"], out));
+    match s["kind"].as_str() {
+        Some("assignment") => out.extend(var_of(&v["target"]).map(|(k, _)| k)),
+        Some("multi_assignment") => out.extend(v["targets"].as_array().into_iter().flatten().filter_map(|t| var_of(t).map(|(k, _)| k))),
+        Some("if") => {
+            v["branches"].as_array().into_iter().flatten().for_each(|b| list(&b["body"], out));
+            list(&v["else_body"], out);
+        }
+        Some("for") => {
+            out.extend(galec_name(&v["iterator"]).ok().map(|i| format!("l:{i}")));
+            list(&v["body"], out);
+        }
+        _ => {}
+    }
+}
+
+/// `list` with what reads a copy (`a := b;`, whole variables of one type; `a := 1.5;`, a literal of
+/// a's type) reading what it copies, as long as neither is written again; `copies` what holds before
+/// it, on return after it.
+fn propagate(list: &[V], copies: &mut HashMap<String, V>) -> Vec<V> {
+    // (a variable written: no copy of it, none of what it was a copy of)
+    let forget = |copies: &mut HashMap<String, V>, written: &HashSet<String>| {
+        copies.retain(|k, src| !written.contains(k) && !var_of(src).is_some_and(|(s, _)| written.contains(&s)));
+    };
+    let ext = |e: &V| e["extents"].as_array().cloned().unwrap_or_default();
+    let mut out = vec![];
+    for w in list {
+        let mut w = w.clone();
+        let s = &mut w["node"];
+        let mut written = HashSet::new();
+        writes(s, &mut written);
+        let kind = s["kind"].as_str().unwrap_or("").to_string();
+        let v = &mut s["value"];
+        match kind.as_str() {
+            "assignment" => {
+                substitute(&mut v["value"], copies);
+                substitute_subscripts(&mut v["target"], copies);
+                forget(copies, &written);
+                let (t, x) = (&v["target"], &v["value"]);
+                if let Some(a) = whole(t) {
+                    if x["kind"] == "ref" && whole(&x["value"]).is_some_and(|b| b != a) && t["scalar"]["kind"] == x["scalar"]["kind"] && ext(t) == ext(x) {
+                        copies.insert(a, x["value"].clone());
+                    } else if matches!(x["kind"].as_str(), Some("bool" | "integer" | "real")) && t["scalar"]["kind"] == x["scalar"]["kind"] && ext(t).is_empty() {
+                        copies.insert(a, x.clone());
+                    }
+                }
+            }
+            "multi_assignment" | "call" => {
+                substitute(if kind == "call" { &mut v["arguments"] } else { &mut v["call"]["arguments"] }, copies);
+                v["targets"].as_array_mut().into_iter().flatten().for_each(|t| substitute_subscripts(t, copies));
+                forget(copies, &written);
+            }
+            "if" => {
+                for b in v["branches"].as_array_mut().into_iter().flatten() {
+                    substitute(&mut b["condition"], copies);
+                    b["body"] = V::Array(propagate(b["body"].as_array().map_or(&[], Vec::as_slice), &mut copies.clone()));
+                }
+                if let Some(e) = v["else_body"].as_array().cloned() {
+                    v["else_body"] = V::Array(propagate(&e, &mut copies.clone()));
+                }
+                forget(copies, &written);
+            }
+            "for" => {
+                // (its body from what no turn of it writes)
+                forget(copies, &written);
+                for k in ["start", "stop", "step"] {
+                    substitute(&mut v[k], copies);
+                }
+                v["body"] = V::Array(propagate(v["body"].as_array().map_or(&[], Vec::as_slice), &mut copies.clone()));
+            }
+            _ => {}
+        }
+        out.push(w);
+    }
+    out
+}
+
+/// A target's subscripts with `substitute`'s copies, not the target.
+fn substitute_subscripts(t: &mut V, copies: &HashMap<String, V>) {
+    let subs = if t["kind"] == "state" { &mut t["value"][0]["subscripts"] } else { &mut t["value"]["subscripts"] };
+    substitute(subs, copies);
+}
+
+/// `list` with each IF whose first condition is TRUE as that branch's statements, in its place
+/// (rumoca wraps an equation's statements in one).
+fn flatten(list: &[V]) -> Vec<V> {
+    let body = |v: &V| V::Array(flatten(v.as_array().map_or(&[][..], Vec::as_slice)));
+    let mut out = vec![];
+    for w in list {
+        let mut w = w.clone();
+        let s = &mut w["node"];
+        match s["kind"].as_str() {
+            Some("if") => {
+                let first = &s["value"]["branches"][0]["condition"];
+                if first["kind"] == "expression" && first["value"]["kind"] == "bool" && first["value"]["value"] == true {
+                    out.extend(flatten(s["value"]["branches"][0]["body"].as_array().map_or(&[][..], Vec::as_slice)));
+                    continue;
+                }
+                for b in s["value"]["branches"].as_array_mut().into_iter().flatten() {
+                    b["body"] = body(&b["body"]);
+                }
+                if !s["value"]["else_body"].is_null() {
+                    s["value"]["else_body"] = body(&s["value"]["else_body"]);
+                }
+            }
+            Some("for") => s["value"]["body"] = body(&s["value"]["body"]),
+            _ => {}
+        }
+        out.push(w);
+    }
+    out
+}
+
+/// `startup` without each `x := 1.5;` that gives a protected variable (of `protected`) a literal of its
+/// type before Startup names it otherwise, and those literals by the variables' names.
+fn starts(startup: &[V], protected: &HashSet<String>) -> (Vec<V>, HashMap<String, V>) {
+    let (mut named, mut starts, mut out) = (HashSet::new(), HashMap::new(), vec![]);
+    for w in startup {
+        let (s, v) = (&w["node"], &w["node"]["value"]);
+        if s["kind"] == "assignment" {
+            let (t, x) = (&v["target"], &v["value"]);
+            if let Some(n) = whole(t).and_then(|k| k.strip_prefix("s:").map(String::from)).filter(|n| protected.contains(n) && !named.contains(n)) {
+                if matches!(x["kind"].as_str(), Some("bool" | "integer" | "real")) && t["scalar"]["kind"] == x["scalar"]["kind"] && t["extents"].as_array().is_none_or(Vec::is_empty) {
+                    starts.insert(n, x.clone());
+                    continue;
+                }
+            }
+        }
+        reads(w, &HashSet::new(), &mut named);
+        out.push(w.clone());
+    }
+    (out, starts)
+}
+
+/// How often each local is named in `e`, written or read.
+fn local_uses(e: &V, uses: &mut HashMap<String, usize>) {
+    if let Some((k, _)) = var_of(e).filter(|(k, _)| k.starts_with("l:")) {
+        *uses.entry(k).or_default() += 1;
+    }
+    match e {
+        V::Object(o) => o.values().for_each(|v| local_uses(v, uses)),
+        V::Array(a) => a.iter().for_each(|v| local_uses(v, uses)),
+        _ => {}
+    }
+}
+
+/// `list` with `t := e; x := t;` as `x := e;`, a function's result `t` then `x` its result, where the
+/// local t is named nowhere else in its method (`uses`).
+fn coalesce(list: &[V], uses: &HashMap<String, usize>) -> Vec<V> {
+    let body = |v: &V| V::Array(coalesce(v.as_array().map_or(&[][..], Vec::as_slice), uses));
+    let ext = |e: &V| e["extents"].as_array().cloned().unwrap_or_default();
+    let mut out: Vec<V> = vec![];
+    for w in list {
+        let mut w = w.clone();
+        let s = &mut w["node"];
+        match s["kind"].as_str() {
+            Some("for") => s["value"]["body"] = body(&s["value"]["body"]),
+            Some("if") => {
+                for b in s["value"]["branches"].as_array_mut().into_iter().flatten() {
+                    b["body"] = body(&b["body"]);
+                }
+                if !s["value"]["else_body"].is_null() {
+                    s["value"]["else_body"] = body(&s["value"]["else_body"]);
+                }
+            }
+            Some("assignment") => {
+                let (x, t) = (&s["value"]["target"], &s["value"]["value"]);
+                let local = (t["kind"] == "ref").then(|| whole(&t["value"])).flatten().filter(|k| k.starts_with("l:") && uses.get(k) == Some(&2));
+                if let (Some(k), Some(prev)) = (local, out.last_mut()) {
+                    if x["scalar"]["kind"] == t["scalar"]["kind"] && ext(x) == ext(t) {
+                        let p = &mut prev["node"];
+                        if p["kind"] == "assignment" && whole(&p["value"]["target"]).as_ref() == Some(&k) {
+                            p["value"]["target"] = x.clone();
+                            continue;
+                        }
+                        let x_key = var_of(x).map(|(k, _)| k);
+                        if p["kind"] == "multi_assignment" && !p["value"]["targets"].as_array().into_iter().flatten().any(|o| var_of(o).map(|(k, _)| k) == x_key) {
+                            if let Some(o) = p["value"]["targets"].as_array_mut().into_iter().flatten().find(|o| whole(o).as_ref() == Some(&k)) {
+                                *o = x.clone();
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        out.push(w);
+    }
+    out
+}
+
+/// Whether `e` may be worked out where its IF would not have: no division, no power, no index but
+/// a number, no call but MIN, MAX, ABS and a conversion to Real; nothing that fails or traps.
+fn harmless(e: &V) -> bool {
+    let fixed = |r: &V| var_of(r).is_some_and(|(_, s)| s.as_array().is_none_or(|a| a.iter().all(|x| x["kind"] == "integer")));
+    let v = &e["value"];
+    match e["kind"].as_str() {
+        Some("bool" | "integer" | "real") => true,
+        Some("ref" | "neg") => fixed(v),
+        Some("not" | "paren") => harmless(v),
+        Some("binary") => !matches!(v["op"]["kind"].as_str(), Some("div" | "pow")) && harmless(&v["lhs"]) && harmless(&v["rhs"]),
+        Some("call") => galec_name(&v["function"]).is_ok_and(|f| matches!(f.as_str(), "min" | "max" | "imin" | "imax" | "absolute" | "real")) && v["arguments"].as_array().is_some_and(|a| a.iter().all(harmless)),
+        Some("sel") => harmless(&v["cond"]) && harmless(&v["then"]) && harmless(&v["else"]),
+        _ => false,
+    }
+}
+
+/// `list` with each IF of two ways that each set one and the same variable (not an array) to a
+/// `harmless` value as that one assignment: a Boolean's `c AND a`, `c OR b` (their NOT c's), else
+/// SEL(c, b, a).
+fn fold(list: &[V]) -> Vec<V> {
+    let body = |v: &V| fold(v.as_array().map_or(&[][..], Vec::as_slice));
+    list.iter().map(|w| {
+        let mut w = w.clone();
+        let s = &mut w["node"];
+        match s["kind"].as_str() {
+            Some("for") => s["value"]["body"] = V::Array(body(&s["value"]["body"])),
+            Some("if") => {
+                let v = &mut s["value"];
+                for b in v["branches"].as_array_mut().into_iter().flatten() {
+                    b["body"] = V::Array(body(&b["body"]));
+                }
+                if !v["else_body"].is_null() {
+                    v["else_body"] = V::Array(body(&v["else_body"]));
+                }
+                fn one(l: &V) -> Option<&V> {
+                    l.as_array().filter(|l| l.len() == 1).map(|l| &l[0]["node"]).filter(|n| n["kind"] == "assignment").map(|n| &n["value"])
+                }
+                let b = &v["branches"][0];
+                if let (Some(1), "expression", Some(x), Some(y)) = (v["branches"].as_array().map(Vec::len), b["condition"]["kind"].as_str().unwrap_or(""), one(&b["body"]), one(&v["else_body"])) {
+                    let (t, c, a, o) = (&x["target"], &b["condition"]["value"], &x["value"], &y["value"]);
+                    if *t == y["target"] && whole(t).is_some() && t["extents"].as_array().is_none_or(Vec::is_empty) && harmless(a) && harmless(o) {
+                        let bool_ = |x: &V, b: bool| x["kind"] == "bool" && x["value"] == b;
+                        let op = |op: &str, l: V, r: &V| serde_json::json!({ "kind": "binary", "scalar": { "kind": "boolean" }, "extents": [], "value": { "op": { "kind": op }, "lhs": l, "rhs": r } });
+                        let not = |c: &V| serde_json::json!({ "kind": "not", "scalar": { "kind": "boolean" }, "extents": [], "value": c });
+                        let value = match t["scalar"]["kind"].as_str() {
+                            _ if a == o && !can_fail(c) => a.clone(),
+                            Some("boolean") if bool_(o, false) => op("and", c.clone(), a),
+                            Some("boolean") if bool_(a, true) => op("or", c.clone(), o),
+                            Some("boolean") if bool_(o, true) => op("or", not(c), a),
+                            Some("boolean") if bool_(a, false) => op("and", not(c), o),
+                            _ => serde_json::json!({ "kind": "sel", "scalar": t["scalar"], "extents": [], "value": { "cond": c, "then": a, "else": o } }),
+                        };
+                        *s = serde_json::json!({ "kind": "assignment", "value": { "target": t, "value": value } });
+                    }
+                }
+            }
+            _ => {}
+        }
+        w
+    }).collect()
+}
+
 /// What every exported file says of itself (its lines a comment's, indented as the headers are):
 /// the export's dialog and the manual say the same.
 pub const NO_WARRANTY: &str = "No warranty: this code is generated from a model and provided as it is, without warranty of\n   any kind. It is not verified or certified, and not made for safety functions. Review and test it\n   before it controls anything; whoever uses it is responsible for that use.";
@@ -943,11 +1244,33 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
     });
     // (what writes what nothing reads after it left out: read after a call are its interface and
     // what the next call, Recalibrate and DoStep, reads before it writes it)
+    // (first rumoca's IF TRUE around an equation's statements undone, an IF of two ways folded, a
+    // temporary's value set where it goes, a copy's reader reading what it copies, so that the IF's
+    // temporary and the copy are read no more)
+    let slim = |l: &[V]| {
+        let l = fold(&flatten(l));
+        let mut uses = HashMap::new();
+        l.iter().for_each(|w| local_uses(w, &mut uses));
+        propagate(&coalesce(&l, &uses), &mut HashMap::new())
+    };
     let slice = |m: &str| block[m]["statements"].as_array().map_or(&[][..], Vec::as_slice);
-    let (mut live, _) = carried(slice("recalibrate"), slice("recalibrate"), slice("do_step"));
+    let (startup, recal, step) = (slim(&startup), slim(slice("recalibrate")), slim(slice("do_step")));
+    let (mut live, _) = carried(&recal, &recal, &step);
     live.extend(iface.iter().filter_map(|e| galec_name(&e["decl"]["name"]).ok()));
-    let step = prune(slice("do_step"), &mut live);
-    let (recal, startup) = (prune(slice("recalibrate"), &mut live.clone()), prune(&startup, &mut live));
+    let mut step = prune(&step, &mut live);
+    let (mut recal, startup) = (prune(&recal, &mut live.clone()), prune(&startup, &mut live));
+    // (a literal Startup gives a protected variable before naming it otherwise: its start, in its
+    // declaration; one no method writes then a constant, a value read of it the literal)
+    let names_of: HashSet<String> = protected.iter().filter_map(|e| galec_name(&e["decl"]["name"]).ok()).collect();
+    let (mut startup, starts) = starts(&startup, &names_of);
+    let mut changed = HashSet::new();
+    for l in [&startup, &recal, &step] {
+        l.iter().for_each(|w| writes(&w["node"], &mut changed));
+    }
+    let constants: HashMap<String, V> = starts.iter().map(|(n, v)| (format!("s:{n}"), v.clone())).filter(|(k, _)| !changed.contains(k)).collect();
+    for w in startup.iter_mut().chain(recal.iter_mut()).chain(step.iter_mut()) {
+        substitute(w, &constants);
+    }
     let (read, written) = carried(&startup, &recal, &step);
     let mut used = HashSet::new();
     for list in [&startup, &recal, &step] {
@@ -981,7 +1304,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
     }
     let mut vars = String::new();
     for e in &protected {
-        vars += &decl(e, &p, None)?;
+        vars += &decl(e, &p, galec_name(&e["decl"]["name"]).ok().and_then(|g| starts.get(&g)))?;
     }
     // a failed call (an error signal, a NaN): Error, and the next call starts from the state
     // before it, as GALEC's methods are taken back on a fault (the C's at once). Kept at each call
@@ -993,10 +1316,18 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let g = galec_name(&e["decl"]["name"])?;
         let n = p.names.get(&g)?;
         let t = decl_type(&e["decl"])?;
+        // (a protected one no method writes: what it starts with)
+        if e["kind"]["kind"] != "output" && !changed.contains(&format!("s:{g}")) {
+            continue;
+        }
         if read.contains(&g) || (e["kind"]["kind"] == "output" && !written.contains(&g)) {
             kept.push((n.clone(), t.clone()));
         }
-        // (a NaN in a Real: x <> x; an array's element by element, a loop a dimension)
+        // (a NaN in a Real it keeps or gives: x <> x; an array's element by element, a loop a
+        // dimension. One elsewhere changes neither its state nor its outputs.)
+        if !read.contains(&g) && e["kind"]["kind"] != "output" {
+            continue;
+        }
         if t == "LREAL" {
             rollback.nan_terms.push(format!("({n} <> {n})"));
         } else if let Some(ext) = t.strip_prefix("ARRAY[").and_then(|r| r.strip_suffix("] OF LREAL")) {

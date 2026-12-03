@@ -2327,14 +2327,15 @@ fn what_a_user_brings_is_exported() {
     // (a Real to an Integer power: its exponent a DINT)
     let files = export_code("model M\n  Fabelica.Interfaces.RealInput u;\n  Fabelica.Interfaces.RealOutput s;\n  Real x(start = 0);\nequation\n  der(x) = (u - 1)^3 - x;\n  s = x;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_or_else(|e| panic!("{e}"));
     assert!(std::fs::read_to_string(&files[0]).unwrap().contains("EXPT((u - 1.0), 3)"));
-    // (a controller inside a model of the folder the diagram places: its twin too, at the cycle)
+    // (a controller inside a model of the folder the diagram places: its twin too, at the cycle, a
+    // number in its code)
     let folder = dir.join("folder");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("Inner.mo"), "model Inner\n  Fabelica.Interfaces.RealInput sp;\n  Fabelica.Interfaces.RealInput pv;\n  Fabelica.Interfaces.RealOutput y;\n  Fabelica.Automation.Control.PIDController pid(Kp = 2, Tn = 5, Tv = 1);\nequation\n  connect(sp, pid.SP);\n  connect(pv, pid.PV);\n  connect(pid.Y, y);\n  pid.FF = 0;\n  pid.Manual = false;\n  pid.YManual = 0;\n  pid.Hold = false;\nend Inner;\n").unwrap();
     let outer = format!("model Outer\n  Fabelica.Interfaces.RealInput SP {place};\n  Fabelica.Interfaces.RealInput PV {place};\n  Fabelica.Interfaces.RealOutput Y {place};\n  Inner c {place};\nequation\n  connect(SP, c.sp);\n  connect(PV, c.pv);\n  connect(c.y, Y);\nend Outer;\n");
     let files = export_code(&outer, Some(&folder), &[], CodeTarget::St, 0.5, &dir).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&files[0]).unwrap();
-    assert!(st.contains("    c_pid_Ts := 0.5;\n") && !st.contains("der_"), "{st}");
+    assert!(st.contains(" / 0.5)") && !st.contains("c_pid_Ts") && !st.contains("der_"), "{st}");
     // (a refusal where it is in the diagram: its line there)
     let e = export_code("model M\n  Integer k(start = 0);\n  Real y;\nequation\n  when sample(0, 0.1) then\n    k = mod(pre(k) + 1, 4);\n  end when;\n  y = k;\nend M;\n", None, &[], CodeTarget::St, 0.1, &dir).unwrap_err();
     assert!(e.contains("(at line 6 of the diagram: mod(pre(k) + 1, 4);)"), "{e}");
@@ -3394,13 +3395,13 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
                  "    pid_Kp : LREAL := 2.0;\n", "FUNCTION Ctl_stepAfter : BOOL\n", "END_FUNCTION_BLOCK\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
-    // (a block's Ts fixed in the code, its cycle: no input)
-    assert!(!st.contains("_Ts : LREAL :=") && st.contains("    pid_Ts : LREAL;\n"), "{st}");
+    // (a block's Ts fixed in the code, its cycle: a number there, no input, no variable)
+    assert!(!st.contains("pid_Ts") && st.contains(" / 0.05)"), "{st}");
     // (no conditional expression, no GALEC name left, each IF closed)
     let code = &st[st.find("*)").unwrap()..];
     // (a failed call taken back at the next, in what a call reads before it writes it: the PI's
     // state of the cycle before, not the one each cycle sets first; a NaN in its Reals a failure)
-    assert!(code.contains("IF Error THEN\n") && code.contains("\n    previous_pid_x := before_previous_pid_x;\n") && code.contains("before_previous_pid_x := previous_pid_x;") && !code.contains("before_pid_x") && code.contains("(pid_I <> pid_I)"), "{st}");
+    assert!(code.contains("IF Error THEN\n") && code.contains("\n    previous_pid_x := before_previous_pid_x;\n") && code.contains("before_previous_pid_x := previous_pid_x;") && !code.contains("before_pid_x") && code.contains("(previous_pid_I <> previous_pid_I)") && code.contains("(Y <> Y)"), "{st}");
     assert!(!code.contains('\'') && !code.contains("__") && !code.contains("IF TRUE THEN") && !code.contains("DINT_TO_LREAL(0)"), "{st}");
     assert_eq!(st.matches("IF ").count() - st.matches("ELSIF ").count() - st.matches("END_IF").count(), 0, "{st}");
     // (no branch without a statement: a PLC's IDE asks for one)

@@ -1488,14 +1488,19 @@ def seq_step(cls, initial, service=False):
         + rout("Active", pin_b(0), "", "The step is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = %s, fixed = true) " % ("true" if initial else "false")),
         '''      when sample(0, Ts) then
         Active = pre(x);
-        if nOut > 0 then
+        if nOut == 1 then
+          g = {outPort[1].Want};
+          left = outPort[1].Fire;
+        elseif nOut > 1 then
           g = Internal.firstTrue(outPort.Want);
           left = Internal.anyTrue(outPort.Fire);
         else
           g = {false};
           left = false;
         end if;
-        if nIn > 0 then
+        if nIn == 1 then
+          entered = inPort[1].Fire;
+        elseif nIn > 1 then
           entered = Internal.anyTrue(inPort.Fire);
         else
           entered = false;
@@ -1533,9 +1538,14 @@ def seq_transition(cls, signal):
         + '      TransitionOut outPort[nOut] "To the steps it enters, each to a step\'s inPort[i]" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
         + '      output Boolean Fire(start = false, fixed = true) "1 for the cycle it fires";\n',
         '''      when sample(0, Ts) then
-        n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+        if nIn == 1 then
+          n = if inPort[1].Active then pre(n) + 1 else 0;
+          Fire = Want and inPort[1].Grant;
+        else
+          n = if Internal.allTrue(inPort.Active) then pre(n) + 1 else 0;
+          Fire = Want and Internal.allTrue(inPort.Grant);
+        end if;
         Want = Condition and n > NW;
-        Fire = Want and Internal.allTrue(inPort.Grant);
       end when;
       for i in 1:nIn loop
         inPort[i].Want = Want;
