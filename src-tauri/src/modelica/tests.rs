@@ -2413,8 +2413,16 @@ fn exported_c_runs_as_its_run_does() {
     // (as Structured Text through iec2c's C: the same; ON and STEP keywords there, ON2 and STEP2)
     let st = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
-    if let Some(out) = st_runs(&st, "Ctl", 0.1, 99, "fb.SP.value = 50.0;\n    fb.PV.value = 40.0 + 15.0*sin(0.7*t);\n    fb.START.value = t > 1.05;\n    fb.HOLD.value = t > 6.05 && t < 7.55;", "printf(\"%.17g %d %d %d\\n\", fb.Y.value, (int)fb.ON2.value, (int)fb.STEP2.value, (int)fb.ERROR.value);") {
+    let set = "fb.SP.value = 50.0;\n    fb.PV.value = 40.0 + 15.0*sin(0.7*t);\n    fb.START.value = t > 1.05;\n    fb.HOLD.value = t > 6.05 && t < 7.55;";
+    let print = "printf(\"%.17g %d %d %d\\n\", fb.Y.value, (int)fb.ON2.value, (int)fb.STEP2.value, (int)fb.ERROR.value);";
+    if let Some(out) = st_runs(&st, "Ctl", 0.1, 99, set, print) {
         runs_alike(&out, "Structured Text", 1e-9);
+        // (a failed call, a NaN read at cycle 30 while the chain waits for PV > SP: Error, and the
+        // next goes on from the state before it, as though that call had not been made)
+        let failed = st_runs(&st, "Ctl", 0.1, 99, &format!("{set}\n    if (k == 30) fb.PV.value = NAN;"), print).unwrap();
+        let skipped = st_runs(&st, "Ctl", 0.1, 99, &format!("{set}\n    if (k == 30) continue;"), print).unwrap();
+        let (failed, skipped): (Vec<&str>, Vec<&str>) = (failed.lines().collect(), skipped.lines().collect());
+        assert!(failed[30].ends_with(" 1") && failed[..30] == skipped[..30] && failed[31..] == skipped[30..], "{failed:?}\n{skipped:?}");
     }
     _ = std::fs::remove_dir_all(&dir);
 }
@@ -2741,18 +2749,27 @@ end Pea;
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Pea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let out = std::process::Command::new(c.join("drv")).output().unwrap();
-    let (mut seen, mut monitors) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-    for (k, l) in String::from_utf8_lossy(&out.stdout).lines().enumerate() {
-        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        let t = k as f64 * 0.1 + 0.05;
-        assert_eq!((v[0], v[1], v[2], v[3], v[4], v[5], v[6]), (state(t), en(t), vout(t), dosed(t), 0.0, high(t), flutter(t)), "cycle {k}: StateCur, CommandEn, VOut, dosed, error, VAHAct, VFlutAct in C; its run's");
-        seen.insert(v[0] as i64);
-        monitors.insert((v[5] as i64, v[6] as i64));
+    let runs_alike = |out: &str, lang: &str| {
+        let (mut seen, mut monitors) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let t = k as f64 * 0.1 + 0.05;
+            assert_eq!((v[0], v[1], v[2], v[3], v[4], v[5], v[6]), (state(t), en(t), vout(t), dosed(t), 0.0, high(t), flutter(t)), "cycle {k}: StateCur, CommandEn, VOut, dosed, error, VAHAct, VFlutAct in {lang}; its run's");
+            seen.insert(v[0] as i64);
+            monitors.insert((v[5] as i64, v[6] as i64));
+        }
+        // (it went through Starting, Execute, Completing, Completed, Resetting and back to Idle)
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![8, 16, 64, 32768, 65536, 131072], "{lang}");
+        // (the amount above its limit and the flicker taken for flutter, each at some cycle; neither at others)
+        assert!(monitors.contains(&(1, 0)) && monitors.contains(&(0, 1)) && monitors.contains(&(0, 0)), "{lang}: {monitors:?}");
+    };
+    runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    // (as Structured Text through iec2c's C: the same)
+    let set = "fb.DOSING_COMMANDEXT.value = (k == 15 || k == 70) ? 4 : k == 60 ? 2 : 0;\n    fb.DOSING_PROCEDUREEXT.value = 1;\n    fb.AMOUNT_VEXT.value = k < 65 ? 30.0 : 15.0;\n    fb.AMOUNT_APPLYEXT.value = k == 13 || k == 68;\n    fb.LEVEL_VAHLIM.value = 10.0;\n    fb.FLICKER_VFLUTTI.value = 1.0;\n    fb.FLICKER_VFLUTCNT.value = 2;";
+    let print = "printf(\"%d %d %.17g %.17g %d %d %d\\n\", (int)fb.DOSING_STATECUR.value, (int)fb.DOSING_COMMANDEN.value, fb.AMOUNT_VOUT.value, fb.DOSED.value, (int)fb.ERROR.value, (int)fb.LEVEL_VAHACT.value, (int)fb.FLICKER_VFLUTACT.value);";
+    if let Some(out) = st_runs(&st, "Pea", 0.1, 99, set, print) {
+        runs_alike(&out, "Structured Text");
     }
-    // (it went through Starting, Execute, Completing, Completed, Resetting and back to Idle)
-    assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![8, 16, 64, 32768, 65536, 131072]);
-    // (the amount above its limit and the flicker taken for flutter, each at some cycle; neither at others)
-    assert!(monitors.contains(&(1, 0)) && monitors.contains(&(0, 1)) && monitors.contains(&(0, 0)), "{monitors:?}");
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3381,8 +3398,9 @@ fn a_diagram_s_controller_is_exported_as_structured_text() {
     assert!(!st.contains("_Ts : LREAL :=") && st.contains("    pid_Ts : LREAL;\n"), "{st}");
     // (no conditional expression, no GALEC name left, each IF closed)
     let code = &st[st.find("*)").unwrap()..];
-    // (a failed call taken back at the next; a NaN in its Reals a failure)
-    assert!(code.contains("IF Error THEN\n") && code.contains("\n    pid_x := before_pid_x;\n") && code.contains("before_pid_x := pid_x;") && code.contains("(pid_I <> pid_I)"), "{st}");
+    // (a failed call taken back at the next, in what a call reads before it writes it: the PI's
+    // state of the cycle before, not the one each cycle sets first; a NaN in its Reals a failure)
+    assert!(code.contains("IF Error THEN\n") && code.contains("\n    previous_pid_x := before_previous_pid_x;\n") && code.contains("before_previous_pid_x := previous_pid_x;") && !code.contains("before_pid_x") && code.contains("(pid_I <> pid_I)"), "{st}");
     assert!(!code.contains('\'') && !code.contains("__") && !code.contains("IF TRUE THEN") && !code.contains("DINT_TO_LREAL(0)"), "{st}");
     assert_eq!(st.matches("IF ").count() - st.matches("ELSIF ").count() - st.matches("END_IF").count(), 0, "{st}");
     // (no branch without a statement: a PLC's IDE asks for one)

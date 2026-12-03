@@ -746,11 +746,15 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     let (ins, outs) = (fb_vars(st, fb, "VAR_INPUT"), fb_vars(st, fb, "VAR_OUTPUT"));
     let plant = |v: &Vec<(String, String)>| v.iter().filter(|(n, _)| !ours.contains(n) && n != "Error").cloned().collect::<Vec<_>>();
     let (pin, pout) = (plant(&ins), plant(&outs));
-    // (its instance's name clear of the blocks' and the plant's)
+    // (its instance's name clear of the blocks' and the plant's, numbered: IEC 61131-3 ends no name
+    // with an underscore)
     let taken: Vec<String> = lifted.iter().map(|l| l.inst.to_ascii_lowercase()).chain(pin.iter().chain(&pout).map(|(n, _)| n.to_ascii_lowercase())).collect();
     let mut ctl = "pea".to_string();
-    while taken.contains(&ctl.to_ascii_lowercase()) || ctl.eq_ignore_ascii_case(fb) {
-        ctl.push('_');
+    for k in 2.. {
+        if !taken.contains(&ctl) && !ctl.eq_ignore_ascii_case(fb) {
+            break;
+        }
+        ctl = format!("pea{k}");
     }
     let into = |ty: &str, x: String| match ty {
         "DWORD" | "BYTE" | "INT" => format!("{ty}_TO_DINT({x})"),

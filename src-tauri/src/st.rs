@@ -216,6 +216,8 @@ struct Printer<'a> {
     /// the temporary a function's result goes to where only its outputs are wanted (IEC 61131-3
     /// calls a function inside an expression only)
     called: Option<String>,
+    /// whether what it printed sets Error anywhere
+    fails: bool,
 }
 
 /// A helper's start: x's nearest whole number in $F (LINT: no overflow below 2^52, where every
@@ -415,6 +417,7 @@ impl Printer<'_> {
             ("real", 1) => format!("DINT_TO_LREAL({})", a[0]),
             // (a NaN or a value out of DINT's range: GALEC's error signal, where the scope has one)
             ("integer", 1) if self.error => {
+                self.fails = true;
                 let x = self.temp("r", "LREAL".into());
                 let ind = indent(depth);
                 pre.push(format!("{ind}{x} := {};\n{ind}IF NOT ({x} > -2147483649.0 AND {x} < 2147483648.0) THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", a[0]));
@@ -506,6 +509,7 @@ impl Printer<'_> {
                     }
                 };
                 if *signals {
+                    self.fails = true;
                     let failed = self.temp("failed", "BOOL".into());
                     binds.push(format!("Error => {failed}"));
                     format!("{ind}{c} := {st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", binds.join(", "))
@@ -566,7 +570,10 @@ impl Printer<'_> {
                 }
                 format!("{ind}FOR {it} := {a} TO {b}{by} DO\n{}{ind}END_FOR;\n", body?)
             }
-            Some("signal") => format!("{ind}Error := TRUE;\n{ind}RETURN;\n"),
+            Some("signal") => {
+                self.fails = true;
+                format!("{ind}Error := TRUE;\n{ind}RETURN;\n")
+            }
             k => return Err(format!("a statement of kind {k:?}")),
         };
         Ok(pre.concat() + &text)
@@ -593,6 +600,208 @@ impl Rollback {
             self.nan += &format!("IF {} THEN\n    Error := TRUE;\nEND_IF;\n", chunk.join(" OR "));
         }
     }
+}
+
+/// What a call of the block reads of it before writing it (GALEC names): Startup the first time,
+/// Recalibrate after it, then DoStep. And what it writes whole on every way through.
+fn carried(startup: &[V], recal: &[V], step: &[V]) -> (HashSet<String>, HashSet<String>) {
+    let mut read = HashSet::new();
+    let (mut a, mut b) = (HashSet::new(), HashSet::new());
+    let dead = (walk(startup, &mut a, &mut read), walk(recal, &mut b, &mut read));
+    let mut written = match dead {
+        (true, true) => return (read, HashSet::new()),
+        (true, false) => b,
+        (false, true) => a,
+        (false, false) => a.intersection(&b).cloned().collect(),
+    };
+    walk(step, &mut written, &mut read);
+    (read, written)
+}
+
+/// The block's variables named in `e` (an expression, a subscript) not in `written`, into `read`.
+fn reads(e: &V, written: &HashSet<String>, read: &mut HashSet<String>) {
+    match e {
+        V::Object(o) => {
+            if o.get("kind").and_then(V::as_str) == Some("state") {
+                if let Some(n) = o.get("value").and_then(|p| p.get(0)).and_then(|p| galec_name(&p["name"]).ok()).filter(|n| !written.contains(n)) {
+                    read.insert(n);
+                }
+            }
+            o.values().for_each(|v| reads(v, written, read));
+        }
+        V::Array(a) => a.iter().for_each(|v| reads(v, written, read)),
+        _ => {}
+    }
+}
+
+/// Through a statement list: what it reads of the block before writing it into `read`, what it
+/// writes whole on every way on into `written`. True where every way ends in an error signal.
+fn walk(list: &[V], written: &mut HashSet<String>, read: &mut HashSet<String>) -> bool {
+    // (a whole variable written; an element's subscripts read, the variable not written whole)
+    let write = |t: &V, written: &mut HashSet<String>, read: &mut HashSet<String>| {
+        if t["kind"] == "state" {
+            let part = &t["value"][0];
+            reads(&part["subscripts"], written, read);
+            if part["subscripts"].as_array().is_none_or(Vec::is_empty) {
+                written.extend(galec_name(&part["name"]).ok());
+            }
+        }
+    };
+    for w in list {
+        let (s, v) = (&w["node"], &w["node"]["value"]);
+        match s["kind"].as_str() {
+            Some("assignment") => {
+                reads(&v["value"], written, read);
+                write(&v["target"], written, read);
+            }
+            Some("multi_assignment" | "call") => {
+                reads(&if s["kind"] == "call" { v } else { &v["call"] }["arguments"], written, read);
+                for t in v["targets"].as_array().into_iter().flatten() {
+                    write(t, written, read);
+                }
+            }
+            Some("if") => {
+                let mut ways = vec![];
+                let mut always = false;
+                for b in v["branches"].as_array().into_iter().flatten() {
+                    reads(&b["condition"], written, read);
+                    let mut w = written.clone();
+                    if !walk(b["body"].as_array().map_or(&[], Vec::as_slice), &mut w, read) {
+                        ways.push(w);
+                    }
+                    // (a condition TRUE: no way past it)
+                    if b["condition"]["value"]["kind"] == "bool" && b["condition"]["value"]["value"] == true {
+                        always = true;
+                        break;
+                    }
+                }
+                if !always {
+                    let mut w = written.clone();
+                    if !walk(v["else_body"].as_array().map_or(&[], Vec::as_slice), &mut w, read) {
+                        ways.push(w);
+                    }
+                }
+                let Some(first) = ways.pop() else { return true };
+                *written = ways.iter().fold(first, |a, w| a.intersection(w).cloned().collect());
+            }
+            Some("for") => {
+                for x in [&v["start"], &v["stop"], &v["step"]] {
+                    reads(x, written, read);
+                }
+                walk(v["body"].as_array().map_or(&[], Vec::as_slice), &mut written.clone(), read);
+            }
+            Some("signal") => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether `e` may fail: an Integer converted from a Real (a NaN, beyond DINT's range).
+fn can_fail(e: &V) -> bool {
+    match e {
+        V::Object(o) => (o.get("kind").and_then(V::as_str) == Some("call") && o.get("value").is_some_and(|c| galec_name(&c["function"]).is_ok_and(|f| f == "integer"))) || o.values().any(can_fail),
+        V::Array(a) => a.iter().any(can_fail),
+        _ => false,
+    }
+}
+
+/// `list` without what writes a variable of the block that nothing reads after it, nor an IF or a
+/// loop left empty. `live`: what is read after it, on return what is read before it. What may fail
+/// stays.
+fn prune(list: &[V], live: &mut HashSet<String>) -> Vec<V> {
+    let none = HashSet::new();
+    let body = |v: &V| v.as_array().map_or(&[][..], Vec::as_slice).to_vec();
+    let mut out = vec![];
+    for w in list.iter().rev() {
+        let (s, v) = (&w["node"], &w["node"]["value"]);
+        let mut w = w.clone();
+        match s["kind"].as_str() {
+            Some("assignment") => {
+                let t = &v["target"];
+                if t["kind"] == "state" {
+                    let part = &t["value"][0];
+                    let name = galec_name(&part["name"]).ok();
+                    if name.as_ref().is_some_and(|n| !live.contains(n)) && !can_fail(v) {
+                        continue;
+                    }
+                    if part["subscripts"].as_array().is_none_or(Vec::is_empty) {
+                        name.map(|n| live.remove(&n));
+                    }
+                }
+                reads(&t["value"], &none, live);
+                reads(&v["value"], &none, live);
+            }
+            Some("multi_assignment" | "call") => {
+                for t in v["targets"].as_array().into_iter().flatten() {
+                    let part = &t["value"][0];
+                    if t["kind"] == "state" && part["subscripts"].as_array().is_none_or(Vec::is_empty) {
+                        galec_name(&part["name"]).ok().map(|n| live.remove(&n));
+                    }
+                }
+                for t in v["targets"].as_array().into_iter().flatten() {
+                    reads(&t["value"], &none, live);
+                }
+                reads(&if s["kind"] == "call" { v } else { &v["call"] }["arguments"], &none, live);
+            }
+            Some("if") => {
+                let after = std::mem::take(live);
+                let mut branches = vec![];
+                let mut always = false;
+                for b in v["branches"].as_array().into_iter().flatten() {
+                    let mut l = after.clone();
+                    let mut b = b.clone();
+                    b["body"] = V::Array(prune(&body(&b["body"]), &mut l));
+                    live.extend(l);
+                    reads(&b["condition"], &none, live);
+                    always = b["condition"]["value"]["kind"] == "bool" && b["condition"]["value"]["value"] == true;
+                    branches.push(b);
+                    if always {
+                        break;
+                    }
+                }
+                let mut l = after.clone();
+                let rest = if always { vec![] } else { prune(&body(&v["else_body"]), &mut l) };
+                if !always {
+                    live.extend(l);
+                }
+                if rest.is_empty() && branches.iter().all(|b| b["body"].as_array().is_some_and(Vec::is_empty)) && !can_fail(&v["branches"]) {
+                    *live = after;
+                    continue;
+                }
+                w["node"]["value"]["branches"] = V::Array(branches);
+                w["node"]["value"]["else_body"] = if rest.is_empty() { V::Null } else { V::Array(rest) };
+            }
+            Some("for") => {
+                // (what the body reads before writing it, at each turn: until no more)
+                let mut l = live.clone();
+                loop {
+                    let mut x = l.clone();
+                    prune(&body(&v["body"]), &mut x);
+                    let n = l.len();
+                    l.extend(x);
+                    if l.len() == n {
+                        break;
+                    }
+                }
+                let new = prune(&body(&v["body"]), &mut l.clone());
+                let bounds = [&v["start"], &v["stop"], &v["step"]];
+                if new.is_empty() && !bounds.iter().any(|b| can_fail(b)) {
+                    continue;
+                }
+                live.extend(l);
+                for x in bounds {
+                    reads(x, &none, live);
+                }
+                w["node"]["value"]["body"] = V::Array(new);
+            }
+            Some("signal") => live.clear(),
+            _ => {}
+        }
+        out.push(w);
+    }
+    out.reverse();
+    out
 }
 
 /// What every exported file says of itself (its lines a comment's, indented as the headers are):
@@ -655,7 +864,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let g = galec_name(&f["name"])?;
         let fu = &funcs[&g];
         let (st, names, signals) = (fu.st.clone(), fu.names.clone(), fu.signals);
-        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None };
+        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None, fails: false };
         let body = p.stmts(&f["statements"], 0)?;
         let mut text = format!("FUNCTION {st} : BOOL\n");
         // (an array input by reference, VAR_IN_OUT: not copied at each call, and matiec's C passes no
@@ -732,10 +941,23 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             None => true,
         }
     });
-    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true, called: None };
+    // (what writes what nothing reads after it left out: read after a call are its interface and
+    // what the next call, Recalibrate and DoStep, reads before it writes it)
+    let slice = |m: &str| block[m]["statements"].as_array().map_or(&[][..], Vec::as_slice);
+    let (mut live, _) = carried(slice("recalibrate"), slice("recalibrate"), slice("do_step"));
+    live.extend(iface.iter().filter_map(|e| galec_name(&e["decl"]["name"]).ok()));
+    let step = prune(slice("do_step"), &mut live);
+    let (recal, startup) = (prune(slice("recalibrate"), &mut live.clone()), prune(&startup, &mut live));
+    let (read, written) = carried(&startup, &recal, &step);
+    let mut used = HashSet::new();
+    for list in [&startup, &recal, &step] {
+        list.iter().for_each(|s| reads(s, &HashSet::new(), &mut used));
+    }
+    let protected: Vec<V> = protected.into_iter().filter(|e| galec_name(&e["decl"]["name"]).is_ok_and(|g| used.contains(&g))).collect();
+    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true, called: None, fails: false };
     let start = p.stmts(&V::Array(startup), 1)?;
-    let recal = p.stmts(&block["recalibrate"]["statements"], 1)?;
-    let step = p.stmts(&block["do_step"]["statements"], 0)?;
+    let recal = p.stmts(&V::Array(recal), 1)?;
+    let step = p.stmts(&V::Array(step), 0)?;
     let decl = |e: &V, p: &Printer, init: Option<&V>| -> R<String> {
         let n = p.names.get(&galec_name(&e["decl"]["name"])?)?;
         let t = decl_type(&e["decl"])?;
@@ -762,23 +984,18 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         vars += &decl(e, &p, None)?;
     }
     // a failed call (an error signal, a NaN): Error, and the next call starts from the state
-    // before it, as GALEC's methods are taken back on a fault (the C's at once)
-    // ponytail: every protected array copied each call (a DeadTime of 6000 cycles: 48 kB a copy);
-    // only what DoStep sets, if a PLC's cycle budget asks for it
+    // before it, as GALEC's methods are taken back on a fault (the C's at once). Kept at each call
+    // what the next may see of it: what a call reads before it writes it, an output a call does not
+    // write on every way; nothing where nothing sets Error
     let mut rollback = Rollback::default();
-    // (Initialized too: a failed first call's Startup runs again)
-    let b = p.names.fresh(&format!("before_{initialized}"));
-    vars += &format!("    {b} : BOOL;\n");
-    rollback.restore_lines += &format!("    {initialized} := {b};\n");
-    rollback.keep += &format!("{b} := {initialized};\n");
-    let mut ks: Vec<String> = vec![];
+    let (mut ks, mut kept): (Vec<String>, Vec<(String, String)>) = (vec![], vec![]);
     for e in protected.iter().chain(iface.iter().filter(|e| e["kind"]["kind"] == "output")) {
-        let n = p.names.get(&galec_name(&e["decl"]["name"])?)?;
+        let g = galec_name(&e["decl"]["name"])?;
+        let n = p.names.get(&g)?;
         let t = decl_type(&e["decl"])?;
-        let b = p.names.fresh(&format!("before_{n}"));
-        vars += &format!("    {b} : {t};\n");
-        rollback.restore_lines += &format!("    {n} := {b};\n");
-        rollback.keep += &format!("{b} := {n};\n");
+        if read.contains(&g) || (e["kind"]["kind"] == "output" && !written.contains(&g)) {
+            kept.push((n.clone(), t.clone()));
+        }
         // (a NaN in a Real: x <> x; an array's element by element, a loop a dimension)
         if t == "LREAL" {
             rollback.nan_terms.push(format!("({n} <> {n})"));
@@ -794,6 +1011,15 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
                 s = format!("{0}FOR {k} := 1 TO {m} DO\n{s}{0}END_FOR;\n", indent(j));
             }
             rollback.nan += &s;
+        }
+    }
+    if p.fails || !rollback.nan_terms.is_empty() || !rollback.nan.is_empty() {
+        // (Initialized too: a failed first call's Startup runs again)
+        for (n, t) in std::iter::once((initialized.clone(), "BOOL".to_string())).chain(kept) {
+            let b = p.names.fresh(&format!("before_{n}"));
+            vars += &format!("    {b} : {t};\n");
+            rollback.restore_lines += &format!("    {n} := {b};\n");
+            rollback.keep += &format!("{b} := {n};\n");
         }
     }
     rollback.finish();
