@@ -73,6 +73,14 @@ jobs:
       - run: pnpm exec tsc --noEmit
       - run: pnpm check
       # (the MCU blocks' tests run MicroPython's official builds for the Pico 2 and the Pico 2 W)
+      # (the exported Structured Text compiled by an independent IEC 61131-3 compiler, matiec's iec2c,
+      # at the revision LoLa pins: a test does it where FABELICA_IEC2C is set)
+      - name: matiec (Linux, for the Structured Text's check)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y flex bison autoconf automake
+          scripts/matiec.sh "$HOME/matiec"
+          echo "FABELICA_IEC2C=$HOME/matiec" >> "$GITHUB_ENV"
       - name: MicroPython for the MCU blocks' tests (Linux)
         if: runner.os == 'Linux'
         run: |

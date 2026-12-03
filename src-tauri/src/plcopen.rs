@@ -101,7 +101,39 @@ fn pous(st: &str) -> R<Vec<Pou>> {
     Ok(out)
 }
 
-/// The Structured Text's structures, `TYPE name :` `STRUCT` its fields `END_STRUCT` `END_TYPE` (a PEA's
+/// `st` with its named array types (`TYPE name : ARRAY[…] OF …;` `END_TYPE`, as st.rs writes them)
+/// written where they are used, their declarations left out: PLCopen gives each variable its array
+/// type itself.
+fn arrays_inline(st: &str) -> String {
+    let mut aliases: Vec<(String, String)> = vec![];
+    let mut kept: Vec<&str> = vec![];
+    let mut lines = st.lines().peekable();
+    while let Some(l) = lines.next() {
+        let alias = l.strip_prefix("TYPE ").and_then(|r| r.strip_suffix(';')).and_then(|r| r.split_once(" : ")).filter(|(_, t)| t.starts_with("ARRAY["));
+        match alias {
+            Some((n, t)) if lines.peek() == Some(&"END_TYPE") => {
+                aliases.push((n.to_string(), t.to_string()));
+                lines.next();
+                if lines.peek() == Some(&"") {
+                    lines.next();
+                }
+            }
+            _ => kept.push(l),
+        }
+    }
+    if aliases.is_empty() {
+        return st.to_string();
+    }
+    let mut out = kept.join("\n") + if st.ends_with('\n') { "\n" } else { "" };
+    // (the longest names first: `…_BOOL_12` before `…_BOOL_1`, its start)
+    aliases.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+    for (n, t) in aliases {
+        out = out.replace(&format!(" : {n}"), &format!(" : {t}"));
+    }
+    out
+}
+
+/// The Structured Text's structures, `TYPE name :` `STRUCT` its fields `END_STRUCT;` `END_TYPE` (a PEA's
 /// blocks' on the PLC): (name, its fields with their types).
 fn structs(st: &str) -> Vec<(String, Vec<(String, String)>)> {
     let mut out: Vec<(String, Vec<(String, String)>)> = vec![];
@@ -258,6 +290,7 @@ fn example(fb: &Pou, name: &str, units: &[String]) -> (Pou, Vec<[String; 3]>, St
 /// The Structured Text export `st` of the diagram `name` (a cycle of `cycle` seconds) as a PLCopen
 /// XML project, and the notes that go with it.
 pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, String)> {
+    let st = &arrays_inline(st);
     let mut all = pous(st)?;
     let k = all.iter().rposition(|p| p.kind == "functionBlock").unwrap();
     let functions = all.len() - 1;

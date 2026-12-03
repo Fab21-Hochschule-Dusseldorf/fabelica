@@ -2927,6 +2927,95 @@ fn a_sequence_runs_as_a_plc_cycle_does() {
     }
 }
 
+/// The Structured Text fabelica exports is IEC 61131-3 as an independent compiler takes it: matiec's
+/// iec2c (scripts/matiec.sh; FABELICA_IEC2C its folder, else the test says so and passes) compiles
+/// what controllers, logic, a model predictive controller, a sequence and a PEA with its frame export
+/// to. Only literals beyond REAL's range are written otherwise for it (exact products of powers of
+/// two): iec2c checks an LREAL literal against REAL's range, the standard does not.
+#[test]
+fn exported_structured_text_compiles_in_iec2c() {
+    let Some(iec) = std::env::var_os("FABELICA_IEC2C").map(std::path::PathBuf::from) else {
+        eprintln!("FABELICA_IEC2C unset: the Structured Text not compiled by iec2c (scripts/matiec.sh builds it)");
+        return;
+    };
+    // (the rewrite exact: LREAL's least normal number is its product again; a literal in range kept)
+    let w = in_real_range("x >= 2.2250738585072014E-308 AND y < 1.0E300 AND z > 0.25;");
+    let product = |p: &str| p.trim_matches(['(', ')']).split(" * ").map(|f| f.parse::<f64>().unwrap()).product::<f64>();
+    let parts: Vec<&str> = w.split(['(', ')']).collect();
+    assert!(product(parts[1]) == f64::MIN_POSITIVE && product(parts[3]) == 1.0E300 && w.ends_with("z > 0.25;"), "{w}");
+    let dir = std::env::temp_dir().join(format!("fabelica-iec2c-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let lib = MoLib::for_dir(None, &[]);
+    let example = |n: &str| EXAMPLES.iter().find(|e| e.0 == n).unwrap().1;
+    let mut models: Vec<(String, String, f64)> = vec![
+        ("PidCtl".into(), format!("model PidCtl\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Automation.Control.PIDController pid(Kp = 2, Tn = 30, Tv = 5) {pl};\nequation\n  connect(SP, pid.SP);\n  connect(PV, pid.PV);\n  connect(pid.Y, Y);\nend PidCtl;\n"), 0.1),
+        ("AlarmCtl".into(), format!("model AlarmCtl\n  Fabelica.Interfaces.RealInput level {pl};\n  Fabelica.Interfaces.BooleanInput reset {pl};\n  Fabelica.Interfaces.BooleanOutput alarm {pl};\n  Fabelica.Automation.Logic.LimitSwitch high(UpperLimit = 1.8, Hysteresis = 0.05, UseLowerLimit = false) {pl};\n  Fabelica.Automation.Logic.OnDelay late(T = 2) {pl};\n  Fabelica.Automation.Logic.Latch held {pl};\nequation\n  connect(level, high.U);\n  connect(high.Above, late.U);\n  connect(late.Y, held.Set);\n  connect(reset, held.Reset);\n  connect(held.Q, alarm);\nend AlarmCtl;\n"), 0.1),
+        ("TankController".into(), format!("model TankController\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Automation.Predictive.MPC mpc(YMax = 1.75) {pl};\nequation\n  connect(SP, mpc.SP);\n  connect(PV, mpc.PV);\n  connect(mpc.Y, Y);\nend TankController;\n"), 2.0),
+    ];
+    // (a part of a sequence with branches; a PEA's logic, which exports with its frame)
+    let branches: Vec<String> = ["t2", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6"].map(String::from).into();
+    models.push(("Branches".into(), subsystem(example("BatchBranches"), &branches, "Branches", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.1));
+    let pea: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
+    models.push(("DosingCtl".into(), subsystem(example("DosingPEA"), &pea, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.5));
+    for (name, text, cycle) in &models {
+        std::fs::write(dir.join(format!("{name}.mo")), text).unwrap();
+        let st = export_code(text, Some(&dir), &[], CodeTarget::St, *cycle, &dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let file = dir.join(format!("{name}.iec.st"));
+        std::fs::write(&file, in_real_range(&std::fs::read_to_string(&st[0]).unwrap())).unwrap();
+        let out = dir.join(format!("{name}.c"));
+        std::fs::create_dir_all(&out).unwrap();
+        let r = std::process::Command::new(iec.join("iec2c")).arg("-I").arg(iec.join("lib")).arg("-T").arg(&out).arg(&file).output().unwrap();
+        assert!(r.status.success(), "{name}: iec2c refuses it:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `st` with each real literal beyond REAL's range written as an exact product of powers of two
+/// within it (`2.2250738585072014E-308`, LREAL's least normal number: 0.5 times 2^-100 ten times
+/// times 2^-21), for a compiler that checks LREAL literals against REAL's range.
+fn in_real_range(st: &str) -> String {
+    let b = st.as_bytes();
+    let (mut out, mut k) = (String::new(), 0);
+    while k < b.len() {
+        let after_name = k > 0 && (b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_' || b[k - 1] == b'#' || b[k - 1] == b'.');
+        if !b[k].is_ascii_digit() || after_name {
+            out.push(b[k] as char);
+            k += 1;
+            continue;
+        }
+        let s = k;
+        while k < b.len() && (b[k].is_ascii_digit() || b[k] == b'.') {
+            k += 1;
+        }
+        if k < b.len() && (b[k] == b'E' || b[k] == b'e') && b.get(k + 1).is_some_and(|c| c.is_ascii_digit() || *c == b'-' || *c == b'+') {
+            k += 2;
+            while k < b.len() && b[k].is_ascii_digit() {
+                k += 1;
+            }
+        }
+        let lit = &st[s..k];
+        match lit.parse::<f64>() {
+            Ok(v) if lit.contains(['.', 'E', 'e']) && v != 0.0 && !(1e-37..=1e37).contains(&v) => {
+                let e = v.log2().floor() as i32;
+                let mut factors = vec![format!("{:?}", v / 2f64.powi(e))];
+                let mut rest = e;
+                while rest.abs() > 100 {
+                    let step = 100 * rest.signum();
+                    factors.push(format!("{:?}", 2f64.powi(step)));
+                    rest -= step;
+                }
+                factors.push(format!("{:?}", 2f64.powi(rest)));
+                out += &format!("({})", factors.join(" * ").replace('e', "E"));
+            }
+            _ => out += lit,
+        }
+    }
+    out
+}
+
 /// A sequence exported as C runs as fabelica runs it, cycle by cycle; as Structured Text and as
 /// PLCopen XML at another cycle too: its blocks' Ts the export's cycle. (The C part not without a
 /// C compiler.)
@@ -2943,6 +3032,10 @@ fn a_sequence_exported_runs_as_its_run_does() {
     assert!(std::fs::read_to_string(&st[0]).unwrap().contains("FUNCTION_BLOCK SeqCtl\n"));
     let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.2, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     assert!(xml[0].ends_with("SeqCtl.xml"), "{xml:?}");
+    // (the Structured Text's named array types written into the XML's variables again, none left by name)
+    let st_text = std::fs::read_to_string(&st[0]).unwrap();
+    let xml_text = std::fs::read_to_string(&xml[0]).unwrap();
+    assert!(st_text.contains("TYPE SeqCtl_ARRAY_BOOL_") && !xml_text.contains("_ARRAY_") && xml_text.contains("<array><dimension lower=\"1\""), "{st_text}");
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         return;
     }
@@ -3095,8 +3188,9 @@ end FillCtl;
     assert!(export_code(&named, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("named")).unwrap_err().contains("its Ts is `2*0.05`"));
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
-    for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n    CommandOp : DWORD;\n    CommandExt : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n    VExt : REAL;\n", "    VUnit : INT;\n",
-        "{attribute 'symbol' := 'readwrite'}\nPROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90, VTHLim := 85, VTLLim := 15, VWLLim := 10, VALLim := 5);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+    // (a structure's fields by their names: matiec finds an initial value's field by a binary search)
+    for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n", "    CommandExt : DWORD;\n    CommandInt : DWORD;\n    CommandOp : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n", "    VExt : REAL;\n", "    VUnit : INT;\n",
+        "{attribute 'symbol' := 'readwrite'}\nPROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90.0, VTHLim := 85.0, VTLLim := 15.0, VWLLim := 10.0, VALLim := 5.0);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
         "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",
@@ -3107,7 +3201,7 @@ end FillCtl;
     assert!(!st.contains("Filling.StateCur := 0") && st.contains("    Fill.CommandInfo := DINT_TO_DWORD(pea.Fill_CommandInfo);\n"), "{st}");
     let xml = export_code(&ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     let (notes, xml) = (std::fs::read_to_string(&xml[1]).unwrap(), std::fs::read_to_string(&xml[0]).unwrap());
-    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">",
+    for want in ["<dataType name=\"MTP_ServiceControl\">\n        <baseType>\n          <struct>\n            <variable name=\"", "<variable name=\"CommandOp\">\n              <type><DWORD/></type>", "<type><BYTE/></type>", "<pou name=\"FillCtl_PEA\" pouType=\"program\">", "<type><derived name=\"MTP_AnaServParam\"/></type>", "<initialValue><structValue><value member=\"VAHLim\"><simpleValue value=\"1.9\"/></value><value member=\"VWHLim\">",
         "          </localVars>\n          <addData>\n            <data name=\"http://www.3s-software.com/plcopenxml/attributes\" handleUnknown=\"implementation\">\n              <Attributes>\n                <Attribute Name=\"symbol\" Value=\"readwrite\" />\n              </Attributes>\n            </data>\n          </addData>\n        </interface>"] {
         assert!(xml.contains(want), "{want:?} in\n{xml}");
     }

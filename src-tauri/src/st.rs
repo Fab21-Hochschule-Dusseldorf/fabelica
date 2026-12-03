@@ -195,6 +195,9 @@ struct Printer<'a> {
     temps: Vec<(String, String)>,
     /// whether the scope has its Error (the block; a function of error signals)
     error: bool,
+    /// the temporary a function's result goes to where only its outputs are wanted (IEC 61131-3
+    /// calls a function inside an expression only)
+    called: Option<String>,
 }
 
 /// A helper's start: x's nearest whole number in $F (LINT: no overflow below 2^52, where every
@@ -476,12 +479,20 @@ impl Printer<'_> {
                     let r = self.reference(t, &mut pre, depth)?;
                     binds.push(format!("{} => {r}", names.get(p)?));
                 }
+                let c = match self.called.clone() {
+                    Some(c) => c,
+                    None => {
+                        let c = self.temp("called", "BOOL".into());
+                        self.called = Some(c.clone());
+                        c
+                    }
+                };
                 if *signals {
                     let failed = self.temp("failed", "BOOL".into());
                     binds.push(format!("Error => {failed}"));
-                    format!("{ind}{st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n", binds.join(", "))
                 } else {
-                    format!("{ind}{st}({});\n", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n", binds.join(", "))
                 }
             }
             // (an IF TRUE alone: its body)
@@ -626,7 +637,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let g = galec_name(&f["name"])?;
         let fu = &funcs[&g];
         let (st, names, signals) = (fu.st.clone(), fu.names.clone(), fu.signals);
-        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals };
+        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None };
         let body = p.stmts(&f["statements"], 0)?;
         let mut text = format!("FUNCTION {st} : BOOL\nVAR_INPUT\n");
         let (mut outs, mut ins) = (String::new(), String::new());
@@ -697,7 +708,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             None => true,
         }
     });
-    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true };
+    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true, called: None };
     let start = p.stmts(&V::Array(startup), 1)?;
     let recal = p.stmts(&block["recalibrate"]["statements"], 1)?;
     let step = p.stmts(&block["do_step"]["statements"], 0)?;
@@ -788,7 +799,39 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
     // (Recalibrate after the first call: where it has statements, as ST takes no empty branch)
     let recal = if recal.is_empty() { String::new() } else { format!("ELSE\n{recal}") };
     text += &format!("{}Error := FALSE;\n{}IF NOT {initialized} THEN\n{start}    {initialized} := TRUE;\n{recal}END_IF;\n{step}{}END_FUNCTION_BLOCK\n", rollback.restore, rollback.keep, rollback.nan);
-    Ok(text)
+    Ok(named_arrays(&text, &fb))
+}
+
+/// `st` with each array type declared once by a name of its own (`<fb>_ARRAY_LREAL_2x3`), each in a
+/// TYPE of its own before its first unit: IEC 61131-3 gives each anonymous `ARRAY[…] OF …` a type of its own,
+/// so a strict compiler refuses one passed to a function's parameter of the same spelling.
+fn named_arrays(st: &str, fb: &str) -> String {
+    let mut types: Vec<(String, String)> = vec![];
+    let mut out = String::new();
+    let mut rest = st;
+    while let Some(k) = rest.find("ARRAY[") {
+        let Some(len) = rest[k..].find("] OF ").map(|e| e + 5) else { break };
+        let base: String = rest[k + len..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let ty = &rest[k..k + len + base.len()];
+        let dims: Vec<String> = rest[k + 6..k + len - 5].split(", ").map(|d| d.strip_prefix("1..").map_or_else(|| d.replace("..", "to"), String::from)).collect();
+        let name = format!("{fb}_ARRAY_{base}_{}", dims.join("x"));
+        if !types.iter().any(|t| t.0 == name) {
+            types.push((name.clone(), ty.to_string()));
+        }
+        out += &rest[..k];
+        out += &name;
+        rest = &rest[k + len + base.len()..];
+    }
+    out += rest;
+    if types.is_empty() {
+        return out;
+    }
+    // (each a TYPE of its own, as an IDE keeps a data type: one object each)
+    let block: String = types.iter().map(|(n, t)| format!("TYPE {n} : {t};\nEND_TYPE\n\n")).collect();
+    // (after the header's comment, before the first unit)
+    let at = out.find("*)\n\n").map_or(0, |k| k + 4);
+    out.insert_str(at, &block);
+    out
 }
 
 #[cfg(test)]

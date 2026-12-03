@@ -94,6 +94,7 @@ One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named
 - **Its parameters** are inputs with their defaults. Set them in the call or before it; changed while it runs, what depends on them follows. A sampled block's Ts is not among them: it is the cycle, fixed in the code.
 - **Error** is 1 for a cycle that failed (a NaN, an index out of range, a number beyond DINT's range). Its outputs are not to be trusted, and the next call starts from the state before it.
 - A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
+- **Its array types** have names of their own (`Model_ARRAY_LREAL_3`), each a TYPE at its head, which goes into a data type (DUT) of the PLC's project: the standard makes each anonymous `ARRAY[…] OF …` a type of its own, which a strict compiler will not pass to a function's parameter.
 
 Paste it into a POU of your PLC's programming environment, or import it where the environment takes Structured Text files.
 
@@ -128,4 +129,4 @@ The device configuration is not in the file: the PLC, its fieldbus, the modules 
 
 ## How it is made
 
-fabelica translates the diagram with rumoca into eFMI's **GALEC** algorithm code: a block with its methods Startup, Recalibrate and DoStep, no recursion, no dynamic memory, every loop bounded. The C is rumoca's own from it; the Structured Text is fabelica's, and the PLCopen XML is that Structured Text unit by unit. fabelica's tests compile the C, drive it and the diagram's run with the same inputs and compare their outputs cycle by cycle: of Fabelica's sampled blocks, and of a controller of the MSL's continuous blocks, discretized.
+fabelica translates the diagram with rumoca into eFMI's **GALEC** algorithm code: a block with its methods Startup, Recalibrate and DoStep, no recursion, no dynamic memory, every loop bounded. The C is rumoca's own from it; the Structured Text is fabelica's, and the PLCopen XML is that Structured Text unit by unit. fabelica's tests compile the C, drive it and the diagram's run with the same inputs and compare their outputs cycle by cycle: of Fabelica's sampled blocks, and of a controller of the MSL's continuous blocks, discretized. The Structured Text of controllers, logic, a model predictive controller, a sequence and a PEA with its frame is compiled by an independent IEC 61131-3 compiler, matiec's iec2c, in each build of the repository's workflow.

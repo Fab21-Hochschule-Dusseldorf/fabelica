@@ -732,10 +732,14 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
             continue;
         }
         out += &format!("TYPE {s} :\nSTRUCT\n");
-        for a in l.block.attrs {
+        // (its fields by their names, as ST compares them, case aside: matiec finds an initial
+        // value's field (`(VWHLim := 1.7)`) by a binary search over the fields as declared)
+        let mut attrs: Vec<&Attr> = l.block.attrs.iter().collect();
+        attrs.sort_by_key(|a| a.name.to_uppercase());
+        for a in attrs {
             out += &format!("    {} : {};\n", a.name, a.ty);
         }
-        out += "END_STRUCT\nEND_TYPE\n\n";
+        out += "END_STRUCT;\nEND_TYPE\n\n";
         made.push(s);
     }
     let ours: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().map(|a| l.signal(a))).collect();
@@ -763,7 +767,9 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     out += &format!("{{attribute 'symbol' := 'readwrite'}}\nPROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
     for l in &lifted {
         // (what the POL may change, at its start until it does: the structure's initial value)
-        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else { v.clone() })).collect();
+        // (a REAL's whole number with its point: a strict compiler takes no integer literal for it there)
+        let real = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "REAL");
+        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else if real(a) && v.parse::<f64>().is_ok() && !v.contains(['.', 'e', 'E']) { format!("{v}.0") } else { v.clone() })).collect();
         let init = if init.is_empty() { String::new() } else { format!(" := ({})", init.join(", ")) };
         out += &format!("    {} : {}{init};\n", l.inst, struct_name(l.block));
     }
