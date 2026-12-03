@@ -2428,6 +2428,36 @@ fn exported_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An MPC (its own tank model, its search for the best moves) exported as Structured Text runs as
+/// fabelica runs it, cycle by cycle, through iec2c's C: its search starts from the MSL's inf, LREAL's
+/// largest number. (Not without FABELICA_IEC2C.)
+#[test]
+fn an_mpc_exported_as_structured_text_runs_as_its_run_does() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let ctl = format!("model Tc\n  Fabelica.Interfaces.RealInput SP {pl};\n  Fabelica.Interfaces.RealInput PV {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Automation.Predictive.MPC mpc(YMax = 1.75) {pl};\nequation\n  connect(SP, mpc.SP);\n  connect(PV, mpc.PV);\n  connect(mpc.Y, Y);\nend Tc;\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-mpc-st-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Tc.mo"), &ctl).unwrap();
+    let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 2.0, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("EXPT(2.0, 1023)"), "inf as LREAL's largest");
+    let Some(out) = st_runs(&st, "Tc", 2.0, 40, "fb.SP.value = 1.5;\n    fb.PV.value = 1.2 + 0.3*sin(0.05*t);", "printf(\"%.17g %d\\n\", fb.Y.value, (int)fb.ERROR.value);") else { return };
+    let run = "model Run\n  Tc ctl;\nequation\n  ctl.SP = 1.5;\n  ctl.PV = 1.2 + 0.3*sin(0.05*time);\n  annotation(experiment(StopTime = 80, Interval = 1));\nend Run;\n";
+    let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("ctl.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let (mut worst, mut span) = (0.0f64, (f64::MAX, f64::MIN));
+    for (k, l) in out.lines().enumerate() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let want = y[t.iter().position(|x| *x >= k as f64 * 2.0 + 1.0 - 1e-9).unwrap()];
+        assert_eq!(v[1], 0.0, "cycle {k}: an error");
+        worst = worst.max((v[0] - want).abs());
+        span = (span.0.min(want), span.1.max(want));
+    }
+    assert!(worst < 1e-6 * (span.1 - span.0) && span.1 > span.0, "Y {worst} off its run's, which moved over {span:?}\n{out}");
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A LinearMPC of two states exported: as C it runs as fabelica runs it, cycle by cycle (its
 /// observer's covariance in floats too); as Structured Text and as PLCopen XML its functions
 /// are there. (The C part not without a C compiler.)

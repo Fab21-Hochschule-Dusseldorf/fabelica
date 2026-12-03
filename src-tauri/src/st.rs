@@ -133,7 +133,7 @@ fn value_type(e: &V) -> R<String> {
 }
 
 /// A real literal as ST writes one: always with its point (`1.0`, `1.0E-6`).
-fn real(v: f64) -> R<String> {
+pub(crate) fn real(v: f64) -> R<String> {
     if !v.is_finite() {
         return Err(format!("the value {v}"));
     }
@@ -153,8 +153,14 @@ fn real_expr(v: f64) -> R<String> {
     if v == 0.0 || !v.is_finite() || (1e-37..=1e37).contains(&v.abs()) {
         return real(v);
     }
+    // (LREAL's largest, as the MSL's inf: times EXPT(2.0, 1023), which matiec does not fold. It
+    // reads a folded number again from its 15 digits, which are beyond LREAL's range there.)
+    if format!("{:.14e}", v.abs()).parse::<f64>().is_ok_and(f64::is_infinite) {
+        return Ok(format!("({} * EXPT(2.0, 1023))", real(v / 2f64.powi(1023))?));
+    }
     let e = v.abs().log2().floor() as i32;
-    let mut factors = vec![real(v / 2f64.powi(e))?];
+    // (scaled in two halves: 2^-1074, a subnormal's, is no f64, nor 2^1074)
+    let mut factors = vec![real(v * 2f64.powi(-e / 2) * 2f64.powi(-e - -e / 2))?];
     let mut rest = e;
     while rest.abs() > 100 {
         factors.push(real(2f64.powi(100 * rest.signum()))?);
@@ -1138,7 +1144,10 @@ fn starts(startup: &[V], protected: &HashSet<String>) -> (Vec<V>, HashMap<String
         if s["kind"] == "assignment" {
             let (t, x) = (&v["target"], &v["value"]);
             if let Some(n) = whole(t).and_then(|k| k.strip_prefix("s:").map(String::from)).filter(|n| protected.contains(n) && !named.contains(n)) {
-                if matches!(x["kind"].as_str(), Some("bool" | "integer" | "real")) && t["scalar"]["kind"] == x["scalar"]["kind"] && t["extents"].as_array().is_none_or(Vec::is_empty) {
+                // (a Real beyond REAL's range stays in Startup, where it is written as a product: a
+                // declaration takes none, and matiec no such literal)
+                let printable = x["value"].as_f64().is_none_or(|v| x["kind"] != "real" || real_expr(v).is_ok_and(|s| !s.starts_with('(')));
+                if matches!(x["kind"].as_str(), Some("bool" | "integer" | "real")) && printable && t["scalar"]["kind"] == x["scalar"]["kind"] && t["extents"].as_array().is_none_or(Vec::is_empty) {
                     starts.insert(n, x.clone());
                     continue;
                 }
@@ -1191,8 +1200,9 @@ fn coalesce(list: &[V], uses: &HashMap<String, usize>) -> Vec<V> {
                             p["value"]["target"] = x.clone();
                             continue;
                         }
-                        let x_key = var_of(x).map(|(k, _)| k);
-                        if p["kind"] == "multi_assignment" && !p["value"]["targets"].as_array().into_iter().flatten().any(|o| var_of(o).map(|(k, _)| k) == x_key) {
+                        // (not where x, or its index, is another of the call's results: the call's
+                        // bindings would take the index before the call)
+                        if p["kind"] == "multi_assignment" && !p["value"]["targets"].as_array().into_iter().flatten().any(|o| var_of(o).is_some_and(|(k, _)| names(x, &k))) {
                             if let Some(o) = p["value"]["targets"].as_array_mut().into_iter().flatten().find(|o| whole(o).as_ref() == Some(&k)) {
                                 *o = x.clone();
                                 continue;
@@ -1399,44 +1409,42 @@ fn inline(list: &[V], defs: &HashMap<String, V>, decls: &mut Vec<(String, V)>, n
         let ext: Vec<V> = d["dimensions"].as_array().into_iter().flatten().map(|x| x["value"]["value"].clone()).collect();
         serde_json::json!({ "rank": ext.len(), "extents": ext, "scalar": d["ty"]["value"], "kind": "local", "value": { "name": { "kind": "quoted", "value": [name] }, "subscripts": [] } })
     };
-    // (a function's local, read or written, as what it stands for; its subscripts after that's)
-    fn rename(x: &mut V, map: &HashMap<String, V>) {
+    // (a function's name, read or written, as what it stands for (`map`: its inputs, outputs and
+    // locals), its own subscripts after that one's; a loop's iterator, within its loop only, the
+    // local `{tag}.i`. What it stands for is the caller's: not renamed again.)
+    fn rename(x: &mut V, map: &HashMap<String, V>, tag: &str) {
         if x["kind"] == "local" && x["value"].is_object() {
             if let Some(to) = galec_name(&x["value"]["name"]).ok().and_then(|g| map.get(&g)) {
-                let subs = x["value"]["subscripts"].as_array().cloned().unwrap_or_default();
+                let mut subs = x["value"]["subscripts"].clone();
+                rename(&mut subs, map, tag);
                 let mut to = to.clone();
                 let part = if to["kind"] == "state" { &mut to["value"][0] } else { &mut to["value"] };
                 let mut s = part["subscripts"].as_array().cloned().unwrap_or_default();
-                s.extend(subs);
+                s.extend(subs.as_array().cloned().unwrap_or_default());
                 part["subscripts"] = V::Array(s);
                 for k in ["rank", "extents", "scalar"] {
                     to[k] = x[k].clone();
                 }
                 *x = to;
+                return;
             }
         }
-        if let V::Object(o) = x {
-            if o.get("kind").and_then(V::as_str) == Some("for") {
-                if let Some(to) = o["value"]["iterator"].as_object().and(galec_name(&o["value"]["iterator"]).ok()).and_then(|g| map.get(&g)) {
-                    o.get_mut("value").unwrap()["iterator"] = to["value"]["name"].clone();
+        if x["kind"] == "for" {
+            if let Ok(g) = galec_name(&x["value"]["iterator"]) {
+                let name = format!("{tag}.{g}");
+                for k in ["start", "stop", "step"] {
+                    rename(&mut x["value"][k], map, tag);
                 }
+                let mut inner = map.clone();
+                inner.insert(g, serde_json::json!({ "kind": "local", "value": { "name": { "kind": "quoted", "value": [name] }, "subscripts": [] } }));
+                x["value"]["iterator"] = serde_json::json!({ "kind": "quoted", "value": [name] });
+                rename(&mut x["value"]["body"], &inner, tag);
+                return;
             }
         }
         match x {
-            V::Object(o) => o.values_mut().for_each(|v| rename(v, map)),
-            V::Array(a) => a.iter_mut().for_each(|v| rename(v, map)),
-            _ => {}
-        }
-    }
-    fn iterators(e: &V, out: &mut Vec<String>) {
-        match e {
-            V::Object(o) => {
-                if o.get("kind").and_then(V::as_str) == Some("for") {
-                    out.extend(galec_name(&o["value"]["iterator"]).ok());
-                }
-                o.values().for_each(|v| iterators(v, out));
-            }
-            V::Array(a) => a.iter().for_each(|v| iterators(v, out)),
+            V::Object(o) => o.values_mut().for_each(|v| rename(v, map, tag)),
+            V::Array(a) => a.iter_mut().for_each(|v| rename(v, map, tag)),
             _ => {}
         }
     }
@@ -1495,13 +1503,8 @@ fn inline(list: &[V], defs: &HashMap<String, V>, decls: &mut Vec<(String, V)>, n
                         let r = fresh(&g, l, decls);
                         map.insert(g, r);
                     }
-                    let mut its = vec![];
-                    iterators(&f["statements"], &mut its);
-                    for g in its {
-                        map.insert(g.clone(), serde_json::json!({ "kind": "local", "value": { "name": { "kind": "quoted", "value": [format!("{tag}.{g}")] }, "subscripts": [] } }));
-                    }
                     let mut stmts = f["statements"].clone();
-                    rename(&mut stmts, &map);
+                    rename(&mut stmts, &map, &tag);
                     body.extend(unroll(stmts.as_array().map_or(&[][..], Vec::as_slice)));
                     let targets = if kind == "call" { vec![] } else { s["value"]["targets"].as_array().cloned().unwrap_or_default() };
                     for (t, r) in targets.iter().zip(&results) {
@@ -2094,6 +2097,65 @@ mod tests {
         assert!(func.contains("    i : DINT;\n") && func.contains("    i2 : DINT;\n") && func.contains("FOR i2 := 1 TO 3 DO\n    y := (y + i2);") && func.contains("y := i;"), "{func}");
     }
 
+    /// A small function in place keeps its names apart from its caller's: its input i beside its
+    /// loop over i, called in the block's own loop over i with u[i]. o[k] is u[k] + 1 + 2 + 3.
+    #[test]
+    fn a_function_in_place_keeps_its_names_apart() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let int = |n: &str, dims: usize| serde_json::json!({ "dimensions": if dims > 0 { serde_json::json!([{ "kind": "expr", "value": { "kind": "integer", "value": dims } }]) } else { serde_json::json!([]) }, "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "integer" } } });
+        let lref = |n: &str| serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": [], "value": { "kind": "local", "scalar": { "kind": "integer" }, "extents": [], "value": { "name": name(n), "subscripts": [] } } });
+        let state = |n: &str, sub: V| serde_json::json!({ "kind": "state", "scalar": { "kind": "integer" }, "extents": [], "value": [{ "name": name(n), "subscripts": [sub] }] });
+        let lit = |v: i64| serde_json::json!({ "kind": "integer", "scalar": { "kind": "integer" }, "extents": [], "value": v });
+        let assign = |t: &str, e: V| serde_json::json!({ "node": { "kind": "assignment", "value": { "target": { "kind": "local", "scalar": { "kind": "integer" }, "extents": [], "value": { "name": name(t), "subscripts": [] } }, "value": e } } });
+        let add = |a: V, b: V| serde_json::json!({ "kind": "binary", "scalar": { "kind": "integer" }, "extents": [], "value": { "op": { "kind": "add" }, "lhs": a, "rhs": b } });
+        let f = serde_json::json!({
+            "name": name("count"), "kind": { "kind": "stateless" }, "signals": [], "locals": [],
+            "parameters": [{ "decl": int("i", 0), "direction": { "kind": "input" } }, { "decl": int("y", 0), "direction": { "kind": "output" } }],
+            "statements": [assign("y", lref("i")), { "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(3), "step": null,
+                "body": [assign("y", add(lref("y"), lref("i")))] } } }],
+        });
+        let u = serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": [], "value": state("u", lref("i")) });
+        let call = serde_json::json!({ "node": { "kind": "multi_assignment", "value": { "targets": [state("o", lref("i"))], "call": { "function": name("count"), "arguments": [u] } } } });
+        let zeros = serde_json::json!({ "kind": "array", "value": [lit(0), lit(0)] });
+        let ac = serde_json::json!({ "package": { "block": {
+            "name": name("B"), "protected": [], "compartments": [], "protected_functions": [f], "public_functions": [],
+            "interface": [{ "kind": { "kind": "input" }, "decl": int("u", 2), "start": zeros }, { "kind": { "kind": "output" }, "decl": int("o", 2), "start": zeros }],
+            "startup": { "locals": [], "statements": [] }, "recalibrate": { "locals": [], "statements": [] },
+            "do_step": { "locals": [], "statements": [{ "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(2), "step": null, "body": [call] } } }] },
+        } } });
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(!st.contains("FUNCTION B_count") && st.contains("FOR i := 1 TO 2 DO\n    count1_y := u[i];\n    count1_y := (count1_y + 1);\n    count1_y := (count1_y + 2);\n    count1_y := (count1_y + 3);\n    o[i] := count1_y;\nEND_FOR;"), "{st}");
+    }
+
+    /// `(t, k) := f(); best[k] := t;` stays two statements: as `(best[k], k) := f()` the call's
+    /// binding would take k before the call.
+    #[test]
+    fn a_result_goes_where_the_new_index_says() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let int = |n: &str, dims: usize| serde_json::json!({ "dimensions": if dims > 0 { serde_json::json!([{ "kind": "expr", "value": { "kind": "integer", "value": dims } }]) } else { serde_json::json!([]) }, "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "integer" } } });
+        let local = |n: &str| serde_json::json!({ "kind": "local", "scalar": { "kind": "integer" }, "extents": [], "value": { "name": name(n), "subscripts": [] } });
+        let lref = |n: &str| serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": [], "value": local(n) });
+        let lit = |v: i64| serde_json::json!({ "kind": "integer", "scalar": { "kind": "integer" }, "extents": [], "value": v });
+        let set = |t: V, e: V| serde_json::json!({ "node": { "kind": "assignment", "value": { "target": t, "value": e } } });
+        // (an error signal: not put in place)
+        let f = serde_json::json!({
+            "name": name("pick"), "kind": { "kind": "stateless" }, "signals": [name("e")], "locals": [],
+            "parameters": [{ "decl": int("m", 0), "direction": { "kind": "output" } }, { "decl": int("idx", 0), "direction": { "kind": "output" } }],
+            "statements": [set(local("m"), lit(7)), set(local("idx"), lit(2))],
+        });
+        let best = serde_json::json!({ "kind": "state", "scalar": { "kind": "integer" }, "extents": [], "value": [{ "name": name("best"), "subscripts": [lref("k")] }] });
+        let call = serde_json::json!({ "node": { "kind": "multi_assignment", "value": { "targets": [local("t"), local("k")], "call": { "function": name("pick"), "arguments": [] } } } });
+        let zeros = serde_json::json!({ "kind": "array", "value": [lit(0), lit(0)] });
+        let ac = serde_json::json!({ "package": { "block": {
+            "name": name("B"), "protected": [], "compartments": [], "protected_functions": [f], "public_functions": [],
+            "interface": [{ "kind": { "kind": "output" }, "decl": int("best", 2), "start": zeros }],
+            "startup": { "locals": [], "statements": [] }, "recalibrate": { "locals": [], "statements": [] },
+            "do_step": { "locals": [int("t", 0), int("k", 0)], "statements": [call, set(best, lref("t"))] },
+        } } });
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(st.contains("m => t, idx => k") && st.contains("best[k] := t;"), "{st}");
+    }
+
     /// A failed call is taken back only where it may fail after it wrote what the next call reads:
     /// an Integer of a Real after a write of x, not before it, not in x's own assignment; a write
     /// in an IF's branch counts.
@@ -2126,12 +2188,15 @@ mod tests {
         assert!(real(f64::NAN).is_err());
         // (in an expression one beyond REAL's range a product, exact, of factors within it)
         let factors = |s: &str| s.trim_matches(['(', ')']).split(" * ").map(|f| f.parse::<f64>().unwrap()).collect::<Vec<_>>();
-        for v in [f64::MIN_POSITIVE, 1.0E300, -1.0E-60, 1.0E60, -3.4E38] {
+        for v in [f64::MIN_POSITIVE, 1.0E300, -1.0E-60, 1.0E60, -3.4E38, 5e-324, -1e-310, 1.79e308] {
             let s = real_expr(v).unwrap();
             let f = factors(&s);
             assert!(s.starts_with('(') && f.iter().product::<f64>() == v && f.iter().all(|x| (1e-37..=1e37).contains(&x.abs())), "{v}: {s}");
         }
         assert_eq!(real_expr(0.25).unwrap(), "0.25");
+        // (the largest, as matiec takes it: 2^1023 not folded)
+        assert_eq!(real_expr(f64::MAX).unwrap(), "(1.9999999999999998 * EXPT(2.0, 1023))");
+        assert_eq!(real_expr(-f64::MAX).unwrap(), "(-1.9999999999999998 * EXPT(2.0, 1023))");
     }
 
     /// A matrix's initial value flat, as ST takes one.

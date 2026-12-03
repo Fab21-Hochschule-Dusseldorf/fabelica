@@ -771,9 +771,10 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     out += &format!("{{attribute 'symbol' := 'readwrite'}}\nPROGRAM {fb}_PEA\nVAR\n    {ctl} : {fb};\n");
     for l in &lifted {
         // (what the POL may change, at its start until it does: the structure's initial value)
-        // (a REAL's whole number with its point: a strict compiler takes no integer literal for it there)
+        // (a REAL's number with its point, as the ST writes one: a strict compiler takes no `100` or `1e3`
+        // for it there)
         let real = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "REAL");
-        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else if real(a) && v.parse::<f64>().is_ok() && !v.contains(['.', 'e', 'E']) { format!("{v}.0") } else { v.clone() })).collect();
+        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else if let Some(r) = v.parse::<f64>().ok().filter(|_| real(a)).and_then(|f| crate::st::real(f).ok()) { r } else { v.clone() })).collect();
         let init = if init.is_empty() { String::new() } else { format!(" := ({})", init.join(", ")) };
         out += &format!("    {} : {}{init};\n", l.inst, struct_name(l.block));
     }

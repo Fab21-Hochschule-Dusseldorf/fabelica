@@ -96,7 +96,7 @@ One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named
 - A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
 - **Its array types** have names of their own (`Model_ARRAY_LREAL_3`), each a TYPE at its head, which goes into a data type (DUT) of the PLC's project: the standard makes each anonymous `ARRAY[…] OF …` a type of its own, which a strict compiler will not pass to a function's parameter.
 - **A function's array input** is a VAR_IN_OUT: passed by reference, not copied at each call. The function only reads it.
-- **A number beyond REAL's range** (1e±37) in a calculation is written as an exact product of powers of two within it: `(1.0 * 7.888609052210118E-31 * … )` for LREAL's least normal number, which the MSL's PID compares its gain with. matiec, the compiler of open PLC runtimes, checks each LREAL number against REAL's range. A parameter's default that large stays a number: a start takes no product there.
+- **A number beyond REAL's range** (1e±37) in a calculation is written as an exact product of powers of two within it: `(1.0 * 7.888609052210118E-31 * … )` for LREAL's least normal number, which the MSL's PID compares its gain with. matiec, the compiler of open PLC runtimes, checks each LREAL number against REAL's range. LREAL's very largest numbers, as the MSL's `Modelica.Constants.inf`, are a number times `EXPT(2.0, 1023)`: matiec works a product of numbers out and reads it again from 15 digits, which there are beyond LREAL's range. A parameter's default that large stays a number: a start takes no product there.
 
 Paste it into a POU of your PLC's programming environment, or import it where the environment takes Structured Text files.
 
