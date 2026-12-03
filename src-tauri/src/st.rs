@@ -485,7 +485,13 @@ impl Printer<'_> {
             Some("assignment") => {
                 let target = self.reference(&v["target"], &mut pre, depth)?;
                 let x = &v["value"];
-                if x["kind"] == "array" {
+                // (an array's literal element by element; one that reads its target, as a swap
+                // `y := {y[2], y[1]}`, into a temporary first)
+                if x["kind"] == "array" && var_of(&v["target"]).is_some_and(|(k, _)| names(x, &k)) {
+                    let t = self.temp("arr", value_type(x)?);
+                    self.fill(&t, x, &mut pre, depth)?;
+                    format!("{ind}{target} := {t};\n")
+                } else if x["kind"] == "array" {
                     self.fill(&target, x, &mut pre, depth)?;
                     String::new()
                 } else {
@@ -826,7 +832,7 @@ fn scalarize(lists: &mut [&mut Vec<V>], arrays: &HashMap<String, Vec<i64>>) -> H
         for mut w in list.drain(..) {
             let s = &mut w["node"];
             match s["kind"].as_str() {
-                Some("assignment") if s["value"]["value"]["kind"] == "array" && whole(&s["value"]["target"]).is_some_and(|k| arrays.contains_key(&k)) => {
+                Some("assignment") if s["value"]["value"]["kind"] == "array" && whole(&s["value"]["target"]).is_some_and(|k| arrays.contains_key(&k) && !names(&s["value"]["value"], &k)) => {
                     let mut xs = vec![];
                     items(&s["value"]["value"], vec![], &mut xs);
                     for (at, x) in xs {
@@ -1237,9 +1243,13 @@ fn coalesce(list: &[V], uses: &HashMap<String, usize>) -> Vec<V> {
                         _ => {}
                     }
                 }
-                let e = e.clone();
-                put(read, &k, &e);
-                out.pop();
+                // (not where t is read negated, `-t`: GALEC's neg takes a variable, not e)
+                let mut put_in = read.clone();
+                put(&mut put_in, &k, &e.clone());
+                if !names(&put_in, &k) {
+                    *read = put_in;
+                    out.pop();
+                }
             }
         }
         out.push(w);
@@ -1354,8 +1364,10 @@ fn size(list: &[V]) -> usize {
 /// as its turns one after another, its iterator's value a number in each.
 fn unroll(list: &[V]) -> Vec<V> {
     fn put(x: &mut V, it: &str, i: i64) {
-        if x["kind"] == "ref" && x["value"]["kind"] == "local" && galec_name(&x["value"]["value"]["name"]).is_ok_and(|n| n == it) && x["value"]["value"]["subscripts"].as_array().is_none_or(Vec::is_empty) {
-            *x = serde_json::json!({ "rank": 0, "extents": [], "scalar": { "kind": "integer" }, "kind": "integer", "value": i });
+        // (`-i` too: its number negated)
+        let neg = x["kind"] == "neg";
+        if (x["kind"] == "ref" || neg) && x["value"]["kind"] == "local" && galec_name(&x["value"]["value"]["name"]).is_ok_and(|n| n == it) && x["value"]["value"]["subscripts"].as_array().is_none_or(Vec::is_empty) {
+            *x = serde_json::json!({ "rank": 0, "extents": [], "scalar": { "kind": "integer" }, "kind": "integer", "value": if neg { -i } else { i } });
             return;
         }
         match x {
@@ -1468,7 +1480,7 @@ fn inline(list: &[V], defs: &HashMap<String, V>, decls: &mut Vec<(String, V)>, n
                 if let Some(f) = galec_name(&call["function"]).ok().and_then(|g| defs.get(&g)) {
                     *n += 1;
                     let short = galec_name(&f["name"])?.rsplit('.').next().unwrap_or("f").to_string();
-                    let tag = format!("{short}{n}");
+                    let tag = format!("{short}_{n}");
                     let params = f["parameters"].as_array().cloned().unwrap_or_default();
                     let (ins, outs): (Vec<&V>, Vec<&V>) = params.iter().partition(|p| p["direction"]["kind"] != "output");
                     let args = call["arguments"].as_array().cloned().unwrap_or_default();
@@ -1937,7 +1949,9 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             kept_g.insert(g.clone());
         }
         // (a NaN in a Real it keeps or gives: x <> x; an array's element by element, a loop a
-        // dimension. One elsewhere changes neither its state nor its outputs.)
+        // dimension. One that a call only compares, as a sensor's NaN at an input, is none: it
+        // makes the comparison FALSE, which may change a Boolean's state, as in the C, which
+        // checks no NaN. The manual says so.)
         if !read.contains(&g) && e["kind"]["kind"] != "output" {
             continue;
         }
@@ -2124,7 +2138,39 @@ mod tests {
             "do_step": { "locals": [], "statements": [{ "node": { "kind": "for", "value": { "iterator": name("i"), "start": lit(1), "stop": lit(2), "step": null, "body": [call] } } }] },
         } } });
         let st = structured_text(&ac, "B", 0.1, "B").unwrap();
-        assert!(!st.contains("FUNCTION B_count") && st.contains("FOR i := 1 TO 2 DO\n    count1_y := u[i];\n    count1_y := (count1_y + 1);\n    count1_y := (count1_y + 2);\n    count1_y := (count1_y + 3);\n    o[i] := count1_y;\nEND_FOR;"), "{st}");
+        assert!(!st.contains("FUNCTION B_count") && st.contains("FOR i := 1 TO 2 DO\n    count_1_y := u[i];\n    count_1_y := (count_1_y + 1);\n    count_1_y := (count_1_y + 2);\n    count_1_y := (count_1_y + 3);\n    o[i] := count_1_y;\nEND_FOR;"), "{st}");
+    }
+
+    /// What the passes leave keeps its values: `t := u + 1; o := -t;` keeps t (GALEC's neg takes a
+    /// variable), and `a := y; y := {a[2], a[1]};` swaps y's elements through a temporary, not
+    /// element by element into y.
+    #[test]
+    fn a_negated_read_and_a_swap_keep_their_values() {
+        let name = |n: &str| serde_json::json!({ "kind": "ident", "value": n });
+        let decl = |n: &str, dims: usize| serde_json::json!({ "dimensions": if dims > 0 { serde_json::json!([{ "kind": "expr", "value": { "kind": "integer", "value": dims } }]) } else { serde_json::json!([]) }, "name": name(n), "ty": { "kind": "primitive", "value": { "kind": "integer" } } });
+        let var = |kind: &str, n: &str, subs: Vec<V>, ext: Vec<i64>| {
+            let part = serde_json::json!({ "name": name(n), "subscripts": subs });
+            serde_json::json!({ "kind": kind, "scalar": { "kind": "integer" }, "extents": ext, "value": if kind == "state" { serde_json::json!([part]) } else { part } })
+        };
+        let lit = |v: i64| serde_json::json!({ "kind": "integer", "scalar": { "kind": "integer" }, "extents": [], "value": v });
+        let read = |r: V| serde_json::json!({ "kind": "ref", "scalar": { "kind": "integer" }, "extents": r["extents"], "value": r });
+        let set = |t: V, e: V| serde_json::json!({ "node": { "kind": "assignment", "value": { "target": t, "value": e } } });
+        let plus = serde_json::json!({ "kind": "binary", "scalar": { "kind": "integer" }, "extents": [], "value": { "op": { "kind": "add" }, "lhs": read(var("state", "u", vec![], vec![])), "rhs": lit(1) } });
+        let neg = serde_json::json!({ "kind": "neg", "scalar": { "kind": "integer" }, "extents": [], "value": var("local", "t", vec![], vec![]) });
+        let swap = serde_json::json!({ "kind": "array", "scalar": { "kind": "integer" }, "extents": [2], "value": [read(var("state", "a", vec![lit(2)], vec![])), read(var("state", "a", vec![lit(1)], vec![]))] });
+        let zeros = serde_json::json!({ "kind": "array", "value": [lit(0), lit(0)] });
+        let ac = serde_json::json!({ "package": { "block": {
+            "name": name("B"), "compartments": [], "protected_functions": [], "public_functions": [],
+            "protected": [{ "kind": { "kind": "variable" }, "decl": decl("a", 2), "start": zeros }],
+            "interface": [{ "kind": { "kind": "input" }, "decl": decl("u", 0), "start": lit(0) }, { "kind": { "kind": "output" }, "decl": decl("o", 0), "start": lit(0) }, { "kind": { "kind": "output" }, "decl": decl("y", 2), "start": zeros }],
+            "startup": { "locals": [], "statements": [] }, "recalibrate": { "locals": [], "statements": [] },
+            "do_step": { "locals": [decl("t", 0)], "statements": [
+                set(var("local", "t", vec![], vec![]), plus), set(var("state", "o", vec![], vec![]), neg),
+                set(var("state", "a", vec![], vec![2]), read(var("state", "y", vec![], vec![2]))), set(var("state", "y", vec![], vec![2]), swap)] },
+        } } });
+        let st = structured_text(&ac, "B", 0.1, "B").unwrap();
+        assert!(st.contains("t := (u + 1);\no := (-t);"), "{st}");
+        assert!(st.contains("arr[1] := y[2];\narr[2] := y[1];\ny := arr;"), "{st}");
     }
 
     /// `(t, k) := f(); best[k] := t;` stays two statements: as `(best[k], k) := f()` the call's

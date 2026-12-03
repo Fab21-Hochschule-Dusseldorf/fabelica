@@ -92,7 +92,7 @@ One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named
 
 - **Call it once a cycle of its cycle time**: from a cyclic task of that period.
 - **Its parameters** are inputs with their defaults. Set them in the call or before it; changed while it runs, what depends on them follows. A sampled block's Ts is not among them: it is the cycle, fixed in the code.
-- **Error** is 1 for a cycle that failed: a NaN in what the block keeps from cycle to cycle or in an output, an index out of range, a number beyond DINT's range. Its outputs are not to be trusted, and the next call starts from the state before it.
+- **Error** is 1 for a cycle that failed: a NaN in what the block keeps from cycle to cycle or in an output, an index out of range, a number beyond DINT's range. Its outputs are not to be trusted, and the next call starts from the state before it. A NaN the block only compares is not a failure: a comparison with it is FALSE, so a NaN from a broken sensor's input may switch a Boolean as a low value would. Check such an input in the PLC program before the call (`x <> x` is TRUE for a NaN).
 - A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
 - **Its array types** have names of their own (`Model_ARRAY_LREAL_3`), each a TYPE at its head, which goes into a data type (DUT) of the PLC's project: the standard makes each anonymous `ARRAY[…] OF …` a type of its own, which a strict compiler will not pass to a function's parameter.
 - **A function's array input** is a VAR_IN_OUT: passed by reference, not copied at each call. The function only reads it.
