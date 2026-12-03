@@ -240,8 +240,10 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
             let mut st = crate::st::structured_text(&ac, &name, cycle, &about)?;
             // (a PEA's: its frame after the block, its structures and the program that holds them)
+            // (the block by the name it has in the ST: a model's name ST takes otherwise, as Step, is numbered)
             if !mtp.is_empty() {
-                st = format!("{st}\n{}", super::mtp::frame_st(&st, &name, &mtp));
+                let fb = st.lines().rev().find_map(|l| l.strip_prefix("FUNCTION_BLOCK ")).unwrap_or(&name).to_string();
+                st = format!("{st}\n{}", super::mtp::frame_st(&st, &fb, &mtp));
             }
             if target == CodeTarget::St {
                 vec![(format!("{name}.st"), st)]
