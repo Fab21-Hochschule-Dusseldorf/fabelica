@@ -30,6 +30,9 @@ const RESERVED: &[&str] = &[
     "ACOS", "ATAN", "MIN", "MAX", "LIMIT", "SEL", "MUX", "TRUNC", "MOVE",
     // (IEC 61131-3 IDEs' set and reset assignments, S= and R=: a name R or S is read as one)
     "R", "S",
+    // (matiec's C names a function's parameter X `__X`, and gcc takes __PHI, __GIMPLE and __RTL as
+    // keywords of its own: a parameter Phi would compile with clang, not with gcc)
+    "PHI", "GIMPLE", "RTL",
 ];
 
 /// The name of a GALEC declaration or reference (`ident` or `quoted`, with or without its span).
@@ -2102,6 +2105,7 @@ mod tests {
         assert_eq!(n.add("previous(x)"), "previous_x");
         assert_eq!(n.add("rumoca.tmp.clocked0.shift.y.call43.result1"), "rumoca_tmp_clocked0_shift_y_call43_result1");
         assert_eq!(n.add("On"), "On2", "a keyword");
+        assert_eq!(n.add("Phi"), "Phi2", "gcc's __PHI, once matiec's C");
         assert_eq!(n.add("y"), "y");
         assert_eq!(n.add("Y"), "Y2", "case aside, taken");
         assert_eq!(n.add("__x"), "x");
