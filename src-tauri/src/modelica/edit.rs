@@ -333,8 +333,11 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // (a superstate that none leaves but its abort: no step of them leads out)
     let mut closed = false;
     let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| matches!(k.as_str(), "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
-    // (a superstate's cycle its blocks', where they have one of their own)
-    let block_ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"));
+    // (a superstate's cycle its blocks', where they have one of their own; else their classes' where
+    // that is not SuperStep's 0.1, a superstate's class `extends SuperStep(Ts = 0.5)`)
+    let block_ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"))
+        .or_else(|| moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(_, c)| lib.resolve(&scope, &c.ty).and_then(|q| lib.param_value(&q, "Ts", 0)))
+            .filter(|v| v.trim().parse::<f64>().is_ok_and(|x| (x - 0.1).abs() > 1e-12)));
     // (one of them naming a declaration of this class's that is not drawn, `WaitTime = W` of a
     // `parameter Real W`: its new class would not have it, refused. A superstate's blocks' Ts aside,
     // which it rewrites to Ts = Ts, the instance's; the diagram's Ts too where that is theirs, Ts = Ts)

@@ -4203,6 +4203,15 @@ fn a_part_of_a_sequence_is_a_superstate() {
     let all = insts.iter().fold(ts.clone(), |t, i| t.replacen(&format!(" {i}("), &format!(" {i}(Ts = Ts, "), 1).replacen(&format!(" {i} \""), &format!(" {i}(Ts = Ts) \""), 1));
     let (outer, _) = superstate(&all, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
     assert!(outer.contains("P p(Ts = Ts)"), "{outer}");
+    // (blocks on a cycle of their class's, a superstate's `extends SuperStep(Ts = 0.5)`: the new one's instance at it)
+    let hdir = std::env::temp_dir().join(format!("fabelica-superstate-ts-{}", std::process::id()));
+    std::fs::create_dir_all(&hdir).unwrap();
+    std::fs::write(hdir.join("Slow.mo"), "model Slow\n  extends Fabelica.Automation.Sequence.SuperStep(Ts = 0.5);\n  Fabelica.Automation.Sequence.Step s(Reset = Abort, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, s.inPort[1]);\n  connect(s.outPort[1], leave);\nend Slow;\n").unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let slow = format!("model T\n  Fabelica.Automation.Sequence.InitialStep i {pl};\n  Fabelica.Automation.Sequence.Transition a(Ts = 0.5) {pl};\n  Slow s1 {pl};\n  Fabelica.Automation.Sequence.Transition b(Ts = 0.5) {pl};\n  Fabelica.Automation.Sequence.Step e(nOut = 0, Ts = 0.5) {pl};\nequation\n  connect(i.outPort[1], a.inPort[1]);\n  connect(a.outPort[1], s1.inPort[1]);\n  connect(s1.outPort[1], b.inPort[1]);\n  connect(b.outPort[1], e.inPort[1]);\nend T;\n");
+    let (outer, _) = superstate(&slow, &["s1".to_string()], "Outer", &MoLib::for_dir(Some(&hdir), &[])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(outer.contains("Outer outer1(Ts = 0.5)"), "{outer}");
+    _ = std::fs::remove_dir_all(&hdir);
     // (a part named as its type's last word: its modifiers, not its type's)
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step s[2](nOut = 2)", "s", "nOut").as_deref(), Some("2"));
