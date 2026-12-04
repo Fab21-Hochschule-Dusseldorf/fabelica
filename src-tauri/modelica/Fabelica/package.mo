@@ -3660,10 +3660,10 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{0, 60}, {0, 100}}, color = {91, 33, 182}), Text(extent = {{-56, 40}, {56, -40}}, textString = "S", textColor = {91, 33, 182}), Text(extent = {{-150, -95}, {150, -125}}, textString = "%Values", visible = DynamicSelect(true, Values <> "")), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
       end ServiceStep;
 
-      partial model SuperStep "A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort[1], which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one"
+      partial model SuperStep "A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by a transition at abortPort[1..nAbort] (abortPort[1] of most priority), which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one"
         parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);
         parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run)" annotation(Evaluate = true);
-        parameter Integer nAbort = 1 "Transitions that abort it: abortPort[1..nAbort], 1 or 0 (none: aborted only with the superstate it is in) (set before a run)" annotation(Evaluate = true);
+        parameter Integer nAbort = 1 "Transitions that abort it: abortPort[1..nAbort], abortPort[1] the one of most priority; 0, none: aborted only with the superstate it is in (set before a run)" annotation(Evaluate = true);
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
         input Boolean Reset = false "Aborted with the superstate it is in: there, Reset = Abort" annotation(Dialog(group = "Superstate"));
         StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
@@ -3676,17 +3676,20 @@ of the modeller. Increase nPorts to add an additional port.
         TransitionIn leave "From its end step's outPort: its transitions out (outPort) as that step's";
         discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
         discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
-        discrete Boolean ga(start = false, fixed = true) "Its abort may fire: before every other transition, unless the superstate it is in is aborted";
+        discrete Boolean ga[max(nAbort, 1)](each start = false, each fixed = true) "Which of its aborts may fire: before every other transition, unless the superstate it is in is aborted";
         discrete Boolean again(start = false, fixed = true) "Entered in the cycle it is aborted: its first step entered the cycle after";
         Boolean gOut[max(nOut, 1)] "Which of its transitions out its end step lets fire";
       equation
         when sample(0, Ts) then
           Active = pre(x);
           if nAbort == 1 then
-            ga = abortPort[1].Want and not Reset;
+            ga = {abortPort[1].Want and not Reset};
             Abort = abortPort[1].Fire or Reset;
+          elseif nAbort > 1 then
+            ga = Internal.firstTrue(abortPort.Want and fill(not Reset, nAbort));
+            Abort = Internal.anyTrue(abortPort.Fire) or Reset;
           else
-            ga = false;
+            ga = {false};
             Abort = Reset;
           end if;
           if nIn == 1 then
@@ -3732,7 +3735,7 @@ of the modeller. Increase nPorts to add an additional port.
         end if;
         for i in 1:nAbort loop
           abortPort[i].Active = Active;
-          abortPort[i].Grant = ga;
+          abortPort[i].Grant = ga[i];
         end for;
         annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-36, 46}, {36, 16}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Line(points = {{0, 16}, {0, -16}}, color = {63, 63, 70}), Rectangle(extent = {{-36, -16}, {36, -46}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{60, -50}, {80, -70}, {100, -70}}, color = {63, 63, 70}, pattern = LinePattern.Dash, visible = DynamicSelect(true, nAbort > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
       end SuperStep;

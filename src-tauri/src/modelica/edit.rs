@@ -212,12 +212,34 @@ pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Resul
 const SUPER_MEMBERS: [&str; 17] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "again", "gOut", "Ts", "nIn", "nOut", "nAbort", "inPort", "outPort", "abortPort"];
 const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 
+/// The token after the name of the part `inst` in its declaration `text` and its sizes (`s[2]`):
+/// the name after its type, a token of that text after a name or a size, not after a dot.
+fn after_name(text: &str, inst: &str) -> Option<usize> {
+    let t = lex(text);
+    let k = (1..t.len()).find(|&k| &text[t[k].s..t[k].e] == inst && (t[k - 1].k == Kind::Ident || &text[t[k - 1].s..t[k - 1].e] == "]"))?;
+    let mut j = k + 1;
+    if t.get(j).is_some_and(|n| &text[n.s..n.e] == "[") {
+        let mut d = 0;
+        while let Some(n) = t.get(j) {
+            match &text[n.s..n.e] {
+                "[" => d += 1,
+                "]" => d -= 1,
+                _ => {}
+            }
+            j += 1;
+            if d == 0 {
+                break;
+            }
+        }
+    }
+    Some(j)
+}
+
 /// Where the modifiers of the part `inst` stand in its declaration `text`: the range inside its
 /// parentheses (none: it has none).
 fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
     let t = lex(text);
-    // (the name after its type: a token of that text after a name or a size, not after a dot)
-    let k = (1..t.len()).find(|&k| &text[t[k].s..t[k].e] == inst && (t[k - 1].k == Kind::Ident || &text[t[k - 1].s..t[k - 1].e] == "]"))?;
+    let k = after_name(text, inst)?.checked_sub(1)?;
     if t.get(k + 1).is_none_or(|n| &text[n.s..n.e] != "(") {
         return None;
     }
@@ -285,7 +307,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep") || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     // (this diagram a superstate's inside)
     let inside = sequence::superstate_inside(src, lib);
-    let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some() || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
+    let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| matches!(k.as_str(), "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     if superstate {
         if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
             return Err(format!("{} is an InitialStep: a superstate's steps are entered by its transition in (make it a Step, or leave it outside)", c.inst));
@@ -528,8 +550,8 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
                 Some((a, b)) => (a, b, true),
                 None => {
                     let t = lex(&text);
-                    let k = (1..t.len()).find(|&k| &text[t[k].s..t[k].e] == part && (t[k - 1].k == Kind::Ident || &text[t[k - 1].s..t[k - 1].e] == "]")).map_or(0, |k| t[k].e);
-                    (k, k, false)
+                    let at = after_name(&text, part).and_then(|j| t.get(j - 1)).map(|n| n.e).ok_or_else(|| format!("{part}: its declaration not as expected, its name not found after its type"))?;
+                    (at, at, false)
                 }
             };
             let inner = &text[a..b];

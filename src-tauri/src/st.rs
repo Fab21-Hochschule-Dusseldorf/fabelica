@@ -1376,7 +1376,6 @@ fn retarget(list: &[V], uses: &HashMap<String, usize>, keep: &HashSet<String>) -
     out
 }
 
-/// The functions `e` (statements) calls, each how often.
 /// A comparison with a Real operand (GALEC: false on a NaN, which raises its NAN signal).
 fn real_comparison(e: &V) -> bool {
     e["kind"] == "binary" && matches!(e["value"]["op"]["kind"].as_str(), Some("lt" | "gt" | "le" | "ge" | "eq" | "ne")) && [&e["value"]["lhs"], &e["value"]["rhs"]].iter().any(|x| x["scalar"]["kind"] == "real")
@@ -1398,6 +1397,7 @@ fn compares(e: &V, nan: &HashSet<String>) -> bool {
     }
 }
 
+/// The functions `e` (statements) calls, each how often.
 fn calls(e: &V, out: &mut HashMap<String, usize>) {
     match e {
         V::Object(o) => {

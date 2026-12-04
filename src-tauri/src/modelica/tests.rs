@@ -3006,6 +3006,13 @@ fn a_superstate_restarts_and_one_inside_is_aborted_with_it() {
     assert!(again.contains("connect(ra.outPort[1], sub.inPort[2])") && again.contains("Transition ra("), "{again}");
     let at = run_at(&again);
     assert_eq!([1.25, 1.55, 2.25].map(|t| at("state", t)), [26.0, 64.0, 64.0], "aborted with the outer one the cycle after it was aborted into itself");
+    // (two aborts wanting at once: abortPort[1]'s, its fault; the other's never)
+    let two = superstate_src(1.55).replace("Production prod", "Production prod(nAbort = 2)")
+        .replace("  Fabelica.Interfaces.IntegerOutput state", "  {s}.Transition abort2(Condition = time > 1.55) {pl};\n  {s}.Step fault2(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state")
+        .replace(" + (if fault.Active then 32 else 0)", " + (if fault.Active then 32 else 0) + (if fault2.Active then 64 else 0)")
+        .replace("  connect(abort.outPort[1], fault.inPort[1]);\n", "  connect(abort.outPort[1], fault.inPort[1]);\n  connect(prod.abortPort[2], abort2.inPort[1]);\n  connect(abort2.outPort[1], fault2.inPort[1]);\n");
+    let at = run_at(&two.replace("{s}", s).replace("{pl}", pl));
+    assert_eq!([1.25, 1.75].map(|t| at("state", t)), [10.0, 32.0], "two aborts at 1.6 s: the first port's");
 }
 
 #[test]
@@ -3103,6 +3110,10 @@ fn a_superstate_exported_runs_as_its_run_does() {
         runs_alike(&String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout), "C");
     }
     let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    // (a superstate of a Ts of its own: at the export's cycle, its blocks with it, the code the same)
+    let own = export_code(&ctl.replace("  Production prod ", "  Production prod(Ts = 0.5) "), Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st_ts")).unwrap_or_else(|e| panic!("{e}"));
+    let body = |f: &std::path::PathBuf| { let t = std::fs::read_to_string(f).unwrap(); t[t.find("*)").unwrap()..].to_string() };
+    assert_eq!(body(&own[0]), body(&st[0]), "a superstate's Ts at the export's cycle");
     if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SuperCtl", 0.1, 49, &set.replace("s.", "fb.").replace(" = ", ".value = ").replace("fb.go", "fb.GO").replace("fb.c1", "fb.C1").replace("fb.c2", "fb.C2").replace("fb.ab", "fb.AB").replace("fb.dn", "fb.DN"), "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
         runs_alike(&out, "Structured Text");
     }
@@ -3141,6 +3152,9 @@ fn a_superstate_is_checked() {
     let s = "Fabelica.Automation.Sequence";
     let uses = format!("model UsesEnd\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t {pl};\n  End fin {pl};\n  {s}.Transition stop(Condition = false) {pl};\n  {s}.Step halted(nOut = 0) {pl};\nequation\n  connect(idle.outPort[1], t.inPort[1]);\n  connect(t.outPort[1], fin.inPort[1]);\n  connect(fin.abortPort[1], stop.inPort[1]);\n  connect(stop.outPort[1], halted.inPort[1]);\nend UsesEnd;\n");
     assert!(!said(&uses).iter().any(|p| p.contains("fin.outPort")), "{:?}", said(&uses));
+    assert_eq!(said(&std::fs::read_to_string(dir.join("End.mo")).unwrap()), Vec::<String>::new(), "a superstate none leaves but its abort, its inside run through");
+    let dead = std::fs::read_to_string(dir.join("End.mo")).unwrap().replace("equation\n", "  Fabelica.Automation.Sequence.Step d(Reset = Abort, nIn = 0, nOut = 0) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n");
+    assert!(said(&dead).iter().any(|p| p == "d: d is never active: the superstate's enter does not lead to it"), "{:?}", said(&dead));
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4017,7 +4031,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     }.into_iter().filter(|p| p.severity == "error" || p.code.is_none()).map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect::<Vec<_>>();
     assert_eq!(said(&model), Vec::<String>::new(), "the superstate");
     // (none aborts it yet: said, the rest of the diagram right)
-    assert_eq!(said(&outer), ["production: production.abortPort[1] is open: no transition aborts it (connect one, or set nAbort = 0: aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem)"], "the diagram");
+    assert_eq!(said(&outer), ["production: production.abortPort[1] is open: no transition aborts it there (connect one, or set nAbort = 0: aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem)"], "the diagram");
     assert!(model.lines().filter(|l| l.contains("Fabelica.Automation.Sequence.")).filter(|l| !l.contains("extends")).all(|l| l.contains("Ts = Ts")), "{model}");
     let steps = |text: &str, dir: Option<&std::path::Path>| {
         let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
@@ -4050,6 +4064,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     assert!(outer.contains("Rest rest(Reset = Abort, nAbort = 0, Ts = Ts)") && rest.contains(" dwell(Reset = Abort, Ts = Ts)") && rest.matches("Reset = Abort").count() == 2, "{outer}\n{rest}");
     // (a part named as its type's last word: its modifiers, not its type's)
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
+    assert_eq!(mod_of("Fabelica.Automation.Sequence.Step s[2](nOut = 2)", "s", "nOut").as_deref(), Some("2"));
 }
 
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the

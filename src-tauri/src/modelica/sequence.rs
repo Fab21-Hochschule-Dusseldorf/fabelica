@@ -61,11 +61,18 @@ fn decl_of(text: &str, inst: &str) -> (usize, usize) {
     (k, k + inst.len())
 }
 
-/// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's inside.
-pub(super) fn superstate_inside(text: &str, lib: &MoLib) -> bool {
+/// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's
+/// inside; and whether its class sets nOut = 0 (none leaves it but its abort).
+fn superstate_class(text: &str, lib: &MoLib) -> (bool, bool) {
     let scope = scope_of(text);
     let own = MoLib::new(&[("(the diagram)".to_string(), text.to_string())]);
-    own.find(&scope).is_some_and(|c| c.extends.iter().any(|e| lib.resolve(&scope, &e.base_name.to_string()).is_some_and(|b| lib.extends_class(&b, SUPER, 0))))
+    let inside = own.find(&scope).is_some_and(|c| c.extends.iter().any(|e| lib.resolve(&scope, &e.base_name.to_string()).is_some_and(|b| lib.extends_class(&b, SUPER, 0))));
+    (inside, inside && own.param_value(&scope, "nOut", 0).is_some_and(|v| v.trim() == "0"))
+}
+
+/// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's inside.
+pub(super) fn superstate_inside(text: &str, lib: &MoLib) -> bool {
+    superstate_class(text, lib).0
 }
 
 pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Problem> {
@@ -73,7 +80,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
-    let inside_super = superstate_inside(text, &lib);
+    let (inside_super, closed) = superstate_class(text, &lib);
     let (mut unreset, mut initial_inside) = (vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
@@ -209,8 +216,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
         }
-        if b.superstep && b.n_abort > 0 && !taken.contains(&(i, "abortPort".to_string(), 1)) {
-            out.push(at(&b.inst, format!("{}.abortPort[1] is open: no transition aborts it (connect one, or set nAbort = 0: aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem)", b.inst)));
+        let open: Vec<usize> = (1..=b.n_abort).filter(|k| !taken.contains(&(i, "abortPort".to_string(), *k))).collect();
+        if let Some(k) = open.first() {
+            out.push(at(&b.inst, format!("{}.abortPort[{k}] is open: no transition aborts it there (connect one, or set nAbort = {}{})", b.inst, b.n_abort - open.len(), if b.n_abort == open.len() { ": aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem" } else { "" })));
         }
     }
     // (a transition whose condition never holds; one whose condition holds only where that of one
@@ -260,10 +268,17 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // (a superstate's inside: its chain from the step its enter leads to, to the one that leads to
         // its leave, where it is left)
         let sub = members.iter().any(|i| entry.contains(i));
-        if members.iter().any(|&i| beyond[i] && !entry.contains(&i) && !exit.contains(&i)) || (sub && exit.is_empty()) {
+        if members.iter().any(|&i| beyond[i] && !entry.contains(&i) && !exit.contains(&i)) || (sub && exit.is_empty() && !closed) {
             continue;
         }
         let end = |s: usize| blocks[s].n_out == 0 || exit.contains(&s);
+        // (inside a superstate, a chain that its enter does not lead to: never active)
+        if inside_super && !sub && !steps.iter().any(|&i| blocks[i].initial) {
+            let names: Vec<&str> = steps.iter().map(|&i| blocks[i].inst.as_str()).collect();
+            let (is, it) = if names.len() > 1 { ("are", "them") } else { ("is", "it") };
+            out.push(at(&blocks[first].inst, format!("{} {is} never active: the superstate's enter does not lead to {it}", names.join(", "))));
+            continue;
+        }
         if !sub && !steps.iter().any(|&i| blocks[i].initial) {
             out.push(at(&blocks[first].inst, format!("the sequence of {} has no InitialStep: none of its steps is ever active", blocks[first].inst)));
             continue;

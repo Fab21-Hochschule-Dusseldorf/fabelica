@@ -158,6 +158,13 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         if q.starts_with("Modelica.StateGraph.") {
             return Err(format!("{inst}: {q} is a part of Modelica's StateGraph: it is not exported as code (its steps and transitions decide each other in the same instant, which a PLC's cycle cannot order); for a sequence on a PLC draw it with the library's Fabelica.Automation.Sequence (steps, transitions, branches as the StateGraph's) or a StepChain, which are exported"));
         }
+        // (a superstate, a class of the diagram's that extends SuperStep: at the export's cycle, as its
+        // sequence's steps; the blocks inside it follow it, Ts = Ts)
+        if lib.extends_class(&q, "Fabelica.Automation.Sequence.SuperStep", 0) {
+            let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+            attrs.insert("Modifiers".into(), super::linearize::with_modifiers(&mods, &[("Ts".into(), num(cycle))]));
+            continue;
+        }
         let Some(rest) = q.strip_prefix("Fabelica.") else { continue };
         let group: Vec<&str> = rest.split('.').collect();
         match group.as_slice() {

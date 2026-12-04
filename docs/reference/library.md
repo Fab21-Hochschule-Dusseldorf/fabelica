@@ -2698,7 +2698,7 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 ### SuperStep
 
-`Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort[1], which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one.
+`Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by a transition at abortPort[1..nAbort] (abortPort[1] of most priority), which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one.
 
 See example [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort).
 
@@ -2717,7 +2717,7 @@ See example [Batch with a superstate and an emergency stop](../examples/sequence
 |---|---|---|---|---|
 | `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn] (set before a run) |
 | `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run) |
-| `nAbort` | Integer | `1` |  | Transitions that abort it: abortPort[1..nAbort], 1 or 0 (none: aborted only with the superstate it is in) (set before a run) |
+| `nAbort` | Integer | `1` |  | Transitions that abort it: abortPort[1..nAbort], abortPort[1] the one of most priority; 0, none: aborted only with the superstate it is in (set before a run) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
 **Variables**
