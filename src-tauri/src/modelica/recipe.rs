@@ -126,11 +126,17 @@ pub(super) fn without_recipe(items: &[Item], lib: &MoLib, scope: &str) -> (Vec<I
         _ => None,
     }).collect();
     let inst = |end: &str| end.split(['.', '[']).next().unwrap_or("").to_string();
+    // (through their sequence's ports alone: a signal from one of them, its Active, to a block of
+    // another sequence leaves that one in)
+    let seq_port = |end: &str| end.split_once('.').is_some_and(|(_, p)| matches!(p.split('[').next().unwrap_or(""), "inPort" | "outPort" | "abortPort"));
     let mut gone: Vec<String> = steps.into_iter().map(|s| s.0).collect();
     let mut k = 0;
     while k < gone.len() {
         for it in items {
             let Item::Conn { a, b, .. } = it else { continue };
+            if !(seq_port(a) && seq_port(b)) {
+                continue;
+            }
             for (x, y) in [(inst(a), inst(b)), (inst(b), inst(a))] {
                 if x == gone[k] && seq.contains(&y) && !gone.contains(&y) {
                     gone.push(y);

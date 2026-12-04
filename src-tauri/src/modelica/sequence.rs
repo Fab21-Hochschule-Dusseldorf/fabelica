@@ -84,7 +84,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
     let (inside_super, closed) = if lex(text).iter().any(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends") { superstate_class(text, &lib) } else { (false, false) };
     let (mut unreset, mut initial_inside, mut closed_here, mut opened_here, mut own_cycle) = (vec![], vec![], vec![], vec![], vec![]);
-    let mut blocks = vec![];
+    let (mut blocks, mut by_expr) = (vec![], false);
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         // (its steps and transitions, a superstate a step; its connectors, a subsystem's ports, not)
@@ -97,8 +97,15 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // (a superstate's sizes: its instance's, else as its class sets them, `extends SuperStep(nOut = 0)`)
         let of_class = |n: &str| class_q.as_deref().filter(|_| superstep).and_then(|q| lib.param_value(q, n, 0));
         let count = |n: &str| get(n).or_else(|| of_class(n)).map_or(Some(1), |v| v.trim().parse::<usize>().ok());
-        // (a size by an expression: not worked out here, its sequence not checked)
-        let (Some(n_in), Some(n_out), Some(n_abort)) = (count("nIn"), count("nOut"), if superstep { count("nAbort") } else { Some(0) }) else { return vec![] };
+        // (a size by an expression: not worked out here, its sequence's ports and markings not checked;
+        // what needs no size, a superstate's resets and cycles, said all the same)
+        let (n_in, n_out, n_abort) = match (count("nIn"), count("nOut"), if superstep { count("nAbort") } else { Some(0) }) {
+            (Some(a), Some(b), Some(c)) => (a, b, c),
+            _ => {
+                by_expr = true;
+                (1, 1, 0)
+            }
+        };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
         // (a superstate's nOut = 0 belongs to its class, whose end step then leads to no leave)
@@ -234,6 +241,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     // (a superstate's inside whose class leaves by leave: its end step to lead there)
     if inside_super && !closed && exit.is_empty() {
         out.push(at_clause("leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))"));
+    }
+    if by_expr {
+        return out;
     }
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {

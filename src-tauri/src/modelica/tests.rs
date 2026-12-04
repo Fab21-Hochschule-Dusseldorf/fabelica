@@ -3207,6 +3207,16 @@ fn a_superstate_is_checked() {
     let own = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Reset = Abort, Ts = 0.1)");
     assert!(said(&own).iter().any(|p| p == "heat: heat runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"), "{:?}", said(&own));
     assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
+    // (a size by an expression: its ports not checked, a step without its Reset said all the same)
+    let sized = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Ts = Ts)").replace("Step fill(Reset = Abort, Ts = Ts)", "Step fill(Reset = Abort, nOut = n, Ts = Ts)").replacen("equation\n", "  parameter Integer n = 1;\nequation\n", 1);
+    assert!(said(&sized).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(&sized));
+    // (the names Create superstate keeps clear: SuperStep's members, each)
+    let lib = MoLib::for_dir(None, &[]);
+    let mut members: Vec<String> = lib.find("Fabelica.Automation.Sequence.SuperStep").unwrap().components.keys().cloned().collect();
+    members.sort();
+    let mut listed: Vec<String> = super::edit::SUPER_MEMBERS.iter().map(|m| m.to_string()).collect();
+    listed.sort();
+    assert_eq!(listed, members, "SUPER_MEMBERS as SuperStep has them");
     let bare = production.replace("Step fill(Reset = Abort, Ts = Ts)", "InitialStep fill(Ts = Ts)");
     assert!(said(&bare).iter().filter(|p| p.starts_with("fill: ")).count() == 1, "an InitialStep inside said once, as such: {:?}", said(&bare));
     std::fs::write(dir.join("End.mo"), "model End\n  extends Fabelica.Automation.Sequence.SuperStep(nOut = 0);\n  Fabelica.Automation.Sequence.Step e(Reset = Abort, nOut = 0, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, e.inPort[1]);\nend End;\n").unwrap();
