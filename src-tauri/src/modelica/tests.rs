@@ -3183,6 +3183,13 @@ fn a_superstate_is_checked() {
     };
     assert_eq!(said(&ctl), Vec::<String>::new());
     assert_eq!(said(&production), Vec::<String>::new());
+    // (a class extending Production: its enter and leave connected there, nothing said of them; one
+    // that names its extends of an icon first: said at the SuperStep clause)
+    assert_eq!(said("model P2\n  extends Production;\nend P2;\n"), Vec::<String>::new());
+    let iconed = production.replace("  extends Fabelica.Automation.Sequence.SuperStep;\n", "  extends Modelica.Icons.Example;\n  extends Fabelica.Automation.Sequence.SuperStep;\n").replace("  connect(rest.outPort[1], leave);\n", "");
+    let c = check_model(&iconed, Some(&dir), &[]).map(|c| c.problems).unwrap_or_else(|e| e);
+    let leave = c.iter().find(|p| p.message.starts_with("leave is not connected")).expect("leave said");
+    assert!(iconed[..leave.from.unwrap()].ends_with("  extends Modelica.Icons.Example;\n  "), "at the SuperStep clause");
     let unreset = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Ts = Ts)");
     assert!(said(&unreset).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(&unreset));
     // (a parallel branch inside that does not come to its end step: left behind)

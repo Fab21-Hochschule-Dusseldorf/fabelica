@@ -63,13 +63,25 @@ fn decl_of(text: &str, inst: &str) -> (usize, usize) {
 
 /// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's
 /// inside; and whether its class sets nOut = 0 (none leaves it but its abort).
-fn superstate_class(text: &str, lib: &MoLib) -> (bool, bool) {
+/// Whether the diagram `text`'s own class is a superstate's inside (extends SuperStep, through its
+/// bases), whether that has nOut = 0, and the bytes of the extends clause that makes it one; none
+/// where it extends another superstate class, whose enter and leave that one connects.
+fn superstate_class(text: &str, lib: &MoLib) -> (bool, bool, Option<(usize, usize)>) {
     let scope = scope_of(text);
     let own = MoLib::new(&[("(the diagram)".to_string(), text.to_string())]);
     let inside = own.find(&scope).is_some_and(|c| c.extends.iter().any(|e| lib.resolve(&scope, &e.base_name.to_string()).is_some_and(|b| lib.extends_class(&b, SUPER, 0))));
     // (its own extends' value, else a base's: one of the folder's or a library's superstate classes)
     let n_out = own.param_value(&scope, "nOut", 0).or_else(|| own.find(&scope)?.extends.iter().find_map(|e| lib.resolve(&scope, &e.base_name.to_string()).and_then(|b| lib.param_value(&b, "nOut", 0))));
-    (inside, inside && n_out.is_some_and(|v| v.trim() == "0"))
+    let t = lex(text);
+    let name_at = |k: usize| {
+        let mut e = k;
+        while t.get(e + 1).is_some_and(|n| &text[n.s..n.e] == ".") && t.get(e + 2).is_some_and(|n| n.k == Kind::Ident) {
+            e += 2;
+        }
+        text[t[k].s..t[e].e].to_string()
+    };
+    let clause = (0..t.len().saturating_sub(1)).find(|&k| &text[t[k].s..t[k].e] == "extends" && lib.resolve(&scope, &name_at(k + 1)).as_deref() == Some(SUPER)).map(|k| (t[k].s, t[k].e));
+    (inside, inside && n_out.is_some_and(|v| v.trim() == "0"), clause)
 }
 
 /// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's inside.
@@ -82,7 +94,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
-    let (inside_super, closed) = if lex(text).iter().any(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends") { superstate_class(text, &lib) } else { (false, false) };
+    let (inside_super, closed, clause) = if lex(text).iter().any(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends") { superstate_class(text, &lib) } else { (false, false, None) };
     let (mut unreset, mut initial_inside, mut closed_here, mut opened_here, mut own_cycle) = (vec![], vec![], vec![], vec![], vec![]);
     let (mut blocks, mut by_expr) = (vec![], false);
     for it in &items {
@@ -232,15 +244,17 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave; connect its outPort[1] here instead"))));
     out.extend(opened_here.iter().map(|s| at(s, format!("{s} sets nOut, but its class has nOut = 0: none of its steps leads to its leave (leave its nOut as its class has it)"))));
     out.extend(own_cycle.iter().map(|s| at(s, format!("{s} runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"))));
-    // (the class's own: at its extends clause, by its tokens: not a word in its description)
-    let clause = || lex(text).into_iter().find(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends").map_or((0, 0), |t| (t.s, t.e));
-    let at_clause = |message: &str| { let (a, b) = clause(); Problem { severity: "warning", ..Problem::at(text, a, b, message.to_string()) } };
-    if closed && !exit.is_empty() {
-        out.push(at_clause("its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0"));
-    }
-    // (a superstate's inside whose class leaves by leave: its end step to lead there)
-    if inside_super && !closed && exit.is_empty() {
-        out.push(at_clause("leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))"));
+    // (the class's own, at its extends SuperStep clause; a class extending another superstate class
+    // has its enter and leave connected there: not said)
+    if let Some((a, b)) = clause {
+        let at_clause = |message: &str| Problem { severity: "warning", ..Problem::at(text, a, b, message.to_string()) };
+        if closed && !exit.is_empty() {
+            out.push(at_clause("its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0"));
+        }
+        // (a superstate's inside whose class leaves by leave: its end step to lead there)
+        if inside_super && !closed && exit.is_empty() {
+            out.push(at_clause("leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))"));
+        }
     }
     if by_expr {
         return out;
@@ -252,7 +266,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 let size = if port == "inPort" { "nIn" } else { "nOut" };
                 // (fewer ports: only where the open ones are the last; else the later ones' connections moved down first)
                 let fewer = if open.iter().copied().eq(n - open.len() + 1..=n) { "" } else { "move the later connections down and " };
-                let fix = if b.superstep && port == "outPort" && open.len() == n { "connect one, or give its class extends SuperStep(nOut = 0)".to_string() } else if b.step { format!("connect one, or {fewer}set {size} = {}", n - open.len()) } else { format!("connect one, or {fewer}set {size} = {}", (n - open.len()).max(1)) };
+                let fix = if b.superstep && port == "outPort" && open.len() == n { "connect one, or give its class extends SuperStep(nOut = 0)".to_string() } else if b.superstep && port == "inPort" && open.len() == n { "connect one: a superstate none enters never runs".to_string() } else if b.step { format!("connect one, or {fewer}set {size} = {}", n - open.len()) } else { format!("connect one, or {fewer}set {size} = {}", (n - open.len()).max(1)) };
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
         }

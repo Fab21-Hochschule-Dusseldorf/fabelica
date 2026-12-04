@@ -202,8 +202,8 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
 /// A superstate (#22) made of the steps and transitions `insts` of a sequence, as [`subsystem`] makes
 /// one: its class extends Fabelica.Automation.Sequence.SuperStep (and its icon); the transition into
 /// them enters at `enter`, the one out of them leaves from `leave`, outside at its inPort[1] and
-/// outPort[1]; each step inside is reset by its abort (Reset = Abort). One way in and one out, no
-/// InitialStep among them: else refused, so said.
+/// outPort[1]; each step inside is reset by its abort (Reset = Abort). One way in and at most one out
+/// (none: nOut = 0, only its abort leaves it), no InitialStep among them: else refused, so said.
 pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result<(String, String), String> {
     subsystem_of(src, insts, name, lib, true)
 }
