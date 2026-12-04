@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, moRunning, movePart, openClass, placeMo, removeTrace, useS } from "./store";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, moRunning, movePart, openClass, outsideEdit, placeMo, removeTrace, useS } from "./store";
 import { mountOf, movingWith } from "./place3d";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
@@ -550,18 +550,35 @@ function McuSettings({ cls }: { cls: string }) {
   useEffect(() => {
     setErr("");
     if (!dir) return;
-    let on = true;
-    void invoke<McuConfig>("mcu_config", { dir, class: cls }).then((c) => on && (setGot({ dir, cfg: c }), setErr(c.error ?? ""))).catch((e) => on && setErr(String(e)));
-    return () => void (on = false);
+    let on = true, seen = "";
+    // (after the writes under way; again when the window comes forward: changed in an editor, the
+    // panel shows it, and the block's connectors follow its pins)
+    const read = () => void (mcuWrites = mcuWrites.then(() => invoke<McuConfig>("mcu_config", { dir, class: cls }).then((c) => {
+      if (!on) return;
+      const now = JSON.stringify(c);
+      if (seen && now !== seen) void loadSymbols(useS.getState().items, undefined, { force: true }).catch(() => {});
+      seen = now;
+      setGot({ dir, cfg: c });
+      setErr(c.error ?? "");
+    }).catch((e) => on && setErr(String(e)))));
+    read();
+    window.addEventListener("focus", read);
+    return () => (on = false, window.removeEventListener("focus", read));
   }, [dir, cls]);
   if (!dir) return <div className="px-2 py-1 text-2xs text-text-secondary">Save the diagram: an MCU block's settings are its .mcu.json beside it.</div>;
   if (!cfg) return err ? <div className="px-2 py-1 text-2xs text-status-danger">{err}</div> : null;
-  const save = (change: Partial<McuConfig>) => {
-    const next = { ...cfg, ...change };
-    setGot({ dir, cfg: next });
-    mcuWrites = mcuWrites.then(() => invoke<string | null>("mcu_set_config", { dir, class: cls, config: next })
+  const write = (c: McuConfig) => {
+    setGot({ dir, cfg: c });
+    mcuWrites = mcuWrites.then(() => invoke<string | null>("mcu_set_config", { dir, class: cls, config: c })
       .then((e) => { setErr(e ?? ""); void loadSymbols(useS.getState().items, undefined, { force: true }).catch(() => {}); })
       .catch((e) => setErr(String(e))));
+  };
+  // (an edit as the diagram's, undone and redone with them)
+  const save = (change: Partial<McuConfig>) => {
+    const [before, next] = [cfg, { ...cfg, ...change }];
+    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    outsideEdit(`${dir}/${cls}.mcu.json`, () => write(before), () => write(next));
+    write(next);
   };
   // (a file picked: relative to the diagram's folder where it is in it, with /)
   const pick = async (name: string, extensions: string[]) => {

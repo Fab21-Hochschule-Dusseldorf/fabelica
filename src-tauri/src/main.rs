@@ -1260,84 +1260,103 @@ async fn root_locus(window: tauri::Window, items: Vec<Item>, dir: Option<String>
 #[tauri::command]
 async fn folder_symbols(app: tauri::AppHandle, from: String, to: String, names: Vec<String>, copy: bool, doc: Option<String>) -> Result<Vec<(String, bool)>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // the library's own rule for which .asy files are a folder's symbols
-        let (old, old_sheets) = schematic::folder_contents(std::path::Path::new(&from));
-        let (new, new_sheets) = schematic::folder_contents(std::path::Path::new(&to));
-        let (mut out, mut failed): (Vec<(String, bool)>, Vec<String>) = (vec![], vec![]);
-        let mut seen = std::collections::HashSet::new(); // (many parts share a symbol)
-        let mut copied = None;
-        // (a block's schematic goes along with its symbol, and the symbols it uses with it)
-        let mut files: Vec<(std::path::PathBuf, Option<std::path::PathBuf>)> = vec![];
-        // (a diagram's classes of its folder: its models' .mo files and its SPICE blocks' .asc
-        // schematics, and what those place: a model's classes (.mo only: a name it uses is no
-        // block), a block's symbols (.asy, as a schematic's); each name with what it may be)
-        #[derive(Clone, Copy, PartialEq)]
-        enum Is { Class, ModelUse, Symbol }
-        let diagram = doc.as_deref().is_some_and(modelica::is_diagram); // (a schematic's blocks go by their symbols, below)
-        let mut queue: std::collections::VecDeque<(String, Is)> = names.into_iter().map(|n| (n, if diagram { Is::Class } else { Is::Symbol })).collect();
-        let listing = |d: &str| std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
-        let (old_files, new_files) = (listing(&from), listing(&to));
-        let class_file = |files: &[std::path::PathBuf], n: &str, asc: bool| files.iter().find(|p| p.file_stem().is_some_and(|s| s == n) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo") || (asc && x.eq_ignore_ascii_case("asc")))).cloned();
-        let own = |p: &std::path::Path| doc.as_deref().is_some_and(|d| same_file(std::path::Path::new(d), p));
-        while let Some((n, is)) = queue.pop_front() {
-            if let Some(src) = class_file(&old_files, &n, is == Is::Class).filter(|p| is != Is::Symbol && !own(p) && seen.insert(p.to_string_lossy().into_owned())) {
-                if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")) {
-                    queue.extend(std::fs::read(&src).map(|b| modelica::idents(&modelica::decode(&b))).unwrap_or_default().into_iter().map(|n| (n, Is::ModelUse)));
-                } else {
-                    queue.extend(std::fs::read(&src).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default().into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
-                }
-                files.push((src, class_file(&new_files, &n, is == Is::Class)));
-                continue;
-            }
-            if is != Is::Symbol {
-                continue; // (a diagram's names are classes: an .asy of a name its models use is none of its)
-            }
-            let key = schematic::sym_key(&n);
-            let Some(src) = old.get(&key).filter(|_| seen.insert(key.clone())) else { continue };
-            files.push((src.clone(), new.get(&key).cloned()));
-            // (not where the new folder has its own symbol of that name, which it would turn into a
-            // block; not the document itself, a test bench of its own block, which is saved anyway)
-            // (the new folder's own symbol of that name: its sheet goes along only if that is this same symbol)
-            let bytes = std::fs::read(src).ok();
-            let same = new.get(&key).is_none_or(|t| std::fs::read(t).ok() == bytes);
-            let def = bytes.map(|b| schematic::parse_asy(&key, &schematic::decode(&b))).filter(|d| same && d.calls_sheet());
-            if let (Some(def), Some(sheet)) = (def, old_sheets.get(&key).filter(|p| !own(p))) {
-                // (only one the netlist would take as its block's: not a library part's test bench)
-                let items = std::fs::read(sheet).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default();
-                if def.sheet_fits(&items).is_ok() {
-                    files.push((sheet.clone(), new_sheets.get(&key).cloned()));
-                    queue.extend(items.into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
-                }
-            }
-        }
-        for (src, there) in files {
-            let src = &src;
-            let file = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            match there {
-                Some(there) => {
-                    // a different file of that name there: it would be used instead (an identical
-                    // one is simply the same symbol: nothing to tell)
-                    if std::fs::read(src).ok() != std::fs::read(there).ok() {
-                        out.push((file, true));
-                    }
-                }
-                None => {
-                    // every file tried: one that fails does not keep the others back
-                    if copy {
-                        match std::fs::copy(src, std::path::Path::new(&to).join(&file)) {
-                            Ok(_) => copied = Some(file.clone()),
-                            Err(e) => failed.push(format!("{file}: {e}")),
-                        }
-                    }
-                    out.push((file, false));
-                }
-            }
-        }
+        let (out, copied, failed) = folder_files(&from, &to, names, copy, doc);
         if let Some(file) = copied {
-            symbols_changed(&app, &std::path::Path::new(&to).join(file).to_string_lossy()); // (that folder's windows)
+            symbols_changed(&app, &file); // (that folder's windows)
         }
         if failed.is_empty() { Ok(out) } else { Err(failed.join("; ")) }
     }).await.map_err(|e| e.to_string())?
+}
+
+/// [`folder_symbols`]' work: its files, each by its path in the folder (`dimmer/main.py`, an MCU
+/// block's program in a folder of its own); the last one copied into `to` itself, not into a
+/// subfolder; the copies that failed.
+fn folder_files(from: &str, to: &str, names: Vec<String>, copy: bool, doc: Option<String>) -> (Vec<(String, bool)>, Option<String>, Vec<String>) {
+    // the library's own rule for which .asy files are a folder's symbols
+    let (old, old_sheets) = schematic::folder_contents(std::path::Path::new(&from));
+    let (new, new_sheets) = schematic::folder_contents(std::path::Path::new(&to));
+    let (mut out, mut failed): (Vec<(String, bool)>, Vec<String>) = (vec![], vec![]);
+    let mut seen = std::collections::HashSet::new(); // (many parts share a symbol)
+    let mut copied = None;
+    // (a block's schematic goes along with its symbol, and the symbols it uses with it)
+    let mut files: Vec<(std::path::PathBuf, Option<std::path::PathBuf>)> = vec![];
+    // (a diagram's classes of its folder: its models' .mo files and its SPICE blocks' .asc
+    // schematics, and what those place: a model's classes (.mo only: a name it uses is no
+    // block), a block's symbols (.asy, as a schematic's); each name with what it may be)
+    #[derive(Clone, Copy, PartialEq)]
+    enum Is { Class, ModelUse, Symbol }
+    let diagram = doc.as_deref().is_some_and(modelica::is_diagram); // (a schematic's blocks go by their symbols, below)
+    let mut queue: std::collections::VecDeque<(String, Is)> = names.into_iter().map(|n| (n, if diagram { Is::Class } else { Is::Symbol })).collect();
+    let listing = |d: &str| std::fs::read_dir(d).map(|rd| rd.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    let (old_files, new_files) = (listing(&from), listing(&to));
+    let class_file = |files: &[std::path::PathBuf], n: &str, asc: bool| files.iter().find(|p| p.file_stem().is_some_and(|s| s == n) && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo") || (asc && x.eq_ignore_ascii_case("asc")))).cloned();
+    let own = |p: &std::path::Path| doc.as_deref().is_some_and(|d| same_file(std::path::Path::new(d), p));
+    while let Some((n, is)) = queue.pop_front() {
+        if let Some(src) = class_file(&old_files, &n, is == Is::Class).filter(|p| is != Is::Symbol && !own(p) && seen.insert(p.to_string_lossy().into_owned())) {
+            if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("mo")) {
+                queue.extend(std::fs::read(&src).map(|b| modelica::idents(&modelica::decode(&b))).unwrap_or_default().into_iter().map(|n| (n, Is::ModelUse)));
+            } else {
+                queue.extend(std::fs::read(&src).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default().into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
+            }
+            files.push((src, class_file(&new_files, &n, is == Is::Class)));
+            continue;
+        }
+        if is == Is::Class {
+            // (an MCU block: its .mcu.json, its program, the modules beside it, its firmware)
+            for src in modelica::mcu_files(std::path::Path::new(&from), &n).into_iter().filter(|p| seen.insert(p.to_string_lossy().into_owned())) {
+                let there = src.strip_prefix(from).ok().map(|r| std::path::Path::new(&to).join(r)).filter(|p| p.exists());
+                files.push((src, there));
+            }
+        }
+        if is != Is::Symbol {
+            continue; // (a diagram's names are classes: an .asy of a name its models use is none of its)
+        }
+        let key = schematic::sym_key(&n);
+        let Some(src) = old.get(&key).filter(|_| seen.insert(key.clone())) else { continue };
+        files.push((src.clone(), new.get(&key).cloned()));
+        // (not where the new folder has its own symbol of that name, which it would turn into a
+        // block; not the document itself, a test bench of its own block, which is saved anyway)
+        // (the new folder's own symbol of that name: its sheet goes along only if that is this same symbol)
+        let bytes = std::fs::read(src).ok();
+        let same = new.get(&key).is_none_or(|t| std::fs::read(t).ok() == bytes);
+        let def = bytes.map(|b| schematic::parse_asy(&key, &schematic::decode(&b))).filter(|d| same && d.calls_sheet());
+        if let (Some(def), Some(sheet)) = (def, old_sheets.get(&key).filter(|p| !own(p))) {
+            // (only one the netlist would take as its block's: not a library part's test bench)
+            let items = std::fs::read(sheet).map(|b| schematic::parse_asc(&schematic::decode(&b))).unwrap_or_default();
+            if def.sheet_fits(&items).is_ok() {
+                files.push((sheet.clone(), new_sheets.get(&key).cloned()));
+                queue.extend(items.into_iter().filter_map(|it| match it { Item::Sym { sym, .. } => Some((sym, Is::Symbol)), _ => None }));
+            }
+        }
+    }
+    for (src, there) in files {
+        let src = &src;
+        // (as the old folder has it: a file in a subfolder of it to the same one in the new)
+        let rel = src.strip_prefix(from).map(std::path::Path::to_path_buf).unwrap_or_else(|_| src.file_name().unwrap_or_default().into());
+        let file = rel.to_string_lossy().replace('\\', "/");
+        match there {
+            Some(there) => {
+                // a different file of that name there: it would be used instead (an identical
+                // one is simply the same symbol: nothing to tell)
+                if std::fs::read(src).ok() != std::fs::read(there).ok() {
+                    out.push((file, true));
+                }
+            }
+            None => {
+                // every file tried: one that fails does not keep the others back
+                if copy {
+                    let dst = std::path::Path::new(&to).join(&rel);
+                    match dst.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::copy(src, &dst)) {
+                        Ok(_) if rel.parent().is_some_and(|p| p.as_os_str().is_empty()) => copied = Some(dst.to_string_lossy().into_owned()),
+                        Ok(_) => {}
+                        Err(e) => failed.push(format!("{file}: {e}")),
+                    }
+                }
+                out.push((file, false));
+            }
+        }
+    }
+    (out, copied, failed)
 }
 
 /// Whether two paths name one file (another case on a case-insensitive disk, a link, `..`).
@@ -3397,7 +3416,10 @@ mod tests {
         // held while found: another look skips them; let go: there again (one at a time)
         assert!(super::orphans(&dir, usize::MAX).is_empty());
         drop(found);
-        assert_eq!(super::orphans(&dir, 1).len(), 1);
+        // (looked for again for up to 2 s: in a full parallel test run the lock was seen held a
+        // moment after its file was closed, once in a few runs; never in this test alone)
+        let again = (0..20).find_map(|_| Some(super::orphans(&dir, 1)).filter(|o| !o.is_empty()).or_else(|| (std::thread::sleep(std::time::Duration::from_millis(100)), None).1));
+        assert_eq!(again.map_or(0, |o| o.len()), 1);
         drop(open);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -3438,5 +3460,26 @@ mod project_tests {
         let p = super::project_merge(p, "snapshots".into(), json!([]), Some("A.mo".into()));
         assert_eq!(p["snapshots"], json!({"B.mo": [2]}));
         assert_eq!(super::project_merge(p, "libraries".into(), json!(["/l"]), None)["libraries"], json!(["/l"]));
+    }
+
+    /// Save As into another folder: an MCU block's .mcu.json goes along, with its program in a folder
+    /// of its own and the module beside that; copied, they are the new folder's and not offered again.
+    #[test]
+    fn an_mcu_block_goes_along() {
+        let base = std::env::temp_dir().join(format!("fabelica-carry-{}", std::process::id()));
+        let (from, to) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(from.join("dimmer")).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(from.join("Pico.mcu.json"), r#"{"program": "dimmer/main.py", "in": ["GP26"]}"#).unwrap();
+        std::fs::write(from.join("dimmer/main.py"), "import pid\n").unwrap();
+        std::fs::write(from.join("dimmer/pid.py"), "k = 1\n").unwrap();
+        let (f, t, doc) = (from.to_string_lossy(), to.to_string_lossy(), Some(from.join("Plant.mo").to_string_lossy().into_owned()));
+        let (out, copied, failed) = super::folder_files(&f, &t, vec!["Pico".into()], true, doc.clone());
+        let files: Vec<&str> = out.iter().map(|(f, clash)| (assert!(!clash), f.as_str()).1).collect();
+        assert_eq!((files, failed.len()), (vec!["Pico.mcu.json", "dimmer/main.py", "dimmer/pid.py"], 0));
+        assert_eq!(copied, Some(to.join("Pico.mcu.json").to_string_lossy().into_owned()));
+        assert_eq!(std::fs::read_to_string(to.join("dimmer/pid.py")).unwrap(), "k = 1\n");
+        assert!(super::folder_files(&f, &t, vec!["Pico".into()], false, doc).0.is_empty());
+        let _ = std::fs::remove_dir_all(base);
     }
 }

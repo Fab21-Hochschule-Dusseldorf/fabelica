@@ -39,7 +39,7 @@ pub(crate) mod tests;
 pub use syntax::*;
 pub use diagram::*;
 pub use spice_block::*;
-pub use mcu_block::{kill_chips, mcu_config, set_mcu_config, McuSpec};
+pub use mcu_block::{kill_chips, mcu_config, mcu_files, set_mcu_config, McuSpec};
 use mcu_block::{node, read_mcu, McuStepper};
 pub use molib::*;
 pub use edit::*;

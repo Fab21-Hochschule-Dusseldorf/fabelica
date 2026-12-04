@@ -16,7 +16,9 @@ Without the Internet, name a firmware file and have Node.js 18 or later on the c
 
 ## Describe the block
 
-The block is a file `<Name>.mcu.json` in the diagram's folder. Its file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter. Each of its keys is also in the **Properties** panel when a block of it is selected in **Design**, under *Microcontroller*: a change there is written to the file at once, and the block's connectors follow its pins. Every block of the class runs what it says.
+The block is a file `<Name>.mcu.json` in the diagram's folder. Its file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter. Each of its keys is also in the **Properties** panel when a block of it is selected in **Design**, under *Microcontroller*: a change there is written to the file at once, and the block's connectors follow its pins. It is undone and redone like an edit of the diagram. When the file is changed in an editor, the panel shows the change once fabelica's window comes to the front again. Every block of the class runs what it says.
+
+A **Save As** into another folder offers to copy the block along: its `.mcu.json`, its program (in its subfolder, if it has one), the modules beside the program, and a firmware file it names in the folder.
 
 A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 

@@ -498,6 +498,7 @@ export function undo() {
   const { past, items, future } = get();
   if (!past.length) return;
   set({ items: past[past.length - 1], past: past.slice(0, -1), future: [items, ...future], sel: [], dirty: true, stale: true });
+  putBack(past[past.length - 1]);
   refreshNets();
 }
 
@@ -505,7 +506,24 @@ export function redo() {
   const { past, items, future } = get();
   if (!future.length) return;
   set({ items: future[0], past: [...past, items], future: future.slice(1), sel: [], dirty: true, stale: true });
+  putBack(future[0]);
   refreshNets();
+}
+
+/** What an undo or redo puts back outside the diagram (an MCU block's .mcu.json): by the items it
+ *  goes with, each thing by its key. */
+const outside = new WeakMap<Item[], Map<string, () => void>>();
+const putBack = (items: Item[]) => outside.get(items)?.forEach((put) => put());
+
+/** A change outside the diagram (`key`: what it changes) as one of its edits, undone and redone with
+ *  them: `before` and `after` put each state back. The diagram itself stays as it is. */
+export function outsideEdit(key: string, before: () => void, after: () => void) {
+  const { items, past } = get();
+  const next = [...items];
+  const at = (its: Item[], put: () => void) => outside.set(its, (outside.get(its) ?? new Map()).set(key, put));
+  at(items, before);
+  at(next, after);
+  set({ items: next, past: [...past.slice(-199), items], future: [] });
 }
 
 /** The folder whose symbols the library holds (the schematic's: its .asy are listed too), and the

@@ -83,6 +83,15 @@ pub(super) fn watched(m: &McuSpec) -> Vec<std::path::PathBuf> {
     m.script.iter().cloned().chain(modules(m)).chain(m.firmware.iter().cloned()).collect()
 }
 
+/// What a Save As into another folder takes along of the block `<class>.mcu.json` in `dir`: that
+/// file and what a run watches of it, those of them in `dir` or below it (`dimmer/main.py`).
+pub fn mcu_files(dir: &std::path::Path, class: &str) -> Vec<std::path::PathBuf> {
+    let path = dir.join(format!("{class}.mcu.json"));
+    let Some(m) = read_mcu(&path).filter(|_| path.is_file()).and_then(|b| b.mcu) else { return vec![] };
+    let inside = |p: &std::path::PathBuf| p.is_file() && p.strip_prefix(dir).is_ok_and(|r| r.components().all(|c| matches!(c, std::path::Component::Normal(_))));
+    std::iter::once(path.clone()).chain(watched(&m)).filter(inside).collect()
+}
+
 /// `path` as the run's log names it: relative to the block's folder where it is in it, with `/`.
 fn shown(m: &McuSpec, path: &std::path::Path) -> String {
     path.strip_prefix(&m.dir).unwrap_or(path).to_string_lossy().replace('\\', "/")

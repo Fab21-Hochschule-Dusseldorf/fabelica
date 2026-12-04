@@ -326,7 +326,7 @@ async function saveNow(as: boolean): Promise<boolean> {
   // leaves no copies behind); custom buttons answer with their label
   let carry = false;
   if (own.length) {
-    const what = isModelicaDoc(prev) ? "The diagram uses models and SPICE blocks" : `The schematic uses ${own.some((f) => /\.asc$/i.test(f)) ? "symbols and block schematics" : "symbols"}`;
+    const what = isModelicaDoc(prev) ? "The diagram uses models and blocks" : `The schematic uses ${own.some((f) => /\.asc$/i.test(f)) ? "symbols and block schematics" : "symbols"}`;
     const r = await message(`${what} from its old folder: ${own.join(", ")}. Copy them to the new folder?${differ}`, { title: "fabelica", buttons: { yes: "Copy", no: "Don't copy", cancel: "Cancel" } });
     if (r === "Cancel") return false;
     carry = r === "Copy" || r === "Yes";
