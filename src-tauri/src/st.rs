@@ -1973,8 +1973,9 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         // (a NaN in a Real it keeps or gives: x <> x; an array's element by element, a loop a
         // dimension. One that a call only compares, a sensor's NaN at an input or one it works out
         // (a root of a negative number), is none: it
-        // makes the comparison FALSE, which may change a Boolean's state, as in the C, which
-        // checks no NaN. The manual says so.)
+        // makes the comparison FALSE, which may change a Boolean's state. GALEC raises its NAN
+        // signal there and goes on, as rumoca's C does; the ST has no such signal. The manual
+        // says so.)
         if !read.contains(&g) && e["kind"]["kind"] != "output" {
             continue;
         }

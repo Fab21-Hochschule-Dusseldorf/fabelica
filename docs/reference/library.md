@@ -2115,7 +2115,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2449,7 +2449,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
 
-See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5).
 
@@ -2613,7 +2613,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2635,7 +2635,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 `Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2657,7 +2657,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 `Fabelica.Automation.Sequence.ServiceStep`: A recipe's step: while active, it calls the procedure of a PEA its Service is connected to (a Procedure's Call[i]) in the POL's place, its Values (TargetLevel = 1.2) the procedure's parameters' by their names, written and applied as it is entered; Done once the service has completed (the service is reset once it is left). Further a step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See example [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2687,7 +2687,7 @@ See example [A recipe that calls a PEA's procedures](../examples/pea.md#dosingre
 
 `Fabelica.Automation.Sequence.Transition`: A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3324,7 +3324,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 ### MLPController
 
-`Fabelica.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text.
+`Fabelica.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. An observation that is not a finite number (NaN, infinite) sets Fault and makes Y the baseline for that cycle. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
 See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendulum).
 
@@ -3335,6 +3335,7 @@ See example [Inverted pendulum on a cart](../examples/mechanics.md#invertedpendu
 | `X[NIn]` | Real input |  | Observations: what the network sees, X[1] .. X[NIn] |
 | `Baseline` | Real input |  | The output of the controller it corrects |
 | `Y` | Real output |  | Baseline + Residual, within YMin..YMax |
+| `Fault` | Boolean output |  | An observation that is not a finite number this cycle (NaN, infinite): Residual 0 and Y the baseline for the cycle, the observations held as the cycle before |
 
 **Parameters**
 
@@ -3372,7 +3373,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.MTP.Service`: A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); where a recipe's ServiceStep is connected to one of its procedures, the steps do so in the POL's place (Start from Idle, Reset once none calls). StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3417,7 +3418,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.Procedure`: A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (open: the POL calls it).
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3449,7 +3450,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.AnaServParam`: An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3501,7 +3502,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.DIntServParam`: An integer service parameter (DIntServParam): as AnaServParam, its values whole numbers. Y: VOut, to the procedure's logic.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3553,7 +3554,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.BinServParam`: A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3597,7 +3598,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.AnaView`: An analog indicator (AnaView): V is U, for the POL to read.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3627,7 +3628,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.DIntView`: An integer indicator (DIntView): V is U, for the POL to read.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3657,7 +3658,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.BinView`: A binary indicator (BinView): V is U, for the POL to read.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3677,7 +3678,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …).
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3737,7 +3738,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3770,7 +3771,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.AnaProcessValueOut`: A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -3801,7 +3802,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.AnaReportValue`: A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A recipe that calls a PEA's procedures](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 

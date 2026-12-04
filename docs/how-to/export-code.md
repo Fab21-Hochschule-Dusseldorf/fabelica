@@ -80,9 +80,11 @@ for (;;) {                         /* every Ts */
     s.LT_PV = read_level();
     Model_dostep(&s);
     write_valve(s.V_Y);
-    if (s.rumoca_galec_error_signal_status) { /* this cycle failed: its outputs are not to be trusted */ }
+    if (s.rumoca_galec_error_signal_status & RUMOCA_GALEC_FAULT) { /* this cycle failed: its outputs are not to be trusted */ }
 }
 ```
+
+The status holds eFMI's error signals, a bit each. `RUMOCA_GALEC_FAULT` is set for a call that failed: an index out of range, a number beyond an integer's range. The NAN signal (4) is set where a comparison had a NaN operand, a broken sensor's NaN at an input, say: the comparison is false, and the call goes on.
 
 After a parameter changes, call `Model_recalibrate`. Reals are `float`: a microcontroller's single-precision FPU computes them directly.
 
@@ -92,7 +94,7 @@ One file `Model.st`: a FUNCTION_BLOCK `Model`, and the FUNCTIONs it calls, named
 
 - **Call it once a cycle of its cycle time**: from a cyclic task of that period.
 - **Its parameters** are inputs with their defaults. Set them in the call or before it; changed while it runs, what depends on them follows. A sampled block's Ts is not among them: it is the cycle, fixed in the code.
-- **Error** is 1 for a cycle that failed: a NaN in what the block keeps from cycle to cycle or in an output, an index out of range, a number beyond DINT's range. Its outputs are not to be trusted, and the next call starts from the state before it. A NaN the block only compares is not a failure: a comparison with it is FALSE, so a NaN from a broken sensor's input, or one worked out inside (the root of a negative number), may switch a Boolean as a low value would. Check such an input in the PLC program before the call (`x <> x` is TRUE for a NaN), and keep a root's or a logarithm's argument in its range in the model.
+- **Error** is 1 for a cycle that failed: a NaN in what the block keeps from cycle to cycle or in an output, an index out of range, a number beyond DINT's range. Its outputs are not to be trusted, and the next call starts from the state before it. A NaN the block only compares is not a failure: a comparison with it is FALSE, so a NaN from a broken sensor's input, or one worked out inside (the root of a negative number), may switch a Boolean as a low value would. (The C raises its NAN signal there and goes on; the Structured Text has no such signal.) Check such an input in the PLC program before the call (`x <> x` is TRUE for a NaN), and keep a root's or a logarithm's argument in its range in the model.
 - A name ST reserves (`ON`, `STEP`) is numbered (`ON2`): the file's head lists them.
 - **Its array types** have names of their own (`Model_ARRAY_LREAL_3`), each a TYPE at its head, which goes into a data type (DUT) of the PLC's project: the standard makes each anonymous `ARRAY[…] OF …` a type of its own, which a strict compiler will not pass to a function's parameter.
 - **A function's array input** is a VAR_IN_OUT, given by reference: matiec's C takes no array input by value (it copies a VAR_IN_OUT in and back out instead). The function only reads it, and a result never goes into an array the call is given: that goes through a variable of its own.

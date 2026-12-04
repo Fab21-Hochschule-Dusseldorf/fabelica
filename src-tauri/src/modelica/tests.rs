@@ -3369,16 +3369,18 @@ fn a_learned_controller_computes_its_network() {
 }
 
 /// A learned controller exported: as C it runs as fabelica runs it, cycle by cycle; as Structured
-/// Text and PLCopen XML its network's functions are there. (The C part not without a C compiler.)
+/// Text and PLCopen XML its network's functions are there. An observation NaN or infinite in a
+/// cycle: Fault, Y the baseline then, and the cycles after as the run's; as C (the NaN's
+/// comparison raising its NAN signal) and as Structured Text (no Error). (The C part not without a C compiler, the ST's not without iec2c.)
 #[test]
 fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
-    let ctl = "model Lc\n  Fabelica.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\nend Lc;\n";
+    let ctl = "model Lc\n  Fabelica.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanOutput F annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\n  connect(mlp.Fault, F);\nend Lc;\n";
     let dir = std::env::temp_dir().join(format!("fabelica-export-mlp-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Lc.mo"), ctl).unwrap();
-    let st = export_code(ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
-    let st = std::fs::read_to_string(&st[0]).unwrap();
+    let st_file = export_code(ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}")).remove(0);
+    let st = std::fs::read_to_string(&st_file).unwrap();
     assert!(st.contains("FUNCTION Lc_forward : ") && st.contains("FUNCTION_BLOCK Lc\n") && !st.to_lowercase().contains("tanh"), "{st}");
     let xml = export_code(ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     assert!(std::fs::read_to_string(&xml[0]).unwrap().contains("<pou name=\"Lc_forward\" pouType=\"function\">"));
@@ -3389,7 +3391,14 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
     let run = "model Run\n  Lc ctl;\nequation\n  ctl.X1 = 1 + 3*sin(0.9*time);\n  ctl.X2 = 0.8*cos(1.7*time);\n  ctl.U = 4*sin(0.9*time);\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
     let (id, _, log) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
     let (t, y) = trace("ctl.Y", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
-    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.X1 = (float)(1.0 + 3.0*sin(0.9*t));\n    s.X2 = (float)(0.8*cos(1.7*t));\n    s.U = (float)(4.0*sin(0.9*t));\n    Lc_dostep(&s);\n    printf(\"%.9g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n";
+    let driver = "#include <math.h>\n#include <stdio.h>\n#include \"Lc.h\"\nint main(void) {\n  static LcState s;\n  Lc_startup(&s);\n  for (int k = 0; k < 99; k++) {\n    double t = k*0.1;\n    s.X1 = (float)(1.0 + 3.0*sin(0.9*t));\n    s.X2 = (float)(0.8*cos(1.7*t));\n    s.U = (float)(4.0*sin(0.9*t));\n    if (k == 40) s.X1 = NAN;\n    if (k == 60) s.X2 = -INFINITY;\n    Lc_dostep(&s);\n    printf(\"%.9g %u %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status, (unsigned)s.F);\n  }\n  return 0;\n}\n";
+    // (a cycle given a NaN or an infinity: Fault, Y the baseline within YMin..YMax; any other, no Fault)
+    let fault = |k: usize, y: f64, f: f64| {
+        let bad = k == 40 || k == 60;
+        let base = (4.0 * (0.9 * k as f64 * 0.1).sin()).clamp(-2.0, 6.0);
+        assert!(f == f64::from(u8::from(bad)) && (!bad || (y - base).abs() < 1e-6), "cycle {k}: Y {y}, Fault {f}; the baseline {base}");
+        bad
+    };
     let c = dir.join("c");
     std::fs::write(c.join("drv.c"), driver).unwrap();
     let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Lc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
@@ -3400,13 +3409,30 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
         let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
         // (the output in the middle of the cycle: the sample's residual, the baseline then)
         let at = t.iter().position(|x| *x >= k as f64 * 0.1 - 1e-9).unwrap();
-        assert_eq!(v[1], 0.0, "cycle {k}: an error");
+        // (the NaN compared: eFMI's NAN signal, 4, and on; no fault)
+        assert_eq!(v[1], if k == 40 { 4.0 } else { 0.0 }, "cycle {k}: its error status");
+        if fault(k, v[0], v[2]) {
+            continue;
+        }
         worst = worst.max((v[0] - y[at]).abs());
         span = (span.0.min(y[at]), span.1.max(y[at]));
         capped |= y[at] == -2.0 || y[at] == 6.0;
     }
     assert!(worst < 1e-4 && span.1 - span.0 > 2.0, "Y in C {worst} off its run's, which moved over {span:?}");
     assert!(capped, "Y never at YMin or YMax: {span:?}");
+    // (the Structured Text the same, without an error: a NaN it only compares is none)
+    let set = "fb.X1.value = 1.0 + 3.0*sin(0.9*t);\n    fb.X2.value = 0.8*cos(1.7*t);\n    fb.U.value = 4.0*sin(0.9*t);\n    if (k == 40) fb.X1.value = NAN;\n    if (k == 60) fb.X2.value = -INFINITY;";
+    if let Some(out) = st_runs(&std::fs::read_to_string(&st_file).unwrap(), "Lc", 0.1, 99, set, "printf(\"%.17g %d %d\\n\", fb.Y.value, (int)fb.ERROR.value, (int)fb.F.value);") {
+        let mut worst = 0.0f64;
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!(v[1], 0.0, "ST cycle {k}: an error");
+            if !fault(k, v[0], v[2]) {
+                worst = worst.max((v[0] - y[t.iter().position(|x| *x >= k as f64 * 0.1 - 1e-9).unwrap()]).abs());
+            }
+        }
+        assert!(worst < 1e-6, "Y in ST {worst} off its run's");
+    }
     _ = std::fs::remove_dir_all(&dir);
 }
 
