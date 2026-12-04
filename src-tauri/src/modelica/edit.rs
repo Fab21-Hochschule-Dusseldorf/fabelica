@@ -321,8 +321,16 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
             return Err(format!("{} holds a part of the sequence (a subsystem of its steps): the superstate's abort would not leave its steps; make it a superstate itself, or leave it outside", c.inst));
         }
         // (its blocks on one cycle: Ts = Ts is to change none's)
-        let ts: Vec<(String, String)> = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).map(|(st, c)| (c.inst.clone(), mod_of(&src[st.s..st.e], &c.inst, "Ts").unwrap_or_else(|| "0.1".into()))).collect();
-        if ts.iter().any(|(_, v)| *v != ts[0].1) {
+        let ts: Vec<(String, String)> = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).map(|(st, c)| {
+            let default = || lib.resolve(&scope, &c.ty).and_then(|q| lib.param_value(&q, "Ts", 0)).unwrap_or_else(|| "0.1".into());
+            (c.inst.clone(), mod_of(&src[st.s..st.e], &c.inst, "Ts").unwrap_or_else(default))
+        }).collect();
+        // (as numbers where they are: 0.10 is 0.1)
+        let same = |a: &str, b: &str| match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+            (Ok(x), Ok(y)) => (x - y).abs() <= 1e-12 * x.abs().max(y.abs()),
+            _ => a.trim() == b.trim(),
+        };
+        if ts.iter().any(|(_, v)| !same(v, &ts[0].1)) {
             return Err(format!("its blocks run at other cycles ({}): a superstate's run at its one; set the same Ts first", ts.iter().map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>().join(", ")));
         }
         if let Some((_, c)) = moved.iter().find(|(_, c)| SUPER_MEMBERS.contains(&c.inst.as_str())) {

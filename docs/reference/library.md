@@ -2716,7 +2716,7 @@ See example [Batch with a superstate and an emergency stop](../examples/sequence
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn] (set before a run) |
-| `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run) |
+| `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort, set in its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave (set before a run) |
 | `nAbort` | Integer | `1` |  | Transitions that abort it: abortPort[1..nAbort], abortPort[1] the one of most priority; 0, none: aborted only with the superstate it is in (set before a run) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 

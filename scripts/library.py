@@ -1539,7 +1539,7 @@ def seq_super():
         "Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one")
     return block("SuperStep", desc,
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);\n'
-        '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run)" annotation(Evaluate = true);\n'
+        '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort, set in its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave (set before a run)" annotation(Evaluate = true);\n'
         + '      parameter Integer nAbort = 1 "Transitions that abort it: abortPort[1..nAbort], abortPort[1] the one of most priority; 0, none: aborted only with the superstate it is in (set before a run)" annotation(Evaluate = true);\n'
         + SEQ_TS
         + '      input Boolean Reset = false "Aborted with the superstate it is in: there, Reset = Abort" annotation(Dialog(group = "Superstate"));\n'

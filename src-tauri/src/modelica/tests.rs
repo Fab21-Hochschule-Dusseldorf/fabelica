@@ -3147,6 +3147,11 @@ fn a_superstate_is_checked() {
     // (a second abort whose condition holds only where the first's does: never)
     let two = ctl.replace("Production prod ", "Production prod(nAbort = 2) ").replace("equation\n", "  Fabelica.Automation.Sequence.Transition abort2(Condition = ab and go) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(prod.abortPort[2], abort2.inPort[1]);\n  connect(abort2.outPort[1], fault.inPort[2]);\n").replace("Step fault ", "Step fault(nIn = 2) ");
     assert!(said(&two).iter().any(|p| p.starts_with("abort2: abort2 never fires: whenever its condition holds, that of abort does too")), "{:?}", said(&two));
+    // (nOut = 0 on a superstate whose class leaves by leave; a class that leaves by none)
+    let zero = ctl.replace("Production prod ", "Production prod(nOut = 0) ");
+    assert!(said(&zero).iter().any(|p| p.contains("prod has nOut = 0, but its class leaves it by leave")), "{:?}", said(&zero));
+    let unleft = production.replace("  connect(rest.outPort[1], leave);\n", "");
+    assert!(said(&unleft).iter().any(|p| p.contains("leave is not connected: none of its steps leads out of the superstate")), "{:?}", said(&unleft));
     // (an InitialStep inside; a superstate whose class sets nOut = 0: no outPort to connect)
     let initial = production.replace("Step fill(Reset = Abort)", "InitialStep fill(Reset = Abort)");
     assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
@@ -4075,6 +4080,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     assert!(superstate(&with_sub, &held, "P", &MoLib::for_dir(Some(&hdir), &[])).unwrap_err().starts_with("heating holds a part of the sequence"));
     _ = std::fs::remove_dir_all(&hdir);
     assert!(superstate(&src.replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Ts = 0.5)"), &insts, "P", &lib).unwrap_err().starts_with("its blocks run at other cycles"));
+    assert!(superstate(&src.replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Ts = 0.10)"), &insts, "P", &lib).is_ok(), "0.10 is the steps' 0.1");
     let (_, model) = superstate(&src.replace("Step fill(nOut = 2)", "Step fill(final Ts = 0.1, nOut = 2)"), &insts, "P", &lib).unwrap_or_else(|e| panic!("{e}"));
     assert!(model.contains(" fill(Reset = Abort, nOut = 2, Ts = Ts)"), "{model}");
     // (an end of a connection not found in a longer name: v1.u, not in pv1.u)

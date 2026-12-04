@@ -83,7 +83,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
     let (inside_super, closed) = superstate_class(text, &lib);
-    let (mut unreset, mut initial_inside) = (vec![], vec![]);
+    let (mut unreset, mut initial_inside, mut closed_here) = (vec![], vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
@@ -101,6 +101,10 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let (Some(n_in), Some(n_out), Some(n_abort)) = (count("nIn"), count("nOut"), if superstep { count("nAbort") } else { Some(0) }) else { return vec![] };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
+        // (a superstate's nOut = 0 belongs to its class, whose end step then leads to no leave)
+        if superstep && get("nOut").is_some_and(|v| v.trim() == "0") && of_class("nOut").is_none_or(|v| v.trim() != "0") {
+            closed_here.push(inst.clone());
+        }
         // (inside a superstate, a step its abort does not reset would stay active)
         if inside_super && cls.ends_with("Step") && get("Reset").as_deref() != Some("Abort") {
             unreset.push(inst.clone());
@@ -211,6 +215,11 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut never = BTreeSet::new();
     let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Abort"))).collect();
     out.extend(initial_inside.iter().map(|s| at(s, format!("{s} is an InitialStep inside a superstate: active from the start, before the superstate is entered (make it a Step; enter leads to the first)"))));
+    out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave; connect its outPort[1] here instead"))));
+    // (a superstate's inside whose class leaves by leave: its end step to lead there)
+    if inside_super && !closed && exit.is_empty() {
+        out.push(at("extends", "leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))".to_string()));
+    }
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();
