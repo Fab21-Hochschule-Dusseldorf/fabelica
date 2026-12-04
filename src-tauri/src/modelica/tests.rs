@@ -3049,11 +3049,11 @@ fn a_superstate_has_two_ways_out_and_a_timeout_restarts_it() {
     let y = run(&lp, &["p.s1.Active", "ta.Fire"]);
     let rises = |v: &[f64]| v.windows(2).filter(|w| w[0] == 0.0 && w[1] == 1.0).count() + (v[0] == 1.0) as usize;
     assert_eq!((rises(&y[0]), rises(&y[1])), (4, 3), "entered at 0.1 s, then anew after each of three timeouts");
-    // (left and entered again in one cycle, the batch repeated: its timeout counts each pass, 0.7 s, and
-    // never reaches its 1.5 s)
-    let again = format!("model Again\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t0 {pl};\n  P p(nIn = 2) {pl};\n  {s}.Transition ta(WaitTime = 1.5) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  {s}.Transition tagain {pl};\nequation\n  connect(idle.outPort[1], t0.inPort[1]);\n  connect(t0.outPort[1], p.inPort[1]);\n  connect(p.abortPort[1], ta.inPort[1]);\n  connect(ta.outPort[1], fault.inPort[1]);\n  connect(p.outPort[1], tagain.inPort[1]);\n  connect(tagain.outPort[1], p.inPort[2]);\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Again;\n");
+    // (the batch repeated through a step between its way out and its way back in: its timeout counts
+    // each pass, 0.8 s, and never reaches its 1.5 s)
+    let again = format!("model Again\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t0 {pl};\n  P p(nIn = 2) {pl};\n  {s}.Transition ta(WaitTime = 1.5) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  {s}.Transition tagain {pl};\n  {s}.Step between {pl};\n  {s}.Transition tback {pl};\nequation\n  connect(idle.outPort[1], t0.inPort[1]);\n  connect(t0.outPort[1], p.inPort[1]);\n  connect(p.abortPort[1], ta.inPort[1]);\n  connect(ta.outPort[1], fault.inPort[1]);\n  connect(p.outPort[1], tagain.inPort[1]);\n  connect(tagain.outPort[1], between.inPort[1]);\n  connect(between.outPort[1], tback.inPort[1]);\n  connect(tback.outPort[1], p.inPort[2]);\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Again;\n");
     let y = run(&again, &["fault.Active", "p.s1.Active"]);
-    assert!(y[0].iter().all(|v| *v == 0.0) && rises(&y[1]) >= 6, "no timeout, a pass every 0.7 s: {} passes", rises(&y[1]));
+    assert!(y[0].iter().all(|v| *v == 0.0) && rises(&y[1]) >= 5, "no timeout, a pass every 0.8 s: {} passes", rises(&y[1]));
     for (name, text) in [("Two", &two), ("Loop", &lp)] {
         let out = dir.join(format!("c_{name}"));
         export_code(text, Some(&dir), &[], CodeTarget::C, 0.1, &out).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -3219,6 +3219,12 @@ fn a_superstate_is_checked() {
     let own = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Reset = Abort, Ts = 0.1)");
     assert!(said(&own).iter().any(|p| p == "heat: heat runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"), "{:?}", said(&own));
     assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
+    // (said at the step's declaration, not at a word of the class's description: "the dwell in parallel")
+    let ex = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
+    let bp = std::fs::read_to_string(ex.join("BatchProduction.mo")).unwrap().replace("Step dwell(Reset = Abort, Ts = Ts)", "Step dwell(Ts = Ts)");
+    let ps = match check_model(&bp, Some(ex), &[]) { Ok(c) => c.problems, Err(e) => e };
+    let p = ps.iter().find(|p| p.message.starts_with("dwell is not left")).expect("dwell said");
+    assert_eq!(p.inst.as_deref(), Some("dwell"), "at its declaration");
     // (a size by an expression: its ports not checked, a step without its Reset said all the same)
     let sized = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Ts = Ts)").replace("Step fill(Reset = Abort, Ts = Ts)", "Step fill(Reset = Abort, nOut = n, Ts = Ts)").replacen("equation\n", "  parameter Integer n = 1;\nequation\n", 1);
     assert!(said(&sized).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(&sized));

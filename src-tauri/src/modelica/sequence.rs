@@ -54,15 +54,16 @@ fn end_of(c: &str) -> Option<(&str, &str, usize)> {
     }
 }
 
-/// Where `inst` is declared in `text` (its name after its type), else its first mention.
+/// Where `inst` is declared in `text` (its name after its type), else its first mention; by tokens,
+/// not a word of a description ("the emergency stop at 400 s").
 fn decl_of(text: &str, inst: &str) -> (usize, usize) {
-    let found = [" (", " ", ";", "("].iter().filter_map(|t| text.find(&format!(" {inst}{t}")).map(|k| k + 1)).min();
-    let k = found.or_else(|| text.find(inst)).unwrap_or(0);
-    (k, k + inst.len())
+    let t = lex(text);
+    let tx = |k: usize| &text[t[k].s..t[k].e];
+    let typed = |k: usize| tx(k - 1) == "]" || (t[k - 1].k == Kind::Ident && (!KEYWORDS.contains(&tx(k - 1)) || matches!(tx(k - 1), "Real" | "Integer" | "Boolean" | "String")));
+    let k = (1..t.len()).find(|&k| tx(k) == inst && typed(k)).or_else(|| (0..t.len()).find(|&k| t[k].k == Kind::Ident && tx(k) == inst));
+    k.map_or((0, 0), |k| (t[k].s, t[k].e))
 }
 
-/// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's
-/// inside; and whether its class sets nOut = 0 (none leaves it but its abort).
 /// Whether the diagram `text`'s own class is a superstate's inside (extends SuperStep, through its
 /// bases), whether that has nOut = 0, and the bytes of the extends clause that makes it one; none
 /// where it extends another superstate class, whose enter and leave that one connects.

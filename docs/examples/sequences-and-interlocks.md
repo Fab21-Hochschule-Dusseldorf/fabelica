@@ -66,7 +66,7 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 **What it shows.** A superstate aborted as a whole. The emergency stop fires from whichever of Production's steps are active, here Heat and Dwell together, and goes before every transition inside it. In that cycle all of them are left: the heater, the valve and the pump are off at once, without a transition of their own to Stopped. Started again, Production begins at its first step.
 
-**Try it.** Open BatchProduction (its context menu, Open class): its steps each have Reset = Abort. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to `time >= 100 and time < 101`: the stop comes during the fill, and the valve shuts.
+**Try it.** Open BatchProduction (its context menu, Open class): its steps each have Reset = Abort. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to `time >= 100 and time < 101`: the stop comes during the fill, and the valve shuts. Opening the example again writes its files afresh, BatchProduction's too: to keep a change, save the diagram and its class in a folder of your own.
 
 **What you should see.** Fill from 10.1 s, Heat and Dwell from 176.6 s, as in BatchBranches. The stop at 400 s: Stopped from 400.1 s, heater, valve and pump off, the tank at 0.51 m and part warmed. The acknowledgement at 500 s: back to Idle. The start at 520 s: Production again, Fill passed at once (the tank is still full), Heat and Dwell, the drain from 940.1 s, Idle from 1037.6 s with the tank at 0.1 m.
 
