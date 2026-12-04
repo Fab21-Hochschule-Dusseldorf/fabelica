@@ -202,10 +202,38 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
 /// A superstate (#22) made of the steps and transitions `insts` of a sequence, as [`subsystem`] makes
 /// one: its class extends Fabelica.Automation.Sequence.SuperStep (and its icon); the transition into
 /// them enters at `enter`, the one out of them leaves from `leave`, outside at its inPort[1] and
-/// outPort[1]; each step inside is reset by its abort (Reset = Reset). One way in and one out, no
+/// outPort[1]; each step inside is reset by its abort (Reset = Abort). One way in and one out, no
 /// InitialStep among them: else refused, so said.
 pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result<(String, String), String> {
     subsystem_of(src, insts, name, lib, true)
+}
+
+/// SuperStep's own names: no part or connector of a superstate takes one.
+const SUPER_MEMBERS: [&str; 15] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "gOut", "Ts", "nIn", "nOut", "inPort", "outPort", "abortPort"];
+const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
+
+/// Where the modifiers of the part `inst` stand in its declaration `text`: the range inside its
+/// parentheses (none: it has none).
+fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
+    let t = lex(text);
+    let k = t.iter().position(|tk| &text[tk.s..tk.e] == inst)?;
+    if t.get(k + 1).is_none_or(|n| &text[n.s..n.e] != "(") {
+        return None;
+    }
+    let mut d = 0;
+    for tk in &t[k + 1..] {
+        match &text[tk.s..tk.e] {
+            "(" => d += 1,
+            ")" => {
+                d -= 1;
+                if d == 0 {
+                    return Some((t[k + 1].e, tk.s));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate: bool) -> Result<(String, String), String> {
@@ -243,15 +271,24 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     if !used.is_empty() {
         return Err(format!("named outside its connections, not moved: {}", used.join("; ")));
     }
-    // (a superstate's steps: reset by its abort; an InitialStep none of them)
+    // (a superstate's steps, a superstate among them too: reset by its abort; every block of its
+    // sequence on its cycle; an InitialStep none of them)
     let seq_class = |ty: &str| lib.resolve(&scope, ty).and_then(|q| q.strip_prefix(SEQ).map(String::from));
-    let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep")).map(|(_, c)| c.inst.as_str()).collect();
+    let nested = |ty: &str| lib.resolve(&scope, ty).is_some_and(|q| lib.extends_class(&q, SUPER, 0));
+    let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep") || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
+    let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some() || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     if superstate {
         if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
             return Err(format!("{} is an InitialStep: a superstate's steps are entered by its transition in (make it a Step, or leave it outside)", c.inst));
         }
         if steps.is_empty() {
             return Err("no step among them: a superstate is a part of a sequence, its steps and transitions".into());
+        }
+        if let Some((_, c)) = moved.iter().find(|(_, c)| SUPER_MEMBERS.contains(&c.inst.as_str())) {
+            return Err(format!("{}: a superstate has a member of that name already (SuperStep's {}): rename it first", c.inst, c.inst));
+        }
+        if let Some((_, c)) = moved.iter().find(|(st, c)| steps.contains(&c.inst.as_str()) && mods_of(&src[st.s..st.e], &c.inst).is_some_and(|(a, b)| linearize::modifier_values(&src[st.s..st.e][a..b]).iter().any(|(k, _)| k == "Reset"))) {
+            return Err(format!("{} has a Reset of its own: in a superstate its Reset is the superstate's abort (Reset = Abort); take it off first", c.inst));
         }
     }
     // (a part left outside that one of them names, a transition's `Condition = lsh730.Above`: its value
@@ -403,7 +440,11 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
             return Err(format!("{}: a transition of these goes to a step outside them; a superstate holds its steps' transitions, the ones into it and out of it stay outside", cut.join(", ")));
         }
         if ins.len() != 1 || outs.len() != 1 || ins[0].contains(", ") || outs[0].contains(", ") {
-            return Err(format!("a superstate is entered at one step and left from one: here {} way(s) in ({}) and {} out ({})", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
+            return Err(format!("a superstate has one way in, one transition into its first step, and one way out, one transition out of its end step: here {} in ({}) and {} out ({}); make the others go through steps inside", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
+        }
+        let clash = ports.iter().filter(|p| !p.ty.contains("Sequence.Step")).map(|p| &p.name).chain(named.iter().map(|n| &n.port)).find(|n| SUPER_MEMBERS.contains(&n.as_str()));
+        if let Some(p) = clash {
+            return Err(format!("{p}: its connector would take the name of SuperStep's {p}: rename what it connects to first"));
         }
         for p in ports.iter_mut() {
             let (new, outside) = if p.ty.ends_with("Sequence.StepIn") { ("enter", "inPort[1]") } else if p.ty.ends_with("Sequence.StepOut") { ("leave", "outPort[1]") } else { continue };
@@ -464,18 +505,25 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         for (a, b, n) in rewrites.iter().rev().filter(|(a, ..)| (s.s..s.e).contains(a)) {
             text.replace_range(a - s.s..b - s.s, &named[*n].port);
         }
-        // (a superstate's step: Reset = Reset, its abort)
+        // (a superstate's step: Reset = Abort, its abort; each block of its sequence: Ts = Ts, its cycle)
         let part = moved.iter().find(|(m, _)| m.s == s.s).map(|(_, c)| c.inst.as_str()).unwrap_or("");
-        if superstate && steps.contains(&part) {
-            let t = lex(&text);
-            if let Some(k) = t.iter().position(|tk| &text[tk.s..tk.e] == part) {
-                let after = t[k].e;
-                if t.get(k + 1).is_some_and(|n| &text[n.s..n.e] == "(") {
-                    text.insert_str(t[k + 1].e, "Reset = Reset, ");
-                } else {
-                    text.insert_str(after, "(Reset = Reset)");
+        if superstate && blocks.contains(&part) {
+            let (a, b, had) = match mods_of(&text, part) {
+                Some((a, b)) => (a, b, true),
+                None => {
+                    let t = lex(&text);
+                    let k = t.iter().position(|tk| &text[tk.s..tk.e] == part).map_or(0, |k| t[k].e);
+                    (k, k, false)
                 }
+            };
+            let inner = &text[a..b];
+            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| m.split('=').next().is_none_or(|k| k.trim() != "Ts")).collect();
+            if steps.contains(&part) {
+                list.insert(0, "Reset = Abort".into());
             }
+            list.push("Ts = Ts".into());
+            let joined = list.join(", ");
+            text.replace_range(a..b, &if had { joined } else { format!("({joined})") });
         }
         body += "  ";
         body += &match medium_at(&text) {
@@ -501,10 +549,10 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     let mut mods = medium.as_ref().map_or(String::new(), |m| format!("(redeclare package Medium = {m})"));
     // (a superstate's cycle its steps', where they have one of their own)
     if superstate {
-        let ts = moved.iter().filter(|(_, c)| steps.contains(&c.inst.as_str())).find_map(|(st, _)| {
+        let ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| {
             let text = &src[st.s..st.e];
-            let k = text.find("Ts = ")? + 5;
-            Some(text[k..].split([',', ')']).next()?.trim().to_string())
+            let (a, b) = mods_of(text, &c.inst)?;
+            linearize::modifier_values(&text[a..b]).into_iter().find(|(k, _)| k == "Ts").map(|(_, v)| v.trim().to_string())
         });
         if let Some(ts) = ts {
             mods = format!("(Ts = {ts})");

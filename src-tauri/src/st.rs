@@ -305,9 +305,9 @@ impl Printer<'_> {
                 };
                 // (a Real compared: a NaN operand raises the NAN signal, as GALEC has it; one
                 // worked out, through a temporary, so that it is worked out once)
+                let mut terms = vec![];
                 let (a, b) = if self.nan && real_comparison(e) {
                     let ind = indent(depth);
-                    let mut terms = vec![];
                     let mut once = |x: &V, s: String, pre: &mut Vec<String>| {
                         if x["scalar"]["kind"] != "real" || matches!(x["kind"].as_str(), Some("real" | "integer")) || s.trim_matches(|c| c == '(' || c == ')').parse::<f64>().is_ok() {
                             return s;
@@ -346,6 +346,10 @@ impl Printer<'_> {
                     "or" => "OR",
                     o => return Err(format!("the operator {o}")),
                 };
+                // (a NaN unequal to anything, but GALEC's comparison with one is false, `<>` too)
+                if op == "ne" && !terms.is_empty() {
+                    return Ok(format!("(({a} <> {b}) AND NOT ({}))", terms.join(" OR ")));
+                }
                 Ok(format!("({a} {o} {b})"))
             }
             Some("call") => self.builtin(v, pre, depth),
@@ -773,6 +777,13 @@ fn can_fail(e: &V) -> bool {
     }
 }
 
+/// Whether `e` does more than give its value: it may fail ([`can_fail`]), or it compares a Real,
+/// which raises GALEC's NAN signal on a NaN (the ST's NanSignal): not dropped, nor worked out
+/// where it would not have been.
+fn effects(e: &V) -> bool {
+    can_fail(e) || compares(e, &HashSet::new())
+}
+
 /// Whether `e` (statements, an expression) may set Error: a signal, an Integer of a Real, a call of
 /// a function of error signals.
 fn may_fail(e: &V, funcs: &HashMap<String, Func>) -> bool {
@@ -952,7 +963,7 @@ fn prune(list: &[V], live: &mut HashSet<String>) -> Vec<V> {
                 if t["kind"] == "state" || t["kind"] == "local" {
                     let part = if t["kind"] == "state" { &t["value"][0] } else { &t["value"] };
                     let name = galec_name(&part["name"]).ok().map(|n| if t["kind"] == "local" { format!("l:{n}") } else { n });
-                    if name.as_ref().is_some_and(|n| !live.contains(n)) && !can_fail(v) {
+                    if name.as_ref().is_some_and(|n| !live.contains(n)) && !effects(v) {
                         continue;
                     }
                     if part["subscripts"].as_array().is_none_or(Vec::is_empty) {
@@ -994,7 +1005,7 @@ fn prune(list: &[V], live: &mut HashSet<String>) -> Vec<V> {
                 if !always {
                     live.extend(l);
                 }
-                if rest.is_empty() && branches.iter().all(|b| b["body"].as_array().is_some_and(Vec::is_empty)) && !can_fail(&v["branches"]) {
+                if rest.is_empty() && branches.iter().all(|b| b["body"].as_array().is_some_and(Vec::is_empty)) && !effects(&v["branches"]) {
                     *live = after;
                     continue;
                 }
@@ -1015,7 +1026,7 @@ fn prune(list: &[V], live: &mut HashSet<String>) -> Vec<V> {
                 }
                 let new = prune(&body(&v["body"]), &mut l.clone());
                 let bounds = [&v["start"], &v["stop"], &v["step"]];
-                if new.is_empty() && !bounds.iter().any(|b| can_fail(b)) {
+                if new.is_empty() && !bounds.iter().any(|b| effects(b)) {
                     continue;
                 }
                 live.extend(l);
@@ -1321,8 +1332,8 @@ fn simplify(e: &mut V) {
             match (lit(l), lit(r)) {
                 (Some(b), _) if b == unit => Some(r.clone()),
                 (_, Some(b)) if b == unit => Some(l.clone()),
-                (Some(_), _) if !can_fail(r) => Some(boolean(!unit)),
-                (_, Some(_)) if !can_fail(l) => Some(boolean(!unit)),
+                (Some(_), _) if !effects(r) => Some(boolean(!unit)),
+                (_, Some(_)) if !effects(l) => Some(boolean(!unit)),
                 _ if same(l, r) => Some(l.clone()),
                 _ => None,
             }
@@ -1652,7 +1663,8 @@ fn harmless(e: &V) -> bool {
         Some("bool" | "integer" | "real") => true,
         Some("ref" | "neg") => fixed(v),
         Some("not" | "paren") => harmless(v),
-        Some("binary") => !matches!(v["op"]["kind"].as_str(), Some("div" | "pow")) && harmless(&v["lhs"]) && harmless(&v["rhs"]),
+        // (a Real compared: its NAN signal only where its IF would have compared it)
+        Some("binary") => !matches!(v["op"]["kind"].as_str(), Some("div" | "pow")) && !real_comparison(e) && harmless(&v["lhs"]) && harmless(&v["rhs"]),
         Some("call") => galec_name(&v["function"]).is_ok_and(|f| matches!(f.as_str(), "min" | "max" | "imin" | "imax" | "absolute" | "real")) && v["arguments"].as_array().is_some_and(|a| a.iter().all(harmless)),
         Some("sel") => harmless(&v["cond"]) && harmless(&v["then"]) && harmless(&v["else"]),
         _ => false,
@@ -1688,7 +1700,7 @@ fn fold(list: &[V]) -> Vec<V> {
                         let op = |op: &str, l: V, r: &V| serde_json::json!({ "kind": "binary", "scalar": { "kind": "boolean" }, "extents": [], "value": { "op": { "kind": op }, "lhs": l, "rhs": r } });
                         let not = |c: &V| serde_json::json!({ "kind": "not", "scalar": { "kind": "boolean" }, "extents": [], "value": c });
                         let value = match t["scalar"]["kind"].as_str() {
-                            _ if same(a, o) && !can_fail(c) => a.clone(),
+                            _ if same(a, o) && !effects(c) => a.clone(),
                             Some("boolean") if bool_(o, false) => op("and", c.clone(), a),
                             Some("boolean") if bool_(a, true) => op("or", c.clone(), o),
                             Some("boolean") if bool_(o, true) => op("or", not(c), a),

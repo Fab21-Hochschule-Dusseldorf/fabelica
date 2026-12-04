@@ -1,4 +1,4 @@
-model BatchProduction "The batch of BatchAbort as a superstate (made by Create superstate from BatchBranches): fill, the fill's timeout to Fault, heating and the dwell in parallel, their join and the drain, one level deeper; each step reset by the abort (Reset = Reset)"
+model BatchProduction "The batch of BatchAbort as a superstate (made by Create superstate from BatchBranches): fill, the fill's timeout to Fault, heating and the dwell in parallel, their join and the drain, one level deeper; each step reset by the abort (Reset = Abort)"
   extends Fabelica.Automation.Sequence.SuperStep;
   Fabelica.Interfaces.BooleanInput lsh730_Above annotation(Placement(transformation(origin = {-210, 48}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {-90, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
   Fabelica.Interfaces.BooleanInput ti730_Above annotation(Placement(transformation(origin = {-210, -8}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {-20, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
@@ -6,18 +6,18 @@ model BatchProduction "The batch of BatchAbort as a superstate (made by Create s
   Fabelica.Interfaces.BooleanOutput fault_Active annotation(Placement(transformation(origin = {-90, 32}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {45, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
   Fabelica.Interfaces.BooleanOutput heat_Active annotation(Placement(transformation(origin = {-90, 8}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {65, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
   Fabelica.Interfaces.BooleanOutput drain_Active annotation(Placement(transformation(origin = {-90, -78}, extent = {{-10, -10}, {10, 10}}), iconTransformation(origin = {90, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
-  Fabelica.Automation.Sequence.Step fill(Reset = Reset, nOut = 2) "Fill: the fill valve open" annotation(Placement(transformation(origin = {-140, 76}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Transition t2(Condition = lsh730_Above, nOut = 2) "Full: heat and dwell, in parallel" annotation(Placement(transformation(origin = {-160, 48}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Transition t3(WaitTime = 600) "Not full within 10 min" annotation(Placement(transformation(origin = {-120, 48}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step fault(Reset = Reset, nOut = 0) "Fault: the sequence ends here" annotation(Placement(transformation(origin = {-120, 26}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step dwell(Reset = Reset) "Dwell: the batch rests at least 5 min" annotation(Placement(transformation(origin = {-180, 14}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step heat(Reset = Reset) "Heat: the heater on" annotation(Placement(transformation(origin = {-140, 14}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Transition t5(WaitTime = 300) "5 min" annotation(Placement(transformation(origin = {-180, -8}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Transition t4(Condition = ti730_Above) "At 60 degC" annotation(Placement(transformation(origin = {-140, -8}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step dwelt(Reset = Reset) "Rested" annotation(Placement(transformation(origin = {-180, -30}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step hot(Reset = Reset) "Hot" annotation(Placement(transformation(origin = {-140, -30}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Transition t6(nIn = 2) "Both: the join" annotation(Placement(transformation(origin = {-160, -56}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
-  Fabelica.Automation.Sequence.Step drain(Reset = Reset) "Drain: the pump on" annotation(Placement(transformation(origin = {-160, -78}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step fill(Reset = Abort, nOut = 2, Ts = Ts) "Fill: the fill valve open" annotation(Placement(transformation(origin = {-140, 76}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Transition t2(Condition = lsh730_Above, nOut = 2, Ts = Ts) "Full: heat and dwell, in parallel" annotation(Placement(transformation(origin = {-160, 48}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Transition t3(WaitTime = 600, Ts = Ts) "Not full within 10 min" annotation(Placement(transformation(origin = {-120, 48}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step fault(Reset = Abort, nOut = 0, Ts = Ts) "Fault: the sequence ends here" annotation(Placement(transformation(origin = {-120, 26}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step dwell(Reset = Abort, Ts = Ts) "Dwell: the batch rests at least 5 min" annotation(Placement(transformation(origin = {-180, 14}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step heat(Reset = Abort, Ts = Ts) "Heat: the heater on" annotation(Placement(transformation(origin = {-140, 14}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Transition t5(WaitTime = 300, Ts = Ts) "5 min" annotation(Placement(transformation(origin = {-180, -8}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Transition t4(Condition = ti730_Above, Ts = Ts) "At 60 degC" annotation(Placement(transformation(origin = {-140, -8}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step dwelt(Reset = Abort, Ts = Ts) "Rested" annotation(Placement(transformation(origin = {-180, -30}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step hot(Reset = Abort, Ts = Ts) "Hot" annotation(Placement(transformation(origin = {-140, -30}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Transition t6(nIn = 2, Ts = Ts) "Both: the join" annotation(Placement(transformation(origin = {-160, -56}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
+  Fabelica.Automation.Sequence.Step drain(Reset = Abort, Ts = Ts) "Drain: the pump on" annotation(Placement(transformation(origin = {-160, -78}, extent = {{10, -10}, {-10, 10}}, rotation = 90)));
 equation
   connect(fill.outPort[1], t2.inPort[1]) annotation(Line(points = {{-142, 65}, {-142, 62}, {-160, 62}, {-160, 59}}, color = {63, 63, 70}));
   connect(fill.outPort[2], t3.inPort[1]) annotation(Line(points = {{-138, 65}, {-138, 62}, {-120, 62}, {-120, 59}}, color = {63, 63, 70}));

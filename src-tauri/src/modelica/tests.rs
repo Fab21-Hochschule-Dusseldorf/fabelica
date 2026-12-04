@@ -2980,8 +2980,23 @@ fn seq_net(c0: &str, extra: &str) -> String {
 fn superstate_src(abort_at: f64) -> String {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let s = "Fabelica.Automation.Sequence";
-    format!("model SuperRun\n  model Production\n    extends {s}.SuperStep;\n    {s}.Step fill(nOut = 2, Reset = Reset) {pl};\n    {s}.Step heat(Reset = Reset) {pl};\n    {s}.Step rest(nIn = 2, Reset = Reset) {pl};\n    {s}.Transition t1(Condition = time > 1.0) {pl};\n    {s}.Transition tq(Condition = false) {pl};\n    {s}.Transition t2(Condition = time > 2.0) {pl};\n  equation\n    connect(enter, fill.inPort[1]);\n    connect(fill.outPort[1], t1.inPort[1]);\n    connect(fill.outPort[2], tq.inPort[1]);\n    connect(tq.outPort[1], rest.inPort[2]);\n    connect(t1.outPort[1], heat.inPort[1]);\n    connect(heat.outPort[1], t2.inPort[1]);\n    connect(t2.outPort[1], rest.inPort[1]);\n    connect(rest.outPort[1], leave);\n  end Production;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = time > 3.0) {pl};\n  {s}.Transition abort(Condition = time > {abort_at:?}) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend SuperRun;\n")
+    format!("model SuperRun\n  model Production\n    extends {s}.SuperStep;\n    {s}.Step fill(nOut = 2, Reset = Abort) {pl};\n    {s}.Step heat(Reset = Abort) {pl};\n    {s}.Step rest(nIn = 2, Reset = Abort) {pl};\n    {s}.Transition t1(Condition = time > 1.0) {pl};\n    {s}.Transition tq(Condition = false) {pl};\n    {s}.Transition t2(Condition = time > 2.0) {pl};\n  equation\n    connect(enter, fill.inPort[1]);\n    connect(fill.outPort[1], t1.inPort[1]);\n    connect(fill.outPort[2], tq.inPort[1]);\n    connect(tq.outPort[1], rest.inPort[2]);\n    connect(t1.outPort[1], heat.inPort[1]);\n    connect(heat.outPort[1], t2.inPort[1]);\n    connect(t2.outPort[1], rest.inPort[1]);\n    connect(rest.outPort[1], leave);\n  end Production;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = time > 3.0) {pl};\n  {s}.Transition abort(Condition = time > {abort_at:?}) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend SuperRun;\n")
 }
+/// A superstate aborted into itself starts again at its first step (its entry goes before the
+/// reset); one inside another (Reset = Abort) is aborted with it, its steps too.
+#[test]
+fn a_superstate_restarts_and_one_inside_is_aborted_with_it() {
+    let again = superstate_src(1.05).replace("  {s}.Step fault(nOut = 0) {pl};\n", "").replace("Production prod", "Production prod(nIn = 2)")
+        .replace("connect(abort.outPort[1], fault.inPort[1]);", "connect(abort.outPort[1], prod.inPort[2]);").replace(" + (if fault.Active then 32 else 0)", "").replace("abort(Condition = time > 1.05)", "abort(Condition = time > 1.05 and time < 1.15)");
+    let at = run_at(&again.replace("{s}", "Fabelica.Automation.Sequence"));
+    assert_eq!([0.75, 1.25, 1.35].map(|t| at("state", t)), [6.0, 6.0, 10.0], "aborted at 1.1 s into itself: fill again, then heat");
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    let nest = format!("model SuperNest\n  model Inner\n    extends {s}.SuperStep;\n    {s}.Step i1(Reset = Abort) {pl};\n    {s}.Transition ti(Condition = time > 1.5) {pl};\n    {s}.Step i2(Reset = Abort) {pl};\n  equation\n    connect(enter, i1.inPort[1]);\n    connect(i1.outPort[1], ti.inPort[1]);\n    connect(ti.outPort[1], i2.inPort[1]);\n    connect(i2.outPort[1], leave);\n  end Inner;\n  model Outer\n    extends {s}.SuperStep;\n    {s}.Step s1(Reset = Abort) {pl};\n    {s}.Transition ta(Condition = time > 1.0) {pl};\n    Inner sub(Reset = Abort) {pl};\n    {s}.Transition tb(Condition = false) {pl};\n    {s}.Step s2(Reset = Abort) {pl};\n  equation\n    connect(enter, s1.inPort[1]);\n    connect(s1.outPort[1], ta.inPort[1]);\n    connect(ta.outPort[1], sub.inPort[1]);\n    connect(sub.outPort[1], tb.inPort[1]);\n    connect(tb.outPort[1], s2.inPort[1]);\n    connect(s2.outPort[1], leave);\n  end Outer;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Outer top {pl};\n  {s}.Transition done(Condition = false) {pl};\n  {s}.Transition abort(Condition = time > 2.0) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if top.Active then 2 else 0) + (if top.s1.Active then 4 else 0) + (if top.sub.Active then 8 else 0) + (if top.sub.i1.Active then 16 else 0) + (if top.sub.i2.Active then 32 else 0) + (if fault.Active then 64 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], top.inPort[1]);\n  connect(top.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(top.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 3, Interval = 0.05));\nend SuperNest;\n");
+    let at = run_at(&nest);
+    assert_eq!([0.75, 1.25, 1.75, 2.25].map(|t| at("state", t)), [6.0, 26.0, 42.0, 64.0], "the outer one aborted at 2.1 s while the inner one is at i2");
+}
+
 #[test]
 fn a_superstate_is_left_or_aborted() {
     // (idle 1, the superstate 2, its fill 4, heat 8, rest 16, fault 32)
@@ -2998,9 +3013,43 @@ fn super_ctl() -> (String, String) {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let s = "Fabelica.Automation.Sequence";
     let inp = |n: &str| format!("  Fabelica.Interfaces.BooleanInput {n} {pl};\n");
-    let production = format!("model Production\n  extends {s}.SuperStep;\n{}  {s}.Step fill(Reset = Reset) {pl};\n  {s}.Step heat(Reset = Reset) {pl};\n  {s}.Step rest(Reset = Reset) {pl};\n  {s}.Transition t1(Condition = c1) {pl};\n  {s}.Transition t2(Condition = c2) {pl};\nequation\n  connect(enter, fill.inPort[1]);\n  connect(fill.outPort[1], t1.inPort[1]);\n  connect(t1.outPort[1], heat.inPort[1]);\n  connect(heat.outPort[1], t2.inPort[1]);\n  connect(t2.outPort[1], rest.inPort[1]);\n  connect(rest.outPort[1], leave);\nend Production;\n", inp("c1") + &inp("c2"));
+    let production = format!("model Production\n  extends {s}.SuperStep;\n{}  {s}.Step fill(Reset = Abort) {pl};\n  {s}.Step heat(Reset = Abort) {pl};\n  {s}.Step rest(Reset = Abort) {pl};\n  {s}.Transition t1(Condition = c1) {pl};\n  {s}.Transition t2(Condition = c2) {pl};\nequation\n  connect(enter, fill.inPort[1]);\n  connect(fill.outPort[1], t1.inPort[1]);\n  connect(t1.outPort[1], heat.inPort[1]);\n  connect(heat.outPort[1], t2.inPort[1]);\n  connect(t2.outPort[1], rest.inPort[1]);\n  connect(rest.outPort[1], leave);\nend Production;\n", inp("c1") + &inp("c2"));
     let ctl = format!("model SuperCtl\n{}  Fabelica.Interfaces.IntegerOutput state {pl};\n  {s}.InitialStep idle(nIn = 2) {pl};\n  {s}.Transition start(Condition = go) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = dn) {pl};\n  {s}.Transition abort(Condition = ab) {pl};\n  {s}.Step fault {pl};\n  {s}.Transition back(Condition = dn) {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(c1, prod.c1);\n  connect(c2, prod.c2);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  connect(fault.outPort[1], back.inPort[1]);\n  connect(back.outPort[1], idle.inPort[2]);\nend SuperCtl;\n", ["go", "c1", "c2", "ab", "dn"].map(inp).concat());
     (production, ctl)
+}
+
+/// A NaN compared (#7): as C and as Structured Text the same, its comparison false, `<>` too, and
+/// its NAN signal (the C's status 4, the ST's NanSignal), also of a comparison nothing reads.
+/// (The C part not without a C compiler, the ST's not without iec2c.)
+#[test]
+fn a_nan_compared_is_signalled_as_the_c_does() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let ctl = format!("model Nc\n  Fabelica.Interfaces.RealInput X {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  discrete Boolean b(start = false) \"compared, read by none\";\n  discrete Real y(start = 0);\nequation\n  when sample(0, 0.1) then\n    b = X > 1;\n    y = if X <> 0 then 1 else 2;\n  end when;\n  Y = y;\nend Nc;\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-nan-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let st = std::fs::read_to_string(&export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"))[0]).unwrap();
+    assert!(st.contains("b := (X > 1.0);") && st.contains("AND NOT ((X <> X))"), "{st}");
+    // (X 3 but NaN at the third cycle: Y 1, there 2)
+    let want = |k: usize| if k == 2 { (2.0, 1.0) } else { (1.0, 0.0) };
+    if let Some(out) = st_runs(&st, "Nc", 0.1, 5, "fb.X.value = k == 2 ? NAN : 3.0;", "printf(\"%g %d %d\\n\", fb.Y.value, (int)fb.ERROR.value, (int)fb.NANSIGNAL.value);") {
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1], v[2]), (want(k).0, 0.0, want(k).1), "ST cycle {k}");
+        }
+    }
+    export_code(&ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), "#include <math.h>\n#include <stdio.h>\n#include \"Nc.h\"\nint main(void) {\n  static NcState s;\n  Nc_startup(&s);\n  for (int k = 0; k < 5; k++) {\n    s.X = k == 2 ? NAN : 3.0f;\n    Nc_dostep(&s);\n    printf(\"%g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n").unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Nc.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        for (k, l) in String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout).lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1]), (want(k).0, 4.0 * want(k).1), "C cycle {k}");
+        }
+    }
+    _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A superstate exported (#22): as C and as Structured Text it runs as its run does, cycle by cycle,
@@ -3065,8 +3114,14 @@ fn a_superstate_is_checked() {
     };
     assert_eq!(said(&ctl), Vec::<String>::new());
     assert_eq!(said(&production), Vec::<String>::new());
-    let unreset = production.replace("Step heat(Reset = Reset)", "Step heat");
-    assert!(said(&unreset).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Reset"), "{:?}", said(&unreset));
+    let unreset = production.replace("Step heat(Reset = Abort)", "Step heat");
+    assert!(said(&unreset).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(&unreset));
+    // (a parallel branch inside that does not come to its end step: left behind)
+    let side = production.replace("Transition t1(Condition = c1)", "Transition t1(Condition = c1, nOut = 2)").replace("equation\n", "  Fabelica.Automation.Sequence.Step side(Reset = Abort, nOut = 0) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(t1.outPort[2], side.inPort[1]);\n");
+    assert!(said(&side).iter().any(|p| p.starts_with("rest: the superstate can be left from rest while side is still active")), "{:?}", said(&side));
+    // (a superstate inside one, without its Reset)
+    let wrap = "model Wrap\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Interfaces.BooleanInput c1 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput c2 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Production prod(c1 = c1, c2 = c2) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, prod.inPort[1]);\n  connect(prod.outPort[1], leave);\nend Wrap;\n";
+    assert!(said(wrap).iter().any(|p| p == "prod: prod is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(wrap));
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3480,7 +3535,8 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
     let st = std::fs::read_to_string(&st_file).unwrap();
     assert!(st.contains("FUNCTION Lc_forward : ") && st.contains("FUNCTION_BLOCK Lc\n") && !st.to_lowercase().contains("tanh"), "{st}");
     let xml = export_code(ctl, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
-    assert!(std::fs::read_to_string(&xml[0]).unwrap().contains("<pou name=\"Lc_forward\" pouType=\"function\">"));
+    let xml_text = std::fs::read_to_string(&xml[0]).unwrap();
+    assert!(xml_text.contains("<pou name=\"Lc_forward\" pouType=\"function\">") && !xml_text.contains("ctl.NanSignal") && std::fs::read_to_string(&xml[1]).unwrap().contains("NanSignal instead"), "the example program maps no NanSignal; the notes say it");
     export_code(ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
     if std::process::Command::new("cc").arg("--version").output().is_err() {
         return;
@@ -3930,7 +3986,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     let insts: Vec<String> = ["fill", "t2", "t3", "fault", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain"].map(String::from).into();
     let (outer, model) = superstate(src, &insts, "Production", &lib).unwrap_or_else(|e| panic!("{e}"));
     assert!(model.contains("  extends Fabelica.Automation.Sequence.SuperStep;\n") && model.contains("connect(enter, fill.inPort[1])") && model.contains("connect(leave, drain.outPort[1])") && !model.contains("annotation(Icon("), "{model}");
-    assert!(["fill", "fault", "dwell", "heat", "dwelt", "hot", "drain"].iter().all(|s| model.contains(&format!(" {s}(")) && model.lines().any(|l| l.contains(&format!(" {s}(")) && l.contains("Reset = Reset"))), "{model}");
+    assert!(["fill", "fault", "dwell", "heat", "dwelt", "hot", "drain"].iter().all(|s| model.contains(&format!(" {s}(")) && model.lines().any(|l| l.contains(&format!(" {s}(")) && l.contains("Reset = Abort"))), "{model}");
     assert!(outer.contains("production.inPort[1]") && outer.contains("production.outPort[1]"), "{outer}");
     let dir = std::env::temp_dir().join(format!("fabelica-superstate-{}", std::process::id()));
     _ = std::fs::remove_dir_all(&dir);
@@ -3941,7 +3997,9 @@ fn a_part_of_a_sequence_is_a_superstate() {
         Err(e) => e,
     }.into_iter().filter(|p| p.severity == "error" || p.code.is_none()).map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect::<Vec<_>>();
     assert_eq!(said(&model), Vec::<String>::new(), "the superstate");
-    assert_eq!(said(&outer), Vec::<String>::new(), "the diagram");
+    // (none aborts it yet: said, the rest of the diagram right)
+    assert_eq!(said(&outer), ["production: production.abortPort is open: no transition aborts it (connect one; a part of a sequence that none aborts is a subsystem)"], "the diagram");
+    assert!(model.lines().filter(|l| l.contains("Fabelica.Automation.Sequence.")).filter(|l| !l.contains("extends")).all(|l| l.contains("Ts = Ts")), "{model}");
     let steps = |text: &str, dir: Option<&std::path::Path>| {
         let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
         let (t, y) = trace("drain.Active", id, None).unwrap().or_else(|_| trace("production.drain.Active", id, None).unwrap()).unwrap_or_else(|e| panic!("{e} {log:?}"));
@@ -3955,9 +4013,13 @@ fn a_part_of_a_sequence_is_a_superstate() {
     }
     _ = std::fs::remove_dir_all(&dir);
     let two: Vec<String> = ["dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain"].map(String::from).into();
-    assert!(superstate(src, &two, "P", &lib).unwrap_err().contains("a superstate is entered at one step and left from one: here 2 way(s) in"));
+    assert!(superstate(src, &two, "P", &lib).unwrap_err().contains("a superstate has one way in, one transition into its first step, and one way out, one transition out of its end step: here 2 in"));
     let first: Vec<String> = ["idle", "t1", "fill"].map(String::from).into();
     assert!(superstate(src, &first, "P", &lib).unwrap_err().starts_with("idle is an InitialStep"));
+    // (a part of SuperStep's own name; a step with a Reset of its own)
+    let named: Vec<String> = insts.iter().map(|i| if i == "drain" { "leave".to_string() } else { i.clone() }).collect();
+    assert!(superstate(&src.replace("drain", "leave"), &named, "P", &lib).unwrap_err().starts_with("leave: a superstate has a member of that name already"));
+    assert!(superstate(&src.replace("Step heat \"", "Step heat(Reset = false) \""), &insts, "P", &lib).unwrap_err().starts_with("heat has a Reset of its own"));
 }
 
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the

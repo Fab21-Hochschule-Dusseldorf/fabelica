@@ -29,6 +29,8 @@ struct Block {
     signal: bool,
     /// its wait in s (none: an expression)
     wait: Option<f64>,
+    /// a superstate (a class that extends SuperStep): a step of its sequence with its abortPort
+    superstep: bool,
 }
 
 /// Whether `fs` may hold together (z3; undecided in 0.5 s: as if they may).
@@ -61,8 +63,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
-    // (this diagram a superstate's inside: each of its steps to be reset by its abort)
-    let inside_super = text.lines().filter_map(|l| l.trim().strip_prefix("extends ")).any(|b| lib.resolve(&scope, b.trim_end_matches(';').split(['(', ' ']).next().unwrap_or("")).is_some_and(|q| lib.extends_class(&q, SUPER, 0)));
+    // (this diagram a superstate's inside, its own class's extends (a line of its top level, not of a
+    // class within it): each of its steps to be reset by its abort)
+    let inside_super = text.lines().filter_map(|l| l.strip_prefix("  extends ")).any(|b| lib.resolve(&scope, b.trim_end_matches(';').split(['(', ' ']).next().unwrap_or("")).is_some_and(|q| lib.extends_class(&q, SUPER, 0)));
     let mut unreset = vec![];
     let mut blocks = vec![];
     for it in &items {
@@ -79,10 +82,10 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
         // (inside a superstate, a step its abort does not reset would stay active)
-        if inside_super && cls.ends_with("Step") && cls != "SuperStep" && get("Reset").is_none() {
+        if inside_super && cls.ends_with("Step") && get("Reset").is_none() {
             unreset.push(inst.clone());
         }
-        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait });
+        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep" });
     }
     if blocks.is_empty() {
         return vec![];
@@ -100,6 +103,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     // (a step's transitions after it, by its port: the first goes first)
     let mut after: Vec<Vec<(usize, usize)>> = vec![vec![]; blocks.len()];
     let mut beyond = vec![false; blocks.len()];
+    // (inside a superstate: the step its enter leads to, the one that leads to its leave)
+    let (mut entry, mut exit) = (vec![], vec![]);
     for it in &items {
         let Item::Conn { a, b, .. } = it else { continue };
         let (ea, eb) = (end_of(a), end_of(b));
@@ -107,9 +112,15 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // connector: its sequence goes on in another diagram, here only a part of it)
         let (ia, ib) = (ea.and_then(|e| idx(e.0)), eb.and_then(|e| idx(e.0)));
         if let (Some(i), None, Some(e)) | (None, Some(i), Some(e)) = (ia, ib, if ia.is_some() { ea } else { eb }) {
-            if matches!(e.1, "inPort" | "outPort") {
+            if matches!(e.1, "inPort" | "outPort" | "abortPort") {
                 taken.insert((i, e.1.to_string(), e.2));
                 beyond[i] = true;
+                let other = if ia.is_some() { b } else { a };
+                if inside_super && other == "enter" && e.1 == "inPort" {
+                    entry.push(i);
+                } else if inside_super && other == "leave" && e.1 == "outPort" {
+                    exit.push(i);
+                }
             }
         }
         let (Some(ea), Some(eb), Some(ia), Some(ib)) = (ea, eb, ia, ib) else { continue };
@@ -173,7 +184,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         (fs, read)
     };
     let mut never = BTreeSet::new();
-    let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Reset"))).collect();
+    let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Abort"))).collect();
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();
@@ -182,6 +193,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 let fix = if b.step { format!("connect one, or set {size} = {}", n - open.len()) } else { format!("connect one, or set {size} = {}", (n - open.len()).max(1)) };
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
+        }
+        if b.superstep && !taken.contains(&(i, "abortPort".to_string(), 1)) {
+            out.push(at(&b.inst, format!("{}.abortPort is open: no transition aborts it (connect one; a part of a sequence that none aborts is a subsystem)", b.inst)));
         }
     }
     // (a transition whose condition never holds; one whose condition holds only where that of one
@@ -228,10 +242,14 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         }
         // ponytail: a sequence that goes on in a subsystem or the diagram around it is checked here in
         // its parts alone (ports, conditions); its markings would need its other parts, read from there
-        if members.iter().any(|&i| beyond[i]) {
+        // (a superstate's inside: its chain from the step its enter leads to, to the one that leads to
+        // its leave, where it is left)
+        let sub = members.iter().any(|i| entry.contains(i));
+        if members.iter().any(|&i| beyond[i] && !entry.contains(&i) && !exit.contains(&i)) || (sub && exit.is_empty()) {
             continue;
         }
-        if !steps.iter().any(|&i| blocks[i].initial) {
+        let end = |s: usize| blocks[s].n_out == 0 || exit.contains(&s);
+        if !sub && !steps.iter().any(|&i| blocks[i].initial) {
             out.push(at(&blocks[first].inst, format!("the sequence of {} has no InitialStep: none of its steps is ever active", blocks[first].inst)));
             continue;
         }
@@ -249,7 +267,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             let key = (t, read.iter().map(|s| m[bit[s]]).collect::<Vec<_>>());
             *known.entry(key).or_insert_with(|| may(&fs.into_iter().chain(read.iter().map(|&s| { let v = guard::Guards::step(s); if m[bit[&s]] { v } else { v.not() } })).collect::<Vec<_>>()))
         };
-        let start: Vec<bool> = steps.iter().map(|&i| blocks[i].initial).collect();
+        let start: Vec<bool> = steps.iter().map(|&i| blocks[i].initial || entry.contains(&i)).collect();
         let (mut index, mut marks, mut todo, mut edges) = (HashMap::from([(start.clone(), 0)]), vec![start], vec![0], vec![]);
         let (mut active, mut fired, mut together) = (vec![false; steps.len()], BTreeSet::new(), BTreeSet::new());
         let (mut twice, mut stuck) = (std::collections::BTreeMap::new(), None);
@@ -287,7 +305,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 };
                 edges.push((mi, ni));
             }
-            if !any && stuck.is_none() && m.iter().enumerate().any(|(k, on)| *on && blocks[steps[k]].n_out > 0) {
+            if !any && stuck.is_none() && m.iter().enumerate().any(|(k, on)| *on && !end(steps[k])) {
                 stuck = Some(m);
             }
         }
@@ -309,13 +327,20 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             out.push(at(&blocks[s].inst, format!("{} can be entered by {} while it is still active: it then stays active once, and a branch is lost (end parallel branches in a join, a transition out of all of them)", blocks[s].inst, blocks[t].inst)));
         }
         let named = |m: &[bool]| m.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| blocks[steps[k]].inst.as_str()).collect::<Vec<_>>().join(", ");
+        // (a superstate left from its end step while another of its steps is active: that one would
+        // stay active after it, beyond its abort)
+        if let Some(m) = marks.iter().find(|m| m.iter().enumerate().any(|(k, on)| *on && exit.contains(&steps[k])) && m.iter().enumerate().any(|(k, on)| *on && !exit.contains(&steps[k]))) {
+            let x = steps[m.iter().enumerate().position(|(k, on)| *on && exit.contains(&steps[k])).unwrap_or(0)];
+            let rest: Vec<&str> = m.iter().enumerate().filter(|(k, on)| **on && !exit.contains(&steps[*k])).map(|(k, _)| blocks[steps[k]].inst.as_str()).collect();
+            out.push(at(&blocks[x].inst, format!("the superstate can be left from {} while {} {} still active: that would stay active after it, beyond its abort (join the parallel branches before {})", blocks[x].inst, rest.join(", "), if rest.len() > 1 { "are" } else { "is" }, blocks[x].inst)));
+        }
         if let Some(m) = stuck {
             let s = steps[m.iter().position(|on| *on).unwrap_or(0)];
             out.push(at(&blocks[s].inst, format!("the sequence can come to a stop with {} active: none of their transitions can fire (a join waits for a step that is not active, or no condition can hold); only an end step (nOut = 0) may end it", named(&m))));
             continue;
         }
         // (back to its start: from each marking, the initial one or an end step's reached)
-        let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && blocks[steps[k]].n_out == 0)).collect();
+        let mut back: Vec<bool> = marks.iter().enumerate().map(|(i, m)| i == 0 || m.iter().enumerate().any(|(k, on)| *on && end(steps[k]))).collect();
         let mut before: Vec<Vec<usize>> = vec![vec![]; marks.len()];
         edges.iter().for_each(|&(a, b)| before[b].push(a));
         let mut todo: Vec<usize> = (0..marks.len()).filter(|&i| back[i]).collect();

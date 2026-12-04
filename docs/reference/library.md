@@ -127,7 +127,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 38 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 39 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -145,7 +145,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 34 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 35 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -377,7 +377,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Valves.Valve`: Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 15 more of the [examples](../examples/index.md).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), 16 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -631,7 +631,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 8 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 9 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -808,7 +808,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 24 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 25 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -930,7 +930,7 @@ See example [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatch
 
 `Fabelica.Process.Vessels.ElectricJacket`: Electric heating jacket of a tank: the heating power Q_In in kW to the tank (Q, to its Q).
 
-See the examples [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter).
+See the examples [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), [Hot water storage overnight](../examples/heat-losses-and-buildings.md#hotwaterstorage), [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter).
 
 **Connectors**
 
@@ -943,7 +943,7 @@ See the examples [Two-point control with dead time](../examples/heat-and-tempera
 
 `Fabelica.Process.Vessels.Agitator`: Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway.
 
-See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 **Connectors**
 
@@ -988,7 +988,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 20 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 21 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1040,7 +1040,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.TemperatureIndicator`: Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 14 more of the [examples](../examples/index.md).
+See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 15 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1996,7 +1996,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -2115,7 +2115,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 3 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2613,7 +2613,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2635,13 +2635,13 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
 
 ### Step
 
 `Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2663,7 +2663,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
 
 ### ServiceStep
 
@@ -2694,11 +2694,13 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Done` | Boolean |  | Its service has completed the procedure (while it is active) |
-| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
 
 ### SuperStep
 
-`Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create subsystem from its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. Inside, enter leads to its first step and its end step to leave; each of its steps has Reset = Reset, which leaves them all in the cycle the abort fires. Active: one of its steps is active, as the cycle starts.
+`Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Inside another superstate it has Reset = Abort too: aborted with that one.
+
+See example [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort).
 
 **Connectors**
 
@@ -2714,20 +2716,21 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn] (set before a run) |
-| `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority (set before a run) |
+| `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
 **Variables**
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Reset` | Boolean |  | Aborted this cycle: each step inside is left (its Reset = Reset) |
+| `Reset` | Boolean |  | Aborted with the superstate it is in: there, Reset = Abort |
+| `Abort` | Boolean |  | Aborted this cycle, by its abortPort or with the superstate it is in: each step inside is left (its Reset = Abort) |
 
 ### Transition
 
 `Fabelica.Automation.Sequence.Transition`: A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
 
-See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
 **Connectors**
 
@@ -2756,7 +2759,7 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 
 `Fabelica.Automation.Sequence.TransitionWithSignal`: A transition of a sequence, its condition a signal: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
 
-See example [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches).
+See the examples [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort).
 
 **Connectors**
 

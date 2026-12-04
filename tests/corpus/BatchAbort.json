@@ -124,6 +124,7 @@
   "product.node.ports[1].h_outflow": 83680.0,
   "product.node.ports[1].m_flow": 0.212554,
   "product.node.ports[1].p": 200000.0,
+  "production.Abort": 0.0,
   "production.Active": 0.6,
   "production.Reset": 0.0,
   "production.abortPort.Active": 0.6,
@@ -191,7 +192,7 @@
   "production.fill.outPort[2].Want": 0.0,
   "production.fill.x": 0.1,
   "production.fill_Active": 0.1,
-  "production.gOut[1]": 0.0,
+  "production.gOut[1]": 1.0,
   "production.ga": 0.0,
   "production.heat.Active": 0.45,
   "production.heat.Reset": 0.0,
@@ -553,7 +554,7 @@
   "water.A.m_flow": 0.0,
   "water.A.p": 200000.0
  },
- "seconds": 14.2,
+ "seconds": 14.0,
  "t": [
   37.5,
   112.5,
