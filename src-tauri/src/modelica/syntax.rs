@@ -630,6 +630,21 @@ pub(super) fn matching(src: &str, t: &[Tok], k: usize) -> Option<usize> {
     })
 }
 
+/// The name a declaration declares, drawn or not (`parameter Real W = 300`: W; none: an extends, an
+/// import, a class, an equation, `when c then`).
+pub(super) fn decl_name(st: &str) -> Option<String> {
+    let t = lex(st);
+    let mut p = Parser::new(st, &t);
+    while COMP_PREFIX.contains(&p.peek()?) {
+        p.i += 1;
+    }
+    if KEYWORDS.contains(&p.peek()?) && !matches!(p.peek()?, "Real" | "Integer" | "Boolean" | "String") {
+        return None;
+    }
+    p.name()?;
+    t.get(p.i).filter(|n| n.k == Kind::Ident).map(|n| st[n.s..n.e].to_string())
+}
+
 pub(super) fn comp_info(st: &str) -> Option<CompInfo> {
     let t = lex(st);
     let tx = |k: usize| t.get(k).map_or("", |t| &st[t.s..t.e]);

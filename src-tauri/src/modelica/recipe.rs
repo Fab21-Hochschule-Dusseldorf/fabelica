@@ -121,7 +121,8 @@ pub(super) fn without_recipe(items: &[Item], lib: &MoLib, scope: &str) -> (Vec<I
         return (items.to_vec(), vec![]);
     }
     let seq: std::collections::HashSet<String> = items.iter().filter_map(|it| match it {
-        Item::Sym { sym, attrs, .. } if lib.resolve(scope, sym).is_some_and(|q| q.starts_with("Fabelica.Automation.Sequence.") && !q.ends_with("In") && !q.ends_with("Out")) => attrs.get("InstName").cloned(),
+        // (a superstate too, a class of the user's that extends SuperStep: a block of the sequence)
+        Item::Sym { sym, attrs, .. } if lib.resolve(scope, sym).is_some_and(|q| q.starts_with("Fabelica.Automation.Sequence.") && !q.ends_with("In") && !q.ends_with("Out") || lib.extends_class(&q, sequence::SUPER, 0)) => attrs.get("InstName").cloned(),
         _ => None,
     }).collect();
     let inst = |end: &str| end.split(['.', '[']).next().unwrap_or("").to_string();
@@ -222,6 +223,9 @@ pub fn export_batchml(text: &str, dir: Option<&std::path::Path>, libs: &[std::pa
             }
         }
         k += 1;
+    }
+    if let Some(s) = order.iter().find(|b| sym(b).is_some_and(|it| matches!(it, Item::Sym { sym, .. } if lib.resolve(&scope, sym).is_some_and(|q| lib.extends_class(&q, sequence::SUPER, 0))))) {
+        return Err(format!("{s}: a superstate in the recipe; a recipe's steps are ServiceSteps, each calling a procedure (make its steps the recipe's own)"));
     }
     let steps: Vec<&String> = order.iter().filter(|b| cls(b).ends_with("Step")).collect();
     let trans: Vec<&String> = order.iter().filter(|b| !cls(b).ends_with("Step")).collect();

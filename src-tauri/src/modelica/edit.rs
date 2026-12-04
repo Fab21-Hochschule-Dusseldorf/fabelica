@@ -260,11 +260,11 @@ fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
 }
 
 /// The names of SuperStep's members the part `inst` reads in its declaration `text` (as values: not
-/// a modifier's name, a member of another, its own name), each with whether it is Reset's value.
+/// a modifier's name, `x = …` or `x(start = …)`, a member of another, its own name), each with whether it is Reset's value.
 fn inherited(text: &str, inst: &str) -> Vec<(String, bool)> {
     let t = lex(text);
     let tx = |k: usize| &text[t[k].s..t[k].e];
-    (0..t.len()).filter(|&k| t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&tx(k)) && tx(k) != inst && !(k > 0 && tx(k - 1) == ".") && t.get(k + 1).is_none_or(|n| &text[n.s..n.e] != "="))
+    (0..t.len()).filter(|&k| t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&tx(k)) && tx(k) != inst && !(k > 0 && tx(k - 1) == ".") && t.get(k + 1).is_none_or(|n| !matches!(&text[n.s..n.e], "=" | "(")))
         .map(|k| (tx(k).to_string(), k >= 2 && tx(k - 1) == "=" && tx(k - 2) == "Reset")).collect()
 }
 
@@ -308,6 +308,18 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     }
     if !used.is_empty() {
         return Err(format!("named outside its connections, not moved: {}", used.join("; ")));
+    }
+    // (one of them naming a declaration of this class's that is not drawn, `WaitTime = W` of a
+    // `parameter Real W`: its new class would not have it, refused; a superstate's Ts aside, which
+    // the new class has of its own)
+    let undrawn: Vec<String> = sc.stmts.iter().filter(|s| s.kind == Sk::Other).filter_map(|s| decl_name(&src[s.s..s.e])).filter(|n| !(superstate && n == "Ts")).collect();
+    for (st, part) in &moved {
+        let text = &src[st.s..st.e];
+        let t = lex(text);
+        let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+        if let Some(k) = (0..t.len()).find(|&k| t[k].k == Kind::Ident && undrawn.iter().any(|n| n == tx(k)) && !(k > 0 && tx(k - 1) == ".") && !matches!(tx(k + 1), "=" | "(")) {
+            return Err(format!("{}: names {}, declared in this class but not drawn, which its new class would not have: give the value itself, or keep {} here", part.inst, tx(k), part.inst));
+        }
     }
     // (a superstate's steps, a superstate among them too: reset by its abort; every block of its
     // sequence on its cycle; an InitialStep none of them)
@@ -629,7 +641,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // the model: the first part's statement the subsystem's, the others and the connections among them gone
     let mut inst = format!("{}{}", name[..1].to_lowercase(), &name[1..]);
     // (inside a superstate: clear of SuperStep's members too, which it inherits)
-    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) || (inside && SUPER_MEMBERS.contains(&inst.as_str())) {
+    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) || (inside && SUPER_MEMBERS.contains(&inst.as_str())) || KEYWORDS.contains(&inst.as_str()) {
         inst.push('1');
     }
     let size = if ports.len() > 4 { 20.0 } else { 10.0 };

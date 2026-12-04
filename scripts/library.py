@@ -1536,7 +1536,7 @@ def seq_super():
         "Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, "
         "or aborted by a transition at abortPort[1..nAbort] (abortPort[1] of most priority), which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). "
         "Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. "
-        "Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one")
+        "Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after: Active in that cycle, with none of its steps yet. Inside another superstate it has Reset = Abort too: aborted with that one")
     return block("SuperStep", desc,
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);\n'
         '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort, set in its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave (set before a run)" annotation(Evaluate = true);\n'
@@ -1546,7 +1546,7 @@ def seq_super():
         + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
         + '      StepOut outPort[nOut] "To the transitions that leave it from its end step, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
         + '      StepOut abortPort[nAbort] "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));\n'
-        + rout("Active", pin_b(0), "", "One of its steps is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = false, fixed = true) ")
+        + rout("Active", pin_b(0), "", "One of its steps is active, as the cycle starts (or, aborted into itself, the first is entered anew)", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = false, fixed = true) ")
         + '      discrete Boolean Abort(start = false, fixed = true) "Aborted this cycle, by its abortPort or with the superstate it is in: each step inside is left (its Reset = Abort)";\n',
         """      when sample(0, Ts) then
         Active = pre(x);

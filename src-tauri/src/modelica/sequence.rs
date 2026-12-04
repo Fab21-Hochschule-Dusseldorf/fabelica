@@ -13,7 +13,7 @@ use z3::{Params, SatResult, Solver};
 
 const SEQ: &str = "Fabelica.Automation.Sequence.";
 /// A superstate's class extends it: outside, a step whose abortPort's transition goes first
-const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
+pub(super) const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 /// More markings than these: the reachability checks left out (a net of many parallel branches)
 const MARKINGS: usize = 20000;
 
@@ -239,13 +239,16 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();
             if let Some(k) = open.first() {
                 let size = if port == "inPort" { "nIn" } else { "nOut" };
-                let fix = if b.superstep && port == "outPort" && open.len() == n { "connect one, or give its class extends SuperStep(nOut = 0)".to_string() } else if b.step { format!("connect one, or set {size} = {}", n - open.len()) } else { format!("connect one, or set {size} = {}", (n - open.len()).max(1)) };
+                // (fewer ports: only where the open ones are the last; else the later ones' connections moved down first)
+                let fewer = if open.iter().copied().eq(n - open.len() + 1..=n) { "" } else { "move the later connections down and " };
+                let fix = if b.superstep && port == "outPort" && open.len() == n { "connect one, or give its class extends SuperStep(nOut = 0)".to_string() } else if b.step { format!("connect one, or {fewer}set {size} = {}", n - open.len()) } else { format!("connect one, or {fewer}set {size} = {}", (n - open.len()).max(1)) };
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
         }
         let open: Vec<usize> = (1..=b.n_abort).filter(|k| !taken.contains(&(i, "abortPort".to_string(), *k))).collect();
         if let Some(k) = open.first() {
-            out.push(at(&b.inst, format!("{}.abortPort[{k}] is open: no transition aborts it there (connect one, or set nAbort = {}{})", b.inst, b.n_abort - open.len(), if b.n_abort == open.len() { ": aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem" } else { "" })));
+            let fewer = if open.iter().copied().eq(b.n_abort - open.len() + 1..=b.n_abort) { "" } else { "move the later connections down and " };
+            out.push(at(&b.inst, format!("{}.abortPort[{k}] is open: no transition aborts it there (connect one, or {fewer}set nAbort = {}{})", b.inst, b.n_abort - open.len(), if b.n_abort == open.len() { ": aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem" } else { "" })));
         }
     }
     // (a transition whose condition never holds; one whose condition holds only where that of one

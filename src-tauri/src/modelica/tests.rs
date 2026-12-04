@@ -3148,6 +3148,8 @@ fn a_superstate_is_checked() {
     // (a second abort whose condition holds only where the first's does: never)
     let two = ctl.replace("Production prod ", "Production prod(nAbort = 2) ").replace("equation\n", "  Fabelica.Automation.Sequence.Transition abort2(Condition = ab and go) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(prod.abortPort[2], abort2.inPort[1]);\n  connect(abort2.outPort[1], fault.inPort[2]);\n").replace("Step fault ", "Step fault(nIn = 2) ");
     assert!(said(&two).iter().any(|p| p.starts_with("abort2: abort2 never fires: whenever its condition holds, that of abort does too")), "{:?}", said(&two));
+    let first_open = two.replace("  connect(prod.abortPort[1], abort.inPort[1]);\n", "");
+    assert!(said(&first_open).iter().any(|p| p == "prod: prod.abortPort[1] is open: no transition aborts it there (connect one, or move the later connections down and set nAbort = 1)"), "{:?}", said(&first_open));
     // (nOut = 0 on a superstate whose class leaves by leave; a class that leaves by none)
     let zero = ctl.replace("Production prod ", "Production prod(nOut = 0) ");
     assert!(said(&zero).iter().any(|p| p.contains("prod has nOut = 0, but its class leaves it by leave")), "{:?}", said(&zero));
@@ -4108,6 +4110,17 @@ fn a_part_of_a_sequence_is_a_superstate() {
     // (none out, the fill's fault step alone: one its abort alone leaves, nOut = 0)
     let (outer, halt) = superstate(src, &["fault".to_string()], "Halt", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
     assert!(halt.contains("  extends Fabelica.Automation.Sequence.SuperStep(nOut = 0);\n") && !halt.contains("leave") && outer.contains("halt.inPort[1]") && !outer.contains("halt.outPort"), "{halt}\n{outer}");
+    // (a modifier of a member's name, `Active(start = false)`: no read of the superstate's Active)
+    let modifies = prod.replace("Transition t5(WaitTime = 300, Ts = Ts)", "Transition t5(WaitTime = 300, Active(start = false), Ts = Ts)");
+    assert!(superstate(&modifies, &part, "Rest", &MoLib::for_dir(Some(ex), &[])).is_ok());
+    // (named as a keyword, End: its part end1, not end)
+    let (outer, _) = superstate(src, &["fault".to_string()], "End", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(outer.contains("End end1(") || outer.contains("End end1 "), "{outer}");
+    // (one naming a parameter of the diagram's that is not drawn: refused, its class would not have it)
+    let w = src.replacen("equation\n", "  parameter Real W = 300;\nequation\n", 1).replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = W)");
+    for e in [superstate(&w, &insts, "P", &MoLib::for_dir(None, &[])), subsystem(&w, &insts, "P", &MoLib::for_dir(None, &[]))] {
+        assert!(e.as_ref().unwrap_err().starts_with("t5: names W, declared in this class but not drawn"), "{e:?}");
+    }
     // (a part named as its type's last word: its modifiers, not its type's)
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step s[2](nOut = 2)", "s", "nOut").as_deref(), Some("2"));
@@ -4179,6 +4192,13 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     assert!(aml.contains(&format!("ID=\"{}\"", &fill[4..])), "Fill's ID in the MTP");
     let waits = src.replace("Transition t1(Condition = fillStep.Done, Ts = 0.5)", "Transition t1(Condition = fillStep.Done, WaitTime = 5, Ts = 0.5)");
     assert!(export_batchml(&waits, None, &[], &dir).unwrap_err().starts_with("t1: it waits"));
+    // (a superstate in it: refused, a recipe's steps ServiceSteps)
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Hold.mo"), "model Hold\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Automation.Sequence.Step s(Reset = Abort, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, s.inPort[1]);\n  connect(s.outPort[1], leave);\nend Hold;\n").unwrap();
+    let held = src.replace("Fabelica.Automation.Sequence.ServiceStep drainStep(Ts = 0.5)", "Hold drainStep(Ts = 0.5)");
+    let e = export_batchml(&held, Some(&dir), &[], &dir).unwrap_err();
+    assert!(e.starts_with("drainStep: a superstate in the recipe"), "{e}");
+    std::fs::remove_file(dir.join("Hold.mo")).unwrap();
     let wrong = src.replace("Values = \"TargetLevel = 1.2, Batch = 7\"", "Values = \"Level = 1.2\"");
     let e = simulate(&load(&wrong)).map(|_| ()).unwrap_err();
     assert!(e.contains("fillStep: its Values name Level, which is no parameter of its procedure Fill (its parameters: "), "{e}");
