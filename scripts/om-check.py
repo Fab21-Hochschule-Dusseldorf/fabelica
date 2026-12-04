@@ -267,6 +267,12 @@ def main():
     a = ap.parse_args()
     binary = os.environ.get("FABELICA_BIN", os.path.join(ROOT, "src-tauri", "target", "release", "fabelica"))
     models = sorted(f for f in os.listdir(a.models) if f.endswith(".mo") and (not a.names or any(n in f for n in a.names)))
+    # (a folder with an index of its examples, examples/: those it lists; a class an example has beside
+    # it, BatchAbort's superstate BatchProduction, is no model to run of its own)
+    index = os.path.join(a.models, "index.json")
+    if os.path.isfile(index):
+        listed = {e["name"] for t in json.load(open(index)) for e in t["examples"]}
+        models = [f for f in models if f[:-3] in listed]
     # (in the user's folders: Docker mounts them, the system's temporary folder it may not)
     base = os.path.abspath(a.keep) if a.keep else tempfile.mkdtemp(prefix="om-check-", dir=os.path.join(ROOT, "src-tauri", "target") if os.path.isdir(os.path.join(ROOT, "src-tauri", "target")) else None)
     found = []

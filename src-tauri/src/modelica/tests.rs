@@ -2192,7 +2192,8 @@ fn a_hostile_spice_block_runs_no_commands() {
 fn export_the_examples_as_run() {
     let Ok(to) = std::env::var("EXPORT_DIR") else { return };
     for (name, src) in EXAMPLES {
-        let p = prepare(&load(src), None, &[], std::env::var("EXPORT_FORCE").is_ok()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        // (in the examples' folder: an example's own classes beside it, BatchAbort's superstate)
+        let p = prepare(&load(src), Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[], std::env::var("EXPORT_FORCE").is_ok()).unwrap_or_else(|e| panic!("{name}: {e}"));
         std::fs::write(std::path::Path::new(&to).join(format!("{name}.mo")), format!("{}{}", p.stubs, p.src)).unwrap();
     }
 }
@@ -2982,14 +2983,15 @@ fn superstate_src(abort_at: f64) -> String {
     let s = "Fabelica.Automation.Sequence";
     format!("model SuperRun\n  model Production\n    extends {s}.SuperStep;\n    {s}.Step fill(nOut = 2, Reset = Abort) {pl};\n    {s}.Step heat(Reset = Abort) {pl};\n    {s}.Step rest(nIn = 2, Reset = Abort) {pl};\n    {s}.Transition t1(Condition = time > 1.0) {pl};\n    {s}.Transition tq(Condition = false) {pl};\n    {s}.Transition t2(Condition = time > 2.0) {pl};\n  equation\n    connect(enter, fill.inPort[1]);\n    connect(fill.outPort[1], t1.inPort[1]);\n    connect(fill.outPort[2], tq.inPort[1]);\n    connect(tq.outPort[1], rest.inPort[2]);\n    connect(t1.outPort[1], heat.inPort[1]);\n    connect(heat.outPort[1], t2.inPort[1]);\n    connect(t2.outPort[1], rest.inPort[1]);\n    connect(rest.outPort[1], leave);\n  end Production;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = time > 3.0) {pl};\n  {s}.Transition abort(Condition = time > {abort_at:?}) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend SuperRun;\n")
 }
-/// A superstate aborted into itself starts again at its first step (its entry goes before the
-/// reset); one inside another (Reset = Abort) is aborted with it, its steps too.
+/// A superstate aborted into itself starts again at its first step, the cycle after, its
+/// transitions' waits anew; one inside another (Reset = Abort) is aborted with it, its steps too.
 #[test]
 fn a_superstate_restarts_and_one_inside_is_aborted_with_it() {
     let again = superstate_src(1.05).replace("  {s}.Step fault(nOut = 0) {pl};\n", "").replace("Production prod", "Production prod(nIn = 2)")
-        .replace("connect(abort.outPort[1], fault.inPort[1]);", "connect(abort.outPort[1], prod.inPort[2]);").replace(" + (if fault.Active then 32 else 0)", "").replace("abort(Condition = time > 1.05)", "abort(Condition = time > 1.05 and time < 1.15)");
+        .replace("connect(abort.outPort[1], fault.inPort[1]);", "connect(abort.outPort[1], prod.inPort[2]);").replace(" + (if fault.Active then 32 else 0)", "").replace("abort(Condition = time > 1.05)", "abort(Condition = time > 1.05 and time < 1.15)").replace("Transition t1(Condition = time > 1.0)", "Transition t1(Condition = time > 1.0, WaitTime = 0.3)");
     let at = run_at(&again.replace("{s}", "Fabelica.Automation.Sequence"));
-    assert_eq!([0.75, 1.25, 1.35].map(|t| at("state", t)), [6.0, 6.0, 10.0], "aborted at 1.1 s into itself: fill again, then heat");
+    // (the cycle after the abort none of its steps; fill entered anew, t1's wait of 0.3 s from then on)
+    assert_eq!([0.75, 1.25, 1.35, 1.65, 1.75].map(|t| at("state", t)), [6.0, 2.0, 6.0, 6.0, 10.0], "aborted at 1.1 s into itself: fill again from 1.3 s, its wait anew");
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let s = "Fabelica.Automation.Sequence";
     let nest = format!("model SuperNest\n  model Inner\n    extends {s}.SuperStep;\n    {s}.Step i1(Reset = Abort) {pl};\n    {s}.Transition ti(Condition = time > 1.5) {pl};\n    {s}.Step i2(Reset = Abort) {pl};\n  equation\n    connect(enter, i1.inPort[1]);\n    connect(i1.outPort[1], ti.inPort[1]);\n    connect(ti.outPort[1], i2.inPort[1]);\n    connect(i2.outPort[1], leave);\n  end Inner;\n  model Outer\n    extends {s}.SuperStep;\n    {s}.Step s1(Reset = Abort) {pl};\n    {s}.Transition ta(Condition = time > 1.0) {pl};\n    Inner sub(Reset = Abort) {pl};\n    {s}.Transition tb(Condition = false) {pl};\n    {s}.Step s2(Reset = Abort) {pl};\n  equation\n    connect(enter, s1.inPort[1]);\n    connect(s1.outPort[1], ta.inPort[1]);\n    connect(ta.outPort[1], sub.inPort[1]);\n    connect(sub.outPort[1], tb.inPort[1]);\n    connect(tb.outPort[1], s2.inPort[1]);\n    connect(s2.outPort[1], leave);\n  end Outer;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Outer top {pl};\n  {s}.Transition done(Condition = false) {pl};\n  {s}.Transition abort(Condition = time > 2.0) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if top.Active then 2 else 0) + (if top.s1.Active then 4 else 0) + (if top.sub.Active then 8 else 0) + (if top.sub.i1.Active then 16 else 0) + (if top.sub.i2.Active then 32 else 0) + (if fault.Active then 64 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], top.inPort[1]);\n  connect(top.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(top.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 3, Interval = 0.05));\nend SuperNest;\n");
@@ -3122,6 +3124,14 @@ fn a_superstate_is_checked() {
     // (a superstate inside one, without its Reset)
     let wrap = "model Wrap\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Interfaces.BooleanInput c1 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput c2 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Production prod(c1 = c1, c2 = c2) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, prod.inPort[1]);\n  connect(prod.outPort[1], leave);\nend Wrap;\n";
     assert!(said(wrap).iter().any(|p| p == "prod: prod is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(wrap));
+    // (an InitialStep inside; a superstate whose class sets nOut = 0: no outPort to connect)
+    let initial = production.replace("Step fill(Reset = Abort)", "InitialStep fill(Reset = Abort)");
+    assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
+    std::fs::write(dir.join("End.mo"), "model End\n  extends Fabelica.Automation.Sequence.SuperStep(nOut = 0);\n  Fabelica.Automation.Sequence.Step e(Reset = Abort, nOut = 0) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, e.inPort[1]);\nend End;\n").unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    let uses = format!("model UsesEnd\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t {pl};\n  End fin {pl};\n  {s}.Transition stop(Condition = false) {pl};\n  {s}.Step halted(nOut = 0) {pl};\nequation\n  connect(idle.outPort[1], t.inPort[1]);\n  connect(t.outPort[1], fin.inPort[1]);\n  connect(fin.abortPort, stop.inPort[1]);\n  connect(stop.outPort[1], halted.inPort[1]);\nend UsesEnd;\n");
+    assert!(!said(&uses).iter().any(|p| p.contains("fin.outPort")), "{:?}", said(&uses));
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4020,6 +4030,17 @@ fn a_part_of_a_sequence_is_a_superstate() {
     let named: Vec<String> = insts.iter().map(|i| if i == "drain" { "leave".to_string() } else { i.clone() }).collect();
     assert!(superstate(&src.replace("drain", "leave"), &named, "P", &lib).unwrap_err().starts_with("leave: a superstate has a member of that name already"));
     assert!(superstate(&src.replace("Step heat \"", "Step heat(Reset = false) \""), &insts, "P", &lib).unwrap_err().starts_with("heat has a Reset of its own"));
+    // (in a superstate already, BatchAbort's BatchProduction: a superstate of its dwell, reset with it;
+    // a subsystem refused, its steps take that one's Abort)
+    let ex = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
+    let prod = std::fs::read_to_string(ex.join("BatchProduction.mo")).unwrap();
+    let lib = MoLib::for_dir(Some(ex), &[]);
+    let part: Vec<String> = ["dwell", "t5", "dwelt"].map(String::from).into();
+    assert!(subsystem(&prod, &part, "Rest", &lib).unwrap_err().starts_with("dwell takes Abort from the superstate it is in"));
+    let (outer, rest) = superstate(&prod, &part, "Rest", &lib).unwrap_or_else(|e| panic!("{e}"));
+    assert!(outer.contains("Rest rest(Reset = Abort, Ts = Ts)") && rest.contains(" dwell(Reset = Abort, Ts = Ts)") && rest.matches("Reset = Abort").count() == 2, "{outer}\n{rest}");
+    // (a part named as its type's last word: its modifiers, not its type's)
+    assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
 }
 
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the

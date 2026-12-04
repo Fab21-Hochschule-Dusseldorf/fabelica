@@ -309,7 +309,7 @@ impl Printer<'_> {
                 let (a, b) = if self.nan && real_comparison(e) {
                     let ind = indent(depth);
                     let mut once = |x: &V, s: String, pre: &mut Vec<String>| {
-                        if x["scalar"]["kind"] != "real" || matches!(x["kind"].as_str(), Some("real" | "integer")) || s.trim_matches(|c| c == '(' || c == ')').parse::<f64>().is_ok() {
+                        if x["scalar"]["kind"] != "real" || matches!(x["kind"].as_str(), Some("real" | "integer")) || { let n = s.trim_matches(|c| c == '(' || c == ')'); n.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.') && n.parse::<f64>().is_ok() } {
                             return s;
                         }
                         let plain = s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && s.chars().all(|c| c.is_alphanumeric() || "_[], +-".contains(c));

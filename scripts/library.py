@@ -1536,7 +1536,7 @@ def seq_super():
         "Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, "
         "or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. "
         "Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. "
-        "Active: one of its steps is active, as the cycle starts. Inside another superstate it has Reset = Abort too: aborted with that one")
+        "Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one")
     return block("SuperStep", desc,
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);\n'
         '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run)" annotation(Evaluate = true);\n'
@@ -1559,11 +1559,14 @@ def seq_super():
           entered = false;
         end if;
         x = Active and not (leave.Fire or Abort) or entered;
+        again = entered and Abort;
       end when;
+      // (entered in the cycle it is aborted, aborted into itself: its first step the cycle after, entered
+      // anew, its transitions' waits from 0)
       if nIn == 1 then
-        enter.Fire = inPort[1].Fire;
+        enter.Fire = inPort[1].Fire and not Abort or pre(again);
       elseif nIn > 1 then
-        enter.Fire = Internal.anyTrue(inPort.Fire);
+        enter.Fire = Internal.anyTrue(inPort.Fire) and not Abort or pre(again);
       else
         enter.Fire = false;
       end if;
@@ -1600,6 +1603,7 @@ def seq_super():
       discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
       discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
       discrete Boolean ga(start = false, fixed = true) "Its abort may fire: before every other transition, unless the superstate it is in is aborted";
+      discrete Boolean again(start = false, fixed = true) "Entered in the cycle it is aborted: its first step entered the cycle after";
       Boolean gOut[max(nOut, 1)] "Which of its transitions out its end step lets fire";
 """).replace("    model SuperStep", "    partial model SuperStep", 1)
 def seq_transition(cls, signal):

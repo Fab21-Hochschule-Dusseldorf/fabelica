@@ -1325,7 +1325,8 @@ export const Schematic = memo(function Schematic() {
     // (a diagram's parts, the selected ones or the one clicked: made a model of their own)
     const subOf = moDoc && !realtime ? (i >= 0 && selSet.has(i) ? sel : i >= 0 ? [i] : []).flatMap((j) => ((x) => (x?.t === "sym" && x.attrs.InstName ? [x.attrs.InstName] : []))(items[j])) : [];
     // (a sequence's steps among them: a superstate of them too, #22)
-    const steps = subOf.length > 0 && items.some((x) => x.t === "sym" && subOf.includes(x.attrs.InstName ?? "") && /(^|\.)Sequence\.(Step|ServiceStep)$/.test(x.sym));
+    // (a superstate among them too: its symbol has an abortPort)
+    const steps = subOf.length > 0 && items.some((x) => x.t === "sym" && subOf.includes(x.attrs.InstName ?? "") && (/(^|\.)Sequence\.(Step|ServiceStep)$/.test(x.sym) || !!lib[symKey(x.sym)]?.pins.some((p) => p.name === "abortPort")));
     const sub: MenuItem[] = subOf.length ? [{ label: "Create subsystem…", run: () => set({ dialog: { k: "subsystem", insts: subOf } }) }, ...(steps ? [{ label: "Create superstate…", run: () => set({ dialog: { k: "subsystem", insts: subOf, superstate: true } }) }] : []), "-"] : [];
     if (count > 1) return [...sub, ...(symbolDoc ? [] : [...arrange, "-" as const]), ...clip, del]; // (a symbol's drawing is not rotated)
     switch (it.t) {

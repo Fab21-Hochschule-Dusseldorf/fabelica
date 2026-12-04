@@ -24,7 +24,7 @@ its reference's diff reviewed as the change it is.
 
 FABELICA_BIN: the program (default src-tauri/target/release/fabelica); NGSPICE_LIB as it needs it.
 """
-import argparse, concurrent.futures, json, math, os, re, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, json, math, os, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (a thousandth of a value, a millionth of a signal's largest; below TINY nothing is told apart: what
@@ -190,6 +190,10 @@ def main():
     if a.half_interval:
         # (a model that reads a file beside it finds it: the halved one stands in a folder beside)
         with tempfile.TemporaryDirectory(dir=a.models, prefix=".corpus-half-") as tmp, concurrent.futures.ThreadPoolExecutor(a.j) as pool:
+            # (the classes of the folder that are no model of its own, an example's superstate: beside them)
+            for f in os.listdir(a.models):
+                if f.endswith(".mo") and f != "package.mo" and f[:-3] not in models:
+                    shutil.copy(os.path.join(a.models, f), tmp)
             jobs = {m: pool.submit(run, binary, h[0], limit(m) * 3, recorded_at(refs[m], h[1])) for m in models if m in refs for h in [halved(os.path.join(a.models, m + ".mo"), tmp)] if h}
             for m, job in jobs.items():
                 now, _, err = job.result()

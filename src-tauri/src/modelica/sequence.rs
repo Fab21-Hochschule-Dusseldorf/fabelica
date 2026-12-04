@@ -59,31 +59,43 @@ fn decl_of(text: &str, inst: &str) -> (usize, usize) {
     (k, k + inst.len())
 }
 
+/// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's inside.
+pub(super) fn superstate_inside(text: &str, lib: &MoLib) -> bool {
+    let scope = scope_of(text);
+    let own = MoLib::new(&[("(the diagram)".to_string(), text.to_string())]);
+    own.find(&scope).is_some_and(|c| c.extends.iter().any(|e| lib.resolve(&scope, &e.base_name.to_string()).is_some_and(|b| lib.extends_class(&b, SUPER, 0))))
+}
+
 pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Problem> {
     let items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
-    // (this diagram a superstate's inside, its own class's extends (a line of its top level, not of a
-    // class within it): each of its steps to be reset by its abort)
-    let inside_super = text.lines().filter_map(|l| l.strip_prefix("  extends ")).any(|b| lib.resolve(&scope, b.trim_end_matches(';').split(['(', ' ']).next().unwrap_or("")).is_some_and(|q| lib.extends_class(&q, SUPER, 0)));
-    let mut unreset = vec![];
+    // (this diagram a superstate's inside: each of its steps to be reset by its abort)
+    let inside_super = superstate_inside(text, &lib);
+    let (mut unreset, mut initial_inside) = (vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         // (its steps and transitions, a superstate a step; its connectors, a subsystem's ports, not)
         let q = lib.resolve(&scope, sym);
         let superstep = q.as_deref().is_some_and(|q| lib.extends_class(q, SUPER, 0));
+        let class_q = q.clone();
         let Some(cls) = q.and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "ServiceStep", "Transition", "TransitionWithSignal"].contains(&c.as_str())).or(superstep.then(|| "SuperStep".to_string())) else { continue };
         let mods = linearize::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         let get = |n: &str| mods.iter().find(|(k, _)| k == n).map(|(_, v)| v.trim().to_string());
-        let count = |n: &str| get(n).map_or(Some(1), |v| v.parse::<usize>().ok());
+        // (a superstate's sizes: its instance's, else as its class sets them, `extends SuperStep(nOut = 0)`)
+        let of_class = |n: &str| class_q.as_deref().filter(|_| superstep).and_then(|q| lib.param_value(q, n, 0));
+        let count = |n: &str| get(n).or_else(|| of_class(n)).map_or(Some(1), |v| v.trim().parse::<usize>().ok());
         // (a size by an expression: not worked out here, its sequence not checked)
         let (Some(n_in), Some(n_out)) = (count("nIn"), count("nOut")) else { return vec![] };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
         // (inside a superstate, a step its abort does not reset would stay active)
-        if inside_super && cls.ends_with("Step") && get("Reset").is_none() {
+        if inside_super && cls.ends_with("Step") && get("Reset").as_deref() != Some("Abort") {
             unreset.push(inst.clone());
+        }
+        if inside_super && cls == "InitialStep" {
+            initial_inside.push(inst.clone());
         }
         blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep" });
     }
@@ -185,6 +197,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     };
     let mut never = BTreeSet::new();
     let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Abort"))).collect();
+    out.extend(initial_inside.iter().map(|s| at(s, format!("{s} is an InitialStep inside a superstate: active from the start, before the superstate is entered (make it a Step; enter leads to the first)"))));
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();
@@ -355,7 +368,14 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         if let Some(i) = back.iter().position(|b| !b) {
             let s = steps[marks[i].iter().position(|on| *on).unwrap_or(0)];
             let home: Vec<&str> = steps.iter().filter(|&&s| blocks[s].initial).map(|&s| blocks[s].inst.as_str()).collect();
-            out.push(at(&blocks[s].inst, format!("once {} {} active, the sequence never gets back to {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), if marks[i].iter().filter(|on| **on).count() > 1 { "are" } else { "is" }, home.join(", "))));
+            let is = if marks[i].iter().filter(|on| **on).count() > 1 { "are" } else { "is" };
+            // (inside a superstate: its end step, which leads to its leave)
+            if sub {
+                let ends: Vec<&str> = exit.iter().map(|&s| blocks[s].inst.as_str()).collect();
+                out.push(at(&blocks[s].inst, format!("once {} {is} active, the superstate never gets to its end step {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), ends.join(", "))));
+            } else {
+                out.push(at(&blocks[s].inst, format!("once {} {is} active, the sequence never gets back to {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), home.join(", "))));
+            }
         }
     }
     out

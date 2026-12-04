@@ -216,7 +216,8 @@ const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 /// parentheses (none: it has none).
 fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
     let t = lex(text);
-    let k = t.iter().position(|tk| &text[tk.s..tk.e] == inst)?;
+    // (the name after its type: a token of that text after a name or a size, not after a dot)
+    let k = (1..t.len()).find(|&k| &text[t[k].s..t[k].e] == inst && (t[k - 1].k == Kind::Ident || &text[t[k - 1].s..t[k - 1].e] == "]"))?;
     if t.get(k + 1).is_none_or(|n| &text[n.s..n.e] != "(") {
         return None;
     }
@@ -234,6 +235,12 @@ fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
         }
     }
     None
+}
+
+/// The value the part `inst` gives its modifier `key` in its declaration `text`, if it does.
+pub(super) fn mod_of(text: &str, inst: &str, key: &str) -> Option<String> {
+    let (a, b) = mods_of(text, inst)?;
+    linearize::modifier_values(&text[a..b]).into_iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().to_string())
 }
 
 fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate: bool) -> Result<(String, String), String> {
@@ -276,6 +283,8 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     let seq_class = |ty: &str| lib.resolve(&scope, ty).and_then(|q| q.strip_prefix(SEQ).map(String::from));
     let nested = |ty: &str| lib.resolve(&scope, ty).is_some_and(|q| lib.extends_class(&q, SUPER, 0));
     let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep") || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
+    // (this diagram a superstate's inside)
+    let inside = sequence::superstate_inside(src, lib);
     let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some() || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     if superstate {
         if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
@@ -287,8 +296,15 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         if let Some((_, c)) = moved.iter().find(|(_, c)| SUPER_MEMBERS.contains(&c.inst.as_str())) {
             return Err(format!("{}: a superstate has a member of that name already (SuperStep's {}): rename it first", c.inst, c.inst));
         }
-        if let Some((_, c)) = moved.iter().find(|(st, c)| steps.contains(&c.inst.as_str()) && mods_of(&src[st.s..st.e], &c.inst).is_some_and(|(a, b)| linearize::modifier_values(&src[st.s..st.e][a..b]).iter().any(|(k, _)| k == "Reset"))) {
+        // (in a superstate already, its steps' Reset = Abort, that one's: theirs now the new one's, which
+        // that one's Abort resets)
+        if let Some((_, c)) = moved.iter().find(|(st, c)| steps.contains(&c.inst.as_str()) && mod_of(&src[st.s..st.e], &c.inst, "Reset").is_some_and(|v| !(inside && v == "Abort"))) {
             return Err(format!("{} has a Reset of its own: in a superstate its Reset is the superstate's abort (Reset = Abort); take it off first", c.inst));
+        }
+    } else if inside {
+        // (a subsystem of a superstate's steps: they take its Abort and Ts, which a model of their own has not)
+        if let Some((_, c, v)) = moved.iter().find_map(|(st, c)| ["Reset", "Ts"].iter().find_map(|k| mod_of(&src[st.s..st.e], &c.inst, k).filter(|v| v == "Abort" || v == "Ts")).map(|v| (st, c, v))) {
+            return Err(format!("{} takes {v} from the superstate it is in: make them a superstate inside this one (Create superstate)", c.inst));
         }
     }
     // (a part left outside that one of them names, a transition's `Condition = lsh730.Above`: its value
@@ -512,12 +528,12 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
                 Some((a, b)) => (a, b, true),
                 None => {
                     let t = lex(&text);
-                    let k = t.iter().position(|tk| &text[tk.s..tk.e] == part).map_or(0, |k| t[k].e);
+                    let k = (1..t.len()).find(|&k| &text[t[k].s..t[k].e] == part && (t[k - 1].k == Kind::Ident || &text[t[k - 1].s..t[k - 1].e] == "]")).map_or(0, |k| t[k].e);
                     (k, k, false)
                 }
             };
             let inner = &text[a..b];
-            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| m.split('=').next().is_none_or(|k| k.trim() != "Ts")).collect();
+            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| m.split('=').next().is_none_or(|k| !matches!(k.trim(), "Ts" | "Reset"))).collect();
             if steps.contains(&part) {
                 list.insert(0, "Reset = Abort".into());
             }
@@ -546,18 +562,19 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         inst.push('1');
     }
     let size = if ports.len() > 4 { 20.0 } else { 10.0 };
-    let mut mods = medium.as_ref().map_or(String::new(), |m| format!("(redeclare package Medium = {m})"));
-    // (a superstate's cycle its steps', where they have one of their own)
+    let mut list: Vec<String> = medium.iter().map(|m| format!("redeclare package Medium = {m}")).collect();
+    // (a superstate's cycle its steps', where they have one of their own; inside another, that one's
+    // Abort and cycle)
     if superstate {
-        let ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| {
-            let text = &src[st.s..st.e];
-            let (a, b) = mods_of(text, &c.inst)?;
-            linearize::modifier_values(&text[a..b]).into_iter().find(|(k, _)| k == "Ts").map(|(_, v)| v.trim().to_string())
-        });
+        let ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"));
+        if inside {
+            list.insert(0, "Reset = Abort".into());
+        }
         if let Some(ts) = ts {
-            mods = format!("(Ts = {ts})");
+            list.push(format!("Ts = {ts}"));
         }
     }
+    let mods = if list.is_empty() { String::new() } else { format!("({})", list.join(", ")) };
     let decl = format!("{name} {inst}{mods} \"{}: {}\" annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-{size}, -{size}}}, {{{size}, {size}}}}})));", if superstate { "Superstate" } else { "Subsystem" }, insts.join(", "), num((cx / K / 2.0).round() * 2.0), num((-cy / K / 2.0).round() * 2.0));
     let whole_line = |s: usize, e: usize| {
         let a = line_start(src, s);

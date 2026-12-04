@@ -1485,6 +1485,24 @@ impl MoLib {
 
     /// The start value component `name` of class `q` or a class it extends declares (`TOpen(start =
     /// 10)`: an open input's preset); none: it declares none.
+    /// The value class `q` gives its parameter `name`: its own binding, else its extends' modifier
+    /// (`extends SuperStep(nOut = 0)`), else its bases'.
+    pub(super) fn param_value(&self, q: &str, name: &str, depth: usize) -> Option<String> {
+        let c = self.find(q).filter(|_| depth < 16)?;
+        if let Some(comp) = c.components.get(name) {
+            return comp.binding.as_ref().map(|b| b.to_string());
+        }
+        for e in &c.extends {
+            for m in e.modifications.iter().filter(|m| !m.redeclare) {
+                if let Some((target, Some(value))) = modified(&m.expr) {
+                    if target == name {
+                        return Some(value.to_string());
+                    }
+                }
+            }
+        }
+        c.extends.iter().find_map(|e| self.resolve(parent(q), &e.base_name.to_string()).and_then(|b| self.param_value(&b, name, depth + 1)))
+    }
     pub(super) fn start_of(&self, q: &str, name: &str, depth: usize) -> Option<String> {
         let c = self.find(q).filter(|_| depth < 16)?;
         match c.components.get(name) {
