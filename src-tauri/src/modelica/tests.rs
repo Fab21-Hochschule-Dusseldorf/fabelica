@@ -3122,6 +3122,9 @@ fn a_superstate_exported_runs_as_its_run_does() {
     // (in a superstate inside one too)
     std::fs::write(dir.join("Wrap.mo"), "model Wrap\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Production prod(Reset = Abort, nAbort = 0, Ts = Ts);\nequation\n  connect(enter, prod.inPort[1]);\n  connect(prod.outPort[1], leave);\nend Wrap;\n").unwrap();
     assert_eq!(super::export::own_cycle(&MoLib::for_dir(Some(&dir), &[]), "Wrap", 0), Some(("heat".to_string(), "Production".to_string())));
+    std::fs::write(dir.join("More.mo"), "model More\n  extends Production;\nend More;\n").unwrap();
+    assert_eq!(super::export::own_cycle(&MoLib::for_dir(Some(&dir), &[]), "More", 0), Some(("heat".to_string(), "Production".to_string())), "its blocks inherited");
+    std::fs::remove_file(dir.join("More.mo")).unwrap();
     std::fs::remove_file(dir.join("Wrap.mo")).unwrap();
     std::fs::write(dir.join("Production.mo"), &production).unwrap();
     if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SuperCtl", 0.1, 49, &set.replace("s.", "fb.").replace(" = ", ".value = ").replace("fb.go", "fb.GO").replace("fb.c1", "fb.C1").replace("fb.c2", "fb.C2").replace("fb.ab", "fb.AB").replace("fb.dn", "fb.DN"), "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
@@ -4076,7 +4079,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     }
     _ = std::fs::remove_dir_all(&dir);
     let two: Vec<String> = ["dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain"].map(String::from).into();
-    assert!(superstate(src, &two, "P", &lib).unwrap_err().contains("a superstate has one way in, one transition into its first step, and one way out, one transition out of its end step: here 2 in"));
+    assert!(superstate(src, &two, "P", &lib).unwrap_err().contains("a superstate has one way in, one transition into its first step, and at most one way out, one transition out of its end step (none: only its abort leaves it): here 2 in"));
     let first: Vec<String> = ["idle", "t1", "fill"].map(String::from).into();
     assert!(superstate(src, &first, "P", &lib).unwrap_err().starts_with("idle is an InitialStep"));
     // (a part of SuperStep's own name; a step with a Reset of its own)
@@ -4129,6 +4132,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
     assert!(superstate(&compares, &part, "Rest", &MoLib::for_dir(Some(ex), &[])).unwrap_err().starts_with("t5 reads Active"));
     // (a keyword as the class's name: refused)
     assert!(superstate(src, &["fault".to_string()], "when", &MoLib::for_dir(None, &[])).unwrap_err().contains("a word of Modelica's own"));
+    assert!(superstate(src, &["fault".to_string()], "Fabelica", &MoLib::for_dir(None, &[])).unwrap_err().contains("a class of that name is there already"));
     // (named as a keyword, End: its part end1, not end)
     let (outer, _) = superstate(src, &["fault".to_string()], "End", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
     assert!(outer.contains("End end1(") || outer.contains("End end1 "), "{outer}");

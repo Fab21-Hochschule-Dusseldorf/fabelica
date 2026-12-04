@@ -289,6 +289,10 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     if KEYWORDS.contains(&name) {
         return Err(format!("“{name}”: a word of Modelica's own, no name"));
     }
+    // (a class there already, a library's own, `Fabelica`, or one of the folder's: the new one would clash with it)
+    if lib.has(name) {
+        return Err(format!("“{name}”: a class of that name is there already (a library's or the folder's): name it otherwise"));
+    }
     let sc = scan(src).ok_or("no model in this file")?;
     let scope = scope_of(src);
     let inner: std::collections::HashSet<&str> = insts.iter().map(String::as_str).collect();
@@ -559,7 +563,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         // (none out: one its abort alone leaves, nOut = 0)
         closed = outs.is_empty();
         if ins.len() != 1 || outs.len() > 1 || ins[0].contains(", ") || outs.iter().any(|o| o.contains(", ")) {
-            return Err(format!("a superstate has one way in, one transition into its first step, and one way out, one transition out of its end step: here {} in ({}) and {} out ({}); make the others go through steps inside", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
+            return Err(format!("a superstate has one way in, one transition into its first step, and at most one way out, one transition out of its end step (none: only its abort leaves it): here {} in ({}) and {} out ({}); make the others go through steps inside", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
         }
         let clash = ports.iter().filter(|p| !p.ty.contains("Sequence.Step")).map(|p| &p.name).chain(named.iter().map(|n| &n.port)).find(|n| SUPER_MEMBERS.contains(&n.as_str()));
         if let Some(p) = clash {

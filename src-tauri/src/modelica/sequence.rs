@@ -299,7 +299,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             (Ok(x), Ok(y)) => (x - y).abs() <= 1e-12 * x.abs().max(y.abs()),
             _ => a.trim() == b.trim(),
         };
-        for &i in members.iter().filter(|&&i| !same(&blocks[i].ts, ts)) {
+        // (inside a superstate: each at the superstate's, Ts = Ts, which own_cycle says)
+        for &i in members.iter().filter(|&&i| !inside_super && !same(&blocks[i].ts, ts)) {
             out.push(at(&blocks[i].inst, format!("{} runs every {} s, its sequence every {ts} s: a step and its transitions run in the same cycle (set the same Ts)", blocks[i].inst, blocks[i].ts)));
         }
         // ponytail: a sequence that goes on in a subsystem or the diagram around it is checked here in

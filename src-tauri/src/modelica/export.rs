@@ -293,5 +293,6 @@ pub(super) fn own_cycle(lib: &MoLib, q: &str, depth: usize) -> Option<(String, S
             return Some(found);
         }
     }
-    None
+    // (a superstate class its own extends, its blocks inherited)
+    lib.find(q)?.extends.iter().filter_map(|e| lib.resolve(q, &e.base_name.to_string())).filter(|b| b != SUPER && lib.extends_class(b, SUPER, 0)).find_map(|b| own_cycle(lib, &b, depth + 1))
 }
