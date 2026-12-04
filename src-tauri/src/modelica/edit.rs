@@ -209,7 +209,7 @@ pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Resul
 }
 
 /// SuperStep's own names: no part or connector of a superstate takes one.
-const SUPER_MEMBERS: [&str; 17] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "again", "gOut", "Ts", "nIn", "nOut", "nAbort", "inPort", "outPort", "abortPort"];
+const SUPER_MEMBERS: [&str; 18] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "again", "anew", "gOut", "Ts", "nIn", "nOut", "nAbort", "inPort", "outPort", "abortPort"];
 const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 
 /// The token after the name of the part `inst` in its declaration `text` and its sizes (`s[2]`):

@@ -3026,6 +3026,40 @@ fn a_superstate_is_left_or_aborted() {
     }
 }
 
+/// A superstate left by two transitions (nOut = 2), both of which want at once: the first, outPort[1];
+/// one that a timeout aborts into itself (WaitTime 2 s): each time its first step anew, the timeout's
+/// wait from 0, not firing on every cycle after the first. Both exported as C, which compiles.
+#[test]
+fn a_superstate_has_two_ways_out_and_a_timeout_restarts_it() {
+    let s = "Fabelica.Automation.Sequence";
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let p = format!("model P\n  extends {s}.SuperStep;\n  {s}.Step s1(Reset = Abort, Ts = Ts) {pl};\n  {s}.Transition t(WaitTime = 0.5, Ts = Ts) {pl};\n  {s}.Step s2(Reset = Abort, Ts = Ts) {pl};\nequation\n  connect(enter, s1.inPort[1]);\n  connect(s1.outPort[1], t.inPort[1]);\n  connect(t.outPort[1], s2.inPort[1]);\n  connect(s2.outPort[1], leave);\nend P;\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-super-two-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("P.mo"), &p).unwrap();
+    let two = format!("model Two\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t0 {pl};\n  P p(nOut = 2, nAbort = 0) {pl};\n  {s}.Transition ta(WaitTime = 0.3) {pl};\n  {s}.Transition tb(WaitTime = 0.3) {pl};\n  {s}.Step a(nOut = 0) {pl};\n  {s}.Step b(nOut = 0) {pl};\nequation\n  connect(idle.outPort[1], t0.inPort[1]);\n  connect(t0.outPort[1], p.inPort[1]);\n  connect(p.outPort[1], ta.inPort[1]);\n  connect(ta.outPort[1], a.inPort[1]);\n  connect(p.outPort[2], tb.inPort[1]);\n  connect(tb.outPort[1], b.inPort[1]);\n  annotation(experiment(StopTime = 2, Interval = 0.05));\nend Two;\n");
+    let lp = format!("model Loop\n  {s}.InitialStep idle {pl};\n  {s}.Transition t0 {pl};\n  P p(nIn = 2) {pl};\n  {s}.Transition ta(WaitTime = 2) {pl};\n  {s}.Transition tout(Condition = false) {pl};\nequation\n  connect(idle.outPort[1], t0.inPort[1]);\n  connect(t0.outPort[1], p.inPort[1]);\n  connect(p.abortPort[1], ta.inPort[1]);\n  connect(ta.outPort[1], p.inPort[2]);\n  connect(p.outPort[1], tout.inPort[1]);\n  connect(tout.outPort[1], idle.inPort[1]);\n  annotation(experiment(StopTime = 7, Interval = 0.05));\nend Loop;\n");
+    let run = |text: &str, names: &[&str]| {
+        let (id, _, log) = run_to_end(&load(text), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+        names.iter().map(|n| trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}")).1).collect::<Vec<_>>()
+    };
+    let y = run(&two, &["a.Active", "b.Active"]);
+    assert_eq!((*y[0].last().unwrap(), *y[1].last().unwrap()), (1.0, 0.0), "both want: outPort[1]'s");
+    let y = run(&lp, &["p.s1.Active", "ta.Fire"]);
+    let rises = |v: &[f64]| v.windows(2).filter(|w| w[0] == 0.0 && w[1] == 1.0).count() + (v[0] == 1.0) as usize;
+    assert_eq!((rises(&y[0]), rises(&y[1])), (4, 3), "entered at 0.1 s, then anew after each of three timeouts");
+    for (name, text) in [("Two", &two), ("Loop", &lp)] {
+        let out = dir.join(format!("c_{name}"));
+        export_code(text, Some(&dir), &[], CodeTarget::C, 0.1, &out).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if std::process::Command::new("cc").arg("--version").output().is_ok() {
+            let built = std::process::Command::new("cc").current_dir(&out).args(["-std=c99", "-c", &format!("{name}.c")]).output().unwrap();
+            assert!(built.status.success(), "{name}: {}", String::from_utf8_lossy(&built.stderr));
+        }
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// SuperCtl (#22): a sequence whose superstate Production (fill, heat, rest) a transition aborts
 /// into fault, from which it goes back to idle; its conditions inputs. (Production.mo, SuperCtl.mo)
 fn super_ctl() -> (String, String) {
