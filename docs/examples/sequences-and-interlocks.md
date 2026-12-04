@@ -58,6 +58,20 @@ Plants with their protection and their sequence built in: a pump that must not r
 
 [Download BatchBranches.mo](BatchBranches.mo){ download="BatchBranches.mo" }
 
+## Batch with a superstate and an emergency stop {#batchabort}
+
+![The BatchAbort diagram: on the left the sequence from top to bottom, Idle, the start, the superstate Production drawn as a step with a small chain in it, Drained and the way back to Idle; beside Production the emergency stop's transition at its abort port, Stopped and the acknowledgement back to Idle; on the right tank T730 with its stirrer, heater, fill valve and drain pump as in BatchBranches](../img/examples/BatchAbort.png)
+
+**The plant.** BatchBranches' tank, valve, heater and pump. Its batch is a [superstate](../how-to/interlocks-and-sequences.md#a-sequence-with-branches): **Create superstate…** made Fill, the fill's timeout to Fault, Heat and Dwell in parallel, their join and Drain the class BatchProduction, one level deeper. Outside, Production is a step between the start and Drained. The transition at its abort port is the emergency stop, from `stop730`. The step after it is Stopped, and the acknowledgement `ack730` leads back to Idle.
+
+**What it shows.** A superstate aborted as a whole. The emergency stop fires from whichever of Production's steps are active, here Heat and Dwell together, and goes before every transition inside it. In that cycle all of them are left: the heater, the valve and the pump are off at once, without a transition of their own to Stopped. Started again, Production begins at its first step.
+
+**Try it.** Open BatchProduction (its context menu, Open class): its steps each have Reset = Reset. Remove it from Heat and Check: the Check names Heat, which the stop would no longer leave. Set stop730 to `time >= 100 and time < 101`: the stop comes during the fill, and the valve shuts.
+
+**What you should see.** Fill from 10.1 s, Heat and Dwell from 176.6 s, as in BatchBranches. The stop at 400 s: Stopped from 400.1 s, heater, valve and pump off, the tank at 0.51 m and part warmed. The acknowledgement at 500 s: back to Idle. The start at 520 s: Production again, Fill passed at once (the tank is still full), Heat and Dwell, the drain from 940.1 s, Idle from 1037.6 s with the tank at 0.1 m.
+
+[Download BatchAbort.mo](BatchAbort.mo){ download="BatchAbort.mo" } and its superstate, beside it: [Download BatchProduction.mo](BatchProduction.mo){ download="BatchProduction.mo" }
+
 ## Filtration station with backwash {#filtrationstation}
 
 ![The FiltrationStation diagram: in the middle the waste water tank VA1 with its stirrer, pump PL1, check valve VH4, the filter FL1, butterfly valve AF3 and the process water tank VE2, below it pump PL2 with the 3-way ball valve VV6, check valve VH5 and the hand valve VV7 to the downstream station; above it the compressed air through solenoid valve MB1, the proportional pressure regulator VC1, pressure sensor BP1 and check valve VH12 with the pressure controller PIC BP1; top left the rinse's step chain with its timers, bottom left the filtering's step chain, the overflow relay and the pumps' power](../img/examples/FiltrationStation.png)

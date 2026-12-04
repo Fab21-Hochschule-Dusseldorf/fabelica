@@ -423,6 +423,10 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         these.sort_by(|a, b| a.y.total_cmp(&b.y));
         let n = these.len();
         let mut last = f64::MIN;
+        // (a superstate's signals: at its icon's lower edge, as a step's Active, its inputs on the left
+        // and its outputs on the right of it; its sides are its sequence's ports)
+        let signals = these.iter().filter(|p| !(superstate && (p.name == "enter" || p.name == "leave"))).count();
+        let mut j = 0;
         for (k, p) in these.into_iter().enumerate() {
             p.y = p.y.max(last + 160.0);
             last = p.y;
@@ -430,8 +434,16 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
             let iy = if n == 1 { 0.0 } else { 80.0 - 160.0 * k as f64 / (n - 1) as f64 };
             let mods = if p.medium { "(redeclare package Medium = Medium)" } else { "" };
             if !(superstate && (p.name == "enter" || p.name == "leave")) {
-                decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n",
-                p.ty, p.name, num(x / K), num(-p.y / K), num(side * 110.0), num(iy));
+                let (ix, iy, rot) = if superstate {
+                    // (on a grid of 5: a pin's place then whole in the diagram, where its line ends)
+                    let at = if signals == 1 { 55.0 } else { (4.0 + 14.0 * j as f64 / (signals - 1) as f64).round() * 5.0 };
+                    j += 1;
+                    (side * if side < 0.0 { 110.0 - at } else { at }, -70.0, if side < 0.0 { ", rotation = 90" } else { ", rotation = -90" })
+                } else {
+                    (side * 110.0, iy, "")
+                };
+                decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}{rot})));\n",
+                p.ty, p.name, num(x / K), num(-p.y / K), num(ix), num(iy));
             }
             // (a named one's: none, its name the part's own now)
             for inner_end in &p.inners {

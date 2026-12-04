@@ -48,6 +48,7 @@
     {"name": "HeaterTrip2oo3", "title": "Two-out-of-three heater trip"},
     {"name": "BatchSequence", "title": "Batch by a step chain"},
     {"name": "BatchBranches", "title": "Batch by a sequence with branches"},
+    {"name": "BatchAbort", "title": "Batch with a superstate and an emergency stop"},
     {"name": "FiltrationStation", "title": "Filtration station with backwash"}
   ]},
   {"theme": "Measurement chains", "page": "measurement-chains.md", "examples": [

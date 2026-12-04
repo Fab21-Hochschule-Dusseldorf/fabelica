@@ -78,6 +78,7 @@ Protection and sequences beside the plant.
 - [**Two-out-of-three heater trip**](sequences-and-interlocks.md#heatertrip2oo3) (`HeaterTrip2oo3`): three temperature switches voted, a discrepancy reported.
 - [**Batch by a step chain**](sequences-and-interlocks.md#batchsequence) (`BatchSequence`): fill, heat, hold and drain as a sequence of steps.
 - [**Batch by a sequence with branches**](sequences-and-interlocks.md#batchbranches) (`BatchBranches`): an SFC of steps and transitions, a fault branch beside the fill, heating and a dwell in parallel; exported to a PLC as it runs.
+- [**Batch with a superstate and an emergency stop**](sequences-and-interlocks.md#batchabort) (`BatchAbort`): the same batch as one superstate, aborted from any of its steps by an emergency stop, acknowledged and started again.
 - [**Filtration station with backwash**](sequences-and-interlocks.md#filtrationstation) (`FiltrationStation`): a training plant's filter, its cake knocked off by compressed air under a pressure controller, run by two step chains.
 
 ## Measurement chains

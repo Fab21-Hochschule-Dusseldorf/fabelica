@@ -5873,7 +5873,8 @@ fn every_example_is_indexed_and_in_the_manual() {
     let read = |p: &str| std::fs::read_to_string(format!("{root}/{p}")).unwrap_or_else(|e| panic!("{p}: {e}"));
     let index = example_index();
     let sorted = |mut v: Vec<String>| { v.sort(); v };
-    let files = std::fs::read_dir(format!("{root}/examples")).unwrap().filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".mo").map(String::from)).collect();
+    // (an example's own class beside it, BatchAbort's superstate, is no example)
+    let files = std::fs::read_dir(format!("{root}/examples")).unwrap().filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".mo").map(String::from)).filter(|f| !EXAMPLE_FILES.iter().any(|(_, x, _)| *x == format!("{f}.mo"))).collect();
     assert_eq!(sorted(index.iter().map(|e| e.1.clone()).collect()), sorted(EXAMPLES.iter().map(|e| e.0.to_string()).collect()), "examples/index.json against EXAMPLES");
     assert_eq!(sorted(EXAMPLES.iter().map(|e| e.0.to_string()).collect()), sorted(files), "EXAMPLES against examples/*.mo");
     let themes: Vec<serde_json::Value> = serde_json::from_str(&read("examples/index.json")).unwrap();

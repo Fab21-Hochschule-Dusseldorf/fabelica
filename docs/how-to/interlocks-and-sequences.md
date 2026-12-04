@@ -95,5 +95,6 @@ Each block is at work in one of the examples:
 | [HeaterTrip2oo3](../examples/sequences-and-interlocks.md#heatertrip2oo3) | a heater's two-out-of-three temperature trip: three switches a degree apart, the second trips, one alone only reports a discrepancy; the trip held, after the tank has cooled, until acknowledged on a rising edge |
 | [BatchSequence](../examples/sequences-and-interlocks.md#batchsequence) | a batch by a step chain: fill, heat, hold, drain; the hold timed in its step at temperature, the heater keeping it there through a switch's hysteresis; the fill valve's and the drain pump's pulse drives started by edge detectors, the stirrer running on after the drain by an off delay |
 | [BatchBranches](../examples/sequences-and-interlocks.md#batchbranches) | a batch by a sequence with branches, drawn as an SFC: the fill's two transitions (full, or a timeout to a fault step), heating and a dwell in parallel and their join, the conditions written at the transitions |
+| [BatchAbort](../examples/sequences-and-interlocks.md#batchabort) | the same batch as a superstate (SuperStep), which an emergency stop aborts from any of its steps |
 
 In PumpDryRunProtection set P710_ACK while the level is still low: nothing happens. Set it once the level is above 0.4 m: the pump runs again.
