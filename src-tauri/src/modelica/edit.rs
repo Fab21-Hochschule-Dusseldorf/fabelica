@@ -316,6 +316,8 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep") || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     // (this diagram a superstate's inside)
     let inside = sequence::superstate_inside(src, lib);
+    // (a superstate that none leaves but its abort: no step of them leads out)
+    let mut closed = false;
     let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| matches!(k.as_str(), "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
     if superstate {
         if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
@@ -521,7 +523,9 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         if !cut.is_empty() {
             return Err(format!("{}: a transition of these goes to a step outside them; a superstate holds its steps' transitions, the ones into it and out of it stay outside", cut.join(", ")));
         }
-        if ins.len() != 1 || outs.len() != 1 || ins[0].contains(", ") || outs[0].contains(", ") {
+        // (none out: one its abort alone leaves, nOut = 0)
+        closed = outs.is_empty();
+        if ins.len() != 1 || outs.len() > 1 || ins[0].contains(", ") || outs.iter().any(|o| o.contains(", ")) {
             return Err(format!("a superstate has one way in, one transition into its first step, and one way out, one transition out of its end step: here {} in ({}) and {} out ({}); make the others go through steps inside", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
         }
         let clash = ports.iter().filter(|p| !p.ty.contains("Sequence.Step")).map(|p| &p.name).chain(named.iter().map(|n| &n.port)).find(|n| SUPER_MEMBERS.contains(&n.as_str()));
@@ -616,15 +620,16 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     }
     let model = if superstate {
         // (its icon its base's: a step's, the chain inside it drawn small)
-        format!("{within}model {name} \"Superstate: {}\"\n  extends Fabelica.Automation.Sequence.SuperStep;\n{body}equation\n{}{lines}end {name};\n",
-            insts.join(", "), internal.iter().map(|c| format!("  {c}\n")).collect::<String>())
+        format!("{within}model {name} \"Superstate: {}\"\n  extends Fabelica.Automation.Sequence.SuperStep{};\n{body}equation\n{}{lines}end {name};\n",
+            insts.join(", "), if closed { "(nOut = 0)" } else { "" }, internal.iter().map(|c| format!("  {c}\n")).collect::<String>())
     } else {
         format!("{within}model {name} \"Subsystem: {}\"\n{body}equation\n{}{}{lines}  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{63, 63, 70}}, fillColor = {{255, 255, 255}}, fillPattern = FillPattern.Solid), Text(extent = {{{{-100, 20}}, {{100, -20}}}}, textString = \"%name\", textColor = {{63, 63, 70}})}}));\nend {name};\n",
             insts.join(", "), internal.iter().map(|c| format!("  {c}\n")).collect::<String>(), "")
     };
     // the model: the first part's statement the subsystem's, the others and the connections among them gone
     let mut inst = format!("{}{}", name[..1].to_lowercase(), &name[1..]);
-    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) {
+    // (inside a superstate: clear of SuperStep's members too, which it inherits)
+    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) || (inside && SUPER_MEMBERS.contains(&inst.as_str())) {
         inst.push('1');
     }
     let size = if ports.len() > 4 { 20.0 } else { 10.0 };

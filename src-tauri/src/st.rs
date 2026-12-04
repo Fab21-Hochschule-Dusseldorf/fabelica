@@ -33,8 +33,10 @@ const RESERVED: &[&str] = &[
     // (matiec's C names a function's parameter X `__X`, and gcc takes __PHI, __GIMPLE and __RTL as
     // keywords of its own: a parameter Phi would compile with clang, not with gcc)
     "PHI", "GIMPLE", "RTL",
-    // (matiec's C names a block's variable X `X`, and <math.h> has these as macros)
-    "NAN", "INFINITY",
+    // (matiec's C names a block's variable X `X`, and <math.h> and <stdio.h> have these as macros)
+    "NAN", "INFINITY", "HUGE_VAL", "HUGE_VALF", "HUGE_VALL", "FP_NAN", "FP_INFINITE", "FP_ZERO", "FP_NORMAL", "FP_SUBNORMAL",
+    "MATH_ERRNO", "MATH_ERREXCEPT", "M_E", "M_LOG2E", "M_LOG10E", "M_LN2", "M_LN10", "M_PI", "M_PI_2", "M_PI_4", "M_1_PI", "M_2_PI",
+    "M_2_SQRTPI", "M_SQRT2", "M_SQRT1_2", "EOF",
 ];
 
 /// The name of a GALEC declaration or reference (`ident` or `quoted`, with or without its span).

@@ -83,7 +83,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
     let (inside_super, closed) = superstate_class(text, &lib);
-    let (mut unreset, mut initial_inside, mut closed_here, mut opened_here) = (vec![], vec![], vec![], vec![]);
+    let (mut unreset, mut initial_inside, mut closed_here, mut opened_here, mut own_cycle) = (vec![], vec![], vec![], vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
@@ -114,6 +114,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         }
         if inside_super && cls == "InitialStep" {
             initial_inside.push(inst.clone());
+        }
+        if inside_super && get("Ts").as_deref() != Some("Ts") {
+            own_cycle.push(inst.clone());
         }
         blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").or_else(|| of_class("Ts")).unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep", n_abort });
     }
@@ -220,12 +223,16 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     out.extend(initial_inside.iter().map(|s| at(s, format!("{s} is an InitialStep inside a superstate: active from the start, before the superstate is entered (make it a Step; enter leads to the first)"))));
     out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave; connect its outPort[1] here instead"))));
     out.extend(opened_here.iter().map(|s| at(s, format!("{s} sets nOut, but its class has nOut = 0: none of its steps leads to its leave (leave its nOut as its class has it)"))));
+    out.extend(own_cycle.iter().map(|s| at(s, format!("{s} runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"))));
+    // (the class's own: at its extends clause, by its tokens: not a word in its description)
+    let clause = || lex(text).into_iter().find(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends").map_or((0, 0), |t| (t.s, t.e));
+    let at_clause = |message: &str| { let (a, b) = clause(); Problem { severity: "warning", ..Problem::at(text, a, b, message.to_string()) } };
     if closed && !exit.is_empty() {
-        out.push(at("extends", "its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0".to_string()));
+        out.push(at_clause("its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0"));
     }
     // (a superstate's inside whose class leaves by leave: its end step to lead there)
     if inside_super && !closed && exit.is_empty() {
-        out.push(at("extends", "leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))".to_string()));
+        out.push(at_clause("leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))"));
     }
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
