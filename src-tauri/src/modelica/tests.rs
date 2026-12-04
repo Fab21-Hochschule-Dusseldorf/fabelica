@@ -4328,6 +4328,9 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     let note = recipe_note(&reads, None, &[]).unwrap();
     assert!(note.contains("Cut off from it and open in the code: pass.u;"), "{note}");
     assert!(!recipe_note(src, None, &[]).unwrap().contains("Cut off"));
+    // (an output that only fed it, a signal into a recipe's transition: not named)
+    let fed = src.replace("Fabelica.Automation.Sequence.Transition t1(Condition = fillStep.Done, Ts = 0.5)", "Fabelica.Automation.Sequence.TransitionWithSignal t1(Ts = 0.5)").replacen("equation\n", "  Modelica.Blocks.Sources.BooleanExpression done(y = fillStep.Done) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(done.y, t1.Condition);\n", 1);
+    assert!(!recipe_note(&fed, None, &[]).unwrap().contains("Cut off"), "{}", recipe_note(&fed, None, &[]).unwrap());
     // (a superstate in it: refused, a recipe's steps ServiceSteps)
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Hold.mo"), "model Hold\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Automation.Sequence.Step s(Reset = Abort, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, s.inPort[1]);\n  connect(s.outPort[1], leave);\nend Hold;\n").unwrap();

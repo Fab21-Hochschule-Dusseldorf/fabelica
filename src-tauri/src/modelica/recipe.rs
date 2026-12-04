@@ -157,12 +157,26 @@ pub(super) fn without_recipe(items: &[Item], lib: &MoLib, scope: &str) -> (Vec<I
 pub fn recipe_note(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Option<String> {
     let items = load(text);
     let (_, gone) = without_recipe(&items, &MoLib::for_dir(dir, libs), &scope_of(text));
-    // (what stays and was connected to it, a procedure's Call aside: open in the code)
+    // (an input that stays and that one of it fed, its Active, a procedure's Call aside: open in the
+    // code; an output that only fed it, a sensor's, loses a reader alone)
+    let lib = MoLib::for_dir(dir, libs);
+    let scope = scope_of(text);
     let inst = |end: &str| end.split(['.', '[']).next().unwrap_or("").to_string();
-    let cut: Vec<&str> = items.iter().filter_map(|it| match it {
-        Item::Conn { a, b, .. } if gone.contains(&inst(a)) != gone.contains(&inst(b)) => Some(if gone.contains(&inst(a)) { b.as_str() } else { a.as_str() }),
+    let port = |end: &str| end.split_once('.').map_or(String::new(), |(_, p)| p.split('[').next().unwrap_or("").to_string());
+    let ty = |name: &str| items.iter().find_map(|it| match it {
+        Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == name) => Some(sym.clone()),
         _ => None,
-    }).filter(|e| !e.contains(".Call")).collect();
+    });
+    let feeds = |end: &str| ty(&inst(end)).and_then(|t| lib.symbol_in(&scope, &t)).and_then(|d| d.pins.into_iter().find(|p| p.name == port(end))).is_some_and(|p| p.dir == "out");
+    let mut cut: Vec<&str> = items.iter().filter_map(|it| match it {
+        Item::Conn { a, b, .. } if gone.contains(&inst(a)) != gone.contains(&inst(b)) => {
+            let (g, k) = if gone.contains(&inst(a)) { (a, b) } else { (b, a) };
+            (feeds(g) && port(k) != "Call").then_some(k.as_str())
+        }
+        _ => None,
+    }).collect();
+    cut.sort();
+    cut.dedup();
     let cut = if cut.is_empty() { String::new() } else { format!(" Cut off from it and open in the code: {}; connect them otherwise, or make what they belong to a part of the recipe.", cut.join(", ")) };
     (!gone.is_empty()).then(|| format!("The recipe ({}) is left out: on the PEA the POL calls the procedures. Export it with File › Export BatchML….{cut}", gone.join(", ")))
 }
