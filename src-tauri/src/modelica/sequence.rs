@@ -67,7 +67,9 @@ fn superstate_class(text: &str, lib: &MoLib) -> (bool, bool) {
     let scope = scope_of(text);
     let own = MoLib::new(&[("(the diagram)".to_string(), text.to_string())]);
     let inside = own.find(&scope).is_some_and(|c| c.extends.iter().any(|e| lib.resolve(&scope, &e.base_name.to_string()).is_some_and(|b| lib.extends_class(&b, SUPER, 0))));
-    (inside, inside && own.param_value(&scope, "nOut", 0).is_some_and(|v| v.trim() == "0"))
+    // (its own extends' value, else a base's: one of the folder's or a library's superstate classes)
+    let n_out = own.param_value(&scope, "nOut", 0).or_else(|| own.find(&scope)?.extends.iter().find_map(|e| lib.resolve(&scope, &e.base_name.to_string()).and_then(|b| lib.param_value(&b, "nOut", 0))));
+    (inside, inside && n_out.is_some_and(|v| v.trim() == "0"))
 }
 
 /// Whether the diagram `text`'s own class extends SuperStep (through its bases): a superstate's inside.
@@ -124,6 +126,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     // (a step's transitions after it, by its port: the first goes first)
     let mut after: Vec<Vec<(usize, usize)>> = vec![vec![]; blocks.len()];
     let mut beyond = vec![false; blocks.len()];
+    let mut aborts = BTreeSet::new();
     // (inside a superstate: the step its enter leads to, the one that leads to its leave)
     let (mut entry, mut exit) = (vec![], vec![]);
     for it in &items {
@@ -154,12 +157,13 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             match (blocks[i].step, blocks[j].step, p) {
                 (true, false, "outPort") => {
                     ins[j].push(i);
-                    after[i].push((k, j));
+                    after[i].push((k + blocks[i].n_abort, j));
                 }
-                // (a superstate's abort: before its transitions out)
+                // (a superstate's aborts: in their order, before its transitions out)
                 (true, false, "abortPort") => {
                     ins[j].push(i);
-                    after[i].push((0, j));
+                    after[i].push((k, j));
+                    aborts.insert(j);
                 }
                 (false, true, "outPort") => outs[i].push(j),
                 _ => {}
@@ -231,7 +235,11 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             never.insert(t);
         } else if !may(&fires(t).0) {
             let us: Vec<&str> = first[t].iter().map(|&u| blocks[u].inst.as_str()).collect();
-            out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, which goes first (an earlier port of its step); give it the earlier port, or narrow the other condition", b.inst, us.join(", "))));
+            if !aborts.contains(&t) && first[t].iter().any(|u| aborts.contains(u)) {
+                out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, the superstate's abort, which goes first; narrow the abort's condition", b.inst, us.join(", "))));
+            } else {
+                out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, which goes first (an earlier port of its step); give it the earlier port, or narrow the other condition", b.inst, us.join(", "))));
+            }
             never.insert(t);
         }
     }

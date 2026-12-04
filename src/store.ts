@@ -1173,7 +1173,7 @@ export async function applyView() {
  *  the diagram back; the new model's file stays). `superstate`: a sequence's part, a SuperStep (#22). */
 export async function createSubsystem(insts: string[], name: string, superstate = false) {
   const s = get(), dir = dirOf(s.path);
-  if (!s.path || !dir) throw new Error("save the diagram first: the subsystem is written beside it");
+  if (!s.path || !dir) throw new Error(`save the diagram first: the ${superstate ? "superstate" : "subsystem"} is written beside it`);
   const text = await invoke<string>("mo_text", { items: s.items });
   const [outer, model] = await invoke<[string, string]>("mo_subsystem", { text, insts, name, dir, libraries: s.libraries, superstate });
   const inner = await invoke<Item[]>("mo_parse", { text: model });

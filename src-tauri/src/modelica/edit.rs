@@ -315,6 +315,16 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         if steps.is_empty() {
             return Err("no step among them: a superstate is a part of a sequence, its steps and transitions".into());
         }
+        // (a subsystem of a sequence's steps among them: the abort would not leave its steps)
+        let chain_part = |ty: &str| lib.members(&scope, ty).iter().any(|m| ["StepIn", "StepOut", "TransitionIn", "TransitionOut"].iter().any(|k| m.1.ends_with(&format!("Sequence.{k}"))));
+        if let Some((_, c)) = moved.iter().find(|(_, c)| !blocks.contains(&c.inst.as_str()) && chain_part(&c.ty)) {
+            return Err(format!("{} holds a part of the sequence (a subsystem of its steps): the superstate's abort would not leave its steps; make it a superstate itself, or leave it outside", c.inst));
+        }
+        // (its blocks on one cycle: Ts = Ts is to change none's)
+        let ts: Vec<(String, String)> = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).map(|(st, c)| (c.inst.clone(), mod_of(&src[st.s..st.e], &c.inst, "Ts").unwrap_or_else(|| "0.1".into()))).collect();
+        if ts.iter().any(|(_, v)| *v != ts[0].1) {
+            return Err(format!("its blocks run at other cycles ({}): a superstate's run at its one; set the same Ts first", ts.iter().map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>().join(", ")));
+        }
         if let Some((_, c)) = moved.iter().find(|(_, c)| SUPER_MEMBERS.contains(&c.inst.as_str())) {
             return Err(format!("{}: a superstate has a member of that name already (SuperStep's {}): rename it first", c.inst, c.inst));
         }
@@ -324,8 +334,17 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
             return Err(format!("{} has a Reset of its own: in a superstate its Reset is the superstate's abort (Reset = Abort); take it off first", c.inst));
         }
     } else if inside {
-        // (a subsystem of a superstate's steps: they take its Abort and Ts, which a model of their own has not)
-        if let Some((_, c, v)) = moved.iter().find_map(|(st, c)| ["Reset", "Ts"].iter().find_map(|k| mod_of(&src[st.s..st.e], &c.inst, k).filter(|v| v == "Abort" || v == "Ts")).map(|v| (st, c, v))) {
+        // (a subsystem of a superstate's parts that name what it inherits, its Abort, its Ts: a model
+        // of their own has not that; a name as a value, not as a modifier's or a member's)
+        let names_member = |text: &str, inst: &str| {
+            let t = lex(text);
+            (0..t.len()).find_map(|k| {
+                let w = &text[t[k].s..t[k].e];
+                let own = w == inst || (k > 0 && &text[t[k - 1].s..t[k - 1].e] == ".") || t.get(k + 1).is_some_and(|n| &text[n.s..n.e] == "=");
+                (t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&w) && !own).then(|| w.to_string())
+            })
+        };
+        if let Some((c, v)) = moved.iter().find_map(|(st, c)| names_member(&src[st.s..st.e], &c.inst).map(|v| (c, v))) {
             return Err(format!("{} takes {v} from the superstate it is in: make them a superstate inside this one (Create superstate)", c.inst));
         }
     }
@@ -458,7 +477,9 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         }
         // (the connection, outside, now at the subsystem's connector; a shared one's once)
         let text = &src[st.s..st.e];
-        let at = text.find(r_in.as_str()).ok_or_else(|| format!("{text}: its end {r_in} not as written"))?;
+        // (the end itself, not a longer name that holds it: v1.B, not in pv1.B)
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        let at = text.match_indices(r_in.as_str()).map(|(k, _)| k).find(|&k| !text[..k].ends_with(|c: char| ident(c) || c == '.') && !text[k + r_in.len()..].starts_with(ident)).ok_or_else(|| format!("{text}: its end {r_in} not as written"))?;
         if first || !key.starts_with('<') {
             edits.push((st.s + at, st.s + at + r_in.len(), format!("@SUB@.{}", p.name)));
         } else {
@@ -555,7 +576,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
                 }
             };
             let inner = &text[a..b];
-            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| m.split('=').next().is_none_or(|k| !matches!(k.trim(), "Ts" | "Reset"))).collect();
+            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| !matches!(mod_parts(m).0, "Ts" | "Reset")).collect();
             if steps.contains(&part) {
                 list.insert(0, "Reset = Abort".into());
             }

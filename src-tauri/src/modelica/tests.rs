@@ -3144,6 +3144,9 @@ fn a_superstate_is_checked() {
     // (a superstate inside one, without its Reset)
     let wrap = "model Wrap\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Interfaces.BooleanInput c1 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanInput c2 annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  Production prod(c1 = c1, c2 = c2) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, prod.inPort[1]);\n  connect(prod.outPort[1], leave);\nend Wrap;\n";
     assert!(said(wrap).iter().any(|p| p == "prod: prod is not left when the superstate is aborted: set its Reset = Abort"), "{:?}", said(wrap));
+    // (a second abort whose condition holds only where the first's does: never)
+    let two = ctl.replace("Production prod ", "Production prod(nAbort = 2) ").replace("equation\n", "  Fabelica.Automation.Sequence.Transition abort2(Condition = ab and go) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(prod.abortPort[2], abort2.inPort[1]);\n  connect(abort2.outPort[1], fault.inPort[2]);\n").replace("Step fault ", "Step fault(nIn = 2) ");
+    assert!(said(&two).iter().any(|p| p.starts_with("abort2: abort2 never fires: whenever its condition holds, that of abort does too")), "{:?}", said(&two));
     // (an InitialStep inside; a superstate whose class sets nOut = 0: no outPort to connect)
     let initial = production.replace("Step fill(Reset = Abort)", "InitialStep fill(Reset = Abort)");
     assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
@@ -4062,6 +4065,23 @@ fn a_part_of_a_sequence_is_a_superstate() {
     assert!(subsystem(&prod, &part, "Rest", &lib).unwrap_err().starts_with("dwell takes Abort from the superstate it is in"));
     let (outer, rest) = superstate(&prod, &part, "Rest", &lib).unwrap_or_else(|e| panic!("{e}"));
     assert!(outer.contains("Rest rest(Reset = Abort, nAbort = 0, Ts = Ts)") && rest.contains(" dwell(Reset = Abort, Ts = Ts)") && rest.matches("Reset = Abort").count() == 2, "{outer}\n{rest}");
+    // (a subsystem of some of its steps among them; blocks of other cycles; a Ts as Modelica may write it)
+    let lib = MoLib::for_dir(None, &[]);
+    let (with_sub, heating) = subsystem(src, &["heat", "t4", "hot"].map(String::from), "Heating", &lib).unwrap_or_else(|e| panic!("{e}"));
+    let hdir = std::env::temp_dir().join(format!("fabelica-superstate-sub-{}", std::process::id()));
+    std::fs::create_dir_all(&hdir).unwrap();
+    std::fs::write(hdir.join("Heating.mo"), &heating).unwrap();
+    let held: Vec<String> = ["fill", "t2", "t3", "fault", "dwell", "heating", "t5", "dwelt", "t6", "drain"].map(String::from).into();
+    assert!(superstate(&with_sub, &held, "P", &MoLib::for_dir(Some(&hdir), &[])).unwrap_err().starts_with("heating holds a part of the sequence"));
+    _ = std::fs::remove_dir_all(&hdir);
+    assert!(superstate(&src.replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Ts = 0.5)"), &insts, "P", &lib).unwrap_err().starts_with("its blocks run at other cycles"));
+    let (_, model) = superstate(&src.replace("Step fill(nOut = 2)", "Step fill(final Ts = 0.1, nOut = 2)"), &insts, "P", &lib).unwrap_or_else(|e| panic!("{e}"));
+    assert!(model.contains(" fill(Reset = Abort, nOut = 2, Ts = Ts)"), "{model}");
+    // (an end of a connection not found in a longer name: v1.u, not in pv1.u)
+    let pass = "Modelica.Blocks.Routing.RealPassThrough";
+    let t = format!("model T\n  {pass} pv1 annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\n  {pass} v1 annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));\nequation\n  connect(pv1.u, v1.u);\nend T;\n");
+    let (outer, _) = subsystem(&t, &["v1".to_string()], "S", &lib).unwrap_or_else(|e| panic!("{e}"));
+    assert!(outer.contains("connect(pv1.u, s.v1_u);"), "{outer}");
     // (a part named as its type's last word: its modifiers, not its type's)
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step s[2](nOut = 2)", "s", "nOut").as_deref(), Some("2"));

@@ -114,11 +114,11 @@ fn example_dir(app: tauri::AppHandle, name: String, dir: Option<String>) -> Resu
             }
             continue;
         }
-        // (an MCU block's program in a folder of its own, `dimmer/main.py`; it and its description, a
-        // superstate's class (BatchAbort's), written once: the edits of one who works on them are
-        // kept, the example opened again)
+        // (an MCU block's program in a folder of its own, `dimmer/main.py`; it and its description
+        // written once: the edits of one who works on them are kept, the example opened again; a
+        // class of the example's, BatchAbort's superstate, the app's copy, as the example's diagram)
         let to = dir.join(file);
-        if (file.ends_with(".py") || file.ends_with(".mcu.json") || file.ends_with(".mo")) && to.is_file() {
+        if (file.ends_with(".py") || file.ends_with(".mcu.json")) && to.is_file() {
             continue;
         }
         std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
