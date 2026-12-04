@@ -161,13 +161,10 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         // (a superstate, a class of the diagram's that extends SuperStep: at the export's cycle, as its
         // sequence's steps; the blocks inside it follow it, Ts = Ts)
         if lib.extends_class(&q, "Fabelica.Automation.Sequence.SuperStep", 0) {
-            // (its blocks at its cycle, Ts = Ts: one at a cycle of its own would miss its abort)
-            let own = lib.find(&q).into_iter().flat_map(|c| c.components.iter()).find(|(_, comp)| {
-                lib.resolve(&q, &comp.type_name.to_string()).is_some_and(|t| t.strip_prefix("Fabelica.Automation.Sequence.").is_some_and(|k| matches!(k, "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || lib.extends_class(&t, "Fabelica.Automation.Sequence.SuperStep", 0))
-                    && comp.modifications.get("Ts").is_none_or(|e| e.to_string().trim() != "Ts")
-            });
-            if let Some((n, _)) = own {
-                return Err(format!("{inst}: {n} in its class {q} runs at a cycle of its own; inside a superstate its blocks run at the superstate's (Ts = Ts), which the Check says"));
+            // (its blocks at its cycle, Ts = Ts, a superstate's inside it too: one at a cycle of its own
+            // would miss its abort)
+            if let Some((n, cls)) = own_cycle(&lib, &q, 0) {
+                return Err(format!("{inst}: {n} in its class {cls} runs at a cycle of its own; inside a superstate its blocks run at the superstate's (Ts = Ts), which the Check says"));
             }
             let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
             attrs.insert("Modifiers".into(), super::linearize::with_modifiers(&mods, &[("Ts".into(), num(cycle))]));
@@ -279,4 +276,22 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         written.push(to);
     }
     Ok(written)
+}
+
+/// A block of the superstate class `q`'s, or of a superstate's inside it, that runs at a cycle of its
+/// own (not Ts = Ts): its name and its class's.
+pub(super) fn own_cycle(lib: &MoLib, q: &str, depth: usize) -> Option<(String, String)> {
+    const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
+    for (n, comp) in &lib.find(q).filter(|_| depth < 8)?.components {
+        let Some(t) = lib.resolve(q, &comp.type_name.to_string()) else { continue };
+        let nested = lib.extends_class(&t, SUPER, 0);
+        let block = nested || t.strip_prefix("Fabelica.Automation.Sequence.").is_some_and(|k| matches!(k, "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal"));
+        if block && comp.modifications.get("Ts").is_none_or(|e| e.to_string().trim() != "Ts") {
+            return Some((n.clone(), q.to_string()));
+        }
+        if let Some(found) = nested.then(|| own_cycle(lib, &t, depth + 1)).flatten() {
+            return Some(found);
+        }
+    }
+    None
 }

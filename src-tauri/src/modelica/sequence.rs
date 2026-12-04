@@ -382,7 +382,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             continue;
         }
         for (_, &s) in steps.iter().enumerate().filter(|(k, _)| !active[*k]) {
-            out.push(at(&blocks[s].inst, format!("{} is never active: no transitions from the initial step lead to it", blocks[s].inst)));
+            out.push(at(&blocks[s].inst, format!("{} is never active: no transitions from {} lead to it", blocks[s].inst, if sub { "the step enter leads to" } else { "the initial step" })));
         }
         for &t in trans.iter().filter(|t| !fired.contains(t) && !never.contains(t) && ins[**t].iter().all(|s| active[bit[s]])) {
             let from: Vec<&str> = ins[t].iter().map(|&s| blocks[s].inst.as_str()).collect();
@@ -405,7 +405,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         }
         if let Some(m) = stuck {
             let s = steps[m.iter().position(|on| *on).unwrap_or(0)];
-            out.push(at(&blocks[s].inst, format!("the sequence can come to a stop with {} active: none of their transitions can fire (a join waits for a step that is not active, or no condition can hold); only an end step (nOut = 0) may end it", named(&m))));
+            out.push(at(&blocks[s].inst, format!("the sequence can come to a stop with {} active: none of their transitions can fire (a join waits for a step that is not active, or no condition can hold); only an end step (nOut = 0){} may end it", named(&m), if sub { " or the step that leads to leave" } else { "" })));
             continue;
         }
         // (back to its start: from each marking, the initial one or an end step's reached)
@@ -428,7 +428,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             // (inside a superstate: its end step, which leads to its leave)
             if sub {
                 let ends: Vec<&str> = exit.iter().map(|&s| blocks[s].inst.as_str()).collect();
-                out.push(at(&blocks[s].inst, format!("once {} {is} active, the superstate never gets to its end step {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), ends.join(", "))));
+                let to = if ends.is_empty() { "an end step (nOut = 0)".to_string() } else { format!("its end step {} nor to an end step (nOut = 0)", ends.join(", ")) };
+                out.push(at(&blocks[s].inst, format!("once {} {is} active, the superstate never gets to {to}: it runs on in a part of itself", named(&marks[i]))));
             } else {
                 out.push(at(&blocks[s].inst, format!("once {} {is} active, the sequence never gets back to {} nor to an end step (nOut = 0): it runs on in a part of itself", named(&marks[i]), home.join(", "))));
             }

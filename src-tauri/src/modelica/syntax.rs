@@ -659,6 +659,8 @@ fn decl_names(st: &str) -> Option<Vec<String>> {
                 names.push(w.to_string());
                 next = false;
             }
+            // (a type's name followed by anything but a name, `y = …`, `x[1] := …`: an equation, no declaration)
+            _ if d == 0 && next => return None,
             _ => {}
         }
     }

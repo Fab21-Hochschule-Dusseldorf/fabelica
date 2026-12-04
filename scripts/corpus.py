@@ -173,9 +173,9 @@ def main():
     # it, BatchAbort's superstate BatchProduction, is no model to run of its own; one with an
     # experiment of its own that the index does not list yet runs all the same)
     index = os.path.join(a.models, "index.json")
-    if os.path.isfile(index):
-        listed = {e["name"] for t in json.load(open(index)) for e in t["examples"]}
-        models = [m for m in models if m in listed or "experiment(" in open(os.path.join(a.models, m + ".mo")).read()]
+    listed = {e["name"] for t in json.load(open(index)) for e in t["examples"]} if os.path.isfile(index) else None
+    own = lambda m: listed is None or m in listed or "experiment(" in open(os.path.join(a.models, m + ".mo")).read()
+    models = [m for m in models if own(m)]
     refs = {}
     for m in models:
         p = os.path.join(ref_dir, m + ".json")
@@ -193,7 +193,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=a.models, prefix=".corpus-half-") as tmp, concurrent.futures.ThreadPoolExecutor(a.j) as pool:
             # (the classes of the folder that are no model of its own, an example's superstate: beside them)
             for f in os.listdir(a.models):
-                if f.endswith(".mo") and f != "package.mo" and f[:-3] not in models:
+                if f.endswith(".mo") and f != "package.mo" and not own(f[:-3]):
                     shutil.copy(os.path.join(a.models, f), tmp)
             jobs = {m: pool.submit(run, binary, h[0], limit(m) * 3, recorded_at(refs[m], h[1])) for m in models if m in refs for h in [halved(os.path.join(a.models, m + ".mo"), tmp)] if h}
             for m, job in jobs.items():

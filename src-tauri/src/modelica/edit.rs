@@ -335,6 +335,10 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // `parameter Real W`: its new class would not have it, refused. A superstate's blocks' Ts aside,
     // which it rewrites to Ts = Ts, the instance's; the diagram's Ts too where that is theirs, Ts = Ts)
     let undrawn: Vec<String> = sc.stmts.iter().filter(|s| s.kind == Sk::Other).flat_map(|s| decl_name(&src[s.s..s.e])).filter(|n| !(superstate && n == "Ts" && block_ts.as_deref() == Some("Ts"))).collect();
+    // (the class's name not one the diagram has: its part's type would be found as that)
+    if comps.iter().any(|(_, o)| o.inst == name && !inner.contains(o.inst.as_str())) || undrawn.iter().any(|n| n == name) || (inside && SUPER_MEMBERS.contains(&name)) {
+        return Err(format!("“{name}”: a name of the diagram's already ({}): its class would not be found by it; name it otherwise", if inside && SUPER_MEMBERS.contains(&name) { "a member of the superstate's" } else { "a part's or a parameter's" }));
+    }
     for (st, part) in &moved {
         let mut text = src[st.s..st.e].to_string();
         if let Some((a, b)) = mods_of(&text, &part.inst).filter(|_| superstate && blocks.contains(&part.inst.as_str())) {
@@ -517,7 +521,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
             let partner = comps.iter().find(|(_, o)| o.inst == head(r_out)).map_or(cx, |(_, o)| o.place.x as f64);
             let side = if dir == "in" { -1.0 } else if dir == "out" { 1.0 } else if partner < cx { -1.0 } else { 1.0 };
             let mut port = key.trim_start_matches('<').replace(['.', '['], "_").replace(']', "");
-            while comps.iter().any(|(_, o)| o.inst == port) || ports.iter().any(|p| p.name == port) {
+            while comps.iter().any(|(_, o)| o.inst == port) || ports.iter().any(|p| p.name == port) || named.iter().any(|n| n.port == port) {
                 port.push('_');
             }
             ports.push(Port { name: port, key: key.clone(), inners: vec![], ty: ty.clone(), medium, side, y: *y });
@@ -658,7 +662,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // the model: the first part's statement the subsystem's, the others and the connections among them gone
     let mut inst = format!("{}{}", name[..1].to_lowercase(), &name[1..]);
     // (inside a superstate: clear of SuperStep's members too, which it inherits)
-    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) || (inside && SUPER_MEMBERS.contains(&inst.as_str())) || KEYWORDS.contains(&inst.as_str()) {
+    while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) || (inside && SUPER_MEMBERS.contains(&inst.as_str())) || KEYWORDS.contains(&inst.as_str()) || inst == name || undrawn.contains(&inst) {
         inst.push('1');
     }
     let size = if ports.len() > 4 { 20.0 } else { 10.0 };

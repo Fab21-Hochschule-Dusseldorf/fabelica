@@ -3119,6 +3119,10 @@ fn a_superstate_exported_runs_as_its_run_does() {
     std::fs::write(dir.join("Production.mo"), production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Reset = Abort, Ts = 0.1)")).unwrap();
     let e = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st_own")).unwrap_err();
     assert!(e.starts_with("prod: heat in its class Production runs at a cycle of its own"), "{e}");
+    // (in a superstate inside one too)
+    std::fs::write(dir.join("Wrap.mo"), "model Wrap\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Production prod(Reset = Abort, nAbort = 0, Ts = Ts);\nequation\n  connect(enter, prod.inPort[1]);\n  connect(prod.outPort[1], leave);\nend Wrap;\n").unwrap();
+    assert_eq!(super::export::own_cycle(&MoLib::for_dir(Some(&dir), &[]), "Wrap", 0), Some(("heat".to_string(), "Production".to_string())));
+    std::fs::remove_file(dir.join("Wrap.mo")).unwrap();
     std::fs::write(dir.join("Production.mo"), &production).unwrap();
     if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SuperCtl", 0.1, 49, &set.replace("s.", "fb.").replace(" = ", ".value = ").replace("fb.go", "fb.GO").replace("fb.c1", "fb.C1").replace("fb.c2", "fb.C2").replace("fb.ab", "fb.AB").replace("fb.dn", "fb.DN"), "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
         runs_alike(&out, "Structured Text");
@@ -4133,6 +4137,13 @@ fn a_part_of_a_sequence_is_a_superstate() {
     for e in [superstate(&w, &insts, "P", &MoLib::for_dir(None, &[])), subsystem(&w, &insts, "P", &MoLib::for_dir(None, &[]))] {
         assert!(e.as_ref().unwrap_err().starts_with("t5: names W, declared in this class but not drawn"), "{e:?}");
     }
+    // (what a declaration declares: an equation, an assignment none)
+    assert_eq!(decl_name("parameter Real W = 300, V = f(1, 2) \"w\";"), ["W", "V"]);
+    assert_eq!(decl_name("Real[3] v;"), ["v"]);
+    assert!(decl_name("y = sensor.y;").is_empty() && decl_name("x[1] := 2;").is_empty() && decl_name("when c then").is_empty());
+    // (a class named as a part the diagram keeps, as a member of the superstate it is in: refused)
+    assert!(subsystem(src, &insts, "t730", &MoLib::for_dir(None, &[])).unwrap_err().contains("a name of the diagram's already"));
+    assert!(superstate(&prod, &part, "Abort", &MoLib::for_dir(Some(ex), &[])).unwrap_err().contains("a member of the superstate's"));
     // (the second name of a declaration; one compared by ==)
     let v = src.replacen("equation\n", "  parameter Real W = 300, V = 5;\nequation\n", 1).replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = V)");
     assert!(subsystem(&v, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_err().starts_with("t5: names V"));
