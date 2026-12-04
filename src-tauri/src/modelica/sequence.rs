@@ -241,7 +241,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut never = BTreeSet::new();
     let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Abort"))).collect();
     out.extend(initial_inside.iter().map(|s| at(s, format!("{s} is an InitialStep inside a superstate: active from the start, before the superstate is entered (make it a Step; enter leads to the first)"))));
-    out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave; connect its outPort[1] here instead"))));
+    out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave: set it there, or connect its outPort[1] here"))));
     out.extend(opened_here.iter().map(|s| at(s, format!("{s} sets nOut, but its class has nOut = 0: none of its steps leads to its leave (leave its nOut as its class has it)"))));
     out.extend(own_cycle.iter().map(|s| at(s, format!("{s} runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"))));
     // (the class's own, at its extends SuperStep clause; a class extending another superstate class
@@ -250,6 +250,10 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let at_clause = |message: &str| Problem { severity: "warning", ..Problem::at(text, a, b, message.to_string()) };
         if closed && !exit.is_empty() {
             out.push(at_clause("its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0"));
+        }
+        // (one end step to leave: two would both give its Active)
+        if exit.len() > 1 {
+            out.push(at(&blocks[exit[1]].inst, format!("{} leads to leave too, after {}: one end step leads to leave (join the branches before it)", blocks[exit[1]].inst, blocks[exit[0]].inst)));
         }
         // (a superstate's inside whose class leaves by leave: its end step to lead there)
         if inside_super && !closed && exit.is_empty() {

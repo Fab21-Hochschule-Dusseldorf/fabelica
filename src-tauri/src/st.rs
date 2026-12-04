@@ -36,7 +36,9 @@ const RESERVED: &[&str] = &[
     // (matiec's C names a block's variable X `X`, and <math.h> and <stdio.h> have these as macros)
     "NAN", "INFINITY", "HUGE_VAL", "HUGE_VALF", "HUGE_VALL", "FP_NAN", "FP_INFINITE", "FP_ZERO", "FP_NORMAL", "FP_SUBNORMAL",
     "MATH_ERRNO", "MATH_ERREXCEPT", "M_E", "M_LOG2E", "M_LOG10E", "M_LN2", "M_LN10", "M_PI", "M_PI_2", "M_PI_4", "M_1_PI", "M_2_PI",
-    "M_2_SQRTPI", "M_SQRT2", "M_SQRT1_2", "EOF",
+    "M_2_SQRTPI", "M_SQRT2", "M_SQRT1_2", "EOF", "OVERFLOW", "UNDERFLOW", "DOMAIN", "SING", "TLOSS", "PLOSS", "HUGE", "MAXFLOAT",
+    "X_TLOSS", "FP_ILOGB0", "FP_ILOGBNAN", "FP_SNAN", "FP_QNAN", "FP_SUPERNORMAL", "BUFSIZ", "FOPEN_MAX", "FILENAME_MAX", "TMP_MAX",
+    "SEEK_SET", "SEEK_CUR", "SEEK_END", "L_tmpnam", "NULL",
 ];
 
 /// The name of a GALEC declaration or reference (`ident` or `quoted`, with or without its span).

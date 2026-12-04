@@ -3049,6 +3049,11 @@ fn a_superstate_has_two_ways_out_and_a_timeout_restarts_it() {
     let y = run(&lp, &["p.s1.Active", "ta.Fire"]);
     let rises = |v: &[f64]| v.windows(2).filter(|w| w[0] == 0.0 && w[1] == 1.0).count() + (v[0] == 1.0) as usize;
     assert_eq!((rises(&y[0]), rises(&y[1])), (4, 3), "entered at 0.1 s, then anew after each of three timeouts");
+    // (left and entered again in one cycle, the batch repeated: its timeout counts each pass, 0.7 s, and
+    // never reaches its 1.5 s)
+    let again = format!("model Again\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t0 {pl};\n  P p(nIn = 2) {pl};\n  {s}.Transition ta(WaitTime = 1.5) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  {s}.Transition tagain {pl};\nequation\n  connect(idle.outPort[1], t0.inPort[1]);\n  connect(t0.outPort[1], p.inPort[1]);\n  connect(p.abortPort[1], ta.inPort[1]);\n  connect(ta.outPort[1], fault.inPort[1]);\n  connect(p.outPort[1], tagain.inPort[1]);\n  connect(tagain.outPort[1], p.inPort[2]);\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Again;\n");
+    let y = run(&again, &["fault.Active", "p.s1.Active"]);
+    assert!(y[0].iter().all(|v| *v == 0.0) && rises(&y[1]) >= 6, "no timeout, a pass every 0.7 s: {} passes", rises(&y[1]));
     for (name, text) in [("Two", &two), ("Loop", &lp)] {
         let out = dir.join(format!("c_{name}"));
         export_code(text, Some(&dir), &[], CodeTarget::C, 0.1, &out).unwrap_or_else(|e| panic!("{name}: {e}"));
