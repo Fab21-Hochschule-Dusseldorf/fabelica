@@ -3370,8 +3370,8 @@ fn a_learned_controller_computes_its_network() {
 
 /// A learned controller exported: as C it runs as fabelica runs it, cycle by cycle; as Structured
 /// Text and PLCopen XML its network's functions are there. An observation NaN or infinite in a
-/// cycle: Fault, Y the baseline then, and the cycles after as the run's; as C (the NaN's
-/// comparison raising its NAN signal) and as Structured Text (no Error). (The C part not without a C compiler, the ST's not without iec2c.)
+/// cycle: Fault, Y the baseline then, and the cycles after as the run's; as C and as Structured
+/// Text, the NaN's comparison raising the NAN signal (the ST's NanSignal), no Error. (The C part not without a C compiler, the ST's not without iec2c.)
 #[test]
 fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
     let ctl = "model Lc\n  Fabelica.Interfaces.RealInput X1 annotation(Placement(transformation(origin = {-120, 40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput X2 annotation(Placement(transformation(origin = {-120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealInput U annotation(Placement(transformation(origin = {-120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.RealOutput Y annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Interfaces.BooleanOutput F annotation(Placement(transformation(origin = {120, -40}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Automation.Learned.MLPController mlp(NIn = 2, H1 = 3, H2 = 2, W1 = {{0.8, -1.2}, {0.3, 0.5}, {-2.0, 0.1}}, B1 = {0.1, -0.2, 0.3}, W2 = {{1.5, -0.7, 0.4}, {-0.3, 0.9, 1.1}}, B2 = {0.05, -0.1}, W3 = {1.3, -0.8}, B3 = 0.2, XMean = {1, 0}, XScale = {2, 0.5}, ResidualMax = 3, YMin = -2, YMax = 6, Ts = 0.1) annotation(Placement(transformation(origin = {0, 0}, extent = {{-20, -12}, {20, 12}})));\nequation\n  connect(X1, mlp.X[1]);\n  connect(X2, mlp.X[2]);\n  connect(U, mlp.Baseline);\n  connect(mlp.Y, Y);\n  connect(mlp.Fault, F);\nend Lc;\n";
@@ -3420,13 +3420,14 @@ fn a_learned_controller_exported_as_c_runs_as_its_run_does() {
     }
     assert!(worst < 1e-4 && span.1 - span.0 > 2.0, "Y in C {worst} off its run's, which moved over {span:?}");
     assert!(capped, "Y never at YMin or YMax: {span:?}");
-    // (the Structured Text the same, without an error: a NaN it only compares is none)
+    // (the Structured Text the same, without an error: a NaN it only compares is none; its
+    // NanSignal where the C raises its NAN signal)
     let set = "fb.X1.value = 1.0 + 3.0*sin(0.9*t);\n    fb.X2.value = 0.8*cos(1.7*t);\n    fb.U.value = 4.0*sin(0.9*t);\n    if (k == 40) fb.X1.value = NAN;\n    if (k == 60) fb.X2.value = -INFINITY;";
-    if let Some(out) = st_runs(&std::fs::read_to_string(&st_file).unwrap(), "Lc", 0.1, 99, set, "printf(\"%.17g %d %d\\n\", fb.Y.value, (int)fb.ERROR.value, (int)fb.F.value);") {
+    if let Some(out) = st_runs(&std::fs::read_to_string(&st_file).unwrap(), "Lc", 0.1, 99, set, "printf(\"%.17g %d %d %d\\n\", fb.Y.value, (int)fb.ERROR.value, (int)fb.F.value, (int)fb.NANSIGNAL.value);") {
         let mut worst = 0.0f64;
         for (k, l) in out.lines().enumerate() {
             let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
-            assert_eq!(v[1], 0.0, "ST cycle {k}: an error");
+            assert_eq!((v[1], v[3]), (0.0, f64::from(u8::from(k == 40))), "ST cycle {k}: its Error and NanSignal");
             if !fault(k, v[0], v[2]) {
                 worst = worst.max((v[0] - y[t.iter().position(|x| *x >= k as f64 * 0.1 - 1e-9).unwrap()]).abs());
             }

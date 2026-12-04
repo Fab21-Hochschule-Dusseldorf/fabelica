@@ -17,7 +17,7 @@ Place **Fabelica.Automation.Learned.MLPController** between a controller and wha
 - **Baseline**: the controller's output, the one corrected;
 - **Y**: what goes on in its place, `Baseline + Residual`, within YMin..YMax;
 - **X[1] .. X[NIn]**: what the network sees, the observations, as many as its parameter NIn says. Give it what a PLC would have: measured values, set points, the baseline itself. A periodic quantity, an angle, is better seen as its sine and cosine.
-- **Fault**: true for a cycle in which an observation is not a finite number, a broken sensor's NaN or an infinity. For that cycle there is no correction: Y is the baseline. The network starts again with the next good cycle. The exported code does the same; there the C also raises its NAN signal (see [Export a controller as code](export-code.md)).
+- **Fault**: true for a cycle in which an observation is not a finite number, a broken sensor's NaN or an infinity. For that cycle there is no correction: Y is the baseline. The network starts again with the next good cycle. The exported code does the same, and raises its NAN signal for that cycle: the C in its error status, the Structured Text as NanSignal (see [Export a controller as code](export-code.md)).
 
 Its parameters:
 

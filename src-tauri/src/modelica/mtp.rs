@@ -744,7 +744,8 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     }
     let ours: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().map(|a| l.signal(a))).collect();
     let (ins, outs) = (fb_vars(st, fb, "VAR_INPUT"), fb_vars(st, fb, "VAR_OUTPUT"));
-    let plant = |v: &Vec<(String, String)>| v.iter().filter(|(n, _)| !ours.contains(n) && n != "Error").cloned().collect::<Vec<_>>();
+    // (the block's own signals, Error and NanSignal, no plant's: read at pea.Error, pea.NanSignal)
+    let plant = |v: &Vec<(String, String)>| v.iter().filter(|(n, _)| !ours.contains(n) && n != "Error" && n != "NanSignal").cloned().collect::<Vec<_>>();
     let (pin, pout) = (plant(&ins), plant(&outs));
     // (its instance's name clear of the blocks' and the plant's, numbered: IEC 61131-3 ends no name
     // with an underscore)

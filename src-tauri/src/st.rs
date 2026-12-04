@@ -33,6 +33,8 @@ const RESERVED: &[&str] = &[
     // (matiec's C names a function's parameter X `__X`, and gcc takes __PHI, __GIMPLE and __RTL as
     // keywords of its own: a parameter Phi would compile with clang, not with gcc)
     "PHI", "GIMPLE", "RTL",
+    // (matiec's C names a block's variable X `X`, and <math.h> has these as macros)
+    "NAN", "INFINITY",
 ];
 
 /// The name of a GALEC declaration or reference (`ident` or `quoted`, with or without its span).
@@ -193,12 +195,14 @@ fn literal(e: &V, to_real: bool) -> R<String> {
     }
 }
 
-/// A function of the code: its ST name, inputs, outputs (each its GALEC name), error signals.
+/// A function of the code: its ST name, inputs, outputs (each its GALEC name), error signals,
+/// whether it compares a Real (itself or by a call: its output NanSignal).
 struct Func {
     st: String,
     inputs: Vec<String>,
     outputs: Vec<String>,
     signals: bool,
+    nan: bool,
     names: Names,
 }
 
@@ -215,6 +219,8 @@ struct Printer<'a> {
     /// the temporary a function's result goes to where only its outputs are wanted (IEC 61131-3
     /// calls a function inside an expression only)
     called: Option<String>,
+    /// whether the scope has its NanSignal, GALEC's NAN signal: a Real comparison had a NaN operand
+    nan: bool,
 }
 
 /// A helper's start: x's nearest whole number in $F (LINT: no overflow below 2^52, where every
@@ -296,6 +302,33 @@ impl Printer<'_> {
                     (self.as_real(l, pre, depth)?, self.as_real(r, pre, depth)?)
                 } else {
                     (self.expr(l, pre, depth)?, self.expr(r, pre, depth)?)
+                };
+                // (a Real compared: a NaN operand raises the NAN signal, as GALEC has it; one
+                // worked out, through a temporary, so that it is worked out once)
+                let (a, b) = if self.nan && real_comparison(e) {
+                    let ind = indent(depth);
+                    let mut terms = vec![];
+                    let mut once = |x: &V, s: String, pre: &mut Vec<String>| {
+                        if x["scalar"]["kind"] != "real" || matches!(x["kind"].as_str(), Some("real" | "integer")) || s.trim_matches(|c| c == '(' || c == ')').parse::<f64>().is_ok() {
+                            return s;
+                        }
+                        let plain = s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && s.chars().all(|c| c.is_alphanumeric() || "_[], +-".contains(c));
+                        let s = if plain { s } else {
+                            let t = self.temp("cmp", "LREAL".into());
+                            pre.push(format!("{ind}{t} := {s};\n"));
+                            t
+                        };
+                        terms.push(format!("({s} <> {s})"));
+                        s
+                    };
+                    let a = once(l, a, pre);
+                    let b = once(r, b, pre);
+                    if !terms.is_empty() {
+                        pre.push(format!("{ind}NanSignal := NanSignal OR {};\n", terms.join(" OR ")));
+                    }
+                    (a, b)
+                } else {
+                    (a, b)
                 };
                 let o = match op {
                     "pow" => return Ok(format!("EXPT({a}, {b})")),
@@ -496,7 +529,7 @@ impl Printer<'_> {
                 let call = if s["kind"] == "call" { v } else { &v["call"] };
                 let f = galec_name(&call["function"])?;
                 let funcs = self.funcs;
-                let Func { st, inputs, outputs, signals, names } = funcs.get(&f).ok_or_else(|| format!("the builtin {f} with more than one result has no Structured Text here"))?;
+                let Func { st, inputs, outputs, signals, nan, names } = funcs.get(&f).ok_or_else(|| format!("the builtin {f} with more than one result has no Structured Text here"))?;
                 let args = call["arguments"].as_array().cloned().unwrap_or_default();
                 let targets = if s["kind"] == "call" { vec![] } else { v["targets"].as_array().cloned().unwrap_or_default() };
                 if args.len() != inputs.len() || targets.len() > outputs.len() {
@@ -528,12 +561,19 @@ impl Printer<'_> {
                         c
                     }
                 };
+                // (its NAN signal the caller's too, also where it failed)
+                let mut nan_line = String::new();
+                if *nan {
+                    let t = self.temp("nan_signal", "BOOL".into());
+                    binds.push(format!("NanSignal => {t}"));
+                    nan_line = format!("{ind}NanSignal := NanSignal OR {t};\n");
+                }
                 if *signals {
                     let failed = self.temp("failed", "BOOL".into());
                     binds.push(format!("Error => {failed}"));
-                    format!("{ind}{c} := {st}({});\n{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n{after}", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n{nan_line}{ind}IF {failed} THEN\n{ind}    Error := TRUE;\n{ind}    RETURN;\n{ind}END_IF;\n{after}", binds.join(", "))
                 } else {
-                    format!("{ind}{c} := {st}({});\n{after}", binds.join(", "))
+                    format!("{ind}{c} := {st}({});\n{nan_line}{after}", binds.join(", "))
                 }
             }
             // (an IF TRUE alone: its body)
@@ -1326,6 +1366,27 @@ fn retarget(list: &[V], uses: &HashMap<String, usize>, keep: &HashSet<String>) -
 }
 
 /// The functions `e` (statements) calls, each how often.
+/// A comparison with a Real operand (GALEC: false on a NaN, which raises its NAN signal).
+fn real_comparison(e: &V) -> bool {
+    e["kind"] == "binary" && matches!(e["value"]["op"]["kind"].as_str(), Some("lt" | "gt" | "le" | "ge" | "eq" | "ne")) && [&e["value"]["lhs"], &e["value"]["rhs"]].iter().any(|x| x["scalar"]["kind"] == "real")
+}
+
+/// Whether `e` holds a Real comparison, or calls one of the functions `nan` (that hold one).
+fn compares(e: &V, nan: &HashSet<String>) -> bool {
+    match e {
+        V::Object(o) => {
+            let call = match o.get("kind").and_then(V::as_str) {
+                Some("call") => &o["value"],
+                Some("multi_assignment") => &o["value"]["call"],
+                _ => &V::Null,
+            };
+            real_comparison(e) || galec_name(&call["function"]).is_ok_and(|f| nan.contains(&f)) || o.values().any(|v| compares(v, nan))
+        }
+        V::Array(a) => a.iter().any(|v| compares(v, nan)),
+        _ => false,
+    }
+}
+
 fn calls(e: &V, out: &mut HashMap<String, usize>) {
     match e {
         V::Object(o) => {
@@ -1686,7 +1747,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         let g = galec_name(&f["name"])?;
         let short = g.rsplit('.').next().unwrap_or(&g).to_string();
         let st = global.fresh(&format!("{fb}_{short}"));
-        let mut names = Names::with(&[&st, "Error"]);
+        let mut names = Names::with(&[&st, "Error", "NanSignal"]);
         let (mut inputs, mut outputs) = (vec![], vec![]);
         for p in f["parameters"].as_array().into_iter().flatten() {
             let n = galec_name(&p["decl"]["name"])?;
@@ -1697,12 +1758,27 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             names.add(&galec_name(&l["name"])?);
         }
         let signals = f["signals"].as_array().is_some_and(|a| !a.is_empty());
-        funcs.insert(g, Func { st, inputs, outputs, signals, names });
+        funcs.insert(g, Func { st, inputs, outputs, signals, nan: false, names });
+    }
+    // (those that compare a Real, themselves or by a call of one that does)
+    let mut nan: HashSet<String> = HashSet::new();
+    loop {
+        let more: Vec<String> = defs.iter().filter_map(|f| galec_name(&f["name"]).ok().filter(|g| !nan.contains(g) && compares(&f["statements"], &nan))).collect();
+        if more.is_empty() {
+            break;
+        }
+        nan.extend(more);
+    }
+    for g in &nan {
+        if let Some(f) = funcs.get_mut(g) {
+            f.nan = true;
+        }
     }
     // the block's scope: its interface, its protected state, its methods' locals
     let taken: Vec<&str> = funcs.values().map(|f| f.st.as_str()).chain(std::iter::once(fb.as_str())).collect();
     let mut names = Names::with(&taken);
     names.used.insert("error".into());
+    names.used.insert("nansignal".into());
     let initialized = names.fresh("Initialized");
     let iface = block["interface"].as_array().cloned().unwrap_or_default();
     for e in &iface {
@@ -1892,8 +1968,8 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
             continue;
         }
         let fu = &funcs[&g];
-        let (st, names, signals) = (fu.st.clone(), fu.names.clone(), fu.signals);
-        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None };
+        let (st, names, signals, nan) = (fu.st.clone(), fu.names.clone(), fu.signals, fu.nan);
+        let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: signals, called: None, nan };
         let body = p.stmts(&f["statements"], 0)?;
         let mut text = format!("FUNCTION {st} : BOOL\n");
         // (an array input by reference, VAR_IN_OUT: matiec's C takes no array input by value (it
@@ -1906,6 +1982,9 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         }
         if signals {
             outs += "    Error : BOOL;\n";
+        }
+        if nan {
+            outs += "    NanSignal : BOOL;\n";
         }
         for (section, vars) in [("VAR_INPUT", ins), ("VAR_IN_OUT", refs), ("VAR_OUTPUT", outs)] {
             if !vars.is_empty() {
@@ -1922,10 +2001,15 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         if signals {
             text += "Error := FALSE;\n";
         }
+        if nan {
+            text += "NanSignal := FALSE;\n";
+        }
         text += &format!("{body}{st} := TRUE;\nEND_FUNCTION\n\n");
         out_funcs += &text;
     }
-    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true, called: None };
+    // (the block's NanSignal where a call of it may compare a Real)
+    let fb_nan = [&startup, &recal, &step].iter().any(|l| compares(&V::Array(l.to_vec()), &nan));
+    let mut p = Printer { names, funcs: &funcs, helpers: &mut helpers, prefix: &fb, temps: vec![], error: true, called: None, nan: fb_nan };
     let start = p.stmts(&V::Array(startup[..once.unwrap_or(startup.len())].to_vec()), 1)?;
     let recal_text = p.stmts(&V::Array(recal.clone()), if once.is_some() { 0 } else { 1 })?;
     let step_text = p.stmts(&V::Array(step.clone()), 0)?;
@@ -1977,7 +2061,8 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         // dimension. One that a call only compares, a sensor's NaN at an input or one it works out
         // (a root of a negative number), is none: it
         // makes the comparison FALSE, which may change a Boolean's state. GALEC raises its NAN
-        // signal there and goes on, as rumoca's C does; the ST has no such signal. The manual
+        // signal there and goes on, as rumoca's C does: the ST's NanSignal, set by `real_comparison`'s
+        // check. The manual
         // says so.)
         if !read.contains(&g) && e["kind"]["kind"] != "output" {
             continue;
@@ -2027,7 +2112,8 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         (n != ident(&g)).then(|| format!("{g} is {n}"))
     }).collect();
     let mut text = String::new();
-    text += &format!("(* {about}\n   Generated by fabelica from rumoca's GALEC algorithm code (eFMI). Call {fb} once a cycle of {} s (Ts):\n   a cyclic task of that period. Its parameters are inputs with their defaults: set them in the call\n   or before it; changed while it runs, what depends on them follows. Error: this call failed (an\n   error signal: an index out of range; a NaN in what it keeps or gives; one it only compares is\n   none): its outputs are not to be trusted, and the next call starts from the state before it.{}\n\n   {NO_WARRANTY}\n\n   {FREE_TO_USE} *)\n\n", real(cycle)?,
+    text += &format!("(* {about}\n   Generated by fabelica from rumoca's GALEC algorithm code (eFMI). Call {fb} once a cycle of {} s (Ts):\n   a cyclic task of that period. Its parameters are inputs with their defaults: set them in the call\n   or before it; changed while it runs, what depends on them follows. Error: this call failed (an\n   error signal: an index out of range; a NaN in what it keeps or gives; one it only compares is\n   none): its outputs are not to be trusted, and the next call starts from the state before it.{}{}\n\n   {NO_WARRANTY}\n\n   {FREE_TO_USE} *)\n\n", real(cycle)?,
+        if fb_nan { "\n   NanSignal: a comparison of this call had a NaN operand, a broken sensor's say: it was false, and the\n   call went on (GALEC's NAN signal, as the exported C raises it)." } else { "" },
         if renamed.is_empty() { String::new() } else { format!("\n   Named otherwise here (a keyword of ST's, or a name taken): {}.", renamed.join(", ")) });
     for h in helpers.values() {
         text += h;
@@ -2041,7 +2127,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
     if init {
         vars += &format!("    {initialized} : BOOL;\n");
     }
-    text += &format!("END_VAR\nVAR_OUTPUT\n{outputs}    Error : BOOL;\nEND_VAR\n");
+    text += &format!("END_VAR\nVAR_OUTPUT\n{outputs}    Error : BOOL;\n{}END_VAR\n", if fb_nan { "    NanSignal : BOOL;\n" } else { "" });
     if !vars.is_empty() {
         text += &format!("VAR\n{vars}END_VAR\n");
     }
@@ -2059,7 +2145,7 @@ pub fn structured_text(ac: &V, name: &str, cycle: f64, about: &str) -> R<String>
         (false, false, false) => format!("IF NOT {initialized} THEN\n{start}ELSE\n{recal_text}END_IF;\n"),
     };
     let set = if init { format!("{initialized} := TRUE;\n") } else { String::new() };
-    text += &format!("{}Error := FALSE;\n{}{methods}{step_text}{set}{}END_FUNCTION_BLOCK\n", rollback.restore, rollback.keep, rollback.nan);
+    text += &format!("{}Error := FALSE;\n{}{}{methods}{step_text}{set}{}END_FUNCTION_BLOCK\n", rollback.restore, if fb_nan { "NanSignal := FALSE;\n" } else { "" }, rollback.keep, rollback.nan);
     Ok(named_arrays(&text, &fb))
 }
 
