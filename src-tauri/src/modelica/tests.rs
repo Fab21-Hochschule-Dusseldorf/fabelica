@@ -3107,6 +3107,28 @@ fn a_nan_compared_is_signalled_as_the_c_does() {
             assert_eq!((v[0], v[1]), (want(k).0, 4.0 * want(k).1), "C cycle {k}");
         }
     }
+    // (a conversion to an integer of a NaN: 0 and the NAN signal, in the ST as in the C, the call going on)
+    let ni = format!("model Ni\n  Fabelica.Interfaces.RealInput X {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  discrete Integer n(start = 0);\nequation\n  when sample(0, 0.1) then\n    n = integer(X);\n  end when;\n  Y = n;\nend Ni;\n");
+    let want = |k: usize| if k == 2 { (0.0, 1.0) } else { (3.0, 0.0) };
+    let st = std::fs::read_to_string(&export_code(&ni, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st_i")).unwrap_or_else(|e| panic!("{e}"))[0]).unwrap();
+    assert!(st.contains("NanSignal := TRUE;"), "{st}");
+    if let Some(out) = st_runs(&st, "Ni", 0.1, 5, "fb.X.value = k == 2 ? NAN : 3.0;", "printf(\"%g %d %d\\n\", fb.Y.value, (int)fb.ERROR.value, (int)fb.NANSIGNAL.value);") {
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1], v[2]), (want(k).0, 0.0, want(k).1), "ST integer cycle {k}");
+        }
+    }
+    export_code(&ni, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c_i")).unwrap_or_else(|e| panic!("{e}"));
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let c = dir.join("c_i");
+        std::fs::write(c.join("drv.c"), "#include <math.h>\n#include <stdio.h>\n#include \"Ni.h\"\nint main(void) {\n  static NiState s;\n  Ni_startup(&s);\n  for (int k = 0; k < 5; k++) {\n    s.X = k == 2 ? NAN : 3.0f;\n    Ni_dostep(&s);\n    printf(\"%g %u\\n\", (double)s.Y, (unsigned)s.rumoca_galec_error_signal_status);\n  }\n  return 0;\n}\n").unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Ni.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        for (k, l) in String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout).lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1]), (want(k).0, 4.0 * want(k).1), "C integer cycle {k}");
+        }
+    }
     _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4301,6 +4323,11 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     assert!(aml.contains(&format!("ID=\"{}\"", &fill[4..])), "Fill's ID in the MTP");
     let waits = src.replace("Transition t1(Condition = fillStep.Done, Ts = 0.5)", "Transition t1(Condition = fillStep.Done, WaitTime = 5, Ts = 0.5)");
     assert!(export_batchml(&waits, None, &[], &dir).unwrap_err().starts_with("t1: it waits"));
+    // (a block of another sequence that reads a recipe step's signal: kept, its input named as cut off)
+    let reads = src.replacen("equation\n", "  Modelica.Blocks.Routing.BooleanPassThrough pass annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(fillStep.Active, pass.u);\n", 1);
+    let note = recipe_note(&reads, None, &[]).unwrap();
+    assert!(note.contains("Cut off from it and open in the code: pass.u;"), "{note}");
+    assert!(!recipe_note(src, None, &[]).unwrap().contains("Cut off"));
     // (a superstate in it: refused, a recipe's steps ServiceSteps)
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Hold.mo"), "model Hold\n  extends Fabelica.Automation.Sequence.SuperStep;\n  Fabelica.Automation.Sequence.Step s(Reset = Abort, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, s.inPort[1]);\n  connect(s.outPort[1], leave);\nend Hold;\n").unwrap();

@@ -157,7 +157,14 @@ pub(super) fn without_recipe(items: &[Item], lib: &MoLib, scope: &str) -> (Vec<I
 pub fn recipe_note(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Option<String> {
     let items = load(text);
     let (_, gone) = without_recipe(&items, &MoLib::for_dir(dir, libs), &scope_of(text));
-    (!gone.is_empty()).then(|| format!("The recipe ({}) is left out: on the PEA the POL calls the procedures. Export it with File › Export BatchML…", gone.join(", ")))
+    // (what stays and was connected to it, a procedure's Call aside: open in the code)
+    let inst = |end: &str| end.split(['.', '[']).next().unwrap_or("").to_string();
+    let cut: Vec<&str> = items.iter().filter_map(|it| match it {
+        Item::Conn { a, b, .. } if gone.contains(&inst(a)) != gone.contains(&inst(b)) => Some(if gone.contains(&inst(a)) { b.as_str() } else { a.as_str() }),
+        _ => None,
+    }).filter(|e| !e.contains(".Call")).collect();
+    let cut = if cut.is_empty() { String::new() } else { format!(" Cut off from it and open in the code: {}; connect them otherwise, or make what they belong to a part of the recipe.", cut.join(", ")) };
+    (!gone.is_empty()).then(|| format!("The recipe ({}) is left out: on the PEA the POL calls the procedures. Export it with File › Export BatchML….{cut}", gone.join(", ")))
 }
 
 /// A part's description, the string after its name and modifiers (as written: its statement).

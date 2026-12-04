@@ -291,7 +291,15 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             never.insert(t);
         } else if !may(&fires(t).0) {
             let us: Vec<&str> = first[t].iter().map(|&u| blocks[u].inst.as_str()).collect();
-            if !aborts.contains(&t) && first[t].iter().any(|u| aborts.contains(u)) {
+            // (the aborts' words where they alone hold it back, not an earlier port's transition)
+            let by_aborts = || {
+                let mut fs = vec![cond[t].0.clone()];
+                fs.extend(first[t].iter().filter(|u| aborts.contains(*u)).map(|&u| cond[u].0.not()));
+                fs.extend(ins[t].iter().map(|&s| guard::Guards::step(s)));
+                !may(&fs)
+            };
+            if !aborts.contains(&t) && first[t].iter().any(|u| aborts.contains(u)) && by_aborts() {
+                let us: Vec<&str> = first[t].iter().filter(|u| aborts.contains(*u)).map(|&u| blocks[u].inst.as_str()).collect();
                 out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, the superstate's abort, which goes first; narrow the abort's condition", b.inst, us.join(", "))));
             } else {
                 out.push(at(&b.inst, format!("{} never fires: whenever its condition holds, that of {} does too, which goes first (an earlier port of its step); give it the earlier port, or narrow the other condition", b.inst, us.join(", "))));
