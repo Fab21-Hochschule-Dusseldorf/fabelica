@@ -125,8 +125,8 @@ pub const EXAMPLES: [(&str, &str); 50] = [
     ("PicoLevelControl", include_str!("../../examples/PicoLevelControl.mo")),
     ("PicoRoomTemperature", include_str!("../../examples/PicoRoomTemperature.mo")),
     ("BatchBranches", include_str!("../../examples/BatchBranches.mo")),
-    ("BatchAbort", include_str!("../../examples/BatchAbort.mo")),
     ("DosingRecipe", include_str!("../../examples/DosingRecipe.mo")),
+    ("BatchAbort", include_str!("../../examples/BatchAbort.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

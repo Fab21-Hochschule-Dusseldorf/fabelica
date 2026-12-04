@@ -31,6 +31,8 @@ struct Block {
     wait: Option<f64>,
     /// a superstate (a class that extends SuperStep): a step of its sequence with its abortPort
     superstep: bool,
+    /// a superstate's abortPort[1..n_abort], 1 or 0
+    n_abort: usize,
 }
 
 /// Whether `fs` may hold together (z3; undecided in 0.5 s: as if they may).
@@ -87,7 +89,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let of_class = |n: &str| class_q.as_deref().filter(|_| superstep).and_then(|q| lib.param_value(q, n, 0));
         let count = |n: &str| get(n).or_else(|| of_class(n)).map_or(Some(1), |v| v.trim().parse::<usize>().ok());
         // (a size by an expression: not worked out here, its sequence not checked)
-        let (Some(n_in), Some(n_out)) = (count("nIn"), count("nOut")) else { return vec![] };
+        let (Some(n_in), Some(n_out), Some(n_abort)) = (count("nIn"), count("nOut"), if superstep { count("nAbort") } else { Some(0) }) else { return vec![] };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
         // (inside a superstate, a step its abort does not reset would stay active)
@@ -97,7 +99,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         if inside_super && cls == "InitialStep" {
             initial_inside.push(inst.clone());
         }
-        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep" });
+        blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").or_else(|| of_class("Ts")).unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait, superstep: cls == "SuperStep", n_abort });
     }
     if blocks.is_empty() {
         return vec![];
@@ -207,8 +209,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
         }
-        if b.superstep && !taken.contains(&(i, "abortPort".to_string(), 1)) {
-            out.push(at(&b.inst, format!("{}.abortPort is open: no transition aborts it (connect one; a part of a sequence that none aborts is a subsystem)", b.inst)));
+        if b.superstep && b.n_abort > 0 && !taken.contains(&(i, "abortPort".to_string(), 1)) {
+            out.push(at(&b.inst, format!("{}.abortPort[1] is open: no transition aborts it (connect one, or set nAbort = 0: aborted only with a superstate it is in; a part of a sequence that none aborts is a subsystem)", b.inst)));
         }
     }
     // (a transition whose condition never holds; one whose condition holds only where that of one

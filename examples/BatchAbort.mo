@@ -49,7 +49,7 @@ equation
   connect(t730.M[1], lsl730.Measure) annotation(Line(points = {{58, -18}, {125, -18}, {125, -16}}, color = {37, 99, 235}));
   connect(lsh730.Above, production.lsh730_Above) annotation(Line(points = {{86, -6}, {88, -6}, {88, 74}, {-126, 74}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(ti730.Above, production.ti730_Above) annotation(Line(points = {{111, -6}, {113, -6}, {113, 66}, {-118, 66}, {-118, 60}, {-126, 60}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(production.abortPort, stop.inPort[1]) annotation(Line(points = {{-126, 34}, {-100, 34}, {-100, 31}}, color = {63, 63, 70}));
+  connect(production.abortPort[1], stop.inPort[1]) annotation(Line(points = {{-126, 34}, {-100, 34}, {-100, 31}}, color = {63, 63, 70}));
   connect(stop730.y, stop.Condition) annotation(Line(points = {{-84.6, 20}, {-94, 20}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(stop.outPort[1], stopped.inPort[1]) annotation(Line(points = {{-100, 9}, {-100, 9}}, color = {63, 63, 70}));
   connect(stopped.outPort[1], ack.inPort[1]) annotation(Line(points = {{-100, -13}, {-100, -13}}, color = {63, 63, 70}));

@@ -209,7 +209,7 @@ pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Resul
 }
 
 /// SuperStep's own names: no part or connector of a superstate takes one.
-const SUPER_MEMBERS: [&str; 15] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "gOut", "Ts", "nIn", "nOut", "inPort", "outPort", "abortPort"];
+const SUPER_MEMBERS: [&str; 17] = ["enter", "leave", "Reset", "Abort", "Active", "x", "entered", "ga", "again", "gOut", "Ts", "nIn", "nOut", "nAbort", "inPort", "outPort", "abortPort"];
 const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 
 /// Where the modifiers of the part `inst` stand in its declaration `text`: the range inside its
@@ -568,7 +568,9 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     if superstate {
         let ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"));
         if inside {
+            // (aborted with the one it is in, no abort of its own until one is connected)
             list.insert(0, "Reset = Abort".into());
+            list.push("nAbort = 0".into());
         }
         if let Some(ts) = ts {
             list.push(format!("Ts = {ts}"));

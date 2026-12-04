@@ -1287,7 +1287,7 @@ fn coalesce(list: &[V], uses: &HashMap<String, usize>) -> Vec<V> {
             let p = &prev["node"];
             let (t, e) = (&p["value"]["target"], &p["value"]["value"]);
             let k = (p["kind"] == "assignment").then(|| whole(t)).flatten().filter(|k| k.starts_with("l:") && uses.get(k) == Some(&2));
-            if let Some(k) = k.filter(|k| names(read, k) && t["scalar"] == e["scalar"] && ext(t).is_empty() && ext(e).is_empty() && !can_fail(e)) {
+            if let Some(k) = k.filter(|k| names(read, k) && t["scalar"] == e["scalar"] && ext(t).is_empty() && ext(e).is_empty() && !effects(e)) {
                 fn put(x: &mut V, k: &str, e: &V) {
                     if x["kind"] == "ref" && whole(&x["value"]).as_deref() == Some(k) {
                         *x = e.clone();
@@ -1344,7 +1344,7 @@ fn simplify(e: &mut V) {
             _ => None,
         },
         Some("paren") if is_literal(v) => Some(v.clone()),
-        Some("sel") => lit(&v["cond"]).filter(|_| !can_fail(&v["then"]) && !can_fail(&v["else"])).map(|c| v[if c { "then" } else { "else" }].clone()),
+        Some("sel") => lit(&v["cond"]).filter(|_| !effects(&v["then"]) && !effects(&v["else"])).map(|c| v[if c { "then" } else { "else" }].clone()),
         _ => None,
     };
     if let Some(n) = new {

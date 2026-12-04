@@ -1534,23 +1534,29 @@ def seq_step(cls, initial, service=False):
 def seq_super():
     desc = ("A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). "
         "Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, "
-        "or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. "
+        "or aborted by the transition at abortPort[1], which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). "
         "Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. "
         "Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after. Inside another superstate it has Reset = Abort too: aborted with that one")
     return block("SuperStep", desc,
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);\n'
         '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority; 0, none: left only by its abort (set before a run)" annotation(Evaluate = true);\n'
+        + '      parameter Integer nAbort = 1 "Transitions that abort it: abortPort[1..nAbort], 1 or 0 (none: aborted only with the superstate it is in) (set before a run)" annotation(Evaluate = true);\n'
         + SEQ_TS
         + '      input Boolean Reset = false "Aborted with the superstate it is in: there, Reset = Abort" annotation(Dialog(group = "Superstate"));\n'
         + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
         + '      StepOut outPort[nOut] "To the transitions that leave it from its end step, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
-        + '      StepOut abortPort "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));\n'
+        + '      StepOut abortPort[nAbort] "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));\n'
         + rout("Active", pin_b(0), "", "One of its steps is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = false, fixed = true) ")
         + '      discrete Boolean Abort(start = false, fixed = true) "Aborted this cycle, by its abortPort or with the superstate it is in: each step inside is left (its Reset = Abort)";\n',
         """      when sample(0, Ts) then
         Active = pre(x);
-        ga = abortPort.Want and not Reset;
-        Abort = abortPort.Fire or Reset;
+        if nAbort == 1 then
+          ga = abortPort[1].Want and not Reset;
+          Abort = abortPort[1].Fire or Reset;
+        else
+          ga = false;
+          Abort = Reset;
+        end if;
         if nIn == 1 then
           entered = inPort[1].Fire;
         elseif nIn > 1 then
@@ -1564,9 +1570,9 @@ def seq_super():
       // (entered in the cycle it is aborted, aborted into itself: its first step the cycle after, entered
       // anew, its transitions' waits from 0)
       if nIn == 1 then
-        enter.Fire = inPort[1].Fire and not Abort or pre(again);
+        enter.Fire = (inPort[1].Fire or pre(again)) and not Abort;
       elseif nIn > 1 then
-        enter.Fire = Internal.anyTrue(inPort.Fire) and not Abort or pre(again);
+        enter.Fire = (Internal.anyTrue(inPort.Fire) or pre(again)) and not Abort;
       else
         enter.Fire = false;
       end if;
@@ -1585,18 +1591,23 @@ def seq_super():
         leave.Want = Internal.anyTrue(outPort.Want);
         leave.Fire = Internal.anyTrue(outPort.Fire);
       else
+        // (none leaves it: its end step's port none, what it would give false)
         gOut = {false};
         leave.Want = false;
         leave.Fire = false;
+        leave.Active = false;
+        leave.Grant = false;
       end if;
-      abortPort.Active = Active;
-      abortPort.Grant = ga;
+      for i in 1:nAbort loop
+        abortPort[i].Active = Active;
+        abortPort[i].Grant = ga;
+      end for;
 """,
         icon(rect("{{-60, 60}, {60, -60}}", fill=dynfill("if Active then %s else %s" % (LAMP, W))),
              rect("{{-36, 46}, {36, 16}}", pat="None"), "Line(points = %s, color = %s)" % (pts([(0, 16), (0, -16)]), SEQ), rect("{{-36, -16}, {36, -46}}", pat="None"),
              "Line(points = %s, color = %s, visible = DynamicSelect(true, nIn > 0))" % (pts([(-100, 0), (-60, 0)]), SEQ),
              "Line(points = %s, color = %s, visible = DynamicSelect(true, nOut > 0))" % (pts([(60, 0), (100, 0)]), SEQ),
-             "Line(points = %s, color = %s, pattern = LinePattern.Dash)" % (pts([(60, -50), (80, -70), (100, -70)]), SEQ),
+             "Line(points = %s, color = %s, pattern = LinePattern.Dash, visible = DynamicSelect(true, nAbort > 0))" % (pts([(60, -50), (80, -70), (100, -70)]), SEQ),
              seq_bar(-100, "nIn"), seq_bar(100, "nOut"), name("{{-150, 115}, {150, 85}}")),
         protected="""      TransitionOut enter "To its first step's inPort: fires as it is entered";
       TransitionIn leave "From its end step's outPort: its transitions out (outPort) as that step's";
