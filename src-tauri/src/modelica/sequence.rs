@@ -12,6 +12,8 @@ use z3::ast::Bool;
 use z3::{Params, SatResult, Solver};
 
 const SEQ: &str = "Fabelica.Automation.Sequence.";
+/// A superstate's class extends it: outside, a step whose abortPort's transition goes first
+const SUPER: &str = "Fabelica.Automation.Sequence.SuperStep";
 /// More markings than these: the reachability checks left out (a net of many parallel branches)
 const MARKINGS: usize = 20000;
 
@@ -59,11 +61,16 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
+    // (this diagram a superstate's inside: each of its steps to be reset by its abort)
+    let inside_super = text.lines().filter_map(|l| l.trim().strip_prefix("extends ")).any(|b| lib.resolve(&scope, b.trim_end_matches(';').split(['(', ' ']).next().unwrap_or("")).is_some_and(|q| lib.extends_class(&q, SUPER, 0)));
+    let mut unreset = vec![];
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
-        // (its steps and transitions; its connectors, a subsystem's ports, not)
-        let Some(cls) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "ServiceStep", "Transition", "TransitionWithSignal"].contains(&c.as_str())) else { continue };
+        // (its steps and transitions, a superstate a step; its connectors, a subsystem's ports, not)
+        let q = lib.resolve(&scope, sym);
+        let superstep = q.as_deref().is_some_and(|q| lib.extends_class(q, SUPER, 0));
+        let Some(cls) = q.and_then(|q| q.strip_prefix(SEQ).map(String::from)).filter(|c| ["InitialStep", "Step", "ServiceStep", "Transition", "TransitionWithSignal"].contains(&c.as_str())).or(superstep.then(|| "SuperStep".to_string())) else { continue };
         let mods = linearize::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
         let get = |n: &str| mods.iter().find(|(k, _)| k == n).map(|(_, v)| v.trim().to_string());
         let count = |n: &str| get(n).map_or(Some(1), |v| v.parse::<usize>().ok());
@@ -71,6 +78,10 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let (Some(n_in), Some(n_out)) = (count("nIn"), count("nOut")) else { return vec![] };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
         let wait = get("WaitTime").map_or(Some(0.0), |v| v.parse().ok());
+        // (inside a superstate, a step its abort does not reset would stay active)
+        if inside_super && cls.ends_with("Step") && cls != "SuperStep" && get("Reset").is_none() {
+            unreset.push(inst.clone());
+        }
         blocks.push(Block { inst, step: cls.ends_with("Step"), initial: cls == "InitialStep", n_in, n_out, ts: get("Ts").unwrap_or_else(|| "0.1".into()), cond: get("Condition"), signal: cls == "TransitionWithSignal", wait });
     }
     if blocks.is_empty() {
@@ -112,6 +123,11 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
                 (true, false, "outPort") => {
                     ins[j].push(i);
                     after[i].push((k, j));
+                }
+                // (a superstate's abort: before its transitions out)
+                (true, false, "abortPort") => {
+                    ins[j].push(i);
+                    after[i].push((0, j));
                 }
                 (false, true, "outPort") => outs[i].push(j),
                 _ => {}
@@ -157,7 +173,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         (fs, read)
     };
     let mut never = BTreeSet::new();
-    let mut out = vec![];
+    let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Reset"))).collect();
     for (i, b) in blocks.iter().enumerate() {
         for (port, n, what) in [("inPort", b.n_in, if b.step { "transition enters it" } else { "step leads to it" }), ("outPort", b.n_out, if b.step { "transition leaves it" } else { "step follows it" })] {
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();

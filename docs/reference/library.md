@@ -33,7 +33,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Drives](#automationdrives) | ValveDrive, ValveDriveOpenClose, ValveDrivePulse, ValvePositioner, PumpDrive, PumpDrivePulse |
 | [Automation.Control](#automationcontrol) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D |
 | [Automation.Logic](#automationlogic) | LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
-| [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, Transition, TransitionWithSignal |
+| [Automation.Sequence](#automationsequence) | StepOut, StepIn, TransitionIn, TransitionOut, InitialStep, Step, ServiceStep, SuperStep, Transition, TransitionWithSignal |
 | [Automation.Instrumentation](#automationinstrumentation) | SensorLag, Transmitter, Noise, Quantizer |
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
@@ -2605,7 +2605,7 @@ Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s 
 
 ## Automation.Sequence
 
-Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML.
+Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML. A SuperStep is a part of a sequence one level deeper, which a transition may abort as a whole.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
@@ -2631,6 +2631,12 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 | `nOut` | Integer | `1` |  | Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
+
 ### Step
 
 `Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
@@ -2652,6 +2658,12 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 | `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn]; 0, none (set before a run) |
 | `nOut` | Integer | `1` |  | Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
 
 ### ServiceStep
 
@@ -2682,6 +2694,34 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Done` | Boolean |  | Its service has completed the procedure (while it is active) |
+| `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort |
+
+### SuperStep
+
+`Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create subsystem from its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. Inside, enter leads to its first step and its end step to leave; each of its steps has Reset = Reset, which leaves them all in the cycle the abort fires. Active: one of its steps is active, as the cycle starts.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `inPort[nIn]` | `StepIn` |  | From the transitions that enter it |
+| `outPort[nOut]` | `StepOut` |  | To the transitions that leave it from its end step, outPort[1] the one of most priority |
+| `abortPort` | `StepOut` |  | To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other |
+| `Active` | Boolean output |  | One of its steps is active, as the cycle starts |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `nIn` | Integer | `1` |  | Transitions that enter it: inPort[1..nIn] (set before a run) |
+| `nOut` | Integer | `1` |  | Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority (set before a run) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Reset` | Boolean |  | Aborted this cycle: each step inside is left (its Reset = Reset) |
 
 ### Transition
 

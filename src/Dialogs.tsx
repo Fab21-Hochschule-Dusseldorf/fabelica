@@ -995,18 +995,20 @@ function YRangeDialog({ pane, unit, log }: { pane: string; unit: string; log: bo
   );
 }
 
-/** Create subsystem: its name (a model of its own, written beside the diagram). */
-function SubsystemDialog({ insts }: { insts: string[] }) {
-  const [name, setName] = useState("Subsystem"), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+/** Create subsystem: its name (a model of its own, written beside the diagram); a superstate's too. */
+function SubsystemDialog({ insts, superstate = false }: { insts: string[]; superstate?: boolean }) {
+  const [name, setName] = useState(superstate ? "Superstate" : "Subsystem"), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const bad = /^[A-Za-z]\w*$/.test(name) ? null : "letters, digits and _, a letter first";
   const submit = () => {
     if (bad || busy) return;
     setBusy(true);
-    createSubsystem(insts, name).then(close, (e) => (setErr(String(e)), setBusy(false)));
+    createSubsystem(insts, name, superstate).then(close, (e) => (setErr(String(e)), setBusy(false)));
   };
   return (
-    <Modal title="Create Subsystem" onSubmit={submit}>
-      <p className="text-2xs text-text-secondary">{insts.join(", ")}: a model of its own, {name || "…"}.mo beside this diagram, one part of it in their place. Connections that leave them get its connectors.</p>
+    <Modal title={superstate ? "Create Superstate" : "Create Subsystem"} onSubmit={submit}>
+      <p className="text-2xs text-text-secondary">{superstate
+        ? `${insts.join(", ")}: a superstate of its own, ${name || "…"}.mo beside this diagram, a step of the sequence in their place. It is entered at their first step and left from their end step. A transition at its abortPort aborts it from any step.`
+        : `${insts.join(", ")}: a model of its own, ${name || "…"}.mo beside this diagram, one part of it in their place. Connections that leave them get its connectors.`}</p>
       <TextField label="Name" value={name} set={setName} autofocus />
       {(bad || err) && <p className="text-2xs text-status-warning">⚠ {bad ?? err}</p>}
     </Modal>
@@ -1339,7 +1341,7 @@ export const Dialogs = memo(function Dialogs() {
     case "symattrs": return <SymbolAttrs />;
     case "coupling": return <CouplingDialog />;
     case "mo-libraries": return <MoLibrariesDialog />;
-    case "subsystem": return <SubsystemDialog insts={dialog.insts} />;
+    case "subsystem": return <SubsystemDialog insts={dialog.insts} superstate={dialog.superstate} />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;
     case "export-mtp": return <ExportMtpDialog />;
   }

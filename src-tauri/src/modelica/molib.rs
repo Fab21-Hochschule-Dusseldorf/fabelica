@@ -1126,6 +1126,11 @@ impl MoLib {
         self.looked_up(q, head, &|c| self.find(c).is_some() || self.has_component(parent(c), c.rsplit('.').next().unwrap_or(""), 0))
     }
 
+    /// Whether class `q` is `base` or extends it, through its bases.
+    pub(super) fn extends_class(&self, q: &str, base: &str, depth: usize) -> bool {
+        q == base || self.find(q).filter(|_| depth < 12).is_some_and(|c| c.extends.iter().any(|e| self.resolve(parent(q), &e.base_name.to_string()).is_some_and(|b| self.extends_class(&b, base, depth + 1))))
+    }
+
     /// Whether class `q` has a component `name`, its own or a base's.
     fn has_component(&self, q: &str, name: &str, depth: usize) -> bool {
         let Some(c) = self.find(q).filter(|_| depth < 12) else { return false };

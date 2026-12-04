@@ -46,7 +46,7 @@ export type Dialog =
   /** a Modelica run's OPC UA coupling */
   | { k: "coupling" }
   /** Create subsystem: of these parts, its name asked */
-  | { k: "subsystem"; insts: string[] }
+  | { k: "subsystem"; insts: string[]; superstate?: boolean }
   /** Export code: its cycle time asked, then its folder */
   | { k: "export-code"; target: "c" | "st" | "plcopen" }
   | { k: "export-mtp" }
@@ -1170,12 +1170,12 @@ export async function applyView() {
 }
 /** Create subsystem: the diagram's parts `insts` made the model `name` of their own, written beside the
  *  diagram (`name`.mo, its lines routed), one part of it in their place, its connections routed (⌘Z takes
- *  the diagram back; the new model's file stays). */
-export async function createSubsystem(insts: string[], name: string) {
+ *  the diagram back; the new model's file stays). `superstate`: a sequence's part, a SuperStep (#22). */
+export async function createSubsystem(insts: string[], name: string, superstate = false) {
   const s = get(), dir = dirOf(s.path);
   if (!s.path || !dir) throw new Error("save the diagram first: the subsystem is written beside it");
   const text = await invoke<string>("mo_text", { items: s.items });
-  const [outer, model] = await invoke<[string, string]>("mo_subsystem", { text, insts, name, dir, libraries: s.libraries });
+  const [outer, model] = await invoke<[string, string]>("mo_subsystem", { text, insts, name, dir, libraries: s.libraries, superstate });
   const inner = await invoke<Item[]>("mo_parse", { text: model });
   await loadSymbols(inner, dir, { mo: true });
   await invoke("save_asc", { path: `${dir}/${name}.mo`, items: autoRoute(inner, get().lib) });

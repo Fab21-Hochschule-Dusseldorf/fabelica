@@ -825,16 +825,19 @@ async fn mo_set_icon(text: String, graphics: Vec<(Option<String>, Option<Item>, 
         }
     }).await?
 }
-/// A subsystem of the parts `insts` (see modelica::subsystem): the model with it in their place, and
-/// the new class `name`'s text, to be written beside the model (refused where a file of that name is).
+/// A subsystem of the parts `insts` (see modelica::subsystem; a superstate, modelica::superstate): the
+/// model with it in their place, and the new class `name`'s text, to be written beside the model
+/// (refused where a file of that name is).
 #[tauri::command]
-async fn mo_subsystem(text: String, insts: Vec<String>, name: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<(String, String), String> {
+async fn mo_subsystem(text: String, insts: Vec<String>, name: String, dir: Option<String>, libraries: Option<Vec<String>>, superstate: Option<bool>) -> Result<(String, String), String> {
     blocking(move || {
         let at = dir.as_deref().map(std::path::Path::new);
         if at.is_some_and(|d| d.join(format!("{name}.mo")).exists()) {
             return Err(format!("{name}.mo is there already: choose another name"));
         }
-        modelica::subsystem(&text, &insts, &name, &modelica::MoLib::for_dir(at, &lib_dirs(libraries)))
+        let lib = modelica::MoLib::for_dir(at, &lib_dirs(libraries));
+        // (a superstate: a sequence's part of its own that a transition may abort, #22)
+        if superstate == Some(true) { modelica::superstate(&text, &insts, &name, &lib) } else { modelica::subsystem(&text, &insts, &name, &lib) }
     }).await?
 }
 /// A diagram's controllers and logic exported as code into the folder `out` (see

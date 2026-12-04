@@ -2973,6 +2973,103 @@ fn seq_net(c0: &str, extra: &str) -> String {
     format!("model Seq\n  {s}.InitialStep s1(nIn = 0) {pl};\n  {s}.Transition tf(Condition = go, nOut = 2) {pl};\n  {s}.Step s2(nOut = 2) {pl};\n  {s}.Step s3 {pl};\n  {s}.TransitionWithSignal t0 {pl};\n  {s}.Transition tj(nIn = 2, WaitTime = 1) {pl};\n  {s}.Step s4(nOut = 0) {pl};\n  {s}.Step s5(nOut = 0) {pl};\n{extra}equation\n  t0.Condition = {c0};\n  connect(s1.outPort[1], tf.inPort[1]);\n  connect(tf.outPort[1], s2.inPort[1]);\n  connect(tf.outPort[2], s3.inPort[1]);\n  connect(s2.outPort[1], t0.inPort[1]);\n  connect(s2.outPort[2], tj.inPort[1]);\n  connect(s3.outPort[1], tj.inPort[2]);\n  connect(t0.outPort[1], s4.inPort[1]);\n  connect(tj.outPort[1], s5.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend Seq;\n")
 }
 
+/// A superstate (#22): a SuperStep's chain, one level deeper, entered at its first step and left
+/// from its end step; or aborted by the transition at its abortPort, from whichever step is active
+/// and before the transitions inside (one that wants to in the same cycle, at 1.1 s and at 2.1 s,
+/// does not fire), all its steps left; entered again, it starts at its first step.
+fn superstate_src(abort_at: f64) -> String {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    format!("model SuperRun\n  model Production\n    extends {s}.SuperStep;\n    {s}.Step fill(nOut = 2, Reset = Reset) {pl};\n    {s}.Step heat(Reset = Reset) {pl};\n    {s}.Step rest(nIn = 2, Reset = Reset) {pl};\n    {s}.Transition t1(Condition = time > 1.0) {pl};\n    {s}.Transition tq(Condition = false) {pl};\n    {s}.Transition t2(Condition = time > 2.0) {pl};\n  equation\n    connect(enter, fill.inPort[1]);\n    connect(fill.outPort[1], t1.inPort[1]);\n    connect(fill.outPort[2], tq.inPort[1]);\n    connect(tq.outPort[1], rest.inPort[2]);\n    connect(t1.outPort[1], heat.inPort[1]);\n    connect(heat.outPort[1], t2.inPort[1]);\n    connect(t2.outPort[1], rest.inPort[1]);\n    connect(rest.outPort[1], leave);\n  end Production;\n  {s}.InitialStep idle {pl};\n  {s}.Transition start(Condition = time > 0.5) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = time > 3.0) {pl};\n  {s}.Transition abort(Condition = time > {abort_at:?}) {pl};\n  {s}.Step fault(nOut = 0) {pl};\n  Fabelica.Interfaces.IntegerOutput state {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  annotation(experiment(StopTime = 4, Interval = 0.05));\nend SuperRun;\n")
+}
+#[test]
+fn a_superstate_is_left_or_aborted() {
+    // (idle 1, the superstate 2, its fill 4, heat 8, rest 16, fault 32)
+    for (abort_at, want) in [(10.0, [6.0, 10.0, 18.0, 1.0, 6.0]), (1.05, [6.0, 32.0, 32.0, 32.0, 32.0]), (2.05, [6.0, 10.0, 32.0, 32.0, 32.0])] {
+        let at = run_at(&superstate_src(abort_at));
+        let got: Vec<f64> = [0.75, 1.25, 2.25, 3.25, 3.35].iter().map(|t| at("state", *t)).collect();
+        assert_eq!(got, want, "aborted at {abort_at} s: the states at 0.75, 1.25, 2.25, 3.25, 3.35 s");
+    }
+}
+
+/// SuperCtl (#22): a sequence whose superstate Production (fill, heat, rest) a transition aborts
+/// into fault, from which it goes back to idle; its conditions inputs. (Production.mo, SuperCtl.mo)
+fn super_ctl() -> (String, String) {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let s = "Fabelica.Automation.Sequence";
+    let inp = |n: &str| format!("  Fabelica.Interfaces.BooleanInput {n} {pl};\n");
+    let production = format!("model Production\n  extends {s}.SuperStep;\n{}  {s}.Step fill(Reset = Reset) {pl};\n  {s}.Step heat(Reset = Reset) {pl};\n  {s}.Step rest(Reset = Reset) {pl};\n  {s}.Transition t1(Condition = c1) {pl};\n  {s}.Transition t2(Condition = c2) {pl};\nequation\n  connect(enter, fill.inPort[1]);\n  connect(fill.outPort[1], t1.inPort[1]);\n  connect(t1.outPort[1], heat.inPort[1]);\n  connect(heat.outPort[1], t2.inPort[1]);\n  connect(t2.outPort[1], rest.inPort[1]);\n  connect(rest.outPort[1], leave);\nend Production;\n", inp("c1") + &inp("c2"));
+    let ctl = format!("model SuperCtl\n{}  Fabelica.Interfaces.IntegerOutput state {pl};\n  {s}.InitialStep idle(nIn = 2) {pl};\n  {s}.Transition start(Condition = go) {pl};\n  Production prod {pl};\n  {s}.Transition done(Condition = dn) {pl};\n  {s}.Transition abort(Condition = ab) {pl};\n  {s}.Step fault {pl};\n  {s}.Transition back(Condition = dn) {pl};\nequation\n  state = (if idle.Active then 1 else 0) + (if prod.Active then 2 else 0) + (if prod.fill.Active then 4 else 0) + (if prod.heat.Active then 8 else 0) + (if prod.rest.Active then 16 else 0) + (if fault.Active then 32 else 0);\n  connect(c1, prod.c1);\n  connect(c2, prod.c2);\n  connect(idle.outPort[1], start.inPort[1]);\n  connect(start.outPort[1], prod.inPort[1]);\n  connect(prod.outPort[1], done.inPort[1]);\n  connect(done.outPort[1], idle.inPort[1]);\n  connect(prod.abortPort, abort.inPort[1]);\n  connect(abort.outPort[1], fault.inPort[1]);\n  connect(fault.outPort[1], back.inPort[1]);\n  connect(back.outPort[1], idle.inPort[2]);\nend SuperCtl;\n", ["go", "c1", "c2", "ab", "dn"].map(inp).concat());
+    (production, ctl)
+}
+
+/// A superstate exported (#22): as C and as Structured Text it runs as its run does, cycle by cycle,
+/// through an abort in the cycle a transition inside wants to fire, the way back and in again.
+/// (The C part not without a C compiler, the ST's not without iec2c.)
+#[test]
+fn a_superstate_exported_runs_as_its_run_does() {
+    let (production, ctl) = super_ctl();
+    let dir = std::env::temp_dir().join(format!("fabelica-export-super-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Production.mo"), &production).unwrap();
+    std::fs::write(dir.join("SuperCtl.mo"), &ctl).unwrap();
+    // (the abort's pulse in the cycle t2 wants to fire; the way back and done from 3.05 to 3.65 s)
+    let (go, c1, c2, ab, dn) = ("t > 0.55", "t > 1.05", "t > 2.05", "t > 2.05 && t < 2.15", "t > 3.05 && t < 3.65");
+    let run = format!("model Run\n  SuperCtl ctl;\nequation\n  ctl.go = {};\n  ctl.c1 = {};\n  ctl.c2 = {};\n  ctl.ab = {};\n  ctl.dn = {};\n  annotation(experiment(StopTime = 5, Interval = 0.05));\nend Run;\n", go.replace('t', "time"), c1.replace('t', "time"), c2.replace('t', "time"), ab.replace('t', "time").replace("&&", "and"), dn.replace('t', "time").replace("&&", "and"));
+    let (id, _, log) = run_to_end(&load(&run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (t, y) = trace("ctl.state", id, None).unwrap().unwrap_or_else(|e| panic!("{e}: {log:?}"));
+    let state = |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()];
+    let runs_alike = |out: &str, lang: &str| {
+        let mut seen = vec![];
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!((v[0], v[1]), (state(k as f64 * 0.1 + 0.05), 0.0), "cycle {k}: the steps in {lang}, in its run");
+            if seen.last() != Some(&(v[0] as i32)) {
+                seen.push(v[0] as i32);
+            }
+        }
+        // (idle; the superstate at fill, heat; aborted; back; in again at fill, heat, rest; out)
+        assert_eq!(seen, [1, 6, 10, 32, 1, 6, 10, 18, 1, 6, 10, 18], "{lang}: the states one after the other");
+    };
+    let set = format!("s.go = {go};\n    s.c1 = {c1};\n    s.c2 = {c2};\n    s.ab = {ab};\n    s.dn = {dn};");
+    export_code(&ctl, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let driver = format!("#include <stdio.h>\n#include \"SuperCtl.h\"\nint main(void) {{\n  static SuperCtlState s;\n  SuperCtl_startup(&s);\n  for (int k = 0; k < 49; k++) {{\n    double t = k*0.1;\n    {set}\n    SuperCtl_dostep(&s);\n    printf(\"%d %u\\n\", (int)s.state, (unsigned)s.rumoca_galec_error_signal_status);\n  }}\n  return 0;\n}}\n");
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), driver).unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "SuperCtl.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        runs_alike(&String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout), "C");
+    }
+    let st = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SuperCtl", 0.1, 49, &set.replace("s.", "fb.").replace(" = ", ".value = ").replace("fb.go", "fb.GO").replace("fb.c1", "fb.C1").replace("fb.c2", "fb.C2").replace("fb.ab", "fb.AB").replace("fb.dn", "fb.DN"), "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Check of a superstate (#22): outside a step, whose abort's transition at abortPort goes
+/// first (its fault step reached, nothing open); inside, a step its abort does not reset is said.
+#[test]
+fn a_superstate_is_checked() {
+    let (production, ctl) = super_ctl();
+    let dir = std::env::temp_dir().join(format!("fabelica-check-super-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Production.mo"), &production).unwrap();
+    std::fs::write(dir.join("SuperCtl.mo"), &ctl).unwrap();
+    let said = |text: &str| -> Vec<String> {
+        let ps = match check_model(text, Some(&dir), &[]) { Ok(c) => c.problems, Err(e) => e };
+        ps.into_iter().map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect()
+    };
+    assert_eq!(said(&ctl), Vec::<String>::new());
+    assert_eq!(said(&production), Vec::<String>::new());
+    let unreset = production.replace("Step heat(Reset = Reset)", "Step heat");
+    assert!(said(&unreset).iter().any(|p| p == "heat: heat is not left when the superstate is aborted: set its Reset = Reset"), "{:?}", said(&unreset));
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A sequence runs as a PLC's cycle runs it, every 0.1 s: a step is active from the cycle after its
 /// transition fires (go from 1.1 s: s2 and s3 from 1.2 s); the join waits its WaitTime of 1 s in
 /// cycles of its steps (it may fire at 2.2 s). Where t0's condition holds then too, the step's
@@ -3820,6 +3917,47 @@ fn a_part_of_a_sequence_is_a_subsystem() {
         }
         _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Create superstate (#22) on BatchBranches: fill to drain (the fill's timeout and its fault inside)
+/// made the superstate Production, which extends SuperStep, entered at fill and left from drain,
+/// each step reset by its abort. Without an abort's transition the batch runs as before; the Check
+/// says nothing of either; its code exports. Two ways in, or an InitialStep inside: refused, so said.
+#[test]
+fn a_part_of_a_sequence_is_a_superstate() {
+    let src = EXAMPLES.iter().find(|e| e.0 == "BatchBranches").unwrap().1;
+    let lib = MoLib::for_dir(None, &[]);
+    let insts: Vec<String> = ["fill", "t2", "t3", "fault", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain"].map(String::from).into();
+    let (outer, model) = superstate(src, &insts, "Production", &lib).unwrap_or_else(|e| panic!("{e}"));
+    assert!(model.contains("  extends Fabelica.Automation.Sequence.SuperStep;\n") && model.contains("connect(enter, fill.inPort[1])") && model.contains("connect(leave, drain.outPort[1])") && !model.contains("annotation(Icon("), "{model}");
+    assert!(["fill", "fault", "dwell", "heat", "dwelt", "hot", "drain"].iter().all(|s| model.contains(&format!(" {s}(")) && model.lines().any(|l| l.contains(&format!(" {s}(")) && l.contains("Reset = Reset"))), "{model}");
+    assert!(outer.contains("production.inPort[1]") && outer.contains("production.outPort[1]"), "{outer}");
+    let dir = std::env::temp_dir().join(format!("fabelica-superstate-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Production.mo"), &model).unwrap();
+    let said = |text: &str| match check_model(text, Some(&dir), &[]) {
+        Ok(c) => c.problems,
+        Err(e) => e,
+    }.into_iter().filter(|p| p.severity == "error" || p.code.is_none()).map(|p| format!("{}: {}", p.inst.unwrap_or_default(), p.message)).collect::<Vec<_>>();
+    assert_eq!(said(&model), Vec::<String>::new(), "the superstate");
+    assert_eq!(said(&outer), Vec::<String>::new(), "the diagram");
+    let steps = |text: &str, dir: Option<&std::path::Path>| {
+        let (id, _, log) = simulate_in(&load(text), dir).unwrap_or_else(|e| panic!("{e}"));
+        let (t, y) = trace("drain.Active", id, None).unwrap().or_else(|_| trace("production.drain.Active", id, None).unwrap()).unwrap_or_else(|e| panic!("{e} {log:?}"));
+        let (_, l) = trace("t730.level", id, None).unwrap().unwrap();
+        (t[y.iter().position(|v| *v == 1.0).unwrap()], *l.last().unwrap())
+    };
+    let (before, after) = (steps(src, None), steps(&outer, Some(&dir)));
+    assert!((before.0 - after.0).abs() < 1e-9 && (before.1 - after.1).abs() < 1e-6, "{before:?} {after:?}");
+    for t in [CodeTarget::St, CodeTarget::C, CodeTarget::Plcopen] {
+        export_code(&model, Some(&dir), &[], t, 0.1, &dir.join("code")).unwrap_or_else(|e| panic!("{e}"));
+    }
+    _ = std::fs::remove_dir_all(&dir);
+    let two: Vec<String> = ["dwell", "heat", "t5", "t4", "dwelt", "hot", "t6", "drain"].map(String::from).into();
+    assert!(superstate(src, &two, "P", &lib).unwrap_err().contains("a superstate is entered at one step and left from one: here 2 way(s) in"));
+    let first: Vec<String> = ["idle", "t1", "fill"].map(String::from).into();
+    assert!(superstate(src, &first, "P", &lib).unwrap_err().starts_with("idle is an InitialStep"));
 }
 
 /// Create subsystem on DosingPEA: its services, procedures, parameters, views, monitors and logic (the

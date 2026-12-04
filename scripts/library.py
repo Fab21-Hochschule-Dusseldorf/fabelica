@@ -1470,6 +1470,9 @@ SEQ_INTERNAL = '''    package Internal "What the steps and transitions are made 
     end Internal;
 '''
 SEQ_TS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in")[:-2] + " annotation(Evaluate = true);\n"
+# (a step in a superstate (SuperStep) is left when it is aborted: its Reset = Reset there. Its
+# transitions are then not let fire, so that the abort goes before all of them)
+SEQ_RESET = '      input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort" annotation(Dialog(group = "Superstate"));\n'
 def seq_bar(x, n): return "Line(points = %s, color = %s, visible = DynamicSelect(false, %s > 1))" % (pts([(x, 40), (x, -40)]), SEQ, n)
 def seq_bars(x, n): return [seq_bar(x, n), seq_bar(x + (6 if x < 0 else -6), n)]
 def seq_step(cls, initial, service=False):
@@ -1482,17 +1485,17 @@ def seq_step(cls, initial, service=False):
     return block(cls, desc, svc +
         '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);\n'
         '      parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);\n'
-        + SEQ_TS
+        + SEQ_TS + SEQ_RESET
         + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
         + '      StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
         + rout("Active", pin_b(0), "", "The step is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = %s, fixed = true) " % ("true" if initial else "false")),
         '''      when sample(0, Ts) then
         Active = pre(x);
         if nOut == 1 then
-          g = {outPort[1].Want};
+          g = {outPort[1].Want and not Reset};
           left = outPort[1].Fire;
         elseif nOut > 1 then
-          g = Internal.firstTrue(outPort.Want);
+          g = Internal.firstTrue(outPort.Want and fill(not Reset, nOut));
           left = Internal.anyTrue(outPort.Fire);
         else
           g = {false};
@@ -1505,7 +1508,7 @@ def seq_step(cls, initial, service=False):
         else
           entered = false;
         end if;
-        x = Active and not left or entered;%s
+        x = (Active and not left or entered) and not Reset;%s
       end when;
       for i in 1:nOut loop
         outPort[i].Active = Active;
@@ -1523,6 +1526,71 @@ def seq_step(cls, initial, service=False):
       discrete Boolean left(start = false, fixed = true) "A transition out of it fires this cycle";
       discrete Boolean g[max(nOut, 1)](each start = false, each fixed = true) "Which of its transitions it lets fire this cycle";
 ''' % ("true" if initial else "false"))
+# A superstate (#22): a part of a sequence one level deeper, a class that extends SuperStep. Outside
+# a step (inPort, outPort, Active) and abortPort, whose transition may fire from any step inside and
+# goes before every other: it resets them all (each one's Reset = Reset) in the cycle it fires.
+# Inside, enter leads to its first step and its end step to leave, whose transitions are outPort's.
+def seq_super():
+    desc = ("A superstate: a part of a sequence one level deeper, a class that extends this one (Create subsystem from its steps and transitions). "
+        "Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, "
+        "or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. "
+        "Inside, enter leads to its first step and its end step to leave; each of its steps has Reset = Reset, which leaves them all in the cycle the abort fires. "
+        "Active: one of its steps is active, as the cycle starts")
+    return block("SuperStep", desc,
+        '      parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);\n'
+        '      parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority (set before a run)" annotation(Evaluate = true);\n'
+        + SEQ_TS
+        + '      StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));\n'
+        + '      StepOut outPort[nOut] "To the transitions that leave it from its end step, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));\n'
+        + '      StepOut abortPort "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));\n'
+        + rout("Active", pin_b(0), "", "One of its steps is active, as the cycle starts", boolean=True, rot=-90).replace("BooleanOutput Active ", "BooleanOutput Active(start = false, fixed = true) ")
+        + '      discrete Boolean Reset(start = false, fixed = true) "Aborted this cycle: each step inside is left (its Reset = Reset)";\n',
+        '''      when sample(0, Ts) then
+        Active = pre(x);
+        ga = abortPort.Want;
+        Reset = abortPort.Fire;
+        if nIn == 1 then
+          entered = inPort[1].Fire;
+        else
+          entered = Internal.anyTrue(inPort.Fire);
+        end if;
+        x = Active and not (leave.Fire or Reset) or entered;
+      end when;
+      if nIn == 1 then
+        enter.Fire = inPort[1].Fire;
+      else
+        enter.Fire = Internal.anyTrue(inPort.Fire);
+      end if;
+      if nOut == 1 then
+        outPort[1].Active = leave.Active;
+        outPort[1].Grant = leave.Grant;
+        leave.Want = outPort[1].Want;
+        leave.Fire = outPort[1].Fire;
+      else
+        gOut = Internal.firstTrue(outPort.Want);
+        for i in 1:nOut loop
+          outPort[i].Active = leave.Active;
+          outPort[i].Grant = leave.Grant and gOut[i];
+        end for;
+        leave.Want = Internal.anyTrue(outPort.Want);
+        leave.Fire = Internal.anyTrue(outPort.Fire);
+      end if;
+      abortPort.Active = Active;
+      abortPort.Grant = ga;
+''',
+        icon(rect("{{-60, 60}, {60, -60}}", fill=dynfill("if Active then %s else %s" % (LAMP, W))),
+             rect("{{-36, 46}, {36, 16}}", pat="None"), "Line(points = %s, color = %s)" % (pts([(0, 16), (0, -16)]), SEQ), rect("{{-36, -16}, {36, -46}}", pat="None"),
+             "Line(points = %s, color = %s, visible = DynamicSelect(true, nIn > 0))" % (pts([(-100, 0), (-60, 0)]), SEQ),
+             "Line(points = %s, color = %s)" % (pts([(60, 0), (100, 0)]), SEQ),
+             "Line(points = %s, color = %s, pattern = LinePattern.Dash)" % (pts([(60, -50), (80, -70), (100, -70)]), SEQ),
+             seq_bar(-100, "nIn"), seq_bar(100, "nOut"), name("{{-150, 115}, {150, 85}}")),
+        protected='''      TransitionOut enter "To its first step's inPort: fires as it is entered";
+      TransitionIn leave "From its end step's outPort: its transitions out (outPort) as that step's";
+      discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
+      discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+      discrete Boolean ga(start = false, fixed = true) "Its abort may fire: before every other transition";
+      Boolean gOut[max(nOut, 1)] "Which of its transitions out its end step lets fire (more than one)";
+''').replace("    model SuperStep", "    partial model SuperStep", 1)
 def seq_transition(cls, signal):
     desc = ("A transition of a sequence, its condition a signal" if signal else "A transition of a sequence, its condition an expression") + (
         ": it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it "
@@ -1565,9 +1633,9 @@ def seq_transition(cls, signal):
       discrete Integer n(start = 0, fixed = true) "Cycles its steps have all been active, this one the first";
       discrete Boolean Want(start = false, fixed = true) "Its steps are active, its wait is over and its condition holds";
 ''')
-parts["Sequence"] = ('"Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC\'s cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step\'s Active is the step as the cycle starts, so a condition may read any step. A recipe\'s ServiceStep calls a procedure of a PEA (MTP) in the POL\'s place, its chain exported as BatchML"', [
+parts["Sequence"] = ('"Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC\'s cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step\'s Active is the step as the cycle starts, so a condition may read any step. A recipe\'s ServiceStep calls a procedure of a PEA (MTP) in the POL\'s place, its chain exported as BatchML. A SuperStep is a part of a sequence one level deeper, which a transition may abort as a whole"', [
     SEQ_CONNECTORS, SEQ_INTERNAL,
-    seq_step("InitialStep", True), seq_step("Step", False), seq_step("ServiceStep", False, service=True),
+    seq_step("InitialStep", True), seq_step("Step", False), seq_step("ServiceStep", False, service=True), seq_super(),
     seq_transition("Transition", False), seq_transition("TransitionWithSignal", True),
 ])
 
@@ -2465,10 +2533,15 @@ def mlp_decls(weights):
         + '      Interfaces.RealInput X[NIn] "Observations: what the network sees, X[1] .. X[NIn]" annotation(Placement(transformation(extent = {{-120, 50}, {-100, -10}})));\n'
         + rin("Baseline", pin_l(-40), "", "The output of the controller it corrects")
         + rout("Y", pin_r(0), "", "Baseline + Residual, within YMin..YMax").replace('RealOutput Y "', 'RealOutput Y(start = 0) "')
+        + '      Interfaces.BooleanOutput Fault(start = false) "An observation that is not a finite number this cycle (NaN, infinite): Residual 0 and Y the baseline for the cycle, the observations held as the cycle before" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));\n'
         + '      discrete Real Residual(start = 0) "The correction, -ResidualMax..ResidualMax, each cycle";\n')
+# (an observation not finite, a broken sensor's NaN or an infinity: no correction that cycle, the
+# observations held, so that no NaN stays in the block's state; a reduction, as the C export takes no
+# array of inputs as a function's argument; `<`, as inf is the float infinity in the C)
 MLP_EQS = """      when sample(0, Ts) then
-        x = X;
-        Residual = ResidualMax*Internal.squash(Internal.forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
+        Fault = sum(if abs(X[i]) < Modelica.Constants.inf then 0 else 1 for i in 1:NIn) > 0 "a NaN or an infinity (inf, the largest number, the C's float infinity): a comparison with a NaN is false";
+        x = if Fault then pre(x) else X;
+        Residual = if Fault then 0 else ResidualMax*Internal.squash(Internal.forward(x, XMean, XScale, W1, B1, W2, B2, W3, B3));
       end when;
       Y = min(max(Baseline + Residual, YMin), YMax);
 """
@@ -2476,7 +2549,7 @@ def node(x, y): return ell("{{%s, %s}, {%s, %s}}" % (fmt(x - 7), fmt(y + 7), fmt
 MLP_COLS = [(-62, [30, 0, -30]), (-14, [36, 12, -12, -36]), (30, [36, 12, -12, -36]), (70, [0])]
 MLP_LINES = [line([(x0 + 7, y0), (x1 - 7, y1)], thick="0.25") for (x0, ys0), (x1, ys1) in zip(MLP_COLS, MLP_COLS[1:]) for y0 in ys0 for y1 in ys1]
 MLP_ICON = block_ic(*MLP_LINES, *[node(x, y) for x, ys in MLP_COLS for y in ys])
-MLP_DESC = "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. Sampled: it runs as a PLC task, and exports as C and Structured Text"
+MLP_DESC = "A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. An observation that is not a finite number (NaN, infinite) sets Fault and makes Y the baseline for that cycle. Sampled: it runs as a PLC task, and exports as C and Structured Text"
 # (the observations copied whole each cycle, then handed to the network: the C export takes a
 # discrete array as a function's argument, not an array of inputs)
 MLP_X = '      discrete Real x[NIn](each start = 0) "The observations as this cycle read them";\n'

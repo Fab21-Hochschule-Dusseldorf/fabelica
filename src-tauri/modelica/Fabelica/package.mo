@@ -3469,7 +3469,7 @@ of the modeller. Increase nPorts to add an additional port.
       end StepChain;
     end Logic;
 
-    package Sequence "Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML"
+    package Sequence "Sequences drawn as steps and transitions: alternative branches (a step with transitions out at several ports, the first of most priority), parallel branches (a transition into several steps) and their joins (a transition out of several). Run as a PLC's cycle runs them, each block every Ts, a transition a cycle at most per step; simulated and exported as C and Structured Text alike. A step's Active is the step as the cycle starts, so a condition may read any step. A recipe's ServiceStep calls a procedure of a PEA (MTP) in the POL's place, its chain exported as BatchML. A SuperStep is a part of a sequence one level deeper, which a transition may abort as a whole"
       connector StepOut "A step's port to a transition that leaves it: its Active and Grant to it, the transition's Want and Fire from it"
         output Boolean Active "The step is active, as the cycle starts";
         output Boolean Grant "The step lets this transition fire: of its transitions that want to, the first by port";
@@ -3532,6 +3532,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
         parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort" annotation(Dialog(group = "Superstate"));
         StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
         StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
         Interfaces.BooleanOutput Active(start = true, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
@@ -3544,10 +3545,10 @@ of the modeller. Increase nPorts to add an additional port.
         when sample(0, Ts) then
           Active = pre(x);
           if nOut == 1 then
-            g = {outPort[1].Want};
+            g = {outPort[1].Want and not Reset};
             left = outPort[1].Fire;
           elseif nOut > 1 then
-            g = Internal.firstTrue(outPort.Want);
+            g = Internal.firstTrue(outPort.Want and fill(not Reset, nOut));
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
@@ -3560,7 +3561,7 @@ of the modeller. Increase nPorts to add an additional port.
           else
             entered = false;
           end if;
-          x = Active and not left or entered;
+          x = (Active and not left or entered) and not Reset;
         end when;
         for i in 1:nOut loop
           outPort[i].Active = Active;
@@ -3573,6 +3574,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
         parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort" annotation(Dialog(group = "Superstate"));
         StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
         StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
         Interfaces.BooleanOutput Active(start = false, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
@@ -3585,10 +3587,10 @@ of the modeller. Increase nPorts to add an additional port.
         when sample(0, Ts) then
           Active = pre(x);
           if nOut == 1 then
-            g = {outPort[1].Want};
+            g = {outPort[1].Want and not Reset};
             left = outPort[1].Fire;
           elseif nOut > 1 then
-            g = Internal.firstTrue(outPort.Want);
+            g = Internal.firstTrue(outPort.Want and fill(not Reset, nOut));
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
@@ -3601,7 +3603,7 @@ of the modeller. Increase nPorts to add an additional port.
           else
             entered = false;
           end if;
-          x = Active and not left or entered;
+          x = (Active and not left or entered) and not Reset;
         end when;
         for i in 1:nOut loop
           outPort[i].Active = Active;
@@ -3617,6 +3619,7 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn]; 0, none (set before a run)" annotation(Evaluate = true);
         parameter Integer nOut = 1 "Transitions that leave it: outPort[1..nOut], outPort[1] the one of most priority; 0, none: an end step (set before a run)" annotation(Evaluate = true);
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        input Boolean Reset = false "Left at once, none of its transitions let fire: in a SuperStep, Reset = Reset, its abort" annotation(Dialog(group = "Superstate"));
         StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
         StepOut outPort[nOut] "To the transitions that leave it, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
         Interfaces.BooleanOutput Active(start = false, fixed = true) "The step is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
@@ -3629,10 +3632,10 @@ of the modeller. Increase nPorts to add an additional port.
         when sample(0, Ts) then
           Active = pre(x);
           if nOut == 1 then
-            g = {outPort[1].Want};
+            g = {outPort[1].Want and not Reset};
             left = outPort[1].Fire;
           elseif nOut > 1 then
-            g = Internal.firstTrue(outPort.Want);
+            g = Internal.firstTrue(outPort.Want and fill(not Reset, nOut));
             left = Internal.anyTrue(outPort.Fire);
           else
             g = {false};
@@ -3645,7 +3648,7 @@ of the modeller. Increase nPorts to add an additional port.
           else
             entered = false;
           end if;
-          x = Active and not left or entered;
+          x = (Active and not left or entered) and not Reset;
           Done = Active and Service.State == Fabelica.Automation.MTP.Types.Completed;
         end when;
         for i in 1:nOut loop
@@ -3656,6 +3659,58 @@ of the modeller. Increase nPorts to add an additional port.
         Service.Request = Active;
         annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Line(points = {{0, 60}, {0, 100}}, color = {91, 33, 182}), Text(extent = {{-56, 40}, {56, -40}}, textString = "S", textColor = {91, 33, 182}), Text(extent = {{-150, -95}, {150, -125}}, textString = "%Values", visible = DynamicSelect(true, Values <> "")), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nOut > 0)), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
       end ServiceStep;
+
+      partial model SuperStep "A superstate: a part of a sequence one level deeper, a class that extends this one (Create subsystem from its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by the transition at abortPort, which may fire whichever of its steps is active and goes before all other transitions of them. Inside, enter leads to its first step and its end step to leave; each of its steps has Reset = Reset, which leaves them all in the cycle the abort fires. Active: one of its steps is active, as the cycle starts"
+        parameter Integer nIn = 1 "Transitions that enter it: inPort[1..nIn] (set before a run)" annotation(Evaluate = true);
+        parameter Integer nOut = 1 "Transitions that leave it from its end step: outPort[1..nOut], outPort[1] the one of most priority (set before a run)" annotation(Evaluate = true);
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in" annotation(Evaluate = true);
+        StepIn inPort[nIn] "From the transitions that enter it" annotation(Placement(transformation(extent = {{-120, 40}, {-100, -40}})));
+        StepOut outPort[nOut] "To the transitions that leave it from its end step, outPort[1] the one of most priority" annotation(Placement(transformation(extent = {{100, 40}, {120, -40}})));
+        StepOut abortPort "To the transition that aborts it: it may fire whichever of its steps is active, and goes before every other" annotation(Placement(transformation(extent = {{100, -80}, {120, -60}})));
+        Interfaces.BooleanOutput Active(start = false, fixed = true) "One of its steps is active, as the cycle starts" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+        discrete Boolean Reset(start = false, fixed = true) "Aborted this cycle: each step inside is left (its Reset = Reset)";
+      protected
+        TransitionOut enter "To its first step's inPort: fires as it is entered";
+        TransitionIn leave "From its end step's outPort: its transitions out (outPort) as that step's";
+        discrete Boolean x(start = false, fixed = true) "Active, as this cycle leaves it";
+        discrete Boolean entered(start = false, fixed = true) "A transition into it fires this cycle";
+        discrete Boolean ga(start = false, fixed = true) "Its abort may fire: before every other transition";
+        Boolean gOut[max(nOut, 1)] "Which of its transitions out its end step lets fire (more than one)";
+      equation
+        when sample(0, Ts) then
+          Active = pre(x);
+          ga = abortPort.Want;
+          Reset = abortPort.Fire;
+          if nIn == 1 then
+            entered = inPort[1].Fire;
+          else
+            entered = Internal.anyTrue(inPort.Fire);
+          end if;
+          x = Active and not (leave.Fire or Reset) or entered;
+        end when;
+        if nIn == 1 then
+          enter.Fire = inPort[1].Fire;
+        else
+          enter.Fire = Internal.anyTrue(inPort.Fire);
+        end if;
+        if nOut == 1 then
+          outPort[1].Active = leave.Active;
+          outPort[1].Grant = leave.Grant;
+          leave.Want = outPort[1].Want;
+          leave.Fire = outPort[1].Fire;
+        else
+          gOut = Internal.firstTrue(outPort.Want);
+          for i in 1:nOut loop
+            outPort[i].Active = leave.Active;
+            outPort[i].Grant = leave.Grant and gOut[i];
+          end for;
+          leave.Want = Internal.anyTrue(outPort.Want);
+          leave.Fire = Internal.anyTrue(outPort.Fire);
+        end if;
+        abortPort.Active = Active;
+        abortPort.Grant = ga;
+        annotation(Icon(graphics = {Rectangle(extent = {{-60, 60}, {60, -60}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Active then {196, 181, 253} else {255, 255, 255}), fillPattern = FillPattern.Solid), Rectangle(extent = {{-36, 46}, {36, 16}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Line(points = {{0, 16}, {0, -16}}, color = {63, 63, 70}), Rectangle(extent = {{-36, -16}, {36, -46}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.None), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}, visible = DynamicSelect(true, nIn > 0)), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{60, -50}, {80, -70}, {100, -70}}, color = {63, 63, 70}, pattern = LinePattern.Dash), Line(points = {{-100, 40}, {-100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nIn > 1)), Line(points = {{100, 40}, {100, -40}}, color = {63, 63, 70}, visible = DynamicSelect(false, nOut > 1)), Text(extent = {{-150, 115}, {150, 85}}, textString = "%name")}));
+      end SuperStep;
 
       model Transition "A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each"
         parameter Integer nIn = 1 "Steps it leaves: inPort[1..nIn]; more than one, they join (set before a run)" annotation(Evaluate = true);

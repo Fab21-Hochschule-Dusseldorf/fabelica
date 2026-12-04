@@ -196,6 +196,20 @@ pub fn set_icon(src: &str, graphics: &[String]) -> Result<String, String> {
 /// transition's `Condition = lsh730.Above`): an input of the subsystem's, the name inside that input's,
 /// connected outside to it (an equation where it is no connector).
 pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result<(String, String), String> {
+    subsystem_of(src, insts, name, lib, false)
+}
+
+/// A superstate (#22) made of the steps and transitions `insts` of a sequence, as [`subsystem`] makes
+/// one: its class extends Fabelica.Automation.Sequence.SuperStep (and its icon); the transition into
+/// them enters at `enter`, the one out of them leaves from `leave`, outside at its inPort[1] and
+/// outPort[1]; each step inside is reset by its abort (Reset = Reset). One way in and one out, no
+/// InitialStep among them: else refused, so said.
+pub fn superstate(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result<(String, String), String> {
+    subsystem_of(src, insts, name, lib, true)
+}
+
+fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate: bool) -> Result<(String, String), String> {
+    const SEQ: &str = "Fabelica.Automation.Sequence.";
     if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("“{name}”: a model's name is letters, digits and _, a letter first"));
     }
@@ -228,6 +242,17 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
     }
     if !used.is_empty() {
         return Err(format!("named outside its connections, not moved: {}", used.join("; ")));
+    }
+    // (a superstate's steps: reset by its abort; an InitialStep none of them)
+    let seq_class = |ty: &str| lib.resolve(&scope, ty).and_then(|q| q.strip_prefix(SEQ).map(String::from));
+    let steps: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "Step" || k == "ServiceStep")).map(|(_, c)| c.inst.as_str()).collect();
+    if superstate {
+        if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
+            return Err(format!("{} is an InitialStep: a superstate's steps are entered by its transition in (make it a Step, or leave it outside)", c.inst));
+        }
+        if steps.is_empty() {
+            return Err("no step among them: a superstate is a part of a sequence, its steps and transitions".into());
+        }
     }
     // (a part left outside that one of them names, a transition's `Condition = lsh730.Above`: its value
     // in through an input of the subsystem's own, the name inside that input's; outside, a connection
@@ -368,6 +393,25 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             edits.push((a, b, String::new()));
         }
     }
+    // (a superstate: its one way in at enter, its one way out at leave, both its base's; outside at
+    // its inPort[1] and outPort[1])
+    if superstate {
+        let of = |k: &str| ports.iter().filter(|p| p.ty.ends_with(&format!("Sequence.{k}"))).map(|p| p.inners.join(", ")).collect::<Vec<_>>();
+        let (ins, outs) = (of("StepIn"), of("StepOut"));
+        let cut: Vec<String> = [of("TransitionIn"), of("TransitionOut")].concat();
+        if !cut.is_empty() {
+            return Err(format!("{}: a transition of these goes to a step outside them; a superstate holds its steps' transitions, the ones into it and out of it stay outside", cut.join(", ")));
+        }
+        if ins.len() != 1 || outs.len() != 1 || ins[0].contains(", ") || outs[0].contains(", ") {
+            return Err(format!("a superstate is entered at one step and left from one: here {} way(s) in ({}) and {} out ({})", ins.len(), ins.join("; "), outs.len(), outs.join("; ")));
+        }
+        for p in ports.iter_mut() {
+            let (new, outside) = if p.ty.ends_with("Sequence.StepIn") { ("enter", "inPort[1]") } else if p.ty.ends_with("Sequence.StepOut") { ("leave", "outPort[1]") } else { continue };
+            let old = format!("@SUB@.{}", p.name);
+            edits.iter_mut().filter(|e| e.2 == old).for_each(|e| e.2 = format!("@SUB@.{outside}"));
+            p.name = new.into();
+        }
+    }
     for n in &named {
         ports.push(Port { name: n.port.clone(), key: String::new(), inners: vec![], ty: n.ty.clone(), medium: false, side: -1.0, y: n.y });
     }
@@ -385,8 +429,10 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
             let x = if side < 0.0 { x0 - 160.0 } else { x1 + 160.0 };
             let iy = if n == 1 { 0.0 } else { 80.0 - 160.0 * k as f64 / (n - 1) as f64 };
             let mods = if p.medium { "(redeclare package Medium = Medium)" } else { "" };
-            decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n",
+            if !(superstate && (p.name == "enter" || p.name == "leave")) {
+                decls += &format!("  {} {}{mods} annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}}), iconTransformation(origin = {{{}, {}}}, extent = {{{{-10, -10}}, {{10, 10}}}})));\n",
                 p.ty, p.name, num(x / K), num(-p.y / K), num(side * 110.0), num(iy));
+            }
             // (a named one's: none, its name the part's own now)
             for inner_end in &p.inners {
                 if let Some((_, part)) = moved.iter().find(|(_, m)| m.inst == head(inner_end)) {
@@ -406,6 +452,19 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
         for (a, b, n) in rewrites.iter().rev().filter(|(a, ..)| (s.s..s.e).contains(a)) {
             text.replace_range(a - s.s..b - s.s, &named[*n].port);
         }
+        // (a superstate's step: Reset = Reset, its abort)
+        let part = moved.iter().find(|(m, _)| m.s == s.s).map(|(_, c)| c.inst.as_str()).unwrap_or("");
+        if superstate && steps.contains(&part) {
+            let t = lex(&text);
+            if let Some(k) = t.iter().position(|tk| &text[tk.s..tk.e] == part) {
+                let after = t[k].e;
+                if t.get(k + 1).is_some_and(|n| &text[n.s..n.e] == "(") {
+                    text.insert_str(t[k + 1].e, "Reset = Reset, ");
+                } else {
+                    text.insert_str(after, "(Reset = Reset)");
+                }
+            }
+        }
         body += "  ";
         body += &match medium_at(&text) {
             Some((a, b, _)) => format!("{}Medium{}", &text[..a], &text[b..]),
@@ -413,16 +472,33 @@ pub fn subsystem(src: &str, insts: &[String], name: &str, lib: &MoLib) -> Result
         };
         body += "\n";
     }
-    let model = format!("{within}model {name} \"Subsystem: {}\"\n{body}equation\n{}{}{lines}  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{63, 63, 70}}, fillColor = {{255, 255, 255}}, fillPattern = FillPattern.Solid), Text(extent = {{{{-100, 20}}, {{100, -20}}}}, textString = \"%name\", textColor = {{63, 63, 70}})}}));\nend {name};\n",
-        insts.join(", "), internal.iter().map(|c| format!("  {c}\n")).collect::<String>(), "");
+    let model = if superstate {
+        // (its icon its base's: a step's, the chain inside it drawn small)
+        format!("{within}model {name} \"Superstate: {}\"\n  extends Fabelica.Automation.Sequence.SuperStep;\n{body}equation\n{}{lines}end {name};\n",
+            insts.join(", "), internal.iter().map(|c| format!("  {c}\n")).collect::<String>())
+    } else {
+        format!("{within}model {name} \"Subsystem: {}\"\n{body}equation\n{}{}{lines}  annotation(Icon(graphics = {{Rectangle(extent = {{{{-100, 100}}, {{100, -100}}}}, lineColor = {{63, 63, 70}}, fillColor = {{255, 255, 255}}, fillPattern = FillPattern.Solid), Text(extent = {{{{-100, 20}}, {{100, -20}}}}, textString = \"%name\", textColor = {{63, 63, 70}})}}));\nend {name};\n",
+            insts.join(", "), internal.iter().map(|c| format!("  {c}\n")).collect::<String>(), "")
+    };
     // the model: the first part's statement the subsystem's, the others and the connections among them gone
     let mut inst = format!("{}{}", name[..1].to_lowercase(), &name[1..]);
     while comps.iter().any(|(_, o)| o.inst == inst && !inner.contains(o.inst.as_str())) {
         inst.push('1');
     }
     let size = if ports.len() > 4 { 20.0 } else { 10.0 };
-    let mods = medium.as_ref().map_or(String::new(), |m| format!("(redeclare package Medium = {m})"));
-    let decl = format!("{name} {inst}{mods} \"Subsystem: {}\" annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-{size}, -{size}}}, {{{size}, {size}}}}})));", insts.join(", "), num((cx / K / 2.0).round() * 2.0), num((-cy / K / 2.0).round() * 2.0));
+    let mut mods = medium.as_ref().map_or(String::new(), |m| format!("(redeclare package Medium = {m})"));
+    // (a superstate's cycle its steps', where they have one of their own)
+    if superstate {
+        let ts = moved.iter().filter(|(_, c)| steps.contains(&c.inst.as_str())).find_map(|(st, _)| {
+            let text = &src[st.s..st.e];
+            let k = text.find("Ts = ")? + 5;
+            Some(text[k..].split([',', ')']).next()?.trim().to_string())
+        });
+        if let Some(ts) = ts {
+            mods = format!("(Ts = {ts})");
+        }
+    }
+    let decl = format!("{name} {inst}{mods} \"{}: {}\" annotation(Placement(transformation(origin = {{{}, {}}}, extent = {{{{-{size}, -{size}}}, {{{size}, {size}}}}})));", if superstate { "Superstate" } else { "Subsystem" }, insts.join(", "), num((cx / K / 2.0).round() * 2.0), num((-cy / K / 2.0).round() * 2.0));
     let whole_line = |s: usize, e: usize| {
         let a = line_start(src, s);
         let a = if src[a..s].trim().is_empty() { a } else { s };
