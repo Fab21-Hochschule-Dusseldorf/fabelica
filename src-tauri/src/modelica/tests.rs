@@ -3115,6 +3115,11 @@ fn a_superstate_exported_runs_as_its_run_does() {
     let own = export_code(&ctl.replace("  Production prod ", "  Production prod(Ts = 0.5) "), Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st_ts")).unwrap_or_else(|e| panic!("{e}"));
     let body = |f: &std::path::PathBuf| { let t = std::fs::read_to_string(f).unwrap(); t[t.find("*)").unwrap()..].to_string() };
     assert_eq!(body(&own[0]), body(&st[0]), "a superstate's Ts at the export's cycle");
+    // (a block inside at a cycle of its own: refused, it would miss the abort)
+    std::fs::write(dir.join("Production.mo"), production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Reset = Abort, Ts = 0.1)")).unwrap();
+    let e = export_code(&ctl, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st_own")).unwrap_err();
+    assert!(e.starts_with("prod: heat in its class Production runs at a cycle of its own"), "{e}");
+    std::fs::write(dir.join("Production.mo"), &production).unwrap();
     if let Some(out) = st_runs(&std::fs::read_to_string(&st[0]).unwrap(), "SuperCtl", 0.1, 49, &set.replace("s.", "fb.").replace(" = ", ".value = ").replace("fb.go", "fb.GO").replace("fb.c1", "fb.C1").replace("fb.c2", "fb.C2").replace("fb.ab", "fb.AB").replace("fb.dn", "fb.DN"), "printf(\"%d %d\\n\", (int)fb.STATE.value, (int)fb.ERROR.value);") {
         runs_alike(&out, "Structured Text");
     }
@@ -3161,6 +3166,8 @@ fn a_superstate_is_checked() {
     let own = production.replace("Step heat(Reset = Abort, Ts = Ts)", "Step heat(Reset = Abort, Ts = 0.1)");
     assert!(said(&own).iter().any(|p| p == "heat: heat runs at a cycle of its own: inside a superstate its blocks run at the superstate's (Ts = Ts)"), "{:?}", said(&own));
     assert!(said(&initial).iter().any(|p| p.starts_with("fill: fill is an InitialStep inside a superstate")), "{:?}", said(&initial));
+    let bare = production.replace("Step fill(Reset = Abort, Ts = Ts)", "InitialStep fill(Ts = Ts)");
+    assert!(said(&bare).iter().filter(|p| p.starts_with("fill: ")).count() == 1, "an InitialStep inside said once, as such: {:?}", said(&bare));
     std::fs::write(dir.join("End.mo"), "model End\n  extends Fabelica.Automation.Sequence.SuperStep(nOut = 0);\n  Fabelica.Automation.Sequence.Step e(Reset = Abort, nOut = 0, Ts = Ts) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(enter, e.inPort[1]);\nend End;\n").unwrap();
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let s = "Fabelica.Automation.Sequence";
@@ -4113,6 +4120,11 @@ fn a_part_of_a_sequence_is_a_superstate() {
     // (a modifier of a member's name, `Active(start = false)`: no read of the superstate's Active)
     let modifies = prod.replace("Transition t5(WaitTime = 300, Ts = Ts)", "Transition t5(WaitTime = 300, Active(start = false), Ts = Ts)");
     assert!(superstate(&modifies, &part, "Rest", &MoLib::for_dir(Some(ex), &[])).is_ok());
+    // (one reading the superstate's Active by ==: a read, refused)
+    let compares = prod.replace("Transition t5(WaitTime = 300, Ts = Ts)", "Transition t5(WaitTime = 300, Condition = Active == true, Ts = Ts)");
+    assert!(superstate(&compares, &part, "Rest", &MoLib::for_dir(Some(ex), &[])).unwrap_err().starts_with("t5 reads Active"));
+    // (a keyword as the class's name: refused)
+    assert!(superstate(src, &["fault".to_string()], "when", &MoLib::for_dir(None, &[])).unwrap_err().contains("a word of Modelica's own"));
     // (named as a keyword, End: its part end1, not end)
     let (outer, _) = superstate(src, &["fault".to_string()], "End", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
     assert!(outer.contains("End end1(") || outer.contains("End end1 "), "{outer}");
@@ -4121,6 +4133,17 @@ fn a_part_of_a_sequence_is_a_superstate() {
     for e in [superstate(&w, &insts, "P", &MoLib::for_dir(None, &[])), subsystem(&w, &insts, "P", &MoLib::for_dir(None, &[]))] {
         assert!(e.as_ref().unwrap_err().starts_with("t5: names W, declared in this class but not drawn"), "{e:?}");
     }
+    // (the second name of a declaration; one compared by ==)
+    let v = src.replacen("equation\n", "  parameter Real W = 300, V = 5;\nequation\n", 1).replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = V)");
+    assert!(subsystem(&v, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_err().starts_with("t5: names V"));
+    let n = src.replacen("equation\n", "  parameter Integer N = 2;\nequation\n", 1).replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Condition = N == 2)");
+    assert!(subsystem(&n, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_err().starts_with("t5: names N"));
+    // (the diagram's Ts read where the blocks run at another cycle: refused; where they run at it, Ts = Ts: the instance's too)
+    let ts = src.replacen("equation\n", "  parameter Real Ts = 0.5;\nequation\n", 1).replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 10*Ts)");
+    assert!(superstate(&ts, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_err().starts_with("t5: names Ts"));
+    let all = insts.iter().fold(ts.clone(), |t, i| t.replacen(&format!(" {i}("), &format!(" {i}(Ts = Ts, "), 1).replacen(&format!(" {i} \""), &format!(" {i}(Ts = Ts) \""), 1));
+    let (outer, _) = superstate(&all, &insts, "P", &MoLib::for_dir(None, &[])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(outer.contains("P p(Ts = Ts)"), "{outer}");
     // (a part named as its type's last word: its modifiers, not its type's)
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step Step(nOut = 2) \"Step\"", "Step", "nOut").as_deref(), Some("2"));
     assert_eq!(mod_of("Fabelica.Automation.Sequence.Step s[2](nOut = 2)", "s", "nOut").as_deref(), Some("2"));

@@ -259,12 +259,19 @@ fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Whether token k of `text` names a modifier, `x = …` or `x(start = …)`, not a value read (`x == …`:
+/// `==` is two tokens).
+fn modifier_name(text: &str, t: &[Tok], k: usize) -> bool {
+    let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+    tx(k + 1) == "(" || (tx(k + 1) == "=" && tx(k + 2) != "=")
+}
+
 /// The names of SuperStep's members the part `inst` reads in its declaration `text` (as values: not
 /// a modifier's name, `x = …` or `x(start = …)`, a member of another, its own name), each with whether it is Reset's value.
 fn inherited(text: &str, inst: &str) -> Vec<(String, bool)> {
     let t = lex(text);
     let tx = |k: usize| &text[t[k].s..t[k].e];
-    (0..t.len()).filter(|&k| t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&tx(k)) && tx(k) != inst && !(k > 0 && tx(k - 1) == ".") && t.get(k + 1).is_none_or(|n| !matches!(&text[n.s..n.e], "=" | "(")))
+    (0..t.len()).filter(|&k| t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&tx(k)) && tx(k) != inst && !(k > 0 && tx(k - 1) == ".") && !modifier_name(text, &t, k))
         .map(|k| (tx(k).to_string(), k >= 2 && tx(k - 1) == "=" && tx(k - 2) == "Reset")).collect()
 }
 
@@ -278,6 +285,9 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     const SEQ: &str = "Fabelica.Automation.Sequence.";
     if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("“{name}”: a model's name is letters, digits and _, a letter first"));
+    }
+    if KEYWORDS.contains(&name) {
+        return Err(format!("“{name}”: a word of Modelica's own, no name"));
     }
     let sc = scan(src).ok_or("no model in this file")?;
     let scope = scope_of(src);
@@ -309,18 +319,6 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     if !used.is_empty() {
         return Err(format!("named outside its connections, not moved: {}", used.join("; ")));
     }
-    // (one of them naming a declaration of this class's that is not drawn, `WaitTime = W` of a
-    // `parameter Real W`: its new class would not have it, refused; a superstate's Ts aside, which
-    // the new class has of its own)
-    let undrawn: Vec<String> = sc.stmts.iter().filter(|s| s.kind == Sk::Other).filter_map(|s| decl_name(&src[s.s..s.e])).filter(|n| !(superstate && n == "Ts")).collect();
-    for (st, part) in &moved {
-        let text = &src[st.s..st.e];
-        let t = lex(text);
-        let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
-        if let Some(k) = (0..t.len()).find(|&k| t[k].k == Kind::Ident && undrawn.iter().any(|n| n == tx(k)) && !(k > 0 && tx(k - 1) == ".") && !matches!(tx(k + 1), "=" | "(")) {
-            return Err(format!("{}: names {}, declared in this class but not drawn, which its new class would not have: give the value itself, or keep {} here", part.inst, tx(k), part.inst));
-        }
-    }
     // (a superstate's steps, a superstate among them too: reset by its abort; every block of its
     // sequence on its cycle; an InitialStep none of them)
     let seq_class = |ty: &str| lib.resolve(&scope, ty).and_then(|q| q.strip_prefix(SEQ).map(String::from));
@@ -331,6 +329,25 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // (a superstate that none leaves but its abort: no step of them leads out)
     let mut closed = false;
     let blocks: Vec<&str> = moved.iter().filter(|(_, c)| seq_class(&c.ty).is_some_and(|k| matches!(k.as_str(), "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || nested(&c.ty)).map(|(_, c)| c.inst.as_str()).collect();
+    // (a superstate's cycle its blocks', where they have one of their own)
+    let block_ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"));
+    // (one of them naming a declaration of this class's that is not drawn, `WaitTime = W` of a
+    // `parameter Real W`: its new class would not have it, refused. A superstate's blocks' Ts aside,
+    // which it rewrites to Ts = Ts, the instance's; the diagram's Ts too where that is theirs, Ts = Ts)
+    let undrawn: Vec<String> = sc.stmts.iter().filter(|s| s.kind == Sk::Other).flat_map(|s| decl_name(&src[s.s..s.e])).filter(|n| !(superstate && n == "Ts" && block_ts.as_deref() == Some("Ts"))).collect();
+    for (st, part) in &moved {
+        let mut text = src[st.s..st.e].to_string();
+        if let Some((a, b)) = mods_of(&text, &part.inst).filter(|_| superstate && blocks.contains(&part.inst.as_str())) {
+            let inner = text[a..b].to_string();
+            let kept: Vec<&str> = top_level(&inner).into_iter().map(|(x, y)| &inner[x..y]).filter(|m| mod_parts(m).0 != "Ts").collect();
+            text.replace_range(a..b, &kept.join(","));
+        }
+        let t = lex(&text);
+        let tx = |k: usize| t.get(k).map_or("", |t| &text[t.s..t.e]);
+        if let Some(k) = (0..t.len()).find(|&k| t[k].k == Kind::Ident && undrawn.iter().any(|n| n == tx(k)) && !(k > 0 && tx(k - 1) == ".") && !modifier_name(&text, &t, k)) {
+            return Err(format!("{}: names {}, declared in this class but not drawn, which its new class would not have: give the value itself, or keep {} here", part.inst, tx(k), part.inst));
+        }
+    }
     if superstate {
         if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "InitialStep")) {
             return Err(format!("{} is an InitialStep: a superstate's steps are entered by its transition in (make it a Step, or leave it outside)", c.inst));
@@ -649,13 +666,12 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     // (a superstate's cycle its steps', where they have one of their own; inside another, that one's
     // Abort and cycle)
     if superstate {
-        let ts = moved.iter().filter(|(_, c)| blocks.contains(&c.inst.as_str())).find_map(|(st, c)| mod_of(&src[st.s..st.e], &c.inst, "Ts"));
         if inside {
             // (aborted with the one it is in, no abort of its own until one is connected)
             list.insert(0, "Reset = Abort".into());
             list.push("nAbort = 0".into());
         }
-        if let Some(ts) = ts {
+        if let Some(ts) = &block_ts {
             list.push(format!("Ts = {ts}"));
         }
     }

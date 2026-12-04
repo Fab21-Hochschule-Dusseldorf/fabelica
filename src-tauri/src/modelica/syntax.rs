@@ -630,9 +630,13 @@ pub(super) fn matching(src: &str, t: &[Tok], k: usize) -> Option<usize> {
     })
 }
 
-/// The name a declaration declares, drawn or not (`parameter Real W = 300`: W; none: an extends, an
-/// import, a class, an equation, `when c then`).
-pub(super) fn decl_name(st: &str) -> Option<String> {
+/// The names a declaration declares, drawn or not (`parameter Real W = 300, V = 2`: W, V; `Real[3] v`:
+/// v; none: an extends, an import, a class, an equation, `when c then`).
+pub(super) fn decl_name(st: &str) -> Vec<String> {
+    decl_names(st).unwrap_or_default()
+}
+
+fn decl_names(st: &str) -> Option<Vec<String>> {
     let t = lex(st);
     let mut p = Parser::new(st, &t);
     while COMP_PREFIX.contains(&p.peek()?) {
@@ -642,7 +646,23 @@ pub(super) fn decl_name(st: &str) -> Option<String> {
         return None;
     }
     p.name()?;
-    t.get(p.i).filter(|n| n.k == Kind::Ident).map(|n| st[n.s..n.e].to_string())
+    // (each at the declaration's top level, first or after a comma: `[3]` and modifiers passed)
+    let (mut names, mut d, mut next) = (vec![], 0, true);
+    for n in &t[p.i..] {
+        let w = &st[n.s..n.e];
+        match w {
+            "(" | "[" | "{" => d += 1,
+            ")" | "]" | "}" => d -= 1,
+            "," if d == 0 => next = true,
+            ";" if d == 0 => break,
+            _ if d == 0 && next && n.k == Kind::Ident => {
+                names.push(w.to_string());
+                next = false;
+            }
+            _ => {}
+        }
+    }
+    Some(names)
 }
 
 pub(super) fn comp_info(st: &str) -> Option<CompInfo> {

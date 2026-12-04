@@ -161,6 +161,14 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         // (a superstate, a class of the diagram's that extends SuperStep: at the export's cycle, as its
         // sequence's steps; the blocks inside it follow it, Ts = Ts)
         if lib.extends_class(&q, "Fabelica.Automation.Sequence.SuperStep", 0) {
+            // (its blocks at its cycle, Ts = Ts: one at a cycle of its own would miss its abort)
+            let own = lib.find(&q).into_iter().flat_map(|c| c.components.iter()).find(|(_, comp)| {
+                lib.resolve(&q, &comp.type_name.to_string()).is_some_and(|t| t.strip_prefix("Fabelica.Automation.Sequence.").is_some_and(|k| matches!(k, "InitialStep" | "Step" | "ServiceStep" | "Transition" | "TransitionWithSignal")) || lib.extends_class(&t, "Fabelica.Automation.Sequence.SuperStep", 0))
+                    && comp.modifications.get("Ts").is_none_or(|e| e.to_string().trim() != "Ts")
+            });
+            if let Some((n, _)) = own {
+                return Err(format!("{inst}: {n} in its class {q} runs at a cycle of its own; inside a superstate its blocks run at the superstate's (Ts = Ts), which the Check says"));
+            }
             let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
             attrs.insert("Modifiers".into(), super::linearize::with_modifiers(&mods, &[("Ts".into(), num(cycle))]));
             continue;

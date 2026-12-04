@@ -82,7 +82,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
-    let (inside_super, closed) = superstate_class(text, &lib);
+    let (inside_super, closed) = if lex(text).iter().any(|t| t.k == Kind::Ident && &text[t.s..t.e] == "extends") { superstate_class(text, &lib) } else { (false, false) };
     let (mut unreset, mut initial_inside, mut closed_here, mut opened_here, mut own_cycle) = (vec![], vec![], vec![], vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
@@ -109,7 +109,8 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             opened_here.push(inst.clone());
         }
         // (inside a superstate, a step its abort does not reset would stay active)
-        if inside_super && cls.ends_with("Step") && get("Reset").as_deref() != Some("Abort") {
+        // (an InitialStep there said as such: no Reset makes it right)
+        if inside_super && cls.ends_with("Step") && cls != "InitialStep" && get("Reset").as_deref() != Some("Abort") {
             unreset.push(inst.clone());
         }
         if inside_super && cls == "InitialStep" {
