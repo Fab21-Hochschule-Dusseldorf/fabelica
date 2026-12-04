@@ -83,7 +83,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let scope = scope_of(text);
     // (this diagram a superstate's inside: each of its steps to be reset by its abort)
     let (inside_super, closed) = superstate_class(text, &lib);
-    let (mut unreset, mut initial_inside, mut closed_here) = (vec![], vec![], vec![]);
+    let (mut unreset, mut initial_inside, mut closed_here, mut opened_here) = (vec![], vec![], vec![], vec![]);
     let mut blocks = vec![];
     for it in &items {
         let Item::Sym { sym, attrs, .. } = it else { continue };
@@ -104,6 +104,9 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         // (a superstate's nOut = 0 belongs to its class, whose end step then leads to no leave)
         if superstep && get("nOut").is_some_and(|v| v.trim() == "0") && of_class("nOut").is_none_or(|v| v.trim() != "0") {
             closed_here.push(inst.clone());
+        }
+        if superstep && get("nOut").is_some_and(|v| v.trim() != "0") && of_class("nOut").is_some_and(|v| v.trim() == "0") {
+            opened_here.push(inst.clone());
         }
         // (inside a superstate, a step its abort does not reset would stay active)
         if inside_super && cls.ends_with("Step") && get("Reset").as_deref() != Some("Abort") {
@@ -216,6 +219,10 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
     let mut out: Vec<Problem> = unreset.iter().map(|s| at(s, format!("{s} is not left when the superstate is aborted: set its Reset = Abort"))).collect();
     out.extend(initial_inside.iter().map(|s| at(s, format!("{s} is an InitialStep inside a superstate: active from the start, before the superstate is entered (make it a Step; enter leads to the first)"))));
     out.extend(closed_here.iter().map(|s| at(s, format!("{s} has nOut = 0, but its class leaves it by leave: nOut = 0 belongs to its class (extends SuperStep(nOut = 0)), whose end step then leads to no leave; connect its outPort[1] here instead"))));
+    out.extend(opened_here.iter().map(|s| at(s, format!("{s} sets nOut, but its class has nOut = 0: none of its steps leads to its leave (leave its nOut as its class has it)"))));
+    if closed && !exit.is_empty() {
+        out.push(at("extends", "its class has nOut = 0, yet a step leads to leave: take that connection off, or the nOut = 0".to_string()));
+    }
     // (a superstate's inside whose class leaves by leave: its end step to lead there)
     if inside_super && !closed && exit.is_empty() {
         out.push(at("extends", "leave is not connected: none of its steps leads out of the superstate (connect its end step's outPort to leave, or make its class extends SuperStep(nOut = 0))".to_string()));
@@ -225,7 +232,7 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
             let open: Vec<usize> = (1..=n).filter(|k| !taken.contains(&(i, port.to_string(), *k))).collect();
             if let Some(k) = open.first() {
                 let size = if port == "inPort" { "nIn" } else { "nOut" };
-                let fix = if b.step { format!("connect one, or set {size} = {}", n - open.len()) } else { format!("connect one, or set {size} = {}", (n - open.len()).max(1)) };
+                let fix = if b.superstep && port == "outPort" && open.len() == n { "connect one, or give its class extends SuperStep(nOut = 0)".to_string() } else if b.step { format!("connect one, or set {size} = {}", n - open.len()) } else { format!("connect one, or set {size} = {}", (n - open.len()).max(1)) };
                 out.push(at(&b.inst, format!("{}.{port}[{k}] is open: no {what} there ({fix})", b.inst)));
             }
         }
@@ -277,7 +284,11 @@ pub(super) fn problems(text: &str, dir: Option<&std::path::Path>, libs: &[std::p
         let steps: Vec<usize> = members.iter().copied().filter(|&i| blocks[i].step).collect();
         let Some(&first) = steps.first() else { continue };
         let ts = &blocks[members.iter().copied().find(|&i| blocks[i].initial).unwrap_or(first)].ts;
-        for &i in members.iter().filter(|&&i| blocks[i].ts != *ts) {
+        let same = |a: &str, b: &str| match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+            (Ok(x), Ok(y)) => (x - y).abs() <= 1e-12 * x.abs().max(y.abs()),
+            _ => a.trim() == b.trim(),
+        };
+        for &i in members.iter().filter(|&&i| !same(&blocks[i].ts, ts)) {
             out.push(at(&blocks[i].inst, format!("{} runs every {} s, its sequence every {ts} s: a step and its transitions run in the same cycle (set the same Ts)", blocks[i].inst, blocks[i].ts)));
         }
         // ponytail: a sequence that goes on in a subsystem or the diagram around it is checked here in

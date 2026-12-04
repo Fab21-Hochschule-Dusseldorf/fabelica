@@ -170,11 +170,12 @@ def main():
     # (a package's package.mo is no model: a library's folder of examples has one)
     models = sorted(f[:-3] for f in os.listdir(a.models) if f.endswith(".mo") and f != "package.mo" and (not a.names or any(n in f for n in a.names)))
     # (a folder with an index of its examples, examples/: those it lists; a class an example has beside
-    # it, BatchAbort's superstate BatchProduction, is no model to run of its own)
+    # it, BatchAbort's superstate BatchProduction, is no model to run of its own; one with an
+    # experiment of its own that the index does not list yet runs all the same)
     index = os.path.join(a.models, "index.json")
     if os.path.isfile(index):
         listed = {e["name"] for t in json.load(open(index)) for e in t["examples"]}
-        models = [m for m in models if m in listed]
+        models = [m for m in models if m in listed or "experiment(" in open(os.path.join(a.models, m + ".mo")).read()]
     refs = {}
     for m in models:
         p = os.path.join(ref_dir, m + ".json")

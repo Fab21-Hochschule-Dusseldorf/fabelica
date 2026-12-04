@@ -259,6 +259,15 @@ fn mods_of(text: &str, inst: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// The names of SuperStep's members the part `inst` reads in its declaration `text` (as values: not
+/// a modifier's name, a member of another, its own name), each with whether it is Reset's value.
+fn inherited(text: &str, inst: &str) -> Vec<(String, bool)> {
+    let t = lex(text);
+    let tx = |k: usize| &text[t[k].s..t[k].e];
+    (0..t.len()).filter(|&k| t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&tx(k)) && tx(k) != inst && !(k > 0 && tx(k - 1) == ".") && t.get(k + 1).is_none_or(|n| &text[n.s..n.e] != "="))
+        .map(|k| (tx(k).to_string(), k >= 2 && tx(k - 1) == "=" && tx(k - 2) == "Reset")).collect()
+}
+
 /// The value the part `inst` gives its modifier `key` in its declaration `text`, if it does.
 pub(super) fn mod_of(text: &str, inst: &str, key: &str) -> Option<String> {
     let (a, b) = mods_of(text, inst)?;
@@ -315,6 +324,17 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         if steps.is_empty() {
             return Err("no step among them: a superstate is a part of a sequence, its steps and transitions".into());
         }
+        // (a recipe is read from the diagram's top level: its steps not in a superstate)
+        if let Some((_, c)) = moved.iter().find(|(_, c)| seq_class(&c.ty).is_some_and(|k| k == "ServiceStep")) {
+            return Err(format!("{} is a recipe's step (a ServiceStep): a recipe is read from the diagram's top level; leave it outside the superstate", c.inst));
+        }
+        // (inside one already: what they read of it stays its, but its Ts (Ts = Ts the same) and its
+        // Abort as their Reset (theirs the new one's now); another name would be the new one's)
+        if inside {
+            if let Some((c, v)) = moved.iter().find_map(|(st, c)| inherited(&src[st.s..st.e], &c.inst).into_iter().find(|(w, reset)| !(w == "Ts" || (w == "Abort" && *reset))).map(|(v, _)| (c, v))) {
+                return Err(format!("{} reads {v}, the superstate's it is in: in a superstate made of it, {v} would be the new one's; take it in through a connection first", c.inst));
+            }
+        }
         // (a subsystem of a sequence's steps among them: the abort would not leave its steps)
         let chain_part = |ty: &str| lib.members(&scope, ty).iter().any(|m| ["StepIn", "StepOut", "TransitionIn", "TransitionOut"].iter().any(|k| m.1.ends_with(&format!("Sequence.{k}"))));
         if let Some((_, c)) = moved.iter().find(|(_, c)| !blocks.contains(&c.inst.as_str()) && chain_part(&c.ty)) {
@@ -344,16 +364,8 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     } else if inside {
         // (a subsystem of a superstate's parts that name what it inherits, its Abort, its Ts: a model
         // of their own has not that; a name as a value, not as a modifier's or a member's)
-        let names_member = |text: &str, inst: &str| {
-            let t = lex(text);
-            (0..t.len()).find_map(|k| {
-                let w = &text[t[k].s..t[k].e];
-                let own = w == inst || (k > 0 && &text[t[k - 1].s..t[k - 1].e] == ".") || t.get(k + 1).is_some_and(|n| &text[n.s..n.e] == "=");
-                (t[k].k == Kind::Ident && SUPER_MEMBERS.contains(&w) && !own).then(|| w.to_string())
-            })
-        };
-        if let Some((c, v)) = moved.iter().find_map(|(st, c)| names_member(&src[st.s..st.e], &c.inst).map(|v| (c, v))) {
-            return Err(format!("{} takes {v} from the superstate it is in: make them a superstate inside this one (Create superstate)", c.inst));
+        if let Some((c, v)) = moved.iter().find_map(|(st, c)| inherited(&src[st.s..st.e], &c.inst).into_iter().next().map(|(v, _)| (c, v))) {
+            return Err(format!("{} takes {v} from the superstate it is in, which a model of its own has not: keep it in this class, or make the steps around it a superstate inside this one (Create superstate)", c.inst));
         }
     }
     // (a part left outside that one of them names, a transition's `Condition = lsh730.Above`: its value
@@ -502,6 +514,9 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
     if superstate {
         let of = |k: &str| ports.iter().filter(|p| p.ty.ends_with(&format!("Sequence.{k}"))).map(|p| p.inners.join(", ")).collect::<Vec<_>>();
         let (ins, outs) = (of("StepIn"), of("StepOut"));
+        if let Some(a) = outs.iter().find(|o| o.contains(".abortPort")) {
+            return Err(format!("{a} leads out of them: a superstate's way out is its end step's outPort; take the abort's transition in too, or leave that superstate outside"));
+        }
         let cut: Vec<String> = [of("TransitionIn"), of("TransitionOut")].concat();
         if !cut.is_empty() {
             return Err(format!("{}: a transition of these goes to a step outside them; a superstate holds its steps' transitions, the ones into it and out of it stay outside", cut.join(", ")));

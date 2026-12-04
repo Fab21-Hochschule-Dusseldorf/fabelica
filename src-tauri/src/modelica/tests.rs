@@ -3161,6 +3161,11 @@ fn a_superstate_is_checked() {
     let uses = format!("model UsesEnd\n  {s}.InitialStep idle(nIn = 0) {pl};\n  {s}.Transition t {pl};\n  End fin {pl};\n  {s}.Transition stop(Condition = false) {pl};\n  {s}.Step halted(nOut = 0) {pl};\nequation\n  connect(idle.outPort[1], t.inPort[1]);\n  connect(t.outPort[1], fin.inPort[1]);\n  connect(fin.abortPort[1], stop.inPort[1]);\n  connect(stop.outPort[1], halted.inPort[1]);\nend UsesEnd;\n");
     assert!(!said(&uses).iter().any(|p| p.contains("fin.outPort")), "{:?}", said(&uses));
     assert_eq!(said(&std::fs::read_to_string(dir.join("End.mo")).unwrap()), Vec::<String>::new(), "a superstate none leaves but its abort, its inside run through");
+    // (a class of nOut = 0 that leads to leave; an instance that sets nOut on it)
+    let leads = std::fs::read_to_string(dir.join("End.mo")).unwrap().replace("e(Reset = Abort, nOut = 0", "e(Reset = Abort").replace("  connect(enter, e.inPort[1]);\n", "  connect(enter, e.inPort[1]);\n  connect(e.outPort[1], leave);\n");
+    assert!(said(&leads).iter().any(|p| p.contains("its class has nOut = 0, yet a step leads to leave")), "{:?}", said(&leads));
+    let opened = uses.replace("End fin ", "End fin(nOut = 1) ");
+    assert!(said(&opened).iter().any(|p| p.contains("fin sets nOut, but its class has nOut = 0")), "{:?}", said(&opened));
     let dead = std::fs::read_to_string(dir.join("End.mo")).unwrap().replace("equation\n", "  Fabelica.Automation.Sequence.Step d(Reset = Abort, nIn = 0, nOut = 0) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\nequation\n");
     assert!(said(&dead).iter().any(|p| p == "d: d is never active: the superstate's enter does not lead to it"), "{:?}", said(&dead));
     _ = std::fs::remove_dir_all(&dir);
@@ -4069,6 +4074,9 @@ fn a_part_of_a_sequence_is_a_superstate() {
     let part: Vec<String> = ["dwell", "t5", "dwelt"].map(String::from).into();
     assert!(subsystem(&prod, &part, "Rest", &lib).unwrap_err().starts_with("dwell takes Abort from the superstate it is in"));
     let (outer, rest) = superstate(&prod, &part, "Rest", &lib).unwrap_or_else(|e| panic!("{e}"));
+    // (one that reads what the superstate it is in has, its Active: refused, it would read the new one's)
+    let reads = prod.replace("Transition t5(WaitTime = 300, Ts = Ts)", "Transition t5(WaitTime = 300, Condition = Active, Ts = Ts)");
+    assert!(superstate(&reads, &part, "Rest", &lib).unwrap_err().starts_with("t5 reads Active, the superstate's it is in"));
     assert!(outer.contains("Rest rest(Reset = Abort, nAbort = 0, Ts = Ts)") && rest.contains(" dwell(Reset = Abort, Ts = Ts)") && rest.matches("Reset = Abort").count() == 2, "{outer}\n{rest}");
     // (a subsystem of some of its steps among them; blocks of other cycles; a Ts as Modelica may write it)
     let lib = MoLib::for_dir(None, &[]);
@@ -4081,6 +4089,8 @@ fn a_part_of_a_sequence_is_a_superstate() {
     _ = std::fs::remove_dir_all(&hdir);
     assert!(superstate(&src.replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Ts = 0.5)"), &insts, "P", &lib).unwrap_err().starts_with("its blocks run at other cycles"));
     assert!(superstate(&src.replace("Transition t5(WaitTime = 300)", "Transition t5(WaitTime = 300, Ts = 0.10)"), &insts, "P", &lib).is_ok(), "0.10 is the steps' 0.1");
+    // (a recipe's step: read from the diagram's top level, not in a superstate)
+    assert!(superstate(&src.replace("Sequence.Step fill(", "Sequence.ServiceStep fill("), &insts, "P", &lib).unwrap_err().starts_with("fill is a recipe's step"));
     let (_, model) = superstate(&src.replace("Step fill(nOut = 2)", "Step fill(final Ts = 0.1, nOut = 2)"), &insts, "P", &lib).unwrap_or_else(|e| panic!("{e}"));
     assert!(model.contains(" fill(Reset = Abort, nOut = 2, Ts = Ts)"), "{model}");
     // (an end of a connection not found in a longer name: v1.u, not in pv1.u)
