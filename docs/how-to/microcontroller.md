@@ -2,7 +2,7 @@
 
 A Raspberry Pi Pico 2's firmware can run as a component of a diagram: an **MCU block**. Its RP2350 is emulated, the firmware unchanged, a MicroPython program or a C build of the pico-sdk. During a run the chip steps with the model: the model sets the voltages on its input pins, the voltages on its output pins are the block's outputs. A controller written for the Pico meets a simulated plant before it meets the real one.
 
-MCU blocks are in the making: what they do and do not do yet is under [Limits](#limits). The [microcontroller examples](../examples/microcontrollers.md) are four to start from: a LED, a two-point control, a level control and a room's temperature.
+MCU blocks are in the making: what they do and do not do yet is under [Limits](#limits). The [microcontroller examples](../examples/microcontrollers.md) are seven to start from: a LED, a two-point control, a level control, a room's temperature, a bouncing button, a PWM into an RC and valves on 24 V.
 
 ## What it needs
 
@@ -152,6 +152,14 @@ Put the circuit at the pins as electrical parts of the MSL's `Modelica.Electrica
 - `GPIOOutput` is an output pin's push-pull stage, its voltage behind its output resistance;
 - `GPIOInput` gives the voltage of its node to an input pin, its pull resistor as the program sets it;
 - `BouncingSwitch` is a contact that bounces.
+
+For 24 V, as at a PLC, `Fabelica.Electronics` also has:
+- `Input24V`, an input of type 1 or 3 after IEC 61131-2 in front of a pin;
+- `HighSideSwitch`, an output that switches L+, with its clamp for an inductive load;
+- `Sensor3Wire`, a PNP or NPN sensor;
+- `Solenoid`, a valve's coil.
+
+These are in [the solenoid valves on 24 V](../examples/microcontrollers.md#picosolenoid).
 
 Between them goes any circuit of resistors, capacitors, coils and diodes, as in [the bouncing push button](../examples/microcontrollers.md#picobounce).
 

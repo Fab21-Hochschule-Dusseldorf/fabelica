@@ -77,7 +77,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 52] = [
+pub const EXAMPLES: [(&str, &str); 53] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -130,6 +130,7 @@ pub const EXAMPLES: [(&str, &str); 52] = [
     ("BatchAbort", include_str!("../../examples/BatchAbort.mo")),
     ("PicoBounce", include_str!("../../examples/PicoBounce.mo")),
     ("PicoPwmRc", include_str!("../../examples/PicoPwmRc.mo")),
+    ("PicoSolenoid", include_str!("../../examples/PicoSolenoid.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -137,7 +138,7 @@ pub const EXAMPLES: [(&str, &str); 52] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 16] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 18] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
@@ -154,6 +155,8 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 16] = [
     ("PicoBounce", "bounce/main.py", include_str!("../../examples/bounce/main.py")),
     ("PicoPwmRc", "PwmPico.mcu.json", include_str!("../../examples/PwmPico.mcu.json")),
     ("PicoPwmRc", "pwm/main.py", include_str!("../../examples/pwm/main.py")),
+    ("PicoSolenoid", "ValvePico.mcu.json", include_str!("../../examples/ValvePico.mcu.json")),
+    ("PicoSolenoid", "valves/main.py", include_str!("../../examples/valves/main.py")),
 ];
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):

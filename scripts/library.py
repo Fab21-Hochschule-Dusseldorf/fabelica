@@ -4794,6 +4794,53 @@ GPIO_IN_EQ = """      assert(RPull > 0, "GPIOInput: RPull is to be above 0");
       p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9;
       p.i + n.i = 0;
 """
+SENSOR3_EQ = """      assert(Ron > 0 and RSupply > 0 and GOff >= 0, "Sensor3Wire: Ron and RSupply above 0, GOff 0 or more");
+      // (the output transistor's voltage and current: PNP from Plus to Out, NPN from Out to Minus)
+      vT = pnp*(Plus.v - Out.v) + npn*(Out.v - Minus.v);
+      // (as the MSL's ideal switches: a curve parameter s, its current on and its voltage off)
+      vT = if Detected then sT*Ron else sT;
+      iT = if Detected then sT else sT*GOff;
+      Plus.i = (Plus.v - Minus.v)/RSupply + pnp*iT;
+      Out.i = npn*iT - pnp*iT;
+      Plus.i + Out.i + Minus.i = 0;
+      Switched = Detected;
+"""
+INPUT24_EQ = """      assert(R > 0, "Input24V: R is to be above 0");
+      V = p.v - n.v;
+      p.i = V/R;
+      p.i + n.i = 0;
+      // (IEC 61131-2: on from VOn, off at 5 V and below, between them as it was)
+      when V >= VOn then
+        On = true;
+      elsewhen V <= 5 then
+        On = false;
+      end when;
+      Pin = if On then VDD else 0;
+"""
+HIGHSIDE_EQ = """      assert(Ron > 0 and VClamp > 0 and RClamp > 0 and GOff >= 0, "HighSideSwitch: Ron, VClamp, RClamp above 0, GOff 0 or more");
+      On = Pin > VDD/2;
+      v = Plus.v - Out.v;
+      // (as the MSL's ideal switches: a curve parameter s, its current on and its voltage off, so
+      // that a coil alone behind it starts and switches off well conditioned; off, its active clamp
+      // conducts once the voltage across it reaches VClamp, so that an inductive load's current dies
+      // out there, at Out L+ minus VClamp: by max, not a branch, which the solver cannot cross in s)
+      v = if On then s*Ron else s;
+      Plus.i = if On then s else s*GOff + max(s - VClamp, 0)/RClamp;
+      Plus.i + Out.i = 0;
+      I = Plus.i;
+"""
+SOLENOID_EQ = """      assert(R > 0 and L > 0 and RLoss > 0 and IPullIn > IDropOut and IDropOut >= 0, "Solenoid: R, L and RLoss above 0, IPullIn above IDropOut, IDropOut 0 or more");
+      p.i + n.i = 0;
+      // (RLoss across the coil: its eddy currents' losses, and a way for its current once nothing
+      // outside it conducts, without which the run's solver cannot go on)
+      p.i = I + (p.v - n.v)/RLoss;
+      L*der(I) = p.v - n.v - R*I;
+      when I >= IPullIn then
+        Open = true;
+      elsewhen I <= IDropOut then
+        Open = false;
+      end when;
+"""
 BOUNCE_EQ = """      assert(Bounces >= 0 and BounceTime > 0 and Ron > 0 and Goff >= 0, "BouncingSwitch: Bounces 0 or more, BounceTime and Ron above 0, Goff 0 or more");
       // (its edges after a change, each an event at its time: the k-th of the 2*Bounces at
       // BounceTime*(1 - (1 - k/(2*Bounces))^2) after it, ever closer as a contact's bounces die away)
@@ -4860,6 +4907,45 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           chip_ic(line([(-100, -20), (-30, -20)]), line([(30, -20), (100, -20)]), line([(-30, -20), (30, 0)], thick="0.5"), rect("{{-30, 40}, {30, 25}}", fill=state("Contact")),
                   live("{{-75, -34}, {75, -56}}", 'if Contact then "closed" else "open"')),
           protected='      discrete Real since(start = -1e9) "Its last change";\n      discrete Real next(start = 1e60) "Its next edge";\n      discrete Integer edges(start = 2*Bounces) "Its bouncing\'s edges since";\n'),
+    'type SensorOutput = enumeration(PNP "PNP: switches its output to Plus (+24 V), sourcing", NPN "NPN: switches its output to Minus (0 V), sinking") "A three-wire sensor\'s switching output";\n',
+    'type InputType = enumeration(Type1 "Type 1: on from 15 V", Type3 "Type 3: on from 11 V, for two-wire sensors too") "A 24 V digital input\'s type after IEC 61131-2";\n',
+    block("Sensor3Wire", "Three-wire sensor with a switching output, as a light barrier or an inductive proximity switch at a conveyor: supplied between Plus (+24 V, brown) and Minus (0 V, blue), its output Out (black) switched while Detected (the object is there): PNP to Plus, NPN to Minus, through Ron; open, its leakage GOff. It draws RSupply's current itself",
+          par("SensorOutput", "Output", "SensorOutput.PNP", "", "PNP (to +24 V, the usual one) or NPN (to 0 V)") + par("Real", "Ron", "10.0", "Ohm", "Its output transistor on: a drop of a volt or two at its rated current")
+          + par("Real", "RSupply", "2400.0", "Ohm", "Its own consumption: 10 mA at 24 V") + par("Real", "GOff", "1e-7", "S", "Its output's leakage open")
+          + rin("Detected", pin_l(0), "", "The object is there: its output switched", boolean=True)
+          + epin("Plus", pin_r(40), "+24 V (brown)") + epin("Out", pin_r(0), "Its switching output (black)") + epin("Minus", pin_r(-40), "0 V (blue)", neg=True)
+          + rout("Switched", pin_b(0), "", "Its output switched", boolean=True, rot=-90)
+          + '      Real vT(unit = "V") "Voltage across its output transistor";\n      Real iT(unit = "A") "Current through it";\n      Real sT(start = 0) "Its curve parameter: its current on, its voltage off";\n',
+          SENSOR3_EQ,
+          chip_ic(line([(80, 40), (100, 40)]), line([(80, 0), (100, 0)]), line([(80, -40), (100, -40)]), ell("{{-55, 25}, {-5, -25}}", fill=state("Detected")),
+                  text("{{0, 50}, {78, 20}}", "%Output"), live("{{0, -20}, {78, -45}}", 'if Detected then "on" else "off"')),
+          protected='      final parameter Real pnp = if Output == SensorOutput.PNP then 1 else 0;\n      final parameter Real npn = 1 - pnp;\n'),
+    block("Input24V", "Digital input for 24 V in front of a 3.3 V pin, as a PLC's after IEC 61131-2: its input resistance R between In and Minus; on from VOn (type 1: 15 V, type 3: 11 V), off at 5 V and below, between them as it was; Pin (to an MCU block's input pin) VDD while on, 0 while off, as an optocoupler's output gives it",
+          par("InputType", "Type", "InputType.Type3", "", "Type 1 (on from 15 V) or type 3 (on from 11 V)") + par("Real", "R", "4700.0", "Ohm", "Input resistance: 5 mA at 24 V (IEC 61131-2: 2 mA at least, on)") + VDD_PAR
+          + epin("p", pin_l(20), "Its terminal In, the signal of 0 to 24 V") + epin("n", pin_l(-20), "Its terminal Minus, 0 V", neg=True) + PIN_OUT
+          + '      Real V(unit = "V") "The input\'s voltage";\n      Boolean On(start = false, fixed = true) "It reads on";\n',
+          INPUT24_EQ,
+          chip_ic(line([(-100, 20), (-80, 20)]), line([(-100, -20), (-80, -20)]), text("{{-75, 50}, {75, 22}}", "24 V IN"), rect("{{-20, 15}, {20, -15}}", fill=state("On")),
+                  live("{{-75, -25}, {75, -50}}", 'String(V, format = ".1f") + " V"')),
+          protected='      final parameter Real VOn(unit = "V") = if Type == InputType.Type1 then 15 else 11 "On from it";\n'),
+    block("HighSideSwitch", "Digital output for 24 V, as a PLC's: a high-side switch that connects Out to Plus (+24 V) through Ron while Pin (an MCU block's output pin, in V) is above VDD/2. Off, its active clamp limits the voltage across it to VClamp, so that an inductive load's current dies out without a freewheeling diode, at Out L+ minus VClamp",
+          par("Real", "Ron", "0.2", "Ohm", "Its resistance on") + par("Real", "VClamp", "48.0", "V", "Its clamp off: the voltage across it at most (at Out L+ minus 48 V, -24 V)")
+          + par("Real", "RClamp", "1.0", "Ohm", "Its clamp's resistance") + par("Real", "GOff", "1e-8", "S", "Its leakage off") + VDD_PAR
+          + PIN_IN + epin("Plus", pin_r(30), "+24 V (L+)") + epin("Out", pin_r(-30), "Its output, to the load")
+          + '      Boolean On "It is on";\n      Real v(unit = "V") "Voltage across it";\n      Real I(unit = "A") "Current out of Out";\n      Real s(start = 0) "Its curve parameter: its current on, its voltage off";\n',
+          HIGHSIDE_EQ,
+          chip_ic(line([(80, 30), (100, 30)]), line([(80, -30), (100, -30)]), text("{{-75, 50}, {75, 22}}", "24 V OUT"), rect("{{-20, 15}, {20, -15}}", fill=state("On")),
+                  live("{{-75, -25}, {75, -50}}", 'String(1000*I, format = ".0f") + " mA"'))),
+    block("Solenoid", "Solenoid valve's coil, an inductive load on 24 V: R and L in series between p and n, RLoss across them; its armature pulls in (Open) once the current reaches IPullIn and drops out below IDropOut. Switched off, the coil's current needs a way: a freewheeling diode across it (slow, a few L/R), or an output's clamp (fast, at a high voltage)",
+          par("Real", "R", "100.0", "Ohm", "Its resistance: 0.24 A and 5.8 W at 24 V") + par("Real", "L", "0.2", "H", "Its inductance")
+          + par("Real", "RLoss", "1e4", "Ohm", "Across its coil: its eddy currents' losses")
+          + par("Real", "IPullIn", "0.15", "A", "Current that pulls the armature in") + par("Real", "IDropOut", "0.05", "A", "Current below which it drops out")
+          + epin("p", pin_l(0), "One end of its coil") + epin("n", pin_r(0), "The other end", neg=True)
+          + rout("Open", pin_b(0), "", "Its valve open: the armature pulled in", boolean=True, rot=-90)
+          + '      Real I(unit = "A", start = 0, fixed = true) "Current through its coil";\n',
+          SOLENOID_EQ,
+          chip_ic(line([(-100, 0), (-60, 0)]), line([(60, 0), (100, 0)]), rect("{{-60, 18}, {60, -18}}", fill=state("Open")),
+                  *[line([(x, 18), (x, -18)]) for x in range(-40, 41, 20)], live("{{-75, -25}, {75, -50}}", 'String(1000*I, format = ".0f") + " mA"'))),
     'type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED\'s colour, for its symbol";\n',
     block("PT1000", "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1",
           par("Real", "R0", "1000.0", "Ohm", "Its resistance at 0 degC: 1000 (PT1000), 100 (PT100)") + par("Real", "RRef", "1000.0", "Ohm", "Resistor from VDD to the pin: about R0 for the most voltage per kelvin") + VDD_PAR + LAG

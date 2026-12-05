@@ -6060,6 +6060,119 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Line(points = {{-100, 40}, {-80, 40}}, color = {124, 58, 237}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, -20}, {-30, -20}}, color = {63, 63, 70}), Line(points = {{30, -20}, {100, -20}}, color = {63, 63, 70}), Line(points = {{-30, -20}, {30, 0}}, color = {63, 63, 70}, thickness = 0.5), Rectangle(extent = {{-30, 40}, {30, 25}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Contact then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-75, -34}, {75, -56}}, textString = DynamicSelect("", if Contact then "closed" else "open"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end BouncingSwitch;
 
+    type SensorOutput = enumeration(PNP "PNP: switches its output to Plus (+24 V), sourcing", NPN "NPN: switches its output to Minus (0 V), sinking") "A three-wire sensor's switching output";
+
+    type InputType = enumeration(Type1 "Type 1: on from 15 V", Type3 "Type 3: on from 11 V, for two-wire sensors too") "A 24 V digital input's type after IEC 61131-2";
+
+    model Sensor3Wire "Three-wire sensor with a switching output, as a light barrier or an inductive proximity switch at a conveyor: supplied between Plus (+24 V, brown) and Minus (0 V, blue), its output Out (black) switched while Detected (the object is there): PNP to Plus, NPN to Minus, through Ron; open, its leakage GOff. It draws RSupply's current itself"
+      parameter SensorOutput Output = SensorOutput.PNP "PNP (to +24 V, the usual one) or NPN (to 0 V)";
+      parameter Real Ron(unit = "Ohm") = 10.0 "Its output transistor on: a drop of a volt or two at its rated current";
+      parameter Real RSupply(unit = "Ohm") = 2400.0 "Its own consumption: 10 mA at 24 V";
+      parameter Real GOff(unit = "S") = 1e-7 "Its output's leakage open";
+      Interfaces.BooleanInput Detected "The object is there: its output switched" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin Plus "+24 V (brown)" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin Out "Its switching output (black)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin Minus "0 V (blue)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
+      Interfaces.BooleanOutput Switched "Its output switched" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Real vT(unit = "V") "Voltage across its output transistor";
+      Real iT(unit = "A") "Current through it";
+      Real sT(start = 0) "Its curve parameter: its current on, its voltage off";
+    protected
+      final parameter Real pnp = if Output == SensorOutput.PNP then 1 else 0;
+      final parameter Real npn = 1 - pnp;
+    equation
+      assert(Ron > 0 and RSupply > 0 and GOff >= 0, "Sensor3Wire: Ron and RSupply above 0, GOff 0 or more");
+      // (the output transistor's voltage and current: PNP from Plus to Out, NPN from Out to Minus)
+      vT = pnp*(Plus.v - Out.v) + npn*(Out.v - Minus.v);
+      // (as the MSL's ideal switches: a curve parameter s, its current on and its voltage off)
+      vT = if Detected then sT*Ron else sT;
+      iT = if Detected then sT else sT*GOff;
+      Plus.i = (Plus.v - Minus.v)/RSupply + pnp*iT;
+      Out.i = npn*iT - pnp*iT;
+      Plus.i + Out.i + Minus.i = 0;
+      Switched = Detected;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {124, 58, 237}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{80, 40}, {100, 40}}, color = {63, 63, 70}), Line(points = {{80, 0}, {100, 0}}, color = {63, 63, 70}), Line(points = {{80, -40}, {100, -40}}, color = {63, 63, 70}), Ellipse(extent = {{-55, 25}, {-5, -25}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Detected then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{0, 50}, {78, 20}}, textString = "%Output"), Text(extent = {{0, -20}, {78, -45}}, textString = DynamicSelect("", if Detected then "on" else "off"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Sensor3Wire;
+
+    model Input24V "Digital input for 24 V in front of a 3.3 V pin, as a PLC's after IEC 61131-2: its input resistance R between In and Minus; on from VOn (type 1: 15 V, type 3: 11 V), off at 5 V and below, between them as it was; Pin (to an MCU block's input pin) VDD while on, 0 while off, as an optocoupler's output gives it"
+      parameter InputType Type = InputType.Type3 "Type 1 (on from 15 V) or type 3 (on from 11 V)";
+      parameter Real R(unit = "Ohm") = 4700.0 "Input resistance: 5 mA at 24 V (IEC 61131-2: 2 mA at least, on)";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Modelica.Electrical.Analog.Interfaces.PositivePin p "Its terminal In, the signal of 0 to 24 V" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin n "Its terminal Minus, 0 V" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Real V(unit = "V") "The input's voltage";
+      Boolean On(start = false, fixed = true) "It reads on";
+    protected
+      final parameter Real VOn(unit = "V") = if Type == InputType.Type1 then 15 else 11 "On from it";
+    equation
+      assert(R > 0, "Input24V: R is to be above 0");
+      V = p.v - n.v;
+      p.i = V/R;
+      p.i + n.i = 0;
+      // (IEC 61131-2: on from VOn, off at 5 V and below, between them as it was)
+      when V >= VOn then
+        On = true;
+      elsewhen V <= 5 then
+        On = false;
+      end when;
+      Pin = if On then VDD else 0;
+      annotation(Icon(graphics = {Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 20}, {-80, 20}}, color = {63, 63, 70}), Line(points = {{-100, -20}, {-80, -20}}, color = {63, 63, 70}), Text(extent = {{-75, 50}, {75, 22}}, textString = "24 V IN"), Rectangle(extent = {{-20, 15}, {20, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if On then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-75, -25}, {-1.5, -50}}, textString = DynamicSelect("", String(V, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.5, -25}, {75, -50}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Input24V;
+
+    model HighSideSwitch "Digital output for 24 V, as a PLC's: a high-side switch that connects Out to Plus (+24 V) through Ron while Pin (an MCU block's output pin, in V) is above VDD/2. Off, its active clamp limits the voltage across it to VClamp, so that an inductive load's current dies out without a freewheeling diode, at Out L+ minus VClamp"
+      parameter Real Ron(unit = "Ohm") = 0.2 "Its resistance on";
+      parameter Real VClamp(unit = "V") = 48.0 "Its clamp off: the voltage across it at most (at Out L+ minus 48 V, -24 V)";
+      parameter Real RClamp(unit = "Ohm") = 1.0 "Its clamp's resistance";
+      parameter Real GOff(unit = "S") = 1e-8 "Its leakage off";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin Plus "+24 V (L+)" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin Out "Its output, to the load" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Boolean On "It is on";
+      Real v(unit = "V") "Voltage across it";
+      Real I(unit = "A") "Current out of Out";
+      Real s(start = 0) "Its curve parameter: its current on, its voltage off";
+    equation
+      assert(Ron > 0 and VClamp > 0 and RClamp > 0 and GOff >= 0, "HighSideSwitch: Ron, VClamp, RClamp above 0, GOff 0 or more");
+      On = Pin > VDD/2;
+      v = Plus.v - Out.v;
+      // (as the MSL's ideal switches: a curve parameter s, its current on and its voltage off, so
+      // that a coil alone behind it starts and switches off well conditioned; off, its active clamp
+      // conducts once the voltage across it reaches VClamp, so that an inductive load's current dies
+      // out there, at Out L+ minus VClamp: by max, not a branch, which the solver cannot cross in s)
+      v = if On then s*Ron else s;
+      Plus.i = if On then s else s*GOff + max(s - VClamp, 0)/RClamp;
+      Plus.i + Out.i = 0;
+      I = Plus.i;
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{80, 30}, {100, 30}}, color = {63, 63, 70}), Line(points = {{80, -30}, {100, -30}}, color = {63, 63, 70}), Text(extent = {{-75, 50}, {75, 22}}, textString = "24 V OUT"), Rectangle(extent = {{-20, 15}, {20, -15}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if On then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-75, -25}, {-1.5, -50}}, textString = DynamicSelect("", String(1000*I, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.5, -25}, {75, -50}}, textString = DynamicSelect("", "mA"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end HighSideSwitch;
+
+    model Solenoid "Solenoid valve's coil, an inductive load on 24 V: R and L in series between p and n, RLoss across them; its armature pulls in (Open) once the current reaches IPullIn and drops out below IDropOut. Switched off, the coil's current needs a way: a freewheeling diode across it (slow, a few L/R), or an output's clamp (fast, at a high voltage)"
+      parameter Real R(unit = "Ohm") = 100.0 "Its resistance: 0.24 A and 5.8 W at 24 V";
+      parameter Real L(unit = "H") = 0.2 "Its inductance";
+      parameter Real RLoss(unit = "Ohm") = 1e4 "Across its coil: its eddy currents' losses";
+      parameter Real IPullIn(unit = "A") = 0.15 "Current that pulls the armature in";
+      parameter Real IDropOut(unit = "A") = 0.05 "Current below which it drops out";
+      Modelica.Electrical.Analog.Interfaces.PositivePin p "One end of its coil" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin n "The other end" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Interfaces.BooleanOutput Open "Its valve open: the armature pulled in" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+      Real I(unit = "A", start = 0, fixed = true) "Current through its coil";
+    equation
+      assert(R > 0 and L > 0 and RLoss > 0 and IPullIn > IDropOut and IDropOut >= 0, "Solenoid: R, L and RLoss above 0, IPullIn above IDropOut, IDropOut 0 or more");
+      p.i + n.i = 0;
+      // (RLoss across the coil: its eddy currents' losses, and a way for its current once nothing
+      // outside it conducts, without which the run's solver cannot go on)
+      p.i = I + (p.v - n.v)/RLoss;
+      L*der(I) = p.v - n.v - R*I;
+      when I >= IPullIn then
+        Open = true;
+      elsewhen I <= IDropOut then
+        Open = false;
+      end when;
+      annotation(Icon(graphics = {Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {-60, 0}}, color = {63, 63, 70}), Line(points = {{60, 0}, {100, 0}}, color = {63, 63, 70}), Rectangle(extent = {{-60, 18}, {60, -18}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Open then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-40, 18}, {-40, -18}}, color = {63, 63, 70}), Line(points = {{-20, 18}, {-20, -18}}, color = {63, 63, 70}), Line(points = {{0, 18}, {0, -18}}, color = {63, 63, 70}), Line(points = {{20, 18}, {20, -18}}, color = {63, 63, 70}), Line(points = {{40, 18}, {40, -18}}, color = {63, 63, 70}), Text(extent = {{-75, -25}, {-1.5, -50}}, textString = DynamicSelect("", String(1000*I, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.5, -25}, {75, -50}}, textString = DynamicSelect("", "mA"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end Solenoid;
+
     type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED's colour, for its symbol";
 
     model PT1000 "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1"

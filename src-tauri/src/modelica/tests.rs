@@ -2172,6 +2172,31 @@ fn gpio_pins_as_circuits_see_them() {
     assert!(!log.iter().any(|l| l.contains("WD001")), "{log:?}");
 }
 
+/// The 24-V parts (fabelica#25): a PNP sensor into a type-3 input gives its pin VDD; the input
+/// switches on from 11 V and off at 5 V; a high-side switch's clamp takes a valve's coil to
+/// L+ minus 48 V and lets it drop out in 1.0 ms, a freewheeling diode holds it at -0.5 V and
+/// the valve 3.0 ms (L/R 2 ms; down to 0.05 A against 24 V or 0.5 V).
+#[test]
+fn a_24_v_output_s_valve_drops_out_faster_without_a_diode() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model V24\n  Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 24) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.Sensor3Wire sensor {pl};\n  Fabelica.Electronics.Input24V in1 {pl};\n  Modelica.Electrical.Analog.Sources.SignalVoltage ramp {pl};\n  Fabelica.Electronics.Input24V in2 {pl};\n  Fabelica.Electronics.HighSideSwitch hs1 {pl};\n  Fabelica.Electronics.Solenoid sol1 {pl};\n  Fabelica.Electronics.HighSideSwitch hs2 {pl};\n  Fabelica.Electronics.Solenoid sol2 {pl};\n  Modelica.Electrical.Analog.Semiconductors.Diode d {pl};\nequation\n  connect(supply.n, gnd.p);\n  sensor.Detected = time > 0.01;\n  connect(sensor.Plus, supply.p);\n  connect(sensor.Minus, gnd.p);\n  connect(sensor.Out, in1.p);\n  connect(in1.n, gnd.p);\n  ramp.v = if time < 0.024 then 1000*time else max(0, 24 - 1000*(time - 0.024));\n  connect(ramp.n, gnd.p);\n  connect(ramp.p, in2.p);\n  connect(in2.n, gnd.p);\n  hs1.Pin = if time > 0.005 and time < 0.045 then 3.3 else 0;\n  hs2.Pin = hs1.Pin;\n  connect(hs1.Plus, supply.p);\n  connect(hs2.Plus, supply.p);\n  connect(hs1.Out, sol1.p);\n  connect(sol1.n, gnd.p);\n  connect(hs2.Out, sol2.p);\n  connect(sol2.n, gnd.p);\n  connect(d.p, gnd.p);\n  connect(d.n, hs2.Out);\n  annotation(experiment(StopTime = 0.055, Interval = 1e-5));\nend V24;\n");
+    let (id, _, log) = simulate_in(&load(&src), None).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str, t: f64| {
+        let (ts, ys) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e} {log:?}"));
+        ys[ts.iter().position(|&x| x >= t - 1e-9).unwrap()]
+    };
+    assert!(at("in1.Pin", 0.008) == 0.0 && at("in1.Pin", 0.012) == 3.3, "{} {}", at("in1.Pin", 0.008), at("in1.Pin", 0.012));
+    // (the ramp: 10.5 V off, 12 V on, 8 V on the way down still on, 3 V off)
+    assert!([at("in2.On", 0.0105), at("in2.On", 0.012), at("in2.On", 0.04), at("in2.On", 0.0449)] == [0.0, 1.0, 1.0, 0.0]);
+    let lo = |n: &str| {
+        let (ts, ys) = trace(n, id, None).unwrap().unwrap();
+        ts.iter().zip(ys).filter(|(t, _)| **t > 0.045 && **t < 0.047).map(|(_, y)| y).fold(f64::MAX, f64::min)
+    };
+    assert!((lo("hs1.Out.v") + 24.2).abs() < 0.3 && (lo("hs2.Out.v") + 0.5).abs() < 0.2, "{} {}", lo("hs1.Out.v"), lo("hs2.Out.v"));
+    assert!(at("sol1.Open", 0.0455) == 1.0 && at("sol1.Open", 0.0465) == 0.0, "the clamp's valve drops out at 1.0 ms");
+    assert!(at("sol2.Open", 0.0475) == 1.0 && at("sol2.Open", 0.0485) == 0.0, "the diode's valve drops out at 3.0 ms");
+}
+
 /// A bouncing push button at an input pin, as electrical parts (fabelica#25): its contact's
 /// bounces are edges at GP14 that a hard interrupt counts, 1 + 3 falling edges when pressed and 3
 /// more when released, with a model step of 2 us. Needs FABELICA_MPY_FIRMWARE.

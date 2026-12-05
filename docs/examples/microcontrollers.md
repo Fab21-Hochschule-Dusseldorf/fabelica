@@ -97,3 +97,25 @@ The model steps every microsecond (Simulate), so `V15` in the plot is the PWM, e
 **What you should see.** The Log says *PWM 1000 Hz: the RC's voltage 1.27 to 2.03 V*, then *PWM 10000 Hz: the RC's voltage 1.61 to 1.69 V*. That is 0.76 V of ripple at 1 kHz and 0.08 V at 10 kHz, as 3.3 V × tanh(T/4τ) says for a 50 % PWM of period T.
 
 [Download PicoPwmRc.mo](PicoPwmRc.mo){ download="PicoPwmRc.mo" }, its [PwmPico.mcu.json](PwmPico.mcu.json){ download="PwmPico.mcu.json" } and its program [pwm/main.py](pwm/main.py){ download="main.py" }: the program in a folder `pwm` beside the other two.
+
+## Solenoid valves on 24 V: the freewheeling diode {#picosolenoid}
+
+![The PicoSolenoid diagram: GP16 and GP17 through two 24-V outputs to two valves, a diode across valve 2's coil; the valves' end positions through PNP sensors and 24-V inputs back to GP2 and GP3](../img/examples/PicoSolenoid.png)
+
+**The plant.** Two solenoid valves on 24 V, as at a PLC:
+- **The outputs.** GP16 and GP17 each drive a high-side switch, a 24-V output (`Fabelica.Electronics.HighSideSwitch`). An output connects its valve's coil to L+ while its pin is high.
+- **The coils.** 100 Ω and 0.2 H each (`Solenoid`): 0.24 A on, a time constant L/R of 2 ms. A valve opens from 0.15 A and closes below 0.05 A.
+- **The difference.** Valve 1's coil has nothing across it. Valve 2's has a freewheeling diode.
+- **The end positions.** Each valve's end position goes to a PNP sensor (`Sensor3Wire`) and through a 24-V input of type 3 (`Input24V`, on from 11 V, off at 5 V) back to GP2 and GP3.
+
+**What it shows.** Switched off, a coil's current goes on and has to find a way:
+- **Without a diode** it drives the output's voltage below 0 V until the output's clamp conducts, at L+ minus 48 V: −24 V. Against those 24 V the current dies fast.
+- **With the diode** the current flows round through it, the output at −0.5 V. It dies only with the coil's own L/R.
+
+So the diode protects the output, and the valve closes later.
+
+**Try it.** Run it in **Simulate** and plot `out1.Out.v` and `out2.Out.v`, then `valve1.I` and `valve2.I`, zoomed in on the instant they are switched off. Set out1's `VClamp` to 30: the clamp at −6 V, and valve 1 closes after 2.0 ms. Turn the diode round: switched on, the output drives 110 A through it, and valve 2 never opens.
+
+**What you should see.** The Log says *on: valve 1 open, valve 2 open*, then *off: valve 1 closed after 1.0 ms (the output's clamp), valve 2 after 3.1 ms (freewheeling diode)*. That is as the coil's current says: from 0.24 A down to 0.05 A with τ = 2 ms, driven down by 24 V or by 0.5 V.
+
+[Download PicoSolenoid.mo](PicoSolenoid.mo){ download="PicoSolenoid.mo" }, its [ValvePico.mcu.json](ValvePico.mcu.json){ download="ValvePico.mcu.json" } and its program [valves/main.py](valves/main.py){ download="main.py" }: the program in a folder `valves` beside the other two.

@@ -40,7 +40,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
-| [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
 
@@ -4106,6 +4106,8 @@ What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi
 | Type | Values | Description |
 |---|---|---|
 | `PullResistor` | `None` (None: the pin floats unless its circuit drives it), `Up` (Pin.PULL_UP: to VDD), `Down` (Pin.PULL_DOWN: to ground) | A GPIO's pull resistor, as its program sets it |
+| `SensorOutput` | `PNP` (PNP: switches its output to Plus (+24 V), sourcing), `NPN` (NPN: switches its output to Minus (0 V), sinking) | A three-wire sensor's switching output |
+| `InputType` | `Type1` (Type 1: on from 15 V), `Type3` (Type 3: on from 11 V, for two-wire sensors too) | A 24 V digital input's type after IEC 61131-2 |
 | `LEDColour` | `Red` (Red, Vf about 2.0 V), `Green` (Green, about 2.1 V (a pure green 3 V)), `Yellow` (Yellow, about 2.1 V), `Blue` (Blue, about 3.0 V), `White` (White, about 3.0 V) | A LED's colour, for its symbol |
 
 ### GPIOOutput
@@ -4186,6 +4188,131 @@ See example [A bouncing push button: edges, interrupts, debouncing](../examples/
 |---|---|---|---|
 | `Contact` | Boolean |  | Its contact now: closed, or open in a bounce |
 | `v` | Real | V | Voltage across it |
+
+### Sensor3Wire
+
+`Fabelica.Electronics.Sensor3Wire`: Three-wire sensor with a switching output, as a light barrier or an inductive proximity switch at a conveyor: supplied between Plus (+24 V, brown) and Minus (0 V, blue), its output Out (black) switched while Detected (the object is there): PNP to Plus, NPN to Minus, through Ron; open, its leakage GOff. It draws RSupply's current itself.
+
+See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microcontrollers.md#picosolenoid).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Detected` | Boolean input |  | The object is there: its output switched |
+| `Plus` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | +24 V (brown) |
+| `Out` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | Its switching output (black) |
+| `Minus` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | 0 V (blue) |
+| `Switched` | Boolean output |  | Its output switched |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Output` | SensorOutput | `SensorOutput.PNP` |  | PNP (to +24 V, the usual one) or NPN (to 0 V) |
+| `Ron` | Real | `10.0` | Ohm | Its output transistor on: a drop of a volt or two at its rated current |
+| `RSupply` | Real | `2400.0` | Ohm | Its own consumption: 10 mA at 24 V |
+| `GOff` | Real | `1e-7` | S | Its output's leakage open |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `vT` | Real | V | Voltage across its output transistor |
+| `iT` | Real | A | Current through it |
+| `sT` | Real |  | Its curve parameter: its current on, its voltage off |
+
+### Input24V
+
+`Fabelica.Electronics.Input24V`: Digital input for 24 V in front of a 3.3 V pin, as a PLC's after IEC 61131-2: its input resistance R between In and Minus; on from VOn (type 1: 15 V, type 3: 11 V), off at 5 V and below, between them as it was; Pin (to an MCU block's input pin) VDD while on, 0 while off, as an optocoupler's output gives it.
+
+See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microcontrollers.md#picosolenoid).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | Its terminal In, the signal of 0 to 24 V |
+| `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | Its terminal Minus, 0 V |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Type` | InputType | `InputType.Type3` |  | Type 1 (on from 15 V) or type 3 (on from 11 V) |
+| `R` | Real | `4700.0` | Ohm | Input resistance: 5 mA at 24 V (IEC 61131-2: 2 mA at least, on) |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real | V | The input's voltage |
+| `On` | Boolean |  | It reads on |
+
+### HighSideSwitch
+
+`Fabelica.Electronics.HighSideSwitch`: Digital output for 24 V, as a PLC's: a high-side switch that connects Out to Plus (+24 V) through Ron while Pin (an MCU block's output pin, in V) is above VDD/2. Off, its active clamp limits the voltage across it to VClamp, so that an inductive load's current dies out without a freewheeling diode, at Out L+ minus VClamp.
+
+See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microcontrollers.md#picosolenoid).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `Plus` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  |  | +24 V (L+) |
+| `Out` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  |  | Its output, to the load |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Ron` | Real | `0.2` | Ohm | Its resistance on |
+| `VClamp` | Real | `48.0` | V | Its clamp off: the voltage across it at most (at Out L+ minus 48 V, -24 V) |
+| `RClamp` | Real | `1.0` | Ohm | Its clamp's resistance |
+| `GOff` | Real | `1e-8` | S | Its leakage off |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `On` | Boolean |  | It is on |
+| `v` | Real | V | Voltage across it |
+| `I` | Real | A | Current out of Out |
+| `s` | Real |  | Its curve parameter: its current on, its voltage off |
+
+### Solenoid
+
+`Fabelica.Electronics.Solenoid`: Solenoid valve's coil, an inductive load on 24 V: R and L in series between p and n, RLoss across them; its armature pulls in (Open) once the current reaches IPullIn and drops out below IDropOut. Switched off, the coil's current needs a way: a freewheeling diode across it (slow, a few L/R), or an output's clamp (fast, at a high voltage).
+
+See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microcontrollers.md#picosolenoid).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | One end of its coil |
+| `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | The other end |
+| `Open` | Boolean output |  | Its valve open: the armature pulled in |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R` | Real | `100.0` | Ohm | Its resistance: 0.24 A and 5.8 W at 24 V |
+| `L` | Real | `0.2` | H | Its inductance |
+| `RLoss` | Real | `1e4` | Ohm | Across its coil: its eddy currents' losses |
+| `IPullIn` | Real | `0.15` | A | Current that pulls the armature in |
+| `IDropOut` | Real | `0.05` | A | Current below which it drops out |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `I` | Real | A | Current through its coil |
 
 ### PT1000
 
