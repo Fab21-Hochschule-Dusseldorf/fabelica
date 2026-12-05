@@ -1201,7 +1201,7 @@ const HELP: [string, [string, string][]][] = [
     ["Valve polygon", "a valve's Characteristic Polygon: its Kv in % of Kvs over the position by CharacteristicPoints's points, e.g. [0, 0; 50, 10; 100, 100]"],
     ["Pump drives", "PumpDrive, PumpDrivePulse: Dir backwards (switched only while it stands), Speed 0 its low speed LowSpeed; feedbacks IsRunning, AtFullSpeed, IsReverse"],
     ["Tank ports", "a tank's NumberOfPorts and PortHeights (m over its bottom, one each) in its properties: its ports on its wall at their heights; above the level a port only takes in. Fewer ports: the connections of those gone go"],
-    ["Live symbols", "Real time: the symbols show their state, as the icons' DynamicSelect says: a valve's opening, a pump running (green), a tank's level as a fill and in %, a transmitter's value; the circles of the fluid, heat and measuring ports left out, a signal's arrow stays"],
+    ["Live symbols", "Real time: the symbols show their state, as the icons' DynamicSelect says: a valve's opening, a pump running (a light grey, and Run as a word: ISA-101), a tank's level as a fill and in %, a transmitter's value; the circles of the fluid, heat and measuring ports left out, a signal's arrow stays"],
     ["⧉ plot window", "Real time: the plot in a window of its own, the diagram gets the room; closed, it is back"],
   ]],
   ["Hierarchy", [

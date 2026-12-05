@@ -4,7 +4,7 @@ In **Real time** the diagram is the operator's screen (try it on the example [Ta
 
 ## Watch the plant
 
-While the run goes, the symbols show what their icons say: a valve's opening, a pump running (green), a tank's level as a fill and in %, a transmitter's value. Connectors nothing is connected to are left out, and so are the circles of the fluid, heat and measuring ports: the lines meet the symbols, a signal's arrow stays.
+While the run goes, the symbols show what their icons say: a valve's opening, a pump running, a tank's level as a fill and in %, a transmitter's value. Their colors follow the high-performance HMI of ISA-101: a state in greys, running, open or on a light grey and stopped, closed or off a darker one, and the state as a word beside the symbol as well (Open/Closed, Run/Stop, On/Off; a part's parameter **ShowState** turns it off); what a vessel holds one muted blue whatever its medium; live values in dark blue; colour only for what is abnormal, a drive's discrepancy or a fault. The connections keep their domain's colour. The palette is in the library, `Fabelica/Resources/Palette/isa101.json`, with its light and dark values, for an HMI that reads the diagram. Connectors nothing is connected to are left out, and so are the circles of the fluid, heat and measuring ports: the lines meet the symbols, a signal's arrow stays.
 
 ## Open a faceplate
 

@@ -1,0 +1,90 @@
+{
+  "_note": "ISA-101 palette of the Fabelica library (fabelica#24). The symbols use the light values only; `symbols` lists the values they use and their roles, so a reader maps a value to its role and the role to its dark value. Colours outside it are kept on purpose: the connectors' domain colours and a light emitting diode's own colour.",
+  "roles": {
+    "display_background": "#E0E0E0",
+    "behind_tabs": "#C0C0C0",
+    "grouping_box": "#E8E8E8",
+    "separator": "#D8D8D8",
+    "process_line": "#A0A0A4",
+    "heading": "#3F3F3F",
+    "data_foreground": "#475CA7",
+    "state_indicator_bg": "#D4D4D4",
+    "eu_text": "#919191",
+    "normal_band": "#93C2E4",
+    "transition": "#93C2E4",
+    "state_off": "#808080",
+    "disabled": "#808080",
+    "state_on": "#F0F0F0",
+    "on": "#FFFFFF",
+    "frame": "#000000",
+    "font_default": "#000000",
+    "urgent_alarm": "#E21F28",
+    "high_alarm": "#EC8629",
+    "medium_alarm": "#F5E11B",
+    "low_alarm": "#916AAD",
+    "setpoint_cyan": "#0E9BAA",
+    "good_green": "#2E9E4F",
+    "non_operating": "#C8C8C8"
+  },
+  "dark": {
+    "display_background": "#1A1A1F",
+    "behind_tabs": "#0F1318",
+    "grouping_box": "#25252B",
+    "separator": "#2E2E36",
+    "process_line": "#5A5A66",
+    "heading": "#ECECEC",
+    "data_foreground": "#4DA3FF",
+    "setpoint_cyan": "#22D3EE",
+    "good_green": "#2ECC71",
+    "state_indicator_bg": "#2E2E36",
+    "eu_text": "#A8A8A8",
+    "normal_band": "#22406A",
+    "non_operating": "#17171C",
+    "transition": "#3A6EA5",
+    "state_off": "#48484A",
+    "disabled": "#48484A",
+    "state_on": "#E5E5EA",
+    "on": "#25252B",
+    "frame": "#3A3A42",
+    "font_default": "#ECECEC",
+    "urgent_alarm": "#E63946",
+    "high_alarm": "#FF9F0A",
+    "medium_alarm": "#FFC107",
+    "low_alarm": "#BF5AF2"
+  },
+  "alarm_priority": {
+    "urgent": {
+      "level": 1,
+      "bg": "urgent_alarm",
+      "fg": "#FFFFFF"
+    },
+    "high": {
+      "level": 2,
+      "bg": "high_alarm",
+      "fg": "#FFFFFF"
+    },
+    "medium": {
+      "level": 3,
+      "bg": "medium_alarm",
+      "fg": "#3F3F3F"
+    },
+    "low": {
+      "level": 4,
+      "bg": "low_alarm",
+      "fg": "#FFFFFF"
+    }
+  },
+  "symbols": {
+    "#3F3F46": "heading",
+    "#FFFFFF": "on",
+    "#F0F0F0": "state_on",
+    "#808080": "state_off",
+    "#93C2E4": "normal_band",
+    "#475CA7": "data_foreground",
+    "#0E9BAA": "setpoint_cyan",
+    "#919191": "eu_text",
+    "#EC8629": "high_alarm",
+    "#A0A0A4": "process_line",
+    "#E8E8E8": "grouping_box"
+  }
+}

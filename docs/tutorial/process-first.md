@@ -24,7 +24,7 @@ Switch to **Simulate** at the top and click **Run**. The model runs its whole ex
 
 ![Real time: the diagram with live values, the valves and the pump green while open and running, the tank's water at 42 %](../img/process-first/04-realtime.png)
 
-Switch to **Real time**, set **Pacing** to 10× and click **Run**. Now the plant runs paced, ten simulated seconds per second, and the diagram is alive: the tank's water rises, the valves show their opening and turn green while open, the pump turns green while it runs, the indicator shows the level in metres. The plot above follows along.
+Switch to **Real time**, set **Pacing** to 10× and click **Run**. Now the plant runs paced, ten simulated seconds per second, and the diagram is alive: the tank's water rises, the valves show their opening and the word Open, the pump says Run, the indicator shows the level in metres. Running, open or on is a light grey, stopped, closed or off a darker one, after ISA-101 (see [Operate a plant by hand](../how-to/operate-by-hand.md)). The plot above follows along.
 
 ## Operate it by hand
 

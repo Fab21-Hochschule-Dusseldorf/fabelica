@@ -9,6 +9,41 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "package.mo"
 C = "{63, 63, 70}"; W = "{255, 255, 255}"; G = "{134, 239, 172}"; Y = "{253, 230, 138}"; BLUE = "{37, 99, 235}"; FLUID = "{168, 123, 0}"
 FLUID_LINE = 0.45  # (as thick as a fluid connection, 3 px)
 WATER_L = "{147, 197, 253}"; WATER = "{191, 219, 254}"; RED = "{220, 38, 38}"; DARKBLUE = "{30, 64, 175}"; ORANGE = "{251, 146, 60}"; DIRT = "{180, 83, 9}"
+# ---- ISA-101 (#24): the symbols' colors as roles of a high-performance HMI's palette. A Modelica icon
+# holds fixed RGB values, no roles: the symbols use the light values only, and a reader (fabelica, an
+# HMI) maps each value to its role and that role's dark value (Resources/Palette/isa101.json, written
+# below, with the values the symbols use). Colour only for what is abnormal; states in greys, and as a
+# word. Connectors keep their domain's color.
+ISA = {
+    "light": {"display_background": "#E0E0E0", "behind_tabs": "#C0C0C0", "grouping_box": "#E8E8E8", "separator": "#D8D8D8", "process_line": "#A0A0A4", "heading": "#3F3F3F",
+              "data_foreground": "#475CA7", "state_indicator_bg": "#D4D4D4", "eu_text": "#919191", "normal_band": "#93C2E4", "transition": "#93C2E4", "state_off": "#808080",
+              "disabled": "#808080", "state_on": "#F0F0F0", "on": "#FFFFFF", "frame": "#000000", "font_default": "#000000", "urgent_alarm": "#E21F28", "high_alarm": "#EC8629",
+              "medium_alarm": "#F5E11B", "low_alarm": "#916AAD", "setpoint_cyan": "#0E9BAA", "good_green": "#2E9E4F", "non_operating": "#C8C8C8"},
+    "dark": {"display_background": "#1A1A1F", "behind_tabs": "#0F1318", "grouping_box": "#25252B", "separator": "#2E2E36", "process_line": "#5A5A66", "heading": "#ECECEC",
+             "data_foreground": "#4DA3FF", "setpoint_cyan": "#22D3EE", "good_green": "#2ECC71", "state_indicator_bg": "#2E2E36", "eu_text": "#A8A8A8", "normal_band": "#22406A",
+             "non_operating": "#17171C", "transition": "#3A6EA5", "state_off": "#48484A", "disabled": "#48484A", "state_on": "#E5E5EA", "on": "#25252B", "frame": "#3A3A42",
+             "font_default": "#ECECEC", "urgent_alarm": "#E63946", "high_alarm": "#FF9F0A", "medium_alarm": "#FFC107", "low_alarm": "#BF5AF2"},
+    "alarm_priority": {"urgent": {"level": 1, "bg": "urgent_alarm", "fg": "#FFFFFF"}, "high": {"level": 2, "bg": "high_alarm", "fg": "#FFFFFF"},
+                       "medium": {"level": 3, "bg": "medium_alarm", "fg": "#3F3F3F"}, "low": {"level": 4, "bg": "low_alarm", "fg": "#FFFFFF"}},
+}
+def isa(role):
+    h = ISA["light"][role]; return "{%d, %d, %d}" % tuple(int(h[k:k + 2], 16) for k in (1, 3, 5))
+# (the values the symbols use, and their roles: `transition` shares normal_band's light value, so the
+# symbols use normal_band only; the lines' near-black {63, 63, 70}, drawn for white paper, is heading)
+ON, OFF = isa("state_on"), isa("state_off")   # a state: open, running, on, active; and closed, stopped, off
+CONTENT = isa("normal_band")                  # what a vessel holds, one muted fill whatever its medium
+VALUE, SETPOINT, EU = isa("data_foreground"), isa("setpoint_cyan"), isa("eu_text")
+ABNORMAL = isa("high_alarm")                  # a drive's discrepancy, a fault
+NEUTRAL = isa("process_line")                 # a deposit, a layer that is no state
+STEEL = isa("grouping_box")                   # a wall, an insulation: a body, no state
+def hexof(rgb): return "#%02X%02X%02X" % tuple(int(v) for v in rgb.strip("{}").split(","))
+def palette_json():
+    """Resources/Palette/isa101.json: the roles, light and dark, and the values the symbols use with
+    their roles, so a reader maps a symbol's color to its role (and so to the dark value)."""
+    used = {"{63, 63, 70}": "heading", "{255, 255, 255}": "on", ON: "state_on", OFF: "state_off", CONTENT: "normal_band", VALUE: "data_foreground",
+            SETPOINT: "setpoint_cyan", EU: "eu_text", ABNORMAL: "high_alarm", NEUTRAL: "process_line", STEEL: "grouping_box"}
+    return {"_note": "ISA-101 palette of the Fabelica library (fabelica#24). The symbols use the light values only; `symbols` lists the values they use and their roles, so a reader maps a value to its role and the role to its dark value. Colours outside it are kept on purpose: the connectors' domain colours and a light emitting diode's own colour.",
+            "roles": ISA["light"], "dark": ISA["dark"], "alarm_priority": ISA["alarm_priority"], "symbols": {hexof(k): v for k, v in used.items()}}
 def fmt(v):
     v = round(v, 1); return str(int(v)) if v == int(v) else str(v)
 def pts(ps): return "{" + ", ".join("{%s, %s}" % (fmt(x), fmt(y)) for x, y in ps) + "}"
@@ -29,6 +64,10 @@ def ell(ext, fill=W, line=C):
 def rect(ext, fill=W, line=C, pat="Solid"):
     return "Rectangle(extent = %s, lineColor = %s, fillColor = %s, fillPattern = FillPattern.%s)" % (ext, line, fill, pat)
 def dynfill(cond): return "DynamicSelect(%s, %s)" % (W, cond)
+def state(cond, _white=W):
+    """A fill by a state (ISA-101): white in the design, then the palette's on or off grey. (Its white
+    taken now: W is a medium's name further down.)"""
+    return "DynamicSelect(%s, if %s then %s else %s)" % (_white, cond, ON, OFF)
 def vis(g, v):
     """A graphic shown as the part's parameters say: visible = DynamicSelect(static, expression)."""
     return g[:-1] + ", " + v + ")"
@@ -39,7 +78,7 @@ def half_ellipse(cx, cy, rx, ry, left, n=13):
     return [(cx + rx * math.cos(a0 + math.pi * k / (n - 1)), cy + ry * math.sin(a0 + math.pi * k / (n - 1))) for k in range(n)]
 bowL = [(-80, 40), (0, 0), (-80, -40), (-80, 40)]; bowR = [(80, 40), (0, 0), (80, -40), (80, 40)]
 stubs = [line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)])]
-OPEN = dynfill("if Position > 1 then %s else %s" % (G, W))
+OPEN = state("Position > 1")
 PCT = 'String(Position, format = ".0f") + " %"'
 
 # ---- the parts ------------------------------------------------------------------------------
@@ -113,7 +152,7 @@ parts["Net"] = ('"Net parametrization and the net\'s boundaries"', [
       %s;
     end FlowBoundary;
 ''' % icon(poly([(-80, 25), (20, 25), (20, 50), (80, 0), (20, -50), (20, -25), (-80, -25), (-80, 25)]), text("{{-70, 18}, {15, -18}}", "F"), line([(80, 0), (100, 0)]),
-           text("{{-100, -55}, {100, -90}}", None, BLUE, 'String(MassFlow, format = ".2f") + " kg/s"'), name("{{-150, 100}, {150, 60}}")),
+           text("{{-100, -55}, {100, -90}}", None, VALUE, 'String(MassFlow, format = ".2f") + " kg/s"'), name("{{-150, 100}, {150, 60}}")),
 ])
 
 # Fittings ---------------------------------------------------------------------------------------
@@ -128,7 +167,7 @@ parts["Fittings"] = ('"Pipes, junctions, orifices, filters"', [
       connect(pipe.port_b, B);
       %s;
     end Pipe;
-''' % icon(line([(-100, 0), (100, 0)], color=FLUID, thick=FLUID_LINE), line([(-100, 12), (-100, -12)]), line([(100, 12), (100, -12)]), text("{{-100, -15}, {100, -50}}", None, BLUE, 'String(m_flow, format = ".2f") + " kg/s"'), name("{{-150, 50}, {150, 15}}")),
+''' % icon(line([(-100, 0), (100, 0)], color=FLUID, thick=FLUID_LINE), line([(-100, 12), (-100, -12)]), line([(100, 12), (100, -12)]), text("{{-100, -15}, {100, -50}}", None, VALUE, 'String(m_flow, format = ".2f") + " kg/s"'), name("{{-150, 50}, {150, 15}}")),
 '''    model LongPipe "Long pipe that holds its liquid (not a gas or steam: its mass is taken at TemperatureStart and the medium's default pressure): a change of temperature at its inlet reaches its outlet after the transport time, the liquid's mass over the mass flow, and the liquid loses UAPerMetre*Length*(T - TAmbient) to the surroundings on its way; its pressure loss a Pipe's. Its water in Cells ideally mixed cells in a row, upwind either way: a sharp change at the inlet arrives spread over 2.6/sqrt(Cells) of the transport time (10 to 90 %), its middle on time; the temperatures along it in TP"
 ''' + MEDIUM + par("Real", "Length", "100", "m", "Length") + par("Real", "Diameter", "100", "mm", "Inner diameter") + par("Real", "Roughness", "0.05", "mm", "Wall roughness")
 + par("Real", "UAPerMetre", "0.36", "W/(m.K)", "Heat loss coefficient per metre to the surroundings, in W/(m.K): an insulation's 2*pi*lambda/ln(Do/D), lambda its conductivity, Do its outer diameter (50 mm of mineral wool, 0.04 W/(m.K), on a pipe of 100 mm: 0.36 W/(m.K)); 0: none")
@@ -162,9 +201,9 @@ parts["Fittings"] = ('"Pipes, junctions, orifices, filters"', [
       Loss = -sum(water.Q_flow)/1000;
       %s;
     end LongPipe;
-''' % icon(rect("{{-90, 26}, {90, -26}}", fill=Y), *[line([(x, 12), (x + 12, 26)]) for x in range(-90, 79, 12)], *[line([(x, -26), (x + 12, -12)]) for x in range(-90, 79, 12)],
+''' % icon(rect("{{-90, 26}, {90, -26}}", fill=STEEL), *[line([(x, 12), (x + 12, 26)]) for x in range(-90, 79, 12)], *[line([(x, -26), (x + 12, -12)]) for x in range(-90, 79, 12)],
            rect("{{-90, 12}, {90, -12}}"), line([(-100, 0), (100, 0)], color=FLUID, thick=FLUID_LINE),
-           text("{{-100, 60}, {30, 32}}", None, BLUE, 'if TransportTime < TransportTimeMax then "τ = " + String(TransportTime, format = ".0f") + " s" else "no flow"'), name("{{-150, 72}, {150, 36}}")),
+           text("{{-100, 60}, {30, 32}}", None, VALUE, 'if TransportTime < TransportTimeMax then "τ = " + String(TransportTime, format = ".0f") + " s" else "no flow"'), name("{{-150, 72}, {150, 36}}")),
 '''    model Joint "Junction of three branches: ideally mixed, no volume"
 ''' + MEDIUM + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}") + port("C", "{{-10, -110}, {10, -90}}") + '''    equation
       connect(A, B);
@@ -232,9 +271,9 @@ parts["Fittings"] = ('"Pipes, junctions, orifices, filters"', [
       %s;
     end Filter;
 ''' % (KV, icon(rect("{{-70, 50}, {70, -50}}"), line([(-100, 0), (-70, 0)]), line([(70, 0), (100, 0)]),
-                "Rectangle(extent = DynamicSelect({{-6, 48}, {0, -48}}, {{-6 - 60*Clogging, 48}, {0, -48}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)" % (DIRT, DIRT),
+                "Rectangle(extent = DynamicSelect({{-6, 48}, {0, -48}}, {{-6 - 60*Clogging, 48}, {0, -48}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)" % (NEUTRAL, NEUTRAL),
                 "Line(points = %s, color = %s, thickness = 0.5, pattern = LinePattern.Dash)" % (pts([(0, 50), (0, -50)]), C),
-                text("{{14, -54}, {100, -84}}", None, BLUE, 'String(dP, format = ".2f") + " bar"'), name("{{-150, 125}, {150, 85}}"))),
+                text("{{14, -54}, {100, -84}}", None, VALUE, 'String(dP, format = ".2f") + " bar"'), name("{{-150, 125}, {150, 85}}"))),
 ])
 
 # Valves -----------------------------------------------------------------------------------------
@@ -254,12 +293,12 @@ def valve(cls, desc, ic, angle=False):
       %s;
     end %s;
 ''' % (KV, ic, cls))
-pos_text = text("{{-100, -45}, {100, -78}}", None, BLUE, PCT)
+pos_text = text("{{-100, -45}, {100, -78}}", None, VALUE, PCT)
 parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
     'type ValveCharacteristic = enumeration(Linear "Linear", Quadratic "Quadratic", EqualPercentage "Equal percentage (rangeability 50)", Polygon "Polygon (CharacteristicPoints)") "Valve characteristic";\n',
     valve("Valve", "Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed", icon(poly(bowL, fill=OPEN), poly(bowR, fill=OPEN), *stubs, line([(0, 0), (0, 70)]), pos_text, name("{{-150, -92}, {150, -130}}"))),
     valve("ControlValve", "Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed", icon(poly(bowL, fill=OPEN), poly(bowR, fill=OPEN), *stubs, line([(0, 0), (0, 40)]), poly(dome(0, 40, 30, 25)), pos_text, name("{{-150, -92}, {150, -130}}"))),
-    valve("AngleValve", "Angle valve: flow by its Kvs, characteristic and position; Kv0 when closed; B below", icon(poly([(-80, 40), (0, 0), (-80, -40), (-80, 40)], fill=OPEN), poly([(-40, -80), (0, 0), (40, -80), (-40, -80)], fill=OPEN), line([(-100, 0), (-80, 0)]), line([(0, -80), (0, -100)]), line([(0, 0), (0, 70)]), text("{{0, 50}, {100, 15}}", None, BLUE, PCT), name("{{-150, -92}, {150, -130}}")), angle=True),
+    valve("AngleValve", "Angle valve: flow by its Kvs, characteristic and position; Kv0 when closed; B below", icon(poly([(-80, 40), (0, 0), (-80, -40), (-80, 40)], fill=OPEN), poly([(-40, -80), (0, 0), (40, -80), (-40, -80)], fill=OPEN), line([(-100, 0), (-80, 0)]), line([(0, -80), (0, -100)]), line([(0, 0), (0, 70)]), text("{{0, 50}, {100, 15}}", None, VALUE, PCT), name("{{-150, -92}, {150, -130}}")), angle=True),
 '''    model StopValve "Check valve: open for flow from A to B, closed against it (Kv0)"
 ''' + MEDIUM + par("Real", "Kvs", "10.0", "m3/h", "Flow coefficient kVS, open") + par("Real", "Kv0", "0.000001", "m3/h", "Flow coefficient kV0, against the flow") + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
     protected
@@ -297,7 +336,7 @@ parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
       connect(toB.port_b, B);
       %s;
     end ThreeWayValve;
-''' % (KV, KV, icon(poly(bowL, fill=W), poly(bowR, fill=OPEN), poly([(-40, -80), (0, 0), (40, -80), (-40, -80)], fill=dynfill("if Position < 99 then %s else %s" % (G, W))), *stubs, line([(0, -80), (0, -100)]), line([(0, 0), (0, 70)]), text("{{10, 60}, {100, 25}}", None, BLUE, PCT), name("{{-150, -92}, {150, -130}}"))),
+''' % (KV, KV, icon(poly(bowL, fill=W), poly(bowR, fill=OPEN), poly([(-40, -80), (0, 0), (40, -80), (-40, -80)], fill=state("Position < 99")), *stubs, line([(0, -80), (0, -100)]), line([(0, 0), (0, 70)]), text("{{10, 60}, {100, 25}}", None, VALUE, PCT), name("{{-150, -92}, {150, -130}}"))),
 # (the self-acting valves: their opening an algebraic function of the pressure they feel, through
 # Internal.ramp's rounded corners; a latch with a hysteresis would switch the very pressure it
 # switches on, and its events would follow each other without end)
@@ -317,8 +356,8 @@ parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
       connect(resistance.port_b, B);
       %s;
     end CheckValve;
-''' % (KV, icon(poly(bowL, fill=dynfill("if IsOpen then %s else %s" % (G, W))), poly(bowR, fill=C), *stubs, line([(0, 0), (0, 22), (-15, 31), (15, 45), (-15, 59), (15, 73), (0, 82)]),
-                text("{{-100, -45}, {100, -78}}", None, BLUE, 'String(m_flow, format = ".2f") + " kg/s"'), name("{{-150, -92}, {150, -130}}"))),
+''' % (KV, icon(poly(bowL, fill=state("IsOpen")), poly(bowR, fill=C), *stubs, line([(0, 0), (0, 22), (-15, 31), (15, 45), (-15, 59), (15, 73), (0, 82)]),
+                text("{{-100, -45}, {100, -78}}", None, VALUE, 'String(m_flow, format = ".2f") + " kg/s"'), name("{{-150, -92}, {150, -130}}"))),
 '''    model PressureReducer "Pressure reducing valve, self-acting: holds the pressure at its outlet B (absolute) at SetPressure by its own opening, a spring against the outlet's pressure; no drive, no signal needed. Closed at SetPressure and above, fully open at SetPressure - ProportionalBand and below, in proportion between: the more is drawn, the further the outlet falls below SetPressure, within the band; its Kvs limits what it passes. SetPressure: a signal, or, open, its value in the properties; PressureOut: its gauge. Closed, it leaks Kv0: with nothing drawn behind it, the outlet rises towards the inlet's pressure as far as that leak outweighs what is drawn"
 ''' + MEDIUM + par("Real", "Kvs", "10.0", "m3/h", "Flow coefficient kVS, fully open") + par("Real", "Kv0", "0.00000001", "m3/h", "Flow coefficient kV0, closed (its leakage): less than what its consumers leak, closed, or the outlet creeps up")
 + par("Real", "ProportionalBand", "0.5", "bar", "Fully open this far below SetPressure (0.001 bar at least): the outlet's fall from no flow to its full opening")
@@ -334,9 +373,9 @@ parts["Valves"] = ('"Valves; their drives: Automation.Drives"', [
       connect(resistance.port_b, B);
       %s;
     end PressureReducer;
-''' % (KV, icon(poly(bowL, fill=dynfill("if Opening > 1 then %s else %s" % (G, W))), poly(bowR, fill=dynfill("if Opening > 1 then %s else %s" % (G, W))), *stubs, line([(0, 0), (0, 36)]),
+''' % (KV, icon(poly(bowL, fill=state("Opening > 1")), poly(bowR, fill=state("Opening > 1")), *stubs, line([(0, 0), (0, 36)]),
                 ell("{{-32, 52}, {32, 36}}"), line([(0, 52), (0, 55), (-9, 58), (9, 62), (-9, 66), (0, 69)]), line([(32, 44), (90, 44), (90, 0)]),
-                text("{{-100, -45}, {100, -78}}", None, BLUE, 'String(PressureOut, format = ".2f") + " bar"'), name("{{-150, -92}, {150, -130}}"))),
+                text("{{-100, -45}, {100, -78}}", None, VALUE, 'String(PressureOut, format = ".2f") + " bar"'), name("{{-150, -92}, {150, -130}}"))),
 ])
 
 # Pumps ------------------------------------------------------------------------------------------
@@ -352,8 +391,8 @@ parts["Pumps"] = ('"Pumps; their drives: Automation.Drives"', [
       connect(curve.port_b, B);
       %s;
     end Pump;
-''' % icon(ell("{{-80, 80}, {80, -80}}", fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), line([(0, 80), (80, 0), (0, -80)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
-           text("{{-100, -85}, {100, -113}}", None, BLUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -127}, {150, -165}}")),
+''' % icon(ell("{{-80, 80}, {80, -80}}", fill=state("abs(Speed) > 1")), line([(0, 80), (80, 0), (0, -80)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
+           text("{{-100, -85}, {100, -113}}", None, VALUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -127}, {150, -165}}")),
 '''    model DisplacementPump "Positive displacement pump (gear, piston, diaphragm, hose): its flow follows its speed, forwards (A to B) and with a negative Speed backwards; the pressure it works against takes its share (its slip), at StallPressure all of full speed's flow. A metering pump, a laboratory rig's gear pump"
 ''' + MEDIUM + par("Real", "NominalMassFlow", "1.0", "kg/s", "Mass flow at Speed 100 %, against no pressure") + par("Real", "StallPressure", "10.0", "bar", "Pressure rise that takes all of the flow at Speed 100 %: its slip grows with the pressure, linearly; above 0") + rin("Speed", "{{-10, 90}, {10, 110}}", "%", "Speed -100..100 %: forwards above 0, backwards below", start="0", rot=-90) + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Real m_flow(unit = "kg/s") = A.m_flow "Mass flow from A to B";
       Real dP(unit = "bar") = (B.p - A.p)/1e5 "Pressure rise";
@@ -365,8 +404,8 @@ parts["Pumps"] = ('"Pumps; their drives: Automation.Drives"', [
       connect(curve.port_b, B);
       %s;
     end DisplacementPump;
-''' % icon(ell("{{-80, 80}, {80, -80}}", fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), ell("{{-56, 28}, {0, -28}}"), ell("{{0, 28}, {56, -28}}"), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
-           text("{{-100, -85}, {100, -113}}", None, BLUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -127}, {150, -165}}")),
+''' % icon(ell("{{-80, 80}, {80, -80}}", fill=state("abs(Speed) > 1")), ell("{{-56, 28}, {0, -28}}"), ell("{{0, 28}, {56, -28}}"), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
+           text("{{-100, -85}, {100, -113}}", None, VALUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -127}, {150, -165}}")),
 ])
 
 # Tanks ------------------------------------------------------------------------------------------
@@ -428,13 +467,13 @@ parts["Vessels"] = ('"Tanks and drums, and what a tank carries: jackets and an a
       spill.opening = if Closed then 1e-9 else max(1e-6, min(1, (level - heights[NumberOfPorts + 1])/(0.01*Height)));
       %s;
     end StorageTank;
-''' % icon(vis(rect("DynamicSelect({{-80, -90}, {80, -30}}, {{-80, -90}, {80, -90 + 180*min(1, max(0, level/Height))}})", fill=WATER, line=WATER_L), STAND),
+''' % icon(vis(rect("DynamicSelect({{-80, -90}, {80, -30}}, {{-80, -90}, {80, -90 + 180*min(1, max(0, level/Height))}})", fill=CONTENT, line=CONTENT), STAND),
            vis(line([(-80, 100), (-80, -90), (80, -90), (80, 100)], thick="0.3"), STAND), vis(line([(-80, 100), (80, 100)], thick="0.3"), 'visible = DynamicSelect(false, Closed and Position == TankPosition.Vertically)'),
-           vis(rect("DynamicSelect({{-75, -55}, {75, 0}}, {{-75, -55}, {75, -55 + 110*min(1, max(0, level/Height))}})", fill=WATER, line=WATER_L), LIE),
+           vis(rect("DynamicSelect({{-75, -55}, {75, 0}}, {{-75, -55}, {75, -55 + 110*min(1, max(0, level/Height))}})", fill=CONTENT, line=CONTENT), LIE),
            vis(line([(-75, 55), (75, 55)], thick="0.3"), LIE), vis(line([(-75, -55), (75, -55)], thick="0.3"), LIE),
            vis(line(half_ellipse(-75, 0, 20, 55, left=True), thick="0.3"), LIE), vis(line(half_ellipse(75, 0, 20, 55, left=False), thick="0.3"), LIE),
-           text("{{-80, 20}, {80, -20}}", None, DARKBLUE, 'String(100*level/Height, format = ".0f") + " %"'),
-           vis(text("{{-80, 92}, {80, 62}}", None, DARKBLUE, 'String(p_gas, format = ".2f") + " bar"'), 'visible = DynamicSelect(false, Closed)'), name("{{-150, 150}, {150, 110}}")),
+           text("{{-80, 20}, {80, -20}}", None, VALUE, 'String(100*level/Height, format = ".0f") + " %"'),
+           vis(text("{{-80, 92}, {80, 62}}", None, VALUE, 'String(p_gas, format = ".2f") + " bar"'), 'visible = DynamicSelect(false, Closed)'), name("{{-150, 150}, {150, 110}}")),
 '''    model SteamDrum "Boiler drum for water and steam: closed, water and steam in equilibrium, level and pressure from mass and energy; N[1] the feed water at its bottom, N[2] the steam at its top; heat Q in kW (Modelica.Fluid DrumBoiler's evaporator)"
       replaceable package Medium = Modelica.Media.Water.StandardWater constrainedby Modelica.Media.Interfaces.PartialTwoPhaseMedium "Two-phase medium (set by the net's NetMedium)";
 ''' + par("Real", "Volume", "1.0", "m3", "Volume V") + par("Real", "ShellLength", "1.0", "m", "Height") + par("Real", "LevelStart", "50", "%", "Initial level, of the volume") + par("Real", "PressureStart", "1.0", "bar", "Initial pressure")
@@ -462,9 +501,9 @@ parts["Vessels"] = ('"Tanks and drums, and what a tank carries: jackets and an a
       M.H = ShellLength;
       %s;
     end SteamDrum;
-''' % icon(rect("DynamicSelect({{-80, -80}, {80, -10}}, {{-80, -80}, {80, -80 + 140*min(1, max(0, level/ShellLength))}})", fill=WATER, line=WATER_L),
+''' % icon(rect("DynamicSelect({{-80, -80}, {80, -10}}, {{-80, -80}, {80, -80 + 140*min(1, max(0, level/ShellLength))}})", fill=CONTENT, line=CONTENT),
            rect("{{-80, 60}, {80, -80}}", pat="None"), poly(dome(0, 60, 25, 20)), line([(0, 80), (0, 95)]),
-           text("{{-80, 45}, {80, 15}}", None, DARKBLUE, 'String(p, format = ".1f") + " bar"'), name()),
+           text("{{-80, 45}, {80, 15}}", None, VALUE, 'String(p, format = ".1f") + " bar"'), name()),
 ])
 
 # Measurements -----------------------------------------------------------------------------------
@@ -487,7 +526,7 @@ def chain(kind, f, last):
     return "".join("if Unit == %sUnit.%s then %s else" % (kind, l, f(l, t, e)) + (" " if k < len(UNITS[kind]) - 1 else "") for k, (l, t, e) in enumerate(UNITS[kind])) + " " + last
 def bubble(letters, shown):
     """An instrument's bubble (ISA-5.1, DIN EN 62424): its letters above the line, its value below it."""
-    return icon(ell("{{-55, 55}, {55, -55}}"), line([(-55, 0), (55, 0)]), text("{{-45, 42}, {45, 10}}", letters), text("{{-50, -8}, {50, -30}}", None, BLUE, shown), name())
+    return icon(ell("{{-55, 55}, {55, -55}}"), line([(-55, 0), (55, 0)]), text("{{-45, 42}, {45, 10}}", letters), text("{{-50, -8}, {50, -30}}", None, VALUE, shown), name())
 def indicator(cls, ica, what, kind, field):
     unit = UNITS[kind][0][0]
     value = chain(kind, lambda l, t, e: "(%s)" % e.replace("@", "Measure.%s" % field), "Measure.%s" % field)
@@ -588,7 +627,7 @@ parts["HeatExchangers"] = ('"Heat exchangers and heaters"', [
            line([(-80, -40), (80, -40)]),
            vis(poly([(-58, -32), (-74, -40), (-58, -48), (-58, -32)], fill=C), 'visible = DynamicSelect(true, Arrangement == FlowArrangement.CounterFlow)'),
            vis(poly([(58, -32), (74, -40), (58, -48), (58, -32)], fill=C), 'visible = DynamicSelect(false, Arrangement == FlowArrangement.ParallelFlow)'),
-           text("{{-100, -70}, {100, -105}}", None, BLUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, 115}, {150, 75}}")),
+           text("{{-100, -70}, {100, -105}}", None, VALUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, 115}, {150, 75}}")),
 '''    model HeatExchanger "Heat exchanger: product side P1 to P2, service side S1 to S2, heat flow K times Area times their temperature difference; two ideally mixed volumes"
       replaceable package Medium_1 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the product side (set by its net)";
       replaceable package Medium_2 = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium of the service side (set by its net)";
@@ -617,11 +656,11 @@ parts["HeatExchangers"] = ('"Heat exchangers and heaters"', [
       %s;
     end HeatExchanger;
 ''' % icon(ell("{{-75, 75}, {75, -75}}"), line([(-100, 40), (-55, 40), (-35, -35), (-10, 40), (15, -35), (40, 40), (55, 40), (100, 40)]), line([(-100, -40), (-66, -40)]), line([(66, -40), (100, -40)]),
-           text("{{-100, -80}, {100, -115}}", None, BLUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, 125}, {150, 85}}")),
+           text("{{-100, -80}, {100, -115}}", None, VALUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, 125}, {150, 85}}")),
 heated_line("ElectricHeater", "Electric heater in a line: its power Power in kW all into the medium (negative: cooling); an ideally mixed volume", MEDIUM, "360",
             rin("Power", "{{-10, 90}, {10, 110}}", "kW", "Electric power in kW", start="0", rot=-90), "Power",
-            icon(rect("{{-90, 50}, {90, -50}}"), line([(-70, 0), (-50, 35), (-20, -35), (10, 35), (40, -35), (70, 0)], color="DynamicSelect(%s, if Power > 0.001 then %s else {148, 163, 184})" % (RED, RED)), line([(-100, 0), (-90, 0)]), line([(90, 0), (100, 0)]),
-                 text("{{-100, -60}, {100, -95}}", None, BLUE, 'String(Power, format = ".1f") + " kW"'), name("{{-150, 140}, {150, 100}}"))),
+            icon(rect("{{-90, 50}, {90, -50}}"), line([(-70, 0), (-50, 35), (-20, -35), (10, 35), (40, -35), (70, 0)], color="DynamicSelect(%s, if Power > 0.001 then %s else %s)" % (C, C, OFF)), line([(-100, 0), (-90, 0)]), line([(90, 0), (100, 0)]),
+                 text("{{-100, -60}, {100, -95}}", None, VALUE, 'String(Power, format = ".1f") + " kW"'), name("{{-150, 140}, {150, 100}}"))),
 ])
 
 # Thermal ----------------------------------------------------------------------------------------
@@ -631,10 +670,10 @@ heated_line("ElectricHeater", "Electric heater in a line: its power Power in kW 
 # a state to a plant's temperature takes the plant's start value away, a reinit at the start does
 # not run; and a value taken at initial() is taken again when a run goes on from a snapshot, which
 # restores only the states)
-STEEL = "{228, 228, 231}"; HOT = "{252, 165, 165}"
-def up_arrow(x, y0, y1, color=RED):
+HOT = "{252, 165, 165}"
+def up_arrow(x, y0, y1, color=C):
     return [line([(x, y0), (x, y1 - 12)], color=color, thick="0.5"), poly([(x, y1), (x - 7, y1 - 14), (x + 7, y1 - 14), (x, y1)], fill=color, line=color)]
-def down_arrow(x, y0, y1, color=RED):
+def down_arrow(x, y0, y1, color=C):
     return [line([(x, y0), (x, y1 + 12)], color=color, thick="0.5"), poly([(x, y1), (x - 7, y1 + 14), (x + 7, y1 + 14), (x, y1)], fill=color, line=color)]
 M_TOP = '''      Interfaces.MeasureIn M "%s" annotation(Placement(transformation(origin = {-40, 100}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
 '''
@@ -652,9 +691,9 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       Q = Q_In - Loss;
       %s;
     end HeatLoss;
-''' % icon(rect("{{-80, 48}, {80, 40}}", fill=C), rect("{{-80, 40}, {80, 12}}", fill=Y), line([(-80 + 10 * k, 40 if k % 2 else 12) for k in range(17)]),
+''' % icon(rect("{{-80, 48}, {80, 40}}", fill=C), rect("{{-80, 40}, {80, 12}}", fill=STEEL), line([(-80 + 10 * k, 40 if k % 2 else 12) for k in range(17)]),
            *[g for x in (-50, 0, 50) for g in down_arrow(x, 6, -40)],
-           text("{{-100, -45}, {100, -75}}", None, BLUE, 'String(Loss, format = ".2f") + " kW"'), name("{{-150, -80}, {150, -115}}")),
+           text("{{-100, -45}, {100, -75}}", None, VALUE, 'String(Loss, format = ".2f") + " kW"'), name("{{-150, -80}, {150, -115}}")),
 '''    model WallCapacity "Heat capacity of a vessel's wall between a jacket and the contents: the wall takes Q_In (a jacket's heat, a HeatLoss's) and gives UA_inner*(T - T contents) to the contents (Q, to the tank's Q), so the heat reaches them later: Mass*cp*dT/dt = Q_In - Q. It starts at TemperatureStart: set it as the tank's. MW is the contents' measuring point (M) with the wall's temperature, for a jacket's or a HeatLoss's M"
 ''' + par("Real", "Mass", "200", "kg", "Mass of the wall (with a jacket: of the wall between it and the contents)") + par("Real", "cp", "0.5", "kJ/(kg.K)", "Specific heat capacity of the wall (steel 0.5, glass 0.8)")
 + par("Real", "UA_inner", "1000", "W/K", "Heat transfer coefficient times area from the wall to the contents, in W/K")
@@ -677,7 +716,7 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       %s;
     end WallCapacity;
 ''' % icon(rect("{{-80, 22}, {80, -22}}", fill=STEEL), *[line([(x, -22), (x + 20, 22)]) for x in range(-80, 61, 20)],
-           *up_arrow(0, -80, -24), *up_arrow(0, 26, 72), text("{{8, 62}, {100, 32}}", None, BLUE, 'String(T, format = ".1f") + " °C"'), name("{{-100, 62}, {-8, 32}}")),
+           *up_arrow(0, -80, -24), *up_arrow(0, 26, 72), text("{{8, 62}, {100, 32}}", None, VALUE, 'String(T, format = ".1f") + " °C"'), name("{{-100, 62}, {-8, 32}}")),
 '''    model Radiator "Radiator in a water line, A to B (Kvs): its water in Cells ideally mixed cells in a row, upwind either way; each gives the room Qn/Cells*(dT/dTr)^n, EN 442's law on its own excess dT over the room (TRoom; below it, it takes heat from the room). dTr such that it gives Qn at 75/65/20 degC at its nominal flow, Qn over 10 K (as Cells grows, 49.8 K, EN 442's logarithmic mean); Q in kW to a room's Q. Its heat follows its water, with the flow either way or none"
 ''' + MEDIUM + par("Real", "Qn", "2.0", "kW", "Nominal heat output, at 75/65/20 degC (supply, return, room: EN 442)") + par("Real", "n", "1.3", "", "Radiator exponent (EN 442): panel radiators 1.25 to 1.35, convectors up to 1.5")
 + par("Integer", "Cells", "4", "", "Number of cells along it (3 to 5)") + par("Real", "Volume", "0.01", "m3", "Its water content") + par("Real", "Kvs", "2.0", "m3/h", "Flow coefficient") + par("Real", "TemperatureStart", "20.0", "degC", "Temperature of its water at the start")
@@ -702,9 +741,9 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       Q = sum(Qc);
       %s;
     end Radiator;
-''' % icon(*['Rectangle(extent = {{%s, 45}, {%s, -45}}, radius = 6, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (x - 8, x + 8, C, dynfill("if Q > 0.01 then %s else %s" % (HOT, W))) for x in range(-66, 67, 22)],
+''' % icon(*['Rectangle(extent = {{%s, 45}, {%s, -45}}, radius = 6, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (x - 8, x + 8, C, state("Q > 0.01")) for x in range(-66, 67, 22)],
            line([(-100, 0), (-74, 0)]), line([(74, 0), (100, 0)]), line([(-66, 38), (66, 38)]), line([(-66, -38), (66, -38)]),
-           text("{{-100, -52}, {100, -85}}", None, BLUE, 'String(Q, format = ".2f") + " kW"'), name("{{-150, -90}, {150, -125}}")),
+           text("{{-100, -52}, {100, -85}}", None, VALUE, 'String(Q, format = ".2f") + " kW"'), name("{{-150, -90}, {150, -125}}")),
 '''    model Room "Room or building zone, lumped: one temperature T, C*dT/dt = Q + QGains - UA*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA"
 ''' + par("Real", "C", "2000", "kJ/K", "Heat capacity: the air's, the furniture's, the walls' inner layers (some 50 to 100 kJ/K a m2 of floor)") + par("Real", "UA", "150", "W/K", "Loss coefficient to the outside, transmission and ventilation, in W/K")
 + par("Real", "TemperatureStart", "20.0", "degC", "Temperature at the start")
@@ -723,7 +762,7 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       M.H = 0;
       %s;
     end Room;
-''' % icon(poly(HOUSE), rect("{{-15, -80}, {15, -35}}"), text("{{-60, 18}, {60, -22}}", None, DARKBLUE, 'String(T, format = ".1f") + " °C"'), name("{{-150, -85}, {150, -120}}")),
+''' % icon(poly(HOUSE), rect("{{-15, -80}, {15, -35}}"), text("{{-60, 18}, {60, -22}}", None, VALUE, 'String(T, format = ".1f") + " °C"'), name("{{-150, -85}, {150, -120}}")),
 '''    model BufferTank "Buffer tank, stratified: its water in Cells ideally mixed layers from A (bottom) to B (top), upwind either way: what is charged at B pushes the coldest water out at A, what is drawn at B leaves from the top (plug flow); a layer warmer than the one above it passes heat to it through MixingConductance (buoyancy); each layer loses UA/Cells to TAmbient; Heater (an electric heating rod, kW) heats the layer at HeaterHeight. TTop and TBottom out, every layer's temperature in T"
 ''' + MEDIUM + par("Real", "Volume", "0.5", "m3", "Its water content") + par("Integer", "Cells", "10", "", "Number of layers (10 to 20)")
 + par("Real", "UA", "2.5", "W/K", "Loss coefficient to the surroundings, all of it, in W/K (500 l under 100 mm of insulation: some 2 to 3 W/K)")
@@ -753,10 +792,10 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       %s;
     end BufferTank;
 ''' % icon('Rectangle(extent = {{-45, 85}, {45, -85}}, radius = 25, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, W),
-           'Rectangle(extent = {{-43, 83}, {43, 0}}, radius = 23, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (HOT, HOT),
-           'Rectangle(extent = {{-43, 0}, {43, -83}}, radius = 23, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (WATER, WATER),
-           'Rectangle(extent = {{-43, 20}, {43, -20}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.HorizontalCylinder)' % (HOT, WATER),
-           text("{{-42, 62}, {42, 34}}", None, BLUE, 'String(TTop, format = ".0f") + " °C"'), text("{{-42, -34}, {42, -62}}", None, BLUE, 'String(TBottom, format = ".0f") + " °C"'),
+           'Rectangle(extent = {{-43, 83}, {43, 0}}, radius = 23, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (CONTENT, CONTENT),
+           'Rectangle(extent = {{-43, 0}, {43, -83}}, radius = 23, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (CONTENT, CONTENT),
+           'Rectangle(extent = {{-43, 20}, {43, -20}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (CONTENT, CONTENT),
+           text("{{-42, 62}, {42, 34}}", None, VALUE, 'String(TTop, format = ".0f") + " °C"'), text("{{-42, -34}, {42, -62}}", None, VALUE, 'String(TBottom, format = ".0f") + " °C"'),
            name("{{50, 100}, {200, 70}}")),
 '''    model CombinedHeatPower "Combined heat and power unit (an engine and its generator), phenomenological: while Run it burns fuel at Load (MinLoad to 100 %) of FuelPower, rising slowly from a start (RampTime: the cold engine spared) and falling at once; ElectricPower and ThermalPower at full load, in proportion to the fuel below it, the rest the exhaust's and the casing's. The heat warms the engine (EngineCapacity); its cooling thermostat (ThermostatTemperature, open over 10 K above it) passes it through the plate heat exchanger (UA) to the heating water in its line, A (return) to B (supply), Volume of it. It stops (Running 0) while its return is above MaxReturnTemperature or the engine above MaxEngineTemperature, until both are 5 K below; stopped, the hot engine still warms the water flowing through"
 ''' + MEDIUM + par("Real", "ElectricPower", "5.0", "kW", "Electric power at full load") + par("Real", "ThermalPower", "9.5", "kW", "Heat to the heating water at full load")
@@ -802,10 +841,10 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       Q = UA*Opening*(TEngine - (water.Tn[2] + water.Tn[3])/2 + 273.15);
       %s;
     end CombinedHeatPower;
-''' % icon(rect("{{-90, 70}, {90, -70}}"), rect("{{-75, 45}, {10, -45}}", fill=dynfill("if Running then %s else %s" % (Y, W))),
+''' % icon(rect("{{-90, 70}, {90, -70}}"), rect("{{-75, 45}, {10, -45}}", fill=state("Running")),
            *[line([(x, 45), (x, 55)]) for x in (-60, -40, -20, -5)], 'Ellipse(extent = {{20, 35}, {80, -35}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, W),
            text("{{25, 25}, {75, -25}}", "G"), line([(10, 0), (20, 0)]),
-           text("{{-88, -48}, {88, -68}}", None, BLUE, 'String(P, format = ".1f") + " kWel  " + String(Q, format = ".1f") + " kWth"'), name("{{-150, -75}, {150, -105}}")),
+           text("{{-88, -48}, {88, -68}}", None, VALUE, 'String(P, format = ".1f") + " kWel  " + String(Q, format = ".1f") + " kWth"'), name("{{-150, -75}, {150, -105}}")),
 '''    model WoodStove "Water-heated log stove, phenomenological: while Fire burns it gives NominalPower times Power (%: its air) to its body, the fire rising within TIgnition and dying down within TBurnout once Fire goes off (the embers); the body (BodyCapacity, its steel and fire bricks) gives the room UARoom*(TBody - TRoom) and the water jacket UAWater*(TBody - its water), which flows from A (return) to B (supply), Volume of it. Both coefficients such that at nominal power the body is at BodyTemperature and the water at 60 degC gets WaterPower: without flow the jacket's water heats up (above 100 degC the safety valve's business: not modelled)"
 ''' + MEDIUM + par("Real", "NominalPower", "10.0", "kW", "Its nominal heat output, room and water together")
 + par("Real", "WaterPower", "6.0", "kW", "Its water jacket's share at nominal power, the water at 60 degC")
@@ -838,10 +877,10 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       QWater = UAWater*(TBody - (water.Tn[2] + water.Tn[3])/2 + 273.15);
       %s;
     end WoodStove;
-''' % icon(rect("{{-70, 90}, {70, -80}}"), rect("{{-50, 70}, {50, -10}}", fill=dynfill("if Firepower > 0.5 then %s else %s" % (ORANGE, W))),
-           poly([(-20, -5), (-25, 15), (-10, 35), (-5, 20), (5, 45), (15, 25), (25, 10), (20, -5), (-20, -5)], fill=dynfill("if Firepower > 0.5 then %s else %s" % (Y, W))),
-           rect("{{-70, -30}, {70, -50}}", fill=WATER), line([(-100, -40), (-70, -40)]), line([(70, -40), (100, -40)]),
-           text("{{-70, -55}, {70, -78}}", None, BLUE, 'String(T, format = ".0f") + " °C"'), name("{{-150, -110}, {150, -140}}")),
+''' % icon(rect("{{-70, 90}, {70, -80}}"), rect("{{-50, 70}, {50, -10}}", fill=state("Firepower > 0.5")),
+           poly([(-20, -5), (-25, 15), (-10, 35), (-5, 20), (5, 45), (15, 25), (25, 10), (20, -5), (-20, -5)], fill=state("Firepower > 0.5")),
+           rect("{{-70, -30}, {70, -50}}", fill=CONTENT), line([(-100, -40), (-70, -40)]), line([(70, -40), (100, -40)]),
+           text("{{-70, -55}, {70, -78}}", None, VALUE, 'String(T, format = ".0f") + " °C"'), name("{{-150, -110}, {150, -140}}")),
 '''    model HeatPump "Air-to-water heat pump, phenomenological: while Run its heat to the water and its electric power follow its map, the datasheet's points over the air's temperature (rows, TAirPoints) and the supply's (columns, TSupplyPoints: its outlet's), bilinear between them and on along the edge cells beyond; the heat rises within TStart after a start (the refrigerant cycle) and stops at once. It stops (Running 0) while its supply is above MaxSupplyTemperature or the air below MinAirTemperature, until 5 K inside. The water flows from A (return) to B (supply), Volume of it in its condenser; defrosting as the datasheet's points hold it (EN 14511 includes it)"
 ''' + MEDIUM + par("Real", "TAirPoints[:]", "{-7, 2, 10}", "degC", "The map's air temperatures, rising")
 + par("Real", "TSupplyPoints[:]", "{35, 50}", "degC", "The map's supply temperatures, rising")
@@ -874,16 +913,16 @@ parts["Thermal"] = ('"Heat losses, a vessel\'s wall, radiators, rooms, buffer ta
       P = Rate*Fabelica.Internal.interpolate2(TAirPoints, TSupplyPoints, PowerMap, TAir, T, Fabelica.Automation.Control.TableExtrapolation.Linear);
       %s;
     end HeatPump;
-''' % icon(rect("{{-80, 80}, {80, -80}}"), 'Ellipse(extent = {{-65, 65}, {5, -5}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, dynfill("if Running then %s else %s" % (G, W))),
+''' % icon(rect("{{-80, 80}, {80, -80}}"), 'Ellipse(extent = {{-65, 65}, {5, -5}}, lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (C, state("Running")),
            poly([(-30, 30), (-50, 52), (-38, 56), (-30, 30)], fill=C), poly([(-30, 30), (-8, 8), (-4, 20), (-30, 30)], fill=C), poly([(-30, 30), (-52, 8), (-40, 4), (-30, 30)], fill=C), poly([(-30, 30), (-8, 52), (-20, 56), (-30, 30)], fill=C),
-           rect("{{-80, -30}, {80, -50}}", fill=WATER), line([(-100, -40), (-80, -40)]), line([(80, -40), (100, -40)]),
-           text("{{10, 60}, {78, 30}}", None, BLUE, 'String(Q, format = ".1f") + " kW"'), text("{{10, 25}, {78, -5}}", None, BLUE, '"COP " + String(COP, format = ".2f")'),
+           rect("{{-80, -30}, {80, -50}}", fill=CONTENT), line([(-100, -40), (-80, -40)]), line([(80, -40), (100, -40)]),
+           text("{{10, 60}, {78, 30}}", None, VALUE, 'String(Q, format = ".1f") + " kW"'), text("{{10, 25}, {78, -5}}", None, VALUE, '"COP " + String(COP, format = ".2f")'),
            name("{{-150, -110}, {150, -140}}")),
 heated_line("CombustionChamber", "Combustion chamber in a gas line, A to B (Kvs): the gas (the net's medium: air, a flue gas) takes the fuel's heat Q in kW, a Burner's; an ideally mixed volume, its temperature the outlet's. The fuel's own mass is left out (a few % of the air's); PressureStart the line's", GAS, "100",
             rin("Q", "{{-10, -110}, {10, -90}}", "kW", "Heat of the fuel in kW: a Burner's Q", start="0", rot=90), "Q",
             icon(line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]), poly([(-80, 40), (40, 40), (80, 18), (80, -18), (40, -40), (-80, -40), (-80, 40)]),
-                 poly(FLAME_R, fill=dynfill("if Q > 0.1 then %s else %s" % (ORANGE, W)), line="{234, 88, 12}"), line([(0, -40), (0, -90)]),
-                 text("{{-100, 82}, {100, 50}}", None, BLUE, 'String(T, format = ".0f") + " °C"'), name("{{-150, 125}, {150, 88}}"))),
+                 poly(FLAME_R, fill=state("Q > 0.1"), line=C), line([(0, -40), (0, -90)]),
+                 text("{{-100, 82}, {100, 50}}", None, VALUE, 'String(T, format = ".0f") + " °C"'), name("{{-150, 125}, {150, 88}}"))),
 ])
 
 # Drives -----------------------------------------------------------------------------------------
@@ -900,7 +939,7 @@ def drive_ic(pump=False):
                 line([(-80, -10), (-80, 46)]), poly([(-80, 54), (-84, 44), (-76, 44), (-80, 54)], fill=C), line([(-80, -10), (28, -10)]), poly([(36, -10), (26, -6), (26, -14), (36, -10)], fill=C),
                 line(curve, thick="0.5"),
                 line([(-100, t_up), (up_x, t_up), (up_x, -24)]), arrow_up(up_x, -13), line([(-100, t_down), (-5, t_down), (-5, -24)]), arrow_up(-5, -13),
-                text("{{40, 30}, {98, 4}}", None, BLUE, 'String(Y, format = ".0f") + " %"'), name("{{-150, 105}, {150, 70}}"))
+                text("{{40, 30}, {98, 4}}", None, VALUE, 'String(Y, format = ".0f") + " %"'), name("{{-150, 105}, {150, 70}}"))
 V_OUTS = (rout("Y", "{{-10, -80}, {10, -60}}", "%", "Position 0..100 % (to the valve's Position, below it)", rot=-90).replace('(unit = "%")', '(unit = "%", start = if InitialPosition == InitialValue.Open then 100 else 0)')
           + rout("IsOpen", "{{100, 35}, {120, 55}}", "", "Limit switch: fully open", boolean=True)
           + rout("Hi", "{{100, 12}, {120, 32}}", "", "Pre-limit switch: open, at HighLimit", boolean=True)
@@ -978,7 +1017,7 @@ def pin_b(x): return "{{%s, -80}, {%s, -60}}" % (fmt(x - 10), fmt(x + 10))
 def block_ic(*gs): return icon(rect("{{-100, 60}, {100, -60}}"), *gs, name("{{-150, 105}, {150, 70}}"))
 def axes(x0, y0, x1, y1):
     return [line([(x0, y0), (x0, y1 - 8)]), poly([(x0, y1), (x0 - 4, y1 - 10), (x0 + 4, y1 - 10), (x0, y1)], fill=C), line([(x0, y0), (x1 - 8, y0)]), poly([(x1, y0), (x1 - 10, y0 + 4), (x1 - 10, y0 - 4), (x1, y0)], fill=C)]
-def live(ext, expr): return text(ext, None, BLUE, expr)
+def live(ext, expr): return text(ext, None, VALUE, expr)
 def block(cls, desc, decls, eqs, ic, protected=""):
     return '    model %s "%s"\n' % (cls, desc) + decls + ("    protected\n" + protected if protected else "") + "    equation\n" + eqs + "      %s;\n    end %s;\n" % (ic, cls)
 ACTS = "(if DirectActing then -1 else 1)"
@@ -1063,7 +1102,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
       On = onOff.y;
       Y = if On then 100 else 0;
 ''' % (ACTS, ACTS),
-          icon(rect("{{-100, 60}, {100, -60}}", fill=dynfill("if On then %s else %s" % (G, W))), line([(-75, 28), (20, 28), (20, -28), (75, -28)], thick="0.5"), line([(-20, 28), (-20, -28), (20, -28)], thick="0.5"),
+          icon(rect("{{-100, 60}, {100, -60}}", fill=state("On")), line([(-75, 28), (20, 28), (20, -28), (75, -28)], thick="0.5"), line([(-20, 28), (-20, -28), (20, -28)], thick="0.5"),
                poly([(20, 5), (15, 15), (25, 15), (20, 5)], fill=C), poly([(-20, -5), (-25, -15), (-15, -15), (-20, -5)], fill=C), name("{{-150, 105}, {150, 70}}")),
           protected="      Modelica.Blocks.Logical.OnOffController onOff(bandwidth = Hysteresis, pre_y_start = false);\n"),
     block("SplitRange", "Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above)",
@@ -1092,21 +1131,21 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
     block("LeadLag", "Lead-lag: K*(1 + TLead*s)/(1 + TLag*s), for a dynamic feedforward; a step of U jumps to K*TLead/TLag of it and settles at K. At rest at the start",
           par("Real", "K", "1.0", "", "Gain") + par("Real", "TLead", "10.0", "s", "Lead time (0: a lag alone)") + par("Real", "TLag", "5.0", "s", "Lag time, above 0") + U_IN + rout("Y", pin_r(0), "", "Output"),
           "      // (the lag carries U's change since the start, from 0: rumoca: a lag started at rest by\n      // der(y) = 0 behind a plant's state takes that state's start value away)\n      when initial() then\n        u0 = U;\n      end when;\n      lag.u = U - u0;\n      Y = K*(u0 + lag.y + TLead*(U - u0 - lag.y)/max(TLag, 1e-6));\n",
-          block_ic(*axes(-80, -40, 30, 48), line([(-80, -40), (-65, -40), (-65, 36), (-58, 20), (-48, 8), (-34, 0), (-14, -4), (16, -5)], thick="0.5"), line([(-65, -5), (16, -5)], color="{161, 161, 170}"),
+          block_ic(*axes(-80, -40, 30, 48), line([(-80, -40), (-65, -40), (-65, 36), (-58, 20), (-48, 8), (-34, 0), (-14, -4), (16, -5)], thick="0.5"), line([(-65, -5), (16, -5)], color=NEUTRAL),
                    text("{{34, 30}, {96, 4}}", "1+T s"), line([(38, 0), (92, 0)]), text("{{34, -4}, {96, -30}}", "1+T s")),
           protected="      discrete Real u0(start = 0) \"U at the start\";\n      Modelica.Blocks.Continuous.FirstOrder lag(k = 1, T = max(TLag, 1e-6), initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = 0);\n"),
     block("DeadTime", "Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start",
           par("Real", "T", "1.0", "s", "Dead time") + U_IN + rout("Y", pin_r(0), "", "The input, T earlier")
           + '      Real lin__w "What leaves it (as it runs: its delayed input; a linearization cuts the dead time open here and gives it)";\n      Real lin__z = U "What enters it (a linearization reads it)";\n',
           "      delayed.u = U;\n      // (a dead time passes no small change on at once: a linearization has it cut open,\n      // Internal.CutDeadTimes set for its compile, gives lin__w and reads lin__z, and closes it again\n      // in its analysis)\n      if Fabelica.Internal.CutDeadTimes then\n        Y = lin__w;\n      else\n        lin__w = delayed.y;\n        Y = delayed.y;\n      end if;\n",
-          block_ic(*axes(-80, -40, 80, 48), line([(-80, -40), (-55, -40), (-55, 25), (60, 25)], color="{161, 161, 170}"), line([(-80, -40), (5, -40), (5, 25), (60, 25)], thick="0.5"),
+          block_ic(*axes(-80, -40, 80, 48), line([(-80, -40), (-55, -40), (-55, 25), (60, 25)], color=NEUTRAL), line([(-80, -40), (5, -40), (5, 25), (60, 25)], thick="0.5"),
                    line([(-50, -10), (0, -10)]), poly([(0, -10), (-9, -6), (-9, -14), (0, -10)], fill=C), by_parameters(live("{{10, 15}, {96, -15}}", 'String(T, significantDigits = 3) + " s"'))),
           protected="      Modelica.Blocks.Nonlinear.FixedDelay delayed(delayTime = max(T, 1e-6)) \"(none, T = 0: a microsecond, the delay asks for one above 0)\";\n"),
     block("SetpointRamp", "Set point ramp: Y follows U, rising at most by RateUp and falling at most by RateDown a second; at the start at U, or at YStart and from there to U",
           par("Real", "RateUp", "1.0", "1/s", "Fastest rise of Y, in units of U a second") + par("Real", "RateDown", "1.0", "1/s", "Fastest fall of Y, in units of U a second")
           + par("Boolean", "StartAtInput", "true", "", "true: Y starts at U; false: at YStart, and runs to U from there") + par("Real", "YStart", "0.0", "", "Y at the start, with StartAtInput false") + U_IN + rout("Y", pin_r(0), "", "The input, its rate of change limited"),
           "      // (the limiter carries U's change since the start, from 0 (with StartAtInput false: U, from\n      // YStart): rumoca: a limiter started at rest by der(y) = 0 behind a plant's state takes that\n      // state's start value away)\n      when initial() then\n        u0 = if StartAtInput then U else 0;\n      end when;\n      limiter.u = U - u0;\n      Y = u0 + limiter.y;\n",
-          block_ic(line([(-80, -35), (-60, -35), (-60, 35), (30, 35), (30, -35), (80, -35)], color="{161, 161, 170}"), line([(-80, -35), (-60, -35), (-15, 35), (30, 35), (75, -35), (80, -35)], thick="0.5"),
+          block_ic(line([(-80, -35), (-60, -35), (-60, 35), (30, 35), (30, -35), (80, -35)], color=NEUTRAL), line([(-80, -35), (-60, -35), (-15, 35), (30, 35), (75, -35), (80, -35)], thick="0.5"),
                    live("{{-40, 20}, {40, -8}}", 'String(Y, significantDigits = 4)')),
           protected="      discrete Real u0(start = 0) \"U at the start (with StartAtInput false: 0)\";\n      Modelica.Blocks.Nonlinear.SlewRateLimiter limiter(Rising = max(RateUp, 1e-9), Falling = -max(RateDown, 1e-9), Td = 0.01, initType = Modelica.Blocks.Types.Init.InitialOutput, y_start = if StartAtInput then 0 else YStart);\n"),
     block("LookupTable1D", "Characteristic curve: Y from U by a table, the values Table over the rising points X; between two points linear, in steps or the nearer point's (Interpolation), beyond the ends the end's value or the end segment's line on (Extrapolation)",
@@ -1117,7 +1156,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
           "      assert(Fabelica.Internal.rising(X), \"LookupTable1D: its points X must rise (a point twice is a step)\");\n      Y = Fabelica.Internal.interpolate(X, Table, U, Interpolation, Extrapolation);\n",
           block_ic(*axes(-80, -45, 80, 52),
                    vis('Line(points = DynamicSelect({{-70, -40}, {0, 15}, {70, 40}}, {{-70 + 140*(X[i] - X[1])/max(X[size(X, 1)] - X[1], 1e-9), -40 + 80*(Table[i] - min(Table))/max(max(Table) - min(Table), 1e-9)} for i in 1:size(X, 1)}), color = %s, thickness = 0.5)' % C, BY_PARAMETERS),
-                   'Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX1, PY, PX1, PY, BLUE, BLUE))),
+                   'Ellipse(extent = DynamicSelect({{-5, 20}, {5, 10}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX1, PY, PX1, PY, VALUE, VALUE))),
     block("LookupTable2D", "Characteristic map: Y from U1 and U2 by a table, the values Table over the rising points X1 (its rows) and X2 (its columns), bilinear in between; beyond the edges the edge's value or the edge cell's surface on (Extrapolation)",
           par("Real", "X1[:]", "{0, 100}", "", "Points of U1, rising: the table's rows") + par("Real", "X2[:]", "{0, 100}", "", "Points of U2, rising: the table's columns")
           + par("Real", "Table[size(X1, 1), size(X2, 1)]", "[0, 50; 50, 100]", "", "Y at each pair of points")
@@ -1126,16 +1165,19 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
           "      assert(Fabelica.Internal.rising(X1) and Fabelica.Internal.rising(X2), \"LookupTable2D: its points X1 and X2 must rise\");\n      Y = Fabelica.Internal.interpolate2(X1, X2, Table, U1, U2, Extrapolation);\n",
           block_ic(*axes(-80, -45, 80, 52),
                    vis(MAP_LINE % ("{{-70, -40}, {70, 0}}", "1"), BY_PARAMETERS), MAP_LINE % ("{{-70, -20}, {70, 20}}", "integer((size(X2, 1) + 1)/2)"), MAP_LINE % ("{{-70, 0}, {70, 40}}", "size(X2, 1)"),
-                   'Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX2, PY, PX2, PY, BLUE, BLUE))),
+                   'Ellipse(extent = DynamicSelect({{-5, 15}, {5, 5}}, {{%s - 5, %s + 5}, {%s + 5, %s - 5}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (PX2, PY, PX2, PY, VALUE, VALUE))),
 ])
 
 # Logic ------------------------------------------------------------------------------------------
 # Interlocks and sequences: Boolean signals in and out. Each state a latch on its last value by
 # pre() (rumoca: the MSL's RSFlipFlop beside a plant fails at initialization, a StateGraph
 # transition that holds at the start too); times by when-equations and relations of time.
-VIOLET = "{124, 58, 237}"; LAMP = "{196, 181, 253}"; GREY = "{161, 161, 170}"
-def lamp(ext, on, lit=LAMP): return rect(ext, fill=dynfill("if %s then %s else %s" % (on, lit, W)), line=VIOLET)
-def wave(ps): return line(ps, color=VIOLET, thick="0.5")
+VIOLET = "{124, 58, 237}"; LAMP = "{196, 181, 253}"; GREY = NEUTRAL
+def abnormal(cond, _white=W):
+    """A fill that shows something abnormal (a discrepancy, a fault): the palette's alarm colour, else off."""
+    return "DynamicSelect(%s, if %s then %s else %s)" % (_white, cond, ABNORMAL, OFF)
+def lamp(ext, on, bad=False): return rect(ext, fill=abnormal(on) if bad else state(on), line=C)
+def wave(ps): return line(ps, color=C, thick="0.5")
 def limit_line(y, use): return vis("Line(points = %s, color = %s, pattern = LinePattern.Dash)" % (pts([(-90, y), (50, y)]), C), "visible = DynamicSelect(true, %s)" % use)
 def delay(cls, desc, on, eqs, protected):
     """OnDelay, OffDelay: U above, Y below it over time, Y's edge T after U's; T, Y's lamp right."""
@@ -1155,7 +1197,7 @@ def step_box(k):
     c, h = "60 - 120*(%d - 0.5)/N" % k, "42/N"
     static = "{{-40, %s}, {40, %s}}" % (fmt(step_slot(k - 0.5, 5) + 8.4), fmt(step_slot(k - 0.5, 5) - 8.4))
     return ("Rectangle(extent = DynamicSelect(%s, {{-40, %s + %s}, {40, %s - %s}}), lineColor = %s, fillColor = DynamicSelect(%s, if Step == %d then %s else %s), fillPattern = FillPattern.Solid, visible = DynamicSelect(%s, N >= %d))"
-            % (static, c, h, c, h, C, W, k, LAMP, W, "true" if k <= 5 else "false", k))
+            % (static, c, h, c, h, C, W, k, ON, OFF, "true" if k <= 5 else "false", k))
 def step_bar(k):
     y = "60 - 120*%d/N" % k
     return ("Line(points = DynamicSelect({{-15, %s}, {15, %s}}, {{-15, %s}, {15, %s}}), color = %s, thickness = 0.5, visible = DynamicSelect(%s, N > %d))"
@@ -1205,7 +1247,7 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
 ''',
           block_ic(lamp("{{-90, 50}, {-70, 30}}", "U1"), lamp("{{-90, 10}, {-70, -10}}", "U2"), lamp("{{-90, -30}, {-70, -50}}", "U3"),
                    line([(-70, 40), (-28, 12)]), line([(-70, 0), (-28, 0)]), line([(-70, -40), (-28, -12)]), text("{{-28, 20}, {54, -20}}", "2oo3"),
-                   lamp("{{62, 50}, {88, 30}}", "Y"), lamp("{{62, -30}, {88, -50}}", "Discrepancy", ORANGE), text("{{62, -30}, {88, -50}}", "≠"))),
+                   lamp("{{62, 50}, {88, 30}}", "Y"), lamp("{{62, -30}, {88, -50}}", "Discrepancy", bad=True), text("{{62, -30}, {88, -50}}", "≠"))),
     block("EdgeDetector", "Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall",
           par("Real", "Width", "1.0", "s", "Length of a pulse: long enough for a pulse drive to see it and for a solver step")
           + rin("U", pin_l(0), "", "Input", boolean=True) + rout("Rising", pin_r(40), "", "1 for Width from each rise of U", boolean=True) + rout("Falling", pin_r(-40), "", "1 for Width from each fall of U", boolean=True),
@@ -1220,7 +1262,7 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
       Falling = time < fell + Width;
 ''',
           block_ic(line([(-85, -30), (-45, -30), (-45, 30), (25, 30), (25, -30), (50, -30)], thick="0.5"),
-                   poly([(-45, 14), (-52, -4), (-38, -4), (-45, 14)], fill=VIOLET, line=VIOLET), poly([(25, -14), (18, 4), (32, 4), (25, -14)], fill=VIOLET, line=VIOLET),
+                   poly([(-45, 14), (-52, -4), (-38, -4), (-45, 14)], fill=C, line=C), poly([(25, -14), (18, 4), (32, 4), (25, -14)], fill=C, line=C),
                    lamp("{{62, 50}, {88, 30}}", "Rising"), lamp("{{62, -30}, {88, -50}}", "Falling")),
           protected='''      discrete Real rose(unit = "s", start = -1e10, fixed = true) "When U last rose (none yet: long before the start)";
       discrete Real fell(unit = "s", start = -1e10, fixed = true) "When U last fell (none yet: long before the start)";
@@ -1516,7 +1558,7 @@ def seq_step(cls, initial, service=False):
         outPort[i].Grant = g[i];
       end for;
 %s''' % (("\n        Done = Active and Service.State == Fabelica.Automation.MTP.Types.Completed;", "      Service.Present = true;\n      Service.Request = Active;\n") if service else ("", "")),
-        icon(rect("{{-60, 60}, {60, -60}}", fill=dynfill("if Active then %s else %s" % (LAMP, W))),
+        icon(rect("{{-60, 60}, {60, -60}}", fill=state("Active")),
              *([rect("{{-50, 50}, {50, -50}}", pat="None")] if initial else []),
              *(["Line(points = %s, color = {91, 33, 182})" % pts([(0, 60), (0, 100)]), text("{{-56, 40}, {56, -40}}", "S", "{91, 33, 182}"), vis(text("{{-150, -95}, {150, -125}}", "%Values"), 'visible = DynamicSelect(true, Values <> "")')] if service else []),
              "Line(points = %s, color = %s, visible = DynamicSelect(true, nIn > 0))" % (pts([(-100, 0), (-60, 0)]), SEQ),
@@ -1613,7 +1655,7 @@ def seq_super():
         abortPort[i].Grant = ga[i];
       end for;
 """,
-        icon(rect("{{-60, 60}, {60, -60}}", fill=dynfill("if Active then %s else %s" % (LAMP, W))),
+        icon(rect("{{-60, 60}, {60, -60}}", fill=state("Active")),
              rect("{{-36, 46}, {36, 16}}", pat="None"), "Line(points = %s, color = %s)" % (pts([(0, 16), (0, -16)]), SEQ), rect("{{-36, -16}, {36, -46}}", pat="None"),
              "Line(points = %s, color = %s, visible = DynamicSelect(true, nIn > 0))" % (pts([(-100, 0), (-60, 0)]), SEQ),
              "Line(points = %s, color = %s, visible = DynamicSelect(true, nOut > 0))" % (pts([(60, 0), (100, 0)]), SEQ),
@@ -2827,7 +2869,7 @@ MTP_INTERNAL = '''    package Internal "The state machine's rules and the modes'
 MTP_STATE_TEXT = "if StateCur == %d then \"%s\" " % (MTP_STATES[0][1], MTP_STATES[0][0]) + " ".join('elseif StateCur == %d then "%s"' % (c, n) for n, c in MTP_STATES[1:]) + ' else ""'
 MTP_MODE_TEXT = 'if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"'
 VIOLET_MTP = "{91, 33, 182}"
-def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}", line=VIOLET_MTP), text("{{-90, 54}, {90, 26}}", tag, VIOLET_MTP), *gs, name("{{-150, 105}, {150, 70}}"))
+def mtp_ic(tag, *gs): return icon(rect("{{-100, 60}, {100, -60}}"), text("{{-90, 54}, {90, 26}}", tag, C), *gs, name("{{-150, 105}, {150, 70}}"))
 MTS = par("Real", "Ts", "0.1", "s", "Cycle time: the period of the PLC task it runs in, its service's")[:-2] + " annotation(Evaluate = true);\n"
 MODES = ('      parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";\n'
          '      parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";\n'
@@ -2869,7 +2911,7 @@ def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
         "      when sample(0, Ts) then\n" + MODE_EQS
         + "        VReq = if m == Types.Operator and ApplyOp then %s\n          elseif m == Types.Automatic and src == Types.Ext and ApplyExt then %s\n          elseif m == Types.Automatic and src == Types.Int and ApplyInt then %s\n          else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
         + "        VOut = if %s then VReq else pre(VOut);\n      end when;\n" % take,
-        mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, BLUE, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),
+        mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, VALUE, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),
         protected=MODE_STATE)
 ANA_LIM = lambda v: "min(Max, max(Min, %s))" % v
 ANA_PAR = ('      parameter Real Start = 0 "VOut at the start";\n      parameter Real Min = 0 "Least value taken (VMin)";\n      parameter Real Max = 100 "Greatest value taken (VMax)";\n'
@@ -2882,7 +2924,7 @@ DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
 TAKE = "Owner.Take"
 def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner=""):
     return block(cls, desc, extra_par + u + owner + v_decl + extra_out + OSLEVEL + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
-                 mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, BLUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"')))
+                 mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, VALUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"')))
 VIEW_PAR = '      parameter Real SclMin = 0 "Scale\'s start (VSclMin)";\n      parameter Real SclMax = 100 "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n'
 VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n'
 U_REAL = rin("U", pin_l(0), "", "The value shown")
@@ -2919,7 +2961,7 @@ BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a
         VFlutAct = FlutEn and count > VFlutCnt and quiet < window;
       end when;
 """,
-    mtp_ic("BIN MON", text("{{-94, 20}, {94, -20}}", None, BLUE, 'if VFlutAct then "flutters" elseif V then "1" else "0"')),
+    mtp_ic("BIN MON", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if VFlutAct then "flutters" elseif V then "1" else "0"')),
     protected=FIRST + '      discrete Boolean last(start = false, fixed = true) "U at the cycle before (its first: U, no change)";\n'
     + '      discrete Boolean changed(start = false, fixed = true) "U changed since the cycle before";\n'
     + '      discrete Integer window(start = 0, fixed = true) "VFlutTi in cycles (whole ones: a sum of Ts compared with a time is off by its rounding)";\n'
@@ -2962,7 +3004,7 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
       Configuration.State = StateCur;
       Configuration.Take = steady;
 """,
-    mtp_ic("SERVICE", text("{{-94, 22}, {94, -8}}", None, BLUE, MTP_STATE_TEXT), text("{{-94, -14}, {94, -44}}", None, VIOLET_MTP, MTP_MODE_TEXT)),
+    mtp_ic("SERVICE", text("{{-94, 22}, {94, -8}}", None, VALUE, MTP_STATE_TEXT), text("{{-94, -14}, {94, -44}}", None, VIOLET_MTP, MTP_MODE_TEXT)),
     protected=MODE_STATE
     + '      discrete Integer cmd(start = 0, fixed = true) "The command of this cycle, from the source its modes say";\n'
     + '      discrete Integer req(start = 0, fixed = true) "The procedure requested this cycle";\n'
@@ -3002,7 +3044,7 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
       Parameters.State = Service.State;
       Parameters.Take = Starting;
 """,
-    mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, BLUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')),
+    mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, VALUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')),
     protected='      discrete Boolean present(start = false, fixed = true) "A recipe\'s step is connected to it: the recipe calls, not the POL";\n      discrete Boolean request(start = false, fixed = true) "A recipe\'s step calls it this cycle";\n')
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
@@ -3075,8 +3117,8 @@ parts["Instrumentation"] = ('"The measurement as the PLC sees it: a sensor\'s la
       Y = if not Fault then min(max(RangeLow + (Current - 4)/16*(RangeHigh - RangeLow), RangeLow), RangeHigh) elseif FaultValue == ValueOnFault.Low then RangeLow elseif FaultValue == ValueOnFault.High then RangeHigh else held;
 ''',
           block_ic(text("{{-90, 56}, {90, 30}}", "4-20 mA"), live("{{-90, 22}, {56, -6}}", 'String(Current, format = ".1f") + " mA"'),
-                   rect("{{-85, -30}, {45, -48}}"), 'Rectangle(extent = DynamicSelect({{-85, -30}, {-14, -48}}, {{-85, -30}, {%s, -48}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (BAR, BLUE, WATER_L),
-                   line([(-61.4, -26), (-61.4, -52)]), line([(33.2, -26), (33.2, -52)]), lamp("{{62, -30}, {88, -50}}", "Fault", ORANGE), text("{{62, -30}, {88, -50}}", "!")),
+                   rect("{{-85, -30}, {45, -48}}"), 'Rectangle(extent = DynamicSelect({{-85, -30}, {-14, -48}}, {{-85, -30}, {%s, -48}}), lineColor = %s, fillColor = %s, fillPattern = FillPattern.Solid)' % (BAR, VALUE, VALUE),
+                   line([(-61.4, -26), (-61.4, -52)]), line([(33.2, -26), (33.2, -52)]), lamp("{{62, -30}, {88, -50}}", "Fault", bad=True), text("{{62, -30}, {88, -50}}", "!")),
           protected='      discrete Real held(start = 0) "Its last good value";\n'),
     block("Noise", "Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each",
           par("Real", "Sigma", "1.0", "", "Standard deviation of the noise, in the unit of U") + par("Real", "Tc", "1.0", "s", "Correlation time: the lag the white noise passes, above 0 (its band up to 1/(2 pi Tc) Hz)")
@@ -3142,8 +3184,8 @@ parts["Pumps"] = ('"Pumps, compressors and turbines; their drives: Automation.Dr
       P = max(0, m_flow)*(B.h_outflow - inStream(A.h_outflow))/1000;
       %s;
     end Compressor;
-''' % icon(ell("{{-80, 80}, {80, -80}}", fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), line([(-43.8, 67.9), (68.9, 39.4)]), line([(-43.8, -67.9), (68.9, -39.4)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
-           text("{{15, -82}, {150, -112}}", None, BLUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -82}, {-15, -112}}")),
+''' % icon(ell("{{-80, 80}, {80, -80}}", fill=state("abs(Speed) > 1")), line([(-43.8, 67.9), (68.9, 39.4)]), line([(-43.8, -67.9), (68.9, -39.4)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
+           text("{{15, -82}, {150, -112}}", None, VALUE, 'String(Speed, format = ".0f") + " %"'), name("{{-150, -82}, {-15, -112}}")),
 '''    model Turbine "Turbine: a gas expanded from In to Out, polytropic; its flow coefficient and polytropic exponent from its operating point (OP_...); its power P in kW, times its Efficiency; against the flow a check valve (Kv0)"
 ''' + GAS + par("Real", "DesignGasFlow", "5000", "kg/h", "Gas flow at the operating point") + par("Real", "DesignPower", "200", "kW", "Power at the operating point") + par("Real", "DesignInletPressure", "15", "bar", "Pressure at its inlet at the operating point") + par("Real", "DesignOutletPressure", "5", "bar", "Pressure at its outlet at the operating point") + par("Real", "DesignInletTemperature", "400", "degC", "Temperature at its inlet at the operating point")
 + par("Real", "Efficiency", "100", "%", "Efficiency") + par("Real", "Kv0", "0.000001", "m3/h", "Flow coefficient against the flow (a check valve)")
@@ -3160,8 +3202,8 @@ parts["Pumps"] = ('"Pumps, compressors and turbines; their drives: Automation.Dr
       P = expansion.P;
       %s;
     end Turbine;
-''' % icon(poly([(-50, 25), (50, 75), (50, -75), (-50, -25), (-50, 25)], fill=dynfill("if P > 0.1 then %s else %s" % (G, W))), line([(-50, 100), (-50, 25)]), line([(50, -75), (50, -100)]), line([(50, 0), (100, 0)], thick="0.5"),
-           text("{{-100, -85}, {40, -113}}", None, BLUE, 'String(P, format = ".0f") + " kW"'), name("{{-150, 145}, {150, 110}}")),
+''' % icon(poly([(-50, 25), (50, 75), (50, -75), (-50, -25), (-50, 25)], fill=state("P > 0.1")), line([(-50, 100), (-50, 25)]), line([(50, -75), (50, -100)]), line([(50, 0), (100, 0)], thick="0.5"),
+           text("{{-100, -85}, {40, -113}}", None, VALUE, 'String(P, format = ".0f") + " kW"'), name("{{-150, 145}, {150, 110}}")),
 '''    model Shaft "Shaft of a machine set: what drives it (a turbine's P at Drive), what it drives (a compressor's P at Driven, a generator's Load) and its inertia set its speed, Inertia*w*dw/dt = Drive - Driven - Load (braked to a stop, it stays at rest); Speed in % of NominalSpeed to a compressor's or a pump's Speed"
 ''' + par("Real", "Inertia", "10", "kg.m2", "Moment of inertia of all on the shaft (rotors, coupling, generator)") + par("Real", "NominalSpeed", "3000", "1/min", "Speed at 100 %") + par("Real", "SpeedStart", "100", "%", "Speed at the start")
 + rin("Drive", "{{-120, 30}, {-100, 50}}", "kW", "Power driving it in kW (a turbine's P)", start="0")
@@ -3180,8 +3222,8 @@ parts["Pumps"] = ('"Pumps, compressors and turbines; their drives: Automation.Dr
       Speed = w/w_nom*100;
       %s;
     end Shaft;
-''' % icon(rect("{{-100, 8}, {100, -8}}"), rect("{{-20, 70}, {20, -70}}", fill=dynfill("if Speed > 1 then %s else %s" % (G, W))), line([(-60, 40), (-100, 40)]), line([(-60, -40), (-100, -40)]), line([(-60, 40), (-60, 8)]), line([(-60, -40), (-60, -8)]), line([(0, -70), (0, -100)]),
-           text("{{30, -40}, {150, -70}}", None, BLUE, 'String(n, format = ".0f") + " 1/min"'), name("{{-150, 115}, {150, 80}}")),
+''' % icon(rect("{{-100, 8}, {100, -8}}"), rect("{{-20, 70}, {20, -70}}", fill=state("Speed > 1")), line([(-60, 40), (-100, 40)]), line([(-60, -40), (-100, -40)]), line([(-60, 40), (-60, 8)]), line([(-60, -40), (-60, -8)]), line([(0, -70), (0, -100)]),
+           text("{{30, -40}, {150, -70}}", None, VALUE, 'String(n, format = ".0f") + " 1/min"'), name("{{-150, 115}, {150, 80}}")),
 ])
 JACKET = [(-80, 60), (-80, -60), (80, -60), (80, 60)]
 JACKET_IN = [(-60, 60), (-60, -40), (60, -40), (60, 60)]
@@ -3205,21 +3247,21 @@ parts["Vessels"][1].extend([
       connect(out.port, jacket.heatPort);
       %s;
     end HeatingJacket;
-''' % icon(line(JACKET), line(JACKET_IN), rect("{{-80, -40}, {-60, 60}}", fill=dynfill("if Q > 0.1 then %s elseif Q < -0.1 then {147, 197, 253} else %s" % ("{252, 165, 165}", W)), pat="Solid"), rect("{{60, -40}, {80, 60}}", fill=dynfill("if Q > 0.1 then %s elseif Q < -0.1 then {147, 197, 253} else %s" % ("{252, 165, 165}", W))), rect("{{-80, -60}, {80, -40}}", fill=dynfill("if Q > 0.1 then %s elseif Q < -0.1 then {147, 197, 253} else %s" % ("{252, 165, 165}", W))),
-           line([(-100, -40), (-80, -40)]), line([(80, 40), (100, 40)]), text("{{-60, 20}, {60, -20}}", None, BLUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, -70}, {150, -105}}")),
+''' % icon(line(JACKET), line(JACKET_IN), rect("{{-80, -40}, {-60, 60}}", fill=state("Q > 0.1 or Q < -0.1"), pat="Solid"), rect("{{60, -40}, {80, 60}}", fill=state("Q > 0.1 or Q < -0.1")), rect("{{-80, -60}, {80, -40}}", fill=state("Q > 0.1 or Q < -0.1")),
+           line([(-100, -40), (-80, -40)]), line([(80, 40), (100, 40)]), text("{{-60, 20}, {60, -20}}", None, VALUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, -70}, {150, -105}}")),
 '''    model ElectricJacket "Electric heating jacket of a tank: the heating power Q_In in kW to the tank (Q, to its Q)"
 ''' + rin("Q_In", "{{-120, -10}, {-100, 10}}", "kW", "Heating power in kW", start="0") + rout("Q", "{{30, 90}, {50, 110}}", "kW", "Heat flow to the tank in kW (to its Q)", rot=90) + '''    equation
       Q = Q_In;
       %s;
     end ElectricJacket;
-''' % icon(line(JACKET), line(JACKET_IN), line([(-70, 50), (-62, 40), (-78, 25), (-62, 10), (-78, -5), (-62, -20), (-70, -30)], color=dynfill("if Q > 0.1 then %s else %s" % (RED, C)).replace("DynamicSelect({255, 255, 255}", "DynamicSelect(%s" % C)), line([(70, 50), (62, 40), (78, 25), (62, 10), (78, -5), (62, -20), (70, -30)], color=dynfill("if Q > 0.1 then %s else %s" % (RED, C)).replace("DynamicSelect({255, 255, 255}", "DynamicSelect(%s" % C)),
-           text("{{-60, 20}, {60, -20}}", None, BLUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, -70}, {150, -105}}")),
+''' % icon(line(JACKET), line(JACKET_IN), line([(-70, 50), (-62, 40), (-78, 25), (-62, 10), (-78, -5), (-62, -20), (-70, -30)], color="DynamicSelect(%s, if Q > 0.1 then %s else %s)" % (C, C, OFF)), line([(70, 50), (62, 40), (78, 25), (62, 10), (78, -5), (62, -20), (70, -30)], color="DynamicSelect(%s, if Q > 0.1 then %s else %s)" % (C, C, OFF)),
+           text("{{-60, 20}, {60, -20}}", None, VALUE, 'String(Q, format = ".1f") + " kW"'), name("{{-150, -70}, {150, -105}}")),
 '''    model Agitator "Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway"
 ''' + rin("Speed", "{{-10, 90}, {10, 110}}", "%", "Speed 0..100 % (from its drive's Y, above it)", start="0", rot=-90) + '''    equation
       %s;
     end Agitator;
-''' % icon(ell("{{-20, 90}, {20, 50}}", fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), text("{{-20, 85}, {20, 55}}", "M"), line([(0, 50), (0, -60)]),
-           poly([(-60, -52), (-5, -52), (-5, -72), (-60, -60), (-60, -52)], fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), poly([(60, -52), (5, -52), (5, -72), (60, -60), (60, -52)], fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))),
+''' % icon(ell("{{-20, 90}, {20, 50}}", fill=state("abs(Speed) > 1")), text("{{-20, 85}, {20, 55}}", "M"), line([(0, 50), (0, -60)]),
+           poly([(-60, -52), (-5, -52), (-5, -72), (-60, -60), (-60, -52)], fill=state("abs(Speed) > 1")), poly([(60, -52), (5, -52), (5, -72), (60, -60), (60, -52)], fill=state("abs(Speed) > 1")),
            name("{{-150, 30}, {-25, 0}}")),
 ])
 parts["Combustion"] = ('"Burners"', [
@@ -3238,8 +3280,8 @@ parts["Combustion"] = ('"Burners"', [
       %s;
     end Burner;
 ''' % icon(line([(-100, -60), (100, -60)], color=FLUID, thick=FLUID_LINE), poly([(-30, -40), (30, -40), (0, -60), (-30, -40)], fill=C),
-           poly([(0, -35), (-30, 0), (-15, 40), (0, 25), (10, 70), (30, 10), (0, -35)], fill=dynfill("if burning then %s else %s" % (ORANGE, W)), line="{234, 88, 12}"),
-           text("{{40, 40}, {100, 10}}", None, BLUE, 'String(Q, format = ".0f") + " kW"'), name("{{-150, -75}, {150, -110}}")),
+           poly([(0, -35), (-30, 0), (-15, 40), (0, 25), (10, 70), (30, 10), (0, -35)], fill=state("burning"), line=C),
+           text("{{40, 40}, {100, 10}}", None, VALUE, 'String(Q, format = ".0f") + " kW"'), name("{{-150, -75}, {150, -110}}")),
 ])
 parts["Separators"] = ('"Separators"', [
 '''    model Separator "Separator: its main stream between A and B (Kvs); out of C the part RateA (from A) or RateB (from B) of what enters, in %, at its temperature and composition; nothing into C"
@@ -3274,7 +3316,7 @@ parts["Separators"] = ('"Separators"', [
       %s;
     end Separator;
 ''' % icon(rect("{{-80, 50}, {80, -50}}"), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]), line([(-40, 50), (-10, -20)]), line([(40, 50), (10, -20)]), poly([(-20, -50), (20, -50), (0, -80), (-20, -50)]), line([(0, -80), (0, -100)]),
-           text("{{-80, -55}, {-20, -85}}", None, BLUE, 'String(m_flow_C, format = ".2f") + " kg/s"'), name("{{-150, 95}, {150, 60}}")),
+           text("{{-80, -55}, {-20, -85}}", None, VALUE, 'String(m_flow_C, format = ".2f") + " kg/s"'), name("{{-150, 95}, {150, 60}}")),
 ])
 
 
@@ -3319,10 +3361,10 @@ parts["Reactors"] = ('"Reactors"', [
       connect(Q, tank.Q);
       %s;
     end StirredTankReactor;
-''' % icon(rect("DynamicSelect({{-80, -80}, {80, -40}}, {{-80, -80}, {80, -80 + 150*min(1, max(0, level/Height))}})", fill=WATER, line=WATER_L),
+''' % icon(rect("DynamicSelect({{-80, -80}, {80, -40}}, {{-80, -80}, {80, -80 + 150*min(1, max(0, level/Height))}})", fill=CONTENT, line=CONTENT),
            line([(-80, 70), (-80, -80), (80, -80), (80, 70)], thick="0.3"), line(dome(0, 70, 80, 25), thick="0.3"), line([(0, 95), (0, -50)]),
            poly([(-45, -42), (-3, -42), (-3, -58), (-45, -50), (-45, -42)], fill=W), poly([(45, -42), (3, -42), (3, -58), (45, -50), (45, -42)], fill=W),
-           text("{{-78, 40}, {-6, 14}}", None, DARKBLUE, 'String(T, format = ".1f") + " °C"'), name("{{-150, 150}, {150, 110}}")),
+           text("{{-78, 40}, {-6, 14}}", None, VALUE, 'String(T, format = ".1f") + " °C"'), name("{{-150, 150}, {150, 110}}")),
 ])
 
 
@@ -3471,7 +3513,7 @@ parts["Separators"][1].append(
     end Column;
 ''' % icon(rect("{{-40, 100}, {40, -100}}", fill=W), line(dome(0, 100, 40, 15)), line([(-40, 70), (25, 70)]), line([(-25, 45), (40, 45)]), line([(-40, 20), (25, 20)]), line([(-25, -5), (40, -5)]), line([(-40, -30), (25, -30)]), line([(-25, -55), (40, -55)]),
            line([(-100, 0), (-40, 0)]), line([(40, 60), (100, 60)]), line([(40, -100), (100, -100)]), line([(60, 120), (60, 100), (100, 100), (100, 120)]), line([(0, 115), (0, 120), (10, 120)]), line([(-60, -120), (-60, -90), (-20, -90), (-20, -120)]),
-           text("{{-40, -60}, {40, -90}}", None, BLUE, 'String(xD, format = ".2f")'), name("{{-150, 165}, {150, 130}}")))
+           text("{{-40, -60}, {40, -90}}", None, VALUE, 'String(xD, format = ".2f")'), name("{{-150, 165}, {150, 130}}")))
 
 # ---- the package -----------------------------------------------------------------------------
 HEAD = '''package Fabelica "Library for virtual commissioning in seven fields: the plant\'s process parts (Process), heat losses, walls, radiators and rooms (Thermal), drives, controllers, interlocks and measurement chains (Automation), a station\'s moving parts in 3D (Handling), what sits at a microcontroller\'s pins (Electronics), the media of its nets (Media), signal connectors (Interfaces); units: bar, degC, %, m3/h, mm, kW, kg/s; on Modelica.Fluid and Modelica.Media, the medium of a net set by its NetMedium"
@@ -4331,13 +4373,13 @@ parts["Refrigeration"] = ('"Refrigeration and heat pump cycles: evaporator, comp
                    "", ("Superheat", "T[Nodes] - TSat", "Superheat at its outlet"),
                    [("P1", "a", 1, "Refrigerant in", "{{-10, -110}, {10, -90}}"), ("P2", "b", 1, "Refrigerant out", "{{-10, 90}, {10, 110}}"), ("S1", "a", 2, "Service side in", "{{-70, 40}, {-50, 60}}"), ("S2", "b", 2, "Service side out", "{{-70, -60}, {-50, -40}}")],
                    ("{{50, -10}, {70, 10}}", "Heat flow taken up in kW", None),
-                   [rect("{{-50, 80}, {50, -80}}"), line([(-50, 60), (50, 60)]), line([(-50, -60), (50, -60)]), line([(0, -60), (0, 60)])] + FINS + [text("{{10, 125}, {150, 95}}", None, BLUE, Q_TXT), name("{{10, -95}, {150, -125}}")],
+                   [rect("{{-50, 80}, {50, -80}}"), line([(-50, 60), (50, 60)]), line([(-50, -60), (50, -60)]), line([(0, -60), (0, 60)])] + FINS + [text("{{10, 125}, {150, 95}}", None, VALUE, Q_TXT), name("{{10, -95}, {150, -125}}")],
                    "1", "720", "215", "2.9", "330", "12"),
     refrigerant_hx("Condenser", "Condenser of a refrigeration cycle: the refrigerant from P1 (above) to P2 (below) is cooled, condensed and subcooled by the service side (heating water) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K condensing, KSinglePhase superheated or subcooled) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it gives off",
                    "-", ("Subcooling", "TSat - T[Nodes]", "Subcooling at its outlet"),
                    [("P1", "a", 1, "Refrigerant in", "{{-10, 90}, {10, 110}}"), ("P2", "b", 1, "Refrigerant out", "{{-10, -110}, {10, -90}}"), ("S1", "a", 2, "Service side in", "{{50, -60}, {70, -40}}"), ("S2", "b", 2, "Service side out", "{{50, 40}, {70, 60}}")],
                    ("{{-70, -10}, {-50, 10}}", "Heat flow given off in kW", 180),
-                   [rect("{{-50, 80}, {50, -80}}"), line([(-50, 80), (50, -80)]), line([(-50, -80), (50, 80)])] + PLATES + [text("{{10, 125}, {150, 95}}", None, BLUE, Q_TXT), name("{{10, -95}, {150, -125}}")],
+                   [rect("{{-50, 80}, {50, -80}}"), line([(-50, 80), (50, -80)]), line([(-50, -80), (50, 80)])] + PLATES + [text("{{10, 125}, {150, 95}}", None, VALUE, Q_TXT), name("{{10, -95}, {150, -125}}")],
                    "1", "740", "220", "11.6", "273.6", "30"),
 '''    model Compressor "Refrigerant compressor, of displacement type (reciprocating, scroll): it takes in at A its swept volume flow (NominalVolumeFlow at Speed 100 %%) times its volumetric efficiency (from its clearance volume and the pressure ratio) at the density at A, and compresses it to the pressure at B with its isentropic efficiency (Efficiency); P its shaft power"
 ''' % () + REFRIG + par("Real", "NominalVolumeFlow", "10", "m3/h", "Swept volume flow at 100 % speed") + par("Real", "Efficiency", "80", "%", "Isentropic efficiency") + par("Real", "Clearance", "4", "%", "Clearance volume, in % of the swept volume (re-expanding polytropic, n = 1.1)")
@@ -4362,8 +4404,8 @@ parts["Refrigeration"] = ('"Refrigeration and heat pump cycles: evaporator, comp
 ''' + NO_X.replace("@1", "A").replace("@2", "B") + '''      P = m_flow*(h_out - h_in);
       %s;
     end Compressor;
-''' % icon(ell("{{-80, 80}, {80, -80}}", fill=dynfill("if abs(Speed) > 1 then %s else %s" % (G, W))), line([(-43.8, 67.9), (68.9, 39.4)]), line([(-43.8, -67.9), (68.9, -39.4)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
-           text("{{15, -82}, {150, -112}}", None, BLUE, 'String(P, format = ".2f") + " kW"'), name("{{-150, -82}, {-15, -112}}")),
+''' % icon(ell("{{-80, 80}, {80, -80}}", fill=state("abs(Speed) > 1")), line([(-43.8, 67.9), (68.9, 39.4)]), line([(-43.8, -67.9), (68.9, -39.4)]), line([(-100, 0), (-80, 0)]), line([(80, 0), (100, 0)]),
+           text("{{15, -82}, {150, -112}}", None, VALUE, 'String(P, format = ".2f") + " kW"'), name("{{-150, -82}, {-15, -112}}")),
     sh_indicator("SuperheatIndicator", "superheat", ("Measure.T - TSat", "its temperature above the saturation temperature at its pressure (negative: subcooled)")),
     sh_indicator("SubcoolingIndicator", "subcooling", ("TSat - Measure.T", "its temperature below the saturation temperature at its pressure (negative: superheated)")),
 ])
@@ -4611,7 +4653,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
-                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill="DynamicSelect(%s, if Run then %s else %s)" % (WHITE, G, WHITE))), "Conveyor")),
+                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor")),
     block("Cylinder", "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. " + KINEMATIC,
           par("Real", "Stroke", "100", "mm", "Stroke") + par("Real", "Bore", "32", "mm", "Bore: the piston's diameter") + par("Real", "RodDiameter", "12", "mm", "Rod diameter")
           + par("Real", "TExtend", "0.5", "s", "Time to run out") + par("Real", "TRetract", "0.5", "s", "Time to run in")
@@ -4625,7 +4667,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + "      connect(frame_a, slide.frame_a);\n      connect(slide.frame_b, rod.frame_a);\n      connect(slide.frame_b, tip.frame_a);\n      connect(tip.frame_b, frame_b);\n      connect(drive.flange, slide.axis);\n",
           look(block_ic(rect("{{-80, 30}, {20, -30}}"), moving((-74, 30, -68, -30), ("-74 + 60*" + K_CYL, "30", "-68 + 60*" + K_CYL, "-30"), fill=C),
                         moving((-68, 5, 30, -5), ("-68 + 60*" + K_CYL, "5", "30 + 60*" + K_CYL, "-5")),
-                        text("{{-80, -34}, {80, -56}}", None, BLUE, 'String(Travel, format = ".0f") + " mm"')), "Cylinder", [part("frame_a"), part("rod.frame_a", 7850)]),
+                        text("{{-80, -34}, {80, -56}}", None, VALUE, 'String(Travel, format = ".0f") + " mm"')), "Cylinder", [part("frame_a"), part("rod.frame_a", 7850)]),
           protected=par("Real", "Housing", "Stroke + 0.5*Bore + 44", "mm", "Housing length") + par("Real", "RodOut", "15", "mm", "Rod out of the housing, in")
           + "      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"The rod's guide\";\n" % MB
           + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the rod at Travel\";\n"
@@ -4643,7 +4685,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + "      connect(frame_a, column.frame_a);\n      connect(column.frame_b, joint.frame_a);\n      connect(joint.frame_b, arm.frame_a);\n      connect(joint.frame_b, reach.frame_a);\n      connect(reach.frame_b, frame_b);\n      connect(drive.flange, joint.axis);\n",
           look(block_ic(ell("{{-50, 30}, {10, -30}}"), line([(-20, 0), (70, 0)], thick="0.5"), ell("{{62, 8}, {78, -8}}", fill=C),
                         line([(-38, 36), (-20, 44), (0, 36)]), poly([(4, 32), (-8, 34), (-2, 42), (4, 32)], fill=C),
-                        text("{{20, 50}, {98, 28}}", None, BLUE, 'String(Turned, format = ".0f") + " deg"')), "Swivel", [part("frame_a"), part("arm.frame_a", 2700)]),
+                        text("{{20, 50}, {98, 28}}", None, VALUE, 'String(Turned, format = ".0f") + " deg"')), "Swivel", [part("frame_a"), part("arm.frame_a", 2700)]),
           protected="      %sParts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) \"Up to its drive\";\n" % MB
           + "      %sJoints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) \"Its drive's shaft\";\n" % MB
           + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the arm at Turned\";\n"
@@ -4660,9 +4702,9 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      drive.s_ref = (Gap/2 + Opening)/1000;\n      IsClosed = Opening <= 0.01;\n      IsOpen = Opening >= Stroke - 0.01;\n"
           "      connect(frame_a, slide1.frame_a);\n      connect(frame_a, slide2.frame_a);\n      connect(slide1.frame_b, jaw1.frame_a);\n      connect(slide2.frame_b, jaw2.frame_a);\n"
           "      connect(drive.flange, slide1.axis);\n      connect(drive.flange, slide2.axis);\n",
-          look(block_ic(rect("{{-70, 50}, {-10, -50}}", fill="{191, 219, 254}"),
-                        moving((-10, 45, 60, 30), ("-10", "20 + 25*" + K_JAW, "60", "5 + 25*" + K_JAW), fill="DynamicSelect(%s, if IsClosed then %s else %s)" % (WHITE, G, WHITE)),
-                        moving((-10, -30, 60, -45), ("-10", "-5 - 25*" + K_JAW, "60", "-20 - 25*" + K_JAW), fill="DynamicSelect(%s, if IsClosed then %s else %s)" % (WHITE, G, WHITE))),
+          look(block_ic(rect("{{-70, 50}, {-10, -50}}", fill=STEEL),
+                        moving((-10, 45, 60, 30), ("-10", "20 + 25*" + K_JAW, "60", "5 + 25*" + K_JAW), fill=state("IsClosed")),
+                        moving((-10, -30, 60, -45), ("-10", "-5 - 25*" + K_JAW, "60", "-20 - 25*" + K_JAW), fill=state("IsClosed"))),
                "Gripper", [part("frame_a"), part("jaw1.frame_a"), part("jaw2.frame_a")]),
           protected="      %sJoints.Prismatic slide1(useAxisFlange = true, n = {0, 1, 0}) \"Jaw 1's guide\";\n" % MB
           + "      %sJoints.Prismatic slide2(useAxisFlange = true, n = {0, -1, 0}) \"Jaw 2's guide\";\n" % MB
@@ -4678,8 +4720,8 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      " + servo("Travel", "Target", "0", "Stroke")
           + "      Position = Travel;\n      drive.s_ref = Travel/1000;\n      InPosition = abs(min(Stroke, max(0, Target)) - Travel) < 0.5;\n"
           + "      connect(frame_a, slide.frame_a);\n      connect(slide.frame_b, carriage.frame_a);\n      connect(slide.frame_b, top.frame_a);\n      connect(top.frame_b, frame_b);\n      connect(drive.flange, slide.axis);\n",
-          look(block_ic(rect("{{-90, -10}, {90, -30}}", fill=C), moving((-90, 30, -50, -10), ("-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "30", "-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "-10"), fill="DynamicSelect(%s, if InPosition then %s else %s)" % (WHITE, G, WHITE)),
-                        text("{{-80, 56}, {80, 34}}", None, BLUE, 'String(Travel, format = ".0f") + " mm"')), "LinearAxis", [part("frame_a"), part("carriage.frame_a", 2700)]),
+          look(block_ic(rect("{{-90, -10}, {90, -30}}", fill=C), moving((-90, 30, -50, -10), ("-90 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "30", "-50 + 140*min(1, max(0, Travel/max(Stroke, 1e-9)))", "-10"), fill=state("InPosition")),
+                        text("{{-80, 56}, {80, 34}}", None, VALUE, 'String(Travel, format = ".0f") + " mm"')), "LinearAxis", [part("frame_a"), part("carriage.frame_a", 2700)]),
           protected="      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"Its carriage's guide\";\n" % MB
           + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the carriage at Travel\";\n"
           + "      %sParts.FixedTranslation top(r = {0.04, 0, Height/1000}, animation = false) \"Up to the carriage's top, its middle\";\n" % MB),
@@ -4694,8 +4736,8 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      " + servo("Turned", "Target", "-1e9", "1e9").replace("min(1e9, max(-1e9, Target))", "Target")
           + "      Angle = Turned;\n      drive.phi_ref = Turned*%s/180;\n      InPosition = abs(Target - Turned) < 0.1;\n" % PI
           + "      connect(frame_a, column.frame_a);\n      connect(column.frame_b, joint.frame_a);\n      connect(joint.frame_b, plate.frame_a);\n      connect(joint.frame_b, frame_b);\n      connect(drive.flange, joint.axis);\n",
-          look(block_ic(rect("{{-60, -20}, {60, -50}}", fill=C), ell("{{-80, 20}, {80, -10}}", fill="DynamicSelect(%s, if InPosition then %s else %s)" % (WHITE, G, WHITE)),
-                        text("{{-80, 56}, {80, 34}}", None, BLUE, 'String(Turned, format = ".0f") + " deg"')), "RotaryTable", [part("frame_a"), part("plate.frame_a", 2700)]),
+          look(block_ic(rect("{{-60, -20}, {60, -50}}", fill=C), ell("{{-80, 20}, {80, -10}}", fill=state("InPosition")),
+                        text("{{-80, 56}, {80, 34}}", None, VALUE, 'String(Turned, format = ".0f") + " deg"')), "RotaryTable", [part("frame_a"), part("plate.frame_a", 2700)]),
           protected="      %sParts.FixedTranslation column(r = {0, 0, Height/1000}, animation = false) \"Up to the plate's top\";\n" % MB
           + "      %sJoints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) \"Its drive's shaft\";\n" % MB
           + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the plate at Turned\";\n"),
@@ -4765,13 +4807,13 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
     block("Potentiometer", "Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD*Position/100 (linear). Position from a diagram's input: in Real time a slider",
           VDD_PAR + rin("Position", pin_l(0), "%", "Position of the knob, 0 to 100 %", start="50") + PIN_OUT,
           "      Pin = VDD*noEvent(min(max(Position, 0), 100))/100;\n",
-          chip_ic(rect("{{-60, 30}, {60, 10}}"), rect("{{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}", fill=BLUE, line=BLUE),
+          chip_ic(rect("{{-60, 30}, {60, 10}}"), rect("{{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}", fill=VALUE, line=VALUE),
                   live("{{-75, 2}, {75, -24}}", 'String(Position, format = ".0f") + " %"'), volts("{{-75, -30}, {75, -56}}"))),
     block("PushButton", "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch",
           VDD_PAR + par("Boolean", "PullUp", "true", "", "true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD")
           + rin("Pressed", pin_l(0), "", "The button is pressed", boolean=True) + PIN_OUT,
           "      Pin = if Pressed == PullUp then 0 else VDD;\n",
-          chip_ic(rect("{{-30, 40}, {30, 20}}", fill=dynw("if Pressed then %s else %s" % (LAMP, WHITE)), line=VIOLET), line([(-50, 10), (50, 10)]), line([(0, 20), (0, 10)]),
+          chip_ic(rect("{{-30, 40}, {30, 20}}", fill=state("Pressed")), line([(-50, 10), (50, 10)]), line([(0, 20), (0, 10)]),
                   live("{{-75, -10}, {75, -32}}", 'if Pressed then "pressed" else "released"'), volts("{{-75, -34}, {75, -56}}"))),
     block("PressureSensor", "Pressure sensor with a ratiometric analog output at an ADC pin (as the XGZP and MPX types run at 3.3 V): Pin from 10 % of VDD at RangeLow to 90 % at RangeHigh, linear in the gauge pressure at its measuring point (over AmbientPressure, as a tank's), held within 5 and 95 %. At a tank's bottom it measures the level: 0.098 bar a metre of water",
           par("Real", "RangeLow", "0.0", "bar", "Gauge pressure at 10 % of VDD") + par("Real", "RangeHigh", "0.1", "bar", "Gauge pressure at 90 % of VDD (0.1 bar: 1 m of water)")
@@ -4803,7 +4845,7 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           + PIN_IN + rout("Closed", pin_r(40), "", "The contact is closed", boolean=True) + rout("P", pin_r(-40), "kW", "The load it switches: Load while closed, else 0 (to a heater's Power)")
           + '      Boolean Coil = if ActiveLow then Pin < Threshold else Pin > Threshold "The coil is on";\n',
           "      pullIn.U = Coil;\n      release.U = Coil;\n      // (closed once pulled in; held while the coil is on or off for less than ReleaseTime)\n      Closed = pullIn.Y or pre(Closed) and release.Y;\n      P = if Closed then Load else 0;\n",
-          chip_ic(rect("{{-60, 30}, {-20, -30}}", fill=dynw("if Coil then %s else %s" % (LAMP, WHITE)), line=VIOLET), line([(-60, -30), (-20, 30)]),
+          chip_ic(rect("{{-60, 30}, {-20, -30}}", fill=state("Coil")), line([(-60, -30), (-20, 30)]),
                   line([(10, -20), (10, -10)]), line([(50, -20), (50, -10)]), vis(line([(10, -10), (50, -10)], thick="0.5"), "visible = DynamicSelect(false, Closed)"),
                   vis(line([(10, -10), (46, 14)], thick="0.5"), "visible = DynamicSelect(true, not Closed)"),
                   live("{{-10, 50}, {78, 26}}", 'String(P, format = ".2f") + " kW"')),
@@ -5024,6 +5066,64 @@ VERSION = __import__("json").load(open(__import__("os").path.join(__import__("os
 out += '  annotation(version = "%s", uses(Modelica(version = "4.1.0")));\nend Fabelica;\n' % VERSION
 # (an array's unit for each of its elements, as Modelica asks: `PortHeights[N](each unit = "m")`)
 out = re.sub(r'(\[[^\]\n]*\])\(unit = "', r'\1(each unit = "', out)
+# ---- the state as a word (#24): ISA-101 shows a state in greys, easily misread; the word says it.
+# Each class: the word's expression of its variables, and where on its icon it stands. While it runs,
+# as its parameter ShowState says (default on); nothing in the design. FABELICA_WORDS_PREVIEW=1 writes
+# the first word in the design too, to look at where the words stand.
+OPEN_CLOSED = '(if Position > 1 then "Open" else "Closed")'
+RUN_STOP = '(if abs(Speed) > 1 then "Run" else "Stop")'
+WORDS = {
+    "Valve": (OPEN_CLOSED, "{{30, 72}, {110, 44}}"), "ControlValve": (OPEN_CLOSED, "{{30, 72}, {110, 44}}"),
+    "AngleValve": (OPEN_CLOSED, "{{30, -62}, {120, -90}}"), "SafetyValve": (OPEN_CLOSED, "{{30, -62}, {120, -90}}"),
+    "CheckValve": ('(if IsOpen then "Open" else "Closed")', "{{30, 72}, {110, 44}}"),
+    "PressureReducer": ('(if Opening > 1 then "Open" else "Closed")', "{{-110, 72}, {-30, 44}}"),
+    "Pump": (RUN_STOP, "{{-130, 112}, {-30, 84}}"), "DisplacementPump": (RUN_STOP, "{{-130, 112}, {-30, 84}}"),
+    "Compressor": (RUN_STOP, "{{-150, -82}, {-15, -112}}"), "Agitator": (RUN_STOP, "{{25, 85}, {120, 55}}"),
+    "Turbine": ('(if P > 0.1 then "Run" else "Stop")', "{{45, -85}, {150, -113}}"),
+    "Shaft": ('(if Speed > 1 then "Run" else "Stop")', "{{-150, -40}, {-30, -70}}"),
+    "HeatingJacket": ('(if Q > 0.1 then "Heat" elseif Q < -0.1 then "Cool" else "Off")', "{{-60, 95}, {60, 65}}"),
+    "ElectricJacket": ('(if Q > 0.1 then "On" else "Off")', "{{-60, 95}, {60, 65}}"),
+    "ElectricHeater": ('(if Power > 0.001 then "On" elseif Power < -0.001 then "Cool" else "Off")', "{{20, 85}, {110, 57}}"),
+    "Radiator": ('(if Q > 0.01 then "On" else "Off")', "{{-100, 85}, {100, 55}}"),
+    "Burner": ('(if burning then "On" else "Off")', "{{40, 5}, {100, -25}}"),
+    "CombustionChamber": ('(if Q > 0.1 then "On" else "Off")', "{{10, -85}, {100, -113}}"),
+    "CombinedHeatPower": ('(if Running then "Run" else "Stop")', "{{95, -62}, {165, -90}}"),
+    "WoodStove": ('(if Firepower > 0.5 then "On" else "Off")', "{{-50, -86}, {50, -112}}"),
+    "HeatPump": ('(if Running then "Run" else "Stop")', "{{-50, -86}, {50, -112}}"),
+    "Conveyor": ('(if Run then "Run" else "Stop")', "{{-100, -65}, {100, -95}}"),
+    "Gripper": ('(if IsClosed then "Closed" else "Open")', "{{-100, -65}, {100, -95}}"),
+}
+SHOW_STATE = '      parameter Boolean ShowState = true "Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread";\n'
+def with_words(out):
+    preview = os.environ.get("FABELICA_WORDS_PREVIEW") == "1"
+    def one(m):
+        cls, body = m.group(2), m.group(0)
+        if "annotation(Icon(graphics = {" not in body:
+            return body  # (an example of the same name: none of its own)
+        done.append(cls)
+        word, ext = WORDS[cls]
+        first = re.search(r'"([^"]+)"', word).group(1)
+        g = 'Text(extent = %s, textString = DynamicSelect("%s", if ShowState then %s else ""), textColor = %s)' % (ext, first if preview else "", word, C)
+        k = body.index("annotation(Icon(graphics = {") + len("annotation(Icon(graphics = {")
+        depth, j = 1, k
+        while depth:
+            depth += {"{": 1, "}": -1}.get(body[j], 0); j += 1
+        body = body[:j - 1] + ", " + g + body[j - 1:]
+        # (the parameter last of its public declarations: before protected, equation or algorithm)
+        at = re.search(r"\n%s(?:protected|equation|algorithm)\n" % m.group(1), body).start() + 1
+        return body[:at] + SHOW_STATE.replace("      ", m.group(1) + "  ", 1) + body[at:]
+    done = []
+    for cls in WORDS:
+        out = re.sub(r"(?m)^( *)(?:model|block) (%s) \".*?\n\1end \2;" % cls, one, out, flags=re.S | re.M)
+        assert cls in done, "no class %s with an icon for its state word" % cls
+    return out
+import os
+out = with_words(out)
 open(OUT, "w").write(out)
+# (the palette beside it, in the library's resources)
+import json, os
+PALETTE = os.path.join(os.path.dirname(os.path.abspath(OUT)), "Resources", "Palette", "isa101.json")
+os.makedirs(os.path.dirname(PALETTE), exist_ok=True)
+open(PALETTE, "w").write(json.dumps(palette_json(), indent=2) + "\n")
 if LOOSE: print("connectors whose way in meets no graphic (no lead):", ", ".join(LOOSE))
 print("wrote", OUT, len(out))

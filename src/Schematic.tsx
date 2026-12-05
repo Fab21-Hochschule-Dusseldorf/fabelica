@@ -23,6 +23,7 @@ import { useSize } from "./lib/useSize";
 import { cn } from "@/lib/utils";
 import { inlineStyles, saveSvg, withLightTheme } from "./svgExport";
 import { DOMAINS, domainOfColor, domainStyle, inkVars, mainDomain } from "./domains";
+import { roleOfColor, roleVar } from "./palette";
 import { heatColor, lineLive, lineRefs, ON_COLOR, type LineLive } from "./lines";
 import { usePick } from "./lib/usePick";
 
@@ -125,9 +126,14 @@ const drawEl = (it: Extract<Item, { t: "draw" }>) => (
   <polyline points={outline(it).map((q) => q.join(",")).join(" ")} vectorEffect="non-scaling-stroke" strokeDasharray={DASH[it.style ?? 0]} strokeLinejoin="round" />
 );
 
-/** White fills as the theme's paper (an icon's white body stays a body in the dark). */
-const rgb = (c?: number[]) => (!c ? "none" : c[0] + c[1] + c[2] > 3 * 245 ? "var(--sch-paper)"
-  : ((d) => (d ? `var(--dom-${d}, rgb(${c.join(",")}))` : `rgb(${c.join(",")})`))(domainOfColor.get(`#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`)));
+/** White fills as the theme's paper (an icon's white body stays a body in the dark); a domain's color
+ *  as the domain's, a color of the library's palette (ISA-101, #24) as its role's, in either theme. */
+const rgb = (c?: number[]) => {
+  if (!c) return "none";
+  if (c[0] + c[1] + c[2] > 3 * 245) return "var(--sch-paper)";
+  const hex = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`, d = domainOfColor.get(hex), r = roleOfColor.get(hex);
+  return d ? `var(--dom-${d}, rgb(${c.join(",")}))` : r ? `var(${roleVar(r)}, rgb(${c.join(",")}))` : `rgb(${c.join(",")})`;
+};
 /** Near-black lines in the theme's color (Modelica icons are drawn for white paper). */
 const ink = (c?: number[]) => (c && c[0] + c[1] + c[2] < 3 * 80 ? "currentColor" : rgb(c));
 const pts = (p: number[]) => pairs(p).map((q) => q.join(",")).join(" ");

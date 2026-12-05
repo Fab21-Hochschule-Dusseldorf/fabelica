@@ -185,7 +185,7 @@ fn symbols_have_domains() {
     assert_eq!((input.pins.len(), input.pins[0].domain.as_str()), (1, "real"));
     assert!(!input.mo.is_empty(), "a connector draws its own icon");
     assert!(lib.symbol("Fabelica.Nothing").is_none());
-    assert_eq!(v.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["Characteristic", "Kvs", "Kv0", "CharacteristicPoints"], "its parameters");
+    assert_eq!(v.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["Characteristic", "Kvs", "Kv0", "CharacteristicPoints", "ShowState"], "its parameters (ShowState: its state as a word, #24)");
     let classes = lib.classes();
     assert!(classes.iter().any(|c| c.0 == "Fabelica.Process.Pumps.Pump" && c.2 == "model") && classes.iter().any(|c| c.0 == "Fabelica.Interfaces.BooleanInput" && c.2 == "signal"));
     assert!(!classes.iter().any(|c| c.0 == "Fabelica.Interfaces.FluidPort" || c.0 == "Fabelica"));
