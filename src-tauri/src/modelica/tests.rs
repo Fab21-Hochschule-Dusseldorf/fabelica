@@ -2429,6 +2429,51 @@ fn exported_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `time` in the exported code is the time since its first call, its cycles counted times the cycle: a
+/// source that reads it in a modifier (a binding, `after(y = time > 1.05)`) and a step at a start time
+/// switch in the cycle in which the run, at that cycle's instant, has switched too, one at a cycle's
+/// own time (`time >= 1`, which a sum of ten 0.1 s misses) in that cycle; as C and as Structured Text.
+/// (Not without a C compiler; the Structured Text not without FABELICA_IEC2C.)
+#[test]
+fn time_in_the_exported_code_counts_its_cycles() {
+    if std::process::Command::new("cc").arg("--version").output().is_err() {
+        return;
+    }
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let tm = format!("model Tm\n  Fabelica.Interfaces.BooleanOutput late {pl};\n  Fabelica.Interfaces.RealOutput y {pl};\n  Fabelica.Interfaces.BooleanOutput one {pl};\n  Modelica.Blocks.Sources.BooleanExpression after(y = time > 1.05) {pl};\n  Modelica.Blocks.Sources.BooleanExpression exact(y = time >= 1) {pl};\n  Modelica.Blocks.Sources.Step step(startTime = 0.55, height = 2) {pl};\n  discrete Integer n(start = 0);\nequation\n  connect(after.y, late);\n  connect(exact.y, one);\n  when sample(0, 0.1) then\n    n = if after.y then pre(n) + 1 else pre(n);\n  end when;\n  y = step.y + n;\n  annotation(experiment(StopTime = 3, Interval = 0.05));\nend Tm;\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-time-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // its run, read at each cycle's instant after its events there (the code's cycle k is at k*0.1 s)
+    let (id, _, log) = run_to_end(&load(&tm), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); move |s: f64| y[t.iter().rposition(|v| *v <= s + 1e-9).unwrap()] };
+    let (late, y, one) = (at("late"), at("y"), at("one"));
+    let runs_alike = |out: &str, lang: &str| {
+        for (k, l) in out.lines().enumerate() {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let s = k as f64 * 0.1;
+            assert_eq!((v[0], v[1], v[2]), (late(s), y(s), one(s)), "cycle {k}: late, y, one in {lang}; its run's at {s} s");
+            assert_eq!(v[2], f64::from(k >= 10), "cycle {k}: one in {lang}");
+        }
+        // (switched: the step at cycle 6, `late` at 11, counted from there)
+        assert_eq!(out.lines().nth(29).unwrap().split_whitespace().take(2).collect::<Vec<_>>(), ["1", "21"], "{lang}:\n{out}");
+    };
+    let c = export_code(&tm, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.iter().any(|f| f.ends_with("Tm.c")), "{c:?}");
+    let driver = "#include <stdio.h>\n#include \"Tm.h\"\nint main(void) {\n  static TmState s;\n  Tm_startup(&s);\n  for (int k = 0; k < 30; k++) {\n    Tm_dostep(&s);\n    printf(\"%d %.9g %d\\n\", (int)s.late, (double)s.y, (int)s.one);\n  }\n  return 0;\n}\n";
+    let c = dir.join("c");
+    std::fs::write(c.join("drv.c"), driver).unwrap();
+    let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Tm.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    runs_alike(&String::from_utf8_lossy(&std::process::Command::new(c.join("drv")).output().unwrap().stdout), "C");
+    let st = export_code(&tm, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    if let Some(out) = st_runs(&st, "Tm", 0.1, 30, "", "printf(\"%d %.17g %d\\n\", (int)fb.LATE.value, fb.Y.value, (int)fb.ONE.value);") {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An MPC (its own tank model, its search for the best moves) exported as Structured Text runs as
 /// fabelica runs it, cycle by cycle, through iec2c's C: its search starts from the MSL's inf, LREAL's
 /// largest number. (Not without FABELICA_IEC2C.)
@@ -4080,11 +4125,13 @@ fn a_sequence_s_conditions_are_inputs_of_its_subsystem() {
     let st = export_code(&model, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     assert!(st.contains("FUNCTION_BLOCK BatchCtl\n") && st.contains("    lsh730_Above : BOOL := FALSE;\n") && st.contains("    drain_Active : BOOL := FALSE;\n"), "{st}");
-    // (the start, by the simulation's time, moved in too: refused, the start named, what to do said)
+    // (the start, by the simulation's time, moved in too: exported, its time the code's, counted by
+    // its cycles from its first call)
     let (_, timed) = subsystem(src, &[insts.clone(), vec!["start730".into()]].concat(), "BatchCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(dir.join("BatchCtl.mo"), &timed).unwrap();
-    let e = export_code(&timed, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_err();
-    assert!(e.contains("(start730)") && e.contains("outside the subsystem"), "{e}");
+    let st = export_code(&timed, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("time_ticks"), "{st}");
     _ = std::fs::remove_dir_all(&dir);
 }
 

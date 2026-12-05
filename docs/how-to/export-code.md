@@ -23,7 +23,7 @@ What has no sampled twin, a block of the MSL or a model of your own, fabelica di
 | a state `x` with `der(x) = f` | `x` steps on by `Ts·f`, `f` taken from the values at the cycle's start |
 | `when c then … end when` | its equations take effect in the cycle in which `c` became true |
 | `edge(b)`, `change(v)`, `pre(v)` | against the value of the cycle before |
-| `time` | 0 in the first cycle, then Ts more each cycle |
+| `time` | the cycles since the code's first call times Ts: 0 in the first, then Ts more each cycle; a switch at a time (`time > 1` in a modifier, a step's `startTime`) comes in the first cycle whose time has reached it, as in the run seen at each cycle |
 | `initial()` | true in the first cycle |
 | `delay(u, T)`, T fixed by parameters | the value of T/Ts cycles before |
 | an initial equation `x = x0`, `pre(y) = y0`, `x = u` | the start, or the value in the first cycle |

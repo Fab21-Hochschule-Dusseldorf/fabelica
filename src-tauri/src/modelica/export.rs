@@ -65,7 +65,9 @@ fn twins_in(text: &str, twin: impl Fn(&str) -> bool) -> String {
 /// `timed`: the parts whose modifiers read the simulation's time.
 fn export_hint(e: &str, words: &str, timed: &[String]) -> String {
     let at = if timed.is_empty() { String::new() } else { format!(" ({})", timed.join(", ")) };
-    let timing = format!("a switch at a time of the simulation{at}, a source by `time` or a start time: a PLC has no simulation time. Leave the source outside the subsystem, so it becomes the code's input, or time it by the cycle (a transition's WaitTime, a timer block)");
+    // (`time` in the code is the time since its first call, a cycle on at each: a relation of it in an
+    // equation or a binding switches at the first cycle past its time; what is refused is one beyond)
+    let timing = format!("a switch at a time of the simulation{at} that the code cannot take at its cycles (there `time` counts the cycles since its first call: 0, Ts, 2·Ts …). Write it as an equation or a part's modifier, leave its source outside the subsystem, so it becomes the code's input, or time it by the cycle (a transition's WaitTime, a timer block)");
     let hint = if words.contains("runtime event") {
         timing.as_str()
     } else if words.contains("residual") {
