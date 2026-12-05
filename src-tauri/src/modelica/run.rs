@@ -1144,7 +1144,8 @@ pub(super) enum Val {
     Series(Vec<f64>),
 }
 
-/// Arithmetic over a run's variables: `tank.T - 273.15`, `(a.p - b.p) / 1e5`, `-x * 2`.
+/// Arithmetic over a run's variables: `tank.T - 273.15`, `(a.p - b.p) / 1e5`, `-x * 2`; a comparison,
+/// 1 where it holds and 0 where not: `(L1 > 1) * 1`, `a.p <> b.p`.
 pub(super) struct Calc<'a> {
     pub(super) src: &'a str,
     pub(super) t: Vec<Tok>,
@@ -1165,6 +1166,25 @@ impl Calc<'_> {
             (Val::Num(x), Val::Series(y)) => Val::Series(y.into_iter().map(|y| f(x, y)).collect()),
             (Val::Series(x), Val::Series(y)) => Val::Series(x.into_iter().zip(y).map(|(x, y)| f(x, y)).collect()),
         }
+    }
+    /// A sum, or two compared (fabelica#25): 1 where the comparison holds, else 0.
+    pub(super) fn compare(&mut self) -> Result<Val, String> {
+        let v = self.sum()?;
+        // (the lexer's tokens are single characters: `<=`, `>=`, `==`, `<>` are two, side by side)
+        let two = self.t.get(self.i + 1).is_some_and(|n| self.t.get(self.i).is_some_and(|t| t.e == n.s));
+        let op = if two { format!("{}{}", self.tx(self.i), self.tx(self.i + 1)) } else { String::new() };
+        let (holds, n): (fn(f64, f64) -> bool, usize) = match (op.as_str(), self.tx(self.i)) {
+            ("<=", _) => (|a, b| a <= b, 2),
+            (">=", _) => (|a, b| a >= b, 2),
+            ("==", _) => (|a, b| a == b, 2),
+            ("<>", _) => (|a, b| a != b, 2),
+            (_, "<") => (|a, b| a < b, 1),
+            (_, ">") => (|a, b| a > b, 1),
+            _ => return Ok(v),
+        };
+        self.i += n;
+        let r = self.sum()?;
+        Ok(Self::both(v, r, |a, b| if holds(a, b) { 1.0 } else { 0.0 }))
     }
     pub(super) fn sum(&mut self) -> Result<Val, String> {
         let mut v = self.product()?;
@@ -1198,7 +1218,7 @@ impl Calc<'_> {
             }
             "(" => {
                 self.i += 1;
-                let v = self.sum()?;
+                let v = self.compare()?;
                 if self.tx(self.i) != ")" {
                     return Err("a ) is missing".into());
                 }
@@ -1258,7 +1278,7 @@ pub fn trace(expr: &str, id: u64, after: Option<f64>) -> Option<Result<(Vec<f64>
     let rec = record(&run, id)?;
     let from = after.map_or(0, |a| rec.time.partition_point(|t| *t <= a));
     let mut c = Calc { src: expr, t: lex(expr), i: 0, rec, from };
-    let v = c.sum().and_then(|v| if c.i < c.t.len() { Err(format!("{}: not expected here", c.tx(c.i))) } else { Ok(v) });
+    let v = c.compare().and_then(|v| if c.i < c.t.len() { Err(format!("{}: not expected here", c.tx(c.i))) } else { Ok(v) });
     Some(v.map(|v| (rec.time[from..].to_vec(), match v {
         Val::Series(s) => s,
         Val::Num(x) => vec![x; rec.time.len() - from],

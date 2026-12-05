@@ -86,7 +86,7 @@ The diagram's folder is the program's project: open it in VS Code and keep the d
 - **Modules.** The other `.py` files in the program's folder go onto the chip's file system before the program runs, as `mpremote cp` puts them: `import pid` finds `pid.py` beside `regler.py`, as on the board. Files in subfolders do not.
 - **Open class.** On the block (its context menu), it opens the block's program in VS Code; a C firmware's block, its `.mcu.json`.
 - **Errors.** A traceback in the log names the files as the folder has them; click `File "pid.py", line 5` and VS Code opens that line.
-- **Completion.** The MicroPico extension (or Raspberry Pi's *Raspberry Pi Pico* extension, which brings it) completes `machine`, `time` and the rest: its command *Configure project* sets up the folder.
+- **Completion.** The MicroPico extension (or Raspberry Pi's *Raspberry Pi Pico* extension, which brings it) completes `machine`, `time` and the rest: its command *MicroPico: Initialize MicroPico Project* sets up the folder.
 - **C.** The *Raspberry Pi Pico* extension builds the firmware, `build/ctrl.uf2` say: name that in `"firmware"`, and each build restarts the chip with it.
 
 The same program then goes onto the board unchanged, with MicroPico's *Upload project to Pico*.

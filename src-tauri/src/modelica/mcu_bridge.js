@@ -155,6 +155,8 @@ const next = () => {
   }
   send([4]);
 };
+// each in pin's level as last told to the chip (none yet: told at the first step)
+const level_in = ins.map(() => undefined);
 // each out pin: its level, since when, and its time high in the step so far (ns)
 const level = outs.map((p) => (mcu.gpio[p].value === 1 ? 1 : 0));
 const since = outs.map(() => 0);
@@ -183,7 +185,10 @@ async function step(line) {
     const v = Number(w[2 + k]) || 0; // (NaN: 0)
     // (an ADC pin's voltage converted; its digital input sees the level, as any pin's does)
     if (p >= 26 && p <= 29) mcu.adc.channelValues[p - 26] = Math.max(0, Math.min(4095, Math.round((v / VDD) * 4095)));
-    mcu.gpio[p].setInputValue(v > VDD / 2);
+    // (told only when it changes: the emulator latches an edge's interrupt at each setInputValue by
+    // the level, so a pin held high would raise IRQ_RISING every step, fabelica#25)
+    const on = v > VDD / 2;
+    if (on !== level_in[k]) (level_in[k] = on), mcu.gpio[p].setInputValue(on);
   });
   const from = mcu.clock.nanos;
   outs.forEach((_, k) => {

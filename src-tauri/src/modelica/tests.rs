@@ -2017,6 +2017,29 @@ fn an_mcu_block_runs_a_micropython_program() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A pin interrupt on an input fires at its edges, not at each step of the model: GP14 held high
+/// for 0.3 s raises no IRQ_RISING, then low for 0.1 s and high again one (fabelica#25, the bridge
+/// told the chip the level at every step, which the emulator took for an edge). Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_pin_interrupt_fires_at_an_edge_not_each_step() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_pin_interrupt_fires_at_an_edge_not_each_step: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-irq-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("count.py"), "from machine import Pin\nimport time\npin = Pin(14, Pin.IN, Pin.PULL_UP)\nn = 0\ndef count(p):\n    global n\n    n += 1\npin.irq(trigger=Pin.IRQ_RISING, handler=count)\ntime.sleep_ms(200)\nprint('held', n)\ntime.sleep_ms(400)\nprint('pulsed', n)\n").unwrap();
+    std::fs::write(dir.join("Irq.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "count.py", "in": ["GP14"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model IrqCount\n  Irq c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  c.GP14 = if time > 0.3 and time < 0.4 then 0 else 3.3;\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.8, Interval = 1e-3));\nend IrqCount;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: held 0", "c: pulsed 1"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).
@@ -6267,6 +6290,11 @@ fn traces_take_subscripts() {
     let calc = |e: &str| { let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 }; c.sum().map(|v| match v { Val::Series(s) => s, Val::Num(x) => vec![x] }) };
     assert_eq!(calc("z[1] * 2 + p.T[2, 3]"), Ok(vec![5.0, 8.0]));
     assert!(calc("z[2]").is_err() && calc("z[1").is_err());
+    // (a comparison: 1 where it holds, fabelica#25)
+    let cmp = |e: &str| { let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 }; c.compare().map(|v| match v { Val::Series(s) => s, Val::Num(x) => vec![x] }) };
+    assert_eq!(cmp("(z[1] > 1) * 1"), Ok(vec![0.0, 1.0]));
+    assert_eq!(cmp("z[1] <> 2"), Ok(vec![1.0, 0.0]));
+    assert_eq!(cmp("(p.T[2, 3] >= 3) + (z[1] < 2)"), Ok(vec![2.0, 1.0]));
 }
 
 #[test]
