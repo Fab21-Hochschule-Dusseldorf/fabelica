@@ -96,8 +96,6 @@ var require_gpio_pin = __commonJS({
         return this.ctrl >> 28 & 3;
       }
       get inputValue() {
-        // (fabelica: a pin driven as an output reads its own level, as the pad's input buffer sees
-        // it, so MicroPython's Pin.value() of an output says what it drives; else what the outside sets)
         const pad = this.outputEnable ? this.outputValue : this.rawInputValue;
         return applyOverride(pad && this.inputEnable, this.inputOverride);
       }
@@ -9687,8 +9685,6 @@ var require_psm_rp2350 = __commonJS({
     var FRCE_OFF = 4;
     var WDSEL = 8;
     var DONE = 12;
-    // (fabelica: the RP2350's 25 bits, PROC1 its bit 24; the RP2040's 17 masked that off, so
-    // pico-sdk's multicore_reset_core1, which MicroPython's soft reset calls, waited for ever for it)
     var PSM_BITS_MASK = 33554431;
     var RP2350PSM = class extends peripheral_12.BasePeripheral {
       constructor() {
@@ -9716,9 +9712,6 @@ var require_psm_rp2350 = __commonJS({
             this.frceOn = value & PSM_BITS_MASK;
             break;
           case FRCE_OFF: {
-            // (fabelica: core 1 let out of its forced reset starts again, from the bootrom, which drains
-            // its mailbox and pushes a 0 to core 0, as pico-sdk's multicore_reset_core1 expects (a
-            // second soft reset of MicroPython waited for it for ever); its cycles at core 0's, not 0)
             const was = this.frceOff;
             this.frceOff = value & PSM_BITS_MASK;
             const PROC1 = 1 << 24, chip = this.rpchip;
@@ -13544,8 +13537,9 @@ var require_execute_thumb16 = __commonJS({
       } else if (opcode >> 8 === 68) {
         const Rm = opcode >> 3 & 15;
         const Rdn = (opcode & 128) >> 4 | opcode & 7;
-        const leftValue = Rdn === pcRegister ? (regs.pc + 2 & ~3) >>> 0 : regs.r[Rdn];
-        const rightValue = regs.r[Rm];
+        const pc4 = regs.pc + 2 >>> 0;
+        const leftValue = Rdn === pcRegister ? pc4 : regs.r[Rdn];
+        const rightValue = Rm === pcRegister ? pc4 : regs.r[Rm];
         const result = leftValue + rightValue;
         if (Rdn !== spRegister && Rdn !== pcRegister) {
           regs.r[Rdn] = result >>> 0;
@@ -13861,7 +13855,7 @@ var require_execute_thumb16 = __commonJS({
       } else if (opcode >> 8 === 70) {
         const Rm = opcode >> 3 & 15;
         const Rd = opcode >> 4 & 8 | opcode & 7;
-        const value = Rm === pcRegister ? (regs.pc + 2 & ~3) >>> 0 : regs.r[Rm];
+        const value = Rm === pcRegister ? regs.pc + 2 >>> 0 : regs.r[Rm];
         if (Rd === pcRegister) {
           bxWritePC(core, value >>> 0);
           deltaCycles++;

@@ -2631,6 +2631,63 @@ fn exported_c_runs_as_its_run_does() {
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A controller exported as a native MicroPython module: its wrapper takes the inputs in their order
+/// and gives the outputs, its parameters by their names in the model; a CMake file makes its C a C
+/// application's library; its test harness holds the outputs rumoca's interpreter of its algorithm
+/// code gives, and passes on the Pico. Built by fabelica (with an Arm compiler on the PATH and a Python with
+/// pyelftools and ar; MicroPython's source downloaded once) and run on the Pico 2
+/// (FABELICA_MPY_FIRMWARE), it runs as fabelica runs the controller, cycle by cycle, its floats
+/// passed in the integer registers as the firmware's.
+#[test]
+fn a_micropython_module_runs_as_its_run_does() {
+    let dir = std::env::temp_dir().join(format!("fabelica-export-mpy-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("prog")).unwrap();
+    std::fs::write(dir.join("Ctl.mo"), SAMPLED_CTL).unwrap();
+    let files = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::Mpy, 0.1, &dir.join("mpy")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(["Ctl.c", "Ctl.h", "Ctl_mpy.c", "Makefile", "CMakeLists.txt", "Ctl_test.py"].iter().all(|n| files.iter().any(|f| f.ends_with(n))), "{files:?}");
+    let w = std::fs::read_to_string(dir.join("mpy/Ctl_mpy.c")).unwrap();
+    for s in ["(Y, ON, STEP) = Ctl.step(SP, PV, START, HOLD)", "MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, 4, 4, step)", "if (eq(n, \"pid.Kp\")) { s.Kp = mp_obj_get_float_to_f(v); }", "mp_obj_new_int(s.STEP)"] {
+        assert!(w.contains(s), "{s:?} not in {w}");
+    }
+    assert!(std::fs::read_to_string(dir.join("mpy/CMakeLists.txt")).unwrap().contains("add_library(Ctl STATIC Ctl.c rumoca_galec_kernels.c)"));
+    let harness = std::fs::read_to_string(dir.join("mpy/Ctl_test.py")).unwrap();
+    assert!(harness.contains("INPUTS = (\"SP\", \"PV\", \"START\", \"HOLD\", )") && harness.matches("\n    (").count() == 200, "{harness}");
+    let (Ok(_), Some(fw)) = (arm_compiler(None), std::env::var_os("FABELICA_MPY_FIRMWARE")) else {
+        eprintln!("a_micropython_module_runs_as_its_run_does: not built (an Arm compiler, FABELICA_MPY_FIRMWARE)");
+        _ = std::fs::remove_dir_all(&dir);
+        return;
+    };
+    let mpy = build_mpy(&dir.join("mpy"), "Ctl", None, &|| {}).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!dir.join("mpy/build-mpy").exists(), "its build folder left");
+    std::fs::copy(mpy, dir.join("prog/Ctl.mpy")).unwrap();
+    // (the same inputs as the C's test; a parameter set and read back, a name it has not refused)
+    std::fs::write(dir.join("prog/main.py"), "import Ctl, math\nprint('io', Ctl.inputs, Ctl.outputs, Ctl.cycle)\nfor k in range(99):\n    t = k*0.1\n    y = Ctl.step(50.0, 40 + 15*math.sin(0.7*t), t > 1.05, t > 6.05 and t < 7.55)\n    print('%.9g %d %d %d' % (y[0], y[1], y[2], Ctl.status()))\nCtl.set('pid.Kp', 3)\nprint('Kp', Ctl.get('pid.Kp'))\ntry:\n    Ctl.set('pid.Nope', 1)\nexcept ValueError as e:\n    print('refused:', e)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "prog/main.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let (_, _, log) = simulate_in(&load(&format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.5, Interval = 1e-3));\nend M;\n")), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: io ('SP', 'PV', 'START', 'HOLD') ('Y', 'ON', 'STEP') 0.1", "c: Kp 3.0", "c: refused: not a parameter of Ctl"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    // (its harness, the program of a block of its own)
+    std::fs::copy(dir.join("mpy/Ctl_test.py"), dir.join("prog/Ctl_test.py")).unwrap();
+    std::fs::write(dir.join("Test.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "prog/Ctl_test.py", "out": ["GP4"]}).to_string()).unwrap();
+    let (_, _, tlog) = simulate_in(&load(&format!("model T\n  Test c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.5, Interval = 1e-3));\nend T;\n")), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(tlog.iter().any(|l| l.starts_with("c: Ctl: passed, 100 cycles as fabelica computes them")) && tlog.iter().any(|l| l.starts_with("c: Ctl: a step takes at most ")), "{tlog:?}");
+    let run = "model Run\n  Ctl ctl;\nequation\n  ctl.SP = 50;\n  ctl.PV = 40 + 15*sin(0.7*time);\n  ctl.START = time > 1.05;\n  ctl.HOLD = time > 6.05 and time < 7.55;\n  annotation(experiment(StopTime = 10, Interval = 0.05));\nend Run;\n";
+    let (id, _, rlog) = run_to_end(&load(run), Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| { let (t, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {rlog:?}")); move |s: f64| y[t.iter().position(|v| *v >= s - 1e-9).unwrap()] };
+    let (y, on, step) = (at("ctl.Y"), at("ctl.ON"), at("ctl.STEP"));
+    let cycles: Vec<Vec<f64>> = log.iter().filter_map(|l| l.strip_prefix("c: ")).map(|l| l.split_whitespace().map(|x| x.parse::<f64>()).collect::<Result<Vec<_>, _>>()).filter_map(Result::ok).filter(|v| v.len() == 4).collect();
+    assert_eq!(cycles.len(), 99, "{log:?}");
+    for (k, v) in cycles.iter().enumerate() {
+        let s = k as f64 * 0.1 + 0.05;
+        assert!((v[0] - y(s)).abs() < 1e-4 * (10.0 + y(s).abs()), "cycle {k}: Y {} on the Pico, {} in its run", v[0], y(s));
+        assert_eq!((v[1], v[2], v[3]), (on(s), step(s), 0.0), "cycle {k}: ON, STEP on the Pico, its run's {} {}", on(s), step(s));
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `time` in the exported code is the time since its first call, its cycles counted times the cycle: a
 /// source that reads it in a modifier (a binding, `after(y = time > 1.05)`) and a step at a start time
 /// switch in the cycle in which the run, at that cycle's instant, has switched too, one at a cycle's

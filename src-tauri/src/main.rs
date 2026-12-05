@@ -842,14 +842,33 @@ async fn mo_subsystem(text: String, insts: Vec<String>, name: String, dir: Optio
     }).await?
 }
 /// A diagram's controllers and logic exported as code into the folder `out` (see
-/// modelica::export_code): C ("c"), Structured Text ("st") or PLCopen XML ("plcopen"), a cycle of `cycle` seconds; the files.
+/// modelica::export_code): C ("c"), Structured Text ("st"), PLCopen XML ("plcopen") or a native MicroPython module ("mpy"), a cycle of `cycle` seconds; the files.
+/// A MicroPython module is built too where there is an Arm compiler (`compiler`, else one found:
+/// modelica::build_mpy); else the note says why not.
 #[tauri::command]
-async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec<String>>, target: modelica::CodeTarget, cycle: f64, out: String) -> Result<(Vec<String>, Option<String>), String> {
+async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec<String>>, target: modelica::CodeTarget, cycle: f64, out: String, compiler: Option<String>) -> Result<(Vec<String>, Option<String>), String> {
     blocking(move || {
         let (d, libs) = (dir.as_deref().map(std::path::Path::new), lib_dirs(libraries));
-        let files = modelica::export_code(&text, d, &libs, target, cycle, std::path::Path::new(&out))?;
-        Ok((files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect(), modelica::recipe_note(&text, d, &libs)))
+        let (files, built) = export_and_build(&text, d, &libs, target, cycle, std::path::Path::new(&out), compiler.as_deref().filter(|c| !c.trim().is_empty()).map(std::path::Path::new))?;
+        let note = [built, modelica::recipe_note(&text, d, &libs)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        Ok((files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect(), Some(note).filter(|n| !n.is_empty())))
     }).await?
+}
+/// A diagram's code exported (modelica::export_code) and, as a MicroPython module, built where an Arm
+/// compiler is (`compiler`, else one found): the files, and for a module not built why not.
+fn export_and_build(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], target: modelica::CodeTarget, cycle: f64, out: &std::path::Path, compiler: Option<&std::path::Path>) -> Result<(Vec<std::path::PathBuf>, Option<String>), String> {
+    let mut files = modelica::export_code(text, dir, libs, target, cycle, out)?;
+    if target != modelica::CodeTarget::Mpy {
+        return Ok((files, None));
+    }
+    let name = files.iter().find_map(|f| f.file_name()?.to_str()?.strip_suffix("_mpy.c").map(str::to_string)).ok_or("no module written")?;
+    match modelica::build_mpy(out, &name, compiler, &|| {}) {
+        Ok(mpy) => {
+            files.push(mpy);
+            Ok((files, None))
+        }
+        Err(e) => Ok((files, Some(format!("{name}.mpy is not built: {e}. The Makefile beside it builds it elsewhere.")))),
+    }
 }
 /// A diagram's recipe (its sequence of ServiceSteps) as BatchML into the folder `out` (see
 /// modelica::export_batchml); the files.
@@ -2561,7 +2580,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
         f.extend([it("export-plot", "Export Plot as SVG…", None)?, it("export-raw", "Export Results as .raw…", None)?]);
     }
     if diagram {
-        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?]);
+        f.extend([sep()?, it("export-c", "Export Code as C…", None)?, it("export-st", "Export Code as Structured Text…", None)?, it("export-plcopen", "Export Code as PLCopen XML…", None)?, it("export-mpy", "Export Code as MicroPython Module…", None)?, it("export-mtp", "Export MTP…", None)?, it("export-batchml", "Export BatchML…", None)?]);
     }
     if !cfg!(target_os = "macos") {
         f.extend([sep()?, libraries()?, sep()?, it("quit", "Exit", None)?]);
@@ -2795,7 +2814,7 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 /// [--lib DIR].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
 /// expressions' values at those times (its end by default; --signals: its own variables); `--mo-lin FILE [--lib DIR].. [--in
 /// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
-/// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen [--cycle S]
+/// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen|mpy [--cycle S]
 /// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
 /// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
 /// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
@@ -2810,6 +2829,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
     let mut target = modelica::mtp::MtpTarget::default();
     let (mut port, mut pace) = (4840u16, 1.0f64);
+    let mut cc: Option<std::path::PathBuf> = None;
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().unwrap_or_default();
@@ -2830,6 +2850,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--to" => to = val(),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
+            "--cc" => cc = Some(started_in.join(val())),
             "--endpoint" => target.endpoint = val(),
             "--port" => port = val().parse().unwrap_or(4840),
             "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),
@@ -2873,8 +2894,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         if mode == "--mo-export" {
             let target: modelica::CodeTarget = to.parse().map_err(|e| format!("--to: {e}"))?;
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
-            let files = modelica::export_code(&text, dir, &libs, target, cycle, &into)?;
-            return Ok(serde_json::json!({ "files": files, "note": modelica::recipe_note(&text, dir, &libs) }));
+            let (files, built) = export_and_build(&text, dir, &libs, target, cycle, &into, cc.as_deref())?;
+            let note = [built, modelica::recipe_note(&text, dir, &libs)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+            return Ok(serde_json::json!({ "files": files, "note": Some(note).filter(|n| !n.is_empty()) }));
         }
         if mode == "--mo-learn" {
             // (its task: the project's fabelica.json, learn → the diagram's file name)
@@ -3219,7 +3241,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen [--cycle S] [--into DIR] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;

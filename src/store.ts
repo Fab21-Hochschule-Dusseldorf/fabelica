@@ -48,7 +48,7 @@ export type Dialog =
   /** Create subsystem: of these parts, its name asked */
   | { k: "subsystem"; insts: string[]; superstate?: boolean }
   /** Export code: its cycle time asked, then its folder */
-  | { k: "export-code"; target: "c" | "st" | "plcopen" }
+  | { k: "export-code"; target: "c" | "st" | "plcopen" | "mpy" }
   | { k: "export-mtp" }
   /** the Modelica libraries of the project and the user, their versions (MoLibraries.tsx) */
   | { k: "mo-libraries" };
@@ -1219,13 +1219,13 @@ export async function createSubsystem(insts: string[], name: string, superstate 
   const sub = items.find((it) => it.t === "sym" && it.sym === name), inst = sub?.t === "sym" ? sub.attrs.InstName ?? "" : "";
   commit(autoRoute(items, get().lib, (c) => [c.a, c.b].some((r) => r.startsWith(`${inst}.`))), []);
 }
-/** Export code: the diagram's controllers and logic as C, Structured Text or PLCopen XML (rumoca's GALEC), a
+/** Export code: the diagram's controllers and logic as C, Structured Text, PLCopen XML or a native MicroPython module (rumoca's GALEC), a
  *  cycle of `cycle` seconds, into a folder chosen (beside the diagram at first); the files written. */
-export async function exportCode(target: "c" | "st" | "plcopen", cycle: number, out: string) {
+export async function exportCode(target: "c" | "st" | "plcopen" | "mpy", cycle: number, out: string, compiler?: string) {
   await applyView(); // (the Text view's edits, the Icon view's drawing: the diagram)
   const s = get();
   const text = await invoke<string>("mo_text", { items: s.items });
-  return invoke<[string[], string | null]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out });
+  return invoke<[string[], string | null]>("mo_export_code", { text, dir: s.path ? dirOf(s.path) : null, libraries: s.libraries, target, cycle, out, compiler: compiler ?? null });
 }
 /** The diagram's recipe (its sequence of ServiceSteps) as BatchML into a folder; the files written. */
 export async function exportBatchml(out: string) {

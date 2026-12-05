@@ -455,7 +455,7 @@ async function blockSymbol() {
 }
 
 /** Export code: a Modelica diagram's, its cycle time asked. */
-function exportCodeAsked(target: "c" | "st" | "plcopen") {
+function exportCodeAsked(target: "c" | "st" | "plcopen" | "mpy") {
   if (!isModelicaDoc(useS.getState().path)) return void message("Code is exported from a Modelica diagram: its controllers and logic.", { title: "Export code" });
   useS.setState({ dialog: { k: "export-code", target } });
 }
@@ -484,7 +484,7 @@ const C: Record<string, () => unknown> = {
   "export-svg": () => exportSchematic(),
   "export-plot": () => window.dispatchEvent(new Event("nomospice:export-plot")),
   "export-raw": () => useS.getState().sim?.run && saveRaw(),
-  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(),
+  "export-c": () => exportCodeAsked("c"), "export-st": () => exportCodeAsked("st"), "export-plcopen": () => exportCodeAsked("plcopen"), "export-mpy": () => exportCodeAsked("mpy"), "export-mtp": exportMtpAsked, "export-batchml": () => void exportBatchmlAsked(),
   libraries: () => openLibraries(), "check-updates": () => checkForUpdate(true),
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),
@@ -516,7 +516,7 @@ const NOT_IN_DIAGRAMS = new Set(["ground", "label", "res", "cap", "ind", "diode"
 /** Commands of a Modelica diagram alone: its check, modes, couplings, analyses. */
 const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-learn", "panel-apc"]);
 /** Commands a symbol has no use for (no parts, directives or analyses; drawn upright). */
-const NOT_IN_SYMBOLS = new Set(["component", "directive", "ground", "res", "cap", "ind", "diode", "voltage", "current", "rotate", "mirror", "run", "sim-command", "live", "add-trace", "export-plot", "export-raw", "block-symbol", "export-c", "export-st", "export-plcopen"]);
+const NOT_IN_SYMBOLS = new Set(["component", "directive", "ground", "res", "cap", "ind", "diode", "voltage", "current", "rotate", "mirror", "run", "sim-command", "live", "add-trace", "export-plot", "export-raw", "block-symbol", "export-c", "export-st", "export-plcopen", "export-mpy"]);
 
 /** A hotkey: the menu bar's command `id`, by the same rules. */
 const go = (id: string) => () => command(id);

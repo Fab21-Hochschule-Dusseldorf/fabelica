@@ -15,6 +15,9 @@ pub enum CodeTarget {
     /// The same Structured Text as a PLCopen XML project, with an example program that calls the
     /// block, and notes on what stays to do by hand (plcopen.rs)
     Plcopen,
+    /// The C as a native MicroPython module for a Raspberry Pi Pico 2 (`natmod`): the C, a wrapper
+    /// that makes its inputs, outputs and parameters Python's, and a Makefile that builds the .mpy
+    Mpy,
 }
 
 impl std::str::FromStr for CodeTarget {
@@ -24,7 +27,8 @@ impl std::str::FromStr for CodeTarget {
             "c" => Ok(CodeTarget::C),
             "st" => Ok(CodeTarget::St),
             "plcopen" => Ok(CodeTarget::Plcopen),
-            t => Err(format!("no code export as {t}: c, st or plcopen")),
+            "mpy" => Ok(CodeTarget::Mpy),
+            t => Err(format!("no code export as {t}: c, st, plcopen or mpy")),
         }
     }
 }
@@ -245,11 +249,21 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         return Err(format!("the code runs every {} s, not every {} s: {why}. Export it with a cycle of {} s, or set that block's Ts", num(base), num(cycle), num(base)));
     }
     let files: Vec<(String, String)> = match target {
-        CodeTarget::C => render("embedded-c-galec")?.into_iter().map(|f| {
-            // (the notice at the head of the code, not of the formatter's settings written with it)
-            let code = f.path.ends_with(".c") || f.path.ends_with(".h");
-            (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })
-        }).collect(),
+        CodeTarget::C | CodeTarget::Mpy => {
+            let mut files: Vec<(String, String)> = render("embedded-c-galec")?.into_iter().map(|f| {
+                // (the notice at the head of the code, not of the formatter's settings written with it)
+                let code = f.path.ends_with(".c") || f.path.ends_with(".h");
+                (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })
+            }).collect();
+            files.push(("CMakeLists.txt".to_string(), cmake(&name, cycle)));
+            if target == CodeTarget::Mpy {
+                let header = files.iter().find(|(p, _)| *p == format!("{name}.h")).map(|(_, c)| c.clone()).ok_or("rumoca wrote no header")?;
+                let (wrapper, make) = natmod(&header, &name, cycle)?;
+                let test = harness(&c, &model, &header, &name);
+                files.extend([(format!("{name}_mpy.c"), wrapper), ("Makefile".to_string(), make), (format!("{name}_test.py"), test)]);
+            }
+            files
+        }
         CodeTarget::St | CodeTarget::Plcopen => {
             let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
             let mut st = crate::st::structured_text(&ac, &name, cycle, &about)?;
@@ -278,6 +292,401 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         written.push(to);
     }
     Ok(written)
+}
+
+/// A CMake project file that makes the exported C (the model `name`'s, run every `cycle` seconds) a
+/// library of a C application's: of a pico-sdk project's, `add_subdirectory` and `target_link_libraries`.
+fn cmake(name: &str, cycle: f64) -> String {
+    format!(r#"# {name}'s C as a library of a C application, of a pico-sdk project's say. In its CMakeLists.txt:
+#
+#   add_subdirectory(<this folder> {name})
+#   target_link_libraries(<the application> {name})
+#
+# and in its program, every {cyc} s:
+#
+#   #include "{name}.h"
+#   static {name}State s;
+#   {name}_startup(&s);                   /* once */
+#   s.<input> = ...; {name}_dostep(&s);   /* every cycle, then its outputs s.<output> */
+cmake_minimum_required(VERSION 3.13)
+add_library({name} STATIC {name}.c rumoca_galec_kernels.c)
+target_include_directories({name} PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
+target_link_libraries({name} PUBLIC m)
+"#, cyc = num(cycle))
+}
+
+/// MicroPython's source at the version of the firmware fabelica runs (MICROPYTHON): GitHub's archive
+/// of its tag, and its SHA-256.
+const MPY_SOURCE: (&str, &str) = ("https://codeload.github.com/micropython/micropython/tar.gz/refs/tags/v1.29.0", "8072f6ad42c0e3bbfca88ed09bf8f1106ce207a39129af920f70081b8f2fe286");
+
+/// MicroPython's py/ and tools/, which a native module's build needs (its headers, its linker
+/// mpy_ld.py), in fabelica's data folder: downloaded once (`downloading` said first), 10 MB.
+fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    let base = app_data().join("micropython");
+    let dir = base.join("source-1.29.0");
+    if dir.join("tools/mpy_ld.py").is_file() {
+        return Ok(dir);
+    }
+    let tgz = base.join("micropython-1.29.0-source.tgz");
+    super::mcu_block::fetched(MPY_SOURCE.0, MPY_SOURCE.1, &tgz, downloading).map_err(|e| format!("MicroPython's source, which the build needs, did not download: {e}"))?;
+    let part = base.join(format!(".source-1.29.0.part{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&part);
+    let unpacked = (|| -> Result<(), String> {
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(&tgz).map_err(|e| e.to_string())?));
+        for e in tar.entries().map_err(|e| e.to_string())? {
+            let mut e = e.map_err(|e| e.to_string())?;
+            let path = e.path().map_err(|e| e.to_string())?.into_owned();
+            let rel: std::path::PathBuf = path.components().skip(1).collect();
+            if rel.starts_with("py") || rel.starts_with("tools") {
+                let to = part.join(&rel);
+                if let Some(d) = to.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                }
+                e.unpack(&to).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })();
+    let done = unpacked.and_then(|()| match std::fs::rename(&part, &dir) {
+        Err(_) if dir.join("tools/mpy_ld.py").is_file() => Ok(()), // (another export's meanwhile)
+        r => r.map_err(|e| format!("{}: {e}", dir.display())),
+    });
+    _ = std::fs::remove_dir_all(&part);
+    _ = std::fs::remove_file(&tgz);
+    _ = std::fs::remove_file(tgz.with_extension("sha256"));
+    done.map(|()| dir)
+}
+
+/// The Arm compiler a native module is built with: `configured` (arm-none-eabi-gcc, or its
+/// folder); else the first on the PATH, in Homebrew's folders, or where the Raspberry Pi Pico
+/// extension of VS Code installs it (~/.pico-sdk/toolchain/<version>/bin, the newest first).
+pub fn arm_compiler(configured: Option<&std::path::Path>) -> Result<std::path::PathBuf, String> {
+    let exe = if cfg!(windows) { "arm-none-eabi-gcc.exe" } else { "arm-none-eabi-gcc" };
+    if let Some(c) = configured {
+        let c = if c.is_dir() { c.join(exe) } else { c.to_path_buf() };
+        return if c.is_file() { Ok(c) } else { Err(format!("{}: no such compiler (arm-none-eabi-gcc, or its folder)", c.display())) };
+    }
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from));
+    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+        let mut pico: Vec<_> = std::fs::read_dir(std::path::Path::new(&home).join(".pico-sdk/toolchain")).into_iter().flatten().flatten().map(|e| e.path().join("bin")).collect();
+        pico.sort();
+        dirs.extend(pico.into_iter().rev());
+    }
+    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+        .ok_or_else(|| "no Arm compiler (arm-none-eabi-gcc) on this computer: install the Arm GNU Toolchain, or the Raspberry Pi Pico extension of VS Code, which brings one, or name its folder".to_string())
+}
+
+/// An export's native MicroPython module (`out`, of the model `name`, `--to mpy`) built into
+/// `<name>.mpy` beside its source, as its Makefile would, without make: with the Arm compiler
+/// [`arm_compiler`] finds (fabelica brings none) and MicroPython's linker mpy_ld.py, run by a
+/// Python 3 that has pyelftools (and ar, to take what the code needs of libm and libgcc). Built
+/// softfp, as the Pico 2's MicroPython is; why it was not built, the error.
+pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path::Path>, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    let gcc = arm_compiler(compiler)?;
+    let has = |py: &str, m: &str| crate::git::command(py).args(["-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success());
+    let py = ["python3", "python", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].into_iter().find(|p| has(p, "elftools"))
+        .ok_or("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar")?;
+    let src = micropython_source(downloading)?;
+    let ld = src.join("tools/mpy_ld.py");
+    let run = |what: &str, c: &mut std::process::Command| -> Result<(), String> {
+        let o = c.current_dir(out).output().map_err(|e| format!("{what}: {e}"))?;
+        if o.status.success() {
+            return Ok(());
+        }
+        let said = format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout));
+        Err(format!("{what} failed:\n{}", said.lines().filter(|l| !l.trim().is_empty()).rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n")))
+    };
+    // (Cortex-M4 code with its single-precision FPU, which the M33 runs, mpy_ld's armv7emsp; its
+    // floats passed in the integer registers, as pico-sdk builds MicroPython: softfp)
+    let arch = ["-mthumb", "-mcpu=cortex-m4", "-mfpu=fpv4-sp-d16", "-mfloat-abi=softfp"];
+    let build = "build-mpy";
+    std::fs::create_dir_all(out.join(build)).map_err(|e| e.to_string())?;
+    let config = format!("{build}/{name}.config.h");
+    let sources = [format!("{name}_mpy.c"), format!("{name}.c"), "rumoca_galec_kernels.c".to_string()];
+    let built = (|| {
+        run("mpy_ld.py --preprocess", crate::git::command(py).arg(&ld).args(["--arch", "armv7emsp", "--preprocess", "-o", &config]).args(&sources))?;
+        let mut objects = vec![];
+        for c in &sources {
+            let o = format!("{build}/{}.o", c.trim_end_matches(".c"));
+            run(&format!("{} {c}", gcc.display()), crate::git::command(&gcc.to_string_lossy()).arg("-I.").arg(format!("-I{}", src.display()))
+                .args(["-std=c99", "-Os", "-Wall", "-DNDEBUG", "-DNO_QSTR", "-DMICROPY_ENABLE_DYNRUNTIME", &format!("-DMP_CONFIGFILE=<{config}>"), "-fpic", "-fno-common", "-U_FORTIFY_SOURCE"])
+                .args(arch).args(["-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT", "-o", &o, "-c", c]))?;
+            objects.push(o);
+        }
+        // (libgcc and libm of that ABI, for what the code calls of them: through ar, if Python has it)
+        let lib = |q: &str| crate::git::command(&gcc.to_string_lossy()).args(arch).arg(q).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|p| std::path::Path::new(p).is_file());
+        let libs: Vec<String> = if has(py, "ar") { ["--print-libgcc-file-name", "--print-file-name=libm.a"].iter().filter_map(|q| lib(q)).map(|p| format!("-l{p}")).collect() } else { vec![] };
+        let mpy = format!("{name}.mpy");
+        run("mpy_ld.py", crate::git::command(py).arg(&ld).args(["--arch", "armv7emsp", "--qstrs", &config]).args(&libs).args(["-o", &mpy]).args(&objects))
+            .map_err(|e| if libs.is_empty() { format!("{e}\n(what libm or libgcc gives: pip install ar)") } else { e })?;
+        Ok(out.join(mpy))
+    })();
+    _ = std::fs::remove_dir_all(out.join(build));
+    built
+}
+
+/// The exported C (its header `header`, of the model `name`) as a native MicroPython module: the
+/// wrapper `<name>_mpy.c` and the Makefile that builds `<name>.mpy` for the Pico 2's MicroPython.
+/// Its state is the header's struct, one instance the module's; a variable's name the model's.
+/// ponytail: one instance a module, arrays not reachable; an object type of the module's if a
+/// program needs two controllers of one class
+/// The state struct's members in the exported C's header: each its C type and name, its model's name
+/// and kind (`float Kp; /* declaration 5: pid.Kp (tunable_parameter) */`).
+fn members(header: &str) -> Vec<(&str, &str, &str, &str)> {
+    let mut vars = vec![];
+    for l in header.lines().skip_while(|l| !l.contains("StateTag {")).skip(1).take_while(|l| !l.trim_start().starts_with('}')) {
+        let Some((decl, note)) = l.split_once("/* declaration ") else { continue };
+        let mut d = decl.split_whitespace();
+        let (Some(ty), Some(c)) = (d.next(), d.next().map(|c| c.trim_end_matches(';'))) else { continue };
+        let Some((m, kind)) = note.split_once(": ").and_then(|(_, r)| r.trim_end_matches("*/").trim().strip_suffix(')')?.rsplit_once(" (")) else { continue };
+        vars.push((ty, c, m, kind));
+    }
+    vars
+}
+
+/// The cycles a MicroPython module's test harness runs.
+const HARNESS_CYCLES: usize = 100;
+
+/// A MicroPython module's test harness, `<name>_test.py`: test inputs for HARNESS_CYCLES cycles (a
+/// Real input a sine and a step, a Boolean one toggled, an Integer one a staircase, each its own),
+/// and the outputs rumoca's interpreter of the exported algorithm code (GALEC, the code the C is
+/// made from) gives for them, from the start the module's import makes (its inputs 0). On the Pico
+/// it runs the module on them and says what differs, and how long a step takes. What the
+/// interpreter cannot compute: a harness that says so.
+fn harness(c: &rumoca::CompilationResult, model: &str, header: &str, name: &str) -> String {
+    use rumoca_eval_galec::Value;
+    let vars = members(header);
+    let ins: Vec<_> = vars.iter().filter(|v| v.3 == "input").collect();
+    let outs: Vec<_> = vars.iter().filter(|v| v.3 == "output").collect();
+    let input = |ty: &str, i: usize, k: usize| match ty {
+        "float" => Value::Real((2.0 * std::f64::consts::PI * (k + 3 * i) as f64 / (17 + 6 * i) as f64).sin() + if k >= 20 + 10 * i { 0.5 } else { 0.0 }),
+        "bool" => Value::Boolean((k / (5 + 3 * i)) % 2 == 1),
+        _ => Value::Integer(((k / (7 + 2 * i)) % 4) as i64),
+    };
+    let py = |v: &Value| match v {
+        Value::Real(x) if x.is_finite() => Ok(format!("{x:?}")),
+        Value::Boolean(b) => Ok(if *b { "True" } else { "False" }.to_string()),
+        Value::Integer(n) => Ok(n.to_string()),
+        v => Err(format!("a value {v:?}")),
+    };
+    let expected = (|| -> Result<(Vec<String>, Vec<String>), String> {
+        let package = rumoca_phase_galec::lower_to_algorithm_code(&rumoca_phase_galec::GalecInput::new(&c.dae, model), &rumoca_phase_galec::GalecOptions::default())
+            .map_err(|e| e.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "))?;
+        let block = package.checked_block();
+        // (each of the header's by its name in the algorithm code: the same, maybe quoted)
+        let galec: Vec<String> = block.block().interface.iter().map(|v| v.decl.name.lexeme().to_owned()).collect();
+        let of = |m: &str| galec.iter().find(|g| g.trim_matches('\'') == m).cloned().ok_or(format!("{m} is not in the algorithm code"));
+        let (gi, go) = (ins.iter().map(|v| of(v.2)).collect::<Result<Vec<_>, _>>()?, outs.iter().map(|v| of(v.2)).collect::<Result<Vec<_>, _>>()?);
+        let mut ev = rumoca_eval_galec::Evaluator::new(block, rumoca_eval_galec::IntegerDomain::signed_32()).map_err(|e| e.to_string())?;
+        let zero = |ty: &str| match ty { "float" => Value::Real(0.0), "bool" => Value::Boolean(false), _ => Value::Integer(0) };
+        for (v, g) in ins.iter().zip(&gi) {
+            ev.set_state(g, zero(v.0)).map_err(|e| e.to_string())?;
+        }
+        ev.startup().map_err(|e| e.to_string())?;
+        let (mut rows_in, mut rows_out) = (vec![], vec![]);
+        for k in 0..HARNESS_CYCLES {
+            let mut row = vec![];
+            for (i, (v, g)) in ins.iter().zip(&gi).enumerate() {
+                let x = input(v.0, i, k);
+                row.push(py(&x)?);
+                ev.set_state(g, x).map_err(|e| e.to_string())?;
+            }
+            ev.do_step().map_err(|e| format!("cycle {k}: {e}"))?;
+            let y = go.iter().map(|g| ev.state(g).map_err(|e| e.to_string()).and_then(py)).collect::<Result<Vec<_>, _>>()?;
+            rows_in.push(format!("    ({}{}),", row.join(", "), if row.len() == 1 { "," } else { "" }));
+            rows_out.push(format!("    ({}{}),", y.join(", "), if y.len() == 1 { "," } else { "" }));
+        }
+        Ok((rows_in, rows_out))
+    })();
+    let names = |vs: &[&(&str, &str, &str, &str)]| vs.iter().map(|v| format!("{:?}, ", v.2)).collect::<String>();
+    let head = format!("# {name}_test.py: {name}.mpy computing as fabelica computes it. On the Pico 2 beside it\n#\n#   mpremote cp {name}.mpy : + run {name}_test.py\n#\n# or as the program of an MCU block in fabelica, {name}.mpy beside it.\n");
+    match expected {
+        Err(e) => format!("{head}# rumoca's interpreter could not compute its expected values: {e}\nraise SystemExit(\"{name}_test.py: no test, rumoca's interpreter could not compute the expected values\")\n"),
+        Ok((rows_in, rows_out)) => format!(r#"{head}# Its {n} cycles of test inputs and the outputs that rumoca's interpreter of the exported algorithm
+# code (GALEC, which the C is made from) gives for them: a Real within 1e-4 of its size (the module
+# reckons in float, the interpreter in double), a Boolean and an Integer exactly.
+import {name}, time
+
+INPUTS = ({inames})
+OUTPUTS = ({onames})
+IN = (
+{rin}
+)
+OUT = (
+{rout}
+)
+
+{name}.startup()
+bad, worst, took = 0, 0.0, 0
+for k in range(len(IN)):
+    t0 = time.ticks_us()
+    y = {name}.step(*IN[k])
+    took = max(took, time.ticks_diff(time.ticks_us(), t0))
+    if not isinstance(y, tuple):
+        y = (y,)
+    for j in range(len(OUTPUTS)):
+        a, b = y[j], OUT[k][j]
+        if isinstance(b, float):
+            d = abs(a - b) / (1 + abs(b))
+            worst = max(worst, d)
+            ok = d <= 1e-4
+        else:
+            ok = a == b
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print("cycle %d: %s %r, expected %r" % (k, OUTPUTS[j], a, b))
+    if {name}.status() & 0x80000000:
+        bad += 1
+        print("cycle %d: the call failed" % k)
+if bad:
+    print("{name}: FAILED, %d of %d values differ" % (bad, len(IN) * len(OUTPUTS)))
+else:
+    print("{name}: passed, %d cycles as fabelica computes them (largest difference %.1e)" % (len(IN), worst))
+print("{name}: a step takes at most %d us, of a cycle of %d us" % (took, round({name}.cycle * 1e6)))
+"#, n = HARNESS_CYCLES, inames = names(&ins), onames = names(&outs), rin = rows_in.join("\n"), rout = rows_out.join("\n")),
+    }
+}
+
+fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), String> {
+    let tag = header.lines().find_map(|l| l.trim().strip_prefix("typedef struct ")?.strip_suffix("StateTag {")).ok_or("no state struct in the header")?;
+    let vars = members(header);
+    let conv = |ty: &str| match ty {
+        "float" => Some(("mp_obj_get_float_to_f", "mp_obj_new_float_from_f")),
+        "bool" => Some(("mp_obj_is_true", "mp_obj_new_bool")),
+        "int32_t" => Some(("(int32_t)mp_obj_get_int", "mp_obj_new_int")),
+        _ => None,
+    };
+    let scalar = |v: &&(&str, &str, &str, &str)| !v.1.contains('[') && conv(v.0).is_some() && !v.2.starts_with("previous(");
+    let ins: Vec<_> = vars.iter().filter(|v| v.3 == "input").collect();
+    let outs: Vec<_> = vars.iter().filter(|v| v.3 == "output").collect();
+    if let Some(v) = ins.iter().chain(&outs).find(|v| !scalar(v)) {
+        return Err(format!("{}: an array or a {} as an input or output, which the MicroPython module does not take: export it as C", v.2, v.0));
+    }
+    let lit = |m: &str| format!("\"{}\"", m.replace('\\', "\\\\").replace('"', "\\\""));
+    let list = |vs: &[&(&str, &str, &str, &str)]| vs.iter().map(|v| v.2).collect::<Vec<_>>().join(", ");
+    let call = format!("{name}.step({})", list(&ins));
+    let gives = match outs.len() { 0 => "None".to_string(), 1 => outs[0].2.to_string(), _ => format!("({})", list(&outs)) };
+    let set_one = |v: &&(&str, &str, &str, &str)| format!("    if (eq(n, {})) {{ s.{} = {}(v); }}\n", lit(v.2), v.1, conv(v.0).unwrap().0);
+    let sets: String = vars.iter().filter(|v| v.3 == "tunable_parameter" && scalar(v)).map(|v| set_one(&v).replacen("    if", "    else if", 1)).collect::<String>().replacen("    else if", "    if", 1);
+    let gets: String = vars.iter().filter(scalar).map(|v| format!("    if (eq(n, {})) {{ return {}(s.{}); }}\n", lit(v.2), conv(v.0).unwrap().1, v.1)).collect();
+    let read: String = ins.iter().enumerate().map(|(k, v)| format!("    s.{} = {}(a[{k}]);\n", v.1, conv(v.0).unwrap().0)).collect();
+    let made = |v: &(&str, &str, &str, &str)| format!("{}(s.{})", conv(v.0).unwrap().1, v.1);
+    let give = match outs.len() {
+        0 => "    return mp_const_none;\n".to_string(),
+        1 => format!("    return {};\n", made(outs[0])),
+        n => format!("    mp_obj_t y[{n}] = {{{}}};\n    return mp_obj_new_tuple({n}, y);\n", outs.iter().map(|v| made(v)).collect::<Vec<_>>().join(", ")),
+    };
+    // (their names a tuple each, from an array of their own: a braced list's commas would split the macro's arguments)
+    let names = |q: &str, vs: &[&(&str, &str, &str, &str)]| if vs.is_empty() { format!("    mp_store_global(MP_QSTR_{q}, mp_const_empty_tuple);\n") } else {
+        format!("    mp_obj_t {q}[{n}] = {{{}}};\n    mp_store_global(MP_QSTR_{q}, mp_obj_new_tuple({n}, {q}));\n", vs.iter().map(|v| format!("mp_obj_new_str({}, {})", lit(v.2), v.2.len())).collect::<Vec<_>>().join(", "), n = vs.len())
+    };
+    let (n_in, cyc) = (ins.len(), num(cycle));
+    let wrapper = format!(r#"/* {nw}
+
+   {ftu} */
+
+/* {name} as a native MicroPython module for a Raspberry Pi Pico 2 (RP2350, MicroPython 1.29),
+   built by the Makefile beside it into {name}.mpy; on the Pico, beside the program:
+
+   import {name}
+   {gives} = {call}    one cycle, every {cyc} s ({name}.cycle)
+   {name}.set("name", value)   a parameter, by its name in the model; then recalibrated
+   {name}.get("name")          an input, output, parameter or state
+   {name}.startup()            from the start again (the import starts it)
+   {name}.status()             the last call's error signals: 0x80000000 (RUMOCA_GALEC_FAULT) for a
+                               call that failed, its outputs not to be trusted
+   {name}.inputs, {name}.outputs   their names, in the order step takes and gives them
+
+   One instance: the module holds the state. */
+
+#include "py/dynruntime.h"
+#include "{name}.h"
+
+/* (not static: a native module's bss is reached through its GOT) */
+{tag}State {tag}_mpy_state;
+#define s {tag}_mpy_state
+
+/* (the errno the toolchain's libm sets, as in expf: a native module has none of the firmware's) */
+int {tag}_mpy_errno;
+int *__errno(void) {{
+    return &{tag}_mpy_errno;
+}}
+
+static bool eq(const char *a, const char *b) {{
+    while (*a != '\0' && *a == *b) {{
+        a++;
+        b++;
+    }}
+    return *a == *b;
+}}
+
+static mp_obj_t startup(void) {{
+    memset(&s, 0, sizeof s);
+    {tag}_startup(&s);
+    return mp_const_none;
+}}
+static MP_DEFINE_CONST_FUN_OBJ_0(startup_obj, startup);
+
+static mp_obj_t step(size_t n_args, const mp_obj_t *a) {{
+{read}    {tag}_dostep(&s);
+{give}}}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, {n_in}, {n_in}, step);
+
+static mp_obj_t set(mp_obj_t name, mp_obj_t v) {{
+    const char *n = mp_obj_str_get_str(name);
+{sets}    {els}mp_raise_ValueError(MP_ERROR_TEXT("not a parameter of {name}"));{close}
+    {tag}_recalibrate(&s);
+    return mp_const_none;
+}}
+static MP_DEFINE_CONST_FUN_OBJ_2(set_obj, set);
+
+static mp_obj_t get(mp_obj_t name) {{
+    const char *n = mp_obj_str_get_str(name);
+{gets}    mp_raise_ValueError(MP_ERROR_TEXT("not a variable of {name}"));
+}}
+static MP_DEFINE_CONST_FUN_OBJ_1(get_obj, get);
+
+static mp_obj_t status(void) {{
+    return mp_obj_new_int_from_uint(s.rumoca_galec_error_signal_status);
+}}
+static MP_DEFINE_CONST_FUN_OBJ_0(status_obj, status);
+
+mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *args) {{
+    MP_DYNRUNTIME_INIT_ENTRY
+    mp_store_global(MP_QSTR_startup, MP_OBJ_FROM_PTR(&startup_obj));
+    mp_store_global(MP_QSTR_step, MP_OBJ_FROM_PTR(&step_obj));
+    mp_store_global(MP_QSTR_set, MP_OBJ_FROM_PTR(&set_obj));
+    mp_store_global(MP_QSTR_get, MP_OBJ_FROM_PTR(&get_obj));
+    mp_store_global(MP_QSTR_status, MP_OBJ_FROM_PTR(&status_obj));
+{ni}{no}    mp_store_global(MP_QSTR_cycle, mp_obj_new_float_from_f({cyc}f));
+    startup();
+    MP_DYNRUNTIME_INIT_EXIT
+}}
+"#, nw = crate::st::NO_WARRANTY, ftu = crate::st::FREE_TO_USE, els = if sets.is_empty() { "" } else { "else {\n        " }, close = if sets.is_empty() { "" } else { "\n    }" }, ni = names("inputs", &ins), no = names("outputs", &outs));
+    let make = format!(r#"# {name} as a native MicroPython module for a Raspberry Pi Pico 2 (RP2350, MicroPython 1.29):
+#
+#   make MPY_DIR=<MicroPython's source at its tag v1.29.0>
+#
+# builds {name}.mpy. Needs the Arm GNU toolchain (arm-none-eabi-gcc) on the PATH, make, and Python 3
+# with pyelftools and ar (pip install pyelftools ar). Put {name}.mpy on the Pico beside the program
+# (mpremote cp {name}.mpy :), or beside an MCU block's program in fabelica, and `import {name}`.
+MPY_DIR ?= micropython
+MOD = {name}
+SRC = {name}_mpy.c {name}.c rumoca_galec_kernels.c
+ARCH = armv7emsp
+# (the Pico 2's MicroPython takes floats in the integer registers, as pico-sdk builds it, softfp:
+# armv7emsp alone would pass them in the FPU's; what rumoca's code warns of is not an error)
+CFLAGS_EXTRA = -mfloat-abi=softfp -Wno-error
+include $(MPY_DIR)/py/dynruntime.mk
+# (libgcc and libm of that ABI, for the Cortex-M33: LINK_RUNTIME would ask the compiler with both
+# -mfloat-abi and get its default ones, of the Arm instruction set)
+RUNTIME = -mthumb -mcpu=cortex-m33 -mfloat-abi=softfp
+MPY_LD_FLAGS += -l$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-libgcc-file-name))
+MPY_LD_FLAGS += -l$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-file-name=libm.a))
+"#);
+    Ok((wrapper, make))
 }
 
 /// A block of the superstate class `q`'s, or of a superstate's inside it, that runs at a cycle of its

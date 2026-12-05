@@ -1016,11 +1016,14 @@ function SubsystemDialog({ insts, superstate = false }: { insts: string[]; super
 }
 
 /** Export code: the cycle time it runs at (a PLC task's, a microcontroller's timer), then its folder. */
-function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
+function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }) {
   const [cycle, setCycle] = useState(() => { try { return localStorage.getItem("fabelica:export-cycle") ?? "0.1"; } catch { return "0.1"; } });
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  // (a MicroPython module's Arm compiler, remembered: empty, one found on the PATH or the Pico extension's)
+  const [cc, setCc] = useState(() => { try { return localStorage.getItem("fabelica:arm-compiler") ?? ""; } catch { return ""; } });
   const ts = spiceNum(cycle), bad = ts == null || !(ts > 0) ? "a time above 0, in s" : null;
   const what = target === "c" ? "C (C99: a state struct, its startup and dostep; floats, no malloc)" : target === "st" ? "IEC 61131-3 Structured Text (a FUNCTION_BLOCK; LREAL)"
+    : target === "mpy" ? "a native MicroPython module for a Raspberry Pi Pico 2 (the C, a wrapper and its test harness, the .mpy built where this computer has an Arm compiler)"
     : "PLCopen XML (the Structured Text's function block and functions for a PLC project's import, a program that calls the block as an example of its wiring, and notes on what stays to do by hand)";
   const submit = async () => {
     if (bad || busy) return;
@@ -1028,17 +1031,19 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" }) {
     const path = useS.getState().path;
     const out = await open({ directory: true, defaultPath: (path && dirOf(path)) || undefined, title: "Export the code into" });
     if (typeof out !== "string") return setBusy(false);
-    try { localStorage.setItem("fabelica:export-cycle", cycle); } catch { /* (a convenience) */ }
-    exportCode(target, ts!, out).then(([files, note]) => {
+    try { localStorage.setItem("fabelica:export-cycle", cycle); if (target === "mpy") localStorage.setItem("fabelica:arm-compiler", cc.trim()); } catch { /* (a convenience) */ }
+    exportCode(target, ts!, out, target === "mpy" ? cc.trim() : undefined).then(([files, note]) => {
       close();
       void message(`${files.map(fileName).join(", ")}: written into ${out}.${note ? `\n\n${note}` : ""}`, { title: "Code exported" });
     }, (e) => (setErr(String(e)), setBusy(false)));
   };
   return (
-    <Modal title={target === "c" ? "Export Code as C" : target === "st" ? "Export Code as Structured Text" : "Export Code as PLCopen XML"} onSubmit={submit}>
+    <Modal title={target === "c" ? "Export Code as C" : target === "st" ? "Export Code as Structured Text" : target === "mpy" ? "Export Code as MicroPython Module" : "Export Code as PLCopen XML"} onSubmit={submit}>
       <p className="text-2xs text-text-secondary">The diagram as {what}, run once a cycle: its connectors the code's inputs and outputs; Fabelica's control and logic blocks as their sampled twins, whatever else continuous discretized (a state an Euler step a cycle, events and time seen once a cycle); its open inputs as their properties give them. Fluid and heat parts are not exported. Files of the same name in the folder are replaced (an earlier export of it).</p>
       <p className="text-2xs text-text-secondary">The code comes without warranty: it is not verified or certified, and not made for safety functions. Review and test it before it controls anything.</p>
       <NumField label="Cycle time" value={cycle} set={setCycle} unit="s" autofocus />
+      {target === "mpy" && <TextField label="Arm compiler" value={cc} set={setCc} placeholder="found by itself"
+        hint="arm-none-eabi-gcc, or its folder: it builds the .mpy. Empty: one on the PATH or the Raspberry Pi Pico extension's (~/.pico-sdk). Without one, the sources and a Makefile." />}
       {(bad || err) && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {bad ?? err}</p>}
     </Modal>
   );

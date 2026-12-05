@@ -1,6 +1,6 @@
 # Export a controller as code
 
-A diagram can be exported as code that runs on a controller of its own: as **C** for a microcontroller, or as **IEC 61131-3 Structured Text** for a PLC, as text or as a **PLCopen XML** file a PLC's project imports. The diagram may be built of Fabelica's blocks, of the Modelica Standard Library's (Modelica.Blocks) or of your own models and equations. The code runs once a cycle.
+A diagram can be exported as code that runs on a controller of its own: as **C** for a microcontroller, as a **native MicroPython module** for a Raspberry Pi Pico 2, or as **IEC 61131-3 Structured Text** for a PLC, as text or as a **PLCopen XML** file a PLC's project imports. The diagram may be built of Fabelica's blocks, of the Modelica Standard Library's (Modelica.Blocks) or of your own models and equations. The code runs once a cycle.
 
 ## What is exported
 
@@ -53,11 +53,11 @@ On export, fabelica swaps each continuous block for its twin. To see how the con
 ## Export
 
 1. Open the diagram, with connectors for what goes in and out.
-2. Choose **File > Export Code as C…**, **Export Code as Structured Text…** or **Export Code as PLCopen XML…**.
+2. Choose **File > Export Code as C…**, **Export Code as MicroPython Module…**, **Export Code as Structured Text…** or **Export Code as PLCopen XML…**.
 3. Enter the **cycle time**: the period the code will be called at.
 4. Choose the folder. fabelica writes the files and lists them; files of the same name there are replaced.
 
-Without a window: `fabelica --mo-export Model.mo --to st --cycle 0.1` (`--to c`, `--to plcopen`) ([Command line](../reference/command-line.md)).
+Without a window: `fabelica --mo-export Model.mo --to st --cycle 0.1` (`--to c`, `--to mpy`, `--to plcopen`) ([Command line](../reference/command-line.md)).
 
 !!! warning "No warranty"
     The exported code is generated from a model and provided as it is, without warranty of any kind. It is not verified or certified, and not made for safety functions. Review and test it before it controls anything; whoever uses it is responsible for that use. Every exported file says so at its head.
@@ -72,6 +72,7 @@ C99 for a microcontroller: no dynamic memory, no library beyond `<math.h>`, writ
 
 - `Model.h`, `Model.c`: a struct `ModelState` holding the inputs, outputs, parameters and states, and the functions `Model_startup`, `Model_recalibrate` and `Model_dostep`;
 - `rumoca_galec_kernels.h`, `.c`: helpers shared by every exported block.
+- `CMakeLists.txt`: the C as a library of a CMake project ([The C in a C application](#the-c-in-a-c-application)).
 
 ```c
 static ModelState s;
@@ -87,6 +88,94 @@ for (;;) {                         /* every Ts */
 The status holds eFMI's error signals, a bit each. `RUMOCA_GALEC_FAULT` is set for a call that failed: an index out of range, a number beyond an integer's range. The NAN signal (4) is set where a comparison had a NaN operand, a broken sensor's NaN at an input, say: the comparison is false, and the call goes on.
 
 After a parameter changes, call `Model_recalibrate`. Reals are `float`: a microcontroller's single-precision FPU computes them directly.
+
+## The MicroPython module
+
+The same C, wrapped as a native module for MicroPython (`.mpy`): a program on a Raspberry Pi Pico 2 imports it and calls it once a cycle, at the speed of compiled code. Beside the C, the export writes `Model_mpy.c`, the wrapper that makes the model's inputs, outputs and parameters Python's, and builds `Model.mpy` from them for the Pico 2's MicroPython 1.29. With them comes its test harness, `Model_test.py` ([below](#its-test-harness)).
+
+fabelica brings no compiler: it builds the module with the computer's own.
+- **The Arm compiler**, `arm-none-eabi-gcc`: the one named in the export's dialog (**Arm compiler**: the program, or its folder; `--cc` on the command line). Else the first on the PATH, or the one the *Raspberry Pi Pico* extension of VS Code installed under `~/.pico-sdk/toolchain`. The [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) is the same compiler.
+- **Python 3 with pyelftools and ar** (`pip install pyelftools ar`), which MicroPython's linker `mpy_ld.py` runs on. Without `ar`, a model whose code calls the C library's mathematics (`sin`, `exp`) is not linked.
+- **MicroPython's source**, of which the build takes the headers and the linker: fabelica downloads it at the first build, once, 10 MB from GitHub, checked against its SHA-256.
+
+Without a compiler, the export writes the sources and says why the module is not built. A `Makefile` beside them builds it elsewhere: `make MPY_DIR=<MicroPython's source at v1.29.0>`.
+
+Copy `Model.mpy` onto the Pico beside the program (`mpremote cp Model.mpy :`), or into the folder of an [MCU block](microcontroller.md)'s program, which copies it onto the emulated chip. In the program:
+
+```python
+import Ctl
+from machine import ADC, PWM, Pin, Timer
+
+adc, pwm = ADC(26), PWM(Pin(4), freq=20000)
+
+def cycle(t):
+    y = Ctl.step(1.0, adc.read_u16() * 3.3 / 65535)  # SP, PV: the inputs in their order
+    pwm.duty_u16(int(min(max(y, 0.0), 1.0) * 65535))
+
+Timer(period=int(Ctl.cycle * 1000), callback=cycle)
+```
+
+- `Ctl.step(…)` is one cycle: it takes the inputs in the order of the model's connectors and gives the output, or a tuple of them; `Ctl.inputs` and `Ctl.outputs` list their names. Call it every `Ctl.cycle` seconds, the export's cycle time.
+- `Ctl.set("pid.Kp", 2.5)` sets a parameter by its name in the model, after which the module recalibrates; `Ctl.get(name)` reads an input, output, parameter or state.
+- The import starts the controller; `Ctl.startup()` starts it again.
+- `Ctl.status()` holds the last call's error signals, as the C's: `0x80000000` for a call that failed, whose outputs are not to be trusted.
+
+The module holds one controller: two of the same model are two exports under two names.
+
+### Its test harness
+
+`Model_test.py` checks that the module on the chip computes what the model does. It holds 100 cycles of test inputs, a sine and a step on each Real input, a Boolean one switched on and off, an Integer one counted up. With them it holds the outputs that rumoca's interpreter of the exported algorithm code gives for those inputs: the code the C is made from, computed without any compiler. Run it on the Pico, the module beside it:
+
+```
+mpremote cp Ctl.mpy :
+mpremote run Ctl_test.py
+```
+
+Or make it the program of an [MCU block](microcontroller.md) whose folder holds the module. It calls the module once a cycle and compares:
+- a Real output within 1e-4 of its size, as the module reckons in single precision and the interpreter in double;
+- a Boolean or Integer output exactly.
+
+It says the first deviations with their cycle, then the result and the longest step against the cycle:
+
+```
+Ctl: passed, 100 cycles as fabelica computes them (largest difference 1.6e-06)
+Ctl: a step takes at most 69 us, of a cycle of 100000 us
+```
+
+A module built with other settings than the firmware's, a firmware of another version, or a step longer than the cycle shows here before the module controls anything. A step's time measured in the emulator is close to the board's, not exact. An input or output that is an array is refused: export such a model as C. The Makefile builds for the Pico 2's Arm cores with the ABI its MicroPython is built with (floats in the integer registers, `softfp`); a module built for another board needs its own `ARCH`.
+
+## The C in a C application
+
+The exported C is plain C99, the same in a firmware of your own as in the module. A `CMakeLists.txt` beside it makes it a library of a CMake project, a pico-sdk project's say. In the project's own `CMakeLists.txt`, after `pico_sdk_init()`:
+
+```cmake
+add_subdirectory(ctl Ctl)                       # the folder the export wrote
+add_executable(app main.c)
+target_link_libraries(app pico_stdlib Ctl)
+```
+
+And in its program, the controller called once a cycle:
+
+```c
+#include "pico/stdlib.h"
+#include "Ctl.h"
+
+int main(void) {
+    static CtlState s;
+    Ctl_startup(&s);
+    absolute_time_t next = get_absolute_time();
+    for (;;) {
+        s.SP = 1.0f;
+        s.PV = read_level();                    /* your input */
+        Ctl_dostep(&s);
+        write_valve(s.Y);                       /* your output */
+        next = delayed_by_ms(next, 100);        /* the export's cycle */
+        sleep_until(next);
+    }
+}
+```
+
+The firmware it builds (`build/app.uf2`) runs in an [MCU block](microcontroller.md) as on the board: `"firmware": "build/app.uf2"` in its `.mcu.json`.
 
 ## The Structured Text
 

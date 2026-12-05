@@ -1445,10 +1445,24 @@ index 8c46732..5f09b61 100644
    }
  
 diff --git a/src/cortex-m33/execute-thumb16.ts b/src/cortex-m33/execute-thumb16.ts
-index bb77b6e..6f29575 100644
+index bb77b6e..1fbafc4 100644
 --- a/src/cortex-m33/execute-thumb16.ts
 +++ b/src/cortex-m33/execute-thumb16.ts
-@@ -298,8 +298,11 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+@@ -187,8 +187,11 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+     // ADD (register): 01000100 Rm(3) DN(1) Rdn(3)
+     const Rm = (opcode >> 3) & 0xf;
+     const Rdn = ((opcode & 0x80) >> 4) | (opcode & 0x7);
+-    const leftValue = Rdn === pcRegister ? ((regs.pc + 2) & ~3) >>> 0 : regs.r[Rdn]; // Align(PC,4)
+-    const rightValue = regs.r[Rm];
++    // (fabelica: the PC read as the instruction's address + 4, not aligned: only literal addressing
++    // aligns it (ADR, LDR); a native module's `add r3, pc` to its GOT read 2 short, and crashed)
++    const pc4 = (regs.pc + 2) >>> 0;
++    const leftValue = Rdn === pcRegister ? pc4 : regs.r[Rdn];
++    const rightValue = Rm === pcRegister ? pc4 : regs.r[Rm];
+     const result = leftValue + rightValue;
+     if (Rdn !== spRegister && Rdn !== pcRegister) {
+       regs.r[Rdn] = result >>> 0;
+@@ -298,8 +301,11 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
    // BLX (register)
    else if (opcode >> 7 === 0b010001111 && (opcode & 0x7) === 0) {
      const Rm = (opcode >> 3) & 0xf;
@@ -1461,6 +1475,15 @@ index bb77b6e..6f29575 100644
      deltaCycles++;
      core.blTaken(core, true);
    }
+@@ -586,7 +592,7 @@ export function executeThumb16(core: CortexM33Core, opcodePC: number, opcode: nu
+   else if (opcode >> 8 === 0b01000110) {
+     const Rm = (opcode >> 3) & 0xf;
+     const Rd = ((opcode >> 4) & 0x8) | (opcode & 0x7);
+-    const value = Rm === pcRegister ? ((regs.pc + 2) & ~3) >>> 0 : regs.r[Rm]; // Align(PC,4)
++    const value = Rm === pcRegister ? (regs.pc + 2) >>> 0 : regs.r[Rm]; // (fabelica: PC + 4, not aligned)
+     if (Rd === pcRegister) {
+       // MOV PC must handle EXC_RETURN (same as BX/POP) per ARMv8-M §B1.5.2.
+       bxWritePC(core, value >>> 0);
 diff --git a/src/cortex-m33/execute-thumb32.ts b/src/cortex-m33/execute-thumb32.ts
 index a6075fe..f5e3e5d 100644
 --- a/src/cortex-m33/execute-thumb32.ts
@@ -1869,10 +1892,44 @@ index 3e05dff..880180a 100644
    }
  
 diff --git a/src/cortex-m33/thumb16.spec.ts b/src/cortex-m33/thumb16.spec.ts
-index 6ae55a8..a7d7872 100644
+index 6ae55a8..828a993 100644
 --- a/src/cortex-m33/thumb16.spec.ts
 +++ b/src/cortex-m33/thumb16.spec.ts
-@@ -500,3 +500,15 @@ describe('Cortex-M33 Thumb-16 instruction execution', () => {
+@@ -481,22 +481,44 @@ describe('Cortex-M33 Thumb-16 instruction execution', () => {
+     });
+   });
+ 
+-  describe('PC operand reads as Align(PC,4) (ARMv8-M regression)', () => {
++  describe('PC operand of ADD and MOV (register) reads as the address + 4, not aligned', () => {
++    // (fabelica: only literal addressing aligns the PC (ADR, LDR); GNU as encodes a PIC `add r3, pc`
++    // with the unaligned address + 4, which a native MicroPython module's GOT access relies on.)
+     // Run at a 2-mod-4 opcode address so the aligned and raw values differ:
+     // Align(opcodePC+4,4) = SRAM+4 vs raw SRAM+6.
+-    it('ADD (register) with Rdn=PC aligns the PC operand', () => {
++    it('ADD (register) with Rdn=PC reads the PC unaligned', () => {
+       const { chip, core } = setup(SRAM + 2);
+       put16(chip, SRAM + 2, 0x448f); // ADD pc, pc, r1 (Rdn=PC form)
+       core.regs.r[1] = 0;
+       core.executeInstruction();
+-      expect(core.PC >>> 0).toBe(0x20000004 >>> 0);
++      expect(core.PC >>> 0).toBe(0x20000006 >>> 0);
+     });
+ 
+-    it('MOV (register) r0, pc aligns the PC operand', () => {
++    it('ADD (register) r3, pc reads the PC unaligned', () => {
++      const { chip, core } = setup(SRAM + 2);
++      put16(chip, SRAM + 2, 0x447b); // ADD r3, pc
++      core.regs.r[3] = 0x22;
++      core.executeInstruction();
++      expect(core.regs.r[3]).toBe((0x20000006 + 0x22) >>> 0);
++    });
++
++    it('MOV (register) r0, pc reads the PC unaligned', () => {
+       const { chip, core } = setup(SRAM + 2);
+       put16(chip, SRAM + 2, 0x4678); // MOV r0, pc
+       core.executeInstruction();
+-      expect(core.regs.r[0]).toBe(0x20000004 >>> 0);
++      expect(core.regs.r[0]).toBe(0x20000006 >>> 0);
      });
    });
  });
@@ -1938,6 +1995,22 @@ index f185a6e..4427816 100644
 +    expect(exec(0xfb62, 0x2211, { 1: rm, 2: rn })[2] >>> 0).toBe(want);
 +  });
 +});
+diff --git a/src/gpio-pin.ts b/src/gpio-pin.ts
+index 8b1a038..549a941 100644
+--- a/src/gpio-pin.ts
++++ b/src/gpio-pin.ts
+@@ -108,7 +108,10 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
+   }
+ 
+   get inputValue() {
+-    return applyOverride(this.rawInputValue && this.inputEnable, this.inputOverride);
++    // (fabelica: a pin driven as an output reads its own level, as the pad's input buffer sees
++    // it, so MicroPython's Pin.value() of an output says what it drives; else what the outside sets)
++    const pad = this.outputEnable ? this.outputValue : this.rawInputValue;
++    return applyOverride(pad && this.inputEnable, this.inputOverride);
+   }
+ 
+   get irqValue() {
 diff --git a/src/index.ts b/src/index.ts
 index 275a44f..01e0642 100644
 --- a/src/index.ts
@@ -3533,6 +3606,46 @@ index d24c2a2..e648ed7 100644
      st.fpcar = s.i32(st.fpcar);
      st.fpdscr = s.i32(st.fpdscr);
      s.u32array(st.dcpHalves, 16);
+diff --git a/src/peripherals/psm_rp2350.ts b/src/peripherals/psm_rp2350.ts
+index d6121ab..172fc6c 100644
+--- a/src/peripherals/psm_rp2350.ts
++++ b/src/peripherals/psm_rp2350.ts
+@@ -7,7 +7,11 @@ const FRCE_OFF = 0x04;
+ const WDSEL = 0x08;
+ const DONE = 0x0c;
+ 
+-const PSM_BITS_MASK = 0x0001ffff;
++// (fabelica: the RP2350's 25 bits, PROC1 its bit 24; the RP2040's 17 masked that off, so
++// pico-sdk's multicore_reset_core1, which MicroPython's soft reset calls, waited for ever for it)
++const PSM_BITS_MASK = 0x01ffffff;
++// (fabelica: what the PSM needs of the chip to restart its core 1)
++type RP2350Cores = { isArmCore: boolean; core: { ppb(): { vtor: number }; reset(): void; cycles: number }[] };
+ 
+ /**
+  * RP2350 PSM (Power State Machine) peripheral.
+@@ -40,9 +44,21 @@ export class RP2350PSM<ChipType extends IRPChip = IRPChip>
+       case FRCE_ON:
+         this.frceOn = value & PSM_BITS_MASK;
+         break;
+-      case FRCE_OFF:
++      case FRCE_OFF: {
++        // (fabelica: core 1 let out of its forced reset starts again, from the bootrom, which drains
++        // its mailbox and pushes a 0 to core 0, as pico-sdk's multicore_reset_core1 expects (a
++        // second soft reset of MicroPython waited for it for ever); its cycles at core 0's, not 0)
++        const was = this.frceOff;
+         this.frceOff = value & PSM_BITS_MASK;
++        const PROC1 = 1 << 24, chip = this.rpchip as unknown as RP2350Cores;
++        if (was & PROC1 && !(this.frceOff & PROC1) && chip.isArmCore) {
++          const [c0, c1] = chip.core;
++          c1.ppb().vtor = 0;
++          c1.reset();
++          c1.cycles = c0.cycles;
++        }
+         break;
++      }
+       case WDSEL:
+         this.wdsel = value & PSM_BITS_MASK;
+         break;
 diff --git a/src/peripherals/pwm.ts b/src/peripherals/pwm.ts
 index d084226..90599cf 100644
 --- a/src/peripherals/pwm.ts
