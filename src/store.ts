@@ -2,7 +2,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { emitTo } from "@tauri-apps/api/event";
+import { emit, emitTo } from "@tauri-apps/api/event";
 import type { GitStatus, Item, LearnTask, Netlist, Shape, Sim, SymbolDef, Trace, TraceData } from "./types";
 import { autoRoute, modelicaItems, moScope, defOf, funcsIn, funcsLeft, isNet, partCurrent, pinLine, POWER_ANY, POWER_CALL, powerExpr, powersIn, prefixOf, symKey, TWO_PORT_CALL, twoPortIn, vexpr, type Lib } from "./geom";
 import { mountOf, placedAt, TRANSLATION } from "./place3d";
@@ -82,6 +82,9 @@ export interface State {
   /** A Modelica run (rumoca): its time and signals' values as last reported (Sim.signals' order),
    *  ended or not, paused, why it ended early, steps too slow for its pace. */
   mo: { id: number; t: number; values: number[]; done: boolean; paused: boolean; error?: string | null; overruns: number } | null;
+  /** Open instance: this diagram is a component's class, shown with the values inside that component
+   *  of window `from`'s run (its next runs too; none yet: null), its names there under `prefix`. */
+  watch: { run: number | null; prefix: string; from: string } | null;
   /** A Modelica run's pace: simulated seconds per second (0: as fast as it computes). */
   pace: number;
   /** A Modelica run goes on until stopped (not to its experiment's StopTime). */
@@ -329,7 +332,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, watch: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;
@@ -603,7 +606,7 @@ export async function loadDoc(items: Item[], path: string | null, unwritten = fa
   docGen++; // (now: a run that answers while this loads is the old document's)
   // (its project's settings, or none: the coupling last used on this machine; Live mode is a
   // schematic's: a diagram's runs are started)
-  set({ mo: null, from: null, faceplates: [], forced: {}, linear: { runs: [], inputs: [], outputs: [] }, ...(await readProject(path)), moMode: "design", endless: false, view: "diagram", designView: "diagram", text: null, icon: null, ...(isModelicaDoc(path) && { live: false }) });
+  set({ mo: null, watch: null, from: null, faceplates: [], forced: {}, linear: { runs: [], inputs: [], outputs: [] }, ...(await readProject(path)), moMode: "design", endless: false, view: "diagram", designView: "diagram", text: null, icon: null, ...(isModelicaDoc(path) && { live: false }) });
   await loadSymbols(items, dirOf(path), { fresh: true, force: true, mo: isModelicaDoc(path) }); // reopening reads edited symbols
   docGen++; // (and again: a run started while this loaded ran the old document)
   autoPlotted = new Set();
@@ -1126,6 +1129,38 @@ void getCurrentWebviewWindow().listen<string>("mo:log", ({ payload }) => {
 /** A component's faceplate, open over the diagram in Real time (open: brought to the top). */
 export const openFaceplate = (inst: string) => set({ faceplates: [...get().faceplates.filter((f) => f !== inst), inst] });
 export const closeFaceplate = (inst: string) => set({ faceplates: get().faceplates.filter((f) => f !== inst) });
+
+/** The run this window's diagram shows: its own, else the one it watches (Open instance), whose names
+ *  are its parts' under `shownPrefix`; and whether to ask for its values as it goes (a watched run's
+ *  pauses and end are not told here: asked as if it went). */
+export const shownRun = (s: State) => (s.mo ? (s.mo.id === s.sim?.run?.id ? s.mo.id : null) : s.watch?.run ?? null);
+export const shownPrefix = (s: State) => (s.mo ? "" : s.watch?.prefix ?? "");
+export const shownGoing = (s: State) => (s.mo ? !s.mo.done && !s.mo.paused : s.watch?.run != null);
+
+/** Open instance (Real time): component `inst`'s class `sym` in a window of its own, with the values
+ *  inside it of the run shown here (its window's next runs too); open already: that window shows them
+ *  from now on. A class not drawn in the diagram's folder (a library's): its faceplate here. */
+export async function openInstance(inst: string, sym: string) {
+  const s = get(), dir = dirOf(s.path);
+  const path = await invoke<string | null>("mo_class_file", { name: sym, dir, libraries: s.libraries, scope: moScope(s.items) }).catch(() => null);
+  if (!path || !dir || path === s.path || !isModelicaDoc(path) || !path.startsWith(dir) || !/[\\/]/.test(path[dir.length] ?? "")) return openFaceplate(inst);
+  const own = !s.watch || !!s.mo, watch: NonNullable<State["watch"]> = { run: shownRun(s), prefix: `${shownPrefix(s)}${inst}.`, from: own ? getCurrentWebviewWindow().label : s.watch!.from };
+  const there = await invoke<string | null>("doc_window", { path, focus: true, claim: false }).catch(() => null);
+  if (there) return void emitTo(there, "mo:watch", watch).catch(() => {});
+  await invoke("new_window", { args: [path, "--watch", JSON.stringify(watch)] });
+}
+/** This window shows `watch`'s values (Open instance), in Real time's look. */
+export function watchRun(watch: State["watch"]) {
+  set({ watch });
+  if (watch) setMoMode("realtime");
+}
+void getCurrentWebviewWindow().listen<State["watch"]>("mo:watch", ({ payload }) => watchRun(payload)).catch(() => {});
+// (the watched window's next run: shown from its start; this window's own runs: told to its watchers)
+void getCurrentWebviewWindow().listen<{ from: string; run: number }>("mo:run-of", ({ payload: p }) => {
+  const w = get().watch;
+  if (w && w.from === p.from && w.run !== p.run) set({ watch: { ...w, run: p.run } });
+}).catch(() => {});
+useS.subscribe((s, was) => void (s.mo && s.mo.id !== was.mo?.id && emit("mo:run-of", { from: getCurrentWebviewWindow().label, run: s.mo.id }).catch(() => {})));
 
 /** A class's model in a window of its own: a diagram of the folder to edit,
  *  a library's file as text. Open already: that window comes forward. */

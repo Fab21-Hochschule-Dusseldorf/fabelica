@@ -12,7 +12,7 @@ import {
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
   unwiredPins, symKey, pinsOn,
 } from "./geom";
-import { canProbe, commit, currentNets, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, powerMode, powerName, probe, probeMode, recentMo, simulate, usedMo, useS, useStatus } from "./store";
+import { canProbe, commit, currentNets, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
 import { pinSide, rankClasses, type MoClass } from "./catalog";
 import { useMoClasses } from "./moClasses";
@@ -685,7 +685,8 @@ export const Schematic = memo(function Schematic() {
   const refs = useMemo(() => (refKey ? refKey.split("\n") : []), [refKey]);
   // (the run this diagram shows, and whether it goes: over or paused, asked as the cursor moves and for
   // each single step, not every 250 ms)
-  const run = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null)), going = useS((s) => !!s.mo && !s.mo.done && !s.mo.paused);
+  // (Open instance: another window's run, the values inside one of its components, `prefix`)
+  const run = useS(shownRun), going = useS(shownGoing), prefix = useS(shownPrefix);
   const still = useMemo(() => designShapes(items, lib), [items, lib]);
   // (what is wrong at which part: rumoca's check, fabelica's look at the diagram, a run's errors
   // and warnings (problems.tsx); a mark at each, red for an error, its messages on hover)
@@ -724,7 +725,7 @@ export const Schematic = memo(function Schematic() {
   const lineNames = useMemo(() => (lineKey ? lineKey.split("\n") : []), [lineKey]);
   const pickNames = useMemo(() => [...new Set([...refs, ...lineNames])], [refs, lineNames]);
   // (the symbols' and the lines' values: one question for both)
-  const { v: live } = usePick(run, pickNames, going);
+  const { v: live } = usePick(run, pickNames, going, prefix);
   const moving = useMemo(() => {
     if (!animated || !Object.keys(live).length) return null;
     const out = new Map<string, MoShape[]>();
@@ -754,7 +755,7 @@ export const Schematic = memo(function Schematic() {
     const get = () => {
       if (asking) return void (again = true);
       asking = true;
-      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps, after: g.after }).then(([r, last]) => {
+      void invoke<[([number, number] | null)[], number | null]>("mo_range", { run, names: temps.map((n) => prefix + n), after: g.after }).then(([r, last]) => {
         if (!on || g.of !== of) return;
         for (const x of r) if (x) (g.lo = Math.min(g.lo, x[0])), (g.hi = Math.max(g.hi, x[1]));
         g.after = last;
@@ -766,7 +767,7 @@ export const Schematic = memo(function Schematic() {
     const stepped = useS.subscribe(() => ((s) => !!s.mo?.paused && s.mo.t !== t && ((t = s.mo.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 3000) : undefined;
     return () => ((on = false), stepped(), clearInterval(every));
-  }, [run, temps, going]);
+  }, [run, temps, going, prefix]);
   // (a connector of more than one connection, a branch's: its flow is the branches' sum, not one line's)
   const shared = useMemo(() => {
     const n = new Map<string, number>();
@@ -1342,7 +1343,8 @@ export const Schematic = memo(function Schematic() {
         // (a diagram's component: its class's model in a window of its own; in Real time its faceplate)
         const mo: MenuItem[] = !moDoc ? [] : [
           ...(realtime && it.attrs.InstName ? [{ label: "Faceplate", run: () => openFaceplate(it.attrs.InstName!) }] : []),
-          { label: "Open class", run: () => void openClass(it.sym) },
+          // (Real time: the class's diagram with the run's values inside this component)
+          realtime && it.attrs.InstName ? { label: "Open instance", run: () => void openInstance(it.attrs.InstName!, it.sym) } : { label: "Open class", run: () => void openClass(it.sym) },
         ];
         return [
           ...mo,

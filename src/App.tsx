@@ -22,7 +22,7 @@ import { Activity, Spinner, useActivity } from "./activity";
 import { StartProgress } from "./StartProgress";
 import { MO_KEYWORDS } from "./geom";
 import { Boundary } from "./Boundary";
-import { analysesOf, closeTab, exportBatchml, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA } from "./store";
+import { analysesOf, closeTab, exportBatchml, currentTab, dirOf, fileName, docId, isModelicaDoc, isSymbolDoc, viewOf, loadDoc, loadSymbols, placeSymbol, plotKind, probeMode, redo, refreshGit, refreshLibrarySymbols, refreshNets, relToDoc, selectTab, simulate, undo, useS, useStatus, adoptProject, withIcon, clock, moHalt, moPause, moRunning, moSet, moSnapshot, moStop, setMoMode, setView, applyView, setPace, addTrace, removeTrace, runState, sendPlotState, setTimeA, timeA, watchRun } from "./store";
 import { saveRaw } from "./svgExport";
 import { History } from "./History";
 import { Faceplates, IconInspector, Manual, MoBrowser, MoInspector } from "./MoPanels";
@@ -551,7 +551,7 @@ export function App() {
   // (the run's state, not its ticks: those re-draw its clock only)
   const s = useS(useShallow((x) => ({
     hasItems: x.items.length > 0, sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
-    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, only3d: x.only3d,
+    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, only3d: x.only3d, watch: x.watch,
   })));
   const [mode, setMode] = useState<ThemeMode>(() => initializeTheme().mode);
   const [split, setSplit] = useState(0.45);
@@ -683,6 +683,8 @@ export function App() {
       try {
         if (file) await openPath(file);
         if (args.includes("--run")) await simulate();
+        // (Open instance: a component's class, with the values inside it of another window's run)
+        if (file && args.includes("--watch")) watchRun(JSON.parse(args[args.indexOf("--watch") + 1]));
       } catch (e) {
         resyncDoc(); // (claimed, but maybe not opened: free again)
         await fail(`Cannot open ${file}`)(e);
@@ -724,10 +726,12 @@ export function App() {
     void invoke<{ file: string | null; class: string; installed?: boolean } | null>("mo_origin", { path: s.path ?? "" }).catch(() => null).then((o) => {
       if (!on) return;
       const where = !o ? "" : !o.file ? " — the Fabelica library as built in (read only)" : `${/[\\/]msl[\\/]/.test(o.file) ? " — the MSL (read only)" : o.installed ? " — an installed library (read only)" : ` — in ${fileName(o.file)}`}`;
-      getCurrentWindow().setTitle(`${s.dirty ? "● " : ""}${o ? o.class : fileName(s.path)}${where} — fabelica`).catch(() => {});
+      // (Open instance: whose values it shows)
+      const of = s.watch ? ` — ${s.watch.prefix.slice(0, -1)}, live` : "";
+      getCurrentWindow().setTitle(`${s.dirty ? "● " : ""}${o ? o.class : fileName(s.path)}${of}${where} — fabelica`).catch(() => {});
     });
     return () => void (on = false);
-  }, [s.path, s.dirty]);
+  }, [s.path, s.dirty, s.watch]);
 
   // Live mode: re-simulate shortly after every edit (and again if edits landed during a run)
   useEffect(() => {

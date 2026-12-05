@@ -3076,13 +3076,17 @@ fn scene(window: tauri::Window) -> Option<(String, String)> {
     Some((name, work))
 }
 
-/// The window as `<NOMOSPICE_SHOTS>/<name>.png`, 1600 px wide. (Sync: on the main thread, where
-/// AppKit wants the window asked.)
+/// The window as `<NOMOSPICE_SHOTS>/<name>.png`, 1600 px wide (`label`: another one, a window the
+/// scene opened). (Sync: on the main thread, where AppKit wants the window asked.)
 #[tauri::command]
-fn scene_shot(window: tauri::WebviewWindow, name: String) -> Result<(), String> {
+fn scene_shot(app: tauri::AppHandle, window: tauri::WebviewWindow, name: String, label: Option<String>) -> Result<(), String> {
     if !cfg!(debug_assertions) {
         return Err("dev builds only".into());
     }
+    let window = match label {
+        Some(l) => tauri::Manager::get_webview_window(&app, &l).ok_or(format!("no window {l}"))?,
+        None => window,
+    };
     #[cfg(target_os = "macos")]
     {
         let dir = std::env::var("NOMOSPICE_SHOTS").map_err(|_| "NOMOSPICE_SHOTS is not set".to_string())?;

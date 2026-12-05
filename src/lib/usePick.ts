@@ -5,8 +5,9 @@ import { useS } from "../store";
 /** A run's values of `names` (`mo_pick`) at the playback's cursor, else its latest: asked again as the
  *  cursor moves and, while the run goes, every 250 ms. One question at a time, the next once it is
  *  answered (with the cursor then): a playback moving it every 40 ms is not torn down before an answer
- *  comes, and questions do not pile up. `at`: the cursor the values are of. */
-export function usePick(run: number | null, names: string[], going: boolean) {
+ *  comes, and questions do not pile up. `at`: the cursor the values are of. `prefix`: the names are
+ *  asked for under it (Open instance: a component's), given back without it. */
+export function usePick(run: number | null, names: string[], going: boolean, prefix = "") {
   const [got, setGot] = useState<{ v: Record<string, number>; at: number | null }>({ v: {}, at: null });
   const of = useRef(run);
   useEffect(() => {
@@ -18,7 +19,7 @@ export function usePick(run: number | null, names: string[], going: boolean) {
       if (asking) return void (again = true);
       asking = true;
       const at = useS.getState().at;
-      void invoke<(number | null)[]>("mo_pick", { run, names, at })
+      void invoke<(number | null)[]>("mo_pick", { run, names: prefix ? names.map((n) => prefix + n) : names, at })
         .then((v) => on && setGot({ v: Object.fromEntries(names.flatMap((n, k) => (v[k] == null ? [] : [[n, v[k]!]]))), at }), () => {})
         .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
@@ -31,6 +32,6 @@ export function usePick(run: number | null, names: string[], going: boolean) {
     const moved = useS.subscribe(() => ((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 250) : undefined;
     return () => ((on = false), moved(), clearInterval(every));
-  }, [run, names, going]);
+  }, [run, names, going, prefix]);
   return got;
 }

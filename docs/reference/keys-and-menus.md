@@ -134,7 +134,7 @@ In a `.mo` diagram the keys above for SPICE parts, labels and texts (++r++ ++c++
 | Right-click | Items |
 |---|---|
 | the diagram | Tidy up and route · Route all connections · Place component… (P) · Connection (W) · Run (⌘↵) · Linear analysis… · Paste · Select all · Fit view · Find… · Export diagram as SVG… |
-| a part | Faceplate (Real time) · Open class · Edit… · Create subsystem… · Rotate · Mirror · Duplicate · Copy · Cut · Delete |
+| a part | Faceplate (Real time) · Open class (in Real time: Open instance) · Edit… · Create subsystem… · Rotate · Mirror · Duplicate · Copy · Cut · Delete |
 | an analog signal's connection | Analysis point: Input perturbation (u) · Analysis point: Output measurement (y) · Analysis point: Loop transfer, opened here (L) (the one set ticked; choosing it again removes it) · Remove analysis point (when one is set) · Linear analysis… · Route · Copy · Cut · Delete |
 | another connection | Route (several selected: Route these connections) · Copy · Cut · Delete |
 | several items | Create subsystem… (parts of a diagram) · Rotate · Mirror · Copy · Cut · Delete *n* items |

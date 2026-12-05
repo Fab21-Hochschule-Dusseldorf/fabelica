@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { useShallow } from "zustand/react/shallow";
 import type { Item, MoShape, SymbolDef } from "./types";
-import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, moRunning, movePart, openClass, outsideEdit, placeMo, removeTrace, useS } from "./store";
+import { addTrace, closeFaceplate, commit, dirOf, forceTargets, loadSymbols, moForce, movePart, openClass, outsideEdit, placeMo, removeTrace, shownGoing, shownPrefix, shownRun, useS } from "./store";
 import { mountOf, movingWith } from "./place3d";
 import { defOf, editMo, instPins, modifiers, moScope, NET, NET_MEDIUM, redeclare, redeclaredTo, splitMods, symKey } from "./geom";
 import { siFixed } from "./spice";
@@ -48,7 +48,8 @@ export { useMoClasses };
 /** A run's values of a component's variables (`inst`; "": the model's own) at its time cursor, else
  *  its latest, while it goes twice a second; none without a Modelica run. */
 function useMoValues(inst: string | null) {
-  const run = useS((s) => (s.mo && s.sim?.run?.id === s.mo.id ? s.mo.id : null)), going = useS((s) => moRunning(s) && !s.mo?.paused);
+  // (Open instance: another window's run, the component's names under `prefix` there, given back without it)
+  const run = useS(shownRun), going = useS(shownGoing), prefix = useS(shownPrefix);
   const [vals, setVals] = useState<[string, number][]>([]);
   useEffect(() => {
     if (run == null || inst == null) return setVals([]);
@@ -57,7 +58,8 @@ function useMoValues(inst: string | null) {
     const get = () => {
       if (asking) return void (again = true);
       asking = true;
-      void invoke<[string, number][]>("mo_values", { run, inst, at: useS.getState().at }).then((v) => on && setVals(v), () => {})
+      void invoke<[string, number][]>("mo_values", { run, inst: prefix ? (inst ? prefix + inst : prefix.slice(0, -1)) : inst, at: useS.getState().at })
+        .then((v) => on && setVals(prefix ? v.map(([n, x]) => [n.startsWith(prefix) ? n.slice(prefix.length) : n, x]) : v), () => {})
         .finally(() => ((asking = false), on && again && ((again = false), get())));
     };
     get();
@@ -67,7 +69,7 @@ function useMoValues(inst: string | null) {
     const moved = useS.subscribe(() => ((s) => (s.at !== at || (!!s.mo?.paused && s.mo.t !== t)) && ((at = s.at), (t = s.mo?.t), get()))(useS.getState()));
     const every = going ? setInterval(get, 500) : undefined;
     return () => ((on = false), moved(), clearInterval(every));
-  }, [run, inst, going]);
+  }, [run, inst, going, prefix]);
   return vals;
 }
 

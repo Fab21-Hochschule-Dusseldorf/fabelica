@@ -12,6 +12,12 @@ While the run goes, the symbols show what their icons say: a valve's opening, a 
 2. The faceplate opens beside the part, apart from the others, and shows the part's values as the run goes: → marks an input, ← an output.
 3. Drag it by its head to move it; **×** closes it. Open as many as you like; a click on a part whose faceplate is open brings that one to the top.
 
+## Look inside a part
+
+A part whose class is a diagram of your folder, a subsystem or a superstate made with **Create subsystem…** or **Create superstate…**, has its own parts. Right-click it and choose **Open instance**: its class's diagram opens in a window of its own and shows the run's values inside that part, its symbols and lines as live as the diagram's. A click on a part there opens its faceplate; **Open instance** there goes one level deeper. The window follows the diagram's next runs too. Values are read there, not set: inputs and forcing stay in the diagram's window. A part of a library's class has no diagram of yours: **Open instance** opens its faceplate.
+
+![BatchAbort's superstate production opened as an instance in Real time: Heat and Dwell active, heat_Active true](../img/open-instance/instance.png)
+
 ## Set the diagram's inputs
 
 The diagram's own input connectors (a `RealInput` or `BooleanInput` placed in the diagram: what a PLC sets) have a control beside them while the run goes:
