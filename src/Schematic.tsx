@@ -151,6 +151,22 @@ function moDraw(it: Drawing, sel: boolean) {
 /** A shape of a Modelica icon in its own colors; `upright`: a text turned back to be read, as the
  *  part is mirrored (M0), half turned (R180) or both (M180); `dom`: a connector's look, of that
  *  domain (its colors: the domain's, if the sheet draws it in ink). */
+/** A value's number and its unit, a right-aligned text and a left-aligned one beside it on one line
+ *  (the library's live values, ISA-101's colors for each, #24): one text of two colors, centered where
+ *  they meet, so that a part drawn mirrored or turned keeps them in their order. */
+function pairTexts(ms: MoShape[]): MoShape[] {
+  const out: MoShape[] = [];
+  for (let i = 0; i < ms.length; i++) {
+    const a = ms[i], b = ms[i + 1];
+    if (a.k === "text" && b?.k === "text" && a.align === "right" && b.align === "left" && a.p[1] === b.p[1] && a.p[3] === b.p[3] && !a.dyn?.some(([k]) => k === "extent")) {
+      const at = (Math.max(a.p[0], a.p[2]) + Math.min(b.p[0], b.p[2])) / 2;
+      out.push({ ...a, p: [Math.min(a.p[0], a.p[2]), a.p[1], Math.max(b.p[0], b.p[2]), a.p[3]], align: undefined, unit: { text: b.text ?? "", stroke: b.stroke, at } });
+      i++;
+    } else out.push(a);
+  }
+  return out;
+}
+
 function moEl(m: MoShape, key: number | string, upright?: string, dom?: string) {
   const tint = (v: string) => (dom && v.startsWith("rgb(") ? `var(--dom-${dom}, ${v})` : v);
   // (its thickness as drawn: with the zoom --k and the part's size --s, as a drawing's; never under a
@@ -165,8 +181,12 @@ function moEl(m: MoShape, key: number | string, upright?: string, dom?: string) 
     case "text": {
       // (at least 9 px on screen: the part's size --s and the zoom --k, set where it is drawn)
       const fs = Math.min(Math.abs(y2 - y1) * 0.7, 14);
-      const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2], back = upright === "M0" ? "scale(-1 1)" : upright === "R180" ? "rotate(180)" : upright === "M180" ? "scale(1 -1)" : "";
-      return <text key={key} x={cx} y={cy} transform={back ? `translate(${cx} ${cy}) ${back} translate(${-cx} ${-cy})` : undefined} textAnchor="middle" dominantBaseline="central" fill={ink(m.stroke)} stroke="none" style={{ fontSize: `clamp(${fs}px, calc(9px / (var(--k, 1) * var(--s, 1))), ${fs * 2.5}px)` }}>{m.text}</text>;
+      // (aligned at its extent's left or right edge, a value's number and its unit side by side; a
+      // part drawn mirrored or turned has its texts turned back upright about that anchor, so that the
+      // pair stays in its order)
+      const cy = (y1 + y2) / 2, cx = m.unit ? m.unit.at : m.align === "left" ? Math.min(x1, x2) : m.align === "right" ? Math.max(x1, x2) : (x1 + x2) / 2;
+      const back = upright === "M0" ? "scale(-1 1)" : upright === "R180" ? "rotate(180)" : upright === "M180" ? "scale(1 -1)" : "";
+      return <text key={key} x={cx} y={cy} transform={back ? `translate(${cx} ${cy}) ${back} translate(${-cx} ${-cy})` : undefined} textAnchor={m.unit || !m.align ? "middle" : m.align === "left" ? "start" : "end"} dominantBaseline="central" fill={ink(m.stroke)} stroke="none" style={{ fontSize: `clamp(${fs}px, calc(9px / (var(--k, 1) * var(--s, 1))), ${fs * 2.5}px)` }}>{m.text}{m.unit?.text ? <tspan fill={ink(m.unit.stroke)} dominantBaseline="central">{`${m.text ? " " : ""}${m.unit.text}`}</tspan> : null}</text>;
     }
   }
 }
@@ -514,7 +534,7 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
           {/* (mirrored or half turned with texts of its own: drawn itself, its texts turned back) */}
           {def && (hide?.size || shapes || sized || condMo.length || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
             <g transform={matrix(it.rot, it.x, it.y, scaleOf(it))} strokeLinecap="round" strokeLinejoin="round" style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties}>
-              {[...(shapes ?? def.mo), ...condMo].filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
+              {pairTexts([...(shapes ?? def.mo), ...condMo]).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
                 [...def.pins, ...(def.cond_pins ?? [])].some((p) => p.dim && p.name === m.pin)
                   ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m))}</g>)
                   : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(pinOf(def, m.pin))

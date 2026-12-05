@@ -252,6 +252,9 @@ pub struct MoShape {
     /// make its dynamic `visible` true (a tank lying, a closed one's roof)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// a text's horizontalAlignment: "left" or "right" (none: centered)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub align: String,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -345,7 +348,12 @@ pub(super) fn shapes(icon: &V, tf: &Tf, out: &mut Vec<MoShape>, visible: &dyn Fn
             "Text" => {
                 let Some(V::Str(text)) = g.get("textString") else { continue };
                 let color = g.get("textColor").or(g.get("lineColor")).and_then(V::rgb).unwrap_or([0, 0, 0]);
-                MoShape { k: "text", p: pts(g.get("extent")), stroke: Some(color), w: 1.0, text: text.clone(), ..Default::default() }
+                let align = match g.get("horizontalAlignment") {
+                    Some(V::Ref(a)) if a.ends_with("Left") => "left",
+                    Some(V::Ref(a)) if a.ends_with("Right") => "right",
+                    _ => "",
+                };
+                MoShape { k: "text", p: pts(g.get("extent")), stroke: Some(color), w: 1.0, text: text.clone(), align: align.into(), ..Default::default() }
             }
             _ => continue, // (Bitmap)
         };

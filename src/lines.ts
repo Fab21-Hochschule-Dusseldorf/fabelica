@@ -50,5 +50,5 @@ const own = (e: string) => !e.replace(/\[[^\]]*\]/g, "").includes(".");
 
 /** A temperature's color, cold blue to hot red, `h` 0..1. */
 export const heatColor = (h: number) => `hsl(${Math.round(220 * (1 - h))} 75% 45%)`;
-/** A true Binary signal's color. */
-export const ON_COLOR = "#16a34a";
+/** A true Binary signal's color: the ISA-101 palette's good_green, its dark value in the dark (#24). */
+export const ON_COLOR = "var(--isa-good-green, #2e9e4f)";

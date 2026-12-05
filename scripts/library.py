@@ -21,7 +21,7 @@ ISA = {
               "medium_alarm": "#F5E11B", "low_alarm": "#916AAD", "setpoint_cyan": "#0E9BAA", "good_green": "#2E9E4F", "non_operating": "#C8C8C8"},
     "dark": {"display_background": "#1A1A1F", "behind_tabs": "#0F1318", "grouping_box": "#25252B", "separator": "#2E2E36", "process_line": "#5A5A66", "heading": "#ECECEC",
              "data_foreground": "#4DA3FF", "setpoint_cyan": "#22D3EE", "good_green": "#2ECC71", "state_indicator_bg": "#2E2E36", "eu_text": "#A8A8A8", "normal_band": "#22406A",
-             "non_operating": "#17171C", "transition": "#3A6EA5", "state_off": "#48484A", "disabled": "#48484A", "state_on": "#E5E5EA", "on": "#25252B", "frame": "#3A3A42",
+             "non_operating": "#17171C", "transition": "#3A6EA5", "state_off": "#48484A", "disabled": "#48484A", "state_on": "#8E8E93", "on": "#25252B", "frame": "#3A3A42",
              "font_default": "#ECECEC", "urgent_alarm": "#E63946", "high_alarm": "#FF9F0A", "medium_alarm": "#FFC107", "low_alarm": "#BF5AF2"},
     "alarm_priority": {"urgent": {"level": 1, "bg": "urgent_alarm", "fg": "#FFFFFF"}, "high": {"level": 2, "bg": "high_alarm", "fg": "#FFFFFF"},
                        "medium": {"level": 3, "bg": "medium_alarm", "fg": "#3F3F3F"}, "low": {"level": 4, "bg": "low_alarm", "fg": "#FFFFFF"}},
@@ -50,7 +50,18 @@ def pts(ps): return "{" + ", ".join("{%s, %s}" % (fmt(x), fmt(y)) for x, y in ps
 def dome(cx, cy, rx, ry, n=9):
     p = [(cx + rx * math.cos(math.pi * k / (n - 1)), cy + ry * math.sin(math.pi * k / (n - 1))) for k in range(n)]
     return p + [p[0]]
+UNIT_OF = re.compile(r'^(.*\)) \+ " ([^"]+)"$')  # (`String(x, …) + " unit"`)
+EXTENT = re.compile(r'^\{\{(-?[\d.]+), (-?[\d.]+)\}, \{(-?[\d.]+), (-?[\d.]+)\}\}$')
 def text(ext, s, color=None, dyn=None):
+    """A text; a live value with its unit (`String(x) + " unit"`) as two (ISA-101, #24): the number in
+    its color, right-aligned to the extent's middle, the unit in eu_text left of it."""
+    u, e = UNIT_OF.match(dyn or ""), EXTENT.match(ext)
+    if color == VALUE and u and e:
+        x1, y1, x2, y2 = (float(v) for v in e.groups())
+        mid, gap = (x1 + x2) / 2, max(2.0, 0.12 * abs(y1 - y2))
+        number = 'Text(extent = {{%s, %s}, {%s, %s}}, textString = DynamicSelect("", %s), textColor = %s, horizontalAlignment = TextAlignment.Right)' % (fmt(min(x1, x2)), fmt(y1), fmt(mid - gap / 2), fmt(y2), u.group(1), VALUE)
+        unit = 'Text(extent = {{%s, %s}, {%s, %s}}, textString = DynamicSelect("", "%s"), textColor = %s, horizontalAlignment = TextAlignment.Left)' % (fmt(mid + gap / 2), fmt(y1), fmt(max(x1, x2)), fmt(y2), u.group(2), EU)
+        return number + ", " + unit
     ts = 'DynamicSelect("", %s)' % dyn if dyn else '"%s"' % s
     return "Text(extent = %s, textString = %s%s)" % (ext, ts, ", textColor = %s" % color if color else "")
 def name(ext="{{-150, 140}, {150, 100}}"): return text(ext, "%name")
@@ -1077,8 +1088,9 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
       pv0 = PV;
 ''' % (ACTS, ACTS),
           block_ic(*axes(-80, -40, 0, 48), line([(-80, -40), (-68, -40), (-68, -12), (-14, 34)], thick="0.5"),
-                   'Text(extent = {{8, 50}, {96, 12}}, textString = DynamicSelect("PID", if Tn > 0 and Tv > 0 then "PID" elseif Tn > 0 then "PI" elseif Tv > 0 then "PD" else "P"), %s)' % BY_PARAMETERS,
-                   live("{{8, 6}, {96, -22}}", 'String(Y, format = ".0f") + " %"'), live("{{8, -26}, {96, -52}}", 'if Manual then "manual" elseif Hold then "hold" else ""')),
+                   'Text(extent = {{8, 56}, {96, 26}}, textString = DynamicSelect("PID", if Tn > 0 and Tv > 0 then "PID" elseif Tn > 0 then "PI" elseif Tv > 0 then "PD" else "P"), %s)' % BY_PARAMETERS,
+                   text("{{8, 22}, {96, 0}}", None, SETPOINT, '"SP " + String(SP, significantDigits = 3)'),
+                   live("{{8, -4}, {96, -28}}", 'String(Y, format = ".0f") + " %"'), live("{{8, -32}, {96, -56}}", 'if Manual then "manual" elseif Hold then "hold" else ""')),
           protected='''      parameter Real TTrack(unit = "s") = 0.1 "In manual the integral part follows the manual output within this time";
       parameter Real Kaw(unit = "1/s") = if Tn > 0 then 1/Tn else 0 "At a limit the integral part is led back at this rate";
       parameter Real Ki(unit = "1/s") = if Tn > 0 then Kp/Tn else 0 "Gain of the integral part";
@@ -1127,7 +1139,7 @@ parts["Control"] = ('"Controllers and the blocks a control loop is built of: PID
     block("RatioStation", "Ratio station: Y = Ratio*U + Bias, a flow's set point from another flow; its Ratio set here or connected",
           par("Real", "Bias", "0.0", "", "Added to the output") + rin("U", pin_l(0), "", "Input (the flow that leads)") + rin("Ratio", pin_b(0), "", "Ratio of Y to U", start="1", rot=90) + rout("Y", pin_r(0), "", "Ratio*U + Bias (the set point of the flow that follows)"),
           "      Y = Ratio*U + Bias;\n",
-          block_ic(*axes(-80, -40, 0, 48), line([(-80, -40), (-14, 34)], thick="0.5"), line([(-80, -40), (-14, -8)]), by_parameters(live("{{8, 50}, {96, 12}}", '"× " + String(Ratio, significantDigits = 3)')), live("{{8, 6}, {96, -22}}", 'String(Y, significantDigits = 4)'))),
+          block_ic(*axes(-80, -40, 0, 48), line([(-80, -40), (-14, 34)], thick="0.5"), line([(-80, -40), (-14, -8)]), by_parameters(text("{{8, 50}, {96, 12}}", None, SETPOINT, '"× " + String(Ratio, significantDigits = 3)')), live("{{8, 6}, {96, -22}}", 'String(Y, significantDigits = 4)'))),
     block("LeadLag", "Lead-lag: K*(1 + TLead*s)/(1 + TLag*s), for a dynamic feedforward; a step of U jumps to K*TLead/TLag of it and settles at K. At rest at the start",
           par("Real", "K", "1.0", "", "Gain") + par("Real", "TLead", "10.0", "s", "Lead time (0: a lag alone)") + par("Real", "TLag", "5.0", "s", "Lag time, above 0") + U_IN + rout("Y", pin_r(0), "", "Output"),
           "      // (the lag carries U's change since the start, from 0: rumoca: a lag started at rest by\n      // der(y) = 0 behind a plant's state takes that state's start value away)\n      when initial() then\n        u0 = U;\n      end when;\n      lag.u = U - u0;\n      Y = K*(u0 + lag.y + TLead*(U - u0 - lag.y)/max(TLag, 1e-6));\n",
@@ -2911,7 +2923,7 @@ def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
         "      when sample(0, Ts) then\n" + MODE_EQS
         + "        VReq = if m == Types.Operator and ApplyOp then %s\n          elseif m == Types.Automatic and src == Types.Ext and ApplyExt then %s\n          elseif m == Types.Automatic and src == Types.Int and ApplyInt then %s\n          else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
         + "        VOut = if %s then VReq else pre(VOut);\n      end when;\n" % take,
-        mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, VALUE, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),
+        mtp_ic(kind, text("{{-94, 20}, {94, -20}}", None, SETPOINT, 'String(VOut)' if typ != "Boolean" else 'if VOut then "1" else "0"')),  # (what the operator sets: a set point)
         protected=MODE_STATE)
 ANA_LIM = lambda v: "min(Max, max(Min, %s))" % v
 ANA_PAR = ('      parameter Real Start = 0 "VOut at the start";\n      parameter Real Min = 0 "Least value taken (VMin)";\n      parameter Real Max = 100 "Greatest value taken (VMax)";\n'

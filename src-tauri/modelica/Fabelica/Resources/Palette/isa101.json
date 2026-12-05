@@ -43,7 +43,7 @@
     "transition": "#3A6EA5",
     "state_off": "#48484A",
     "disabled": "#48484A",
-    "state_on": "#E5E5EA",
+    "state_on": "#8E8E93",
     "on": "#25252B",
     "frame": "#3A3A42",
     "font_default": "#ECECEC",

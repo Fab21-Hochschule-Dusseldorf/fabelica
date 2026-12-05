@@ -84,6 +84,11 @@ export interface MoShape {
   m?: number[];
   /** hidden as its class is: shown where the part's values make its dynamic `visible` true */
   off?: boolean;
+  /** a text's horizontalAlignment (none: centered) */
+  align?: "left" | "right";
+  /** a value's unit drawn with its number as one text (see pairTexts): its string and color, and
+   *  where the two meet */
+  unit?: { text: string; stroke?: [number, number, number]; at: number };
 }
 
 /** A model or subcircuit in the indexed libraries (library.rs). */
