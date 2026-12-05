@@ -556,6 +556,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // that the computer has not, Node.js, MicroPython, downloaded first, once)
         // (watched as a loading: an emulator that does not answer is given up, and ended)
         let mut held = vec![]; // (dropped after the chips: the run's end)
+        // (the ports the blocks name: one that names none takes none of them)
+        let named: Vec<u16> = mcus.iter().filter_map(|(_, b, _)| b.mcu.as_ref()?.port).collect();
         let mut chips = vec![];
         if let Some(node) = &node {
             phase("mcu");
@@ -568,10 +570,12 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
                 let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| held.push(k)).is_some();
-                let chip = McuStepper::start(inst, m, fw, node, id, t0, keep)?;
+                let chip = McuStepper::start(inst, m, fw, node, id, t0, keep, &named)?;
                 // (a board's or a port's chip without them: said, another of its class holds them)
-                if !preview && !keep && (m.script.is_none() || m.port.is_some()) {
+                if !preview && !keep && m.script.is_none() {
                     chip.tell("another chip of its class holds its flash and its USB port: this one starts with an empty file system and serves none".into());
+                } else if !preview && !keep && m.port.is_some() {
+                    chip.tell("another chip of its class serves its USB port: this one serves none".into());
                 }
                 chips.push((inst, b, chip));
                 Ok::<(), String>(())
@@ -833,7 +837,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                             hear(&mut said, &mut said_n, inst, chip.finish());
                             ended_old = true;
                         }
-                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep)
+                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep, &named)
                     });
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -848,6 +852,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                         // (a board's chip, ended before: the run ends, said why)
                         Err(e) if ended_old => error = Some(format!("MCU block {inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
+                    }
+                    if error.is_some() {
+                        break; // (the run ends: the others not restarted for nothing)
                     }
                 }
                 if error.is_some() {

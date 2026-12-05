@@ -436,7 +436,7 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     let src = micropython_source(downloading).map_err(gone)?;
     let ld = src.join("tools/mpy_ld.py");
     let run = |what: &str, c: &mut std::process::Command| -> Result<(), String> {
-        let o = c.current_dir(out).output().map_err(|e| format!("{what}: {e}"))?;
+        let o = (if c.get_current_dir().is_none() { c.current_dir(out) } else { c }).output().map_err(|e| format!("{what}: {e}"))?;
         if o.status.success() {
             return Ok(());
         }
@@ -453,8 +453,12 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     std::fs::create_dir_all(out.join(build)).map_err(|e| gone(e.to_string()))?;
     let config = format!("{build}/{name}.config.h");
     let sources = [format!("{name}_mpy.c"), format!("{name}.c"), "rumoca_galec_kernels.c".to_string()];
+    // (mpy_ld run in this build's folder, its paths whole: its cache of the libraries' objects made
+    // there and gone with it, another build's and a make's left alone)
+    let at = |f: &str| out.join(f);
+    let ld_in = out.join(build);
     let built = (|| {
-        run("mpy_ld.py --preprocess", crate::git::command(&py.to_string_lossy()).arg(&ld).args(["--arch", "armv7emsp", "--preprocess", "-o", &config]).args(&sources))?;
+        run("mpy_ld.py --preprocess", crate::git::command(&py.to_string_lossy()).current_dir(&ld_in).arg(&ld).args(["--arch", "armv7emsp", "--preprocess", "-o"]).arg(at(&config)).args(sources.iter().map(|c| at(c))))?;
         let mut objects = vec![];
         for c in &sources {
             let o = format!("{build}/{}.o", c.trim_end_matches(".c"));
@@ -467,15 +471,13 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
         let lib = |q: &str| crate::git::command(&gcc.to_string_lossy()).args(arch).arg(q).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|p| std::path::Path::new(p).is_file());
         let libs: Vec<String> = if has(py, "ar") { ["--print-libgcc-file-name", "--print-file-name=libm.a"].iter().filter_map(|q| lib(q)).map(|p| format!("-l{p}")).collect() } else { vec![] };
         let mpy = format!("{build}/{name}.mpy");
-        run("mpy_ld.py", crate::git::command(&py.to_string_lossy()).arg(&ld).args(["--arch", "armv7emsp", "--qstrs", &config]).args(&libs).args(["-o", &mpy]).args(&objects))
+        run("mpy_ld.py", crate::git::command(&py.to_string_lossy()).current_dir(&ld_in).arg(&ld).args(["--arch", "armv7emsp", "--qstrs"]).arg(at(&config)).args(&libs).arg("-o").arg(at(&mpy)).args(objects.iter().map(|o| at(o))))
             .map_err(|e| if libs.is_empty() { format!("{e}\n(what libm or libgcc gives: pip install ar)") } else { e })?;
         std::fs::rename(out.join(&mpy), out.join(format!("{name}.mpy"))).map_err(|e| format!("{name}.mpy: {e}"))?;
         Ok(out.join(format!("{name}.mpy")))
     })();
     let built = built.map_err(gone);
     _ = std::fs::remove_dir_all(out.join(build));
-    // (mpy_ld's cache of the libraries' objects, made where it ran: not the user's)
-    _ = std::fs::remove_dir_all(out.join(".mpy_ld_cache-armv7emsp"));
     built
 }
 

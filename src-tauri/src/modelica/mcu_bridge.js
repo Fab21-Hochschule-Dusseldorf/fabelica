@@ -215,6 +215,7 @@ let state = script ? 'boot' : 'run';
 let ended = !script; // (its program's raw REPL run over: its prompt after it came)
 let over = !script; // (that seen once: what comes after is the terminal's own, mpremote's raw REPL too)
 let client = null; // (a terminal on the USB serial, RFC 2217: what the chip sends goes there)
+const on = () => client && !client.destroyed; // (one on: not one whose close was missed)
 let early = []; // (a terminal's bytes before its program runs: sent once it does)
 const IAC = 255;
 const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === IAC ? [IAC, IAC] : [b])));
@@ -231,10 +232,10 @@ cdc.onSerialData = (value, length) => {
       if (ok && b === 'OK'.charCodeAt(2 - ok)) ok--;
       else if (script && !over && b === 4) eot = true;
       else if (script && !over && eot && b === 0x3e) (eot = false), (ended = over = true);
-      else (ok = 0), (eot = false), client || say(b);
+      else (ok = 0), (eot = false), on() || say(b);
     }
     // (a terminal that does not read gets no more past 1 MB unread, the chip's memory not this one's)
-    if (client && client.writableLength < 1 << 20) client.write(escaped(bytes));
+    if (on() && client.writableLength < 1 << 20) client.write(escaped(bytes));
     return;
   }
   seen += Buffer.from(bytes).toString('latin1');
@@ -294,20 +295,24 @@ const serve = () => {
   const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
   const known = new Set([0, 1, 3, COM_PORT]);
   const asked = Number(process.env.FABELICA_MCU_PORT) || 0;
-  let port = asked || 2217, tries = 0;
+  // (the ports other blocks of the run name: not taken by one that names none)
+  const avoid = new Set((process.env.FABELICA_MCU_AVOID || '').split(',').filter(Boolean).map(Number));
+  const free = (p) => { while (avoid.has(p)) p++; return p; };
+  let port = asked || free(2217), tries = 0;
   let raw = false; // (this client entered the raw REPL itself)
   const toChip = (data) => {
     if (data.includes(1)) raw = true;
     if (state !== 'run') return void early.push(...data);
-    if (script && ended && !raw) (ended = false), send([2]); // (out of the raw REPL)
+    if (script && ended) (ended = false), raw || send([2]); // (out of the raw REPL, but for a raw REPL's client)
     send(early.splice(0).concat(data));
   };
   // (the port is taken, as a serial port's would be; the one before waited for a second first, as
   // its close may not be heard yet: mpremote's next command comes right after the last one's)
   const take = (sock, tries) => {
+    if (sock.destroyed) return; // (gone while it waited)
     if (client && !client.destroyed && !client.readableEnded) {
       if (tries > 0) return void setTimeout(() => take(sock, tries - 1), 100);
-      return void sock.end();
+      return void sock.destroy(); // (turned away: closed, not left half open)
     }
     client = sock;
     raw = false;
@@ -349,7 +354,7 @@ const serve = () => {
   // not end the emulator)
   const server = require('net').createServer((sock) => (sock.on('error', () => {}), take(sock, 10)));
   server.on('error', (e) => {
-    if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen(++port, '127.0.0.1');
+    if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen((port = free(port + 1)), '127.0.0.1');
     // (its own port held a moment more by the chip before it, one restarted or a run just ended: tried for 5 s)
     if (e.code === 'EADDRINUSE' && asked && tries++ < 20) return void setTimeout(() => server.listen(port, '127.0.0.1'), 250);
     said.push(...Buffer.from(`its USB serial not served on port ${port}: ${e.code || e.message}\n`));

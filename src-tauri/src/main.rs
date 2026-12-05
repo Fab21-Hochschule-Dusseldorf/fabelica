@@ -849,7 +849,12 @@ async fn mo_subsystem(text: String, insts: Vec<String>, name: String, dir: Optio
 async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec<String>>, target: modelica::CodeTarget, cycle: f64, out: String, compiler: Option<String>) -> Result<(Vec<String>, Option<String>), String> {
     blocking(move || {
         let (d, libs) = (dir.as_deref().map(std::path::Path::new), lib_dirs(libraries));
-        let (files, built) = export_and_build(&text, d, &libs, target, cycle, std::path::Path::new(&out), compiler.as_deref().filter(|c| !c.trim().is_empty()).map(std::path::Path::new))?;
+        // (a compiler named relative to a folder: the diagram's, as the command line's to where it started)
+        let compiler = compiler.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).map(|c| match d {
+            Some(d) if !c.starts_with('~') && c.contains(['/', '\\']) && std::path::Path::new(&c).is_relative() => d.join(&c),
+            _ => std::path::PathBuf::from(c),
+        });
+        let (files, built) = export_and_build(&text, d, &libs, target, cycle, std::path::Path::new(&out), compiler.as_deref())?;
         let note = [built, modelica::recipe_note(&text, d, &libs)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         Ok((files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect(), Some(note).filter(|n| !n.is_empty())))
     }).await?
@@ -2857,6 +2862,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             // (a program's bare name looked for on the PATH: modelica::arm_compiler)
             "--cc" => {
                 let v = val();
+                if v.is_empty() {
+                    eprintln!("--cc: name the Arm compiler, or its folder");
+                    return 2;
+                }
                 // (a folder or program here, `.` or `bin` too; else a program's name for the PATH, `~/…` the home's)
                 let here = started_in.join(&v);
                 cc = Some(if !v.starts_with('~') && (here.exists() || v.contains(['/', '\\'])) { here } else { v.into() });

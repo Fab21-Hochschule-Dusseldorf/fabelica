@@ -58,7 +58,8 @@ pub struct McuSpec {
     /// the folder of its `.mcu.json`, which its paths are relative to
     pub dir: std::path::PathBuf,
     /// the TCP port on this computer its USB serial is served at, RFC 2217 (`mpremote connect
-    /// rfc2217://localhost:2217`, fabelica#14); None: 2217 or the next free one, said in the log
+    /// rfc2217://localhost:2217`, fabelica#14); None: a board's at 2217 or the next free one, said in
+    /// the log, a program's not served
     pub port: Option<u16>,
     /// its flash as it left it, `<Class>.flash` beside its `.mcu.json`, for a block without a program
     /// (a board): what a run wrote there (the file system, a `main.py` copied onto it with mpremote)
@@ -546,7 +547,8 @@ impl McuStepper {
     /// `keep`: it serves its USB serial (a board's, or at the port its `.mcu.json` names) and keeps a
     /// board's flash; only one chip of a class may at a time (a second would find the port taken, and
     /// the last to end would write its flash over the other's), not a preview's.
-    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool) -> Result<McuStepper, String> {
+    /// `avoid`: the ports other blocks of the run name, which one that names none does not take.
+    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool, avoid: &[u16]) -> Result<McuStepper, String> {
         // (the bridge, its network module and the emulator as files, so the one requires the
         // others: in the user's own data folder, not a temporary one other users share; each
         // written where it is not as this build has it, aside and renamed: blocks starting at once
@@ -574,6 +576,7 @@ impl McuStepper {
             // (served where it is a board or names its port, its class's first chip only: a program's
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
             .env("FABELICA_MCU_PORT", if !keep || (m.port.is_none() && m.script.is_some()) { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
+            .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
