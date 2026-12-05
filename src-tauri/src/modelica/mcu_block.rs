@@ -57,16 +57,24 @@ pub struct McuSpec {
     pub error: Option<String>,
     /// the folder of its `.mcu.json`, which its paths are relative to
     pub dir: std::path::PathBuf,
+    /// the TCP port on this computer its USB serial is served at, RFC 2217 (`mpremote connect
+    /// rfc2217://localhost:2217`, fabelica#14); None: 2217 or the next free one, said in the log
+    pub port: Option<u16>,
+    /// its flash as it left it, `<Class>.flash` beside its `.mcu.json`, for a block without a program
+    /// (a board): what a run wrote there (the file system, a `main.py` copied onto it with mpremote)
+    /// is there at the next. One with a program starts afresh, its program and modules copied on.
+    pub flash: std::path::PathBuf,
 }
 
 /// The modules beside a MicroPython program, put on the chip's file system before it runs (as
-/// `mpremote cp` would): the other `.py` files of its folder, at the file system's top, so that
-/// `import pid` finds `pid.py` as on the board. At most 512 KB in all, the rest left off.
+/// `mpremote cp` would): the other `.py` files of its folder and its `.mpy` files (compiled ones,
+/// native modules from C: fabelica#25), at the file system's top, so that `import pid` finds
+/// `pid.py` as on the board. At most 512 KB in all, the rest left off.
 // ponytail: a folder's own files only, no packages (subfolders)
 pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
     let Some(main) = &m.script else { return vec![] };
     let mut found: Vec<std::path::PathBuf> = main.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
-        .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py"))
+        .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py" || x == "mpy"))
         .collect();
     found.sort();
     let mut total = 0;
@@ -89,7 +97,8 @@ pub fn mcu_files(dir: &std::path::Path, class: &str) -> Vec<std::path::PathBuf> 
     let path = dir.join(format!("{class}.mcu.json"));
     let Some(m) = read_mcu(&path).filter(|_| path.is_file()).and_then(|b| b.mcu) else { return vec![] };
     let inside = |p: &std::path::PathBuf| p.is_file() && p.strip_prefix(dir).is_ok_and(|r| r.components().all(|c| matches!(c, std::path::Component::Normal(_))));
-    std::iter::once(path.clone()).chain(watched(&m)).filter(inside).collect()
+    // (its flash too, the chip's file system: fabelica#14)
+    std::iter::once(path.clone()).chain(watched(&m)).chain(std::iter::once(m.flash.clone())).filter(inside).collect()
 }
 
 /// `path` as the run's log names it: relative to the block's folder where it is in it, with `/`.
@@ -119,7 +128,9 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
             "board" | "firmware" | "program" | "main" | "network" if val.is_string() => {}
             "board" | "firmware" | "program" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
-            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, in, out)")),
+            "port" if val.as_u64().is_some_and(|p| (1024..=65535).contains(&p)) => {}
+            "port" => errors.push(format!("{file}: \"port\" is to be a TCP port, 1024 to 65535, not {val}")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, port, in, out)")),
         }
     }
     // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
@@ -173,12 +184,17 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
         errors.push(format!("{file}: a network needs the board {} (its WiFi)", BOARDS[1]));
     }
     let name = |p: &u32| format!("GP{p}");
+    let flash = path.parent()?.join(format!("{class}.flash"));
     Some(SpiceBlock {
         class,
         path: path.to_path_buf(),
         ins: ins.iter().map(name).collect(),
         outs: outs.iter().map(name).collect(),
-        mcu: Some(McuSpec { board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf() }),
+        mcu: Some(McuSpec {
+            board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf(),
+            port: v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024),
+            flash,
+        }),
     })
 }
 
@@ -198,6 +214,7 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
         "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
         "program": m.script.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
+        "port": m.port,
         "in": pins("in"),
         "out": pins("out"),
         "error": m.error,
@@ -211,8 +228,8 @@ pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Res
         serde_json::Value::Array(a) => format!("[{}]", a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")),
         v => v.to_string(),
     };
-    let lines: Vec<String> = ["board", "firmware", "program", "network", "in", "out"].iter()
-        .filter_map(|k| config.get(k).filter(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())).map(|v| format!("  \"{k}\": {}", show(v))))
+    let lines: Vec<String> = ["board", "firmware", "program", "network", "port", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.trim().is_empty())).map(|v| format!("  \"{k}\": {}", show(v))))
         .collect();
     let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -515,6 +532,9 @@ impl McuStepper {
         let mut child = crate::git::command(&node.to_string_lossy())
             .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
             .env_remove("NODE_OPTIONS")
+            // (its USB serial served on this port, RFC 2217; its flash kept in this file: fabelica#14)
+            .env("FABELICA_MCU_PORT", m.port.map_or(String::new(), |p| p.to_string()))
+            .env("FABELICA_MCU_FLASH", if m.script.is_none() { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
         let (Some(input), Some(output), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(format!("MCU block {inst}: no pipes to node")) };

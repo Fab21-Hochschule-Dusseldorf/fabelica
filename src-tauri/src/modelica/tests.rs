@@ -1949,7 +1949,12 @@ fn an_mcu_block_s_description_is_checked() {
     // (the Properties panel's: every key written out; a change written in their order, what is
     // wrong with it said; a file that is no JSON object not shown, so not written over)
     let ok = dir.join("Ok.mcu.json");
-    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    // (a USB port, fabelica#14: written, read, one that is none said)
+    let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": 2300, "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
+    assert_eq!((e, mcu_config(&ok).unwrap()["port"].clone()), (None, serde_json::json!(2300)));
+    std::fs::write(dir.join("Port.mcu.json"), r#"{"firmware": "x.uf2", "port": 80}"#).unwrap();
+    assert!(read_mcu(&dir.join("Port.mcu.json")).and_then(|b| b.mcu?.error).is_some_and(|e| e.contains("\"port\" is to be a TCP port, 1024 to 65535")));
     assert_eq!(mcu_config(&dir.join("Pins.mcu.json")).unwrap()["in"], serde_json::json!(["ADC0", "GP30"]));
     let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "MicroPython", "program": " ", "network": "nat", "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
     assert!(e.as_deref().is_some_and(|e| e.contains("a network needs the board Pico 2 W")), "{e:?}");
@@ -2037,6 +2042,99 @@ fn a_pin_interrupt_fires_at_an_edge_not_each_step() {
     for l in ["c: held 0", "c: pulsed 1"] {
         assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
     }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A block without a program is a board (fabelica#14): its USB serial is served by RFC 2217 on the
+/// port its `.mcu.json` names, answered as pyserial's client (mpremote's) asks, the REPL there;
+/// what is written to its file system (a `main.py`) is kept in `<Class>.flash`, and the next run
+/// boots it. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
+    use std::io::{Read, Write};
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_board_s_usb_serial_is_served_and_its_flash_kept: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-board-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("Board.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model OnBoard\n  Board c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend OnBoard;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    let served = format!("c: USB serial on rfc2217://localhost:{port} (mpremote connect rfc2217://localhost:{port} repl)");
+    while !log.contains(&served) {
+        let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not served: {e} {log:?}"));
+        log.extend(t.log);
+    }
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    let mut got: Vec<u8> = vec![];
+    let mut until = |sock: &mut std::net::TcpStream, want: &[u8]| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !got.windows(want.len()).any(|w| w == want) {
+            assert!(std::time::Instant::now() < end, "{:?} not in {:?}", String::from_utf8_lossy(want), String::from_utf8_lossy(&got));
+            let mut b = [0u8; 512];
+            if let Ok(n) = sock.read(&mut b) {
+                got.extend(&b[..n]);
+            }
+        }
+        got.clear();
+    };
+    // (as pyserial opens an rfc2217:// port: its options, then the baud rate, answered with code 101)
+    sock.write_all(&[255, 251, 44, 255, 253, 44, 255, 251, 0, 255, 253, 0, 255, 251, 3, 255, 253, 3]).unwrap();
+    sock.write_all(&[255, 250, 44, 1, 0, 1, 194, 0, 255, 240]).unwrap();
+    until(&mut sock, &[255, 250, 44, 101, 0, 1, 194, 0, 255, 240]);
+    sock.write_all(b"\x03\r\nprint(6*7)\r\n").unwrap();
+    until(&mut sock, b"42\r\n");
+    // (soft resets, as mpremote makes one before each command: MicroPython comes back each time; the
+    // emulator's power-state machine had the RP2040's bits and did not restart core 1, so the first
+    // hung, and with that fixed the second)
+    for _ in 0..2 {
+        sock.write_all(b"\x04").unwrap();
+        until(&mut sock, b"MPY: soft reboot\r\n");
+        until(&mut sock, b">>> ");
+    }
+    // (its print after a while: before the USB host has the port open, as on a board, nothing is heard)
+    sock.write_all(b"f=open('main.py','w');f.write(\"import time\\ntime.sleep_ms(300)\\nprint('booted', 6*7)\\n\");f.close();print('wr' + 'itten')\r\n").unwrap();
+    until(&mut sock, b"written\r\n");
+    drop(sock);
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    // (its flash kept: the next run boots its main.py, its print in the log)
+    let start_at = std::time::Instant::now();
+    while !dir.join("Board.flash").is_file() && start_at.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(dir.join("Board.flash").is_file(), "no Board.flash in {}", dir.display());
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|l| l == "c: booted 42"), "{log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A compiled module, `.mpy`, beside a program goes onto the chip as it is, byte for byte
+/// (fabelica#25). Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_mpy_file_goes_onto_the_chip() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_mpy_file_goes_onto_the_chip: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let blob: Vec<u8> = (0..1500u32).map(|k| (k * 7 % 256) as u8).collect();
+    std::fs::write(dir.join("blob.mpy"), &blob).unwrap();
+    std::fs::write(dir.join("check.py"), "import os\nb = open('blob.mpy', 'rb').read()\nprint('mpy', len(b), sum(b))\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "check.py", "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model M\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.5, Interval = 1e-3));\nend M;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let want = format!("c: mpy {} {}", blob.len(), blob.iter().map(|b| u32::from(*b)).sum::<u32>());
+    assert!(log.iter().any(|l| *l == want), "{want:?} not in {log:?}");
     std::fs::remove_dir_all(dir).ok();
 }
 

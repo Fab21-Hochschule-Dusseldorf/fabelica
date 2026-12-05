@@ -9684,7 +9684,9 @@ var require_psm_rp2350 = __commonJS({
     var FRCE_OFF = 4;
     var WDSEL = 8;
     var DONE = 12;
-    var PSM_BITS_MASK = 131071;
+    // (fabelica: the RP2350's 25 bits, PROC1 its bit 24; the RP2040's 17 masked that off, so
+    // pico-sdk's multicore_reset_core1, which MicroPython's soft reset calls, waited for ever for it)
+    var PSM_BITS_MASK = 33554431;
     var RP2350PSM = class extends peripheral_12.BasePeripheral {
       constructor() {
         super(...arguments);
@@ -9710,9 +9712,21 @@ var require_psm_rp2350 = __commonJS({
           case FRCE_ON:
             this.frceOn = value & PSM_BITS_MASK;
             break;
-          case FRCE_OFF:
+          case FRCE_OFF: {
+            // (fabelica: core 1 let out of its forced reset starts again, from the bootrom, which drains
+            // its mailbox and pushes a 0 to core 0, as pico-sdk's multicore_reset_core1 expects (a
+            // second soft reset of MicroPython waited for it for ever); its cycles at core 0's, not 0)
+            const was = this.frceOff;
             this.frceOff = value & PSM_BITS_MASK;
+            const PROC1 = 1 << 24, chip = this.rpchip;
+            if (was & PROC1 && !(this.frceOff & PROC1) && chip.isArmCore) {
+              const [c0, c1] = chip.core;
+              c1.ppb().vtor = 0;
+              c1.reset();
+              c1.cycles = c0.cycles;
+            }
             break;
+          }
           case WDSEL:
             this.wdsel = value & PSM_BITS_MASK;
             break;

@@ -37,8 +37,9 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 |---|---|
 | `board` | `"Pico 2"` or `"Pico 2 W"` (with WiFi): each an RP2350, run on its Arm cores. Without it: the Pico 2 |
 | `firmware` | `"MicroPython"`: the official MicroPython for the board, downloaded. Else the firmware file, a C build's `.uf2` (or Intel `.hex`), relative to the folder. Without it: MicroPython |
-| `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, MicroPython's REPL waits |
+| `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, the block is a board: MicroPython runs the `main.py` of its file system, or its REPL waits, and its flash is kept ([REPL, run and upload](#repl-run-and-upload)) |
 | `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi on a network to this computer ([below](#network)) |
+| `port` | the TCP port its USB serial is served at while a run goes, RFC 2217 ([REPL, run and upload](#repl-run-and-upload)). Without it: 2217 or the next free one |
 | `in` | the input pins, `GP0` to `GP29`: the block's inputs, in volts |
 | `out` | the output pins: the block's outputs, in volts |
 
@@ -83,13 +84,42 @@ A firmware that waits for its timer between its cycles, as the program above doe
 The diagram's folder is the program's project: open it in VS Code and keep the diagram running in fabelica's **Real time** beside it.
 
 - **Edit and save.** When the program, a module beside it or the firmware it names is saved while the run goes on, the chip restarts with it from power-on, as after the board's reset; the plant goes on from where it is. The log says *regler.py changed: its chip restarted at 12.3 s*. A file still being written is waited for; one the chip cannot start with (a firmware for another chip, say) is said, and the chip before goes on.
-- **Modules.** The other `.py` files in the program's folder go onto the chip's file system before the program runs, as `mpremote cp` puts them: `import pid` finds `pid.py` beside `regler.py`, as on the board. Files in subfolders do not.
+- **Modules.** The other `.py` files in the program's folder go onto the chip's file system before the program runs, as `mpremote cp` puts them: `import pid` finds `pid.py` beside `regler.py`, as on the board. So do its `.mpy` files: modules compiled with `mpy-cross`, or a native module built from C, for the firmware's MicroPython version. Files in subfolders do not.
 - **Open class.** On the block (its context menu), it opens the block's program in VS Code; a C firmware's block, its `.mcu.json`.
 - **Errors.** A traceback in the log names the files as the folder has them; click `File "pid.py", line 5` and VS Code opens that line.
 - **Completion.** The MicroPico extension (or Raspberry Pi's *Raspberry Pi Pico* extension, which brings it) completes `machine`, `time` and the rest: its command *MicroPico: Initialize MicroPico Project* sets up the folder.
 - **C.** The *Raspberry Pi Pico* extension builds the firmware, `build/ctrl.uf2` say: name that in `"firmware"`, and each build restarts the chip with it.
 
 The same program then goes onto the board unchanged, with MicroPico's *Upload project to Pico*.
+
+## REPL, run and upload
+
+While a run goes on, the chip's USB serial is on this computer at a TCP port, by RFC 2217, as a board's serial port would be: no driver, no rights of an administrator. The log names it, *USB serial on rfc2217://localhost:2217*: the port in the block's `"port"` (the **USB port** in its Properties), else 2217 or the next free one. Each block has its own; give each one in `"port"` for a fixed one. `mpremote` takes it as it takes a board:
+
+```
+mpremote connect rfc2217://localhost:2217 repl
+mpremote connect rfc2217://localhost:2217 run main.py
+mpremote connect rfc2217://localhost:2217 cp main.py :
+```
+
+In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
+
+A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Delete the file for an empty file system. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
+
+As VS Code tasks (*Terminal → Run Task*), in `.vscode/tasks.json` of the folder:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Pico: REPL", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 repl", "problemMatcher": [] },
+    { "label": "Pico: run this file", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 run ${file}", "problemMatcher": [] },
+    { "label": "Pico: upload this file", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 cp ${file} :", "problemMatcher": [] }
+  ]
+}
+```
+
+MicroPico itself cannot connect to such a port; for completion it serves as before.
 
 ## Network
 
@@ -120,6 +150,7 @@ The network's answers come in real time, while the chip runs in the model's time
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, not each edge.
+- One terminal at a time on a block's USB serial, as on a serial port.
 - A run from a snapshot starts the chip from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.
 - MicroPython's network stack holds little: data a program has not read yet on two or three connections can leave no room for the next one, as on the board.

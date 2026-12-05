@@ -9,6 +9,11 @@
 // prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
+// The chip's USB serial is served on localhost by RFC 2217 (FABELICA_MCU_PORT, else 2217 or the next
+// free port): `mpremote connect rfc2217://localhost:2217 repl`; while a terminal is on it, what the
+// chip sends there goes to it, not to stderr. Without a script, a board: its flash is kept in
+// FABELICA_MCU_FLASH, the sectors a run changed, and the next run with the same firmware starts with
+// them (its file system, a main.py copied on with mpremote).
 // (an error ends it with one line, its message and where: fabelica's log shows its last words)
 // (what the chip said before it, written out first and at once: process.exit drops what waits)
 let said = [];
@@ -41,6 +46,51 @@ const ins = pins(insArg);
 const outs = pins(outsArg);
 const mcu = new RP2350({ coreArch: 'arm', loadFirmware: fw });
 mcu.logger.currentLogLevel = 3;
+// Its flash as the run before left it (fabelica#14): the 4 KB sectors that differed from the
+// firmware's image then, kept with the firmware's hash; another firmware's, not taken (its file
+// system's place may be another).
+const FLASH = process.env.FABELICA_MCU_FLASH || null;
+const SECTOR = 4096;
+const image = FLASH ? Buffer.from(mcu.flash) : null; // (the flash as the firmware left it)
+const fwHash = FLASH ? require('crypto').createHash('sha256').update(require('fs').readFileSync(fw)).digest('hex') : '';
+const MAGIC = 'fabelica flash 1\n';
+const loadFlash = () => {
+  let b;
+  try {
+    b = require('fs').readFileSync(FLASH);
+  } catch {
+    return '';
+  }
+  const head = b.subarray(0, MAGIC.length + 65).toString('latin1');
+  if (!head.startsWith(MAGIC)) return `${FLASH}: no flash of fabelica's, not taken\n`;
+  if (head.slice(MAGIC.length, MAGIC.length + 64) !== fwHash) return `${require('path').basename(FLASH)} is of another firmware: the chip starts with its file system empty (and keeps the new one)\n`;
+  let n = 0;
+  for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR, n++) {
+    const k = b.readUInt32LE(at);
+    if ((k + 1) * SECTOR <= mcu.flash.length) mcu.flash.set(b.subarray(at + 4, at + 4 + SECTOR), k * SECTOR);
+  }
+  mcu.invalidateDecodeCache();
+  return '';
+};
+const saveFlash = () => {
+  if (!FLASH) return;
+  const parts = [Buffer.from(MAGIC + fwHash + '\n', 'latin1')];
+  for (let k = 0; k * SECTOR < mcu.flash.length; k++) {
+    const a = mcu.flash.subarray(k * SECTOR, (k + 1) * SECTOR);
+    if (Buffer.compare(a, image.subarray(k * SECTOR, (k + 1) * SECTOR)) === 0) continue;
+    const at = Buffer.alloc(4);
+    at.writeUInt32LE(k);
+    parts.push(at, Buffer.from(a));
+  }
+  // (written aside and renamed: a run ended while it writes leaves the one before)
+  const tmp = `${FLASH}.${process.pid}`;
+  try {
+    if (parts.length > 1) require('fs').writeFileSync(tmp, Buffer.concat(parts)), require('fs').renameSync(tmp, FLASH);
+    else require('fs').rmSync(FLASH, { force: true });
+  } catch (e) {
+    process.stderr.write(`its flash not kept: ${e.message}\n`);
+  }
+};
 // what the chip says, as its bytes (UTF-8 as a program prints it): collected in `said`, written
 // once a step; at most 64 KB a step, the rest counted (a chip printing without end in a long
 // step holds no memory without end)
@@ -56,6 +106,7 @@ const flush = (then) => {
   else if (then) then();
 };
 mcu.uart[0].onByte = say;
+if (FLASH) said.push(...Buffer.from(loadFlash(), 'latin1'));
 // (its TCP timeouts on the chip's clock: ticked after each step)
 let vnet = null;
 if (args[5] === 'nat') {
@@ -109,17 +160,23 @@ for (const m of args.slice(6)) {
 // program's output said, without the raw REPL's frame: "OK" before it, \x04 after it and after
 // an exception's text, then the prompt ">".
 let state = script ? 'boot' : 'run';
+let ended = !script; // (its program's raw REPL run over: its prompt after it came)
+let client = null; // (a terminal on the USB serial, RFC 2217: what the chip sends goes there)
+const IAC = 255;
+const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === IAC ? [IAC, IAC] : [b])));
 let seen = '';
 let ok = script ? 2 : 0; // (the bytes of "OK" still to drop)
 let eot = false; // (a \x04 just came: a ">" after it is the prompt)
-if (script) cdc.onDeviceConnected = () => send([13, 10]);
+let connected = 0; // (when the USB host was connected, chip ns; 0: not yet)
+if (script) cdc.onDeviceConnected = () => ((connected = mcu.clock.nanos || 1), send([13, 10]));
 cdc.onSerialData = (value, length) => {
   const bytes = value.subarray(0, length);
+  if (state === 'run' && client) return void client.write(escaped(bytes));
   if (state === 'run') {
     for (const b of bytes) {
       if (ok && b === 'OK'.charCodeAt(2 - ok)) ok--;
       else if (script && b === 4) eot = true;
-      else if (script && eot && b === 0x3e) eot = false;
+      else if (script && eot && b === 0x3e) (eot = false), (ended = true);
       else (ok = 0), (eot = false), say(b);
     }
     return;
@@ -169,13 +226,68 @@ outs.forEach((p, k) =>
     since[k] = now;
   })
 );
+// The USB serial on localhost by RFC 2217 (fabelica#14): a telnet server that takes the options a
+// serial port's client asks for (pyserial's, mpremote's: binary, suppress go ahead, echo, COM port)
+// and answers each COM port setting as taken (its code + 100, its value); one terminal at a time.
+// The terminal's bytes go to the chip once its program runs; at its first byte after its program's
+// raw REPL run, Ctrl-B first: the friendly REPL, as after a board's boot.
+const serve = () => {
+  const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
+  const known = new Set([0, 1, 3, COM_PORT]);
+  const asked = Number(process.env.FABELICA_MCU_PORT) || 0;
+  let port = asked || 2217;
+  let early = []; // (a terminal's bytes before its program runs)
+  const toChip = (data) => {
+    if (state !== 'run') return void early.push(...data);
+    if (script && ended) (ended = false), send([2]); // (out of the raw REPL)
+    send(early.splice(0).concat(data));
+  };
+  const server = require('net').createServer((sock) => {
+    if (client) return void sock.end(); // (the port is taken, as a serial port's would be)
+    client = sock;
+    sock.setNoDelay(true);
+    const told = new Set();
+    const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
+    let st = 0, verb = 0, sb = [];
+    sock.on('data', (buf) => {
+      const data = [];
+      for (const b of buf) {
+        if (st === 0) b === IAC ? (st = 1) : data.push(b);
+        else if (st === 1) {
+          if (b === IAC) (data.push(IAC), (st = 0));
+          else if (b >= WILL && b <= DONT) (verb = b), (st = 2);
+          else if (b === SB) (sb = []), (st = 3);
+          else st = 0; // (NOP, AYT ...)
+        } else if (st === 2) {
+          const ok = known.has(b);
+          answer(verb === WILL ? (ok ? DO : DONT) : verb === DO ? (ok ? WILL : WONT) : verb === WONT ? DONT : WONT, b);
+          st = 0;
+        } else if (st === 3) b === IAC ? (st = 4) : sb.push(b);
+        else if (b === SE) {
+          // (a COM port setting, taken as asked: the baud rate, data bits, parity, stop bits, control, purge ...)
+          if (sb[0] === COM_PORT && sb.length > 1) sock.write(Buffer.concat([Buffer.from([IAC, SB, COM_PORT, sb[1] + 100]), escaped(sb.slice(2)), Buffer.from([IAC, SE])]));
+          st = 0;
+        } else (sb.push(b), (st = 3)); // (IAC IAC inside: 255)
+      }
+      if (data.length) toChip(data);
+    });
+    sock.on('close', () => client === sock && (client = null));
+    sock.on('error', () => {});
+  });
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen(++port, '127.0.0.1');
+    said.push(...Buffer.from(`its USB serial not served on port ${port}: ${e.code || e.message}\n`));
+  });
+  server.listen(port, '127.0.0.1', () => said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (mpremote connect rfc2217://localhost:${port} repl)\n`)));
+};
+serve();
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })
   // (one step after the other, each to its end, whenever the lines come; its input closed:
   // fabelica's run is over, and once its last step is done, what the chip said goes out and the
   // process ends, its network's sockets with it)
-  .on('close', () => steps.then(() => flush(() => process.exit(0))))
+  .on('close', () => steps.then(() => (saveFlash(), flush(() => process.exit(0)))))
   .on('line', (line) => (steps = steps.then(() => step(line))));
 let steps = Promise.resolve();
 async function step(line) {
@@ -210,6 +322,9 @@ async function step(line) {
     }
   }
   if (vnet) vnet.tick();
+  // (no prompt 100 ms after the port came up: a main.py of its flash runs; Ctrl-C, as mpremote run
+  // sends, until the prompt comes)
+  if (state === 'boot' && connected && mcu.clock.nanos - connected > 1e8) (connected = mcu.clock.nanos), send([3]);
   if (!ran && mcu.clock.nanos > 2e9) {
     ran = true; // (said once)
     said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));
