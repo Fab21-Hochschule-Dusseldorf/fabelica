@@ -1,0 +1,36 @@
+model TemperedWaterStation "Tempered water station: three-way valve TV801 with its positioner mixes hot water (80 degC) at A with cold water (15 degC) at B, the trim heater E801 adds its power, the line of 30 m takes it to the consumer behind hand valve HV801 (half open); the mixture's temperature and flow indicated at the line's end"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-110, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.PressureBoundary hot(Pressure = 3, Temperature = 80, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Hot water at 3 bar, 80 degC" annotation(Placement(transformation(origin = {-110, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary cold(Pressure = 3, Temperature = 15, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Cold water at 3 bar, 15 degC" annotation(Placement(transformation(origin = {-110, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ThreeWayValve tv801(Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Mixing valve: its position the hot way A, the rest the cold way B" annotation(Placement(transformation(origin = {-70, 30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner tv801_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.HeatExchangers.ElectricHeater e801(Volume = 0.02, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Trim heater: 20 l, up to 60 kW" annotation(Placement(transformation(origin = {-35, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Fittings.Pipe pipe(Diameter = 40, Length = 30, Elbows = 4, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Line to the consumer: 30 m of 40 mm, four elbows" annotation(Placement(transformation(origin = {0, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.MeasuringPoint tm801(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) annotation(Placement(transformation(origin = {35, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.TemperatureIndicator ti801 annotation(Placement(transformation(origin = {15, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.FlowIndicator fi801 annotation(Placement(transformation(origin = {55, 60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.Valve hv801(Position = 50, Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Consumer, its hand valve half open" annotation(Placement(transformation(origin = {70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary drain(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Drain at the ambient 1 bar" annotation(Placement(transformation(origin = {105, 30}, extent = {{10, -10}, {-10, 10}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {88, 42}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Interfaces.RealInput TV801_Y(start = 50, min = 0, max = 100) "PLC: mixing valve set point in % (the hot way)" annotation(Placement(transformation(origin = {-87.75, 51.125}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealInput E801_P(start = 40, min = 0, max = 60) "PLC: trim heater's power in kW" annotation(Placement(transformation(origin = {-35, 52}, extent = {{-2, -2}, {2, 2}}, rotation = -90)));
+  Fabelica.Interfaces.RealOutput TI801_PV "PLC: temperature at the consumer in degC" annotation(Placement(transformation(origin = {34, 64}, extent = {{-2, -2}, {2, 2}})));
+  Fabelica.Interfaces.RealOutput FI801_PV "PLC: flow to the consumer in kg/s" annotation(Placement(transformation(origin = {74, 64}, extent = {{-2, -2}, {2, 2}})));
+equation
+  connect(hot.A, tv801.A) annotation(Line(points = {{-100, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(cold.A, tv801.B) annotation(Line(points = {{-100, 0}, {-70, 0}, {-70, 20}}, color = {168, 123, 0}, thickness = 1));
+  connect(tv801.AB, e801.A) annotation(Line(points = {{-60, 30}, {-45, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(e801.B, pipe.A) annotation(Line(points = {{-25, 30}, {-10, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(pipe.B, tm801.A) annotation(Line(points = {{10, 30}, {25, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(tm801.B, hv801.A) annotation(Line(points = {{45, 30}, {60, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(hv801.B, drain.A) annotation(Line(points = {{80, 30}, {95, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, drain.A) annotation(Line(points = {{88, 36}, {88, 30}, {95, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(TV801_Y, tv801_ACT.Value) annotation(Line(points = {{-87.75, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));
+  connect(tv801_ACT.Y, tv801.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}, color = {37, 99, 235}));
+  connect(E801_P, e801.Power) annotation(Line(points = {{-35, 52}, {-35, 40}}, color = {37, 99, 235}));
+  connect(tm801.Measure, ti801.Measure) annotation(Line(points = {{35, 34}, {35, 42}, {15, 42}, {15, 50}}, color = {37, 99, 235}));
+  connect(tm801.Measure, fi801.Measure) annotation(Line(points = {{35, 34}, {35, 42}, {55, 42}, {55, 50}}, color = {37, 99, 235}));
+  connect(ti801.PV, TI801_PV) annotation(Line(points = {{26, 64}, {34, 64}}, color = {37, 99, 235}));
+  connect(fi801.PV, FI801_PV) annotation(Line(points = {{66, 64}, {74, 64}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 300, Interval = 0.1));
+end TemperedWaterStation;

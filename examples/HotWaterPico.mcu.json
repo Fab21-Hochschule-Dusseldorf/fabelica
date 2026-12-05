@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "hotwater/main.py",
+  "network": "none",
+  "in": ["GP26"],
+  "out": ["GP16", "GP15"]
+}
