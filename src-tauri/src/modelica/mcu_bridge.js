@@ -69,34 +69,52 @@ const loadFlash = () => {
       if (e.code === 'ESRCH') fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
     }
   }
+  // (this firmware's flash, kept aside while another one ran: taken back; a file that cannot be
+  // read now, a sync or a virus scanner holding it, left as it is, never written over)
+  const mine = `${FLASH}.fw-${fwHash.slice(0, 8)}`; // (not all digits: no process's leftover, above)
+  const read = () => {
+    try {
+      return fs.readFileSync(FLASH);
+    } catch (e) {
+      if (e.code !== 'ENOENT') return (foreign = true), e;
+      if (!fs.existsSync(mine)) return null;
+      fs.renameSync(mine, FLASH);
+      return fs.readFileSync(FLASH);
+    }
+  };
   let b;
   try {
-    b = require('fs').readFileSync(FLASH);
-  } catch {
-    return '';
+    b = read();
+  } catch (e) {
+    b = ((foreign = true), e);
   }
+  if (b instanceof Error) return `${base} not read (${b.code || b.message}): the chip starts with its file system empty, and the file is left as it is\n`;
+  if (!b) return '';
   const head = b.subarray(0, MAGIC.length + 65).toString('latin1');
   if (!head.startsWith(MAGIC)) return (foreign = true), `${FLASH}: no flash of fabelica's, not taken (and left as it is)\n`;
-  // (another firmware's flash kept aside, not lost: renamed back, it is that firmware's again)
+  // (another firmware's flash kept aside, not lost: that firmware's again when it runs; one other
+  // kept, beside this one's: a firmware rebuilt twenty times leaves no twenty)
   const other = head.slice(MAGIC.length, MAGIC.length + 64);
+  let said = '';
   if (other !== fwHash) {
-    const aside = `${FLASH}.fw-${other.slice(0, 8)}`; // (not all digits: no process's leftover, above)
+    const aside = `${FLASH}.fw-${other.slice(0, 8)}`;
     try {
-      // (one kept aside at a time: a firmware rebuilt twenty times leaves no twenty)
-      for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-')) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
+      for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-') && path.join(path.dirname(FLASH), f) !== mine) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
       fs.renameSync(FLASH, aside);
+      said = `${base} is of another firmware: kept as ${path.basename(aside)}`;
+      b = read();
     } catch {
       return (foreign = true), `${base} is of another firmware: the chip starts with its file system empty, and the file is left as it is\n`;
     }
-    return `${base} is of another firmware: kept as ${path.basename(aside)}; the chip starts with its file system empty\n`;
+    if (b instanceof Error || !b) return `${said}; the chip starts with its file system empty\n`;
+    said += `; this firmware's, kept before, taken back\n`;
   }
-  let n = 0;
-  for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR, n++) {
+  for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR) {
     const k = b.readUInt32LE(at);
     if ((k + 1) * SECTOR <= mcu.flash.length) mcu.flash.set(b.subarray(at + 4, at + 4 + SECTOR), k * SECTOR);
   }
   mcu.invalidateDecodeCache();
-  return '';
+  return said;
 };
 const saveFlash = () => {
   if (!FLASH || foreign) return;
@@ -215,7 +233,8 @@ cdc.onSerialData = (value, length) => {
       else if (script && !over && eot && b === 0x3e) (eot = false), (ended = over = true);
       else (ok = 0), (eot = false), client || say(b);
     }
-    if (client) client.write(escaped(bytes));
+    // (a terminal that does not read gets no more past 1 MB unread, the chip's memory not this one's)
+    if (client && client.writableLength < 1 << 20) client.write(escaped(bytes));
     return;
   }
   seen += Buffer.from(bytes).toString('latin1');
@@ -326,7 +345,9 @@ const serve = () => {
     sock.on('close', () => client === sock && ((client = null), (early = [])));
     sock.on('error', () => {});
   };
-  const server = require('net').createServer((sock) => take(sock, 10));
+  // (an error listener from its start: a second one, waiting or turned away, reset meanwhile, does
+  // not end the emulator)
+  const server = require('net').createServer((sock) => (sock.on('error', () => {}), take(sock, 10)));
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen(++port, '127.0.0.1');
     // (its own port held a moment more by the chip before it, one restarted or a run just ended: tried for 5 s)

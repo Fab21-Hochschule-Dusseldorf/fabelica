@@ -350,7 +350,9 @@ fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, Stri
             let mut e = e.map_err(|e| e.to_string())?;
             let path = e.path().map_err(|e| e.to_string())?.into_owned();
             let rel: std::path::PathBuf = path.components().skip(1).collect();
-            if rel.starts_with("py") || rel.starts_with("tools") {
+            // (py/ and tools/ only, nothing outside the folder: no `..`)
+            let plain = rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+            if plain && (rel.starts_with("py") || rel.starts_with("tools")) {
                 let to = part.join(&rel);
                 if let Some(d) = to.parent() {
                     std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
@@ -448,7 +450,7 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     static BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let build = format!("build-mpy-{name}-{}-{}", std::process::id(), BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let build = build.as_str();
-    std::fs::create_dir_all(out.join(build)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(out.join(build)).map_err(|e| gone(e.to_string()))?;
     let config = format!("{build}/{name}.config.h");
     let sources = [format!("{name}_mpy.c"), format!("{name}.c"), "rumoca_galec_kernels.c".to_string()];
     let built = (|| {

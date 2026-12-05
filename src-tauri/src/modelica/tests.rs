@@ -2113,6 +2113,13 @@ fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
     assert!(dir.join("Board.flash").is_file(), "no Board.flash in {}", dir.display());
     let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     assert!(log.iter().any(|l| l == "c: booted 42"), "{log:?}");
+    // (its flash kept aside while another firmware's was there: taken back, the other's kept aside)
+    use sha2::Digest;
+    let hash: String = sha2::Sha256::digest(std::fs::read(&fw).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
+    std::fs::rename(dir.join("Board.flash"), dir.join(format!("Board.flash.fw-{}", &hash[..8]))).unwrap();
+    std::fs::write(dir.join("Board.flash"), format!("fabelica flash 1\n{}\n", "a".repeat(64))).unwrap();
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|l| l == "c: booted 42") && dir.join("Board.flash.fw-aaaaaaaa").is_file(), "{log:?}");
     std::fs::remove_dir_all(dir).ok();
 }
 

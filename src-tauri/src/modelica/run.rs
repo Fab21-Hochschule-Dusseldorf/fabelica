@@ -827,9 +827,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     // (a firmware of the same bytes keeps its file system); one that then does not
                     // start ends the run)
                     let board = m.script.is_none();
+                    let mut ended_old = false; // (the board's chip ended: its checks passed)
                     let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| {
                         if board {
                             hear(&mut said, &mut said_n, inst, chip.finish());
+                            ended_old = true;
                         }
                         McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep)
                     });
@@ -844,7 +846,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                             said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
                         }
                         // (a board's chip, ended before: the run ends, said why)
-                        Err(e) if board => error = Some(format!("MCU block {inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
+                        Err(e) if ended_old => error = Some(format!("MCU block {inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
                     }
                 }
