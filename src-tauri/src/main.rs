@@ -869,7 +869,7 @@ fn export_and_build(text: &str, dir: Option<&std::path::Path>, libs: &[std::path
             files.push(mpy);
             Ok((files, None))
         }
-        Err(e) => Ok((files, Some(format!("{name}.mpy is not built (an earlier one there removed): {e}. {name}.mk beside it builds it elsewhere (make -f {name}.mk).")))),
+        Err(e) => Ok((files, Some(format!("{name}.mpy is not built (an earlier one there removed): {e}. {name}.mk beside it builds it elsewhere (make -f {name}.mk MPY_DIR=<MicroPython's source at v1.29.0>).")))),
     }
 }
 /// A diagram's recipe (its sequence of ServiceSteps) as BatchML into the folder `out` (see
@@ -2855,7 +2855,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             // (a program's bare name looked for on the PATH: modelica::arm_compiler)
             "--cc" => {
                 let v = val();
-                cc = Some(if v.contains(['/', '\\']) && !v.starts_with('~') { started_in.join(v) } else { v.into() });
+                // (a folder or program here, `.` or `bin` too; else a program's name for the PATH, `~/…` the home's)
+                let here = started_in.join(&v);
+                cc = Some(if !v.starts_with('~') && (here.exists() || v.contains(['/', '\\'])) { here } else { v.into() });
             }
             "--endpoint" => target.endpoint = val(),
             "--port" => port = val().parse().unwrap_or(4840),

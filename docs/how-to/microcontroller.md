@@ -104,7 +104,7 @@ mpremote connect rfc2217://localhost:2217 cp main.py :
 
 In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
 
-A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Of two blocks of one board class, in one diagram or in two runs at once, the first keeps the flash and serves its USB serial; the second starts with an empty file system, its USB serial not served. Delete the file for an empty file system. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
+A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Of two blocks of one board class, in one diagram or in two runs at once, the first keeps the flash and serves its USB serial; the second starts with an empty file system, its USB serial not served. Delete the file for an empty file system. A run with another firmware keeps it aside as `<Name>.flash.fw-…`: renamed back, it is that firmware's file system again. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
 
 As VS Code tasks (*Terminal → Run Task*), in `.vscode/tasks.json` of the folder:
 

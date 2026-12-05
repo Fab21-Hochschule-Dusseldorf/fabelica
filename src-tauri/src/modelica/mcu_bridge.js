@@ -57,6 +57,17 @@ const MAGIC = 'fabelica flash 1\n';
 let foreign = false; // (a file there that is no flash of fabelica's: not taken, and left as it is)
 let saved = null; // (what was written last: written again only when the flash differs)
 const loadFlash = () => {
+  // (what a chip killed while it wrote its flash left there, `<Class>.flash.<pid>`, its process gone)
+  const fs = require('fs'), path = require('path'), base = path.basename(FLASH);
+  for (const f of (() => { try { return fs.readdirSync(path.dirname(FLASH)); } catch { return []; } })()) {
+    const pid = Number(f.startsWith(base + '.') && f.slice(base.length + 1));
+    if (!pid) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (e) {
+      if (e.code === 'ESRCH') fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
+    }
+  }
   let b;
   try {
     b = require('fs').readFileSync(FLASH);
@@ -65,7 +76,17 @@ const loadFlash = () => {
   }
   const head = b.subarray(0, MAGIC.length + 65).toString('latin1');
   if (!head.startsWith(MAGIC)) return (foreign = true), `${FLASH}: no flash of fabelica's, not taken (and left as it is)\n`;
-  if (head.slice(MAGIC.length, MAGIC.length + 64) !== fwHash) return `${require('path').basename(FLASH)} is of another firmware: the chip starts with its file system empty (and keeps the new one)\n`;
+  // (another firmware's flash kept aside, not lost: renamed back, it is that firmware's again)
+  const other = head.slice(MAGIC.length, MAGIC.length + 64);
+  if (other !== fwHash) {
+    const aside = `${FLASH}.fw-${other.slice(0, 8)}`; // (not all digits: no process's leftover, below)
+    try {
+      fs.renameSync(FLASH, aside);
+    } catch {
+      return (foreign = true), `${base} is of another firmware: the chip starts with its file system empty, and the file is left as it is\n`;
+    }
+    return `${base} is of another firmware: kept as ${path.basename(aside)}; the chip starts with its file system empty\n`;
+  }
   let n = 0;
   for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR, n++) {
     const k = b.readUInt32LE(at);
@@ -259,8 +280,12 @@ const serve = () => {
     sock.setNoDelay(true);
     const told = new Set();
     const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
-    let st = 0, verb = 0, sb = [];
+    let st = 0, verb = 0, sb = [], opened = false;
     sock.on('data', (buf) => {
+      // (a serial port's client opens with its telnet options, IAC first: one that does not, a web
+      // page's request sent to the port, is closed, nothing of it reaching the chip)
+      if (!opened && buf[0] !== IAC) return void sock.destroy();
+      opened = true;
       const data = [];
       for (const b of buf) {
         if (st === 0) b === IAC ? (st = 1) : data.push(b);

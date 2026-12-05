@@ -578,6 +578,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 return; // (given up meanwhile: said already)
             }
             if let Err(e) = started {
+                // (its chips ended, their classes' ports and flashes free before it counts as over)
+                chips.clear();
+                held.clear();
                 live.done.store(true, Ordering::SeqCst);
                 return void(ready.send(Err(e)));
             }
@@ -867,10 +870,13 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         if live.abandoned.load(Ordering::SeqCst) {
             return; // (given up by the watchdog: said already)
         }
-        // (its chips' last lines, all they said)
+        // (its chips' last lines, all they said; then their classes' ports and flashes free before it
+        // counts as over: a run started at once, waiting for that, takes them)
         for (inst, _, chip) in chips.iter_mut() {
             hear(&mut said, &mut said_n, inst, chip.finish());
         }
+        chips.clear();
+        held.clear();
         // (its last report before it counts as over: a stop waits for it, and for what it ends, its coupling)
         report(&s, &inputs, true, error, overruns, &mut said);
         live.done.store(true, Ordering::SeqCst);

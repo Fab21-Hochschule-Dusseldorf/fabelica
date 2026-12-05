@@ -311,7 +311,9 @@ fn cmake(name: &str, cycle: f64) -> String {
 #   s.<input> = ...; {name}_dostep(&s);   /* every cycle, then its outputs s.<output> */
 add_library({name} STATIC ${{CMAKE_CURRENT_LIST_DIR}}/{name}.c ${{CMAKE_CURRENT_LIST_DIR}}/rumoca_galec_kernels.c)
 target_include_directories({name} PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
-target_link_libraries({name} PUBLIC m)
+if(NOT MSVC)
+  target_link_libraries({name} PUBLIC m)
+endif()
 "#, cyc = num(cycle))
 }
 
@@ -352,7 +354,9 @@ fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, Stri
     })();
     let done = unpacked.and_then(|()| match std::fs::rename(&part, &dir) {
         Err(_) if dir.join("tools/mpy_ld.py").is_file() => Ok(()), // (another export's meanwhile)
-        r => r.map_err(|e| format!("{}: {e}", dir.display())),
+        // (one there without its linker, cut short or cleaned up: replaced)
+        Err(_) => std::fs::remove_dir_all(&dir).and_then(|()| std::fs::rename(&part, &dir)).map_err(|e| format!("{}: {e}", dir.display())),
+        Ok(()) => Ok(()),
     });
     _ = std::fs::remove_dir_all(&part);
     _ = std::fs::remove_file(&tgz);
@@ -485,8 +489,9 @@ fn harness(c: &rumoca::CompilationResult, model: &str, header: &str, name: &str)
     let vars = members(header);
     let ins: Vec<_> = vars.iter().filter(|v| v.3 == "input").collect();
     let outs: Vec<_> = vars.iter().filter(|v| v.3 == "output").collect();
+    // (a Real's single-precision value, which the module takes: both compare the same inputs)
     let input = |ty: &str, i: usize, k: usize| match ty {
-        "float" => Value::Real((2.0 * std::f64::consts::PI * (k + 3 * i) as f64 / (17 + 6 * i) as f64).sin() + if k >= 20 + 10 * i { 0.5 } else { 0.0 }),
+        "float" => Value::Real(f64::from(((2.0 * std::f64::consts::PI * (k + 3 * i) as f64 / (17 + 6 * i) as f64).sin() + if k >= 20 + 10 * i { 0.5 } else { 0.0 }) as f32)),
         "bool" => Value::Boolean((k / (5 + 3 * i)) % 2 == 1),
         _ => Value::Integer(((k / (7 + 2 * i)) % 4) as i64),
     };

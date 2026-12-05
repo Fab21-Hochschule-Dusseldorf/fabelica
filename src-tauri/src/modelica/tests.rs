@@ -2163,6 +2163,11 @@ fn a_terminal_s_ctrl_c_leaves_a_program_for_the_repl() {
         let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not running: {e} {log:?}"));
         log.extend(t.log);
     }
+    // (a web page's request to the port: closed, nothing of it to the chip)
+    let mut web = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    web.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    web.write_all(b"POST / HTTP/1.1\r\n\r\nprint('from the web')\r\n").unwrap();
+    assert!(matches!(web.read(&mut [0u8; 64]), Ok(0) | Err(_)), "a web page's request kept open");
     let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
     let mut got: Vec<u8> = vec![];
@@ -2177,6 +2182,8 @@ fn a_terminal_s_ctrl_c_leaves_a_program_for_the_repl() {
         }
         got.clear();
     };
+    // (as pyserial opens an rfc2217:// port: its options first)
+    sock.write_all(&[255, 251, 44, 255, 253, 44, 255, 251, 0, 255, 253, 0, 255, 251, 3, 255, 253, 3]).unwrap();
     sock.write_all(b"\x03").unwrap();
     until(&mut sock, b"KeyboardInterrupt");
     sock.write_all(b"\r\nprint(6*7)\r\n").unwrap();
