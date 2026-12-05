@@ -40,7 +40,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
-| [Electronics](#electronics) | PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
 
@@ -398,6 +398,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS, fully open |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, closed (its leakage) |
 | `CharacteristicPoints[:,2]` | Real | `[0, 0; 100, 100]` |  | Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -430,6 +431,7 @@ Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the 
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS, fully open |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, closed (its leakage) |
 | `CharacteristicPoints[:,2]` | Real | `[0, 0; 100, 100]` |  | Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -462,6 +464,7 @@ Preview (`Fabelica.Previews.AngleValve`): Opening characteristic: Kv over the po
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS, fully open |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, closed (its leakage) |
 | `CharacteristicPoints[:,2]` | Real | `[0, 0; 100, 100]` |  | Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -521,6 +524,7 @@ See example [Pressure reducing station](../examples/flow-and-pressure.md#pressur
 | `OpeningPressure` | Real | `10.0` | bar | Opening pressure difference A to B |
 | `OpeningTime` | Real | `0.0` | s | Time to open fully (0: at once) |
 | `Blowdown` | Real | `1.0` | bar | It closes again this far below the opening pressure |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -581,6 +585,7 @@ Preview (`Fabelica.Previews.CheckValve`): Flow over the pressure difference A to
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, closed and against the flow (its leakage) |
 | `OpeningPressure` | Real | `0.05` | bar | Opening (cracking) pressure difference A to B: its spring; above a pump, more than the static head it is to hold |
 | `OpeningBand` | Real | `0.05` | bar | It opens fully this far above OpeningPressure (its spring's travel; 0.001 bar at least) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -613,6 +618,7 @@ Preview (`Fabelica.Previews.PressureReducer`): Outlet pressure over the flow dra
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS, fully open |
 | `Kv0` | Real | `0.00000001` | m3/h | Flow coefficient kV0, closed (its leakage): less than what its consumers leak, closed, or the outlet creeps up |
 | `ProportionalBand` | Real | `0.5` | bar | Fully open this far below SetPressure (0.001 bar at least): the outlet's fall from no flow to its full opening |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -652,6 +658,7 @@ Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at 
 | `NominalPressure` | Real | `4.0` | bar | Pressure rise at NominalMassFlow |
 | `NominalMassFlow` | Real | `1.0` | kg/s | Mass flow at the nominal point |
 | `Kv0` | Real | `0.001` | m3/h | Flow coefficient against the flow (a check valve) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -683,6 +690,7 @@ Preview (`Fabelica.Previews.DisplacementPump`): Mass flow over the pressure it w
 | `Medium` | replaceable package | `Modelica.Media.Water.ConstantPropertyLiquidWater` |  | Medium (set by the net's NetMedium) |
 | `NominalMassFlow` | Real | `1.0` | kg/s | Mass flow at Speed 100 %, against no pressure |
 | `StallPressure` | Real | `10.0` | bar | Pressure rise that takes all of the flow at Speed 100 %: its slip grows with the pressure, linearly; above 0 |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -718,6 +726,7 @@ Preview (`Fabelica.Previews.Compressor`): Compressor curve: pressure rise over m
 | `NominalVolumeFlow` | Real | `1.0` | m3/s | Volume flow at the nominal point, at normal conditions (0 degC, 1.01325 bar) |
 | `Kv0` | Real | `0.001` | m3/h | Flow coefficient against the flow (a check valve) |
 | `PolytropicExponent` | Real | `1.4` |  | Polytropic exponent of its compression |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -753,6 +762,7 @@ See example [Gas turbine set](../examples/steam-gas-and-refrigeration.md#gasturb
 | `DesignInletTemperature` | Real | `400` | degC | Temperature at its inlet at the operating point |
 | `Efficiency` | Real | `100` | % | Efficiency |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient against the flow (a check valve) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -786,6 +796,7 @@ Preview (`Fabelica.Previews.Shaft`): A shaft of 10 kg.m2 at 3000 1/min driven by
 | `Inertia` | Real | `10` | kg.m2 | Moment of inertia of all on the shaft (rotors, coupling, generator) |
 | `NominalSpeed` | Real | `3000` | 1/min | Speed at 100 % |
 | `SpeedStart` | Real | `100` | % | Speed at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -918,6 +929,7 @@ See example [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatch
 | `Area` | Real | `10` | m2 | Heat transfer area |
 | `k` | Real | `1` | kW/(m2.K) | Heat transfer coefficient |
 | `TemperatureStart` | Real | `20` | degC | Temperature at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -939,6 +951,12 @@ See the examples [Two-point control with dead time](../examples/heat-and-tempera
 | `Q_In` | Real input | kW | `0` | Heating power in kW |
 | `Q` | Real output | kW |  | Heat flow to the tank in kW (to its Q) |
 
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
+
 ### Agitator
 
 `Fabelica.Process.Vessels.Agitator`: Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway.
@@ -950,6 +968,12 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 | Connector | Kind | Unit | Open: value | Description |
 |---|---|---|---|---|
 | `Speed` | Real input | % | `0` | Speed 0..100 % (from its drive's Y, above it) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 ## Process.Measurements
 
@@ -1195,6 +1219,7 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 | `Kvs` | Real | `360` | m3/h | Flow coefficient: from a pressure loss dp (Pa) at a mass flow m_flow (kg/s) and a density rho (kg/m3), 3600\*m_flow/sqrt(rho\*dp/100) |
 | `TemperatureStart` | Real | `20.0` | degC | Initial temperature |
 | `PressureStart` | Real | `1.01325` | bar | Initial pressure: in a gas line its line's (a liquid's follows at once) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1233,6 +1258,7 @@ See example [Gas turbine set](../examples/steam-gas-and-refrigeration.md#gasturb
 | `HeatingValue` | Real | `10.0` | MJ/kg | Heating value of its fuel (natural gas 53, fuel oil 45) |
 | `Kvs` | Real | `0.1` | m3/h | Flow coefficient kVS |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, its leakage |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1569,6 +1595,7 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | `NominalVolumeFlow` | Real | `10` | m3/h | Swept volume flow at 100 % speed |
 | `Efficiency` | Real | `80` | % | Isentropic efficiency |
 | `Clearance` | Real | `4` | % | Clearance volume, in % of the swept volume (re-expanding polytropic, n = 1.1) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1727,6 +1754,7 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 | `Volume` | Real | `0.01` | m3 | Its water content |
 | `Kvs` | Real | `2.0` | m3/h | Flow coefficient |
 | `TemperatureStart` | Real | `20.0` | degC | Temperature of its water at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1844,6 +1872,7 @@ Preview (`Fabelica.Previews.CombinedHeatPower`): A start with its return at 50 d
 | `Volume` | Real | `0.005` | m3 | Its heating water |
 | `Kvs` | Real | `4.0` | m3/h | Flow coefficient of its heating water line |
 | `TemperatureStart` | Real | `20.0` | degC | Temperature of the engine and its water at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1892,6 +1921,7 @@ Preview (`Fabelica.Previews.WoodStove`): Three hours of fire, its water jacket a
 | `Volume` | Real | `0.01` | m3 | Water in its jacket |
 | `Kvs` | Real | `3.0` | m3/h | Flow coefficient of its water jacket |
 | `TemperatureStart` | Real | `20.0` | degC | Temperature of its body and water at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1937,6 +1967,7 @@ Preview (`Fabelica.Previews.HeatPump`): Its heat and power over the air's temper
 | `Volume` | Real | `0.002` | m3 | Its heating water (in its condenser) |
 | `Kvs` | Real | `6.0` | m3/h | Flow coefficient of its heating water side |
 | `TemperatureStart` | Real | `30.0` | degC | Temperature of its water at the start |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -1973,6 +2004,7 @@ Preview (`Fabelica.Previews.CombustionChamber`): Air of 1 kg/s at 20 degC throug
 | `Kvs` | Real | `100` | m3/h | Flow coefficient: from a pressure loss dp (Pa) at a mass flow m_flow (kg/s) and a density rho (kg/m3), 3600\*m_flow/sqrt(rho\*dp/100) |
 | `TemperatureStart` | Real | `20.0` | degC | Initial temperature |
 | `PressureStart` | Real | `1.01325` | bar | Initial pressure: in a gas line its line's (a liquid's follows at once) |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -3898,6 +3930,7 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `Width` | Real | `100` | mm | Belt width |
 | `Height` | Real | `300` | mm | The belt's top above frame_a |
 | `Speed` | Real | `100` | mm/s | Belt speed |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -3992,6 +4025,7 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `Stroke` | Real | `10` | mm | Each jaw's travel |
 | `Gap` | Real | `20` | mm | The jaws' gap, closed |
 | `T` | Real | `0.2` | s | Time to close, and to open |
+| `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
 
@@ -4071,7 +4105,87 @@ What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi
 
 | Type | Values | Description |
 |---|---|---|
+| `PullResistor` | `None` (None: the pin floats unless its circuit drives it), `Up` (Pin.PULL_UP: to VDD), `Down` (Pin.PULL_DOWN: to ground) | A GPIO's pull resistor, as its program sets it |
 | `LEDColour` | `Red` (Red, Vf about 2.0 V), `Green` (Green, about 2.1 V (a pure green 3 V)), `Yellow` (Yellow, about 2.1 V), `Blue` (Blue, about 3.0 V), `White` (White, about 3.0 V) | A LED's colour, for its symbol |
+
+### GPIOOutput
+
+`Fabelica.Electronics.GPIOOutput`: Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean.
+
+See example [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `Pin` | Real input | V | `0` | The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn) |
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  |  | The pin, to its circuit |
+| `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  |  | Ground, the Pico's GND |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `R` | Real | `50.0` | Ohm | Output resistance: the RP2350's at its drive strength of 4 mA (MicroPython's default) about 50 Ohm, at 12 mA about 17 Ohm |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real | V | The pin's voltage, loaded |
+| `I` | Real | mA | Current out of the pin, mA |
+
+### GPIOInput
+
+`Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage.
+
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | The pin, from its circuit |
+| `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | Ground, the Pico's GND |
+| `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Pull` | PullResistor | `PullResistor.Up` |  | Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None |
+| `RPull` | Real | `50e3` | Ohm | The pull resistor: the RP2350's about 50 kOhm |
+| `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+### BouncingSwitch
+
+`Fabelica.Electronics.BouncingSwitch`: Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq).
+
+See example [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Closed` | Boolean input |  | It is operated: closed (a push button pressed) |
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | One side of its contact |
+| `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | The other side |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Bounces` | Integer | `3` |  | Bounces after each change (0: a clean contact) |
+| `BounceTime` | Real | `2e-3` | s | Time its bouncing lasts after a change, a push button's some 1 to 5 ms |
+| `Ron` | Real | `0.05` | Ohm | Its resistance closed |
+| `Goff` | Real | `1e-9` | S | Its conductance open |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Contact` | Boolean |  | Its contact now: closed, or open in a bounce |
+| `v` | Real | V | Voltage across it |
 
 ### PT1000
 
@@ -4237,7 +4351,7 @@ Preview (`Fabelica.Previews.CurrentShunt`): A transmitter's 4 to 20 mA across 15
 
 `Fabelica.Electronics.LED`: LED with its series resistor R at an output pin, the pin a 3.3 V push-pull source with the source resistance ROut of its drive strength: its mean current = duty\*(VDD - Vf)/(R + ROut), the duty its pin's mean voltage over VDD (a PWM dims it so); Brightness that current over NominalCurrent, in %. Without a resistor (R 0) only ROut holds the current: more than the pin should give (its drive strength, 4 mA by default, 12 mA at most).
 
-See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater).
+See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Hot water: two-point control by relay and PT1000](../examples/microcontrollers.md#picohotwater), [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce).
 
 Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0 to 100 %: its mean current rises with the duty, linearly (a PWM's), to 3.4 mA.
 

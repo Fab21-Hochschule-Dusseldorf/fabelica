@@ -4776,6 +4776,37 @@ LAG = par("Real", "T1", "2.0", "s", "Time constant of the sensor's lag (in water
 def chip_ic(*gs): return icon(rect("{{-80, 60}, {80, -60}}"), *gs, name("{{-150, 105}, {150, 70}}"))
 def resistor(x0, y0, x1, y1): return rect("{{%s, %s}, {%s, %s}}" % (fmt(x0), fmt(y0), fmt(x1), fmt(y1)))
 def volts(ext): return live(ext, 'String(Pin, format = ".2f") + " V"')
+def epin(n, ext, desc, neg=False):
+    """An electrical pin of the MSL's analog library (a circuit's node at a pin of the chip's)."""
+    return '      Modelica.Electrical.Analog.Interfaces.%s %s "%s" annotation(Placement(transformation(extent = %s)));\n' % ("NegativePin" if neg else "PositivePin", n, desc, ext)
+# (the electrical side of a pin: its circuit built of Modelica.Electrical.Analog's parts, a 24 V
+# world's too; with a model step short against the circuit's time constants, Simulate's Interval
+# 1 us say, each edge of a PWM, of a bouncing contact, is there: fabelica#25)
+GPIO_OUT_EQ = """      connect(Pin, source.v);
+      connect(source.p, r.p);
+      connect(r.n, p);
+      connect(source.n, n);
+"""
+GPIO_IN_EQ = """      assert(RPull > 0, "GPIOInput: RPull is to be above 0");
+      Pin = p.v - n.v;
+      // (its pull resistor as the program sets it, and the leakage of a pin that floats; one equation
+      // whatever the pull, so that Pull is no structural choice)
+      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9;
+      p.i + n.i = 0;
+"""
+BOUNCE_EQ = """      assert(Bounces >= 0 and BounceTime > 0 and Ron > 0 and Goff >= 0, "BouncingSwitch: Bounces 0 or more, BounceTime and Ron above 0, Goff 0 or more");
+      // (its edges after a change, each an event at its time: the k-th of the 2*Bounces at
+      // BounceTime*(1 - (1 - k/(2*Bounces))^2) after it, ever closer as a contact's bounces die away)
+      when {change(Closed), time >= pre(next)} then
+        since = if change(Closed) then time else pre(since);
+        edges = if change(Closed) then 0 else pre(edges) + 1;
+        next = if edges < 2*Bounces then since + BounceTime*(1 - (1 - (edges + 1)/(2*Bounces))^2) else 1e60;
+      end when;
+      Contact = if edges - 2*div(edges, 2) == 0 then Closed else not Closed;
+      v = p.v - n.v;
+      p.i + n.i = 0;
+      p.i = if Contact then v/Ron else v*Goff;
+"""
 LED_COLOURS = [("Red", "{239, 68, 68}", "{254, 202, 202}"), ("Green", "{34, 197, 94}", "{187, 247, 208}"), ("Yellow", "{234, 179, 8}", "{254, 240, 138}"),
                ("Blue", "{59, 130, 246}", "{191, 219, 254}"), ("White", "{250, 250, 250}", "{244, 244, 245}")]
 def led_lens(c, full, dim):
@@ -4805,6 +4836,30 @@ SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and 
       Position = 100*Angle/Range;
 '''
 parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
+    'type PullResistor = enumeration(None "None: the pin floats unless its circuit drives it", Up "Pin.PULL_UP: to VDD", Down "Pin.PULL_DOWN: to ground") "A GPIO\'s pull resistor, as its program sets it";\n',
+    block("GPIOOutput", "Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean",
+          par("Real", "R", "50.0", "Ohm", "Output resistance: the RP2350's at its drive strength of 4 mA (MicroPython's default) about 50 Ohm, at 12 mA about 17 Ohm")
+          + PIN_IN + epin("p", pin_r(0), "The pin, to its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True)
+          + '      Real V(unit = "V") = p.v - n.v "The pin\'s voltage, loaded";\n      Real I(unit = "mA") = -1000*p.i "Current out of the pin, mA";\n',
+          GPIO_OUT_EQ,
+          chip_ic(rect("{{-40, 30}, {0, -30}}"), line([(0, 0), (100, 0)]), resistor(20, 8, 60, -8), live("{{-75, -10}, {75, -32}}", 'String(V, format = ".2f") + " V"'), live("{{-75, -34}, {75, -56}}", 'String(I, format = ".1f") + " mA"')),
+          protected="      Modelica.Electrical.Analog.Sources.SignalVoltage source;\n      Modelica.Electrical.Analog.Basic.Resistor r(R = R);\n"),
+    block("GPIOInput", "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage",
+          par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR
+          + epin("p", pin_l(0), "The pin, from its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True) + PIN_OUT,
+          GPIO_IN_EQ,
+          chip_ic(rect("{{0, 30}, {40, -30}}"), line([(-100, 0), (0, 0)]), live("{{-75, -10}, {75, -32}}", 'if Pin > VDD/2 then "high" else "low"'), volts("{{-75, -34}, {75, -56}}")),
+          protected='      final parameter Real up = if Pull == PullResistor.Up then 1 else 0;\n      final parameter Real down = if Pull == PullResistor.Down then 1 else 0;\n'),
+    block("BouncingSwitch", "Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq)",
+          par("Integer", "Bounces", "3", "", "Bounces after each change (0: a clean contact)") + par("Real", "BounceTime", "2e-3", "s", "Time its bouncing lasts after a change, a push button's some 1 to 5 ms")
+          + par("Real", "Ron", "0.05", "Ohm", "Its resistance closed") + par("Real", "Goff", "1e-9", "S", "Its conductance open")
+          + rin("Closed", pin_l(40), "", "It is operated: closed (a push button pressed)", boolean=True)
+          + epin("p", pin_l(-20), "One side of its contact") + epin("n", pin_r(-20), "The other side", neg=True)
+          + '      Boolean Contact "Its contact now: closed, or open in a bounce";\n      Real v(unit = "V") "Voltage across it";\n',
+          BOUNCE_EQ,
+          chip_ic(line([(-100, -20), (-30, -20)]), line([(30, -20), (100, -20)]), line([(-30, -20), (30, 0)], thick="0.5"), rect("{{-30, 40}, {30, 25}}", fill=state("Contact")),
+                  live("{{-75, -34}, {75, -56}}", 'if Contact then "closed" else "open"')),
+          protected='      discrete Real since(start = -1e9) "Its last change";\n      discrete Real next(start = 1e60) "Its next edge";\n      discrete Integer edges(start = 2*Bounces) "Its bouncing\'s edges since";\n'),
     'type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED\'s colour, for its symbol";\n',
     block("PT1000", "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1",
           par("Real", "R0", "1000.0", "Ohm", "Its resistance at 0 degC: 1000 (PT1000), 100 (PT100)") + par("Real", "RRef", "1000.0", "Ohm", "Resistor from VDD to the pin: about R0 for the most voltage per kelvin") + VDD_PAR + LAG

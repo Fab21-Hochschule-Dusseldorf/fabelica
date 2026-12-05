@@ -1400,7 +1400,7 @@ export const Schematic = memo(function Schematic() {
           const [inst, pin] = end.includes(".") ? [end.slice(0, end.indexOf(".")), end.slice(end.indexOf(".") + 1)] : [end, ""];
           const x = items.find((s) => s.t === "sym" && s.attrs.InstName === inst);
           if (x?.t !== "sym") return "";
-          if (!pin) return /Input$/.test(x.sym) ? "out" : /Output$/.test(x.sym) ? "in" : ""; // (the diagram's own connector: its input feeds, its output takes)
+          if (!pin) return ((s) => (!s ? "" : s.input ? "out" : "in"))(signalOf(x.sym)); // (the diagram's own connector: its input feeds, its output takes)
           return ((d) => (d ? pinsOn(x, d).find((p) => p.name === pin)?.dir : undefined))(defOf(lib, x)) ?? "";
         };
         const signal = [dirOf(it.a), dirOf(it.b)].sort().join() === "in,out";

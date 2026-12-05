@@ -2138,6 +2138,62 @@ fn an_mpy_file_goes_onto_the_chip() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A pin driven as an output reads its own level (Pin.value() of an output, as the board's pad
+/// gives it): the emulator read the outside's level there, 0. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_output_pin_reads_its_own_level() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_output_pin_reads_its_own_level: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-out-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("out.py"), "from machine import Pin\nled = Pin(15, Pin.OUT, value=0)\na = led.value()\nled.toggle()\nprint('led', a, led.value())\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "out.py", "out": ["GP15"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Out\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP15, Y);\n  annotation(experiment(StopTime = 0.3, Interval = 1e-3));\nend Out;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|l| l == "c: led 0 1"), "{log:?}");
+    assert!((*trace("Y", id, None).unwrap().unwrap().1.last().unwrap() - 3.3).abs() < 1e-9);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The electrical side of a GPIO (fabelica#25): an output pin's push-pull stage behind its 50 Ohm
+/// into 1 kOhm, an input pin's pull resistor up and down; no chip needed.
+#[test]
+fn gpio_pins_as_circuits_see_them() {
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Pins\n  Fabelica.Electronics.GPIOOutput out1 {pl};\n  Modelica.Electrical.Analog.Basic.Resistor load(R = 1000) {pl};\n  Fabelica.Electronics.GPIOInput up(Pull = Fabelica.Electronics.PullResistor.Up) {pl};\n  Fabelica.Electronics.GPIOInput down(Pull = Fabelica.Electronics.PullResistor.Down) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\nequation\n  out1.Pin = 3.3;\n  connect(out1.p, load.p);\n  connect(load.n, gnd.p);\n  connect(out1.n, gnd.p);\n  connect(up.n, gnd.p);\n  connect(down.n, gnd.p);\n  connect(up.p, down.p);\n  annotation(experiment(StopTime = 1e-3, Interval = 1e-4));\nend Pins;\n");
+    let (id, _, log) = simulate_in(&load(&src), None).unwrap_or_else(|e| panic!("{e}"));
+    let last = |n: &str| *trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e} {log:?}")).1.last().unwrap();
+    assert!((last("out1.V") - 3.3 * 1000.0 / 1050.0).abs() < 1e-6 && (last("out1.I") - 3.3 / 1050.0 * 1000.0).abs() < 1e-6, "{} {}", last("out1.V"), last("out1.I"));
+    // (up and down together, one node: halfway)
+    assert!((last("up.Pin") - 1.65).abs() < 1e-3, "{}", last("up.Pin"));
+    assert!(!log.iter().any(|l| l.contains("WD001")), "{log:?}");
+}
+
+/// A bouncing push button at an input pin, as electrical parts (fabelica#25): its contact's
+/// bounces are edges at GP14 that a hard interrupt counts, 1 + 3 falling edges when pressed and 3
+/// more when released, with a model step of 2 us. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_bouncing_button_s_edges_reach_an_interrupt() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_bouncing_button_s_edges_reach_an_interrupt: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-bounce-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bounce.py"), "from machine import Pin\nimport time\npin = Pin(14, Pin.IN, Pin.PULL_UP)\nn = 0\ndef edge(p):\n    global n\n    n += 1\npin.irq(trigger=Pin.IRQ_FALLING, handler=edge, hard=True)\ntime.sleep_ms(80)\nprint('pressed', n)\ntime.sleep_ms(100)\nprint('released', n)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "bounce.py", "in": ["GP14"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Bounce\n  Py c {pl};\n  Fabelica.Electronics.GPIOInput gp(Pull = Fabelica.Electronics.PullResistor.Up) {pl};\n  Fabelica.Electronics.BouncingSwitch sw(Bounces = 3) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  sw.Closed = time > 0.06 and time < 0.16;\n  connect(gp.p, sw.p);\n  connect(sw.n, gnd.p);\n  connect(gp.n, gnd.p);\n  connect(gp.Pin, c.GP14);\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.25, Interval = 2e-6));\nend Bounce;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: pressed 4", "c: released 7"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

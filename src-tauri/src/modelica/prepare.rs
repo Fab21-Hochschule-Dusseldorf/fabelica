@@ -4,6 +4,13 @@
 
 use super::*;
 
+/// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
+/// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
+pub(crate) fn signal_class(sym: &str) -> bool {
+    let last = sym.rsplit('.').next().unwrap_or(sym);
+    ["Real", "Boolean", "Integer"].iter().any(|k| last.starts_with(k)) && (last.ends_with("Input") || last.ends_with("Output"))
+}
+
 /// The diagram's coupling signals and the inputs' start values (0 without one).
 // ponytail: a connector by its class's name (…Input, …Output), as the canvas has it
 /// An input's start that is no plain number (`273.15 + 60`): worked out, numbers and arithmetic;
@@ -11,7 +18,7 @@ use super::*;
 pub(crate) fn signals(items: &[Item]) -> Result<Vec<(Signal, f64)>, String> {
     let none = Record { id: 0, time: vec![0.0], names: vec![], cols: vec![], inputs: vec![] };
     items.iter().filter_map(|it| match it {
-        Item::Sym { sym, attrs, .. } if sym.ends_with("Input") || sym.ends_with("Output") => {
+        Item::Sym { sym, attrs, .. } if signal_class(sym) => {
             let name = attrs.get("InstName")?.clone();
             let mods = attrs.get("Modifiers").map_or("", |m| m.as_str());
             let start = top_level(mods).into_iter().map(|(a, b)| mods[a..b].trim()).find_map(|m| m.strip_prefix("start")?.trim_start().strip_prefix('=').map(str::trim));

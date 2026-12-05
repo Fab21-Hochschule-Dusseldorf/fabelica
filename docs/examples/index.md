@@ -117,3 +117,5 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 - [**Hot water: two-point control by relay and PT1000**](microcontrollers.md#picohotwater) (`PicoHotWater`): a PT1000 in a divider, its resolution at the ADC, a heater on a relay.
 - [**Level control: PWM pump and pressure sensor**](microcontrollers.md#picolevelcontrol) (`PicoLevelControl`): a PI controller in MicroPython, a pump on a MOSFET stage, the level from a pressure.
 - [**Room temperature: a servo on the radiator's valve**](microcontrollers.md#picoroomtemperature) (`PicoRoomTemperature`): a servo as a drive, an NTC, a 4-20 mA signal, a feedforward.
+- [**A bouncing push button: edges, interrupts, debouncing**](microcontrollers.md#picobounce) (`PicoBounce`): a contact's bounces as electrical parts, each an edge at an interrupt, a model step of 5 µs.
+- [**PWM into an RC low pass: ripple and frequency**](microcontrollers.md#picopwmrc) (`PicoPwmRc`): an output pin as an electrical source, its PWM's edges, the ripple against the time constant.

@@ -59,3 +59,41 @@ Open one, and its program comes with it into fabelica's own examples folder (on 
 **What you should see.** From 15 °C the room reaches 20 °C after 41 minutes, overshoots to 21.0 °C at one hour, swings back to 19.4 °C and is at 20.2 °C after two hours, still settling, the valve half open.
 
 [Download PicoRoomTemperature.mo](PicoRoomTemperature.mo){ download="PicoRoomTemperature.mo" }, its [RoomPico.mcu.json](RoomPico.mcu.json){ download="RoomPico.mcu.json" } and its program [room/main.py](room/main.py){ download="main.py" }: the program in a folder `room` beside the other two.
+
+## A bouncing push button: edges, interrupts, debouncing {#picobounce}
+
+![The PicoBounce diagram: the bouncing push button from GP14 to ground, the pin's pull-up as an electrical part, the LED at GP15](../img/examples/PicoBounce.png)
+
+**The plant.** A push button from GP14 to GND, its contact bouncing: after each press and each release it opens and closes again three times within 2 ms, ever faster. It is an electrical part (`Fabelica.Electronics.BouncingSwitch`), and so is the pin (`GPIOInput`) with its pull-up as the program sets it. `press` presses the button from 0.2 to 0.5 s and from 0.8 to 1.1 s. A red LED with 220 Ω at GP15.
+
+**What it shows.** What a mechanical contact does to a digital input:
+- An interrupt on the falling edge (`Pin.IRQ_FALLING`) sees each bounce. It toggles the LED at each edge, so the LED, meant to toggle once a press, ends where it was.
+- A release bounces too, and its bounces are falling edges as well.
+- The loop debounces: a press counts once the pin has held low for 20 ms.
+
+The model steps every 5 µs (Simulate), short against the bounces, so the pin's voltage `GP14` in the plot shows each one ([Run a microcontroller in a diagram](../how-to/microcontroller.md#edges-in-microseconds)).
+
+**Try it.** Run it in **Simulate**, plot `GP14` and zoom in on 0.2 s: the four falling edges of a press. Set the button's `Bounces` to 0: a clean contact, one edge a press, and the LED toggles as it was meant to: on after the first press, off after the second.
+
+**What you should see.** The Log says *press 1 - edges the interrupt saw: 4 - LED off*, then *press 2 - edges the interrupt saw: 11 - LED on*: four edges for each press, three for the release between them, and the LED wherever the count of edges leaves it.
+
+[Download PicoBounce.mo](PicoBounce.mo){ download="PicoBounce.mo" }, its [BouncePico.mcu.json](BouncePico.mcu.json){ download="BouncePico.mcu.json" } and its program [bounce/main.py](bounce/main.py){ download="main.py" }: the program in a folder `bounce` beside the other two.
+
+## PWM into an RC low pass: ripple and frequency {#picopwmrc}
+
+![The PicoPwmRc diagram: GP15 as an electrical source into 1 kOhm and 1 uF to ground, the capacitor's voltage back into GP26](../img/examples/PicoPwmRc.png)
+
+**The plant.** GP15 as its circuit sees it (`Fabelica.Electronics.GPIOOutput`): the pin's push-pull stage behind its output resistance of 50 Ω. It drives 1 kΩ and 1 µF to ground, a time constant of 1.05 ms. The capacitor's voltage goes back to GP26 (ADC0) through `GPIOInput` without a pull resistor.
+
+**What it shows.** What a low pass makes of a PWM:
+- The capacitor's voltage `VC` has the PWM's mean, the duty times 3.3 V, and a ripple around it.
+- The ripple shrinks as the frequency rises against the time constant: a tenth at ten times the frequency.
+- The program measures it itself, the least and the greatest of 300 ADC readings.
+
+The model steps every microsecond (Simulate), so `V15` in the plot is the PWM, each edge of it ([Edges in microseconds](../how-to/microcontroller.md#edges-in-microseconds)).
+
+**Try it.** Run it in **Simulate** and plot `V15` and `VC`, zoomed in on 0.2 s and on 0.5 s. Set the capacitor's `C` to 10 µF: a tenth of the ripple again, and a slower start. Change the duty in `pwm/main.py` to 16384 (25 %): the mean falls to 0.83 V.
+
+**What you should see.** The Log says *PWM 1000 Hz: the RC's voltage 1.27 to 2.03 V*, then *PWM 10000 Hz: the RC's voltage 1.61 to 1.69 V*. That is 0.76 V of ripple at 1 kHz and 0.08 V at 10 kHz, as 3.3 V × tanh(T/4τ) says for a 50 % PWM of period T.
+
+[Download PicoPwmRc.mo](PicoPwmRc.mo){ download="PicoPwmRc.mo" }, its [PwmPico.mcu.json](PwmPico.mcu.json){ download="PwmPico.mcu.json" } and its program [pwm/main.py](pwm/main.py){ download="main.py" }: the program in a folder `pwm` beside the other two.

@@ -5990,6 +5990,76 @@ of the modeller. Increase nPorts to add an additional port.
   end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
+    type PullResistor = enumeration(None "None: the pin floats unless its circuit drives it", Up "Pin.PULL_UP: to VDD", Down "Pin.PULL_DOWN: to ground") "A GPIO's pull resistor, as its program sets it";
+
+    model GPIOOutput "Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean"
+      parameter Real R(unit = "Ohm") = 50.0 "Output resistance: the RP2350's at its drive strength of 4 mA (MicroPython's default) about 50 Ohm, at 12 mA about 17 Ohm";
+      Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin p "The pin, to its circuit" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin n "Ground, the Pico's GND" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
+      Real V(unit = "V") = p.v - n.v "The pin's voltage, loaded";
+      Real I(unit = "mA") = -1000*p.i "Current out of the pin, mA";
+    protected
+      Modelica.Electrical.Analog.Sources.SignalVoltage source;
+      Modelica.Electrical.Analog.Basic.Resistor r(R = R);
+    equation
+      connect(Pin, source.v);
+      connect(source.p, r.p);
+      connect(r.n, p);
+      connect(source.n, n);
+      annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-40, 30}, {0, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {100, 0}}, color = {63, 63, 70}), Rectangle(extent = {{20, 8}, {60, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-75, -10}, {-1.3, -32}}, textString = DynamicSelect("", String(V, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -10}, {75, -32}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-75, -34}, {-1.3, -56}}, textString = DynamicSelect("", String(I, format = ".1f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -34}, {75, -56}}, textString = DynamicSelect("", "mA"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end GPIOOutput;
+
+    model GPIOInput "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage"
+      parameter PullResistor Pull = PullResistor.Up "Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None";
+      parameter Real RPull(unit = "Ohm") = 50e3 "The pull resistor: the RP2350's about 50 kOhm";
+      parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      Modelica.Electrical.Analog.Interfaces.PositivePin p "The pin, from its circuit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin n "Ground, the Pico's GND" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
+      Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+    protected
+      final parameter Real up = if Pull == PullResistor.Up then 1 else 0;
+      final parameter Real down = if Pull == PullResistor.Down then 1 else 0;
+    equation
+      assert(RPull > 0, "GPIOInput: RPull is to be above 0");
+      Pin = p.v - n.v;
+      // (its pull resistor as the program sets it, and the leakage of a pin that floats; one equation
+      // whatever the pull, so that Pull is no structural choice)
+      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9;
+      p.i + n.i = 0;
+      annotation(Icon(graphics = {Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{0, 30}, {40, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {0, 0}}, color = {63, 63, 70}), Text(extent = {{-75, -10}, {75, -32}}, textString = DynamicSelect("", if Pin > VDD/2 then "high" else "low"), textColor = {71, 92, 167}), Text(extent = {{-75, -34}, {-1.3, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -34}, {75, -56}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end GPIOInput;
+
+    model BouncingSwitch "Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq)"
+      parameter Integer Bounces = 3 "Bounces after each change (0: a clean contact)";
+      parameter Real BounceTime(unit = "s") = 2e-3 "Time its bouncing lasts after a change, a push button's some 1 to 5 ms";
+      parameter Real Ron(unit = "Ohm") = 0.05 "Its resistance closed";
+      parameter Real Goff(unit = "S") = 1e-9 "Its conductance open";
+      Interfaces.BooleanInput Closed "It is operated: closed (a push button pressed)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+      Modelica.Electrical.Analog.Interfaces.PositivePin p "One side of its contact" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+      Modelica.Electrical.Analog.Interfaces.NegativePin n "The other side" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+      Boolean Contact "Its contact now: closed, or open in a bounce";
+      Real v(unit = "V") "Voltage across it";
+    protected
+      discrete Real since(start = -1e9) "Its last change";
+      discrete Real next(start = 1e60) "Its next edge";
+      discrete Integer edges(start = 2*Bounces) "Its bouncing's edges since";
+    equation
+      assert(Bounces >= 0 and BounceTime > 0 and Ron > 0 and Goff >= 0, "BouncingSwitch: Bounces 0 or more, BounceTime and Ron above 0, Goff 0 or more");
+      // (its edges after a change, each an event at its time: the k-th of the 2*Bounces at
+      // BounceTime*(1 - (1 - k/(2*Bounces))^2) after it, ever closer as a contact's bounces die away)
+      when {change(Closed), time >= pre(next)} then
+        since = if change(Closed) then time else pre(since);
+        edges = if change(Closed) then 0 else pre(edges) + 1;
+        next = if edges < 2*Bounces then since + BounceTime*(1 - (1 - (edges + 1)/(2*Bounces))^2) else 1e60;
+      end when;
+      Contact = if edges - 2*div(edges, 2) == 0 then Closed else not Closed;
+      v = p.v - n.v;
+      p.i + n.i = 0;
+      p.i = if Contact then v/Ron else v*Goff;
+      annotation(Icon(graphics = {Line(points = {{-100, 40}, {-80, 40}}, color = {124, 58, 237}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, -20}, {-30, -20}}, color = {63, 63, 70}), Line(points = {{30, -20}, {100, -20}}, color = {63, 63, 70}), Line(points = {{-30, -20}, {30, 0}}, color = {63, 63, 70}, thickness = 0.5), Rectangle(extent = {{-30, 40}, {30, 25}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Contact then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-75, -34}, {75, -56}}, textString = DynamicSelect("", if Contact then "closed" else "open"), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+    end BouncingSwitch;
+
     type LEDColour = enumeration(Red "Red, Vf about 2.0 V", Green "Green, about 2.1 V (a pure green 3 V)", Yellow "Yellow, about 2.1 V", Blue "Blue, about 3.0 V", White "White, about 3.0 V") "A LED's colour, for its symbol";
 
     model PT1000 "PT1000 temperature sensor in a voltage divider at an ADC pin: RRef from VDD to Pin, the PT1000 from Pin to ground; Pin = VDD*R/(R + RRef), R after IEC 60751 (Callendar-Van Dusen: R0*(1 + A*T + B*T^2), below 0 degC with C*(T - 100)*T^3 too). With RRef 1 kOhm: 1.65 V at 0 degC, 1.92 V at 100 degC, some 2.6 mV/K, 0.3 K a step of the Pico's 12-bit ADC; the program works T out of the voltage. Its self-heating left out (1.6 mA, 2.7 mW); the sensor follows its measuring point's temperature through a lag of T1"

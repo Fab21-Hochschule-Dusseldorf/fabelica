@@ -71,6 +71,8 @@
     {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},
     {"name": "PicoHotWater", "title": "Hot water: two-point control by relay and PT1000"},
     {"name": "PicoLevelControl", "title": "Level control: PWM pump and pressure sensor"},
-    {"name": "PicoRoomTemperature", "title": "Room temperature: a servo on the radiator's valve"}
+    {"name": "PicoRoomTemperature", "title": "Room temperature: a servo on the radiator's valve"},
+    {"name": "PicoBounce", "title": "A bouncing push button: edges, interrupts, debouncing"},
+    {"name": "PicoPwmRc", "title": "PWM into an RC low pass: ripple and frequency"}
   ]}
 ]

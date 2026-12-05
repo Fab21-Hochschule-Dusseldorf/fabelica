@@ -96,7 +96,10 @@ var require_gpio_pin = __commonJS({
         return this.ctrl >> 28 & 3;
       }
       get inputValue() {
-        return applyOverride(this.rawInputValue && this.inputEnable, this.inputOverride);
+        // (fabelica: a pin driven as an output reads its own level, as the pad's input buffer sees
+        // it, so MicroPython's Pin.value() of an output says what it drives; else what the outside sets)
+        const pad = this.outputEnable ? this.outputValue : this.rawInputValue;
+        return applyOverride(pad && this.inputEnable, this.inputOverride);
       }
       get irqValue() {
         return applyOverride(this.rawInterrupt, this.irqOverride);

@@ -144,12 +144,23 @@ s.connect(socket.getaddrinfo("10.0.2.2", 8080)[0][-1])
 
 The network's answers come in real time, while the chip runs in the model's time: a run with a network belongs in **Real time**.
 
+## Edges in microseconds
+
+An output pin's value is its mean over the model's step, an input is read at the step's start. With a step of 1 ms a PWM is its duty, and a contact's bounce falls between two steps. For what happens within microseconds, make the step short against it: in **Simulate** set the experiment's **Interval** to a few microseconds (5 µs for a bouncing button, 1 µs for a PWM's edges). A step costs about 10 µs of computing, so a simulated second at 1 µs takes some ten seconds: run the stretch you want to look at.
+
+Put the circuit at the pins as electrical parts of the MSL's `Modelica.Electrical.Analog`. `Fabelica.Electronics` has the pins themselves:
+- `GPIOOutput` is an output pin's push-pull stage, its voltage behind its output resistance;
+- `GPIOInput` gives the voltage of its node to an input pin, its pull resistor as the program sets it;
+- `BouncingSwitch` is a contact that bounces.
+
+Between them goes any circuit of resistors, capacitors, coils and diodes, as in [the bouncing push button](../examples/microcontrollers.md#picobounce).
+
 ## Limits
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
-- Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, not each edge.
+- Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.
 - A run from a snapshot starts the chip from power-on.
 - The network takes no connections from outside: the chip connects, nothing connects to it.
