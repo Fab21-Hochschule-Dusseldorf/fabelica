@@ -875,8 +875,8 @@ fn export_and_build(text: &str, dir: Option<&std::path::Path>, libs: &[std::path
             files.push(mpy);
             Ok((files, None))
         }
-        // (a compiler named that does not build it: an error, as asked; one looked for: a note)
-        Err(e) if compiler.is_some() => Err(format!("{name}.mpy is not built: {e} (its sources are written, an earlier {name}.mpy there removed)")),
+        // (a compiler named that is not there: an error, as asked; what else the build lacks, a note)
+        Err(e) if compiler.is_some() && modelica::arm_compiler(compiler).is_err() => Err(format!("{name}.mpy is not built: {e} (its sources are written, an earlier {name}.mpy there removed)")),
         Err(e) => Ok((files, Some(format!("{name}.mpy is not built (an earlier one there removed): {e}. {name}.mk beside it builds it elsewhere (make -f {name}.mk MPY_DIR=<MicroPython's source at v1.29.0>).")))),
     }
 }

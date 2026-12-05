@@ -98,8 +98,10 @@ pub fn mcu_files(dir: &std::path::Path, class: &str) -> Vec<std::path::PathBuf> 
     let path = dir.join(format!("{class}.mcu.json"));
     let Some(m) = read_mcu(&path).filter(|_| path.is_file()).and_then(|b| b.mcu) else { return vec![] };
     let inside = |p: &std::path::PathBuf| p.is_file() && p.strip_prefix(dir).is_ok_and(|r| r.components().all(|c| matches!(c, std::path::Component::Normal(_))));
-    // (its flash too, the chip's file system: fabelica#14)
-    std::iter::once(path.clone()).chain(watched(&m)).chain(std::iter::once(m.flash.clone())).filter(inside).collect()
+    // (its flash too, the chip's file system, and the one kept aside for another firmware: fabelica#14)
+    let flash_name = m.flash.file_name().map(|n| format!("{}.fw-", n.to_string_lossy())).unwrap_or_default();
+    let aside = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&flash_name)));
+    std::iter::once(path.clone()).chain(watched(&m)).chain(std::iter::once(m.flash.clone())).chain(aside).filter(inside).collect()
 }
 
 /// `path` as the run's log names it: relative to the block's folder where it is in it, with `/`.
@@ -304,8 +306,10 @@ pub(super) struct Kept(std::path::PathBuf, u64);
 impl Kept {
     /// Held for run `run`'s chip of the class whose flash is `flash`, if no chip holds it now.
     pub(super) fn take(flash: &std::path::Path, run: u64) -> Option<Kept> {
+        // (by its folder's real path: one folder reached as two, its letters' case, a link, is one)
+        let key = flash.parent().and_then(|d| d.canonicalize().ok()).zip(flash.file_name()).map_or_else(|| flash.to_path_buf(), |(d, n)| d.join(n));
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        (!kept.contains_key(flash)).then(|| (kept.insert(flash.to_path_buf(), run), Kept(flash.to_path_buf(), run)).1)
+        (!kept.contains_key(&key)).then(|| (kept.insert(key.clone(), run), Kept(key, run)).1)
     }
 }
 

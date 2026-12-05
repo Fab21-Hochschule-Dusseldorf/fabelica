@@ -322,6 +322,9 @@ endif()
 
 /// MicroPython's source at the version of the firmware fabelica runs (MICROPYTHON): GitHub's archive
 /// of its tag, and its SHA-256.
+// ponytail: GitHub keeps a tag's archive byte for byte (said so since 2023); should it not, the build
+// says the download is not the one published: micropython.org's tarball (160 MB) or the tag's files
+// one by one then
 const MPY_SOURCE: (&str, &str) = ("https://codeload.github.com/micropython/micropython/tar.gz/refs/tags/v1.29.0", "8072f6ad42c0e3bbfca88ed09bf8f1106ce207a39129af920f70081b8f2fe286");
 
 /// MicroPython's py/ and tools/, which a native module's build needs (its headers, its linker

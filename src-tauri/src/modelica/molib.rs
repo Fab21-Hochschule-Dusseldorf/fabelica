@@ -1139,6 +1139,12 @@ impl MoLib {
         q == base || self.find(q).filter(|_| depth < 12).is_some_and(|c| c.extends.iter().any(|e| self.resolve(parent(q), &e.base_name.to_string()).is_some_and(|b| self.extends_class(&b, base, depth + 1))))
     }
 
+    /// Whether class `q` is the Fabelica library's or extends one of its classes (a superstate of a
+    /// diagram's folder, `extends SuperStep`): its icon the library's, its colors the palette's.
+    pub(super) fn of_library(&self, q: &str, depth: usize) -> bool {
+        q.starts_with("Fabelica.") || self.find(q).filter(|_| depth < 12).is_some_and(|c| c.extends.iter().any(|e| self.resolve(parent(q), &e.base_name.to_string()).is_some_and(|b| self.of_library(&b, depth + 1))))
+    }
+
     /// Whether class `q` has a component `name`, its own or a base's.
     fn has_component(&self, q: &str, name: &str, depth: usize) -> bool {
         let Some(c) = self.find(q).filter(|_| depth < 12) else { return false };
@@ -1565,7 +1571,7 @@ impl MoLib {
         let q = self.resolve(scope, name)?;
         let c = self.find(&q)?;
         let desc = c.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
-        let mut d = SymbolDef { name: crate::schematic::sym_key(name), desc, isa: q.starts_with("Fabelica."), ..Default::default() };
+        let mut d = SymbolDef { name: crate::schematic::sym_key(name), desc, isa: self.of_library(&q, 0), ..Default::default() };
         // (the name and prefixes a component of it is placed with, as the class says: MLS 18.2)
         let own = parse_value(&format!("annotation({})", c.annotation.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", ")));
         let text = |k: &str| match own.get(k) { Some(V::Str(s)) => s.clone(), _ => String::new() };

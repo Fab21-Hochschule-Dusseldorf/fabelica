@@ -58,20 +58,23 @@ let foreign = false; // (a file there that is no flash of fabelica's: not taken,
 let saved = null; // (what was written last: written again only when the flash differs)
 let saveFailed = false;
 const loadFlash = () => {
-  // (what a chip killed while it wrote its flash left there, `<Class>.flash.<pid>`, its process gone)
+  // (what a chip killed while it wrote its flash left there, `<Class>.flash.<pid>.fabelica-tmp`, its
+  // process gone: no file of the user's, a backup `Board.flash.2`; one that will not go, left)
   const fs = require('fs'), path = require('path'), base = path.basename(FLASH);
   for (const f of (() => { try { return fs.readdirSync(path.dirname(FLASH)); } catch { return []; } })()) {
-    const pid = Number(f.startsWith(base + '.') && f.slice(base.length + 1));
-    if (!pid) continue;
+    const m = f.startsWith(base + '.') && /^(\d+)\.fabelica-tmp$/.exec(f.slice(base.length + 1));
+    if (!m) continue;
     try {
-      process.kill(pid, 0);
+      process.kill(Number(m[1]), 0);
     } catch (e) {
-      if (e.code === 'ESRCH') fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
+      try {
+        if (e.code === 'ESRCH') fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
+      } catch {}
     }
   }
   // (this firmware's flash, kept aside while another one ran: taken back; a file that cannot be
   // read now, a sync or a virus scanner holding it, left as it is, never written over)
-  const mine = `${FLASH}.fw-${fwHash.slice(0, 8)}`; // (not all digits: no process's leftover, above)
+  const mine = `${FLASH}.fw-${fwHash.slice(0, 8)}`;
   const read = () => {
     try {
       return fs.readFileSync(FLASH);
@@ -129,7 +132,7 @@ const saveFlash = () => {
   const all = Buffer.concat(parts);
   if (saved && all.equals(saved)) return;
   // (written aside and renamed: a run ended while it writes leaves the one before)
-  const tmp = `${FLASH}.${process.pid}`;
+  const tmp = `${FLASH}.${process.pid}.fabelica-tmp`;
   try {
     if (parts.length > 1) require('fs').writeFileSync(tmp, all), require('fs').renameSync(tmp, FLASH);
     else require('fs').rmSync(FLASH, { force: true });
