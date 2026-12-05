@@ -56,6 +56,9 @@ def text(ext, s, color=None, dyn=None):
     """A text; a live value with its unit (`String(x) + " unit"`) as two (ISA-101, #24): the number in
     its color, right-aligned to the extent's middle, the unit in eu_text left of it."""
     u, e = UNIT_OF.match(dyn or ""), EXTENT.match(ext)
+    # (one value and its unit only: a choice of texts or another string piece in it stays one text)
+    if u and (re.search(r"\b(if|else)\b", u.group(1)) or '+ "' in u.group(1)):
+        u = None
     if color == VALUE and u and e:
         x1, y1, x2, y2 = (float(v) for v in e.groups())
         mid, gap = (x1 + x2) / 2, max(2.0, 0.12 * abs(y1 - y2))

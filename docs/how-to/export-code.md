@@ -94,7 +94,7 @@ After a parameter changes, call `Model_recalibrate`. Reals are `float`: a microc
 The same C, wrapped as a native module for MicroPython (`.mpy`): a program on a Raspberry Pi Pico 2 imports it and calls it once a cycle, at the speed of compiled code. Beside the C, the export writes `Model_mpy.c`, the wrapper that makes the model's inputs, outputs and parameters Python's, and builds `Model.mpy` from them for the Pico 2's MicroPython 1.29. With them comes its test harness, `Model_test.py` ([below](#its-test-harness)).
 
 fabelica brings no compiler: it builds the module with the computer's own.
-- **The Arm compiler**, `arm-none-eabi-gcc`: the one named in the export's dialog (**Arm compiler**: the program, or its folder; `--cc` on the command line). Else the first on the PATH, or the one the *Raspberry Pi Pico* extension of VS Code installed under `~/.pico-sdk/toolchain`. The [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) is the same compiler.
+- **The Arm compiler**, `arm-none-eabi-gcc`: the one named in the export's dialog (**Arm compiler**: the program, or its folder; `--cc` on the command line), and one named that does not build it fails the export. Else the first on the PATH, or the one the *Raspberry Pi Pico* extension of VS Code installed under `~/.pico-sdk/toolchain`. The [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) is the same compiler.
 - **Python 3 with pyelftools and ar** (`pip install pyelftools ar`), which MicroPython's linker `mpy_ld.py` runs on. Without `ar`, a model whose code calls the C library's mathematics (`sin`, `exp`) is not linked.
 - **MicroPython's source**, of which the build takes the headers and the linker: fabelica downloads it at the first build, once, 10 MB from GitHub, checked against its SHA-256.
 
@@ -146,12 +146,12 @@ A module built with other settings than the firmware's, a firmware of another ve
 
 ## The C in a C application
 
-The exported C is plain C99, the same in a firmware of your own as in the module. `Ctl.cmake` beside it makes it a library of a CMake project, a pico-sdk project's say; named after the model, it replaces none of the project's own files, and two controllers go into one folder. In the project's `CMakeLists.txt`, after `pico_sdk_init()`:
+The exported C is plain C99, the same in a firmware of your own as in the module. `Ctl.cmake` beside it makes it a library of a CMake project, `Ctl_lib`, a pico-sdk project's say; named after the model, it replaces none of the project's own files, and two controllers go into one folder. In the project's `CMakeLists.txt`, after `pico_sdk_init()`:
 
 ```cmake
 include(ctl/Ctl.cmake)                          # in the folder the export wrote
 add_executable(app main.c)
-target_link_libraries(app pico_stdlib Ctl)
+target_link_libraries(app pico_stdlib Ctl_lib)
 ```
 
 And in its program, the controller called once a cycle:

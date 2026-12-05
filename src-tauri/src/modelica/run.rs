@@ -567,7 +567,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
-                let keep = !preview && mcu_block::Kept::take(&m.flash).map(|k| held.push(k)).is_some();
+                let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| held.push(k)).is_some();
                 chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0, keep)?));
                 Ok::<(), String>(())
             });

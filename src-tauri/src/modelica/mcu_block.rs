@@ -284,26 +284,37 @@ pub fn kill_chips(run: Option<u64>) {
         _ = c.wait();
         false
     });
+    // (its classes' ports and flashes free: a run given up, its thread stuck in its solver, holds
+    // them no longer)
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, r| run.is_some_and(|run| *r != run));
 }
 
 /// The flash files of the classes whose port and flash a running chip holds ([`Kept`]), across this
-/// process's runs.
-static KEPT: Mutex<std::collections::BTreeSet<std::path::PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
+/// process's runs, each with its run.
+// ponytail: this process's runs only; another fabelica (an MCP server's run of the same board) keeps
+// its flash too, the last to end writing it: a lock file beside the flash if that happens
+static KEPT: Mutex<std::collections::BTreeMap<std::path::PathBuf, u64>> = Mutex::new(std::collections::BTreeMap::new());
 
-/// A class's USB port and flash, held by one chip of a run till that run ends: a second chip of the
-/// class, in the same run or another, runs without them ([`McuStepper::start`]'s `keep`).
-pub(super) struct Kept(std::path::PathBuf);
+/// A class's USB port and flash, held by one chip of a run till that run ends, or its chips are
+/// killed ([`kill_chips`]): a second chip of the class, in the same run or another, runs without
+/// them ([`McuStepper::start`]'s `keep`).
+pub(super) struct Kept(std::path::PathBuf, u64);
 
 impl Kept {
-    /// Held for the class whose flash is `flash`, if no chip holds it now.
-    pub(super) fn take(flash: &std::path::Path) -> Option<Kept> {
-        KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(flash.to_path_buf()).then(|| Kept(flash.to_path_buf()))
+    /// Held for run `run`'s chip of the class whose flash is `flash`, if no chip holds it now.
+    pub(super) fn take(flash: &std::path::Path, run: u64) -> Option<Kept> {
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        (!kept.contains_key(flash)).then(|| (kept.insert(flash.to_path_buf(), run), Kept(flash.to_path_buf(), run)).1)
     }
 }
 
 impl Drop for Kept {
     fn drop(&mut self) {
-        KEPT.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+        // (its own only: released by kill_chips meanwhile, it may be another run's by now)
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.get(&self.0) == Some(&self.1) {
+            kept.remove(&self.0);
+        }
     }
 }
 

@@ -301,7 +301,7 @@ fn cmake(name: &str, cycle: f64) -> String {
     format!(r#"# {name}'s C as a library of a C application, of a pico-sdk project's say. In its CMakeLists.txt:
 #
 #   include(<this folder>/{name}.cmake)
-#   target_link_libraries(<the application> {name})
+#   target_link_libraries(<the application> {name}_lib)
 #
 # and in its program, every {cyc} s:
 #
@@ -309,10 +309,11 @@ fn cmake(name: &str, cycle: f64) -> String {
 #   static {name}State s;
 #   {name}_startup(&s);                   /* once */
 #   s.<input> = ...; {name}_dostep(&s);   /* every cycle, then its outputs s.<output> */
-add_library({name} STATIC ${{CMAKE_CURRENT_LIST_DIR}}/{name}.c ${{CMAKE_CURRENT_LIST_DIR}}/rumoca_galec_kernels.c)
-target_include_directories({name} PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
+# (the library {name}_lib: an application of the model's name, {name}, keeps its own)
+add_library({name}_lib STATIC ${{CMAKE_CURRENT_LIST_DIR}}/{name}.c ${{CMAKE_CURRENT_LIST_DIR}}/rumoca_galec_kernels.c)
+target_include_directories({name}_lib PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
 if(NOT MSVC)
-  target_link_libraries({name} PUBLIC m)
+  target_link_libraries({name}_lib PUBLIC m)
 endif()
 "#, cyc = num(cycle))
 }
@@ -329,6 +330,13 @@ fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, Stri
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let base = app_data().join("micropython");
     let dir = base.join("source-1.29.0");
+    // (what an export ended while it unpacked left, an hour old: not another's under way)
+    for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 3600));
+        if old && e.file_name().to_string_lossy().starts_with(".source-1.29.0.part") {
+            _ = std::fs::remove_dir_all(e.path());
+        }
+    }
     if dir.join("tools/mpy_ld.py").is_file() {
         return Ok(dir);
     }
@@ -458,6 +466,8 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
         Ok(out.join(mpy))
     })();
     _ = std::fs::remove_dir_all(out.join(build));
+    // (mpy_ld's cache of the libraries' objects, made where it ran: not the user's)
+    _ = std::fs::remove_dir_all(out.join(".mpy_ld_cache-armv7emsp"));
     built
 }
 

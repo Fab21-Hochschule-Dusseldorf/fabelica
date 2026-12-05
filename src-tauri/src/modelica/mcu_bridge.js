@@ -79,8 +79,10 @@ const loadFlash = () => {
   // (another firmware's flash kept aside, not lost: renamed back, it is that firmware's again)
   const other = head.slice(MAGIC.length, MAGIC.length + 64);
   if (other !== fwHash) {
-    const aside = `${FLASH}.fw-${other.slice(0, 8)}`; // (not all digits: no process's leftover, below)
+    const aside = `${FLASH}.fw-${other.slice(0, 8)}`; // (not all digits: no process's leftover, above)
     try {
+      // (one kept aside at a time: a firmware rebuilt twenty times leaves no twenty)
+      for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-')) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
       fs.renameSync(FLASH, aside);
     } catch {
       return (foreign = true), `${base} is of another firmware: the chip starts with its file system empty, and the file is left as it is\n`;
