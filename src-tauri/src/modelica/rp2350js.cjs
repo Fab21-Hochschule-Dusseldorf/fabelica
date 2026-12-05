@@ -96,7 +96,7 @@ var require_gpio_pin = __commonJS({
         return this.ctrl >> 28 & 3;
       }
       get inputValue() {
-        const pad = this.outputEnable ? this.outputValue : this.rawInputValue;
+        const pad = this.name === String(this.index) && this.outputEnable ? this.outputValue : this.rawInputValue;
         return applyOverride(pad && this.inputEnable, this.inputOverride);
       }
       get irqValue() {

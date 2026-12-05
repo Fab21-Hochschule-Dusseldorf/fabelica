@@ -163,6 +163,7 @@ let state = script ? 'boot' : 'run';
 let ended = !script; // (its program's raw REPL run over: its prompt after it came)
 let over = !script; // (that seen once: what comes after is the terminal's own, mpremote's raw REPL too)
 let client = null; // (a terminal on the USB serial, RFC 2217: what the chip sends goes there)
+let early = []; // (a terminal's bytes before its program runs: sent once it does)
 const IAC = 255;
 const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === IAC ? [IAC, IAC] : [b])));
 let seen = '';
@@ -214,6 +215,7 @@ const next = () => {
     send(require('fs').readFileSync(script));
   }
   send([4]);
+  if (state === 'run' && early.length) send(early.splice(0)); // (a Ctrl-C typed meanwhile: to the program)
 };
 // each in pin's level as last told to the chip (none yet: told at the first step)
 const level_in = ins.map(() => undefined);
@@ -238,8 +240,7 @@ const serve = () => {
   const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
   const known = new Set([0, 1, 3, COM_PORT]);
   const asked = Number(process.env.FABELICA_MCU_PORT) || 0;
-  let port = asked || 2217;
-  let early = []; // (a terminal's bytes before its program runs)
+  let port = asked || 2217, tries = 0;
   const toChip = (data) => {
     if (state !== 'run') return void early.push(...data);
     if (script && ended) (ended = false), send([2]); // (out of the raw REPL)
@@ -279,11 +280,14 @@ const serve = () => {
   });
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen(++port, '127.0.0.1');
+    // (its own port held a moment more by the chip before it, one restarted or a run just ended: tried for 5 s)
+    if (e.code === 'EADDRINUSE' && asked && tries++ < 20) return void setTimeout(() => server.listen(port, '127.0.0.1'), 250);
     said.push(...Buffer.from(`its USB serial not served on port ${port}: ${e.code || e.message}\n`));
   });
   server.listen(port, '127.0.0.1', () => said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (mpremote connect rfc2217://localhost:${port} repl)\n`)));
 };
-serve();
+// (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
+if (process.env.FABELICA_MCU_PORT !== '-') serve();
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })

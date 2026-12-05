@@ -285,6 +285,27 @@ pub fn kill_chips(run: Option<u64>) {
     });
 }
 
+/// The flash files of the classes whose port and flash a running chip holds ([`Kept`]), across this
+/// process's runs.
+static KEPT: Mutex<std::collections::BTreeSet<std::path::PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// A class's USB port and flash, held by one chip of a run till that run ends: a second chip of the
+/// class, in the same run or another, runs without them ([`McuStepper::start`]'s `keep`).
+pub(super) struct Kept(std::path::PathBuf);
+
+impl Kept {
+    /// Held for the class whose flash is `flash`, if no chip holds it now.
+    pub(super) fn take(flash: &std::path::Path) -> Option<Kept> {
+        KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(flash.to_path_buf()).then(|| Kept(flash.to_path_buf()))
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        KEPT.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
 /// A running MCU block: its emulator's process, killed with it.
 pub(super) struct McuStepper {
     child: Arc<Mutex<std::process::Child>>,
@@ -510,9 +531,9 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
 impl McuStepper {
     /// The block `inst`'s chip of run `run`, from power-on, running `firmware` ([`check`]) in
     /// `node` ([`node`]).
-    /// `keep`: it serves the port its `.mcu.json` names and keeps a board's flash; only one chip of a
-    /// class may, a run's first (a second would find the port taken, and the last to end would
-    /// write its flash over the other's), not a preview's.
+    /// `keep`: it serves its USB serial (a board's, or at the port its `.mcu.json` names) and keeps a
+    /// board's flash; only one chip of a class may at a time (a second would find the port taken, and
+    /// the last to end would write its flash over the other's), not a preview's.
     pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool) -> Result<McuStepper, String> {
         // (the bridge, its network module and the emulator as files, so the one requires the
         // others: in the user's own data folder, not a temporary one other users share; each
@@ -538,7 +559,9 @@ impl McuStepper {
             .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
             .env_remove("NODE_OPTIONS")
             // (its USB serial served on this port, RFC 2217; its flash kept in this file: fabelica#14)
-            .env("FABELICA_MCU_PORT", m.port.filter(|_| keep).map_or(String::new(), |p| p.to_string()))
+            // (served where it is a board or names its port, its class's first chip only: a program's
+            // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
+            .env("FABELICA_MCU_PORT", if !keep || (m.port.is_none() && m.script.is_some()) { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;

@@ -255,12 +255,12 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 let code = f.path.ends_with(".c") || f.path.ends_with(".h");
                 (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })
             }).collect();
-            files.push(("CMakeLists.txt".to_string(), cmake(&name, cycle)));
+            files.push((format!("{name}.cmake"), cmake(&name, cycle)));
             if target == CodeTarget::Mpy {
                 let header = files.iter().find(|(p, _)| *p == format!("{name}.h")).map(|(_, c)| c.clone()).ok_or("rumoca wrote no header")?;
                 let (wrapper, make) = natmod(&header, &name, cycle)?;
                 let test = harness(&c, &model, &header, &name);
-                files.extend([(format!("{name}_mpy.c"), wrapper), ("Makefile".to_string(), make), (format!("{name}_test.py"), test)]);
+                files.extend([(format!("{name}_mpy.c"), wrapper), (format!("{name}.mk"), make), (format!("{name}_test.py"), test)]);
             }
             files
         }
@@ -281,14 +281,6 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             }
         }
     };
-    // (a CMakeLists.txt or Makefile there that this model's export did not write, a project's own:
-    // not replaced; its first line names the model)
-    for (path, content) in &files {
-        let to = out.join(path);
-        if matches!(path.as_str(), "CMakeLists.txt" | "Makefile") && std::fs::read_to_string(&to).is_ok_and(|was| was.lines().next() != content.lines().next()) {
-            return Err(format!("{}: that folder has one this export did not write, a project's own: export into a folder of its own", to.display()));
-        }
-    }
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut written = vec![];
     for (path, content) in files {
@@ -302,12 +294,13 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
     Ok(written)
 }
 
-/// A CMake project file that makes the exported C (the model `name`'s, run every `cycle` seconds) a
-/// library of a C application's: of a pico-sdk project's, `add_subdirectory` and `target_link_libraries`.
+/// A CMake file that makes the exported C (the model `name`'s, run every `cycle` seconds) a library
+/// of a C application's, a pico-sdk project's: `include` and `target_link_libraries`. Named after
+/// the model, not CMakeLists.txt: an export into a project's folder replaces none of its own.
 fn cmake(name: &str, cycle: f64) -> String {
     format!(r#"# {name}'s C as a library of a C application, of a pico-sdk project's say. In its CMakeLists.txt:
 #
-#   add_subdirectory(<this folder> {name})
+#   include(<this folder>/{name}.cmake)
 #   target_link_libraries(<the application> {name})
 #
 # and in its program, every {cyc} s:
@@ -316,8 +309,7 @@ fn cmake(name: &str, cycle: f64) -> String {
 #   static {name}State s;
 #   {name}_startup(&s);                   /* once */
 #   s.<input> = ...; {name}_dostep(&s);   /* every cycle, then its outputs s.<output> */
-cmake_minimum_required(VERSION 3.13)
-add_library({name} STATIC {name}.c rumoca_galec_kernels.c)
+add_library({name} STATIC ${{CMAKE_CURRENT_LIST_DIR}}/{name}.c ${{CMAKE_CURRENT_LIST_DIR}}/rumoca_galec_kernels.c)
 target_include_directories({name} PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
 target_link_libraries({name} PUBLIC m)
 "#, cyc = num(cycle))
@@ -377,9 +369,11 @@ pub fn arm_compiler(configured: Option<&std::path::Path>) -> Result<std::path::P
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from));
     if let Some(home) = &home {
-        let mut pico: Vec<_> = std::fs::read_dir(home.join(".pico-sdk/toolchain")).into_iter().flatten().flatten().map(|e| e.path().join("bin")).collect();
-        pico.sort();
-        dirs.extend(pico.into_iter().rev());
+        // (the newest first, by its version's numbers: 14_2_Rel1 before 9_2_Rel1)
+        let mut pico: Vec<_> = std::fs::read_dir(home.join(".pico-sdk/toolchain")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        let version = |p: &std::path::PathBuf| p.file_name().map(|n| n.to_string_lossy().split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse::<u32>().ok()).collect::<Vec<_>>()).unwrap_or_default();
+        pico.sort_by_key(version);
+        dirs.extend(pico.into_iter().rev().map(|p| p.join("bin")));
     }
     let found = |name: &std::ffi::OsStr| {
         let mut exe = name.to_os_string();
@@ -412,9 +406,15 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     // (an earlier export's module goes, older than the C beside it: none rather than that one)
     _ = std::fs::remove_file(out.join(format!("{name}.mpy")));
     let gcc = arm_compiler(compiler)?;
-    let has = |py: &str, m: &str| crate::git::command(py).args(["-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success());
-    let py = ["python3", "python", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].into_iter().find(|p| has(p, "elftools"))
-        .ok_or("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar")?;
+    let has = |py: &std::path::Path, m: &str| crate::git::command(&py.to_string_lossy()).args(["-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success());
+    // (Homebrew's first, then the PATH's; on a Mac Apple's /usr/bin/python3 only with its developer
+    // tools there: else running it pops up their installation, as git would)
+    let apple = !cfg!(target_os = "macos") || crate::git::command("/usr/bin/xcode-select").arg("-p").output().is_ok_and(|o| o.status.success());
+    let path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let pythons = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from).into_iter().chain(path).filter(|d| apple || d != std::path::Path::new("/usr/bin"))
+        .flat_map(|d| ["python3", "python", "python3.exe", "python.exe"].map(|n| d.join(n))).filter(|p| p.is_file());
+    let py = pythons.into_iter().find(|p| has(p, "elftools")).ok_or("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar")?;
+    let py = py.as_path();
     let src = micropython_source(downloading)?;
     let ld = src.join("tools/mpy_ld.py");
     let run = |what: &str, c: &mut std::process::Command| -> Result<(), String> {
@@ -433,7 +433,7 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     let config = format!("{build}/{name}.config.h");
     let sources = [format!("{name}_mpy.c"), format!("{name}.c"), "rumoca_galec_kernels.c".to_string()];
     let built = (|| {
-        run("mpy_ld.py --preprocess", crate::git::command(py).arg(&ld).args(["--arch", "armv7emsp", "--preprocess", "-o", &config]).args(&sources))?;
+        run("mpy_ld.py --preprocess", crate::git::command(&py.to_string_lossy()).arg(&ld).args(["--arch", "armv7emsp", "--preprocess", "-o", &config]).args(&sources))?;
         let mut objects = vec![];
         for c in &sources {
             let o = format!("{build}/{}.o", c.trim_end_matches(".c"));
@@ -446,7 +446,7 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
         let lib = |q: &str| crate::git::command(&gcc.to_string_lossy()).args(arch).arg(q).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|p| std::path::Path::new(p).is_file());
         let libs: Vec<String> = if has(py, "ar") { ["--print-libgcc-file-name", "--print-file-name=libm.a"].iter().filter_map(|q| lib(q)).map(|p| format!("-l{p}")).collect() } else { vec![] };
         let mpy = format!("{name}.mpy");
-        run("mpy_ld.py", crate::git::command(py).arg(&ld).args(["--arch", "armv7emsp", "--qstrs", &config]).args(&libs).args(["-o", &mpy]).args(&objects))
+        run("mpy_ld.py", crate::git::command(&py.to_string_lossy()).arg(&ld).args(["--arch", "armv7emsp", "--qstrs", &config]).args(&libs).args(["-o", &mpy]).args(&objects))
             .map_err(|e| if libs.is_empty() { format!("{e}\n(what libm or libgcc gives: pip install ar)") } else { e })?;
         Ok(out.join(mpy))
     })();
@@ -602,11 +602,13 @@ fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), Stri
     let list = |vs: &[&(&str, &str, &str, &str)]| vs.iter().map(|v| v.2).collect::<Vec<_>>().join(", ");
     let call = format!("{name}.step({})", list(&ins));
     let gives = match outs.len() { 0 => "None".to_string(), 1 => outs[0].2.to_string(), _ => format!("({})", list(&outs)) };
-    let set_one = |v: &&(&str, &str, &str, &str)| format!("    if (eq(n, {})) {{ s.{} = {}(v); }}\n", lit(v.2), v.1, conv(v.0).unwrap().0);
+    // (its state by its own name, not a macro: a member named `s` would be taken for it)
+    let st = format!("{tag}_mpy_state");
+    let set_one = |v: &&(&str, &str, &str, &str)| format!("    if (eq(n, {})) {{ {st}.{} = {}(v); }}\n", lit(v.2), v.1, conv(v.0).unwrap().0);
     let sets: String = vars.iter().filter(|v| v.3 == "tunable_parameter" && scalar(v)).map(|v| set_one(&v).replacen("    if", "    else if", 1)).collect::<String>().replacen("    else if", "    if", 1);
-    let gets: String = vars.iter().filter(scalar).map(|v| format!("    if (eq(n, {})) {{ return {}(s.{}); }}\n", lit(v.2), conv(v.0).unwrap().1, v.1)).collect();
-    let read: String = ins.iter().enumerate().map(|(k, v)| format!("    s.{} = {}(a[{k}]);\n", v.1, conv(v.0).unwrap().0)).collect();
-    let made = |v: &(&str, &str, &str, &str)| format!("{}(s.{})", conv(v.0).unwrap().1, v.1);
+    let gets: String = vars.iter().filter(scalar).map(|v| format!("    if (eq(n, {})) {{ return {}({st}.{}); }}\n", lit(v.2), conv(v.0).unwrap().1, v.1)).collect();
+    let read: String = ins.iter().enumerate().map(|(k, v)| format!("    {st}.{} = {}(a[{k}]);\n", v.1, conv(v.0).unwrap().0)).collect();
+    let made = |v: &(&str, &str, &str, &str)| format!("{}({st}.{})", conv(v.0).unwrap().1, v.1);
     let give = match outs.len() {
         0 => "    return mp_const_none;\n".to_string(),
         1 => format!("    return {};\n", made(outs[0])),
@@ -616,13 +618,13 @@ fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), Stri
     let names = |q: &str, vs: &[&(&str, &str, &str, &str)]| if vs.is_empty() { format!("    mp_store_global(MP_QSTR_{q}, mp_const_empty_tuple);\n") } else {
         format!("    mp_obj_t {q}[{n}] = {{{}}};\n    mp_store_global(MP_QSTR_{q}, mp_obj_new_tuple({n}, {q}));\n", vs.iter().map(|v| format!("mp_obj_new_str({}, {})", lit(v.2), v.2.len())).collect::<Vec<_>>().join(", "), n = vs.len())
     };
-    let (n_in, cyc) = (ins.len(), num(cycle));
+    let (n_in, cyc, cf) = (ins.len(), num(cycle), format!("{:?}f", cycle as f32));
     let wrapper = format!(r#"/* {nw}
 
    {ftu} */
 
 /* {name} as a native MicroPython module for a Raspberry Pi Pico 2 (RP2350, MicroPython 1.29),
-   built by the Makefile beside it into {name}.mpy; on the Pico, beside the program:
+   built by fabelica into {name}.mpy (or by {name}.mk beside it); on the Pico, beside the program:
 
    import {name}
    {gives} = {call}    one cycle, every {cyc} s ({name}.cycle)
@@ -639,8 +641,7 @@ fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), Stri
 #include "{name}.h"
 
 /* (not static: a native module's bss is reached through its GOT) */
-{tag}State {tag}_mpy_state;
-#define s {tag}_mpy_state
+{tag}State {st};
 
 /* (the errno the toolchain's libm sets, as in expf: a native module has none of the firmware's) */
 int {tag}_mpy_errno;
@@ -657,21 +658,21 @@ static bool eq(const char *a, const char *b) {{
 }}
 
 static mp_obj_t startup(void) {{
-    memset(&s, 0, sizeof s);
-    {tag}_startup(&s);
+    memset(&{st}, 0, sizeof {st});
+    {tag}_startup(&{st});
     return mp_const_none;
 }}
 static MP_DEFINE_CONST_FUN_OBJ_0(startup_obj, startup);
 
 static mp_obj_t step(size_t n_args, const mp_obj_t *a) {{
-{read}    {tag}_dostep(&s);
+{read}    {tag}_dostep(&{st});
 {give}}}
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, {n_in}, {n_in}, step);
 
 static mp_obj_t set(mp_obj_t name, mp_obj_t v) {{
     const char *n = mp_obj_str_get_str(name);
 {sets}    {els}mp_raise_ValueError(MP_ERROR_TEXT("not a parameter of {name}"));{close}
-    {tag}_recalibrate(&s);
+    {tag}_recalibrate(&{st});
     return mp_const_none;
 }}
 static MP_DEFINE_CONST_FUN_OBJ_2(set_obj, set);
@@ -683,7 +684,7 @@ static mp_obj_t get(mp_obj_t name) {{
 static MP_DEFINE_CONST_FUN_OBJ_1(get_obj, get);
 
 static mp_obj_t status(void) {{
-    return mp_obj_new_int_from_uint(s.rumoca_galec_error_signal_status);
+    return mp_obj_new_int_from_uint({st}.rumoca_galec_error_signal_status);
 }}
 static MP_DEFINE_CONST_FUN_OBJ_0(status_obj, status);
 
@@ -694,14 +695,14 @@ mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *a
     mp_store_global(MP_QSTR_set, MP_OBJ_FROM_PTR(&set_obj));
     mp_store_global(MP_QSTR_get, MP_OBJ_FROM_PTR(&get_obj));
     mp_store_global(MP_QSTR_status, MP_OBJ_FROM_PTR(&status_obj));
-{ni}{no}    mp_store_global(MP_QSTR_cycle, mp_obj_new_float_from_f({cyc}f));
+{ni}{no}    mp_store_global(MP_QSTR_cycle, mp_obj_new_float_from_f({cf}));
     startup();
     MP_DYNRUNTIME_INIT_EXIT
 }}
 "#, nw = crate::st::NO_WARRANTY, ftu = crate::st::FREE_TO_USE, els = if sets.is_empty() { "" } else { "else {\n        " }, close = if sets.is_empty() { "" } else { "\n    }" }, ni = names("inputs", &ins), no = names("outputs", &outs));
     let make = format!(r#"# {name} as a native MicroPython module for a Raspberry Pi Pico 2 (RP2350, MicroPython 1.29):
 #
-#   make MPY_DIR=<MicroPython's source at its tag v1.29.0>
+#   make -f {name}.mk MPY_DIR=<MicroPython's source at its tag v1.29.0>
 #
 # builds {name}.mpy. Needs the Arm GNU toolchain (arm-none-eabi-gcc) on the PATH, make, and Python 3
 # with pyelftools and ar (pip install pyelftools ar). Put {name}.mpy on the Pico beside the program

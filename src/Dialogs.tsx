@@ -1043,7 +1043,7 @@ function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }
       <p className="text-2xs text-text-secondary">The code comes without warranty: it is not verified or certified, and not made for safety functions. Review and test it before it controls anything.</p>
       <NumField label="Cycle time" value={cycle} set={setCycle} unit="s" autofocus />
       {target === "mpy" && <TextField label="Arm compiler" value={cc} set={setCc} placeholder="found by itself"
-        hint="arm-none-eabi-gcc, or its folder: it builds the .mpy. Empty: one on the PATH or the Raspberry Pi Pico extension's (~/.pico-sdk). Without one, the sources and a Makefile." />}
+        hint="arm-none-eabi-gcc, or its folder: it builds the .mpy. Empty: one on the PATH or the Raspberry Pi Pico extension's (~/.pico-sdk). Without one, the sources and a make file." />}
       {(bad || err) && <p className="whitespace-pre-wrap text-2xs text-status-warning">⚠ {bad ?? err}</p>}
     </Modal>
   );

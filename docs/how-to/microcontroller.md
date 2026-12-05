@@ -39,7 +39,7 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 | `firmware` | `"MicroPython"`: the official MicroPython for the board, downloaded. Else the firmware file, a C build's `.uf2` (or Intel `.hex`), relative to the folder. Without it: MicroPython |
 | `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, the block is a board: MicroPython runs the `main.py` of its file system, or its REPL waits, and its flash is kept ([REPL, run and upload](#repl-run-and-upload)) |
 | `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi on a network to this computer ([below](#network)) |
-| `port` | the TCP port its USB serial is served at while a run goes, RFC 2217 ([REPL, run and upload](#repl-run-and-upload)). Without it: 2217 or the next free one |
+| `port` | the TCP port its USB serial is served at while a run goes, RFC 2217 ([REPL, run and upload](#repl-run-and-upload)). Without it: a board's (no `program`) at 2217 or the next free one, a program's not at all |
 | `in` | the input pins, `GP0` to `GP29`: the block's inputs, in volts |
 | `out` | the output pins: the block's outputs, in volts |
 
@@ -94,7 +94,7 @@ The same program then goes onto the board unchanged, with MicroPico's *Upload pr
 
 ## REPL, run and upload
 
-While a run goes on, the chip's USB serial is on this computer at a TCP port, by RFC 2217, as a board's serial port would be: no driver, no rights of an administrator. The log names it, *USB serial on rfc2217://localhost:2217*: the port in the block's `"port"` (the **USB port** in its Properties), else 2217 or the next free one. Each block has its own; give each one in `"port"` for a fixed one. `mpremote` takes it as it takes a board:
+While a run goes on, the chip's USB serial is on this computer at a TCP port, by RFC 2217, as a board's serial port would be: no driver, no rights of an administrator. The log names it, *USB serial on rfc2217://localhost:2217*: the port in the block's `"port"` (the **USB port** in its Properties), else 2217 or the next free one. A block without a program has one always; a block with a program only where it names its `"port"`. Each block has its own; give each one in `"port"` for a fixed one. Any program on this computer can connect to it while the run goes on. `mpremote` takes it as it takes a board:
 
 ```
 mpremote connect rfc2217://localhost:2217 repl
@@ -104,7 +104,7 @@ mpremote connect rfc2217://localhost:2217 cp main.py :
 
 In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
 
-A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Of two blocks of one board class in a diagram, the first keeps the flash and serves the port its `"port"` names; the second starts with an empty file system, at the next free port. Delete the file for an empty file system. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
+A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Of two blocks of one board class, in one diagram or in two runs at once, the first keeps the flash and serves its USB serial; the second starts with an empty file system, its USB serial not served. Delete the file for an empty file system. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
 
 As VS Code tasks (*Terminal → Run Task*), in `.vscode/tasks.json` of the folder:
 

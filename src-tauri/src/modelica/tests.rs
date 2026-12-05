@@ -2117,7 +2117,7 @@ fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
 }
 
 /// Two blocks of one board class: the first serves the port its `.mcu.json` names and keeps the
-/// flash, the second another port (both had asked for the one, the second refused). Needs
+/// flash, the second neither (both had asked for the one, the second refused). Needs
 /// FABELICA_MPY_FIRMWARE.
 #[test]
 fn two_blocks_of_one_board_class_share_no_port() {
@@ -2134,7 +2134,7 @@ fn two_blocks_of_one_board_class_share_no_port() {
     let src = format!("model Two\n  Board a {pl};\n  Board b {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Interfaces.RealOutput Z {pl};\nequation\n  connect(a.GP4, Y);\n  connect(b.GP4, Z);\n  annotation(experiment(StopTime = 0.3, Interval = 1e-3));\nend Two;\n");
     let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     let served = |i: &str| log.iter().find_map(|l| l.strip_prefix(&format!("{i}: USB serial on rfc2217://localhost:"))?.split(' ').next()?.parse::<u16>().ok());
-    assert!(served("a") == Some(port) && served("b").is_some_and(|q| q != port) && !log.iter().any(|l| l.contains("not served")), "{log:?}");
+    assert!(served("a") == Some(port) && served("b").is_none() && !log.iter().any(|l| l.contains("not served")), "{log:?}");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -2718,18 +2718,17 @@ fn a_micropython_module_runs_as_its_run_does() {
     std::fs::create_dir_all(dir.join("prog")).unwrap();
     std::fs::write(dir.join("Ctl.mo"), SAMPLED_CTL).unwrap();
     let files = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::Mpy, 0.1, &dir.join("mpy")).unwrap_or_else(|e| panic!("{e}"));
-    assert!(["Ctl.c", "Ctl.h", "Ctl_mpy.c", "Makefile", "CMakeLists.txt", "Ctl_test.py"].iter().all(|n| files.iter().any(|f| f.ends_with(n))), "{files:?}");
-    // (again into its folder: its own files replaced; into a project's, whose CMakeLists.txt is its own: refused)
-    export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::Mpy, 0.1, &dir.join("mpy")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(["Ctl.c", "Ctl.h", "Ctl_mpy.c", "Ctl.mk", "Ctl.cmake", "Ctl_test.py"].iter().all(|n| files.iter().any(|f| f.ends_with(n))), "{files:?}");
+    // (into a project's folder: its own CMakeLists.txt left as it is, the export's files the model's)
     std::fs::create_dir_all(dir.join("app")).unwrap();
     std::fs::write(dir.join("app/CMakeLists.txt"), "cmake_minimum_required(VERSION 3.13)\n").unwrap();
-    let e = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("app")).unwrap_err();
-    assert!(e.contains("this export did not write") && std::fs::read_to_string(dir.join("app/CMakeLists.txt")).unwrap().starts_with("cmake_minimum"), "{e}");
+    export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("app")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(std::fs::read_to_string(dir.join("app/CMakeLists.txt")).unwrap().starts_with("cmake_minimum") && dir.join("app/Ctl.cmake").is_file());
     let w = std::fs::read_to_string(dir.join("mpy/Ctl_mpy.c")).unwrap();
-    for s in ["(Y, ON, STEP) = Ctl.step(SP, PV, START, HOLD)", "MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, 4, 4, step)", "if (eq(n, \"pid.Kp\")) { s.Kp = mp_obj_get_float_to_f(v); }", "mp_obj_new_int(s.STEP)"] {
+    for s in ["(Y, ON, STEP) = Ctl.step(SP, PV, START, HOLD)", "MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, 4, 4, step)", "if (eq(n, \"pid.Kp\")) { Ctl_mpy_state.Kp = mp_obj_get_float_to_f(v); }", "mp_obj_new_int(Ctl_mpy_state.STEP)", "mp_obj_new_float_from_f(0.1f)"] {
         assert!(w.contains(s), "{s:?} not in {w}");
     }
-    assert!(std::fs::read_to_string(dir.join("mpy/CMakeLists.txt")).unwrap().contains("add_library(Ctl STATIC Ctl.c rumoca_galec_kernels.c)"));
+    assert!(std::fs::read_to_string(dir.join("mpy/Ctl.cmake")).unwrap().contains("add_library(Ctl STATIC ${CMAKE_CURRENT_LIST_DIR}/Ctl.c ${CMAKE_CURRENT_LIST_DIR}/rumoca_galec_kernels.c)"));
     let harness = std::fs::read_to_string(dir.join("mpy/Ctl_test.py")).unwrap();
     assert!(harness.contains("INPUTS = (\"SP\", \"PV\", \"START\", \"HOLD\", )") && harness.matches("\n    (").count() == 200, "{harness}");
     let (Ok(_), Some(fw)) = (arm_compiler(None), std::env::var_os("FABELICA_MPY_FIRMWARE")) else {
@@ -2737,7 +2736,18 @@ fn a_micropython_module_runs_as_its_run_does() {
         _ = std::fs::remove_dir_all(&dir);
         return;
     };
-    let mpy = build_mpy(&dir.join("mpy"), "Ctl", None, &|| {}).unwrap_or_else(|e| panic!("{e}"));
+    let mpy = match build_mpy(&dir.join("mpy"), "Ctl", None, &|| {}) {
+        Err(e) if e.contains("pyelftools") => {
+            eprintln!("a_micropython_module_runs_as_its_run_does: not built ({e})");
+            _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        r => r.unwrap_or_else(|e| panic!("{e}")),
+    };
+    // (a model whose variable is named `s`, at a cycle of a whole second: built too)
+    let sm = "model Sm\n  Fabelica.Interfaces.RealInput u annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\n  Fabelica.Interfaces.RealOutput y annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n  discrete Real s(start = 0, fixed = true);\nequation\n  when sample(0, 1) then\n    s = pre(s) + u;\n  end when;\n  y = s;\nend Sm;\n";
+    export_code(sm, None, &[], CodeTarget::Mpy, 1.0, &dir.join("sm")).unwrap_or_else(|e| panic!("{e}"));
+    build_mpy(&dir.join("sm"), "Sm", None, &|| {}).unwrap_or_else(|e| panic!("{e}"));
     assert!(!dir.join("mpy/build-mpy").exists(), "its build folder left");
     std::fs::copy(mpy, dir.join("prog/Ctl.mpy")).unwrap();
     // (the same inputs as the C's test; a parameter set and read back, a name it has not refused)

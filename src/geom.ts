@@ -1018,7 +1018,8 @@ export const hasName = (items: Item[], name: string) =>
  *  out, binary, integer or else analog; none: no signal. (The core's rule, `signals` in modelica.rs.) */
 export const signalOf = (sym: string) => {
   const last = sym.split(".").pop() ?? sym;
-  // (Real…, Boolean…, Integer… only: a model named GPIOInput is no signal, fabelica#25)
+  // (Real…, Boolean…, Integer… only: a model named GPIOInput is no signal, fabelica#25; ponytail: a
+  // typed connector of another name neither, see signal_class in prepare.rs)
   return /^(Real|Boolean|Integer)\w*(Input|Output)$/.test(last) ? { input: last.endsWith("Input"), boolean: last.startsWith("Boolean"), integer: last.startsWith("Integer") } : null;
 };
 /** A signal's kind as the Signals tab and the OPC UA dialog name it. */

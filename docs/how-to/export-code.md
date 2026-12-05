@@ -72,7 +72,7 @@ C99 for a microcontroller: no dynamic memory, no library beyond `<math.h>`, writ
 
 - `Model.h`, `Model.c`: a struct `ModelState` holding the inputs, outputs, parameters and states, and the functions `Model_startup`, `Model_recalibrate` and `Model_dostep`;
 - `rumoca_galec_kernels.h`, `.c`: helpers shared by every exported block.
-- `CMakeLists.txt`: the C as a library of a CMake project ([The C in a C application](#the-c-in-a-c-application)).
+- `Model.cmake`: the C as a library of a CMake project ([The C in a C application](#the-c-in-a-c-application)).
 
 ```c
 static ModelState s;
@@ -98,7 +98,7 @@ fabelica brings no compiler: it builds the module with the computer's own.
 - **Python 3 with pyelftools and ar** (`pip install pyelftools ar`), which MicroPython's linker `mpy_ld.py` runs on. Without `ar`, a model whose code calls the C library's mathematics (`sin`, `exp`) is not linked.
 - **MicroPython's source**, of which the build takes the headers and the linker: fabelica downloads it at the first build, once, 10 MB from GitHub, checked against its SHA-256.
 
-Without a compiler, the export writes the sources and says why the module is not built. A `Makefile` beside them builds it elsewhere: `make MPY_DIR=<MicroPython's source at v1.29.0>`.
+Without a compiler, the export writes the sources and says why the module is not built. `Model.mk` beside them builds it elsewhere: `make -f Model.mk MPY_DIR=<MicroPython's source at v1.29.0>`.
 
 Copy `Model.mpy` onto the Pico beside the program (`mpremote cp Model.mpy :`), or into the folder of an [MCU block](microcontroller.md)'s program, which copies it onto the emulated chip. In the program:
 
@@ -142,14 +142,14 @@ Ctl: passed, 100 cycles as fabelica computes them (largest difference 1.6e-06)
 Ctl: a step takes at most 69 us, of a cycle of 100000 us
 ```
 
-A module built with other settings than the firmware's, a firmware of another version, or a step longer than the cycle shows here before the module controls anything. A step's time measured in the emulator is close to the board's, not exact. An input or output that is an array is refused: export such a model as C. The Makefile builds for the Pico 2's Arm cores with the ABI its MicroPython is built with (floats in the integer registers, `softfp`); a module built for another board needs its own `ARCH`.
+A module built with other settings than the firmware's, a firmware of another version, or a step longer than the cycle shows here before the module controls anything. A step's time measured in the emulator is close to the board's, not exact. An input or output that is an array is refused: export such a model as C. The build is for the Pico 2's Arm cores with the ABI its MicroPython is built with (floats in the integer registers, `softfp`); a module built for another board needs its own `ARCH`.
 
 ## The C in a C application
 
-The exported C is plain C99, the same in a firmware of your own as in the module. A `CMakeLists.txt` beside it makes it a library of a CMake project, a pico-sdk project's say. In the project's own `CMakeLists.txt`, after `pico_sdk_init()`:
+The exported C is plain C99, the same in a firmware of your own as in the module. `Ctl.cmake` beside it makes it a library of a CMake project, a pico-sdk project's say; named after the model, it replaces none of the project's own files, and two controllers go into one folder. In the project's `CMakeLists.txt`, after `pico_sdk_init()`:
 
 ```cmake
-add_subdirectory(ctl Ctl)                       # the folder the export wrote
+include(ctl/Ctl.cmake)                          # in the folder the export wrote
 add_executable(app main.c)
 target_link_libraries(app pico_stdlib Ctl)
 ```

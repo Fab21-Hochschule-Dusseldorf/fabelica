@@ -555,18 +555,19 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the MCU blocks' chips, each in its emulator's process, from power-on; what they need
         // that the computer has not, Node.js, MicroPython, downloaded first, once)
         // (watched as a loading: an emulator that does not answer is given up, and ended)
+        let mut held = vec![]; // (dropped after the chips: the run's end)
         let mut chips = vec![];
         if let Some(node) = &node {
             phase("mcu");
             live.loading.store(true, Ordering::SeqCst);
             *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
-            // (a class's port and flash its first chip's, not a preview's: McuStepper::start)
-            let mut kept = std::collections::HashSet::new();
+            // (a class's port and flash its first chip's, held till the run ends, not a preview's:
+            // McuStepper::start)
             let started = mcus.iter().try_for_each(|(inst, b, fw)| {
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
-                let keep = !preview && kept.insert(m.flash.clone());
+                let keep = !preview && mcu_block::Kept::take(&m.flash).map(|k| held.push(k)).is_some();
                 chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0, keep)?));
                 Ok::<(), String>(())
             });
@@ -812,17 +813,16 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     stamps[k] = now;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
-                    // (what it is to run checked first: one it cannot start with leaves the chip before
-                    // running; then that one ended, its port and its flash free for the new one)
-                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| {
-                        hear(&mut said, &mut said_n, inst, chip.finish());
-                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep)
-                    });
+                    // (the new chip started while the one before runs: one that does not start leaves it
+                    // going; the new one's port, still the old one's a moment, the bridge waits for; a
+                    // board restarts on another firmware, whose flash it does not take from the old)
+                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep));
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     match restarted {
                         Ok(new) => {
-                            *chip = new;
+                            let mut old = std::mem::replace(chip, new);
+                            hear(&mut said, &mut said_n, inst, old.finish());
                             said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
                         }
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),

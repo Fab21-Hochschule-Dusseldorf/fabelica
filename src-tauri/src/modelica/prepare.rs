@@ -6,6 +6,9 @@ use super::*;
 
 /// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
 /// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
+// ponytail: by the name's prefix, as the MSL's, the library's and Buildings' CDL's are named; a typed
+// connector of another name (`connector TemperatureInput = RealInput`) is no signal: by the class's
+// kind (a connector of Real, Boolean, Integer), here and in geom.ts's signalOf, if a library needs it
 pub(crate) fn signal_class(sym: &str) -> bool {
     let last = sym.rsplit('.').next().unwrap_or(sym);
     ["Real", "Boolean", "Integer"].iter().any(|k| last.starts_with(k)) && (last.ends_with("Input") || last.ends_with("Output"))
