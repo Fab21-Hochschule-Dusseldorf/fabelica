@@ -158,7 +158,7 @@ function pairTexts(ms: MoShape[]): MoShape[] {
   const out: MoShape[] = [];
   for (let i = 0; i < ms.length; i++) {
     const a = ms[i], b = ms[i + 1];
-    if (a.k === "text" && b?.k === "text" && a.align === "right" && b.align === "left" && a.p[1] === b.p[1] && a.p[3] === b.p[3] && !a.dyn?.some(([k]) => k === "extent")) {
+    if (a.k === "text" && b?.k === "text" && !a.off && !b.off && a.align === "right" && b.align === "left" && a.p[1] === b.p[1] && a.p[3] === b.p[3] && !a.dyn?.some(([k]) => k === "extent")) {
       const at = (Math.max(a.p[0], a.p[2]) + Math.min(b.p[0], b.p[2])) / 2;
       out.push({ ...a, p: [Math.min(a.p[0], a.p[2]), a.p[1], Math.max(b.p[0], b.p[2]), a.p[3]], align: undefined, unit: { text: b.text ?? "", stroke: b.stroke, at } });
       i++;
@@ -183,8 +183,10 @@ function moEl(m: MoShape, key: number | string, upright?: string, dom?: string) 
       const fs = Math.min(Math.abs(y2 - y1) * 0.7, 14);
       // (aligned at its extent's left or right edge, a value's number and its unit side by side; a
       // part drawn mirrored or turned has its texts turned back upright about that anchor, so that the
-      // pair stays in its order)
-      const cy = (y1 + y2) / 2, cx = m.unit ? m.unit.at : m.align === "left" ? Math.min(x1, x2) : m.align === "right" ? Math.max(x1, x2) : (x1 + x2) / 2;
+      // pair stays in its order; mirrored left to right (M0, R180), an aligned one's anchor is the
+      // other edge, the one that is left (right) on the screen, and it stays in its extent)
+      const flip = upright === "M0" || upright === "R180", lo = Math.min(x1, x2), hi = Math.max(x1, x2);
+      const cy = (y1 + y2) / 2, cx = m.unit ? m.unit.at : m.align === "left" ? (flip ? hi : lo) : m.align === "right" ? (flip ? lo : hi) : (x1 + x2) / 2;
       const back = upright === "M0" ? "scale(-1 1)" : upright === "R180" ? "rotate(180)" : upright === "M180" ? "scale(1 -1)" : "";
       return <text key={key} x={cx} y={cy} transform={back ? `translate(${cx} ${cy}) ${back} translate(${-cx} ${-cy})` : undefined} textAnchor={m.unit || !m.align ? "middle" : m.align === "left" ? "start" : "end"} dominantBaseline="central" fill={ink(m.stroke)} stroke="none" style={{ fontSize: `clamp(${fs}px, calc(9px / (var(--k, 1) * var(--s, 1))), ${fs * 2.5}px)` }}>{m.text}{m.unit?.text ? <tspan fill={ink(m.unit.stroke)} dominantBaseline="central">{`${m.text ? " " : ""}${m.unit.text}`}</tspan> : null}</text>;
     }

@@ -281,6 +281,14 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             }
         }
     };
+    // (a CMakeLists.txt or Makefile there that this model's export did not write, a project's own:
+    // not replaced; its first line names the model)
+    for (path, content) in &files {
+        let to = out.join(path);
+        if matches!(path.as_str(), "CMakeLists.txt" | "Makefile") && std::fs::read_to_string(&to).is_ok_and(|was| was.lines().next() != content.lines().next()) {
+            return Err(format!("{}: that folder has one this export did not write, a project's own: export into a folder of its own", to.display()));
+        }
+    }
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut written = vec![];
     for (path, content) in files {
@@ -322,6 +330,9 @@ const MPY_SOURCE: (&str, &str) = ("https://codeload.github.com/micropython/micro
 /// MicroPython's py/ and tools/, which a native module's build needs (its headers, its linker
 /// mpy_ld.py), in fabelica's data folder: downloaded once (`downloading` said first), 10 MB.
 fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    // (one at a time: two exports at once, the second would find the archive the first unpacked gone)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let base = app_data().join("micropython");
     let dir = base.join("source-1.29.0");
     if dir.join("tools/mpy_ld.py").is_file() {
@@ -358,23 +369,38 @@ fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, Stri
 }
 
 /// The Arm compiler a native module is built with: `configured` (arm-none-eabi-gcc, or its
-/// folder); else the first on the PATH, in Homebrew's folders, or where the Raspberry Pi Pico
-/// extension of VS Code installs it (~/.pico-sdk/toolchain/<version>/bin, the newest first).
+/// folder; a bare program's name looked for as below, `~` the home folder); else the first on the
+/// PATH, in Homebrew's folders, or where the Raspberry Pi Pico extension of VS Code installs it
+/// (~/.pico-sdk/toolchain/<version>/bin, the newest first).
 pub fn arm_compiler(configured: Option<&std::path::Path>) -> Result<std::path::PathBuf, String> {
-    let exe = if cfg!(windows) { "arm-none-eabi-gcc.exe" } else { "arm-none-eabi-gcc" };
-    if let Some(c) = configured {
-        let c = if c.is_dir() { c.join(exe) } else { c.to_path_buf() };
-        return if c.is_file() { Ok(c) } else { Err(format!("{}: no such compiler (arm-none-eabi-gcc, or its folder)", c.display())) };
-    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from));
-    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
-        let mut pico: Vec<_> = std::fs::read_dir(std::path::Path::new(&home).join(".pico-sdk/toolchain")).into_iter().flatten().flatten().map(|e| e.path().join("bin")).collect();
+    if let Some(home) = &home {
+        let mut pico: Vec<_> = std::fs::read_dir(home.join(".pico-sdk/toolchain")).into_iter().flatten().flatten().map(|e| e.path().join("bin")).collect();
         pico.sort();
         dirs.extend(pico.into_iter().rev());
     }
-    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
-        .ok_or_else(|| "no Arm compiler (arm-none-eabi-gcc) on this computer: install the Arm GNU Toolchain, or the Raspberry Pi Pico extension of VS Code, which brings one, or name its folder".to_string())
+    let found = |name: &std::ffi::OsStr| {
+        let mut exe = name.to_os_string();
+        exe.push(".exe");
+        let names = [name.to_os_string(), exe];
+        dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    };
+    let exe = if cfg!(windows) { "arm-none-eabi-gcc.exe" } else { "arm-none-eabi-gcc" };
+    let Some(c) = configured else {
+        return found(std::ffi::OsStr::new("arm-none-eabi-gcc"))
+            .ok_or_else(|| "no Arm compiler (arm-none-eabi-gcc) on this computer: install the Arm GNU Toolchain, or the Raspberry Pi Pico extension of VS Code, which brings one, or name its folder".to_string());
+    };
+    let c = match (c.strip_prefix("~"), &home) {
+        (Ok(rest), Some(h)) => h.join(rest),
+        _ => c.to_path_buf(),
+    };
+    if c.components().count() == 1 && !c.exists() {
+        return found(c.as_os_str()).ok_or_else(|| format!("{}: no such compiler on the PATH or in ~/.pico-sdk (name the program, or its folder)", c.display()));
+    }
+    let c = if c.is_dir() { c.join(exe) } else { c };
+    if c.is_file() { Ok(c) } else { Err(format!("{}: no such compiler (arm-none-eabi-gcc, or its folder)", c.display())) }
 }
 
 /// An export's native MicroPython module (`out`, of the model `name`, `--to mpy`) built into
@@ -383,6 +409,8 @@ pub fn arm_compiler(configured: Option<&std::path::Path>) -> Result<std::path::P
 /// Python 3 that has pyelftools (and ar, to take what the code needs of libm and libgcc). Built
 /// softfp, as the Pico 2's MicroPython is; why it was not built, the error.
 pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path::Path>, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    // (an earlier export's module goes, older than the C beside it: none rather than that one)
+    _ = std::fs::remove_file(out.join(format!("{name}.mpy")));
     let gcc = arm_compiler(compiler)?;
     let has = |py: &str, m: &str| crate::git::command(py).args(["-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success());
     let py = ["python3", "python", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].into_iter().find(|p| has(p, "elftools"))
@@ -426,11 +454,6 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     built
 }
 
-/// The exported C (its header `header`, of the model `name`) as a native MicroPython module: the
-/// wrapper `<name>_mpy.c` and the Makefile that builds `<name>.mpy` for the Pico 2's MicroPython.
-/// Its state is the header's struct, one instance the module's; a variable's name the model's.
-/// ponytail: one instance a module, arrays not reachable; an object type of the module's if a
-/// program needs two controllers of one class
 /// The state struct's members in the exported C's header: each its C type and name, its model's name
 /// and kind (`float Kp; /* declaration 5: pid.Kp (tunable_parameter) */`).
 fn members(header: &str) -> Vec<(&str, &str, &str, &str)> {
@@ -466,6 +489,8 @@ fn harness(c: &rumoca::CompilationResult, model: &str, header: &str, name: &str)
     };
     let py = |v: &Value| match v {
         Value::Real(x) if x.is_finite() => Ok(format!("{x:?}")),
+        // (a NaN or an infinity, as a NaN signal's output gives it: compared as such)
+        Value::Real(x) => Ok(if x.is_nan() { "float('nan')".to_string() } else { format!("float('{}inf')", if *x < 0.0 { "-" } else { "" }) }),
         Value::Boolean(b) => Ok(if *b { "True" } else { "False" }.to_string()),
         Value::Integer(n) => Ok(n.to_string()),
         v => Err(format!("a value {v:?}")),
@@ -505,7 +530,7 @@ fn harness(c: &rumoca::CompilationResult, model: &str, header: &str, name: &str)
         Err(e) => format!("{head}# rumoca's interpreter could not compute its expected values: {e}\nraise SystemExit(\"{name}_test.py: no test, rumoca's interpreter could not compute the expected values\")\n"),
         Ok((rows_in, rows_out)) => format!(r#"{head}# Its {n} cycles of test inputs and the outputs that rumoca's interpreter of the exported algorithm
 # code (GALEC, which the C is made from) gives for them: a Real within 1e-4 of its size (the module
-# reckons in float, the interpreter in double), a Boolean and an Integer exactly.
+# reckons in float, the interpreter in double), a NaN as a NaN, a Boolean and an Integer exactly.
 import {name}, time
 
 INPUTS = ({inames})
@@ -527,7 +552,11 @@ for k in range(len(IN)):
         y = (y,)
     for j in range(len(OUTPUTS)):
         a, b = y[j], OUT[k][j]
-        if isinstance(b, float):
+        if isinstance(b, float) and b != b:
+            ok = a != a
+        elif isinstance(b, float) and abs(b) == float('inf'):
+            ok = a == b
+        elif isinstance(b, float):
             d = abs(a - b) / (1 + abs(b))
             worst = max(worst, d)
             ok = d <= 1e-4
@@ -549,6 +578,11 @@ print("{name}: a step takes at most %d us, of a cycle of %d us" % (took, round({
     }
 }
 
+/// The exported C (its header `header`, of the model `name`) as a native MicroPython module: the
+/// wrapper `<name>_mpy.c` and the Makefile that builds `<name>.mpy` for the Pico 2's MicroPython.
+/// Its state is the header's struct, one instance the module's; a variable's name the model's.
+/// ponytail: one instance a module, arrays not reachable; an object type of the module's if a
+/// program needs two controllers of one class
 fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), String> {
     let tag = header.lines().find_map(|l| l.trim().strip_prefix("typedef struct ")?.strip_suffix("StateTag {")).ok_or("no state struct in the header")?;
     let vars = members(header);

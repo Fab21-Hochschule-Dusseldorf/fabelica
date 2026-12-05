@@ -300,6 +300,8 @@ pub(super) struct McuStepper {
     files: Vec<(String, String)>,
     /// the model's time at its power-on: its steps' times are since then
     pub(super) born: f64,
+    /// it serves its class's port and keeps its flash ([`start`](Self::start))
+    pub(super) keep: bool,
 }
 
 /// What keeps a firmware file from running on the RP2350's Arm cores, if anything: the emulator
@@ -508,7 +510,10 @@ pub(super) fn install(bytes: &[u8], file: &str, sum: &str, to: &std::path::Path)
 impl McuStepper {
     /// The block `inst`'s chip of run `run`, from power-on, running `firmware` ([`check`]) in
     /// `node` ([`node`]).
-    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64) -> Result<McuStepper, String> {
+    /// `keep`: it serves the port its `.mcu.json` names and keeps a board's flash; only one chip of a
+    /// class may, a run's first (a second would find the port taken, and the last to end would
+    /// write its flash over the other's), not a preview's.
+    pub(super) fn start(inst: &str, m: &McuSpec, firmware: &std::path::Path, node: &std::path::Path, run: u64, born: f64, keep: bool) -> Result<McuStepper, String> {
         // (the bridge, its network module and the emulator as files, so the one requires the
         // others: in the user's own data folder, not a temporary one other users share; each
         // written where it is not as this build has it, aside and renamed: blocks starting at once
@@ -533,8 +538,8 @@ impl McuStepper {
             .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
             .env_remove("NODE_OPTIONS")
             // (its USB serial served on this port, RFC 2217; its flash kept in this file: fabelica#14)
-            .env("FABELICA_MCU_PORT", m.port.map_or(String::new(), |p| p.to_string()))
-            .env("FABELICA_MCU_FLASH", if m.script.is_none() { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
+            .env("FABELICA_MCU_PORT", m.port.filter(|_| keep).map_or(String::new(), |p| p.to_string()))
+            .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
             .spawn().map_err(|e| format!("MCU block {inst}: {}: {e}", node.display()))?;
         let (Some(input), Some(output), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(format!("MCU block {inst}: no pipes to node")) };
@@ -545,7 +550,7 @@ impl McuStepper {
         let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
             .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
             .collect();
-        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born };
+        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born, keep };
         match me.line().map_err(|e| format!("MCU block {inst}: {e}"))?.as_str() {
             "ready" => Ok(me),
             other => Err(format!("MCU block {inst}: the emulator did not start ({other})")),

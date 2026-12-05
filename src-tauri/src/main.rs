@@ -861,13 +861,15 @@ fn export_and_build(text: &str, dir: Option<&std::path::Path>, libs: &[std::path
     if target != modelica::CodeTarget::Mpy {
         return Ok((files, None));
     }
-    let name = files.iter().find_map(|f| f.file_name()?.to_str()?.strip_suffix("_mpy.c").map(str::to_string)).ok_or("no module written")?;
+    // (its name: the one whose `<name>_mpy.c` has a `<name>.h` beside it, a model `X_mpy` too)
+    let has = |n: &str| files.iter().any(|f| f.file_name().is_some_and(|f| f.to_string_lossy() == n));
+    let name = files.iter().find_map(|f| f.file_name()?.to_str()?.strip_suffix("_mpy.c").filter(|n| has(&format!("{n}.h"))).map(str::to_string)).ok_or("no module written")?;
     match modelica::build_mpy(out, &name, compiler, &|| {}) {
         Ok(mpy) => {
             files.push(mpy);
             Ok((files, None))
         }
-        Err(e) => Ok((files, Some(format!("{name}.mpy is not built: {e}. The Makefile beside it builds it elsewhere.")))),
+        Err(e) => Ok((files, Some(format!("{name}.mpy is not built (an earlier one there removed): {e}. The Makefile beside it builds it elsewhere.")))),
     }
 }
 /// A diagram's recipe (its sequence of ServiceSteps) as BatchML into the folder `out` (see
@@ -2850,7 +2852,11 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--to" => to = val(),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
             "--into" => into = Some(started_in.join(val())),
-            "--cc" => cc = Some(started_in.join(val())),
+            // (a program's bare name looked for on the PATH: modelica::arm_compiler)
+            "--cc" => {
+                let v = val();
+                cc = Some(if v.contains(['/', '\\']) { started_in.join(v) } else { v.into() });
+            }
             "--endpoint" => target.endpoint = val(),
             "--port" => port = val().parse().unwrap_or(4840),
             "--pace" => pace = val().parse::<f64>().ok().filter(|p| *p > 0.0).unwrap_or(1.0),

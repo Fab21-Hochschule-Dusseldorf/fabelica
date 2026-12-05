@@ -106,7 +106,7 @@ const flush = (then) => {
   else if (then) then();
 };
 mcu.uart[0].onByte = say;
-if (FLASH) said.push(...Buffer.from(loadFlash(), 'latin1'));
+if (FLASH) said.push(...Buffer.from(loadFlash())); // (UTF-8, as the log is read: its file's path may have an Ü)
 // (its TCP timeouts on the chip's clock: ticked after each step)
 let vnet = null;
 if (args[5] === 'nat') {
@@ -161,6 +161,7 @@ for (const m of args.slice(6)) {
 // an exception's text, then the prompt ">".
 let state = script ? 'boot' : 'run';
 let ended = !script; // (its program's raw REPL run over: its prompt after it came)
+let over = !script; // (that seen once: what comes after is the terminal's own, mpremote's raw REPL too)
 let client = null; // (a terminal on the USB serial, RFC 2217: what the chip sends goes there)
 const IAC = 255;
 const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === IAC ? [IAC, IAC] : [b])));
@@ -171,14 +172,16 @@ let connected = 0; // (when the USB host was connected, chip ns; 0: not yet)
 if (script) cdc.onDeviceConnected = () => ((connected = mcu.clock.nanos || 1), send([13, 10]));
 cdc.onSerialData = (value, length) => {
   const bytes = value.subarray(0, length);
-  if (state === 'run' && client) return void client.write(escaped(bytes));
   if (state === 'run') {
+    // (the program's run watched for its end with a terminal on too, a Ctrl-C of its: that its next
+    // input leaves the raw REPL first; what goes to the terminal, as the chip sent it)
     for (const b of bytes) {
       if (ok && b === 'OK'.charCodeAt(2 - ok)) ok--;
-      else if (script && b === 4) eot = true;
-      else if (script && eot && b === 0x3e) (eot = false), (ended = true);
-      else (ok = 0), (eot = false), say(b);
+      else if (script && !over && b === 4) eot = true;
+      else if (script && !over && eot && b === 0x3e) (eot = false), (ended = over = true);
+      else (ok = 0), (eot = false), client || say(b);
     }
+    if (client) client.write(escaped(bytes));
     return;
   }
   seen += Buffer.from(bytes).toString('latin1');

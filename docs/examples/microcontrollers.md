@@ -116,6 +116,6 @@ So the diode protects the output, and the valve closes later.
 
 **Try it.** Run it in **Simulate** and plot `out1.Out.v` and `out2.Out.v`, then `valve1.I` and `valve2.I`, zoomed in on the instant they are switched off. Set out1's `VClamp` to 30: the clamp at −6 V, and valve 1 closes after 2.0 ms. Turn the diode round: switched on, the output drives 110 A through it, and valve 2 never opens.
 
-**What you should see.** The Log says *on: valve 1 open, valve 2 open*, then *off: valve 1 closed after 1.0 ms (the output's clamp), valve 2 after 3.1 ms (freewheeling diode)*. That is as the coil's current says: from 0.24 A down to 0.05 A with τ = 2 ms, driven down by 24 V or by 0.5 V.
+**What you should see.** The Log says *on: valve 1 open, valve 2 open*, then *off: valve 1 closed after 1.0 ms (the output's clamp), valve 2 closed after 3.1 ms (freewheeling diode)*. That is as the coil's current says: from 0.24 A down to 0.05 A with τ = 2 ms, driven down by 24 V or by 0.5 V.
 
 [Download PicoSolenoid.mo](PicoSolenoid.mo){ download="PicoSolenoid.mo" }, its [ValvePico.mcu.json](ValvePico.mcu.json){ download="ValvePico.mcu.json" } and its program [valves/main.py](valves/main.py){ download="main.py" }: the program in a folder `valves` beside the other two.

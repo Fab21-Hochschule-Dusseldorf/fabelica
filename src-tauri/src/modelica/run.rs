@@ -560,11 +560,14 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             phase("mcu");
             live.loading.store(true, Ordering::SeqCst);
             *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
+            // (a class's port and flash its first chip's, not a preview's: McuStepper::start)
+            let mut kept = std::collections::HashSet::new();
             let started = mcus.iter().try_for_each(|(inst, b, fw)| {
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
-                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0)?));
+                let keep = !preview && kept.insert(m.flash.clone());
+                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0, keep)?));
                 Ok::<(), String>(())
             });
             *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -809,13 +812,17 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     stamps[k] = now;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
-                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| McuStepper::start(inst, m, &fw, node, id, s.time()));
+                    // (what it is to run checked first: one it cannot start with leaves the chip before
+                    // running; then that one ended, its port and its flash free for the new one)
+                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| {
+                        hear(&mut said, &mut said_n, inst, chip.finish());
+                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep)
+                    });
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     match restarted {
                         Ok(new) => {
-                            let mut old = std::mem::replace(chip, new);
-                            hear(&mut said, &mut said_n, inst, old.finish());
+                            *chip = new;
                             said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
                         }
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),

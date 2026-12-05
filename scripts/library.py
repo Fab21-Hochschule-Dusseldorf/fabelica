@@ -79,9 +79,26 @@ def state(cond, _white=W):
     """A fill by a state (ISA-101): white in the design, then the palette's on or off grey. (Its white
     taken now: W is a medium's name further down.)"""
     return "DynamicSelect(%s, if %s then %s else %s)" % (_white, cond, ON, OFF)
+def graphics(g):
+    """The graphics a string of them holds (text() gives a value and its unit as two): split at the
+    commas outside brackets and strings."""
+    out, depth, quoted, start = [], 0, False, 0
+    for i, ch in enumerate(g):
+        if ch == '"':
+            quoted = not quoted
+        elif not quoted and ch in "({":
+            depth += 1
+        elif not quoted and ch in ")}":
+            depth -= 1
+        elif not quoted and ch == "," and depth == 0:
+            out.append(g[start:i].strip())
+            start = i + 1
+    return out + [g[start:].strip()]
+def with_attr(g, a): return ", ".join(x[:-1] + ", " + a + ")" for x in graphics(g))
 def vis(g, v):
-    """A graphic shown as the part's parameters say: visible = DynamicSelect(static, expression)."""
-    return g[:-1] + ", " + v + ")"
+    """A graphic shown as the part's parameters say: visible = DynamicSelect(static, expression)
+    (each of a value's and its unit's)."""
+    return with_attr(g, v)
 STAND = 'visible = DynamicSelect(true, Position == TankPosition.Vertically)'
 LIE = 'visible = DynamicSelect(false, Position == TankPosition.Horizontally)'
 def half_ellipse(cx, cy, rx, ry, left, n=13):
@@ -1037,7 +1054,7 @@ U_IN = rin("U", pin_l(0), "", "Input")
 # (a graphic its part's parameters shape: fabelica works a symbol's DynamicSelects out in the design
 # too where one of them is its `visible`)
 BY_PARAMETERS = 'visible = DynamicSelect(true, true)'
-def by_parameters(graphic): return graphic[:-1] + ", " + BY_PARAMETERS + ")"  # (worked out in the design too: fabelica does that for an icon with a visible = DynamicSelect)
+def by_parameters(graphic): return with_attr(graphic, BY_PARAMETERS)  # (worked out in the design too: fabelica does that for an icon with a visible = DynamicSelect)
 # (the tables' icons: the curve itself from the parameters, the map's as its first, middle and last
 # column over U1; the point they are at, live. In an icon's frame of -70..70 by -40..40)
 def scaled(v, lo, hi, a, b): return "%s + %s*(min(max(%s, %s), %s) - %s)/max(%s - %s, 1e-9)" % (a, b - a, v, lo, hi, lo, hi, lo)
@@ -4809,8 +4826,11 @@ INPUT24_EQ = """      assert(R > 0, "Input24V: R is to be above 0");
       V = p.v - n.v;
       p.i = V/R;
       p.i + n.i = 0;
-      // (IEC 61131-2: on from VOn, off at 5 V and below, between them as it was)
-      when V >= VOn then
+      // (IEC 61131-2: on from VOn, off at 5 V and below, between them as it was; at the start as
+      // its voltage is then, off between them)
+      when initial() then
+        On = V >= VOn;
+      elsewhen V >= VOn then
         On = true;
       elsewhen V <= 5 then
         On = false;
@@ -4923,7 +4943,7 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
     block("Input24V", "Digital input for 24 V in front of a 3.3 V pin, as a PLC's after IEC 61131-2: its input resistance R between In and Minus; on from VOn (type 1: 15 V, type 3: 11 V), off at 5 V and below, between them as it was; Pin (to an MCU block's input pin) VDD while on, 0 while off, as an optocoupler's output gives it",
           par("InputType", "Type", "InputType.Type3", "", "Type 1 (on from 15 V) or type 3 (on from 11 V)") + par("Real", "R", "4700.0", "Ohm", "Input resistance: 5 mA at 24 V (IEC 61131-2: 2 mA at least, on)") + VDD_PAR
           + epin("p", pin_l(20), "Its terminal In, the signal of 0 to 24 V") + epin("n", pin_l(-20), "Its terminal Minus, 0 V", neg=True) + PIN_OUT
-          + '      Real V(unit = "V") "The input\'s voltage";\n      Boolean On(start = false, fixed = true) "It reads on";\n',
+          + '      Real V(unit = "V") "The input\'s voltage";\n      Boolean On(start = false) "It reads on";\n',
           INPUT24_EQ,
           chip_ic(line([(-100, 20), (-80, 20)]), line([(-100, -20), (-80, -20)]), text("{{-75, 50}, {75, 22}}", "24 V IN"), rect("{{-20, 15}, {20, -15}}", fill=state("On")),
                   live("{{-75, -25}, {75, -50}}", 'String(V, format = ".1f") + " V"')),

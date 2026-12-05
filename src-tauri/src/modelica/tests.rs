@@ -2116,6 +2116,77 @@ fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Two blocks of one board class: the first serves the port its `.mcu.json` names and keeps the
+/// flash, the second another port (both had asked for the one, the second refused). Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn two_blocks_of_one_board_class_share_no_port() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("two_blocks_of_one_board_class_share_no_port: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-two-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("Board.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Two\n  Board a {pl};\n  Board b {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\n  Fabelica.Interfaces.RealOutput Z {pl};\nequation\n  connect(a.GP4, Y);\n  connect(b.GP4, Z);\n  annotation(experiment(StopTime = 0.3, Interval = 1e-3));\nend Two;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    let served = |i: &str| log.iter().find_map(|l| l.strip_prefix(&format!("{i}: USB serial on rfc2217://localhost:"))?.split(' ').next()?.parse::<u16>().ok());
+    assert!(served("a") == Some(port) && served("b").is_some_and(|q| q != port) && !log.iter().any(|l| l.contains("not served")), "{log:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A terminal on a running program's USB serial: its Ctrl-C ends the program, and what it types
+/// next runs at MicroPython's REPL, out of the raw REPL the program ran in (with a terminal on,
+/// its end was not seen, and the terminal stayed in the raw REPL). Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_terminal_s_ctrl_c_leaves_a_program_for_the_repl() {
+    use std::io::{Read, Write};
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_terminal_s_ctrl_c_leaves_a_program_for_the_repl: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-ctrlc-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("loop.py"), "import time\nprint('looping')\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "loop.py", "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Loop\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Loop;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    while !log.iter().any(|l| l == "c: looping") {
+        let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not running: {e} {log:?}"));
+        log.extend(t.log);
+    }
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    let mut got: Vec<u8> = vec![];
+    let mut until = |sock: &mut std::net::TcpStream, want: &[u8]| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !got.windows(want.len()).any(|w| w == want) {
+            assert!(std::time::Instant::now() < end, "{:?} not in {:?}", String::from_utf8_lossy(want), String::from_utf8_lossy(&got));
+            let mut b = [0u8; 512];
+            if let Ok(n) = sock.read(&mut b) {
+                got.extend(&b[..n]);
+            }
+        }
+        got.clear();
+    };
+    sock.write_all(b"\x03").unwrap();
+    until(&mut sock, b"KeyboardInterrupt");
+    sock.write_all(b"\r\nprint(6*7)\r\n").unwrap();
+    until(&mut sock, b"42\r\n");
+    drop(sock);
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A compiled module, `.mpy`, beside a program goes onto the chip as it is, byte for byte
 /// (fabelica#25). Needs FABELICA_MPY_FIRMWARE.
 #[test]
@@ -2173,19 +2244,21 @@ fn gpio_pins_as_circuits_see_them() {
 }
 
 /// The 24-V parts (fabelica#25): a PNP sensor into a type-3 input gives its pin VDD; the input
-/// switches on from 11 V and off at 5 V; a high-side switch's clamp takes a valve's coil to
+/// switches on from 11 V and off at 5 V, and is on from the start on L+; a high-side switch's clamp takes a valve's coil to
 /// L+ minus 48 V and lets it drop out in 1.0 ms, a freewheeling diode holds it at -0.5 V and
 /// the valve 3.0 ms (L/R 2 ms; down to 0.05 A against 24 V or 0.5 V).
 #[test]
 fn a_24_v_output_s_valve_drops_out_faster_without_a_diode() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
-    let src = format!("model V24\n  Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 24) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.Sensor3Wire sensor {pl};\n  Fabelica.Electronics.Input24V in1 {pl};\n  Modelica.Electrical.Analog.Sources.SignalVoltage ramp {pl};\n  Fabelica.Electronics.Input24V in2 {pl};\n  Fabelica.Electronics.HighSideSwitch hs1 {pl};\n  Fabelica.Electronics.Solenoid sol1 {pl};\n  Fabelica.Electronics.HighSideSwitch hs2 {pl};\n  Fabelica.Electronics.Solenoid sol2 {pl};\n  Modelica.Electrical.Analog.Semiconductors.Diode d {pl};\nequation\n  connect(supply.n, gnd.p);\n  sensor.Detected = time > 0.01;\n  connect(sensor.Plus, supply.p);\n  connect(sensor.Minus, gnd.p);\n  connect(sensor.Out, in1.p);\n  connect(in1.n, gnd.p);\n  ramp.v = if time < 0.024 then 1000*time else max(0, 24 - 1000*(time - 0.024));\n  connect(ramp.n, gnd.p);\n  connect(ramp.p, in2.p);\n  connect(in2.n, gnd.p);\n  hs1.Pin = if time > 0.005 and time < 0.045 then 3.3 else 0;\n  hs2.Pin = hs1.Pin;\n  connect(hs1.Plus, supply.p);\n  connect(hs2.Plus, supply.p);\n  connect(hs1.Out, sol1.p);\n  connect(sol1.n, gnd.p);\n  connect(hs2.Out, sol2.p);\n  connect(sol2.n, gnd.p);\n  connect(d.p, gnd.p);\n  connect(d.n, hs2.Out);\n  annotation(experiment(StopTime = 0.055, Interval = 1e-5));\nend V24;\n");
+    let src = format!("model V24\n  Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 24) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.Sensor3Wire sensor {pl};\n  Fabelica.Electronics.Input24V in1 {pl};\n  Modelica.Electrical.Analog.Sources.SignalVoltage ramp {pl};\n  Fabelica.Electronics.Input24V in2 {pl};\n  Fabelica.Electronics.HighSideSwitch hs1 {pl};\n  Fabelica.Electronics.Solenoid sol1 {pl};\n  Fabelica.Electronics.HighSideSwitch hs2 {pl};\n  Fabelica.Electronics.Solenoid sol2 {pl};\n  Modelica.Electrical.Analog.Semiconductors.Diode d {pl};\n  Fabelica.Electronics.Input24V in3 {pl};\nequation\n  connect(supply.n, gnd.p);\n  connect(in3.p, supply.p);\n  connect(in3.n, gnd.p);\n  sensor.Detected = time > 0.01;\n  connect(sensor.Plus, supply.p);\n  connect(sensor.Minus, gnd.p);\n  connect(sensor.Out, in1.p);\n  connect(in1.n, gnd.p);\n  ramp.v = if time < 0.024 then 1000*time else max(0, 24 - 1000*(time - 0.024));\n  connect(ramp.n, gnd.p);\n  connect(ramp.p, in2.p);\n  connect(in2.n, gnd.p);\n  hs1.Pin = if time > 0.005 and time < 0.045 then 3.3 else 0;\n  hs2.Pin = hs1.Pin;\n  connect(hs1.Plus, supply.p);\n  connect(hs2.Plus, supply.p);\n  connect(hs1.Out, sol1.p);\n  connect(sol1.n, gnd.p);\n  connect(hs2.Out, sol2.p);\n  connect(sol2.n, gnd.p);\n  connect(d.p, gnd.p);\n  connect(d.n, hs2.Out);\n  annotation(experiment(StopTime = 0.055, Interval = 1e-5));\nend V24;\n");
     let (id, _, log) = simulate_in(&load(&src), None).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str, t: f64| {
         let (ts, ys) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e} {log:?}"));
         ys[ts.iter().position(|&x| x >= t - 1e-9).unwrap()]
     };
     assert!(at("in1.Pin", 0.008) == 0.0 && at("in1.Pin", 0.012) == 3.3, "{} {}", at("in1.Pin", 0.008), at("in1.Pin", 0.012));
+    // (an input on L+ from the start: on from the start)
+    assert!(at("in3.Pin", 0.0) == 3.3 && at("in3.Pin", 0.03) == 3.3, "{}", at("in3.Pin", 0.0));
     // (the ramp: 10.5 V off, 12 V on, 8 V on the way down still on, 3 V off)
     assert!([at("in2.On", 0.0105), at("in2.On", 0.012), at("in2.On", 0.04), at("in2.On", 0.0449)] == [0.0, 1.0, 1.0, 0.0]);
     let lo = |n: &str| {
@@ -2646,6 +2719,12 @@ fn a_micropython_module_runs_as_its_run_does() {
     std::fs::write(dir.join("Ctl.mo"), SAMPLED_CTL).unwrap();
     let files = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::Mpy, 0.1, &dir.join("mpy")).unwrap_or_else(|e| panic!("{e}"));
     assert!(["Ctl.c", "Ctl.h", "Ctl_mpy.c", "Makefile", "CMakeLists.txt", "Ctl_test.py"].iter().all(|n| files.iter().any(|f| f.ends_with(n))), "{files:?}");
+    // (again into its folder: its own files replaced; into a project's, whose CMakeLists.txt is its own: refused)
+    export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::Mpy, 0.1, &dir.join("mpy")).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::write(dir.join("app/CMakeLists.txt"), "cmake_minimum_required(VERSION 3.13)\n").unwrap();
+    let e = export_code(SAMPLED_CTL, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("app")).unwrap_err();
+    assert!(e.contains("this export did not write") && std::fs::read_to_string(dir.join("app/CMakeLists.txt")).unwrap().starts_with("cmake_minimum"), "{e}");
     let w = std::fs::read_to_string(dir.join("mpy/Ctl_mpy.c")).unwrap();
     for s in ["(Y, ON, STEP) = Ctl.step(SP, PV, START, HOLD)", "MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(step_obj, 4, 4, step)", "if (eq(n, \"pid.Kp\")) { s.Kp = mp_obj_get_float_to_f(v); }", "mp_obj_new_int(s.STEP)"] {
         assert!(w.contains(s), "{s:?} not in {w}");

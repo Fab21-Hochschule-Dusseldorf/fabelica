@@ -20,4 +20,5 @@ while None in closed and time.ticks_diff(time.ticks_us(), t0) < 20000:
     for k in (0, 1):
         if closed[k] is None and not end[k].value():
             closed[k] = time.ticks_diff(time.ticks_us(), t0)
-print("off: valve 1 closed after %.1f ms (the output's clamp), valve 2 after %.1f ms (freewheeling diode)" % (closed[0] / 1000, closed[1] / 1000))
+took = ["closed after %.1f ms" % (c / 1000) if c is not None else "not closed within 20 ms" for c in closed]
+print("off: valve 1 %s (the output's clamp), valve 2 %s (freewheeling diode)" % tuple(took))
