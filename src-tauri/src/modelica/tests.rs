@@ -2748,7 +2748,7 @@ fn a_micropython_module_runs_as_its_run_does() {
     let sm = "model Sm\n  Fabelica.Interfaces.RealInput u annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));\n  Fabelica.Interfaces.RealOutput y annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n  discrete Real s(start = 0, fixed = true);\nequation\n  when sample(0, 1) then\n    s = pre(s) + u;\n  end when;\n  y = s;\nend Sm;\n";
     export_code(sm, None, &[], CodeTarget::Mpy, 1.0, &dir.join("sm")).unwrap_or_else(|e| panic!("{e}"));
     build_mpy(&dir.join("sm"), "Sm", None, &|| {}).unwrap_or_else(|e| panic!("{e}"));
-    assert!(!dir.join("mpy/build-mpy").exists(), "its build folder left");
+    assert!(!std::fs::read_dir(dir.join("mpy")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("build-mpy")), "its build folder left");
     std::fs::copy(mpy, dir.join("prog/Ctl.mpy")).unwrap();
     // (the same inputs as the C's test; a parameter set and read back, a name it has not refused)
     std::fs::write(dir.join("prog/main.py"), "import Ctl, math\nprint('io', Ctl.inputs, Ctl.outputs, Ctl.cycle)\nfor k in range(99):\n    t = k*0.1\n    y = Ctl.step(50.0, 40 + 15*math.sin(0.7*t), t > 1.05, t > 6.05 and t < 7.55)\n    print('%.9g %d %d %d' % (y[0], y[1], y[2], Ctl.status()))\nCtl.set('pid.Kp', 3)\nprint('Kp', Ctl.get('pid.Kp'))\ntry:\n    Ctl.set('pid.Nope', 1)\nexcept ValueError as e:\n    print('refused:', e)\n").unwrap();

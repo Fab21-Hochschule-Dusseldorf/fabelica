@@ -1996,18 +1996,21 @@ index f185a6e..4427816 100644
 +  });
 +});
 diff --git a/src/gpio-pin.ts b/src/gpio-pin.ts
-index 8b1a038..6161ccc 100644
+index 8b1a038..8f57583 100644
 --- a/src/gpio-pin.ts
 +++ b/src/gpio-pin.ts
-@@ -108,7 +108,11 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
+@@ -108,7 +108,14 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
    }
  
    get inputValue() {
 -    return applyOverride(this.rawInputValue && this.inputEnable, this.inputOverride);
-+    // (fabelica: a pin driven as an output reads its own level, as the pad's input buffer sees
-+    // it, so MicroPython's Pin.value() of an output says what it drives; else what the outside sets.
-+    // Bank 0's pins only, named by their number: a QSPI pin's output enable is not GPIOn's)
-+    const pad = this.name === String(this.index) && this.outputEnable ? this.outputValue : this.rawInputValue;
++    // (fabelica: a pin driven by software (SIO) as an output reads its own level, as the pad's input
++    // buffer sees it, so MicroPython's Pin.value() of an output says what it drives; else what the
++    // outside sets. Bank 0's pins only, named by their number (a QSPI pin's output enable is not
++    // GPIOn's); a PIO's pin not (the Pico 2 W's WiFi chip answers on its data pin while its output
++    // enable is still set in the emulator, and its read would be its own))
++    const sio = this.name === String(this.index) && this.functionSelect === FUNCTION_SIO;
++    const pad = sio && this.outputEnable ? this.outputValue : this.rawInputValue;
 +    return applyOverride(pad && this.inputEnable, this.inputOverride);
    }
  

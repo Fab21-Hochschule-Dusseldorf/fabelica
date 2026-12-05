@@ -813,16 +813,26 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     stamps[k] = now;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
-                    // (the new chip started while the one before runs: one that does not start leaves it
-                    // going; the new one's port, still the old one's a moment, the bridge waits for; a
-                    // board restarts on another firmware, whose flash it does not take from the old)
-                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep));
+                    // (a program's new chip started while the one before runs: one that does not start
+                    // leaves it going; the new one's port, still the old one's a moment, the bridge
+                    // waits for. A board's chip ends first, its flash saved, which the new one takes
+                    // (a firmware of the same bytes keeps its file system); one that then does not
+                    // start ends the run)
+                    let board = m.script.is_none();
+                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| {
+                        if board {
+                            hear(&mut said, &mut said_n, inst, chip.finish());
+                        }
+                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep)
+                    });
                     *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     match restarted {
                         Ok(new) => {
                             let mut old = std::mem::replace(chip, new);
-                            hear(&mut said, &mut said_n, inst, old.finish());
+                            if !board {
+                                hear(&mut said, &mut said_n, inst, old.finish());
+                            }
                             said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
                         }
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),

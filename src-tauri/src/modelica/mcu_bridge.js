@@ -54,6 +54,8 @@ const SECTOR = 4096;
 const image = FLASH ? Buffer.from(mcu.flash) : null; // (the flash as the firmware left it)
 const fwHash = FLASH ? require('crypto').createHash('sha256').update(require('fs').readFileSync(fw)).digest('hex') : '';
 const MAGIC = 'fabelica flash 1\n';
+let foreign = false; // (a file there that is no flash of fabelica's: not taken, and left as it is)
+let saved = null; // (what was written last: written again only when the flash differs)
 const loadFlash = () => {
   let b;
   try {
@@ -62,7 +64,7 @@ const loadFlash = () => {
     return '';
   }
   const head = b.subarray(0, MAGIC.length + 65).toString('latin1');
-  if (!head.startsWith(MAGIC)) return `${FLASH}: no flash of fabelica's, not taken\n`;
+  if (!head.startsWith(MAGIC)) return (foreign = true), `${FLASH}: no flash of fabelica's, not taken (and left as it is)\n`;
   if (head.slice(MAGIC.length, MAGIC.length + 64) !== fwHash) return `${require('path').basename(FLASH)} is of another firmware: the chip starts with its file system empty (and keeps the new one)\n`;
   let n = 0;
   for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR, n++) {
@@ -73,7 +75,7 @@ const loadFlash = () => {
   return '';
 };
 const saveFlash = () => {
-  if (!FLASH) return;
+  if (!FLASH || foreign) return;
   const parts = [Buffer.from(MAGIC + fwHash + '\n', 'latin1')];
   for (let k = 0; k * SECTOR < mcu.flash.length; k++) {
     const a = mcu.flash.subarray(k * SECTOR, (k + 1) * SECTOR);
@@ -82,15 +84,21 @@ const saveFlash = () => {
     at.writeUInt32LE(k);
     parts.push(at, Buffer.from(a));
   }
+  const all = Buffer.concat(parts);
+  if (saved && all.equals(saved)) return;
   // (written aside and renamed: a run ended while it writes leaves the one before)
   const tmp = `${FLASH}.${process.pid}`;
   try {
-    if (parts.length > 1) require('fs').writeFileSync(tmp, Buffer.concat(parts)), require('fs').renameSync(tmp, FLASH);
+    if (parts.length > 1) require('fs').writeFileSync(tmp, all), require('fs').renameSync(tmp, FLASH);
     else require('fs').rmSync(FLASH, { force: true });
+    saved = all;
   } catch (e) {
     process.stderr.write(`its flash not kept: ${e.message}\n`);
   }
 };
+// (kept as it changes, once a second, between steps: a chip ended without its input closed, the
+// app quit or a watchdog's kill, loses a second of it at most)
+if (FLASH) setInterval(saveFlash, 1000).unref();
 // what the chip says, as its bytes (UTF-8 as a program prints it): collected in `said`, written
 // once a step; at most 64 KB a step, the rest counted (a chip printing without end in a long
 // step holds no memory without end)
@@ -169,8 +177,7 @@ const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === I
 let seen = '';
 let ok = script ? 2 : 0; // (the bytes of "OK" still to drop)
 let eot = false; // (a \x04 just came: a ">" after it is the prompt)
-let connected = 0; // (when the USB host was connected, chip ns; 0: not yet)
-if (script) cdc.onDeviceConnected = () => ((connected = mcu.clock.nanos || 1), send([13, 10]));
+if (script) cdc.onDeviceConnected = () => send([13, 10]);
 cdc.onSerialData = (value, length) => {
   const bytes = value.subarray(0, length);
   if (state === 'run') {
@@ -329,9 +336,6 @@ async function step(line) {
     }
   }
   if (vnet) vnet.tick();
-  // (no prompt 100 ms after the port came up: a main.py of its flash runs; Ctrl-C, as mpremote run
-  // sends, until the prompt comes)
-  if (state === 'boot' && connected && mcu.clock.nanos - connected > 1e8) (connected = mcu.clock.nanos), send([3]);
   if (!ran && mcu.clock.nanos > 2e9) {
     ran = true; // (said once)
     said.push(...Buffer.from(`no MicroPython prompt after 2 s: ${script} has not run (is ${fw} MicroPython for the Pico 2, RPI_PICO2 or RPI_PICO2_W?)\n`));

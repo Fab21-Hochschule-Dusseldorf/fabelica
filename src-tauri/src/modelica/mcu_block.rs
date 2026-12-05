@@ -214,7 +214,8 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
         "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
         "program": m.script.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
-        "port": m.port,
+        // (as written, one out of range too: kept by a change of another key, its error said)
+        "port": raw.get("port").cloned().unwrap_or(serde_json::Value::Null),
         "in": pins("in"),
         "out": pins("out"),
         "error": m.error,

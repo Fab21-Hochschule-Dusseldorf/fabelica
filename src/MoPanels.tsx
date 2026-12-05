@@ -535,7 +535,7 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
 const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
 
 /** An MCU block's settings (its class's `.mcu.json`): */
-type McuConfig = { board: string; firmware: string; program: string; network: string; port: number | null; in: string[]; out: string[]; error: string | null };
+type McuConfig = { board: string; firmware: string; program: string; network: string; port: number | string | null; in: string[]; out: string[]; error: string | null };
 const BOARDS = ["Pico 2", "Pico 2 W"];
 /** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
 let mcuWrites: Promise<unknown> = Promise.resolve();
@@ -627,8 +627,8 @@ function McuSettings({ cls }: { cls: string }) {
           <option value="nat">NAT to this computer</option>
         </select>
       </Row>
-      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: mpremote connect rfc2217://localhost:2217 repl (none: 2217 or the next free one, in the log)">
-        <Field label="USB port" value={cfg.port == null ? "" : String(cfg.port)} placeholder="2217, or the next free" onDone={(v) => save({ port: /^\d+$/.test(v.trim()) ? Number(v.trim()) : null })} />
+      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: mpremote connect rfc2217://localhost:2217 repl (none: a board's at 2217 or the next free one, in the log; a program's not served)">
+        <Field label="USB port" value={cfg.port == null ? "" : String(cfg.port)} placeholder="2217, or the next free" onDone={(v) => save({ port: v.trim() === "" ? null : /^\d+$/.test(v.trim()) ? Number(v.trim()) : v.trim() })} />
       </Row>
       <Row label="Input pins" hint="its pins the model sets, GP0 to GP29: GP26 to GP28 ADC, the others digital">
         <Field label="Input pins" value={cfg.in.join(", ")} placeholder="GP26, GP14" onDone={(v) => save({ in: pins(v) })} />

@@ -98,7 +98,7 @@ fabelica brings no compiler: it builds the module with the computer's own.
 - **Python 3 with pyelftools and ar** (`pip install pyelftools ar`), which MicroPython's linker `mpy_ld.py` runs on. Without `ar`, a model whose code calls the C library's mathematics (`sin`, `exp`) is not linked.
 - **MicroPython's source**, of which the build takes the headers and the linker: fabelica downloads it at the first build, once, 10 MB from GitHub, checked against its SHA-256.
 
-Without a compiler, the export writes the sources and says why the module is not built. `Model.mk` beside them builds it elsewhere: `make -f Model.mk MPY_DIR=<MicroPython's source at v1.29.0>`.
+Without a compiler, the export writes the sources and says why the module is not built. `Model.mk` beside them builds it elsewhere: `make -f Model.mk MPY_DIR=<MicroPython's source at v1.29.0>`, its path without a space (make takes none).
 
 Copy `Model.mpy` onto the Pico beside the program (`mpremote cp Model.mpy :`), or into the folder of an [MCU block](microcontroller.md)'s program, which copies it onto the emulated chip. In the program:
 

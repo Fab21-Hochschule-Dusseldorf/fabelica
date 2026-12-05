@@ -428,7 +428,10 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     // (Cortex-M4 code with its single-precision FPU, which the M33 runs, mpy_ld's armv7emsp; its
     // floats passed in the integer registers, as pico-sdk builds MicroPython: softfp)
     let arch = ["-mthumb", "-mcpu=cortex-m4", "-mfpu=fpv4-sp-d16", "-mfloat-abi=softfp"];
-    let build = "build-mpy";
+    // (a folder of this build's own: two at once into one folder, of two models, keep theirs)
+    static BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let build = format!("build-mpy-{name}-{}-{}", std::process::id(), BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let build = build.as_str();
     std::fs::create_dir_all(out.join(build)).map_err(|e| e.to_string())?;
     let config = format!("{build}/{name}.config.h");
     let sources = [format!("{name}_mpy.c"), format!("{name}.c"), "rumoca_galec_kernels.c".to_string()];
@@ -715,6 +718,9 @@ ARCH = armv7emsp
 # armv7emsp alone would pass them in the FPU's; what rumoca's code warns of is not an error)
 CFLAGS_EXTRA = -mfloat-abi=softfp -Wno-error
 include $(MPY_DIR)/py/dynruntime.mk
+# (dynruntime.mk's objects depend on a file named Makefile, which this is not: one there, or none;
+# after its include, not the first target)
+Makefile: ;
 # (libgcc and libm of that ABI, for the Cortex-M33: LINK_RUNTIME would ask the compiler with both
 # -mfloat-abi and get its default ones, of the Arm instruction set)
 RUNTIME = -mthumb -mcpu=cortex-m33 -mfloat-abi=softfp
