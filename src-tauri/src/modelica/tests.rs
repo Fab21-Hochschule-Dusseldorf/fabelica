@@ -2135,6 +2135,7 @@ fn two_blocks_of_one_board_class_share_no_port() {
     let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
     let served = |i: &str| log.iter().find_map(|l| l.strip_prefix(&format!("{i}: USB serial on rfc2217://localhost:"))?.split(' ').next()?.parse::<u16>().ok());
     assert!(served("a") == Some(port) && served("b").is_none() && !log.iter().any(|l| l.contains("not served")), "{log:?}");
+    assert!(log.iter().any(|l| l.starts_with("b: another chip of its class holds its flash")), "{log:?}");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -2188,6 +2189,59 @@ fn a_terminal_s_ctrl_c_leaves_a_program_for_the_repl() {
     until(&mut sock, b"KeyboardInterrupt");
     sock.write_all(b"\r\nprint(6*7)\r\n").unwrap();
     until(&mut sock, b"42\r\n");
+    drop(sock);
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// mpremote's run, cp and exec on a running program's USB serial: its Ctrl-C and Ctrl-A in one
+/// write, sent before the program's end is seen, then its soft reset and its code in the raw REPL;
+/// no Ctrl-B put before them (it threw mpremote out of the raw REPL). Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn mpremote_s_raw_repl_reaches_a_running_program() {
+    use std::io::{Read, Write};
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("mpremote_s_raw_repl_reaches_a_running_program: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-rawrepl-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("loop.py"), "import time\nprint('looping')\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "loop.py", "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Loop\n  Py c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Loop;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    while !log.iter().any(|l| l == "c: looping") {
+        let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not running: {e} {log:?}"));
+        log.extend(t.log);
+    }
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    let mut got: Vec<u8> = vec![];
+    let mut until = |sock: &mut std::net::TcpStream, want: &[u8]| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !got.windows(want.len()).any(|w| w == want) {
+            assert!(std::time::Instant::now() < end, "{:?} not in {:?}", String::from_utf8_lossy(want), String::from_utf8_lossy(&got));
+            let mut b = [0u8; 512];
+            if let Ok(n) = sock.read(&mut b) {
+                got.extend(&b[..n]);
+            }
+        }
+        got.clear();
+    };
+    sock.write_all(&[255, 251, 44, 255, 253, 44, 255, 251, 0, 255, 253, 0, 255, 251, 3, 255, 253, 3]).unwrap();
+    sock.write_all(b"\r\x03\r\x01").unwrap();
+    until(&mut sock, b"raw REPL; CTRL-B to exit\r\n>");
+    sock.write_all(b"\x04").unwrap();
+    until(&mut sock, b"soft reboot");
+    until(&mut sock, b"raw REPL; CTRL-B to exit\r\n>");
+    sock.write_all(b"print(6*7)\x04").unwrap();
+    until(&mut sock, b"OK42\r\n\x04\x04>");
     drop(sock);
     stop_run(st.id);
     while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}

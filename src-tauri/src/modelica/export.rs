@@ -415,9 +415,13 @@ pub fn arm_compiler(configured: Option<&std::path::Path>) -> Result<std::path::P
 /// Python 3 that has pyelftools (and ar, to take what the code needs of libm and libgcc). Built
 /// softfp, as the Pico 2's MicroPython is; why it was not built, the error.
 pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path::Path>, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
-    // (an earlier export's module goes, older than the C beside it: none rather than that one)
-    _ = std::fs::remove_file(out.join(format!("{name}.mpy")));
-    let gcc = arm_compiler(compiler)?;
+    // (an earlier export's module goes where this one is not built, older than the C beside it: none
+    // rather than that one; built, it is replaced at once, an MCU block running it seeing none gone)
+    let gone = |e: String| {
+        _ = std::fs::remove_file(out.join(format!("{name}.mpy")));
+        e
+    };
+    let gcc = arm_compiler(compiler).map_err(gone)?;
     let has = |py: &std::path::Path, m: &str| crate::git::command(&py.to_string_lossy()).args(["-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success());
     // (Homebrew's first, then the PATH's; on a Mac Apple's /usr/bin/python3 only with its developer
     // tools there: else running it pops up their installation, as git would)
@@ -425,9 +429,9 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     let path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     let pythons = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from).into_iter().chain(path).filter(|d| apple || d != std::path::Path::new("/usr/bin"))
         .flat_map(|d| ["python3", "python", "python3.exe", "python.exe"].map(|n| d.join(n))).filter(|p| p.is_file());
-    let py = pythons.into_iter().find(|p| has(p, "elftools")).ok_or("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar")?;
+    let py = pythons.into_iter().find(|p| has(p, "elftools")).ok_or_else(|| gone("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar".into()))?;
     let py = py.as_path();
-    let src = micropython_source(downloading)?;
+    let src = micropython_source(downloading).map_err(gone)?;
     let ld = src.join("tools/mpy_ld.py");
     let run = |what: &str, c: &mut std::process::Command| -> Result<(), String> {
         let o = c.current_dir(out).output().map_err(|e| format!("{what}: {e}"))?;
@@ -460,11 +464,13 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
         // (libgcc and libm of that ABI, for what the code calls of them: through ar, if Python has it)
         let lib = |q: &str| crate::git::command(&gcc.to_string_lossy()).args(arch).arg(q).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|p| std::path::Path::new(p).is_file());
         let libs: Vec<String> = if has(py, "ar") { ["--print-libgcc-file-name", "--print-file-name=libm.a"].iter().filter_map(|q| lib(q)).map(|p| format!("-l{p}")).collect() } else { vec![] };
-        let mpy = format!("{name}.mpy");
+        let mpy = format!("{build}/{name}.mpy");
         run("mpy_ld.py", crate::git::command(&py.to_string_lossy()).arg(&ld).args(["--arch", "armv7emsp", "--qstrs", &config]).args(&libs).args(["-o", &mpy]).args(&objects))
             .map_err(|e| if libs.is_empty() { format!("{e}\n(what libm or libgcc gives: pip install ar)") } else { e })?;
-        Ok(out.join(mpy))
+        std::fs::rename(out.join(&mpy), out.join(format!("{name}.mpy"))).map_err(|e| format!("{name}.mpy: {e}"))?;
+        Ok(out.join(format!("{name}.mpy")))
     })();
+    let built = built.map_err(gone);
     _ = std::fs::remove_dir_all(out.join(build));
     // (mpy_ld's cache of the libraries' objects, made where it ran: not the user's)
     _ = std::fs::remove_dir_all(out.join(".mpy_ld_cache-armv7emsp"));

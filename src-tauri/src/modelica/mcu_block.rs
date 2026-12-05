@@ -608,6 +608,11 @@ impl McuStepper {
         self.said()
     }
 
+    /// A line of the run's for its log, among what the chip says.
+    pub(super) fn tell(&self, line: String) {
+        self.said.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+    }
+
     /// What the chip and its emulator said since the last call, line by line.
     pub(super) fn said(&mut self) -> Vec<String> {
         let mut said = std::mem::take(&mut *self.said.lock().unwrap_or_else(|e| e.into_inner()));

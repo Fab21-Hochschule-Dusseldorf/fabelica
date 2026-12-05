@@ -568,7 +568,12 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
                 let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| held.push(k)).is_some();
-                chips.push((inst, b, McuStepper::start(inst, m, fw, node, id, t0, keep)?));
+                let chip = McuStepper::start(inst, m, fw, node, id, t0, keep)?;
+                // (a board's or a port's chip without them: said, another of its class holds them)
+                if !preview && !keep && (m.script.is_none() || m.port.is_some()) {
+                    chip.tell("another chip of its class holds its flash and its USB port: this one starts with an empty file system and serves none".into());
+                }
+                chips.push((inst, b, chip));
                 Ok::<(), String>(())
             });
             *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -838,8 +843,13 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                             }
                             said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
                         }
+                        // (a board's chip, ended before: the run ends, said why)
+                        Err(e) if board => error = Some(format!("MCU block {inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
                         Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
                     }
+                }
+                if error.is_some() {
+                    break;
                 }
             }
             let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());

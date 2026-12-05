@@ -56,6 +56,7 @@ const fwHash = FLASH ? require('crypto').createHash('sha256').update(require('fs
 const MAGIC = 'fabelica flash 1\n';
 let foreign = false; // (a file there that is no flash of fabelica's: not taken, and left as it is)
 let saved = null; // (what was written last: written again only when the flash differs)
+let saveFailed = false;
 const loadFlash = () => {
   // (what a chip killed while it wrote its flash left there, `<Class>.flash.<pid>`, its process gone)
   const fs = require('fs'), path = require('path'), base = path.basename(FLASH);
@@ -116,7 +117,9 @@ const saveFlash = () => {
     else require('fs').rmSync(FLASH, { force: true });
     saved = all;
   } catch (e) {
-    process.stderr.write(`its flash not kept: ${e.message}\n`);
+    // (said once: a folder it cannot write is tried again each second, unsaid)
+    if (!saveFailed) process.stderr.write(`its flash not kept: ${e.message}\n`);
+    saveFailed = true;
   }
 };
 // (kept as it changes, once a second, between steps: a chip ended without its input closed, the
@@ -265,20 +268,30 @@ outs.forEach((p, k) =>
 // serial port's client asks for (pyserial's, mpremote's: binary, suppress go ahead, echo, COM port)
 // and answers each COM port setting as taken (its code + 100, its value); one terminal at a time.
 // The terminal's bytes go to the chip once its program runs; at its first byte after its program's
-// raw REPL run, Ctrl-B first: the friendly REPL, as after a board's boot.
+// raw REPL run, Ctrl-B first: the friendly REPL, as after a board's boot. Not for a client that
+// enters the raw REPL itself (Ctrl-A: mpremote's run, cp, exec, its Ctrl-C and Ctrl-A in one write,
+// sent before the program's end was seen): a Ctrl-B would throw it out of it.
 const serve = () => {
   const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
   const known = new Set([0, 1, 3, COM_PORT]);
   const asked = Number(process.env.FABELICA_MCU_PORT) || 0;
   let port = asked || 2217, tries = 0;
+  let raw = false; // (this client entered the raw REPL itself)
   const toChip = (data) => {
+    if (data.includes(1)) raw = true;
     if (state !== 'run') return void early.push(...data);
-    if (script && ended) (ended = false), send([2]); // (out of the raw REPL)
+    if (script && ended && !raw) (ended = false), send([2]); // (out of the raw REPL)
     send(early.splice(0).concat(data));
   };
-  const server = require('net').createServer((sock) => {
-    if (client) return void sock.end(); // (the port is taken, as a serial port's would be)
+  // (the port is taken, as a serial port's would be; the one before waited for a second first, as
+  // its close may not be heard yet: mpremote's next command comes right after the last one's)
+  const take = (sock, tries) => {
+    if (client && !client.destroyed && !client.readableEnded) {
+      if (tries > 0) return void setTimeout(() => take(sock, tries - 1), 100);
+      return void sock.end();
+    }
     client = sock;
+    raw = false;
     sock.setNoDelay(true);
     const told = new Set();
     const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
@@ -309,9 +322,11 @@ const serve = () => {
       }
       if (data.length) toChip(data);
     });
-    sock.on('close', () => client === sock && (client = null));
+    // (gone: what it typed before the program ran not sent to it)
+    sock.on('close', () => client === sock && ((client = null), (early = [])));
     sock.on('error', () => {});
-  });
+  };
+  const server = require('net').createServer((sock) => take(sock, 10));
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen(++port, '127.0.0.1');
     // (its own port held a moment more by the chip before it, one restarted or a run just ended: tried for 5 s)
