@@ -104,10 +104,14 @@ const loadFlash = () => {
     try {
       for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-') && f !== path.basename(mine)) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
       fs.renameSync(FLASH, aside);
-      said = `${base} is of another firmware: kept as ${path.basename(aside)}`;
-      b = read();
     } catch {
       return (foreign = true), `${base} is of another firmware: the chip starts with its file system empty, and the file is left as it is\n`;
+    }
+    said = `${base} is of another firmware: kept as ${path.basename(aside)}`;
+    try {
+      b = read();
+    } catch (e) {
+      b = e; // (this firmware's not taken back: kept aside as it is, the chip empty)
     }
     if (b instanceof Error || !b) return `${said}; the chip starts with its file system empty\n`;
     said += `; this firmware's, kept before, taken back\n`;
@@ -119,8 +123,9 @@ const loadFlash = () => {
   mcu.invalidateDecodeCache();
   return said;
 };
-const saveFlash = () => {
-  if (!FLASH || foreign) return;
+let retryAt = 0; // (after a save that failed: the next not before then, but for the last)
+const saveFlash = (last) => {
+  if (!FLASH || foreign || (!last && Date.now() < retryAt)) return;
   const parts = [Buffer.from(MAGIC + fwHash + '\n', 'latin1')];
   for (let k = 0; k * SECTOR < mcu.flash.length; k++) {
     const a = mcu.flash.subarray(k * SECTOR, (k + 1) * SECTOR);
@@ -138,14 +143,19 @@ const saveFlash = () => {
     else require('fs').rmSync(FLASH, { force: true });
     saved = all;
   } catch (e) {
-    // (said once: a folder it cannot write is tried again each second, unsaid)
+    // (said once; its temporary file gone; tried again in half a minute, unsaid, and at the end: a
+    // sync or a scanner holding the file has no file of MBs written each second beside it)
     if (!saveFailed) process.stderr.write(`its flash not kept: ${e.message}\n`);
     saveFailed = true;
+    retryAt = Date.now() + 30000;
+    try {
+      require('fs').rmSync(tmp, { force: true });
+    } catch {}
   }
 };
 // (kept as it changes, once a second, between steps: a chip ended without its input closed, the
 // app quit or a watchdog's kill, loses a second of it at most)
-if (FLASH) setInterval(saveFlash, 1000).unref();
+if (FLASH) setInterval(() => saveFlash(false), 1000).unref();
 // what the chip says, as its bytes (UTF-8 as a program prints it): collected in `said`, written
 // once a step; at most 64 KB a step, the rest counted (a chip printing without end in a long
 // step holds no memory without end)
@@ -323,10 +333,13 @@ const serve = () => {
     const told = new Set();
     const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
     let st = 0, verb = 0, sb = [], opened = false;
+    // (one that says nothing, a port scanner's, an idle nc: closed after 2 s, the chip's prints back in the log)
+    sock.setTimeout(2000, () => opened || sock.destroy());
     sock.on('data', (buf) => {
       // (a serial port's client opens with its telnet options, IAC first: one that does not, a web
       // page's request sent to the port, is closed, nothing of it reaching the chip)
       if (!opened && buf[0] !== IAC) return void sock.destroy();
+      if (!opened) sock.setTimeout(0);
       opened = true;
       const data = [];
       for (const b of buf) {
@@ -372,7 +385,7 @@ require('readline')
   // (one step after the other, each to its end, whenever the lines come; its input closed:
   // fabelica's run is over, and once its last step is done, what the chip said goes out and the
   // process ends, its network's sockets with it)
-  .on('close', () => steps.then(() => (saveFlash(), flush(() => process.exit(0)))))
+  .on('close', () => steps.then(() => (saveFlash(true), flush(() => process.exit(0)))))
   .on('line', (line) => (steps = steps.then(() => step(line))));
 let steps = Promise.resolve();
 async function step(line) {

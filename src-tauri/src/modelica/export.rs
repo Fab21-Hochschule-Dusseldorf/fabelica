@@ -439,8 +439,10 @@ pub fn build_mpy(out: &std::path::Path, name: &str, compiler: Option<&std::path:
     // tools there: else running it pops up their installation, as git would)
     let apple = !cfg!(target_os = "macos") || crate::git::command("/usr/bin/xcode-select").arg("-p").output().is_ok_and(|o| o.status.success());
     let path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    let pythons = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from).into_iter().chain(path).filter(|d| apple || d != std::path::Path::new("/usr/bin"))
-        .flat_map(|d| ["python3", "python", "python3.exe", "python.exe"].map(|n| d.join(n))).filter(|p| p.is_file());
+    // (FABELICA_PYTHON first, one named; Windows' launcher py.exe too, a Python not on the PATH)
+    let named = std::env::var_os("FABELICA_PYTHON").map(std::path::PathBuf::from);
+    let pythons = named.into_iter().chain(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from).into_iter().chain(path).filter(|d| apple || d != std::path::Path::new("/usr/bin"))
+        .flat_map(|d| ["python3", "python", "python3.exe", "python.exe", "py.exe"].map(|n| d.join(n)))).filter(|p| p.is_file());
     let py = pythons.into_iter().find(|p| has(p, "elftools")).ok_or_else(|| gone("no Python 3 with pyelftools, which MicroPython's linker needs: pip install pyelftools ar".into()))?;
     let py = py.as_path();
     let src = micropython_source(downloading).map_err(gone)?;
@@ -756,11 +758,11 @@ include $(MPY_DIR)/py/dynruntime.mk
 # (dynruntime.mk's objects depend on a file named Makefile, which this is not: one there, or none;
 # after its include, not the first target)
 Makefile: ;
-# (libgcc and libm of that ABI, for the Cortex-M33: LINK_RUNTIME would ask the compiler with both
-# -mfloat-abi and get its default ones, of the Arm instruction set)
-RUNTIME = -mthumb -mcpu=cortex-m33 -mfloat-abi=softfp
-MPY_LD_FLAGS += -l$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-libgcc-file-name))
-MPY_LD_FLAGS += -l$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-file-name=libm.a))
+# (libgcc and libm of that ABI, as fabelica's own build takes them: LINK_RUNTIME would ask the
+# compiler with both -mfloat-abi and get its default ones, of the Arm instruction set; none found, none)
+RUNTIME = -mthumb -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=softfp
+MPY_LD_FLAGS += $(addprefix -l,$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-libgcc-file-name)))
+MPY_LD_FLAGS += $(addprefix -l,$(realpath $(shell $(CROSS)gcc $(RUNTIME) --print-file-name=libm.a)))
 "#);
     Ok((wrapper, make))
 }

@@ -155,7 +155,8 @@ function moDraw(it: Drawing, sel: boolean) {
 /** A value's number and its unit, a right-aligned text and a left-aligned one beside it on one line
  *  (the library's live values, ISA-101's colors for each, #24): one text of two colors, centered where
  *  they meet, so that a part drawn mirrored or turned keeps them in their order. */
-function pairTexts(ms: MoShape[]): MoShape[] {
+function pairTexts(ms: MoShape[], isa?: boolean): MoShape[] {
+  if (!isa) return ms; // (the library's icons only: another's texts as they are)
   const out: MoShape[] = [];
   for (let i = 0; i < ms.length; i++) {
     const a = ms[i], b = ms[i + 1];
@@ -538,7 +539,7 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
           {/* (mirrored or half turned with texts of its own: drawn itself, its texts turned back) */}
           {def && (hide?.size || shapes || sized || condMo.length || def.pins.some((p) => p.dim) || (/^(M0|R180|M180)$/.test(it.rot) && def.mo?.some((m) => m.k === "text" && !m.text?.includes("%")))) && def.mo ? (
             <g transform={matrix(it.rot, it.x, it.y, scaleOf(it))} strokeLinecap="round" strokeLinejoin="round" style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties}>
-              {pairTexts([...(shapes ?? def.mo), ...condMo]).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
+              {pairTexts([...(shapes ?? def.mo), ...condMo], def.isa).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
                 [...def.pins, ...(def.cond_pins ?? [])].some((p) => p.dim && p.name === m.pin)
                   ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m), def.isa)}</g>)
                   : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain, def.isa)}</g>] : [moEl(m, i, it.rot, undefined, def.isa)]))(pinOf(def, m.pin))

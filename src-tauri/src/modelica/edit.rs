@@ -439,7 +439,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
                     None => class,
                 };
                 let last = ty.rsplit('.').next().unwrap_or(&ty).to_string();
-                let conn = last.ends_with("Input") || last.ends_with("Output");
+                let conn = super::prepare::signal_class(&last);
                 // (a variable: of a type of Real's, Integer's or Boolean's, `Modelica.Units.SI.Height`, each base looked up)
                 let mut base = ty.clone();
                 for _ in 0..8 {
