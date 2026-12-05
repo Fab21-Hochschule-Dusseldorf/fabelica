@@ -850,8 +850,9 @@ async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec
     blocking(move || {
         let (d, libs) = (dir.as_deref().map(std::path::Path::new), lib_dirs(libraries));
         // (a compiler named relative to a folder: the diagram's, as the command line's to where it started)
+        // (`bin` too, where the diagram's folder has one; else a bare name is a program's on the PATH)
         let compiler = compiler.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).map(|c| match d {
-            Some(d) if !c.starts_with('~') && c.contains(['/', '\\']) && std::path::Path::new(&c).is_relative() => d.join(&c),
+            Some(d) if !c.starts_with('~') && std::path::Path::new(&c).is_relative() && (c.contains(['/', '\\']) || d.join(&c).exists()) => d.join(&c),
             _ => std::path::PathBuf::from(c),
         });
         let (files, built) = export_and_build(&text, d, &libs, target, cycle, std::path::Path::new(&out), compiler.as_deref())?;

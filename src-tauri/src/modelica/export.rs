@@ -255,7 +255,9 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 let code = f.path.ends_with(".c") || f.path.ends_with(".h");
                 (f.path, if code { format!("/* {}\n\n   {} */\n\n{}", crate::st::NO_WARRANTY, crate::st::FREE_TO_USE, f.content) } else { f.content })
             }).collect();
-            files.push((format!("{name}.cmake"), cmake(&name, cycle)));
+            // (the C's names by the header's struct, rumoca's for the block: not always the model's)
+            let tag = files.iter().find(|(p, _)| *p == format!("{name}.h")).and_then(|(_, h)| h.lines().find_map(|l| Some(l.trim().strip_prefix("typedef struct ")?.strip_suffix("StateTag {")?.to_string()))).unwrap_or_else(|| name.clone());
+            files.push((format!("{name}.cmake"), cmake(&name, &tag, cycle)));
             if target == CodeTarget::Mpy {
                 let header = files.iter().find(|(p, _)| *p == format!("{name}.h")).map(|(_, c)| c.clone()).ok_or("rumoca wrote no header")?;
                 let (wrapper, make) = natmod(&header, &name, cycle)?;
@@ -297,7 +299,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
 /// A CMake file that makes the exported C (the model `name`'s, run every `cycle` seconds) a library
 /// of a C application's, a pico-sdk project's: `include` and `target_link_libraries`. Named after
 /// the model, not CMakeLists.txt: an export into a project's folder replaces none of its own.
-fn cmake(name: &str, cycle: f64) -> String {
+fn cmake(name: &str, tag: &str, cycle: f64) -> String {
     format!(r#"# {name}'s C as a library of a C application, of a pico-sdk project's say. In its CMakeLists.txt:
 #
 #   include(<this folder>/{name}.cmake)
@@ -306,9 +308,9 @@ fn cmake(name: &str, cycle: f64) -> String {
 # and in its program, every {cyc} s:
 #
 #   #include "{name}.h"
-#   static {name}State s;
-#   {name}_startup(&s);                   /* once */
-#   s.<input> = ...; {name}_dostep(&s);   /* every cycle, then its outputs s.<output> */
+#   static {tag}State s;
+#   {tag}_startup(&s);                   /* once */
+#   s.<input> = ...; {tag}_dostep(&s);   /* every cycle, then its outputs s.<output> */
 # (the library {name}_lib: an application of the model's name, {name}, keeps its own)
 add_library({name}_lib STATIC ${{CMAKE_CURRENT_LIST_DIR}}/{name}.c ${{CMAKE_CURRENT_LIST_DIR}}/rumoca_galec_kernels.c)
 target_include_directories({name}_lib PUBLIC ${{CMAKE_CURRENT_LIST_DIR}})
@@ -362,6 +364,11 @@ fn micropython_source(downloading: &dyn Fn()) -> Result<std::path::PathBuf, Stri
         }
         Ok(())
     })();
+    // (unpacked by another fabelica meanwhile, its archive gone before this one opened it: there)
+    if unpacked.is_err() && dir.join("tools/mpy_ld.py").is_file() {
+        _ = std::fs::remove_dir_all(&part);
+        return Ok(dir);
+    }
     let done = unpacked.and_then(|()| match std::fs::rename(&part, &dir) {
         Err(_) if dir.join("tools/mpy_ld.py").is_file() => Ok(()), // (another export's meanwhile)
         // (one there without its linker, cut short or cleaned up: replaced)

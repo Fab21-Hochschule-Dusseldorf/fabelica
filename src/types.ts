@@ -23,6 +23,8 @@ export type Shape = Exclude<Item, { t: "raw" }>;
 
 export interface SymbolDef {
   name: string;
+  /** a class of the Fabelica library's: its icon's colors the ISA-101 palette's roles (#24) */
+  isa?: boolean;
   prefix: string;
   value: string;
   spice_line: string;

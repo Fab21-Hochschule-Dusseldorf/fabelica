@@ -1565,7 +1565,7 @@ impl MoLib {
         let q = self.resolve(scope, name)?;
         let c = self.find(&q)?;
         let desc = c.description.iter().map(|t| t.text.trim_matches('"').to_string()).collect::<Vec<_>>().join(" ");
-        let mut d = SymbolDef { name: crate::schematic::sym_key(name), desc, ..Default::default() };
+        let mut d = SymbolDef { name: crate::schematic::sym_key(name), desc, isa: q.starts_with("Fabelica."), ..Default::default() };
         // (the name and prefixes a component of it is placed with, as the class says: MLS 18.2)
         let own = parse_value(&format!("annotation({})", c.annotation.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", ")));
         let text = |k: &str| match own.get(k) { Some(V::Str(s)) => s.clone(), _ => String::new() };

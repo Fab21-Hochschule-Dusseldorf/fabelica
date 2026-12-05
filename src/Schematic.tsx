@@ -127,15 +127,16 @@ const drawEl = (it: Extract<Item, { t: "draw" }>) => (
 );
 
 /** White fills as the theme's paper (an icon's white body stays a body in the dark); a domain's color
- *  as the domain's, a color of the library's palette (ISA-101, #24) as its role's, in either theme. */
-const rgb = (c?: number[]) => {
+ *  as the domain's, a color of the library's palette (ISA-101, #24) as its role's, in either theme:
+ *  in the Fabelica library's icons only (`isa`), the MSL's greys are not the palette's. */
+const rgb = (c?: number[], isa?: boolean) => {
   if (!c) return "none";
   if (c[0] + c[1] + c[2] > 3 * 245) return "var(--sch-paper)";
-  const hex = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`, d = domainOfColor.get(hex), r = roleOfColor.get(hex);
+  const hex = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`, d = domainOfColor.get(hex), r = isa ? roleOfColor.get(hex) : undefined;
   return d ? `var(--dom-${d}, rgb(${c.join(",")}))` : r ? `var(${roleVar(r)}, rgb(${c.join(",")}))` : `rgb(${c.join(",")})`;
 };
 /** Near-black lines in the theme's color (Modelica icons are drawn for white paper). */
-const ink = (c?: number[]) => (c && c[0] + c[1] + c[2] < 3 * 80 ? "currentColor" : rgb(c));
+const ink = (c?: number[], isa?: boolean) => (c && c[0] + c[1] + c[2] < 3 * 80 ? "currentColor" : rgb(c, isa));
 const pts = (p: number[]) => pairs(p).map((q) => q.join(",")).join(" ");
 
 /** A graphic of the icon being edited: in its own colors, where it is now (selected: its outline
@@ -158,7 +159,7 @@ function pairTexts(ms: MoShape[]): MoShape[] {
   const out: MoShape[] = [];
   for (let i = 0; i < ms.length; i++) {
     const a = ms[i], b = ms[i + 1];
-    if (a.k === "text" && b?.k === "text" && !a.off && !b.off && a.align === "right" && b.align === "left" && a.p[1] === b.p[1] && a.p[3] === b.p[3] && !a.dyn?.some(([k]) => k === "extent")) {
+    if (a.k === "text" && b?.k === "text" && !a.off && !b.off && !/%(%|\{|[A-Za-z_])/.test((a.text ?? "") + (b.text ?? "")) && a.align === "right" && b.align === "left" && a.p[1] === b.p[1] && a.p[3] === b.p[3] && !a.dyn?.some(([k]) => k === "extent")) {
       const at = (Math.max(a.p[0], a.p[2]) + Math.min(b.p[0], b.p[2])) / 2;
       // (its unit drawn with its number only: in the design, the number not worked out, no lone "%")
       out.push({ ...a, p: [Math.min(a.p[0], a.p[2]), a.p[1], Math.max(b.p[0], b.p[2]), a.p[3]], align: undefined, unit: { text: b.text ?? "", stroke: b.stroke, at } });
@@ -168,11 +169,11 @@ function pairTexts(ms: MoShape[]): MoShape[] {
   return out;
 }
 
-function moEl(m: MoShape, key: number | string, upright?: string, dom?: string) {
+function moEl(m: MoShape, key: number | string, upright?: string, dom?: string, isa?: boolean) {
   const tint = (v: string) => (dom && v.startsWith("rgb(") ? `var(--dom-${dom}, ${v})` : v);
   // (its thickness as drawn: with the zoom --k and the part's size --s, as a drawing's; never under a
   // pixel, so that it shows when zoomed far out)
-  const s = { stroke: tint(ink(m.stroke)), style: { strokeWidth: `max(1px, calc(${m.w}px * var(--k, 1) * var(--s, 1)))` }, strokeDasharray: m.dash ? "5 4" : undefined, vectorEffect: "non-scaling-stroke", fill: tint(rgb(m.fill)) } as const;
+  const s = { stroke: tint(ink(m.stroke, isa)), style: { strokeWidth: `max(1px, calc(${m.w}px * var(--k, 1) * var(--s, 1)))` }, strokeDasharray: m.dash ? "5 4" : undefined, vectorEffect: "non-scaling-stroke", fill: tint(rgb(m.fill, isa)) } as const;
   const [x1, y1, x2, y2] = m.p;
   switch (m.k) {
     case "line": return <polyline key={key} points={pts(m.p)} {...s} fill="none" />;
@@ -189,7 +190,7 @@ function moEl(m: MoShape, key: number | string, upright?: string, dom?: string) 
       const flip = upright === "M0" || upright === "R180", lo = Math.min(x1, x2), hi = Math.max(x1, x2);
       const cy = (y1 + y2) / 2, cx = m.unit ? m.unit.at : m.align === "left" ? (flip ? hi : lo) : m.align === "right" ? (flip ? lo : hi) : (x1 + x2) / 2;
       const back = upright === "M0" ? "scale(-1 1)" : upright === "R180" ? "rotate(180)" : upright === "M180" ? "scale(1 -1)" : "";
-      return <text key={key} x={cx} y={cy} transform={back ? `translate(${cx} ${cy}) ${back} translate(${-cx} ${-cy})` : undefined} textAnchor={m.unit || !m.align ? "middle" : m.align === "left" ? "start" : "end"} dominantBaseline="central" fill={ink(m.stroke)} stroke="none" style={{ fontSize: `clamp(${fs}px, calc(9px / (var(--k, 1) * var(--s, 1))), ${fs * 2.5}px)` }}>{m.text}{m.unit?.text && m.text ? <tspan fill={ink(m.unit.stroke)} dominantBaseline="central">{` ${m.unit.text}`}</tspan> : null}</text>;
+      return <text key={key} x={cx} y={cy} transform={back ? `translate(${cx} ${cy}) ${back} translate(${-cx} ${-cy})` : undefined} textAnchor={m.unit || !m.align ? "middle" : m.align === "left" ? "start" : "end"} dominantBaseline="central" fill={ink(m.stroke, isa)} stroke="none" style={{ fontSize: `clamp(${fs}px, calc(9px / (var(--k, 1) * var(--s, 1))), ${fs * 2.5}px)` }}>{m.text}{m.unit?.text && m.text ? <tspan fill={ink(m.unit.stroke, isa)} dominantBaseline="central">{` ${m.unit.text}`}</tspan> : null}</text>;
     }
   }
 }
@@ -290,7 +291,7 @@ const domOf = (def: SymbolDef, m: MoShape) => pinOf(def, m.pin)?.domain;
 /** (a symbol's texts are drawn by each part, upright: see SymTexts) */
 function SymbolGraphics({ def }: { def: SymbolDef }) {
   // (a part with a vector connector is drawn by itself, never by its <use>: see ItemView)
-  if (def.mo?.length) return <g id={`sym-${def.name}`} strokeLinecap="round" strokeLinejoin="round">{def.mo.filter((m) => !m.text?.includes("%") && !m.off).map((m, k) => moEl(m, k, undefined, domOf(def, m)))}</g>;
+  if (def.mo?.length) return <g id={`sym-${def.name}`} strokeLinecap="round" strokeLinejoin="round">{def.mo.filter((m) => !m.text?.includes("%") && !m.off).map((m, k) => moEl(m, k, undefined, domOf(def, m), def.isa))}</g>;
   return (
     <g id={`sym-${def.name}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
       {def.shapes.map(([k, p], i) => shapeEl(k, p, i))}
@@ -312,7 +313,7 @@ export function ClassIcon({ def, hi, labels = true, className }: { def: SymbolDe
   return (
     <svg viewBox={`${x0} ${y0} ${Math.max(...xs) + pad - x0} ${Math.max(...ys) + pad - y0}`} className={className} color="var(--sch-symbol)" role="img" aria-label={`icon of ${def.name}`}>
       <g strokeLinecap="round" strokeLinejoin="round" style={{ "--k": 1, "--s": 1 } as React.CSSProperties}>
-        {def.mo ? shown.map((m, k) => moEl(m, k, undefined, domOf(def, m))) : <g fill="none" stroke="currentColor" strokeWidth={1.6}>{def.shapes.map(([k, p], j) => shapeEl(k, p, j))}</g>}
+        {def.mo ? shown.map((m, k) => moEl(m, k, undefined, domOf(def, m), def.isa)) : <g fill="none" stroke="currentColor" strokeWidth={1.6}>{def.shapes.map(([k, p], j) => shapeEl(k, p, j))}</g>}
       </g>
       {labels && def.pins.map((p) => {
         const side = def.pins.length > 1 ? pinSide(def, p) : "top", on = hi === p.name;
@@ -539,9 +540,9 @@ const ItemView = memo(function ItemView({ it, lib, leftward, conn, sel, hide, sh
             <g transform={matrix(it.rot, it.x, it.y, scaleOf(it))} strokeLinecap="round" strokeLinejoin="round" style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties}>
               {pairTexts([...(shapes ?? def.mo), ...condMo]).filter((m) => !m.off && !/%(%|\{|[A-Za-z_])/.test(m.text ?? "") && !(m.pin && hide?.has(m.pin))).flatMap((m, i) =>
                 [...def.pins, ...(def.cond_pins ?? [])].some((p) => p.dim && p.name === m.pin)
-                  ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m))}</g>)
-                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain)}</g>] : [moEl(m, i, it.rot)]))(pinOf(def, m.pin))
-                  : [moEl(m, i, it.rot, domOf(def, m))])}
+                  ? instPins(it, def).filter((p) => p.el === m.pin).map((p) => <g key={`${i} ${p.name}`} transform={`translate(${p.x} ${p.y})${sized ? ` scale(${1 / kx} ${1 / ky})` : ""}`}>{moEl(m, i, it.rot, domOf(def, m), def.isa)}</g>)
+                  : m.pin && sized ? ((q) => (q ? [<g key={i} transform={same(q.x, q.y)}>{moEl(m, i, it.rot, q.domain, def.isa)}</g>] : [moEl(m, i, it.rot, undefined, def.isa)]))(pinOf(def, m.pin))
+                  : [moEl(m, i, it.rot, domOf(def, m), def.isa)])}
             </g>
           ) : def ? <use href={`#sym-${def.name}`} transform={matrix(it.rot, it.x, it.y, scaleOf(it))} style={{ "--s": Math.abs(scaleOf(it)[1]) } as React.CSSProperties} />
             : <rect x={it.x - 16} y={it.y - 16} width={32} height={32} strokeDasharray="4 3" />}

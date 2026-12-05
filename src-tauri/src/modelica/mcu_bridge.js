@@ -99,7 +99,7 @@ const loadFlash = () => {
   if (other !== fwHash) {
     const aside = `${FLASH}.fw-${other.slice(0, 8)}`;
     try {
-      for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-') && path.join(path.dirname(FLASH), f) !== mine) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
+      for (const f of fs.readdirSync(path.dirname(FLASH))) if (f.startsWith(base + '.fw-') && f !== path.basename(mine)) fs.rmSync(path.join(path.dirname(FLASH), f), { force: true });
       fs.renameSync(FLASH, aside);
       said = `${base} is of another firmware: kept as ${path.basename(aside)}`;
       b = read();

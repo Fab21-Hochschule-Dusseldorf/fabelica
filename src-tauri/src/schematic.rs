@@ -115,6 +115,10 @@ fn is_zero(v: &i32) -> bool {
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct SymbolDef {
     pub name: String,
+    /// a class of the Fabelica library's: its icon's colors the ISA-101 palette's roles (#24), drawn
+    /// as the theme has them; another library's as they are
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub isa: bool,
     pub prefix: String,
     pub value: String,
     pub spice_line: String,
