@@ -77,7 +77,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 57] = [
+pub const EXAMPLES: [(&str, &str); 58] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -135,6 +135,7 @@ pub const EXAMPLES: [(&str, &str); 57] = [
     ("StirredTankPEA", include_str!("../../examples/StirredTankPEA.mo")),
     ("LevelLoopPEA", include_str!("../../examples/LevelLoopPEA.mo")),
     ("FillingStationPEA", include_str!("../../examples/FillingStationPEA.mo")),
+    ("TransferPEA", include_str!("../../examples/TransferPEA.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -165,6 +166,22 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 18] = [
 
 /// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
 /// (theme, name, title) each.
+/// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.
+pub fn example_page(name: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Theme {
+        page: String,
+        examples: Vec<Example>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Example {
+        name: String,
+    }
+    let themes: Vec<Theme> = serde_json::from_str(include_str!("../../examples/index.json")).unwrap_or_default();
+    let t = themes.into_iter().find(|t| t.examples.iter().any(|e| e.name == name))?;
+    Some(format!("examples/{}.html#{}", t.page.trim_end_matches(".md"), name.to_ascii_lowercase()))
+}
+
 pub fn example_index() -> Vec<(String, String, String)> {
     #[derive(serde::Deserialize)]
     struct Theme {

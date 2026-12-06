@@ -272,6 +272,11 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
             // (a PEA's: its frame after the block, its structures and the program that holds them)
             // (the block by the name it has in the ST: a model's name ST takes otherwise, as Step, is numbered)
             if !mtp.is_empty() {
+                // (a block's instance is a variable of the frame and a node's name in the MTP: one ST reserves, as
+                // S or R, the IDE refuses; renamed in the frame alone, the MTP's nodes would not be found)
+                if let Some(l) = mtp.iter().find(|l| crate::st::reserved(&l.inst)) {
+                    return Err(format!("{}: a name Structured Text reserves; rename the block (its name is its nodes' in the MTP too)", l.inst));
+                }
                 let fb = st.lines().rev().find_map(|l| l.strip_prefix("FUNCTION_BLOCK ")).unwrap_or(&name).to_string();
                 st = format!("{st}\n{}", super::mtp::frame_st(&st, &fb, &mtp));
             }

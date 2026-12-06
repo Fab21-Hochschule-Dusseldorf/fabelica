@@ -112,6 +112,7 @@ A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its serv
 - [**Valves, a pump and an agitator as active elements**](pea.md#stirredtankpea) (`StirredTankPEA`): on/off valves and drives of sheet 3, their Interlock, Permit and Protect, a reset, and a valve whose monitoring finds it too slow.
 - [**A level control loop of a PEA**](pea.md#levellooppea) (`LevelLoopPEA`): a PIDCtrl on an analog valve, its set point, manual mode and integral time set by the POL.
 - [**A filling station: what the POL gives its logic**](pea.md#fillingstationpea) (`FillingStationPEA`): a tank filled and drained in batches, its release, fill level, product, number of batches and drain as operation elements, the batches counted in a DIntMon.
+- [**A transfer to receiving PEAs: the service level**](pea.md#transferpea) (`TransferPEA`): a service pumping to one of two receivers, their level, readiness and route given by the POL as process values in, a parameter applied service-wide, a report value frozen, Completing held until the valves are closed.
 
 ## Microcontrollers
 

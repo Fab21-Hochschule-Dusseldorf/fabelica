@@ -69,7 +69,8 @@
     {"name": "DosingRecipe", "title": "A dosing tank with its recipe"},
     {"name": "StirredTankPEA", "title": "Valves, a pump and an agitator as active elements"},
     {"name": "LevelLoopPEA", "title": "A level control loop of a PEA"},
-    {"name": "FillingStationPEA", "title": "A filling station: what the POL gives its logic"}
+    {"name": "FillingStationPEA", "title": "A filling station: what the POL gives its logic"},
+    {"name": "TransferPEA", "title": "A transfer to receiving PEAs: the service level"}
   ]},
   {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
     {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},

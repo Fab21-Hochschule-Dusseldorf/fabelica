@@ -1122,7 +1122,7 @@ function FftDialog() {
   );
 }
 
-/** The quick reference (F1): what the keys, clicks and menus do, by task. ⌘ is Ctrl off a Mac. */
+/** The quick reference (?): what the keys, clicks and menus do, by task. ⌘ is Ctrl off a Mac. */
 const HELP: [string, [string, string][]][] = [
   ["Drawing", [
     ["R C L D V I", "place a resistor, capacitor, inductor, diode, voltage or current source"],
@@ -1239,7 +1239,7 @@ function HelpDialog() {
         ))}
         <p className="col-span-2 text-2xs text-text-tertiary">
           Tutorials, how-to guides and the reference are in the{" "}
-          <button type="button" className="underline hover:text-text-strong" onClick={() => void invoke("open_manual").catch((e) => message(String(e), { kind: "error" }))}>fabelica manual</button> (Help menu).
+          <button type="button" className="underline hover:text-text-strong" onClick={() => void invoke("open_manual").catch((e) => message(String(e), { kind: "error" }))}>fabelica manual</button> (F1, the book in the toolbar, the Help menu).
         </p>
       </div>
     </Modal>

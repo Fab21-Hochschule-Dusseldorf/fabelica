@@ -14,6 +14,7 @@ mod learn;
 mod laplace;
 mod layout;
 mod library;
+mod manual;
 mod mcp;
 mod modelica;
 mod ngspice;
@@ -77,6 +78,13 @@ async fn symbols(window: tauri::Window, names: Vec<String>, dir: Option<String>,
 fn examples() -> Vec<(String, String, String)> {
     let mo = modelica::example_index().into_iter().map(|(theme, id, title)| (theme, format!("{id}.mo"), title));
     mo.chain(schematic::EXAMPLES.iter().map(|(n, _)| ("Circuits".to_string(), n.to_string(), String::new()))).collect()
+}
+
+/// Where example `name` (a model's name, `LevelLoopPEA`) is in the manual: its theme's page and its entry
+/// on it (`examples/pea.html#levellooppea`); none: no example of that name.
+#[tauri::command]
+fn example_page(name: String) -> Option<String> {
+    modelica::example_page(&name)
 }
 
 /// An example's items, by its name in `examples` (off the main thread: a diagram is parsed).
@@ -2815,11 +2823,24 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
         .flatten()
         .find(|d| d.join("index.html").is_file())
         .ok_or("This build has no manual. Build it with mkdocs build (docs/documentation.md), or read it at fab21-hochschule-dusseldorf.github.io/fabelica.")?;
-    // (a page of the manual's, by a path inside it: not one that leaves it)
+    // (a page of the manual's, by a path inside it, and a place on it, `#fabelica-process-vessels-storagetank`)
+    let (page, anchor) = page.as_deref().map_or(("", ""), |p| p.split_once('#').unwrap_or((p, "")));
     let inside = |p: &str| !p.is_empty() && p.ends_with(".html") && p.split('/').all(|s| !s.is_empty() && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
-    let index = page.filter(|p| inside(p)).map(|p| dir.join(p)).filter(|f| f.is_file()).unwrap_or_else(|| dir.join("index.html"));
-    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
-    std::process::Command::new(opener).arg(&index).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let page = if inside(page) && dir.join(page).is_file() { page } else { "index.html" };
+    let anchor = if !anchor.is_empty() && anchor.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) { format!("#{anchor}") } else { String::new() };
+    // (served on this computer for the browser: from disk, Safari keeps a page from its styles in
+    // ../assets and drops its `#…`; manual.rs)
+    let url = format!("http://127.0.0.1:{}/{page}{anchor}", manual::port(&dir)?);
+    let mut open = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    open.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
@@ -3346,7 +3367,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, open_source, mcu_config, mcu_set_config,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

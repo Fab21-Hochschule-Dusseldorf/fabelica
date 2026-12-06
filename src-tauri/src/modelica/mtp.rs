@@ -82,11 +82,13 @@ const SERVICE: &[Attr] = cat!(
     modes!(ops),
     [a("OSLevel", "BYTE", Held), a("StateCur", "DWORD", Read), a("CommandEn", "DWORD", Read), a("ProcedureCur", "DWORD", Read), a("ProcedureReq", "DWORD", Read), a("CommandInt", "DWORD", Read), a("ProcedureInt", "DWORD", Read)],
     modes!(acts),
+    [a("ProcParamApplyEn", "BOOL", Read), a("ProcParamApplyExt", "BOOL", Pulse), a("ProcParamApplyOp", "BOOL", Pulse), a("ProcParamApplyInt", "BOOL", Read),
+     a("ConfigParamApplyEn", "BOOL", Read), a("ConfigParamApplyExt", "BOOL", Pulse), a("ConfigParamApplyOp", "BOOL", Pulse), a("ConfigParamApplyInt", "BOOL", Read), a("ReportValueFreeze", "BOOL", Held)],
 );
 macro_rules! serv_param {
     ($v:literal, $limits:expr) => {
         cat!(
-            [a("VExt", $v, Held), a("VOp", $v, Held), a("ApplyExt", "BOOL", Pulse), a("ApplyOp", "BOOL", Pulse), a("OSLevel", "BYTE", Held)],
+            [a("VExt", $v, Held), a("VOp", $v, Held), a("ApplyExt", "BOOL", Pulse), a("ApplyOp", "BOOL", Pulse), a("OSLevel", "BYTE", Held), w("Sync", "BOOL", "Synced")],
             modes!(ops),
             [a("VInt", $v, Read), a("VReq", $v, Read), a("VOut", $v, Read), a("VFbk", $v, Read)],
             $limits,
@@ -211,6 +213,14 @@ macro_rules! man_int {
         [a("VInt", $t, Read), a("WQC", "BYTE", Read)]
     };
 }
+/// A process value the POL gives (InputElement, sheet 4, tables 22 to 25): its value and quality; an
+/// analog or integer one's unit and scale, configured by the POL and applied.
+macro_rules! pv_in {
+    ($t:literal) => {
+        [a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), a("OSLevel", "BYTE", Held), w("V", $t, "Start"), a("UnitCur", "INT", Read), a("SclMinCur", $t, Read), a("SclMaxCur", $t, Read),
+         a("UnitExt", "INT", Held), w("SclMinExt", $t, "SclMin"), w("SclMaxExt", $t, "SclMax"), a("Apply", "BOOL", Pulse), a("ApplyEn", "BOOL", Read)]
+    };
+}
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -251,17 +261,21 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "BinManInt", suc: "OperationElement/BinMan/BinManInt", attrs: cat!(BIN_MAN, man_int!("BOOL"), SRC_MODES), ts: true },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
+    Block { class: "AnaProcessValueIn", suc: "InputElement/AnaProcessValueIn", attrs: &pv_in!("REAL"), ts: true },
+    Block { class: "DIntProcessValueIn", suc: "InputElement/DIntProcessValueIn", attrs: &pv_in!("DINT"), ts: true },
+    Block { class: "BinProcessValueIn", suc: "InputElement/BinProcessValueIn", attrs: &[a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), w("V", "BOOL", "Start")], ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
 /// (each with the block's parameter that gives it: an active element's set point's too, PosMin …, RpmMin
 /// …, and a PIDCtrl's)
-const STATIC: [(&str, &str); 30] = [
+const STATIC: [(&str, &str); 33] = [
     ("VMin", "Min"), ("VMax", "Max"), ("VSclMin", "SclMin"), ("VSclMax", "SclMax"), ("VUnit", "Unit"),
     ("PosMin", "Min"), ("PosMax", "Max"), ("PosSclMin", "SclMin"), ("PosSclMax", "SclMax"), ("PosUnit", "Unit"),
     ("RpmMin", "Min"), ("RpmMax", "Max"), ("RpmSclMin", "SclMin"), ("RpmSclMax", "SclMax"), ("RpmUnit", "Unit"),
     ("PVSclMin", "ScaleMin"), ("PVSclMax", "ScaleMax"), ("PVUnit", "Unit"), ("SPSclMin", "ScaleMin"), ("SPSclMax", "ScaleMax"), ("SPUnit", "Unit"),
     ("SPIntMin", "SPMin"), ("SPIntMax", "SPMax"), ("SPManMin", "SPMin"), ("SPManMax", "SPMax"),
     ("MVMin", "YMin"), ("MVMax", "YMax"), ("MVSclMin", "YMin"), ("MVSclMax", "YMax"), ("MVUnit", "YUnit"),
+    ("UnitCur", "Unit"), ("SclMinCur", "SclMin"), ("SclMaxCur", "SclMax"),
 ];
 /// VUnit's codes, by the library's Types.Unit (sheet 3 (2019); kg/s Recipol's, no unit 0): its test holds
 /// them against the library's own `unitCode`.
@@ -286,6 +300,8 @@ pub struct Proc {
     pub params: Vec<String>,
     pub values: Vec<String>,
     pub reports: Vec<String>,
+    /// (its process values in: ProcessValueIn)
+    pub inputs: Vec<String>,
 }
 /// A service, its procedures by ProcedureID and its configuration parameters.
 #[derive(Debug)]
@@ -321,7 +337,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let pars = Params::of(&lib, &scope, sym, &mods);
         let value = |n: &str| pars.value(n);
         let statics = STATIC.iter().filter(|(s, _)| block.attrs.iter().any(|a| a.name == *s)).filter_map(|(s, par)| {
-            let v = if s.ends_with("Unit") { value(par).and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())) } else { value(par).map(|v| num_text(&v)) };
+            let v = if par.ends_with("Unit") { value(par).and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())) } else { value(par).map(|v| num_text(&v)) };
             v.map(|v| (*s, v))
         }).collect();
         blocks.push(Inst { name: inst, block, statics });
@@ -380,7 +396,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
                     Some("false") => false,
                     v => return Err(format!("{p}.SelfCompleting: true or false, please{}: the MTP says it", v.map_or(String::new(), |v| format!(", not `{v}`")))),
                 };
-                s.procedures.push(Proc { name: p.clone(), id, self_completing, params: vec![], values: vec![], reports: vec![] });
+                s.procedures.push(Proc { name: p.clone(), id, self_completing, params: vec![], values: vec![], reports: vec![], inputs: vec![] });
                 placed.push(p.clone());
             }
         }
@@ -408,6 +424,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
                 match cls {
                     "AnaProcessValueOut" => proc.values.push(o.clone()),
                     "AnaReportValue" => proc.reports.push(o.clone()),
+                    c if c.ends_with("ProcessValueIn") => proc.inputs.push(o.clone()),
                     _ => proc.params.push(o.clone()),
                 }
             } else if let Some((s, _)) = configs.first() {
@@ -420,7 +437,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         }
     }
     for b in &blocks {
-        if b.block.class.ends_with("ServParam") || b.block.class == "AnaProcessValueOut" || b.block.class == "AnaReportValue" {
+        if b.block.class.ends_with("ServParam") || b.block.class.ends_with("ProcessValueIn") || b.block.class == "AnaProcessValueOut" || b.block.class == "AnaReportValue" {
             if !owned.contains(&b.name) {
                 return Err(format!("{}: its Owner is open: connect it to a procedure's Parameters or a service's Configuration", b.name));
             }
@@ -435,7 +452,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         s.procedures.sort_by_key(|p| p.id);
         s.config.sort_by_key(at);
         for p in s.procedures.iter_mut() {
-            for l in [&mut p.params, &mut p.values, &mut p.reports] {
+            for l in [&mut p.params, &mut p.values, &mut p.reports, &mut p.inputs] {
                 l.sort_by_key(at);
             }
         }
@@ -743,7 +760,7 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
             x += &attr("RefID", "xs:string", &gid(&[p, &q.name]), "        ");
             x += &attr("ProcedureID", "xs:unsignedInt", &q.id.to_string(), "        ");
             x += &attr("IsSelfCompleting", "xs:boolean", if q.self_completing { "true" } else { "false" }, "        ");
-            for (names, path) in [(&q.params, "MTPServiceSUCLib/ServiceParameter/ProcedureParameter"), (&q.values, "MTPProcessValueSUCLib/ProcessValue/ProcessValueOut"), (&q.reports, "MTPProcessValueSUCLib/ProcessValue/ReportValue")] {
+            for (names, path) in [(&q.params, "MTPServiceSUCLib/ServiceParameter/ProcedureParameter"), (&q.values, "MTPProcessValueSUCLib/ProcessValue/ProcessValueOut"), (&q.inputs, "MTPProcessValueSUCLib/ProcessValue/ProcessValueIn"), (&q.reports, "MTPProcessValueSUCLib/ProcessValue/ReportValue")] {
                 for n in names {
                     x += &member(&s.name, &q.name, n, path, "        ");
                 }

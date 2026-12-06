@@ -11,7 +11,7 @@ scripts/docs-serve.sh             # preview at http://127.0.0.1:8000/fabelica/, 
 python3 scripts/check-docs.py site
 ```
 
-The app brings the built site along: **Help › fabelica Manual** opens it from disk in the browser, so it works offline (the `offline` plugin makes search work from `file://`). `scripts/macos-release.sh` builds it into the app; a development build opens the source tree's `site/`.
+The app brings the built site along: ++f1++, the book in the toolbar and **Help › fabelica Manual** open it from disk in the browser, so it works offline (the `offline` plugin makes search work from `file://`). A part's properties link to its entry in the library's reference, an example's to its page. `scripts/macos-release.sh` builds it into the app; a development build opens the source tree's `site/`.
 
 `check-docs.py` checks that every picture and link resolves, that every picture is used, and that the built site fetches nothing from third parties (no web fonts, no scripts from elsewhere). CI runs the same.
 

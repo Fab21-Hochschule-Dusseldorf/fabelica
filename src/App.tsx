@@ -8,7 +8,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
-  Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
+  BookOpen, Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
   PictureInPicture2, Box,
 } from "lucide-react";
 import type { Item } from "./types";
@@ -790,8 +790,8 @@ export function App() {
         f5: () => (useS.getState().sel.length ? deleteSelection() : useS.setState({ tool: { k: "delete" } })),
         f6: duplicate, f9: e.shiftKey ? redo : undo,
         // (F7/F8 as LTspice has them; on a Mac they are media keys unless fn is held: M too)
-        // (F1; on a Mac a brightness key unless fn is held: ? too)
-        f1: go("help"), "?": go("help"), f7: moveTool, m: moveTool, f8: go("select"), " ": go("fit"),
+        // (F1 the manual, as help is elsewhere; ? the quick reference)
+        f1: go("manual"), "?": go("help"), f7: moveTool, m: moveTool, f8: go("select"), " ": go("fit"),
       };
       // (a symbol holds no parts, directives or analyses)
       if (map[k]) run(map[k]);
@@ -933,7 +933,8 @@ export function App() {
         <ToolbarSpacer />
         <ToolbarButton label="Log & netlist" hotkey="⌘L" icon={<ScrollText />} pressable active={!!s.panel} onClick={togglePanel} />
         <ToolbarButton label="Toggle theme" icon={mode === "dark" ? <Sun /> : <Moon />} onClick={() => setMode(updateThemePreference(mode === "dark" ? "light" : "dark").mode)} />
-        <ToolbarButton label="Quick reference" hotkey="? / F1" icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
+        <ToolbarButton label="Manual: tutorials, how-to guides, the library's reference" hotkey="F1" icon={<BookOpen />} onClick={go("manual")} />
+        <ToolbarButton label="Quick reference" hotkey="?" icon={<CircleHelp />} onClick={() => useS.setState({ dialog: { k: "help" } })} />
         <ToolbarButton label="About & licenses" icon={<Info />} onClick={() => useS.setState({ dialog: { k: "about" } })} />
       </Toolbar>
 
@@ -968,6 +969,9 @@ export function App() {
                 <div className="mt-3 grid grid-cols-2 gap-1.5">
                   <button onClick={() => newDiagram()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">New Modelica diagram</button>
                   <button onClick={() => openFile()} className="rounded-control border border-dashed border-border-control px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-surface-hover">Open .asc…</button>
+                  {/* (the manual, offline: where to begin, and all of it) */}
+                  <button onClick={() => void invoke("open_manual", { page: "tutorial/index.html" }).catch((e) => message(String(e), { kind: "error" }))} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />First steps: the tutorials</button>
+                  <button onClick={go("manual")} className="rounded-control border border-border-control px-2 py-1.5 text-left text-xs text-text hover:bg-surface-hover"><BookOpen className="mr-1 inline size-3.5 align-[-2px]" />The manual (F1)</button>
                 </div>
                 <ExampleTree builtIn={examples} openBuiltIn={(name) => void openNamedExample(name)} openClass={(name) => void openLibExample(name)} openPath={(path) => void openFile(path)} />
 

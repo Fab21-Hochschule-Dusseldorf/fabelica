@@ -641,6 +641,11 @@ function McuSettings({ cls }: { cls: string }) {
   );
 }
 
+/** A link into the manual, offline in the browser: `page` one of its pages, `#…` a place on it. */
+function ManualLink({ page, children }: { page: string; children: React.ReactNode }) {
+  return <button type="button" className="mt-0.5 text-2xs text-text-secondary underline hover:text-text-strong" onClick={() => void invoke("open_manual", { page }).catch((e) => message(String(e), { kind: "error" }))}>{children}</button>;
+}
+
 /** The properties of the selected component: its name, parameters, inputs (connected,
  *  or a value of their own), outputs and ports; in a run its latest values. Nothing selected: the
  *  model's experiment. */
@@ -659,6 +664,14 @@ export function MoInspector() {
     return () => void (on = false);
   }, [text, part]);
   useEffect(() => setNote(""), [idx]);
+  // (an example's: its entry in the manual, by the model's name)
+  const model = useMemo(() => /(?:^|\u0000)\s*(?:partial\s+)?model\s+(\w+)/.exec(text)?.[1] ?? "", [text]);
+  const [page, setPage] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    void invoke<string | null>("example_page", { name: model }).then((p) => on && setPage(p)).catch(() => on && setPage(null));
+    return () => void (on = false);
+  }, [model]);
   const values = useMoValues(part ? it.attrs.InstName ?? "" : null);
   const shell = (title: string, sub: string, body: React.ReactNode, actions?: React.ReactNode) => (
     <aside aria-label="Properties" className="flex w-[260px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface-panel pb-2">
@@ -690,7 +703,7 @@ export function MoInspector() {
           <option value="auto">automatic</option>
         </select>
       </Row>
-    </>));
+    </>), page ? <ManualLink page={page}>This example in the manual</ManualLink> : undefined);
   }
   const inst = it.attrs.InstName ?? "", def = defOf(lib, it);
   const pins = instPins(it, def).filter((p) => p.name), inputs = pins.filter((p) => p.dir === "in"), outputs = pins.filter((p) => p.dir === "out"), ports = pins.filter((p) => !p.dir);
@@ -780,6 +793,8 @@ export function MoInspector() {
       </Fragment>
     );
   };
+  // (a part of the Fabelica library: its entry in the manual's reference, by its class's full name)
+  const ref = it.sym.startsWith("Fabelica.") ? <ManualLink page={`reference/library.html#${it.sym.toLowerCase().replaceAll(".", "-")}`}>{it.sym.split(".").pop()} in the manual</ManualLink> : undefined;
   return shell(inst, `${it.sym}${def?.desc ? ` · ${def.desc}` : ""}`, (<>
     <Row label="Name"><Field label="Name" value={inst} onDone={(v) => write(v, vals, rest)} /></Row>
     {def?.desc?.endsWith(".mcu.json") && <McuSettings key={it.sym} cls={it.sym} />}
@@ -831,7 +846,10 @@ export function MoInspector() {
     ))}
     <Row label="Other modifiers" hint="as Modelica writes them: start = 1, min = 0"><Field label="Other modifiers" value={otherRest} onDone={(v) => setMods(vals, withHidden(v.trim()))} /></Row>
   </>), (
-    <button type="button" onClick={() => void openClass(it.sym)} className="mt-1 text-2xs text-text-secondary underline-offset-2 hover:text-text-strong hover:underline" title="Its class's model in a window of its own (a diagram of the folder to edit; a library's as text)">Open class ↗</button>
+    <div className="flex flex-wrap items-baseline gap-x-3">
+      <button type="button" onClick={() => void openClass(it.sym)} className="mt-1 text-2xs text-text-secondary underline-offset-2 hover:text-text-strong hover:underline" title="Its class's model in a window of its own (a diagram of the folder to edit; a library's as text)">Open class ↗</button>
+      {ref}
+    </div>
   ));
 }
 

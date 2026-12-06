@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -71,6 +71,8 @@ The fields of `MeasureOut` (outputs) and `MeasureIn` (the same, inputs):
 
 Media of the library's nets beside the MSL's: a liquid mixture, a thermal oil, refrigerants (R134a, R410A).
 
+<a id="fabelica-media-liquidmixture"></a>
+
 ### LiquidMixture
 
 `Fabelica.Media.LiquidMixture` (a medium package): Liquid mixture of the components A, B, C, D and I (inert), for the reactor and the column: one density and one heat capacity for all (LiquidDensity, CpLiquid); its mass fractions X in the order A, B, C, D, I.
@@ -82,6 +84,8 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 | `LiquidDensity` | `997.337` | kg/m3 | Density of the liquid |
 | `CpLiquid` | `4180` | J/(kg.K) | Specific heat capacity of the liquid (4.18 kJ/(kg.K)) |
 | `T0` | `273.15` | K | Where its enthalpy is 0 |
+
+<a id="fabelica-media-thermaloil"></a>
 
 ### ThermalOil
 
@@ -95,6 +99,8 @@ See the examples [A laboratory rig for flow and level](../examples/tanks-and-lev
 | `DensityOil` | `870` | kg/m3 | Density |
 | `ViscosityOil` | `0.02` | Pa.s | Dynamic viscosity |
 
+<a id="fabelica-media-r134a"></a>
+
 ### R134a
 
 `Fabelica.Media.R134a` (a medium package): R134a (1,1,1,2-tetrafluoroethane), simplified for refrigeration cycles: saturation after Antoine, saturated liquid and vapour cubic in the saturation temperature, the superheated vapour's temperature, entropy and density over its enthalpy above the dew line and ln p; fitted to the reference equation of state (Tillner-Roth and Baehr, CoolProp) from -25 to 65 degC (0.9 to 19 bar) and up to 80 kJ/kg above the dew line, within 0.3 % in pressure and 0.15 kJ/kg in enthalpy; its viscosity fitted to the reference correlation (Huber, Laesecke and Perkins, as CoolProp has it): at saturation within 0.3 %, the superheated vapour's within 1 %, the liquid's subcooled by up to 30 K at up to 18 bar (the saturated liquid's at its temperature) within 2 %, some 3 % beyond (scripts/r134a_fit.py --check); the liquid's enthalpy that of the saturated liquid at its temperature; IIR reference (h' = 200 kJ/kg, s' = 1 kJ/(kg.K) at 0 degC); states p and h.
@@ -105,6 +111,8 @@ See example [Heat pump with R134a](../examples/steam-gas-and-refrigeration.md#he
 |---|---|---|---|
 | `r134aConstants` |  |  |  |
 | `compressibility` | `3e-9` | 1/Pa | Of the liquid (its density otherwise that of the saturated liquid at its temperature) |
+
+<a id="fabelica-media-r410a"></a>
 
 ### R410A
 
@@ -123,11 +131,13 @@ Net parametrization and the net's boundaries.
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
 
+<a id="fabelica-process-net-netmedium"></a>
+
 ### NetMedium
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 43 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 44 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -141,11 +151,13 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 |---|---|---|---|---|
 | `Medium` | replaceable package | `Modelica.Media.Water.ConstantPropertyLiquidWater` |  | Medium of the net |
 
+<a id="fabelica-process-net-pressureboundary"></a>
+
 ### PressureBoundary
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 39 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 40 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -167,6 +179,8 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow into the net |
+
+<a id="fabelica-process-net-flowboundary"></a>
 
 ### FlowBoundary
 
@@ -193,6 +207,8 @@ See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasu
 Pipes, junctions, orifices, filters.
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
+
+<a id="fabelica-process-fittings-pipe"></a>
 
 ### Pipe
 
@@ -223,6 +239,8 @@ See the examples [Flow measuring run](../examples/flow-and-pressure.md#flowmeasu
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
+
+<a id="fabelica-process-fittings-longpipe"></a>
 
 ### LongPipe
 
@@ -265,11 +283,13 @@ Preview (`Fabelica.Previews.LongPipe`): A step of 60 K at the inlet of 100 m of 
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 | `dP` | Real | bar | Pressure loss |
 
+<a id="fabelica-process-fittings-joint"></a>
+
 ### Joint
 
 `Fabelica.Process.Fittings.Joint`: Junction of three branches: ideally mixed, no volume.
 
-See the examples [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Building water supply](../examples/flow-and-pressure.md#buildingwatersupply), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
 **Connectors**
 
@@ -284,6 +304,8 @@ See the examples [Pressure reducing station](../examples/flow-and-pressure.md#pr
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Medium` | replaceable package | `Modelica.Media.Water.ConstantPropertyLiquidWater` |  | Medium (set by the net's NetMedium) |
+
+<a id="fabelica-process-fittings-orifice"></a>
 
 ### Orifice
 
@@ -308,6 +330,8 @@ Preview (`Fabelica.Previews.Orifice`): Pressure drop over mass flow, for orifice
 | `PipeDiameter` | Real | `200` | mm | Diameter of the pipe |
 | `OrificeDiameter` | Real | `40` | mm | Diameter of the orifice |
 
+<a id="fabelica-process-fittings-nozzle"></a>
+
 ### Nozzle
 
 `Fabelica.Process.Fittings.Nozzle`: Nozzle: the pressure drop of a vessel's or apparatus' connection piece, by its Kvs.
@@ -327,6 +351,8 @@ See the examples [Cooling water pump and filter](../examples/flow-and-pressure.m
 |---|---|---|---|---|
 | `Medium` | replaceable package | `Modelica.Media.Water.ConstantPropertyLiquidWater` |  | Medium (set by the net's NetMedium) |
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS |
+
+<a id="fabelica-process-fittings-filter"></a>
 
 ### Filter
 
@@ -373,6 +399,8 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 |---|---|---|
 | `ValveCharacteristic` | `Linear`, `Quadratic`, `EqualPercentage` (Equal percentage (rangeability 50)), `Polygon` (Polygon (CharacteristicPoints)) | Valve characteristic |
 
+<a id="fabelica-process-valves-valve"></a>
+
 ### Valve
 
 `Fabelica.Process.Valves.Valve`: Valve, cock, flap or gate valve: flow by its Kvs, characteristic and position; Kv0 when closed.
@@ -406,11 +434,13 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-process-valves-controlvalve"></a>
+
 ### ControlValve
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 26 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 27 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -438,6 +468,8 @@ Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
+
+<a id="fabelica-process-valves-anglevalve"></a>
 
 ### AngleValve
 
@@ -472,6 +504,8 @@ Preview (`Fabelica.Previews.AngleValve`): Opening characteristic: Kv over the po
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-process-valves-stopvalve"></a>
+
 ### StopValve
 
 `Fabelica.Process.Valves.StopValve`: Check valve: open for flow from A to B, closed against it (Kv0).
@@ -498,6 +532,8 @@ See example [Building water supply](../examples/flow-and-pressure.md#buildingwat
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
+
+<a id="fabelica-process-valves-safetyvalve"></a>
 
 ### SafetyValve
 
@@ -534,6 +570,8 @@ See example [Pressure reducing station](../examples/flow-and-pressure.md#pressur
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 | `opening` | Boolean |  | Open, or opening |
 
+<a id="fabelica-process-valves-threewayvalve"></a>
+
 ### ThreeWayValve
 
 `Fabelica.Process.Valves.ThreeWayValve`: Three-way valve: AB to A open by Position, AB to B by 100 % less it.
@@ -558,6 +596,8 @@ See the examples [Tempered water station](../examples/heat-and-temperature.md#te
 | `Kvs` | Real | `10.0` | m3/h | Flow coefficient kVS, fully open |
 | `Kv0` | Real | `0.000001` | m3/h | Flow coefficient kV0, closed (its leakage) |
 | `CharacteristicPoints[:,2]` | Real | `[0, 0; 100, 100]` |  | Polygon: its points (position in %, Kv in % of Kvs), the positions rising; with Characteristic Polygon |
+
+<a id="fabelica-process-valves-checkvalve"></a>
 
 ### CheckValve
 
@@ -592,6 +632,8 @@ Preview (`Fabelica.Previews.CheckValve`): Flow over the pressure difference A to
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Opening` | Real | % | Opening 0..100 %: shut up to OpeningPressure and against the flow, fully open OpeningBand above it |
+
+<a id="fabelica-process-valves-pressurereducer"></a>
 
 ### PressureReducer
 
@@ -633,11 +675,13 @@ Pumps, compressors and turbines; their drives: Automation.Drives.
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
 
+<a id="fabelica-process-pumps-pump"></a>
+
 ### Pump
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 10 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 11 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -666,6 +710,8 @@ Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at 
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 | `dP` | Real | bar | Pressure rise |
+
+<a id="fabelica-process-pumps-displacementpump"></a>
 
 ### DisplacementPump
 
@@ -698,6 +744,8 @@ Preview (`Fabelica.Previews.DisplacementPump`): Mass flow over the pressure it w
 |---|---|---|---|
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 | `dP` | Real | bar | Pressure rise |
+
+<a id="fabelica-process-pumps-compressor"></a>
 
 ### Compressor
 
@@ -736,6 +784,8 @@ Preview (`Fabelica.Previews.Compressor`): Compressor curve: pressure rise over m
 | `dP` | Real | bar | Pressure rise |
 | `T_out` | Real | degC | Temperature at its outlet |
 
+<a id="fabelica-process-pumps-turbine"></a>
+
 ### Turbine
 
 `Fabelica.Process.Pumps.Turbine`: Turbine: a gas expanded from In to Out, polytropic; its flow coefficient and polytropic exponent from its operating point (OP_...); its power P in kW, times its Efficiency; against the flow a check valve (Kv0).
@@ -771,6 +821,8 @@ See example [Gas turbine set](../examples/steam-gas-and-refrigeration.md#gasturb
 | `m_flow` | Real | kg/s | Mass flow from In to Out |
 | `dP` | Real | bar | Pressure difference over it |
 | `T_out` | Real | degC | Temperature at its outlet |
+
+<a id="fabelica-process-pumps-shaft"></a>
 
 ### Shaft
 
@@ -815,11 +867,13 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 |---|---|---|
 | `TankPosition` | `Vertically` (Standing), `Horizontally` (Lying) | A tank's position |
 
+<a id="fabelica-process-vessels-storagetank"></a>
+
 ### StorageTank
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 29 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 30 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -867,6 +921,8 @@ Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and
 | `T` | Real | degC | Temperature T |
 | `overflow` | Real | kg/s | Mass flow it spills |
 
+<a id="fabelica-process-vessels-steamdrum"></a>
+
 ### SteamDrum
 
 `Fabelica.Process.Vessels.SteamDrum`: Boiler drum for water and steam: closed, water and steam in equilibrium, level and pressure from mass and energy; N[1] the feed water at its bottom, N[2] the steam at its top; heat Q in kW (Modelica.Fluid DrumBoiler's evaporator).
@@ -901,6 +957,8 @@ See example [Steam boiler](../examples/steam-gas-and-refrigeration.md#steamboile
 | `p` | Real | bar | Pressure |
 | `T` | Real | degC | Temperature (boiling) |
 | `level` | Real | m | Level |
+
+<a id="fabelica-process-vessels-heatingjacket"></a>
 
 ### HeatingJacket
 
@@ -938,6 +996,8 @@ See example [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatch
 | `T` | Real | degC | Its temperature |
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-process-vessels-electricjacket"></a>
+
 ### ElectricJacket
 
 `Fabelica.Process.Vessels.ElectricJacket`: Electric heating jacket of a tank: the heating power Q_In in kW to the tank (Q, to its Q).
@@ -956,6 +1016,8 @@ See the examples [Two-point control with dead time](../examples/heat-and-tempera
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
+
+<a id="fabelica-process-vessels-agitator"></a>
 
 ### Agitator
 
@@ -988,6 +1050,8 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 | `TemperatureUnit` | `degC` (°C), `degF` (°F), `K` | Unit of a temperature indicator |
 | `FlowUnit` | `kg_s` (kg/s), `kg_min` (kg/min), `kg_h` (kg/h), `kg_d` (kg/d), `g_s` (g/s), `g_min` (g/min), `g_h` (g/h), `g_d` (g/d), `t_s` (t/s), `t_min` (t/min), `t_h` (t/h), `t_d` (t/d), `lb_s` (lb/s), `lb_min` (lb/min), `lb_h` (lb/h), `lb_d` (lb/d), `m3_s` (m³/s), `m3_min` (m³/min), `m3_h` (m³/h), `m3_d` (m³/d), `l_s` (l/s), `l_min` (l/min), `l_h` (l/h), `l_d` (l/d), `ml_s` (ml/s), `ml_min` (ml/min), `ml_h` (ml/h), `ml_d` (ml/d) | Unit of a flow indicator |
 
+<a id="fabelica-process-measurements-measuringpoint"></a>
+
 ### MeasuringPoint
 
 `Fabelica.Process.Measurements.MeasuringPoint`: Measuring point in a pipe: its Measure the mass flow (absolute, kg/s), the pressure at A (bar) and the temperature (degC).
@@ -1008,11 +1072,13 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 |---|---|---|---|---|
 | `Medium` | replaceable package | `Modelica.Media.Water.ConstantPropertyLiquidWater` |  | Medium (set by the net's NetMedium) |
 
+<a id="fabelica-process-measurements-levelindicator"></a>
+
 ### LevelIndicator
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 25 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 26 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1034,6 +1100,8 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
 | `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
+
+<a id="fabelica-process-measurements-pressureindicator"></a>
 
 ### PressureIndicator
 
@@ -1062,6 +1130,8 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
 | `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
 
+<a id="fabelica-process-measurements-temperatureindicator"></a>
+
 ### TemperatureIndicator
 
 `Fabelica.Process.Measurements.TemperatureIndicator`: Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below.
@@ -1088,6 +1158,8 @@ See the examples [Ratio control of two streams](../examples/flow-and-pressure.md
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
 | `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
+
+<a id="fabelica-process-measurements-flowindicator"></a>
 
 ### FlowIndicator
 
@@ -1125,6 +1197,8 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 | Type | Values | Description |
 |---|---|---|
 | `FlowArrangement` | `CounterFlow` (Counter flow), `ParallelFlow` (Parallel flow) | How a heat exchanger's two sides run along each other |
+
+<a id="fabelica-process-heatexchangers-plateheatexchanger"></a>
 
 ### PlateHeatExchanger
 
@@ -1165,6 +1239,8 @@ See example [Oil cooler with sand separator](../examples/heat-and-temperature.md
 | `TS[N+1]` | Real | degC | Temperatures of the service side along the plate, each beside TP's |
 | `Q` | Real | kW | Heat flow from the service side to the product side |
 
+<a id="fabelica-process-heatexchangers-heatexchanger"></a>
+
 ### HeatExchanger
 
 `Fabelica.Process.HeatExchangers.HeatExchanger`: Heat exchanger: product side P1 to P2, service side S1 to S2, heat flow K times Area times their temperature difference; two ideally mixed volumes.
@@ -1199,6 +1275,8 @@ See example [Product cooler](../examples/heat-and-temperature.md#productcooler).
 | `TP` | Real | degC | Temperature of the product side |
 | `TS` | Real | degC | Temperature of the service side |
 | `Q` | Real | kW | Heat flow from the service side to the product side |
+
+<a id="fabelica-process-heatexchangers-electricheater"></a>
 
 ### ElectricHeater
 
@@ -1239,6 +1317,8 @@ Burners.
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
 
+<a id="fabelica-process-combustion-burner"></a>
+
 ### Burner
 
 `Fabelica.Process.Combustion.Burner`: Burner: its fuel through it from A to B (Kvs); lit by Ignition while fuel flows, its heat Q = mass flow times HeatingValue (kW), to a tank's or heat exchanger's Q; no fuel: the flame goes out.
@@ -1277,6 +1357,8 @@ Separators.
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
 
+<a id="fabelica-process-separators-separator"></a>
+
 ### Separator
 
 `Fabelica.Process.Separators.Separator`: Separator: its main stream between A and B (Kvs); out of C the part RateA (from A) or RateB (from B) of what enters, in %, at its temperature and composition; nothing into C.
@@ -1307,6 +1389,8 @@ See example [Oil cooler with sand separator](../examples/heat-and-temperature.md
 | `m_flow` | Real | kg/s | Mass flow in at A |
 | `m_flow_C` | Real | kg/s | Mass flow out of C |
 | `X_C[Medium.nX]` | Real | kg/kg | Composition of what leaves at C: as it enters |
+
+<a id="fabelica-process-separators-column"></a>
 
 ### Column
 
@@ -1416,6 +1500,8 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 |---|---|---|
 | `ReactionScheme` | `AB_C` (A + B > C), `AB_2C` (A + B > 2C), `A2B_C` (A + 2B > C), `A2B_2C` (A + 2B > 2C), `AB_CD` (A + B > C + D), `AB_C2D` (A + B > C + 2D), `A2B_CD` (A + 2B > C + D), `A2B_C2D` (A + 2B > C + 2D) | A reactor's reaction scheme |
 
+<a id="fabelica-process-reactors-stirredtankreactor"></a>
+
 ### StirredTankReactor
 
 `Fabelica.Process.Reactors.StirredTankReactor`: Stirred tank reactor: its liquid a mixture of A, B, C, D and I (Fabelica.Media.LiquidMixture), A and B reacting to C (and D) as Reaction says, of first order in each, at RateConstant\*xA\*xB\*exp(-ActivationEnergy/(R\*T)) times CatalystActivity, back at RateConstantBack; its reaction heat ReactionEnthalpy; closed over a gas cushion; ports N[i] at their heights, measuring points M[i], heat Q in kW.
@@ -1482,6 +1568,8 @@ Refrigeration and heat pump cycles: evaporator, compressor, condenser (their ref
 
 In the group `Fabelica.Process`: The plant's process parts: the net's medium and boundaries (Net), pipes and fittings (Fittings), valves (Valves), pumps, compressors and turbines (Pumps), vessels (Vessels), measuring points and indicators (Measurements), heat exchangers and heaters (HeatExchangers), burners (Combustion), separators (Separators), reactors (Reactors), refrigeration and heat pump cycles (Refrigeration); fluid parts on Modelica.Fluid.
 
+<a id="fabelica-process-refrigeration-evaporator"></a>
+
 ### Evaporator
 
 `Fabelica.Process.Refrigeration.Evaporator`: Evaporator of a refrigeration cycle: the refrigerant from P1 (below) to P2 (above) boils and is superheated by the service side (water, brine) from S1 to S2, in counterflow; each side in Nodes cells, the heat flow of a pair its heat transfer coefficient (K boiling, KSinglePhase superheated) times Area/Nodes times their temperature difference; the refrigerant at one pressure (no pressure drop), its mass and energy balanced in each cell; Q the heat it takes up.
@@ -1528,6 +1616,8 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | `M` | Real | kg | Refrigerant in it |
 | `m_flow` | Real | kg/s | Refrigerant flow in at P1 |
 | `m_flowS` | Real | kg/s | Flow of the service side, S1 to S2 |
+
+<a id="fabelica-process-refrigeration-condenser"></a>
 
 ### Condenser
 
@@ -1576,6 +1666,8 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | `m_flow` | Real | kg/s | Refrigerant flow in at P1 |
 | `m_flowS` | Real | kg/s | Flow of the service side, S1 to S2 |
 
+<a id="fabelica-process-refrigeration-compressor"></a>
+
 ### Compressor
 
 `Fabelica.Process.Refrigeration.Compressor`: Refrigerant compressor, of displacement type (reciprocating, scroll): it takes in at A its swept volume flow (NominalVolumeFlow at Speed 100 %) times its volumetric efficiency (from its clearance volume and the pressure ratio) at the density at A, and compresses it to the pressure at B with its isentropic efficiency (Efficiency); P its shaft power.
@@ -1613,6 +1705,8 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | `T_out` | Real | degC | Temperature at its outlet |
 | `VolumetricEfficiency` | Real | 1 | Of its swept volume, what it takes in |
 
+<a id="fabelica-process-refrigeration-superheatindicator"></a>
+
 ### SuperheatIndicator
 
 `Fabelica.Process.Refrigeration.SuperheatIndicator`: Superheat indicator of a refrigerant (TDI): its temperature above the saturation temperature at its pressure (negative: subcooled), from its measuring point's (Measure) temperature and pressure; PV in K.
@@ -1638,6 +1732,8 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `TSat` | Real | degC | Saturation temperature at its pressure |
+
+<a id="fabelica-process-refrigeration-subcoolingindicator"></a>
 
 ### SubcoolingIndicator
 
@@ -1669,6 +1765,8 @@ See the examples [Heat pump with R134a](../examples/steam-gas-and-refrigeration.
 
 Heat losses, a vessel's wall, radiators, rooms, buffer tanks, a heat pump, a combined heat and power unit, a water-heated stove and a combustion chamber: heat flows in kW as signals, to a part's Q; temperatures from a measuring point or an input.
 
+<a id="fabelica-thermal-heatloss"></a>
+
 ### HeatLoss
 
 `Fabelica.Thermal.HeatLoss`: Heat loss to the surroundings of a vessel, its wall or a line: Q = Q_In - UA\*(T - TAmbient) in kW, T from its measuring point M; the loss takes Q below Q_In while T is above TAmbient. Q to a tank's Q, a WallCapacity's Q_In or an ElectricHeater's Power (a line's: a LongPipe loses its own); Q_In passes a jacket's or a heater's heat on, so that both reach one Q. TAmbient from a signal, or, open, its value in the properties.
@@ -1697,6 +1795,8 @@ Preview (`Fabelica.Previews.HeatLoss`): Two tanks of 90 l at 80 degC cooling to 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Loss` | Real | kW | The loss in kW, positive while warmer than the surroundings |
+
+<a id="fabelica-thermal-wallcapacity"></a>
 
 ### WallCapacity
 
@@ -1729,6 +1829,8 @@ Preview (`Fabelica.Previews.WallCapacity`): A jacket's 10 kW for 10 min into a w
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `T` | Real | degC | The wall's temperature |
+
+<a id="fabelica-thermal-radiator"></a>
 
 ### Radiator
 
@@ -1769,6 +1871,8 @@ Preview (`Fabelica.Previews.Radiator`): Heat output over the supply temperature 
 | `TSupply` | Real | degC | Temperature of what flows in at A |
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-thermal-room"></a>
+
 ### Room
 
 `Fabelica.Thermal.Room`: Room or building zone, lumped: one temperature T, C\*dT/dt = Q + QGains - UA\*(T - TOutside); T in degC out, and as a measuring point M (for a TemperatureIndicator). At rest T = TOutside + (Q + QGains)/UA; it gets there with the time constant C/UA.
@@ -1794,6 +1898,8 @@ Preview (`Fabelica.Previews.Room`): A room heated by 2 kW for 12 h, then not: to
 | `C` | Real | `2000` | kJ/K | Heat capacity: the air's, the furniture's, the walls' inner layers (some 50 to 100 kJ/K a m2 of floor) |
 | `UA` | Real | `150` | W/K | Loss coefficient to the outside, transmission and ventilation, in W/K |
 | `TemperatureStart` | Real | `20.0` | degC | Temperature at the start |
+
+<a id="fabelica-thermal-buffertank"></a>
 
 ### BufferTank
 
@@ -1834,6 +1940,8 @@ Preview (`Fabelica.Previews.BufferTank`): Charging 500 l at 40 degC from the top
 | `T[Cells]` | Real | degC | Temperatures of its layers, from the bottom (A) to the top (B) |
 | `m_flow` | Real | kg/s | Mass flow from A (bottom) to B (top) |
 | `Energy` | Real | kWh | Heat held above 0 degC, in kWh (water's 4.18 kJ/(kg.K)) |
+
+<a id="fabelica-thermal-combinedheatpower"></a>
 
 ### CombinedHeatPower
 
@@ -1890,6 +1998,8 @@ Preview (`Fabelica.Previews.CombinedHeatPower`): A start with its return at 50 d
 | `Opening` | Real |  | The thermostat's opening, 0..1 |
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-thermal-woodstove"></a>
+
 ### WoodStove
 
 `Fabelica.Thermal.WoodStove`: Water-heated log stove, phenomenological: while Fire burns it gives NominalPower times Power (%: its air) to its body, the fire rising within TIgnition and dying down within TBurnout once Fire goes off (the embers); the body (BodyCapacity, its steel and fire bricks) gives the room UARoom\*(TBody - TRoom) and the water jacket UAWater\*(TBody - its water), which flows from A (return) to B (supply), Volume of it. Both coefficients such that at nominal power the body is at BodyTemperature and the water at 60 degC gets WaterPower: without flow the jacket's water heats up (above 100 degC the safety valve's business: not modelled).
@@ -1935,6 +2045,8 @@ Preview (`Fabelica.Previews.WoodStove`): Three hours of fire, its water jacket a
 | `Firepower` | Real | kW | Heat of the fire into its body |
 | `T` | Real | degC | Temperature at its outlet B: the supply's |
 | `m_flow` | Real | kg/s | Mass flow from A to B |
+
+<a id="fabelica-thermal-heatpump"></a>
 
 ### HeatPump
 
@@ -1983,6 +2095,8 @@ Preview (`Fabelica.Previews.HeatPump`): Its heat and power over the air's temper
 | `COP` | Real |  | Coefficient of performance: its heat over its electric power |
 | `m_flow` | Real | kg/s | Mass flow from A to B |
 
+<a id="fabelica-thermal-combustionchamber"></a>
+
 ### CombustionChamber
 
 `Fabelica.Thermal.CombustionChamber`: Combustion chamber in a gas line, A to B (Kvs): the gas (the net's medium: air, a flue gas) takes the fuel's heat Q in kW, a Burner's; an ideally mixed volume, its temperature the outlet's. The fuel's own mass is left out (a few % of the air's); PressureStart the line's.
@@ -2028,11 +2142,13 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|
 | `InitialValue` | `Closed`, `Open` | A valve drive's position at the start |
 
+<a id="fabelica-automation-drives-valvedrive"></a>
+
 ### ValveDrive
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), 3 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -2056,6 +2172,8 @@ Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 1
 | `HighLimit` | Real | `95` | % | Pre-limit switch Hi |
 | `LowLimit` | Real | `5` | % | Pre-limit switch Lo |
 | `InitialPosition` | InitialValue | `InitialValue.Closed` |  | Position at the start |
+
+<a id="fabelica-automation-drives-valvedriveopenclose"></a>
 
 ### ValveDriveOpenClose
 
@@ -2084,6 +2202,8 @@ See example [Transfer between two tanks](../examples/tanks-and-levels.md#tanktra
 | `HighLimit` | Real | `95` | % | Pre-limit switch Hi |
 | `LowLimit` | Real | `5` | % | Pre-limit switch Lo |
 | `InitialPosition` | InitialValue | `InitialValue.Closed` |  | Position at the start |
+
+<a id="fabelica-automation-drives-valvedrivepulse"></a>
 
 ### ValveDrivePulse
 
@@ -2120,6 +2240,8 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 |---|---|---|---|
 | `dir` | Integer |  | Moving: 1 opening, -1 closing, 0 still |
 
+<a id="fabelica-automation-drives-valvepositioner"></a>
+
 ### ValvePositioner
 
 `Fabelica.Automation.Drives.ValvePositioner`: Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow.
@@ -2147,11 +2269,13 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 | `LowLimit` | Real | `5` | % | Pre-limit switch Lo |
 | `InitialPosition` | InitialValue | `InitialValue.Closed` |  | Position at the start |
 
+<a id="fabelica-automation-drives-pumpdrive"></a>
+
 ### PumpDrive
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 4 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 5 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2175,6 +2299,8 @@ Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `back` | Boolean |  | Turning backwards: Dir as it was when it last stood |
+
+<a id="fabelica-automation-drives-pumpdrivepulse"></a>
 
 ### PumpDrivePulse
 
@@ -2216,6 +2342,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Selection` | `Min` (The smaller input), `Max` (The larger input) | What a Selector lets through |
 | `TableInterpolation` | `Linear` (Linear between two points), `Previous` (The point before: steps), `Nearest` (The nearer point) | A table's value between its points |
 | `TableExtrapolation` | `Hold` (The end's value), `Linear` (The end segment's line on) | A table's value beyond its ends |
+
+<a id="fabelica-automation-control-pidcontroller"></a>
 
 ### PIDController
 
@@ -2259,6 +2387,8 @@ Preview (`Fabelica.Previews.PIDController`): A set point step to 50 on a lag of 
 | `I` | Real | % | Integral part; in manual it follows, while held it stands, so that the change back is bumpless |
 | `D` | Real | % | Derivative part |
 
+<a id="fabelica-automation-control-twopointcontroller"></a>
+
 ### TwoPointController
 
 `Fabelica.Automation.Control.TwoPointController`: Two-point controller: On as PV falls below SP - Hysteresis/2, off as it rises above SP + Hysteresis/2, between them as it was (heating); with DirectActing on above, off below (cooling).
@@ -2283,6 +2413,8 @@ Preview (`Fabelica.Previews.TwoPointController`): PV rising through the band aro
 | `Hysteresis` | Real | `1.0` |  | Width of the band around SP in which it stays as it is, in the unit of PV |
 | `DirectActing` | Boolean | `false` |  | false: on while PV is low (heating); true: on while PV is high (cooling) |
 
+<a id="fabelica-automation-control-splitrange"></a>
+
 ### SplitRange
 
 `Fabelica.Automation.Control.SplitRange`: Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above).
@@ -2305,6 +2437,8 @@ Preview (`Fabelica.Previews.SplitRange`): Both outputs over the input, with a de
 |---|---|---|---|---|
 | `Split` | Real | `50.0` | % | Where the one range ends and the other begins |
 | `DeadBand` | Real | `0.0` | % | Around Split neither output moves; negative: the ranges overlap by it |
+
+<a id="fabelica-automation-control-selector"></a>
 
 ### Selector
 
@@ -2329,6 +2463,8 @@ Preview (`Fabelica.Previews.Selector`): The smaller of a constant and a falling 
 |---|---|---|---|---|
 | `Select` | Selection | `Selection.Min` |  | Min: the smaller input goes through; Max: the larger |
 
+<a id="fabelica-automation-control-ratiostation"></a>
+
 ### RatioStation
 
 `Fabelica.Automation.Control.RatioStation`: Ratio station: Y = Ratio\*U + Bias, a flow's set point from another flow; its Ratio set here or connected.
@@ -2350,6 +2486,8 @@ Preview (`Fabelica.Previews.RatioStation`): The output over the input for the ra
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Bias` | Real | `0.0` |  | Added to the output |
+
+<a id="fabelica-automation-control-leadlag"></a>
 
 ### LeadLag
 
@@ -2373,6 +2511,8 @@ Preview (`Fabelica.Previews.LeadLag`): A step through a lead (TLead 10 s, TLag 5
 | `K` | Real | `1.0` |  | Gain |
 | `TLead` | Real | `10.0` | s | Lead time (0: a lag alone) |
 | `TLag` | Real | `5.0` | s | Lag time, above 0 |
+
+<a id="fabelica-automation-control-deadtime"></a>
 
 ### DeadTime
 
@@ -2402,6 +2542,8 @@ Preview (`Fabelica.Previews.DeadTime`): A step and a ramp, 3 s later.
 | `lin__w` | Real |  | What leaves it (as it runs: its delayed input; a linearization cuts the dead time open here and gives it) |
 | `lin__z` | Real |  | What enters it (a linearization reads it) |
 
+<a id="fabelica-automation-control-setpointramp"></a>
+
 ### SetpointRamp
 
 `Fabelica.Automation.Control.SetpointRamp`: Set point ramp: Y follows U, rising at most by RateUp and falling at most by RateDown a second; at the start at U, or at YStart and from there to U.
@@ -2426,6 +2568,8 @@ Preview (`Fabelica.Previews.SetpointRamp`): A set point stepping up by 10 and ba
 | `StartAtInput` | Boolean | `true` |  | true: Y starts at U; false: at YStart, and runs to U from there |
 | `YStart` | Real | `0.0` |  | Y at the start, with StartAtInput false |
 
+<a id="fabelica-automation-control-lookuptable1d"></a>
+
 ### LookupTable1D
 
 `Fabelica.Automation.Control.LookupTable1D`: Characteristic curve: Y from U by a table, the values Table over the rising points X; between two points linear, in steps or the nearer point's (Interpolation), beyond the ends the end's value or the end segment's line on (Extrapolation).
@@ -2449,6 +2593,8 @@ Preview (`Fabelica.Previews.LookupTable1D`): A table of four points, read linear
 | `Table[size(X,1)]` | Real | `{0, 50, 100}` |  | Y at each point |
 | `Interpolation` | TableInterpolation | `TableInterpolation.Linear` |  | Between two points: linear, the point before (steps) or the nearer point |
 | `Extrapolation` | TableExtrapolation | `TableExtrapolation.Hold` |  | Beyond the ends: the end's value, or the end segment's line on |
+
+<a id="fabelica-automation-control-lookuptable2d"></a>
 
 ### LookupTable2D
 
@@ -2485,6 +2631,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|
 | `AlarmPriority` | `None` (None: no alarm, a state in greys), `Urgent` (1 Urgent: a protective function, a trip), `High` (2 High), `Medium` (3 Medium), `Low` (4 Low) | An alarm's priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101) |
 
+<a id="fabelica-automation-logic-limitswitch"></a>
+
 ### LimitSwitch
 
 `Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
@@ -2512,6 +2660,8 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 | `UseLowerLimit` | Boolean | `true` |  | Switch Below at LowerLimit (false: Below stays 0); set before a run |
 | `Priority` | AlarmPriority | `AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): its lamp in the palette's alarm color with its number; None, no alarm |
 
+<a id="fabelica-automation-logic-latch"></a>
+
 ### Latch
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
@@ -2535,6 +2685,8 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 | `ResetPriority` | Boolean | `true` |  | Set and Reset at once: true, Reset wins (Q 0); false, Set wins (Q 1) |
 | `InitialState` | Boolean | `false` |  | Q at the start, until Set or Reset |
 
+<a id="fabelica-automation-logic-ondelay"></a>
+
 ### OnDelay
 
 `Fabelica.Automation.Logic.OnDelay`: On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows.
@@ -2556,6 +2708,8 @@ Preview (`Fabelica.Previews.OnDelay`): A pulse shorter than T (2 s) passes nothi
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `T` | Real | `5.0` | s | Delay time |
+
+<a id="fabelica-automation-logic-offdelay"></a>
 
 ### OffDelay
 
@@ -2579,6 +2733,8 @@ Preview (`Fabelica.Previews.OffDelay`): A gap shorter than T (2 s) passes nothin
 |---|---|---|---|---|
 | `T` | Real | `5.0` | s | Delay time |
 
+<a id="fabelica-automation-logic-voter2oo3"></a>
+
 ### Voter2oo3
 
 `Fabelica.Automation.Logic.Voter2oo3`: Two-out-of-three voter: Y while at least two of the channels U1, U2, U3 are 1 (one channel alone, failed or spurious, neither trips nor stops a trip); Discrepancy while they do not all agree.
@@ -2596,6 +2752,8 @@ Preview (`Fabelica.Previews.Voter2oo3`): Three channels one after the other: Y f
 | `U3` | Boolean input |  | Third channel |
 | `Y` | Boolean output |  | 1 while two or three of the channels are 1 |
 | `Discrepancy` | Boolean output |  | 1 while the channels do not all agree |
+
+<a id="fabelica-automation-logic-edgedetector"></a>
 
 ### EdgeDetector
 
@@ -2618,6 +2776,8 @@ Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Width` | Real | `1.0` | s | Length of a pulse: long enough for a pulse drive to see it and for a solver step |
+
+<a id="fabelica-automation-logic-stepchain"></a>
 
 ### StepChain
 
@@ -2650,6 +2810,8 @@ Sequences drawn as steps and transitions: alternative branches (a step with tran
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
+<a id="fabelica-automation-sequence-initialstep"></a>
+
 ### InitialStep
 
 `Fabelica.Automation.Sequence.InitialStep`: The first step of a sequence: active at the start: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
@@ -2678,6 +2840,8 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 |---|---|---|---|
 | `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
 
+<a id="fabelica-automation-sequence-step"></a>
+
 ### Step
 
 `Fabelica.Automation.Sequence.Step`: A step of a sequence: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut]) does, the first port the one of most priority. Active is the step as each cycle starts: from the cycle after the transition that enters it. nIn = 0: a step that none enters (a sequence's first); nOut = 0: an end step, left by none.
@@ -2705,6 +2869,8 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
+
+<a id="fabelica-automation-sequence-servicestep"></a>
 
 ### ServiceStep
 
@@ -2737,6 +2903,8 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | `Done` | Boolean |  | Its service has completed the procedure (while it is active) |
 | `Reset` | Boolean |  | Left at once, none of its transitions let fire: in a SuperStep, Reset = Abort, its abort |
 
+<a id="fabelica-automation-sequence-superstep"></a>
+
 ### SuperStep
 
 `Fabelica.Automation.Sequence.SuperStep`: A superstate: a part of a sequence one level deeper, a class that extends this one (Create superstate on its steps and transitions). Outside it is a step: entered when one of its transitions in (inPort[1..nIn]) fires, left when one of its transitions out (outPort[1..nOut], from its end step) does, or aborted by a transition at abortPort[1..nAbort] (abortPort[1] of most priority), which may fire whichever of its steps is active and goes before all other transitions of them (nAbort = 0: none, aborted only with the superstate it is in). Inside, enter leads to its first step and its end step to leave; each of its steps, and a superstate inside it, has Reset = Abort, which leaves them all in the cycle it is aborted. Active: one of its steps is active, as the cycle starts. Aborted into itself, it enters its first step anew the cycle after: Active in that cycle, with none of its steps yet, and its aborts' waits (WaitTime) start anew. Left and entered again in one cycle, it stays active and their waits run on, as a step's transitions' do: a timeout for each pass needs a step between its way out and its way back in. Inside another superstate it has Reset = Abort too: aborted with that one.
@@ -2768,6 +2936,8 @@ See example [Batch with a superstate and an emergency stop](../examples/sequence
 | `Reset` | Boolean |  | Aborted with the superstate it is in: there, Reset = Abort |
 | `Abort` | Boolean |  | Aborted this cycle, by its abortPort or with the superstate it is in: each step inside is left (its Reset = Abort) |
 
+<a id="fabelica-automation-sequence-transition"></a>
+
 ### Transition
 
 `Fabelica.Automation.Sequence.Transition`: A transition of a sequence, its condition an expression: it fires once all its steps (inPort[1..nIn], more than one: a join) are active, have been for WaitTime, its Condition holds and each of its steps lets it (of a step's transitions that want to, the one at its first port); it then leaves them and enters its steps out (outPort[1..nOut], more than one: parallel branches). One cycle each.
@@ -2796,6 +2966,8 @@ See the examples [Batch by a sequence with branches](../examples/sequences-and-i
 |---|---|---|---|
 | `Condition` | Boolean |  | It may fire while this holds: an expression of the diagram's signals |
 | `Fire` | Boolean |  | 1 for the cycle it fires |
+
+<a id="fabelica-automation-sequence-transitionwithsignal"></a>
 
 ### TransitionWithSignal
 
@@ -2837,6 +3009,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `LagOrder` | `First` (One lag, T1), `Second` (Two lags in series, T1 and T2 (a sensor in a thermowell)) | A sensor's order |
 | `ValueOnFault` | `Hold` (Its last good value), `Low` (RangeLow), `High` (RangeHigh) | What a transmitter's Y is while its current is faulty |
 
+<a id="fabelica-automation-instrumentation-sensorlag"></a>
+
 ### SensorLag
 
 `Fabelica.Automation.Instrumentation.SensorLag`: Sensor lag: Y follows U through one lag of T1 (Order First) or through two in series, T1 and T2 (Second: a sensor in a thermowell, the well's lag and the sensor's own); a step of U is 63 % through after T1 (First). At rest at the start: Y starts at U.
@@ -2859,6 +3033,8 @@ Preview (`Fabelica.Previews.SensorLag`): A step through one lag of 10 s, and thr
 | `Order` | LagOrder | `LagOrder.First` |  | First: one lag, T1; Second: two in series, T1 and T2 (set before a run) |
 | `T1` | Real | `10.0` | s | Time constant of the first lag (in a thermowell, the well's), above 0 |
 | `T2` | Real | `2.0` | s | Time constant of the second lag (the sensor's own), above 0; with Order Second |
+
+<a id="fabelica-automation-instrumentation-transmitter"></a>
 
 ### Transmitter
 
@@ -2887,6 +3063,8 @@ Preview (`Fabelica.Previews.Transmitter`): A measured value rising past both end
 | `RangeHigh` | Real | `100.0` |  | U at 20 mA, in its unit, above RangeLow |
 | `FaultValue` | ValueOnFault | `ValueOnFault.Hold` |  | Y during a fault: Hold, its last good value (a fault from the start: RangeLow, none was read); Low, RangeLow; High, RangeHigh (set before a run) |
 
+<a id="fabelica-automation-instrumentation-noise"></a>
+
 ### Noise
 
 `Fabelica.Automation.Instrumentation.Noise`: Noise: U plus random noise of standard deviation Sigma and correlation time Tc, band-limited: white noise through a lag of Tc, its band up to 1/(2 pi Tc). Its mean 0; it starts at 0 (Y at U) and has its full Sigma after a few Tc. The same Seed, the same noise in every run; another Seed, another noise: give each Noise its own. A new random number every Ts, an event each.
@@ -2910,6 +3088,8 @@ Preview (`Fabelica.Previews.Noise`): Noise of a standard deviation of 1 and a co
 | `Tc` | Real | `1.0` | s | Correlation time: the lag the white noise passes, above 0 (its band up to 1/(2 pi Tc) Hz) |
 | `Seed` | Integer | `1` |  | Seed of the random numbers: the same, the same noise |
 | `Ts` | Real | `Tc` | s | A new random number every Ts, an event each, above 0: any Ts gives Sigma; one well below Tc gives a smoother noise for more events |
+
+<a id="fabelica-automation-instrumentation-quantizer"></a>
 
 ### Quantizer
 
@@ -2940,6 +3120,8 @@ Preview (`Fabelica.Previews.Quantizer`): The input from 0 to 100 through 3 bits:
 The controllers and logic blocks sampled every Ts, as a PLC's cyclic task runs them: each cycle its inputs read, its state one cycle on (integrals and lags by Euler, times by counted cycles), its outputs held until the next. Their continuous twins' parameters and connectors, and a cycle time Ts. What fabelica exports as C and as IEC 61131-3 Structured Text; a diagram's continuous blocks are exported as these.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+
+<a id="fabelica-automation-sampled-pidcontroller"></a>
 
 ### PIDController
 
@@ -2980,6 +3162,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `I` | Real | % | Integral part; in manual it follows, while held it stands, so that the change back is bumpless |
 | `D` | Real | % | Derivative part |
 
+<a id="fabelica-automation-sampled-twopointcontroller"></a>
+
 ### TwoPointController
 
 `Fabelica.Automation.Sampled.TwoPointController`: Two-point controller: On as PV falls below SP - Hysteresis/2, off as it rises above SP + Hysteresis/2, between them as it was (heating); with DirectActing on above, off below (cooling). Sampled every Ts, as a PLC task runs it.
@@ -3001,6 +3185,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `DirectActing` | Boolean | `false` |  | false: on while PV is low (heating); true: on while PV is high (cooling) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-splitrange"></a>
+
 ### SplitRange
 
 `Fabelica.Automation.Sampled.SplitRange`: Split range: one controller output on two actuators. Y1 falls from 100 to 0 % as U rises from 0 to Split - DeadBand/2, Y2 rises from 0 to 100 % as U rises from Split + DeadBand/2 to 100 (cooling below the split, heating above). Sampled every Ts, as a PLC task runs it.
@@ -3020,6 +3206,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Split` | Real | `50.0` | % | Where the one range ends and the other begins |
 | `DeadBand` | Real | `0.0` | % | Around Split neither output moves; negative: the ranges overlap by it |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-selector"></a>
 
 ### Selector
 
@@ -3041,6 +3229,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Select` | Control.Selection | `Control.Selection.Min` |  | Min: the smaller input goes through; Max: the larger |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-ratiostation"></a>
+
 ### RatioStation
 
 `Fabelica.Automation.Sampled.RatioStation`: Ratio station: Y = Ratio\*U + Bias, a flow's set point from another flow; its Ratio set here or connected. Sampled every Ts, as a PLC task runs it.
@@ -3059,6 +3249,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|---|---|
 | `Bias` | Real | `0.0` |  | Added to the output |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-leadlag"></a>
 
 ### LeadLag
 
@@ -3080,6 +3272,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `TLag` | Real | `5.0` | s | Lag time, above 0 |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-deadtime"></a>
+
 ### DeadTime
 
 `Fabelica.Automation.Sampled.DeadTime`: Dead time: Y(t) = U(t - T), a transport's delay (what a pipe's end sees of its inlet); until T has passed, U as it was at the start. Sampled every Ts, as a PLC task runs it.
@@ -3097,6 +3291,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|---|---|
 | `T` | Real | `1.0` | s | Dead time |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-setpointramp"></a>
 
 ### SetpointRamp
 
@@ -3119,6 +3315,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `YStart` | Real | `0.0` |  | Y at the start, with StartAtInput false |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-lookuptable1d"></a>
+
 ### LookupTable1D
 
 `Fabelica.Automation.Sampled.LookupTable1D`: Characteristic curve: Y from U by a table, the values Table over the rising points X; between two points linear, in steps or the nearer point's (Interpolation), beyond the ends the end's value or the end segment's line on (Extrapolation). Sampled every Ts, as a PLC task runs it.
@@ -3139,6 +3337,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Interpolation` | Control.TableInterpolation | `Control.TableInterpolation.Linear` |  | Between two points: linear, the point before (steps) or the nearer point |
 | `Extrapolation` | Control.TableExtrapolation | `Control.TableExtrapolation.Hold` |  | Beyond the ends: the end's value, or the end segment's line on |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-lookuptable2d"></a>
 
 ### LookupTable2D
 
@@ -3161,6 +3361,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Table[size(X1,1),size(X2,1)]` | Real | `[0, 50; 50, 100]` |  | Y at each pair of points |
 | `Extrapolation` | Control.TableExtrapolation | `Control.TableExtrapolation.Hold` |  | Beyond the edges: the edge's value, or the edge cell's surface on |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-limitswitch"></a>
 
 ### LimitSwitch
 
@@ -3186,6 +3388,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Priority` | Logic.AlarmPriority | `Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): its lamp in the palette's alarm color with its number; None, no alarm |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-latch"></a>
+
 ### Latch
 
 `Fabelica.Automation.Sampled.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState. Sampled every Ts, as a PLC task runs it.
@@ -3206,6 +3410,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `InitialState` | Boolean | `false` |  | Q at the start, until Set or Reset |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-ondelay"></a>
+
 ### OnDelay
 
 `Fabelica.Automation.Sampled.OnDelay`: On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows. Sampled every Ts, as a PLC task runs it.
@@ -3225,6 +3431,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `T` | Real | `5.0` | s | Delay time |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-offdelay"></a>
+
 ### OffDelay
 
 `Fabelica.Automation.Sampled.OffDelay`: Off delay: Y follows U's rise at once, its fall once U has stayed 0 for T (a fan or a stirrer running on); a gap shorter than T passes nothing. Remaining: the time left until Y follows. Sampled every Ts, as a PLC task runs it.
@@ -3243,6 +3451,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|---|---|
 | `T` | Real | `5.0` | s | Delay time |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-voter2oo3"></a>
 
 ### Voter2oo3
 
@@ -3264,6 +3474,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|---|---|
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
+<a id="fabelica-automation-sampled-edgedetector"></a>
+
 ### EdgeDetector
 
 `Fabelica.Automation.Sampled.EdgeDetector`: Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall. Sampled every Ts, as a PLC task runs it.
@@ -3282,6 +3494,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 |---|---|---|---|---|
 | `Width` | Real | `1.0` | s | Length of a pulse: long enough for a pulse drive to see it and for a solver step |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
+
+<a id="fabelica-automation-sampled-stepchain"></a>
 
 ### StepChain
 
@@ -3310,6 +3524,8 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 Model predictive control: a controller that each cycle predicts, by a model you give as a function, how its controlled variable goes over a horizon for a plan of moves of its manipulated variable, and sends the first move of the plan of least cost; limits of both, an observer for the state and an unmeasured disturbance. Its model a function of your own (extends Derivative, Output) or TankLevel, FirstOrderLag. Sampled: it runs as a PLC task, and exports as C and Structured Text.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
+
+<a id="fabelica-automation-predictive-mpc"></a>
 
 ### MPC
 
@@ -3353,6 +3569,8 @@ See the examples [Model predictive level control](../examples/tanks-and-levels.m
 | `controlled` | function |  | The model's controlled variable from its state (a function of your own: extends Output) |
 | `Disturbance` | Real |  | The disturbance d, as estimated |
 | `Predicted` | Real |  | The controlled variable it predicts for the next cycle |
+
+<a id="fabelica-automation-predictive-linearmpc"></a>
 
 ### LinearMPC
 
@@ -3408,6 +3626,8 @@ Controllers learned on the plant: a small neural network that corrects another c
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
+<a id="fabelica-automation-learned-mlpcontroller"></a>
+
 ### MLPController
 
 `Fabelica.Automation.Learned.MLPController`: A controller learned on its plant: a correction of another controller's output, Y = Baseline + Residual within YMin..YMax, Residual = ResidualMax\*tanh(a network's output) each cycle of Ts. The network sees the observations X normalized, (X - XMean)/XScale, through two hidden layers of tanh (H1 and H2 neurons) to a linear output; its weights W1, B1, W2, B2, W3, B3 are parameters, which fabelica trains on the diagram it is placed in (Learn: a cost over runs of the diagram in scenarios of its own, by CMA-ES). With its weights at 0 it passes the baseline. An observation that is not a finite number (NaN, infinite) sets Fault and makes Y the baseline for that cycle. Sampled: it runs as a PLC task, and exports as C and Structured Text.
@@ -3455,11 +3675,13 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
+<a id="fabelica-automation-mtp-service"></a>
+
 ### Service
 
 `Fabelica.Automation.MTP.Service`: A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); where a recipe's ServiceStep is connected to one of its procedures, the steps do so in the POL's place (Start from Idle, Reset once none calls). StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
 **Connectors**
 
@@ -3468,6 +3690,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `Procedures[NumberOfProcedures]` | `ProcedurePort` |  | To its procedures, Procedures[i] to the one whose ProcedureID is i |
 | `Configuration` | `ParameterPort` |  | To its configuration parameters |
 | `Fault` | Boolean input |  | The PEA aborts it (an interlock) |
+| `Busy` | Boolean input |  | 1 while the PEA's logic still works in a transient state (Starting, Stopping, Aborting …): the state holds until it is 0, its state change (SC); open, 0: a cycle each |
 
 **Parameters**
 
@@ -3484,6 +3707,11 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
+| `ProcParamApplyExt` | Boolean |  | The POL, the operator: all synced procedure parameters apply (pulses) |
+| `ConfigParamApplyExt` | Boolean |  | The POL, the operator: all synced configuration parameters apply (pulses) |
+| `ProcParamApplyInt` | Boolean |  | The PEA's logic: all synced procedure, configuration parameters apply |
+| `ReportValueFreeze` | Boolean |  | The POL: its report values frozen |
+| `ProcParamApplyEn` | Boolean |  | It takes a service-wide apply (its parameters take requests) |
 | `CommandOp` | Integer |  | A command (a pulse): by the operator, by the POL, by the PEA |
 | `ProcedureOp` | Integer |  | The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA |
 | `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
@@ -3500,11 +3728,13 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-procedure"></a>
+
 ### Procedure
 
 `Fabelica.Automation.MTP.Procedure`: A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (NumberOfCalls of them; 0, the POL calls it).
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
 **Connectors**
 
@@ -3532,11 +3762,13 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `CommandInfo` | Integer |  | The commands its service would take with it as its procedure: CommandEn's bits, 0 Offline |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-anaservparam"></a>
+
 ### AnaServParam
 
 `Fabelica.Automation.MTP.AnaServParam`: An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
 **Connectors**
 
@@ -3559,6 +3791,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
 | `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
 | `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Synced` | Boolean | `false` |  | Sync at the start: its operation mode its service's |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3572,6 +3805,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
 | `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `Sync` | Boolean |  | Its operation mode synchronised with its service's (the POL switches it): then the service's ProcParamApply… or ConfigParamApply… apply it too |
 | `VReq` | Real |  | The value requested |
 | `VOut` | Real |  | The value in force |
 | `VFbk` | Real |  | Its feedback: VOut |
@@ -3583,6 +3817,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
+
+<a id="fabelica-automation-mtp-dintservparam"></a>
 
 ### DIntServParam
 
@@ -3611,6 +3847,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
 | `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
 | `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Synced` | Boolean | `false` |  | Sync at the start: its operation mode its service's |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3624,6 +3861,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
 | `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `Sync` | Boolean |  | Its operation mode synchronised with its service's (the POL switches it): then the service's ProcParamApply… or ConfigParamApply… apply it too |
 | `VReq` | Integer |  | The value requested |
 | `VOut` | Integer |  | The value in force |
 | `VFbk` | Integer |  | Its feedback: VOut |
@@ -3635,6 +3873,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
+
+<a id="fabelica-automation-mtp-binservparam"></a>
 
 ### BinServParam
 
@@ -3658,6 +3898,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
 | `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
 | `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
+| `Synced` | Boolean | `false` |  | Sync at the start: its operation mode its service's |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -3671,6 +3912,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
 | `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `Sync` | Boolean |  | Its operation mode synchronised with its service's (the POL switches it): then the service's ProcParamApply… or ConfigParamApply… apply it too |
 | `VReq` | Boolean |  | The value requested |
 | `VOut` | Boolean |  | The value in force |
 | `VFbk` | Boolean |  | Its feedback: VOut |
@@ -3679,6 +3921,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `SrcIntAct` | Boolean |  | The source mode |
 | `StateChannel` | Boolean |  | Who switches the modes: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
+
+<a id="fabelica-automation-mtp-anaview"></a>
 
 ### AnaView
 
@@ -3709,6 +3953,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-dintview"></a>
+
 ### DIntView
 
 `Fabelica.Automation.MTP.DIntView`: An integer indicator (DIntView): V is U, for the POL to read.
@@ -3738,6 +3984,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-binview"></a>
+
 ### BinView
 
 `Fabelica.Automation.MTP.BinView`: A binary indicator (BinView): V is U, for the POL to read.
@@ -3756,6 +4004,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 |---|---|---|---|
 | `V` | Boolean |  | The value |
 | `WQC` | Integer |  | Worst quality code: good |
+
+<a id="fabelica-automation-mtp-anamon"></a>
 
 ### AnaMon
 
@@ -3817,6 +4067,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-dintmon"></a>
+
 ### DIntMon
 
 `Fabelica.Automation.MTP.DIntMon`: An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers.
@@ -3877,6 +4129,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-binmon"></a>
+
 ### BinMon
 
 `Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
@@ -3909,6 +4163,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VFlutEn` | Boolean |  | Flutter monitored |
 | `VFlutAct` | Boolean |  | U flutters |
 | `WQC` | Integer |  | Worst quality code: good |
+
+<a id="fabelica-automation-mtp-binvlv"></a>
 
 ### BinVlv
 
@@ -3963,6 +4219,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateOffAct` | Boolean |  | The operation mode |
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+<a id="fabelica-automation-mtp-monbinvlv"></a>
 
 ### MonBinVlv
 
@@ -4027,6 +4285,8 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 
+<a id="fabelica-automation-mtp-bindrv"></a>
+
 ### BinDrv
 
 `Fabelica.Automation.MTP.BinDrv`: A drive's operating and control side, on and off and its direction (BinDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor. In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was; a direction not enabled (Forward, Reverse) is not taken. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 (its motor protection) stops it. FwdFbk and RevFbk from the controls, or from the plant (FwdSensor, RevSensor). Run once a cycle Ts, as a PLC task runs it.
@@ -4085,6 +4345,8 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `StateOffAct` | Boolean |  | The operation mode |
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+<a id="fabelica-automation-mtp-monbindrv"></a>
 
 ### MonBinDrv
 
@@ -4153,6 +4415,8 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `StateOffAct` | Boolean |  | The operation mode |
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+<a id="fabelica-automation-mtp-anavlv"></a>
 
 ### AnaVlv
 
@@ -4229,6 +4493,8 @@ See the examples [A dosing tank with its recipe](../examples/pea.md#dosingrecipe
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+<a id="fabelica-automation-mtp-monanavlv"></a>
 
 ### MonAnaVlv
 
@@ -4320,6 +4586,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 
+<a id="fabelica-automation-mtp-anadrv"></a>
+
 ### AnaDrv
 
 `Fabelica.Automation.MTP.AnaDrv`: A drive's operating and control side with its speed (AnaDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor, Rpm its speed set point within Min..Max, from the PEA's logic (RpmInt) or the POL (RpmMan) as its source says (Internal, Manual). In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 stops it. FwdFbk, RevFbk and RpmFbk worked out or from the plant (FwdSensor, RevSensor, RpmSensor). Run once a cycle Ts, as a PLC task runs it.
@@ -4400,6 +4668,8 @@ See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+<a id="fabelica-automation-mtp-monanadrv"></a>
 
 ### MonAnaDrv
 
@@ -4499,6 +4769,8 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 
+<a id="fabelica-automation-mtp-pidctrl"></a>
+
 ### PIDCtrl
 
 `Fabelica.Automation.MTP.PIDCtrl`: A PID controller's operating and control side (PIDCtrl, VDI/VDE/NAMUR 2658-3): MV to the plant (a valve's PosInt, a positioner's Value) from PV and its set point SP. In Automatic its algorithm runs with P, Ti and Td, which the POL may change: P the gain, % of MV per unit of PV; Ti the integral time (0: none); Td the derivative time (0: none), on PV, so that a step of SP does not kick. In Operator (manual) MV is MVMan, the POL's; Offline it holds. SP is SPInt from the PEA's logic or SPMan from the POL, as its source says (Internal, Manual), within SPMin..SPMax; MV within YMin..YMax, the integral part held there (no windup), taken over from manual without a bump. Run once a cycle Ts, as a PLC task runs it.
@@ -4561,6 +4833,8 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 
+<a id="fabelica-automation-mtp-lockview4"></a>
+
 ### LockView4
 
 `Fabelica.Automation.MTP.LockView4`: A lock's display and logic (LockView4, VDI/VDE/NAMUR 2658-3): Out, the AND (Logic) or OR of its inputs used (In1En …), each inverted where In1Inv …, active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given).
@@ -4606,6 +4880,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `In4En` | Boolean |  | Input 4 used, inverted |
 | `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
 | `WQC` | Integer |  | Worst quality code |
+
+<a id="fabelica-automation-mtp-lockview8"></a>
 
 ### LockView8
 
@@ -4672,6 +4948,8 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `In8En` | Boolean |  | Input 8 used, inverted |
 | `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
 | `WQC` | Integer |  | Worst quality code |
+
+<a id="fabelica-automation-mtp-lockview16"></a>
 
 ### LockView16
 
@@ -4779,6 +5057,8 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 | `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
 | `WQC` | Integer |  | Worst quality code |
 
+<a id="fabelica-automation-mtp-anaman"></a>
+
 ### AnaMan
 
 `Fabelica.Automation.MTP.AnaMan`: An analog operation element (AnaMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
@@ -4817,6 +5097,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `VRbk` | Real |  | The value as given: VMan |
 | `VFbk` | Real |  | The quantity it acts on |
+
+<a id="fabelica-automation-mtp-anamanint"></a>
 
 ### AnaManInt
 
@@ -4865,6 +5147,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-dintman"></a>
+
 ### DIntMan
 
 `Fabelica.Automation.MTP.DIntMan`: An integer operation element (DIntMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
@@ -4903,6 +5187,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `VRbk` | Integer |  | The value as given: VMan |
 | `VFbk` | Integer |  | The quantity it acts on |
+
+<a id="fabelica-automation-mtp-dintmanint"></a>
 
 ### DIntManInt
 
@@ -4951,6 +5237,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-binman"></a>
+
 ### BinMan
 
 `Fabelica.Automation.MTP.BinMan`: A binary operation element (BinMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
@@ -4980,6 +5268,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `VOut` | Boolean |  | The value in force |
 | `VFbk` | Boolean |  | The quantity it acts on |
+
+<a id="fabelica-automation-mtp-binmanint"></a>
 
 ### BinManInt
 
@@ -5019,6 +5309,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-anaprocessvalueout"></a>
+
 ### AnaProcessValueOut
 
 `Fabelica.Automation.MTP.AnaProcessValueOut`: A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
@@ -5049,11 +5341,13 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-anareportvalue"></a>
+
 ### AnaReportValue
 
-`Fabelica.Automation.MTP.AnaReportValue`: A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
+`Fabelica.Automation.MTP.AnaReportValue`: A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; frozen while its service's ReportValueFreeze is set and in Completed, Stopped and Aborted, which take it anew as they come. Its Owner to the procedure's Parameters.
 
-See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
 
 **Connectors**
 
@@ -5074,14 +5368,125 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `V` | Real |  | The value |
+| `V` | Real |  | The value: U, or as it froze |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
 | `WQC` | Integer |  | Worst quality code: good |
 
+<a id="fabelica-automation-mtp-anaprocessvaluein"></a>
+
+### AnaProcessValueIn
+
+`Fabelica.Automation.MTP.AnaProcessValueIn`: A process value the POL gives a procedure (AnaProcessValueIn, VDI/VDE/NAMUR 2658-4): V, another PEA's value say, with its quality VQC; Y, V, to the procedure's logic. The POL may configure its unit and scale: UnitExt, SclMinExt, SclMaxExt, taken by Apply into UnitCur, SclMinCur, SclMaxCur. Its Owner to the procedure's Parameters.
+
+See example [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To its procedure's Parameters: whose value it is |
+| `Y` | Real output |  | V, to the procedure's logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Real | `0` |  | V at the start |
+| `SclMin` | Real | `0` |  | Its scale's start at the start (SclMinCur) |
+| `SclMax` | Real | `100` |  | Its scale's end at the start (SclMaxCur) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit at the start (UnitCur) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Real |  | The value, as the POL gives it |
+| `VQC` | Integer |  | Its quality code, as the POL gives it |
+| `WQC` | Integer |  | Worst quality code of its configuration: good |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `UnitExt` | Integer |  | The unit the POL configures (its MTP code) |
+| `SclMinExt` | Real |  | The scale the POL configures |
+| `Apply` | Boolean |  | The POL's configuration taken (a pulse) |
+| `UnitCur` | Integer |  | Its unit (its MTP code) |
+| `SclMinCur` | Real |  | Its scale |
+| `ApplyEn` | Boolean |  | It takes a configuration |
+
+<a id="fabelica-automation-mtp-dintprocessvaluein"></a>
+
+### DIntProcessValueIn
+
+`Fabelica.Automation.MTP.DIntProcessValueIn`: A process value the POL gives a procedure (DIntProcessValueIn, VDI/VDE/NAMUR 2658-4): V, another PEA's value say, with its quality VQC; Y, V, to the procedure's logic. The POL may configure its unit and scale: UnitExt, SclMinExt, SclMaxExt, taken by Apply into UnitCur, SclMinCur, SclMaxCur. Its Owner to the procedure's Parameters.
+
+See example [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To its procedure's Parameters: whose value it is |
+| `Y` | Integer output |  | V, to the procedure's logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Integer | `0` |  | V at the start |
+| `SclMin` | Integer | `0` |  | Its scale's start at the start (SclMinCur) |
+| `SclMax` | Integer | `100` |  | Its scale's end at the start (SclMaxCur) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit at the start (UnitCur) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Integer |  | The value, as the POL gives it |
+| `VQC` | Integer |  | Its quality code, as the POL gives it |
+| `WQC` | Integer |  | Worst quality code of its configuration: good |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `UnitExt` | Integer |  | The unit the POL configures (its MTP code) |
+| `SclMinExt` | Integer |  | The scale the POL configures |
+| `Apply` | Boolean |  | The POL's configuration taken (a pulse) |
+| `UnitCur` | Integer |  | Its unit (its MTP code) |
+| `SclMinCur` | Integer |  | Its scale |
+| `ApplyEn` | Boolean |  | It takes a configuration |
+
+<a id="fabelica-automation-mtp-binprocessvaluein"></a>
+
+### BinProcessValueIn
+
+`Fabelica.Automation.MTP.BinProcessValueIn`: A process value the POL gives a procedure (BinProcessValueIn, VDI/VDE/NAMUR 2658-4): V, another PEA's value say, with its quality VQC; Y, V, to the procedure's logic. Its Owner to the procedure's Parameters.
+
+See example [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Owner` | `ParameterSocket` |  | To its procedure's Parameters: whose value it is |
+| `Y` | Boolean output |  | V, to the procedure's logic |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Start` | Boolean | `false` |  | V at the start |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Boolean |  | The value, as the POL gives it |
+| `VQC` | Integer |  | Its quality code, as the POL gives it |
+| `WQC` | Integer |  | Worst quality code of its configuration: good |
+
 ## Handling
 
 A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+
+<a id="fabelica-handling-conveyor"></a>
 
 ### Conveyor
 
@@ -5111,6 +5516,8 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Travel` | Real | mm | How far its belt has moved |
+
+<a id="fabelica-handling-cylinder"></a>
 
 ### Cylinder
 
@@ -5145,6 +5552,8 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `Travel` | Real | mm | The rod's travel: 0 in, Stroke out |
 | `rod` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its rod and piston, moving: their mass (steel; the 3D view works it out of its look) |
 
+<a id="fabelica-handling-swivel"></a>
+
 ### Swivel
 
 `Fabelica.Handling.Swivel`: Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
@@ -5176,6 +5585,8 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 |---|---|---|---|
 | `Turned` | Real | deg | Its angle: 0 back, Angle turned |
 | `arm` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its arm: its mass (aluminium; the 3D view works it out of its look) |
+
+<a id="fabelica-handling-gripper"></a>
 
 ### Gripper
 
@@ -5209,6 +5620,8 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `jaw1` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along +y: its mass |
 | `jaw2` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its jaw along -y: its mass |
 
+<a id="fabelica-handling-linearaxis"></a>
+
 ### LinearAxis
 
 `Fabelica.Handling.LinearAxis`: Servo linear axis: its carriage runs along frame_a's x to Target (0 to Stroke) at up to Speed, slowing over its last Speed\*TSettle; InPosition once within 0.5 mm. frame_a at the rail's start, z up; frame_b on the carriage's top, Height above frame_a, moving with it: a tool, a Cylinder or another axis mounts there. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
@@ -5240,6 +5653,8 @@ See example [An indexing station: a rotary table on a linear axis](../examples/s
 |---|---|---|---|
 | `Travel` | Real | mm | The carriage's way from the rail's start |
 | `carriage` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its carriage: its mass (aluminium; the 3D view works it out of its look) |
+
+<a id="fabelica-handling-rotarytable"></a>
 
 ### RotaryTable
 
@@ -5284,6 +5699,8 @@ What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi
 | `InputType` | `Type1` (Type 1: on from 15 V), `Type3` (Type 3: on from 11 V, for two-wire sensors too) | A 24 V digital input's type after IEC 61131-2 |
 | `LEDColour` | `Red` (Red, Vf about 2.0 V), `Green` (Green, about 2.1 V (a pure green 3 V)), `Yellow` (Yellow, about 2.1 V), `Blue` (Blue, about 3.0 V), `White` (White, about 3.0 V) | A LED's colour, for its symbol |
 
+<a id="fabelica-electronics-gpiooutput"></a>
+
 ### GPIOOutput
 
 `Fabelica.Electronics.GPIOOutput`: Output pin as its circuit sees it: the push-pull stage of an MCU block's output pin, its voltage Pin (GPn, in V) behind its output resistance R, between p and n (n the circuit's ground, the Pico's GND). A circuit of Modelica.Electrical.Analog's parts behind it; with a model step short against its time constants (Simulate, Interval 1 us) each edge of a PWM is there, with a long one the step's mean.
@@ -5311,6 +5728,8 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 | `V` | Real | V | The pin's voltage, loaded |
 | `I` | Real | mA | Current out of the pin, mA |
 
+<a id="fabelica-electronics-gpioinput"></a>
+
 ### GPIOInput
 
 `Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage.
@@ -5332,6 +5751,8 @@ See the examples [A bouncing push button: edges, interrupts, debouncing](../exam
 | `Pull` | PullResistor | `PullResistor.Up` |  | Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None |
 | `RPull` | Real | `50e3` | Ohm | The pull resistor: the RP2350's about 50 kOhm |
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+<a id="fabelica-electronics-bouncingswitch"></a>
 
 ### BouncingSwitch
 
@@ -5362,6 +5783,8 @@ See example [A bouncing push button: edges, interrupts, debouncing](../examples/
 |---|---|---|---|
 | `Contact` | Boolean |  | Its contact now: closed, or open in a bounce |
 | `v` | Real | V | Voltage across it |
+
+<a id="fabelica-electronics-sensor3wire"></a>
 
 ### Sensor3Wire
 
@@ -5396,6 +5819,8 @@ See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microc
 | `iT` | Real | A | Current through it |
 | `sT` | Real |  | Its curve parameter: its current on, its voltage off |
 
+<a id="fabelica-electronics-input24v"></a>
+
 ### Input24V
 
 `Fabelica.Electronics.Input24V`: Digital input for 24 V in front of a 3.3 V pin, as a PLC's after IEC 61131-2: its input resistance R between In and Minus; on from VOn (type 1: 15 V, type 3: 11 V), off at 5 V and below, between them as it was; Pin (to an MCU block's input pin) VDD while on, 0 while off, as an optocoupler's output gives it.
@@ -5424,6 +5849,8 @@ See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microc
 |---|---|---|---|
 | `V` | Real | V | The input's voltage |
 | `On` | Boolean |  | It reads on |
+
+<a id="fabelica-electronics-highsideswitch"></a>
 
 ### HighSideSwitch
 
@@ -5458,6 +5885,8 @@ See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microc
 | `I` | Real | A | Current out of Out |
 | `s` | Real |  | Its curve parameter: its current on, its voltage off |
 
+<a id="fabelica-electronics-solenoid"></a>
+
 ### Solenoid
 
 `Fabelica.Electronics.Solenoid`: Solenoid valve's coil, an inductive load on 24 V: R and L in series between p and n, RLoss across them; its armature pulls in (Open) once the current reaches IPullIn and drops out below IDropOut. Switched off, the coil's current needs a way: a freewheeling diode across it (slow, a few L/R), or an output's clamp (fast, at a high voltage).
@@ -5487,6 +5916,8 @@ See example [Solenoid valves on 24 V: the freewheeling diode](../examples/microc
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `I` | Real | A | Current through its coil |
+
+<a id="fabelica-electronics-pt1000"></a>
 
 ### PT1000
 
@@ -5519,6 +5950,8 @@ Preview (`Fabelica.Previews.PT1000`): A PT1000 at a room warmed from 0 to 100 de
 |---|---|---|---|
 | `T` | Real | degC | The sensor's temperature, lagged |
 | `R` | Real | Ohm | Its resistance |
+
+<a id="fabelica-electronics-ntc"></a>
 
 ### NTC
 
@@ -5553,6 +5986,8 @@ Preview (`Fabelica.Previews.NTC`): A 10 kOhm NTC (B 3950) at a room warmed from 
 | `T` | Real | degC | The sensor's temperature, lagged |
 | `R` | Real | Ohm | Its resistance |
 
+<a id="fabelica-electronics-potentiometer"></a>
+
 ### Potentiometer
 
 `Fabelica.Electronics.Potentiometer`: Potentiometer as a set point knob, between VDD and ground, its wiper at an ADC pin: Pin = VDD\*Position/100 (linear). Position from a diagram's input: in Real time a slider.
@@ -5573,6 +6008,8 @@ Preview (`Fabelica.Previews.Potentiometer`): The knob turned from 0 to 100 % in 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+<a id="fabelica-electronics-pushbutton"></a>
 
 ### PushButton
 
@@ -5595,6 +6032,8 @@ Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up 
 |---|---|---|---|---|
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
 | `PullUp` | Boolean | `true` |  | true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD |
+
+<a id="fabelica-electronics-pressuresensor"></a>
 
 ### PressureSensor
 
@@ -5626,6 +6065,8 @@ Preview (`Fabelica.Previews.PressureSensor`): A tank of 1 m filling with 1 kg/s:
 |---|---|---|---|
 | `Gauge` | Real | bar | Gauge pressure at its measuring point |
 
+<a id="fabelica-electronics-currentshunt"></a>
+
 ### CurrentShunt
 
 `Fabelica.Electronics.CurrentShunt`: Shunt resistor at an ADC pin that turns a 4-20 mA loop's current (a Transmitter's Current) into a voltage: Pin = Current\*R; with 150 Ohm 0.6 V at 4 mA, 3.0 V at 20 mA, a wire break's 0 mA 0 V. Held within 0 and VDD (the pin's clamp diodes).
@@ -5647,6 +6088,8 @@ Preview (`Fabelica.Previews.CurrentShunt`): A transmitter's 4 to 20 mA across 15
 |---|---|---|---|---|
 | `R` | Real | `150.0` | Ohm | The shunt's resistance: 20 mA times it at most VDD |
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+
+<a id="fabelica-electronics-led"></a>
 
 ### LED
 
@@ -5681,6 +6124,8 @@ Preview (`Fabelica.Previews.LED`): A red LED with 330 Ohm, its pin's duty from 0
 | `Duty` | Real |  | The pin's duty: its mean voltage over VDD |
 | `Current` | Real | mA | Its mean current |
 
+<a id="fabelica-electronics-relay"></a>
+
 ### Relay
 
 `Fabelica.Electronics.Relay`: Relay module at an output pin (a relay with its driving transistor and flyback diode): its coil on while Pin is above Threshold (ActiveLow: below it, as the modules with a PNP or an inverting input); the contact closes PullInTime after the coil is on and opens ReleaseTime after it is off; a pulse shorter than PullInTime closes nothing. Closed the contact; P the load it switches, Load while closed (to a heater's Power).
@@ -5712,6 +6157,8 @@ Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s with a gap of 3 m
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Coil` | Boolean |  | The coil is on |
+
+<a id="fabelica-electronics-servo"></a>
 
 ### Servo
 
@@ -5747,6 +6194,8 @@ Preview (`Fabelica.Previews.Servo`): Its PWM's pulses (as the pin's mean over th
 |---|---|---|---|
 | `Pulse` | Real | s | The pulse width, from the pin's mean over the last Period |
 | `Target` | Real | deg | The angle its pulses ask for |
+
+<a id="fabelica-electronics-pwmdriver"></a>
 
 ### PWMDriver
 

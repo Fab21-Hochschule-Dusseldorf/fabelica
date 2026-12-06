@@ -1,6 +1,6 @@
 # Keys and menus
 
-The keys are the macOS ones. On Windows and Linux press ++ctrl++ for ++cmd++. In fabelica, ++question++ or ++f1++ shows a short version of this page. A Modelica diagram has keys and menus of its own besides these: see [Modelica diagrams](#modelica-diagrams).
+The keys are the macOS ones. On Windows and Linux press ++ctrl++ for ++cmd++. In fabelica, ++f1++ or the book in the toolbar opens this manual, ++question++ shows a short version of this page. A Modelica diagram has keys and menus of its own besides these: see [Modelica diagrams](#modelica-diagrams).
 
 ## Drawing
 

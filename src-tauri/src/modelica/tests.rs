@@ -3113,6 +3113,54 @@ end M;
     assert_eq!((at("Amount.VUnit", 1.0), at("Amount.VMax", 1.0), at("DosedView.VUnit", 1.0)), (1342.0, 50.0, 1342.0));
 }
 
+/// The service level of sheet 4 (2022-10), each 0.1 s: Busy holds Starting (from 1.5 s) and Stopping
+/// (from 6.5 s) until the logic is through (2.45 s, 7.45 s); ProcParamApplyExt (3.1 s) applies the synced
+/// Amount, not the unsynced Rate; ConfigParamApplyExt the synced Limit, at once; ReportValueFreeze (4.05
+/// to 5.05 s) freezes the report value, Stopped freezes it as it comes; Operator (8.1 s) is the synced
+/// Amount's too, not Rate's; a ProcessValueIn passes the POL's value on and takes its configuration on Apply.
+#[test]
+fn mtp_service_level_holds_applies_syncs_and_freezes() {
+    let src = format!("model M
+  {MTP}.Service S(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = {} + {}, ProcParamApplyExt = time > 3.05 and time < 3.15, ConfigParamApplyExt = time > 3.05 and time < 3.15, ReportValueFreeze = time > 4.05 and time < 5.05, StateOpOp = time > 8.05 and time < 8.15);
+  {MTP}.Procedure P(SelfCompleting = false);
+  {MTP}.AnaServParam Amount(Start = 5, ModeAtStart = {MTP}.Types.Automatic, Synced = true, VExt = 40);
+  {MTP}.AnaServParam Rate(Start = 1, ModeAtStart = {MTP}.Types.Automatic, VExt = 3);
+  {MTP}.AnaServParam Limit(Start = 10, ModeAtStart = {MTP}.Types.Automatic, Synced = true, VExt = 20);
+  {MTP}.AnaReportValue R(U = time);
+  {MTP}.AnaProcessValueIn F(V = if time < 1 then 2 else 4, UnitExt = 1010, SclMaxExt = 10, Apply = time > 1.05 and time < 1.15);
+equation
+  connect(S.Procedures[1], P.Service);
+  connect(P.Parameters, Amount.Owner);
+  connect(P.Parameters, Rate.Owner);
+  connect(P.Parameters, R.Owner);
+  connect(P.Parameters, F.Owner);
+  connect(S.Configuration, Limit.Owner);
+  P.Done = false;
+  S.Fault = false;
+  S.Busy = time > 1 and time < 2.45 or time > 6 and time < 7.45;
+  annotation(experiment(StopTime = 9, Interval = 0.05));
+end M;
+", mtp_pulse(1, "Start"), mtp_pulse(6, "Stop"));
+    let at = run_at(&src);
+    // (Starting 8, Execute 64, Stopping 128, Stopped 4: held while busy)
+    assert_eq!([1.45, 1.55, 2.35, 2.55, 6.45, 6.55, 7.35, 7.55].map(|t| at("S.StateCur", t)), [16.0, 8.0, 8.0, 64.0, 64.0, 128.0, 128.0, 4.0], "Starting and Stopping held while busy");
+    assert_eq!((at("Amount.VReq", 3.05), at("Amount.VReq", 3.15), at("Rate.VReq", 3.15), at("Limit.VOut", 3.05), at("Limit.VOut", 3.15)), (5.0, 40.0, 1.0, 10.0, 20.0), "the service's applies: the synced ones");
+    let frozen = [3.5, 4.55, 5.55, 8.55].map(|t| at("R.V", t));
+    assert!(frozen.iter().zip([3.5, 4.05, 5.55, 7.5]).all(|(v, w)| (v - w).abs() < 1e-9), "frozen by the flag, then by Stopped as it came: {frozen:?}");
+    assert_eq!((at("Amount.StateOpAct", 8.35), at("Rate.StateOpAct", 8.35), at("Amount.StateAutAct", 8.35)), (1.0, 0.0, 0.0), "the synced one in its service's Operator");
+    assert_eq!((at("F.Y", 0.5), at("F.Y", 1.5), at("F.UnitCur", 1.0), at("F.UnitCur", 1.2), at("F.SclMaxCur", 1.2), at("F.SclMinCur", 1.2)), (2.0, 4.0, 1342.0, 1010.0, 10.0, 0.0));
+    // (for a PLC: a block named as ST reserves it, S or R, refused, as its name is its nodes' in the MTP too)
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let pea = |svc: &str| format!("model Pea\n  {MTP}.Service {svc} {pl};\n  {MTP}.Procedure P {pl};\nequation\n  connect({svc}.Procedures[1], P.Service);\n  P.Done = false;\n  {svc}.Fault = false;\nend Pea;\n");
+    let dir = std::env::temp_dir().join(format!("fabelica-export-reserved-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let refused = export_code(&pea("S"), Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).err().unwrap_or_default();
+    assert!(refused.starts_with("S: a name Structured Text reserves"), "{refused}");
+    assert!(export_code(&pea("Svc"), Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).is_ok());
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The operation and source modes: in Operator (its start) CommandOp counts, CommandExt not; asked
 /// for Automatic (1.3 s), CommandExt with the source External; asked for Internal (3.3 s), CommandInt;
 /// Off is reached from Operator only: asked in Automatic (5.3 s) nothing, after Operator (5.8 s) Off
@@ -3714,6 +3762,40 @@ fn the_filling_station_pea_fills_its_batches_as_the_pol_says() {
     assert_eq!((at("fill.Q", 2629.0), at("fill.Q", 2630.0)), (1.0, 0.0), "the fifth ends at 1.2 m");
     assert_eq!((at("XV402.SrcManAct", 2501.0), at("XV402.VOut", 2999.5)), (1.0, 0.0), "the POL's drain, closed");
     assert!((at("lt401.PV", 2999.5) - 1.21).abs() < 0.01 && (at("LS401.VFbk", 300.0) - at("lt401.PV", 300.0)).abs() < 0.01, "{} {}", at("lt401.PV", 2999.5), at("LS401.VFbk", 300.0));
+}
+
+/// TransferPEA as its manual's entry says: TargetLevel 0.3 m applied service-wide at 10 s, taken at the
+/// start; the pump stopped while the receiver is not ready; route 2 from 250 s; Move done at 266 s,
+/// Completing held until both valves are closed (Completed at 276 s); MovedLevel frozen from 100 s and
+/// at the end.
+#[test]
+fn the_transfer_pea_runs_its_service_level_as_the_pol_says() {
+    let at = run_at(EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1);
+    assert_eq!((at("TargetLevel.VReq", 9.5), at("TargetLevel.VReq", 10.5), at("TargetLevel.VOut", 19.5), at("TargetLevel.VOut", 20.5)), (0.5, 0.3, 0.5, 0.3), "applied by the service, taken at the start");
+    assert_eq!((at("pump_ACT.IsRunning", 149.5), at("pump_ACT.IsRunning", 175.0), at("pump_ACT.IsRunning", 202.0)), (1.0, 0.0, 1.0), "the receiver not ready");
+    assert_eq!((at("v502_ACT.IsClosed", 240.0), at("v503_ACT.IsOpen", 265.0), at("v502_ACT.IsClosed", 265.0)), (0.0, 1.0, 1.0), "route 2");
+    assert_eq!([265.5, 266.5, 275.5, 276.5].map(|t| at("Transfer.StateCur", t)), [64.0, 65536.0, 65536.0, 131072.0], "Completing held while a valve closes");
+    assert!((at("MovedLevel.V", 110.0) - at("MovedLevel.V", 100.5)).abs() < 1e-9 && (at("MovedLevel.V", 599.5) - at("lt501.PV", 276.0)).abs() < 1e-3 && (at("MovedLevel.V", 130.0) - at("lt501.PV", 130.0)).abs() < 1e-9,
+        "frozen by the POL, then at the end: {} {}", at("MovedLevel.V", 110.0), at("MovedLevel.V", 599.5));
+}
+
+/// Where the app's Properties link into the manual: each example's entry on its theme's page (its
+/// name's anchor), a library part's in the reference (its full name's, unique where two classes share a
+/// short name, as the two PIDControllers do).
+#[test]
+fn the_manual_has_each_example_s_entry_and_each_part_s() {
+    let docs = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs"));
+    for (name, _) in EXAMPLES {
+        let page = super::example_page(name).unwrap_or_else(|| panic!("{name}: in no theme"));
+        let (html, anchor) = page.split_once('#').unwrap();
+        let md = std::fs::read_to_string(docs.join(html.replace(".html", ".md"))).unwrap();
+        assert!(md.contains(&format!("{{#{anchor}}}")), "{name}: {page}");
+    }
+    assert_eq!(super::example_page("NoSuchExample"), None);
+    let lib = std::fs::read_to_string(docs.join("reference/library.md")).unwrap();
+    for c in ["Fabelica.Process.Vessels.StorageTank", "Fabelica.Automation.Control.PIDController", "Fabelica.Automation.Sampled.PIDController", "Fabelica.Automation.MTP.AnaManInt"] {
+        assert!(lib.contains(&format!("<a id=\"{}\"></a>", c.to_lowercase().replace('.', "-"))), "{c}");
+    }
 }
 
 /// The lock views (sheet 3, 2020-09, tables 49 to 51): AND of the inputs used, In1 inverted, In3 not
@@ -4521,7 +4603,7 @@ end FillCtl;
     let st = std::fs::read_to_string(&st[0]).unwrap();
     // (a structure's fields by their names: matiec finds an initial value's field by a binary search)
     for want in ["TYPE MTP_ServiceControl :\nSTRUCT\n", "    CommandExt : DWORD;\n    CommandInt : DWORD;\n    CommandOp : DWORD;\n", "    OSLevel : BYTE;\n", "TYPE MTP_AnaServParam :\nSTRUCT\n", "    VExt : REAL;\n", "    VUnit : INT;\n",
-        "{attribute 'symbol' := 'readwrite'}\nPROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam;\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90.0, VTHLim := 85.0, VTLLim := 15.0, VWLLim := 10.0, VALLim := 5.0);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
+        "{attribute 'symbol' := 'readwrite'}\nPROGRAM FillCtl_PEA\nVAR\n    pea : FillCtl;\n    Filling : MTP_ServiceControl;\n    Fill : MTP_ProcedureHealthView;\n    TargetLevel : MTP_AnaServParam := (Sync := FALSE);\n    LevelView : MTP_AnaView;\n    High : MTP_AnaMon := (VAHLim := 1.9, VWHLim := 90.0, VTHLim := 85.0, VTLLim := 15.0, VWLLim := 10.0, VALLim := 5.0);\n    Level : LREAL;\n    Valve : BOOL;\nEND_VAR\n",
         "    Filling_CommandExt := DWORD_TO_DINT(Filling.CommandExt),\n", "    TargetLevel_VExt := REAL_TO_LREAL(TargetLevel.VExt),\n", "    Level := Level);\n",
         "    Filling.StateCur := DINT_TO_DWORD(pea.Filling_StateCur);\n", 
         "    High_VAHLim := REAL_TO_LREAL(High.VAHLim),\n", "    TargetLevel.VOut := LREAL_TO_REAL(pea.TargetLevel_VOut);\n", "    TargetLevel.VUnit := DINT_TO_INT(pea.TargetLevel_VUnit);\n", "    Valve := pea.Valve;\n",

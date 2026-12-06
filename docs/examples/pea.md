@@ -84,3 +84,21 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 **What you should see.** The first batch starts at 20 s with the release, the feed at 80 %; it ends at 238 s at 1.5 m and the tank drains. The second runs from 521 s to 718 s. At 1000 s the POL makes the product 2: the third batch, from 1001 s, fills at 40 % and takes until 1389 s. The fourth runs from 1669 s to 2057 s; at 2100 s, while it drains, the POL lowers the fill level to 1.2 m. The fifth starts at 2337 s and NB402 warns: the last batch. At 2500 s the POL takes the drain over and keeps it closed: the fifth batch ends at 2629.5 s at 1.2 m and stays in the tank, 1.21 m at 3000 s. No sixth batch starts: five were wanted.
 
 [Download FillingStationPEA.mo](FillingStationPEA.mo){ download="FillingStationPEA.mo" }
+
+## A transfer to receiving PEAs: the service level {#transferpea}
+
+![The TransferPEA diagram: the tank with LT501, the transfer pump with its drive, the branch to route 1's valve and receiver A and route 2's valve and receiver B; below them the service Transfer, its procedure Move and, in a column under it, TargetLevel, MovedLevel, ReceiverLevel, ReceiverReady and Route](../img/examples/TransferPEA.png)
+
+**The plant.** A tank of 2 m³ and 2 m high (1 m² across), 1.6 m full, is emptied by a pump into one of two receiving PEAs, each through its on/off valve (route 1 to receiver A, route 2 to receiver B). LT501 measures the level.
+
+**What it shows.** The service level of VDI/VDE/NAMUR 2658-4 (2022-10), on the service Transfer and its procedure Move. Move pumps while it runs and the receiver is ready, on the route the POL gives, until the level is TargetLevel or the receiver is 90 % full. The POL's actions are scripted in the blocks' inputs.
+- **Applied service-wide:** TargetLevel is synced with its service (`Synced`, the POL's `Sync`). The service's ProcParamApplyExt at 10 s applies its VExt, 0.3 m, without the parameter's own ApplyExt.
+- **Process values in:** ReceiverLevel (an AnaProcessValueIn), the receiver's level from the POL, 50 % rising by 1 % every 10 s; ReceiverReady (a BinProcessValueIn), not ready from 150 to 200 s; Route (a DIntProcessValueIn), 2 from 250 s. Each passes the POL's value on to the logic.
+- **A transient state held:** Transfer's Busy is 1 while a valve is not closed. Completing, Stopping and Aborting last until both are closed, as a state change (SC) after the work in them is done.
+- **A report value frozen:** MovedLevel, the level Move left, is frozen while the POL sets ReportValueFreeze (100 to 120 s) and again as the service is Completed.
+
+**Try it.** Run it in Simulate and plot lt501.PV, Transfer.StateCur, v502.Position, v503.Position and MovedLevel.V. Remove Transfer's Busy: Completing lasts a cycle, Completed comes at 266.5 s while the valves are still closing, and MovedLevel keeps 0.296 m though the level goes on to 0.292 m. Let the receiver fill faster (ReceiverLevel's V `50 + time/4`): Move ends at 160.5 s, the receiver at 90 %. Remove TargetLevel's `Synced`: the service's apply does not reach it, and Move stops at its start value, 0.5 m.
+
+**What you should see.** TargetLevel's request is 0.3 m from 10 s; Move takes it as it starts at 20 s and runs from 20.5 s, the pump from 21.5 s. From 100 to 120 s MovedLevel stays at 1.10 m while the level falls. At 150 s the receiver is not ready: the pump stops at 0.78 m and runs again from 201 s. At 250 s the route changes: v502 closes and v503 opens. At 266 s the level is 0.3 m and Move is done; Completing waits 10 s for the valves and the service is Completed at 276 s, MovedLevel frozen at 0.29 m.
+
+[Download TransferPEA.mo](TransferPEA.mo){ download="TransferPEA.mo" }

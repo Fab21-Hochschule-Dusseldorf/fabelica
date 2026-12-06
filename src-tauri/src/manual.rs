@@ -1,0 +1,125 @@
+//! The manual the app brings, served on this computer alone (127.0.0.1, read only) for the browser:
+//! a page opened from disk is kept to its own folder by some browsers (Safari: its styles and scripts
+//! in ../assets not loaded, a place on it, `#…`, dropped), a page served by http is not.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+static SERVED: OnceLock<Result<u16, String>> = OnceLock::new();
+
+/// The port the manual in `dir` is served at: started the first time, for as long as the app runs.
+pub fn port(dir: &Path) -> Result<u16, String> {
+    SERVED
+        .get_or_init(|| {
+            let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("the manual could not be served: {e}"))?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            let dir = dir.to_path_buf();
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let dir = dir.clone();
+                    std::thread::spawn(move || _ = answer(stream, &dir));
+                }
+            });
+            Ok(port)
+        })
+        .clone()
+}
+
+/// One request: the file its path names inside the manual, or 404.
+fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
+    let mut reader = BufReader::new(&stream);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    // (its headers read too: a socket closed with them unread may be reset before the answer is)
+    let mut header = String::new();
+    while reader.read_line(&mut header)? > 2 {
+        header.clear();
+    }
+    let path = line.split_whitespace().nth(1).unwrap_or("/");
+    let found = file_of(dir, &decode(path.split(['?', '#']).next().unwrap_or("/"))).and_then(|f| std::fs::read(&f).ok().map(|b| (b, f)));
+    let (status, body, kind) = match found {
+        Some((body, f)) => ("200 OK", body, kind_of(&f)),
+        None => ("404 Not Found", b"not in the manual".to_vec(), "text/plain"),
+    };
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    stream.write_all(&body)
+}
+
+/// The file a request's path names: inside `dir` (no `..`, no root), a folder's index.html.
+fn file_of(dir: &Path, path: &str) -> Option<PathBuf> {
+    let rel = Path::new(path.trim_start_matches('/'));
+    if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return None;
+    }
+    let f = dir.join(rel);
+    let f = if f.is_dir() { f.join("index.html") } else { f };
+    f.is_file().then_some(f)
+}
+
+/// A URL's path with its %XX bytes decoded.
+fn decode(s: &str) -> String {
+    let (b, mut out, mut i) = (s.as_bytes(), vec![], 0);
+    while i < b.len() {
+        match (b[i], b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok())) {
+            (b'%', Some(v)) => (out.push(v), i += 3),
+            (c, _) => (out.push(c), i += 1),
+        };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn kind_of(f: &Path) -> &'static str {
+    match f.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "xml" => "application/xml",
+        "txt" | "mo" | "asc" => "text/plain; charset=utf-8",
+        "mp4" => "video/mp4",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The manual's files by their paths, decoded; nothing outside it; a folder its index.html; the
+    /// browser's request answered with the file and its type.
+    #[test]
+    fn serves_the_manual_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("fabelica-manual-serve-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("how to")).unwrap();
+        std::fs::write(dir.join("index.html"), "<p>home</p>").unwrap();
+        std::fs::write(dir.join("how to/a.css"), "p {}").unwrap();
+        assert_eq!(decode("/how%20to/a.css"), "/how to/a.css");
+        assert_eq!(file_of(&dir, "/how to/a.css"), Some(dir.join("how to/a.css")));
+        assert_eq!(file_of(&dir, "/"), Some(dir.join("index.html")));
+        assert_eq!((file_of(&dir, "/../etc/passwd"), file_of(&dir, "/how to/../index.html"), file_of(&dir, "//etc/passwd")), (None, None, None));
+        let port = port(&dir).unwrap();
+        let get = |path: &str| {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: */*\r\n\r\n").unwrap();
+            let mut out = String::new();
+            std::io::Read::read_to_string(&mut s, &mut out).unwrap();
+            out
+        };
+        let css = get("/how%20to/a.css?v=1");
+        assert!(css.starts_with("HTTP/1.1 200 OK\r\n") && css.contains("Content-Type: text/css") && css.ends_with("\r\n\r\np {}"), "{css}");
+        assert!(get("/../index.html").starts_with("HTTP/1.1 404"));
+        _ = std::fs::remove_dir_all(&dir);
+    }
+}

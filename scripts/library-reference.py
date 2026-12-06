@@ -23,6 +23,11 @@ KIND = {
 }
 
 
+def anchor(full):
+    """A class's own anchor, by its full name (the heading's, by its short name, may be another's too):
+    the app's Properties link there (`fabelica-process-vessels-storagetank`)."""
+    return '<a id="%s"></a>' % full.lower().replace(".", "-")
+
 def top(s, ch):
     """Indices of `ch` in `s` outside strings and brackets (`"`: where a string starts outside brackets)."""
     depth, q, out = 0, False, []
@@ -181,7 +186,7 @@ def used(full, ex, most=6):
 
 
 def model(kind, name, desc, body, pkg, prev, ex):
-    out = ["### %s" % name, "", "`Fabelica.%s.%s`: %s" % (pkg, name, sentence(desc)), ""] + used("Fabelica.%s.%s" % (pkg, name), ex)
+    out = [anchor("Fabelica.%s.%s" % (pkg, name)), "", "### %s" % name, "", "`Fabelica.%s.%s`: %s" % (pkg, name, sentence(desc)), ""] + used("Fabelica.%s.%s" % (pkg, name), ex)
     if name in prev and (not prev[name][1] or "%s.%s" % (pkg, name) in prev[name][1]):
         out += ["Preview (`Fabelica.Previews.%s`): %s" % (name, sentence(prev[name][0])), ""]
     ds = public(body)
@@ -248,7 +253,7 @@ def page(packages):
         if name == "Media":
             for kind, c, desc, _, body in classes:
                 consts = [decl(l) for l in body if l.startswith("      constant ")]
-                out += ["### %s" % c, "", "`Fabelica.Media.%s` (a medium package): %s" % (c, sentence(desc)), ""] + used("Fabelica.Media." + c, ex)
+                out += [anchor("Fabelica.Media." + c), "", "### %s" % c, "", "`Fabelica.Media.%s` (a medium package): %s" % (c, sentence(desc)), ""] + used("Fabelica.Media." + c, ex)
                 out += table(["Constant", "Value", "Unit", "Description"], [[code(d["name"]), code(d["default"]), d["unit"], md(d["desc"])] for d in consts])
             continue
         types = [c for c in classes if c[0] == "type"]
