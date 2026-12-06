@@ -10,7 +10,7 @@
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
 // The chip's USB serial is served on localhost by RFC 2217 (FABELICA_MCU_PORT, else 2217 or the next
-// free port): `mpremote connect rfc2217://localhost:2217 repl`; while a terminal is on it, what the
+// free port): `pyserial-miniterm --raw rfc2217://localhost:2217` (mpremote's repl needs an fd on POSIX); while a terminal is on it, what the
 // chip sends there goes to it, not to stderr. Without a script, a board: its flash is kept in
 // FABELICA_MCU_FLASH, the sectors a run changed, and the next run with the same firmware starts with
 // them (its file system, a main.py copied on with mpremote).
@@ -382,7 +382,7 @@ const serve = () => {
     if (e.code === 'EADDRINUSE' && asked && tries++ < 20) return void setTimeout(() => server.listen(port, '127.0.0.1'), 250);
     said.push(...Buffer.from(`its USB serial not served on port ${port}: ${e.code || e.message}\n`));
   });
-  server.listen(port, '127.0.0.1', () => said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (mpremote connect rfc2217://localhost:${port} repl)\n`)));
+  server.listen(port, '127.0.0.1', () => said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (REPL: pyserial-miniterm --raw rfc2217://localhost:${port})\n`)));
 };
 // (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
 if (process.env.FABELICA_MCU_PORT !== '-') serve();

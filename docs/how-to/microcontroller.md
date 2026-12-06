@@ -94,15 +94,17 @@ The same program then goes onto the board unchanged, with MicroPico's *Upload pr
 
 ## REPL, run and upload
 
-While a run goes on, the chip's USB serial is on this computer at a TCP port, by RFC 2217, as a board's serial port would be: no driver, no rights of an administrator. The log names it, *USB serial on rfc2217://localhost:2217*: the port in the block's `"port"` (the **USB port** in its Properties), else 2217 or the next free one. A block without a program has one always; a block with a program only where it names its `"port"`. Each block has its own; give each one in `"port"` for a fixed one. Any program on this computer can connect to it while the run goes on. `mpremote` takes it as it takes a board:
+While a run goes on, the chip's USB serial is on this computer at a TCP port, by RFC 2217, as a board's serial port would be: no driver, no rights of an administrator. The log names it, *USB serial on rfc2217://localhost:2217*: the port in the block's `"port"` (the **USB port** in its Properties), else 2217 or the next free one. A block without a program has one always; a block with a program only where it names its `"port"`. Each block has its own; give each one in `"port"` for a fixed one. A program of this computer that speaks RFC 2217 can connect to it while the run goes on; a plain TCP connection (socat's `tcp:`, a web page's request) is closed. `mpremote` runs and uploads as on a board, and pyserial's terminal, which comes with mpremote, is the REPL:
 
 ```
-mpremote connect rfc2217://localhost:2217 repl
 mpremote connect rfc2217://localhost:2217 run main.py
 mpremote connect rfc2217://localhost:2217 cp main.py :
+pyserial-miniterm --raw rfc2217://localhost:2217
 ```
 
-In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
+`pip install mpremote` puts `pyserial-miniterm` on the PATH; Homebrew's mpremote keeps it in `$(brew --prefix mpremote)/libexec/bin`. `mpremote … repl` works on Windows only: on macOS and Linux it waits on a serial device of the system and stops at a port of the network (`'Serial' object has no attribute 'fd'`).
+
+In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board; Ctrl-] leaves it. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
 
 A block **without a program** is a board: its flash is kept in `<Name>.flash` beside its `.mcu.json`, so what was copied onto its file system is there at the next run, and MicroPython runs its `main.py` at the start, as a board does after power-on. Of two blocks of one board class, in one diagram or in two runs at once, the first keeps the flash and serves its USB serial; the second starts with an empty file system, its USB serial not served. Delete the file for an empty file system. A run with another firmware keeps it aside as `<Name>.flash.fw-…` and takes it back when that firmware runs again; of other firmwares' file systems the last one only. A block **with a program** starts with an empty one at each run: its program and modules are copied on, as `mpremote run` does it.
 
@@ -112,7 +114,7 @@ As VS Code tasks (*Terminal → Run Task*), in `.vscode/tasks.json` of the folde
 {
   "version": "2.0.0",
   "tasks": [
-    { "label": "Pico: REPL", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 repl", "problemMatcher": [] },
+    { "label": "Pico: REPL", "type": "shell", "command": "pyserial-miniterm --raw rfc2217://localhost:2217", "problemMatcher": [] },
     { "label": "Pico: run this file", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 run ${file}", "problemMatcher": [] },
     { "label": "Pico: upload this file", "type": "shell", "command": "mpremote connect rfc2217://localhost:2217 cp ${file} :", "problemMatcher": [] }
   ]

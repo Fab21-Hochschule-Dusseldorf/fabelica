@@ -2066,7 +2066,7 @@ fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
     let (ticks, seen) = std::sync::mpsc::channel();
     let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
     let mut log: Vec<String> = vec![];
-    let served = format!("c: USB serial on rfc2217://localhost:{port} (mpremote connect rfc2217://localhost:{port} repl)");
+    let served = format!("c: USB serial on rfc2217://localhost:{port} (REPL: pyserial-miniterm --raw rfc2217://localhost:{port})");
     while !log.contains(&served) {
         let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not served: {e} {log:?}"));
         log.extend(t.log);

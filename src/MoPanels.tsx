@@ -627,7 +627,7 @@ function McuSettings({ cls }: { cls: string }) {
           <option value="nat">NAT to this computer</option>
         </select>
       </Row>
-      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: mpremote connect rfc2217://localhost:2217 repl (none: a board's at 2217 or the next free one, in the log; a program's not served)">
+      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: pyserial-miniterm --raw rfc2217://localhost:2217 for the REPL, mpremote connect rfc2217://localhost:2217 run or cp (none: a board's at 2217 or the next free one, in the log; a program's not served)">
         <Field label="USB port" value={cfg.port == null ? "" : String(cfg.port)} placeholder="2217, or the next free" onDone={(v) => save({ port: v.trim() === "" ? null : /^\d+$/.test(v.trim()) ? Number(v.trim()) : v.trim() })} />
       </Row>
       <Row label="Input pins" hint="its pins the model sets, GP0 to GP29: GP26 to GP28 ADC, the others digital">
