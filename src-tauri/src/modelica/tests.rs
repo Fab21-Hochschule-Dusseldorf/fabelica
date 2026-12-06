@@ -3375,6 +3375,109 @@ end Op;
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The analog active elements (sheet 3, 2020-09), each 0.1 s: a monitored valve open from 1 s on its
+/// internal set point (50 %, 80 % from 3 s), switched to Manual at 4 s (PosMan 20 %), at its minimum
+/// while interlocked (5 to 5.5 s) and back on 20 % after it, its position stuck from 7 s and then asked
+/// for 40 %: MonPosErr a second later. A monitored drive on its internal speed (60 %, 80 % from 3 s):
+/// alarm low while it runs up below 10 %, alarm high above 70 %. In the run as said; as C and
+/// Structured Text the same, cycle for cycle (reals within 1e-4: the C's floats).
+#[test]
+fn mtp_analog_elements_follow_their_set_points_and_run_as_exported() {
+    let pea = format!("model AnaPea
+  {MTP}.MonAnaVlv V(Ts = 0.1, WithInterlock = true, PosFbkFromCtrl = false, OpenFbkFromCtrl = false, CloseFbkFromCtrl = false, ManualStart = 20, Tolerance = 2, PositionTime = 1, DynamicTime = 2) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.MonAnaDrv P(Ts = 0.1, RpmFbkFromCtrl = false, HighAlarm = true, HighLimit = 70, LowAlarm = true, LowLimit = 10, DynamicTime = 1) annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  discrete Real pos(start = 0, fixed = true) \"The valve's position: a third of the way each cycle, stuck from 7 s\";
+  discrete Real rpm(start = 0, fixed = true) \"The motor's speed: a fifth of the way each cycle\";
+  discrete Boolean openSw(start = false, fixed = true), closeSw(start = true, fixed = true) \"Its end switches\";
+equation
+  when sample(0, 0.1) then
+    pos = if time > 7.05 then pre(pos) else pre(pos) + (pre(V.Pos) - pre(pos))/3;
+    openSw = pos >= 99;
+    closeSw = pos <= 1;
+    rpm = pre(rpm) + ((if pre(P.FwdCtrl) then pre(P.Rpm) else 0) - pre(rpm))/5;
+  end when;
+  V.OpenAut = time > 1.05;
+  V.CloseAut = false;
+  V.ResetAut = false;
+  V.Perm = true;
+  V.Prot = true;
+  V.Intl = not (time > 5.05 and time < 5.55);
+  V.PosInt = if time < 3.05 then 50 else 80;
+  V.PosSensor = pos;
+  V.OpenSensor = openSw;
+  V.CloseSensor = closeSw;
+  P.FwdAut = time > 1.05;
+  P.RevAut = false;
+  P.StopAut = false;
+  P.ResetAut = false;
+  P.Perm = true;
+  P.Intl = true;
+  P.Prot = true;
+  P.Trip = true;
+  P.RpmInt = if time < 3.05 then 60 else 80;
+  P.FwdSensor = P.FwdCtrl;
+  P.RevSensor = false;
+  P.RpmSensor = rpm;
+  annotation(experiment(StopTime = 9, Interval = 0.05));
+end AnaPea;
+");
+    // (the POL's: Manual at 4 s, PosMan 20 % and 40 % from 7.5 s; in the run as the export's inputs below)
+    let run = pea.replace("V(Ts = 0.1,", "V(SrcManOp = time > 4.05 and time < 4.15, PosMan = if time < 7.55 then 20 else 40, Ts = 0.1,");
+    let at = run_at(&run);
+    let valve = |t: f64| (at("V.OpenAct", t), at("V.Pos", t), at("V.SrcManAct", t), at("V.SafePosAct", t), at("V.MonPosErr", t));
+    assert_eq!([0.55, 1.55, 3.95, 4.55, 5.35, 5.95, 7.95, 8.75].map(valve), [(0.0, 0.0, 0.0, 0.0, 0.0), (1.0, 50.0, 0.0, 0.0, 0.0), (1.0, 80.0, 0.0, 0.0, 0.0), (1.0, 20.0, 1.0, 0.0, 0.0), (1.0, 0.0, 1.0, 1.0, 0.0), (1.0, 20.0, 1.0, 0.0, 0.0), (1.0, 40.0, 1.0, 0.0, 0.0), (1.0, 40.0, 1.0, 0.0, 1.0)],
+        "closed; open on PosInt; Manual on PosMan; interlocked at its minimum; back on PosMan; stuck: its position error");
+    assert!((at("V.PosFbk", 8.75) - 19.9).abs() < 0.1 && at("V.PosReachedFbk", 6.95) == 1.0 && at("V.PosReachedFbk", 8.75) == 0.0);
+    let drive = |t: f64| (at("P.FwdCtrl", t), at("P.Rpm", t), at("P.RpmAHAct", t), at("P.RpmALAct", t));
+    assert_eq!([0.55, 1.15, 2.95, 4.55].map(drive), [(0.0, 60.0, 0.0, 0.0), (1.0, 60.0, 0.0, 1.0), (1.0, 60.0, 0.0, 0.0), (1.0, 80.0, 1.0, 0.0)], "stopped; running up, alarm low; at 60 %; above 70 %, alarm high");
+    assert!((at("P.RpmErr", 4.55) - (80.0 - at("P.RpmFbk", 4.55))).abs() < 1e-9 && at("P.MonDynErr", 8.95) == 0.0);
+    // (the run's values each cycle, for the exports: Booleans, then reals)
+    let flags = ["V.OpenAct", "V.SrcManAct", "V.SafePosAct", "V.PosReachedFbk", "V.MonPosErr", "V.CloseFbk", "P.FwdCtrl", "P.RpmAHAct", "P.RpmALAct", "P.MonDynErr"];
+    let reals = ["V.Pos", "V.PosFbk", "P.Rpm", "P.RpmFbk", "P.RpmErr"];
+    let want: Vec<Vec<f64>> = (0..90).map(|k| flags.iter().chain(reals.iter()).map(|n| at(n, k as f64 * 0.1 + 0.05)).collect()).collect();
+    let runs_alike = |out: &str, lang: &str| {
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 90, "{lang}: {out}");
+        for (k, l) in lines.iter().enumerate() {
+            let got: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let near = got.iter().zip(&want[k]).enumerate().all(|(i, (g, w))| if i < flags.len() { g == w } else { (g - w).abs() <= 1e-4 * w.abs().max(1.0) });
+            assert!(near, "cycle {k} in {lang}: {got:?}, its run's {:?} ({flags:?}, {reals:?})", want[k]);
+        }
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-export-ana-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("AnaPea.mo"), &pea).unwrap();
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("V_PosMan : LREAL") && st.contains("P_Rpm : LREAL"), "{st}");
+    // (the POL's inputs cycle by cycle: k 41 is 4.1 s, Manual from there; PosMan 40 % from 7.6 s)
+    let pol = |pre: &str, upper: bool| {
+        let n = |x: &str| if upper { x.to_uppercase() } else { x.to_string() };
+        format!("{pre}{} = k == 41;\n    {pre}{} = k < 76 ? 20 : 40;\n    {pre}{} = 1;\n    {pre}{} = 1;\n    {pre}{} = 70;\n    {pre}{} = 10;", n("V_SrcManOp"), n("V_PosMan"), n("V_MonEn"), n("P_MonEn"), n("P_RpmAHLim"), n("P_RpmALLim"))
+    };
+    let fmt = vec!["%d"; flags.len()].into_iter().chain(vec!["%.9g"; reals.len()]).collect::<Vec<_>>().join(" ");
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("AnaPea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let fields: Vec<String> = flags.iter().map(|n| format!("(int)s.{}", n.replace('.', "_"))).chain(reals.iter().map(|n| format!("(double)s.{}", n.replace('.', "_")))).collect();
+        let set = pol("s.", false).replace(".V_PosMan = ", ".V_PosMan = (float)(").replace("k < 76 ? 20 : 40;", "k < 76 ? 20 : 40);");
+        let driver = format!("#include <stdio.h>\n#include \"AnaPea.h\"\nint main(void) {{\n  static AnaPeaState s;\n  AnaPea_startup(&s);\n  for (int k = 0; k < 90; k++) {{\n    {set}\n    AnaPea_dostep(&s);\n    printf(\"{fmt}\\n\", {});\n  }}\n  return 0;\n}}\n", fields.join(", "));
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), driver).unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "AnaPea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = std::process::Command::new(c.join("drv")).output().unwrap();
+        runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    }
+    let print = format!("printf(\"{fmt}\\n\", {});", flags.iter().map(|n| format!("(int)fb.{}.value", n.replace('.', "_").to_uppercase())).chain(reals.iter().map(|n| format!("fb.{}.value", n.replace('.', "_").to_uppercase()))).collect::<Vec<_>>().join(", "));
+    let set = pol("fb.", true).replace(" = k", ".value = k").replace(" = 1;", ".value = 1;").replace(" = 70;", ".value = 70;").replace(" = 10;", ".value = 10;");
+    if let Some(out) = st_runs(&st, "AnaPea", 0.1, 90, &set, &print) {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// StirredTankPEA as its manual's entry says: XV201 open at 10.5 s (its switch at 20.5), M201 waiting
 /// for its Permit until 28.5, XV201 interlocked closed at 134.5; P201 reset at 190.5, running from 200.5
 /// with XV202, the interlock gone at 222 (XV201 kept closed); P201's Protect at 413.5 stops it and closes
@@ -3921,8 +4024,8 @@ fn exported_structured_text_compiles_in_iec2c() {
     // (a part of a sequence with branches; a PEA's logic, which exports with its frame)
     let branches: Vec<String> = ["t2", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6"].map(String::from).into();
     models.push(("Branches".into(), subsystem(example("BatchBranches"), &branches, "Branches", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.1));
-    let pea: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
-        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
+    let pea: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
     models.push(("DosingCtl".into(), subsystem(example("DosingPEA"), &pea, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.5));
     for (name, text, cycle) in &models {
         std::fs::write(dir.join(format!("{name}.mo")), text).unwrap();
@@ -4868,8 +4971,8 @@ fn a_part_of_a_sequence_is_a_superstate() {
 fn the_dosing_pea_s_logic_is_a_subsystem_for_a_plc() {
     let src = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
     let lib = MoLib::for_dir(None, &[]);
-    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
-        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
     let (outer, model) = subsystem(src, &insts, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
     // (the level, which feeds seven of its blocks: one input, named after it; connected once outside)
     assert!(model.contains("  Fabelica.Interfaces.RealInput lt101_PV ") && !model.contains("fillDone_u1") && outer.matches("connect(lt101.PV, dosingCtl.").count() == 1, "{model}\n{outer}");
@@ -4945,8 +5048,8 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     assert!(e.contains("fillStep: its Values name Level, which is no parameter of its procedure Fill (its parameters: "), "{e}");
     // (exported for a PLC: its logic and the recipe a subsystem; the recipe left out)
     let lib = MoLib::for_dir(None, &[]);
-    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "open101", "slow101", "setpoint101",
-        "Draining", "Drain", "DrainLevel", "drainDone", "open102", "Level", "PumpRunning", "LevelLimits", "PumpSwitching", "Init", "t0", "fillStep", "t1", "drainStep", "t2", "End"].map(String::from).into();
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+        "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching", "Init", "t0", "fillStep", "t1", "drainStep", "t2", "End"].map(String::from).into();
     let (_, model) = subsystem(src, &insts, "RecipeCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(dir.join("RecipeCtl.mo"), &model).unwrap();
     let st = export_code(&model, Some(&dir), &[], CodeTarget::St, 0.5, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));

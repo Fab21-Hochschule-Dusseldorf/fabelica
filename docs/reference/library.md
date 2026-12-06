@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -2032,7 +2032,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -3854,7 +3854,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 `Fabelica.Automation.MTP.BinVlv`: An on/off valve's operating and control side (BinVlv, VDI/VDE/NAMUR 2658-3): Ctrl, open or closed, to the plant's valve drive. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut; both at once: its safe position). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position SafeOpen; Permit (Perm 0) keeps it from leaving it. OpenFbk and CloseFbk from Ctrl, or from the plant's end position switches (OpenSensor, CloseSensor). Run once a cycle Ts, as a PLC task runs it.
 
-See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
 
 **Connectors**
 
@@ -4093,6 +4093,351 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `StateOffAct` | Boolean |  | The operation mode |
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### AnaVlv
+
+`Fabelica.Automation.MTP.AnaVlv`: An analog valve's operating and control side (AnaVlv, VDI/VDE/NAMUR 2658-3): Pos, its position set point, to the plant's positioner. Open, it follows its set point within Min..Max: PosInt from the PEA's logic or PosMan from the POL, as its source says (Internal, Manual); closed, Min. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeOpen: Max, else Min; without HasSafePos it holds), and it goes on as it was once they are gone; Permit (Perm 0) keeps it from leaving it. OpenFbk, CloseFbk and PosFbk worked out from Pos or from the plant (OpenSensor, CloseSensor, PosSensor). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `OpenAut` | Boolean input |  |  | The PEA's logic: open (in Automatic) |
+| `CloseAut` | Boolean input |  |  | The PEA's logic: close (in Automatic) |
+| `PosInt` | Real input |  |  | The PEA's logic's position set point (source Internal) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Pos` | Real output |  |  | The position set point in force; to the valve's positioner (Value) |
+| `OpenSensor` | Boolean input |  |  | The valve's open end position switch (without OpenFbkFromCtrl) |
+| `CloseSensor` | Boolean input |  |  | The valve's closed end position switch (without CloseFbkFromCtrl) |
+| `PosSensor` | Real input |  |  | The valve's position as measured (without PosFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeOpen` | Boolean | `false` |  | Its safe position (SafePos): Max (true) or Min (false) |
+| `HasSafePos` | Boolean | `true` |  | It has a safe position (SafePosEn); false, a lock holds Pos where it is |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `Min` | Real | `0` |  | The least position taken (PosMin) |
+| `Max` | Real | `100` |  | The greatest position taken (PosMax) |
+| `SclMin` | Real | `Min` |  | Its scale's start (PosSclMin) |
+| `SclMax` | Real | `Max` |  | Its scale's end (PosSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (PosUnit) |
+| `ManualStart` | Real | `0` |  | PosMan at the start: the POL's set point |
+| `OpenFbkFromCtrl` | Boolean | `true` |  | OpenFbk worked out, Pos at Max (OpenFbkCalc); false, OpenSensor |
+| `CloseFbkFromCtrl` | Boolean | `true` |  | CloseFbk worked out, Pos at Min (CloseFbkCalc); false, CloseSensor |
+| `PosFbkFromCtrl` | Boolean | `true` |  | PosFbk worked out, Pos (PosFbkCalc); false, PosSensor |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `OpenOp` | Boolean |  | The operator's open and close (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: Max (1) or Min (0); whether it has one |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `OpenAct` | Boolean |  | It is set to open, to close |
+| `PosMin` | Real |  | Its set point's limits |
+| `PosSclMin` | Real |  | Its scale |
+| `PosUnit` | Integer |  | Its unit's MTP code |
+| `PosMan` | Real |  | The POL's set point (Manual) |
+| `PosRbk` | Real |  | The set point read back: PosInt or PosMan, as the source says |
+| `OpenFbkCalc` | Boolean |  | Its feedbacks worked out from Pos (1) or sensed (0) |
+| `OpenFbk` | Boolean |  | At its open, its closed end |
+| `PosFbk` | Real |  | Its position |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### MonAnaVlv
+
+`Fabelica.Automation.MTP.MonAnaVlv`: An analog valve's operating and control side (MonAnaVlv, VDI/VDE/NAMUR 2658-3): Pos, its position set point, to the plant's positioner. Open, it follows its set point within Min..Max: PosInt from the PEA's logic or PosMan from the POL, as its source says (Internal, Manual); closed, Min. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeOpen: Max, else Min; without HasSafePos it holds), and it goes on as it was once they are gone; Permit (Perm 0) keeps it from leaving it. OpenFbk, CloseFbk and PosFbk worked out from Pos or from the plant (OpenSensor, CloseSensor, PosSensor); their disagreement monitored (Feedback Monitoring: MonDynErr, MonStatErr, each until a reset), and the position: PosReachedFbk within PosTolerance, MonPosErr while it is not reached for MonPosTi. Run once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `OpenAut` | Boolean input |  |  | The PEA's logic: open (in Automatic) |
+| `CloseAut` | Boolean input |  |  | The PEA's logic: close (in Automatic) |
+| `PosInt` | Real input |  |  | The PEA's logic's position set point (source Internal) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Pos` | Real output |  |  | The position set point in force; to the valve's positioner (Value) |
+| `OpenSensor` | Boolean input |  |  | The valve's open end position switch (without OpenFbkFromCtrl) |
+| `CloseSensor` | Boolean input |  |  | The valve's closed end position switch (without CloseFbkFromCtrl) |
+| `PosSensor` | Real input |  |  | The valve's position as measured (without PosFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeOpen` | Boolean | `false` |  | Its safe position (SafePos): Max (true) or Min (false) |
+| `HasSafePos` | Boolean | `true` |  | It has a safe position (SafePosEn); false, a lock holds Pos where it is |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `Min` | Real | `0` |  | The least position taken (PosMin) |
+| `Max` | Real | `100` |  | The greatest position taken (PosMax) |
+| `SclMin` | Real | `Min` |  | Its scale's start (PosSclMin) |
+| `SclMax` | Real | `Max` |  | Its scale's end (PosSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (PosUnit) |
+| `ManualStart` | Real | `0` |  | PosMan at the start: the POL's set point |
+| `OpenFbkFromCtrl` | Boolean | `true` |  | OpenFbk worked out, Pos at Max (OpenFbkCalc); false, OpenSensor |
+| `CloseFbkFromCtrl` | Boolean | `true` |  | CloseFbk worked out, Pos at Min (CloseFbkCalc); false, CloseSensor |
+| `PosFbkFromCtrl` | Boolean | `true` |  | PosFbk worked out, Pos (PosFbkCalc); false, PosSensor |
+| `Monitor` | Boolean | `true` |  | MonEn at the start: its feedback monitored (the POL may switch it) |
+| `MonitorSafePos` | Boolean | `true` |  | A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds |
+| `StaticTime` | Real | `5` | s | MonStatTi: how long the feedback may leave what it was commanded to unasked |
+| `DynamicTime` | Real | `10` | s | MonDynTi: how long the feedback may take to follow a command |
+| `Tolerance` | Real | `2` |  | PosTolerance: PosFbk this near Pos is the position reached |
+| `PositionTime` | Real | `15` | s | MonPosTi: how long the position may stay unreached |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `OpenOp` | Boolean |  | The operator's open and close (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: Max (1) or Min (0); whether it has one |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `OpenAct` | Boolean |  | It is set to open, to close |
+| `PosMin` | Real |  | Its set point's limits |
+| `PosSclMin` | Real |  | Its scale |
+| `PosUnit` | Integer |  | Its unit's MTP code |
+| `PosMan` | Real |  | The POL's set point (Manual) |
+| `PosRbk` | Real |  | The set point read back: PosInt or PosMan, as the source says |
+| `OpenFbkCalc` | Boolean |  | Its feedbacks worked out from Pos (1) or sensed (0) |
+| `OpenFbk` | Boolean |  | At its open, its closed end |
+| `PosFbk` | Real |  | Its position |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `MonEn` | Boolean |  | Its feedback monitored (the POL may switch it) |
+| `MonSafePos` | Boolean |  | A monitored error puts it into its safe position |
+| `MonStatTi` | Real |  | Its monitoring times, in s |
+| `MonStatErr` | Boolean |  | Static error: the feedback left what it was commanded to, unasked, for MonStatTi |
+| `MonDynErr` | Boolean |  | Dynamic error: the feedback did not follow a command within MonDynTi |
+| `PosReachedFbk` | Boolean |  | PosFbk within PosTolerance of Pos |
+| `PosTolerance` | Real |  | Its position's tolerance; how long it may stay unreached, in s |
+| `MonPosErr` | Boolean |  | The position not reached for MonPosTi |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### AnaDrv
+
+`Fabelica.Automation.MTP.AnaDrv`: A drive's operating and control side with its speed (AnaDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor, Rpm its speed set point within Min..Max, from the PEA's logic (RpmInt) or the POL (RpmMan) as its source says (Internal, Manual). In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 stops it. FwdFbk, RevFbk and RpmFbk worked out or from the plant (FwdSensor, RevSensor, RpmSensor). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `FwdAut` | Boolean input |  |  | The PEA's logic: run forward (in Automatic) |
+| `RevAut` | Boolean input |  |  | The PEA's logic: run in reverse (in Automatic) |
+| `StopAut` | Boolean input |  |  | The PEA's logic: stop (in Automatic) |
+| `RpmInt` | Real input |  |  | The PEA's logic's speed set point (source Internal) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Trip` | Boolean input |  | `true` | Its motor protection: 1 no error, 0 tripped (stops it) |
+| `FwdCtrl` | Boolean output |  |  | 1: run forward; to the motor |
+| `RevCtrl` | Boolean output |  |  | 1: run in reverse; to the motor |
+| `Rpm` | Real output |  |  | The speed set point in force; to the motor's speed (a PumpDrive's LowSpeed, its Speed 0) |
+| `FwdSensor` | Boolean input |  |  | The motor runs forward, as the plant reports it (without FwdFbkFromCtrl) |
+| `RevSensor` | Boolean input |  |  | The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl) |
+| `RpmSensor` | Real input |  |  | The motor's speed as measured (without RpmFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeRunning` | Boolean | `false` |  | Its safe position (SafePos): running forward (true) or stopped (false) |
+| `Forward` | Boolean | `true` |  | It may run forward (FwdEn) |
+| `Reverse` | Boolean | `false` |  | It may run in reverse (RevEn) |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `Min` | Real | `0` |  | The least speed taken (RpmMin) |
+| `Max` | Real | `100` |  | The greatest speed taken (RpmMax) |
+| `SclMin` | Real | `Min` |  | Its scale's start (RpmSclMin) |
+| `SclMax` | Real | `Max` |  | Its scale's end (RpmSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (RpmUnit) |
+| `ManualStart` | Real | `100` |  | RpmMan at the start: the POL's set point |
+| `FwdFbkFromCtrl` | Boolean | `true` |  | FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor |
+| `RevFbkFromCtrl` | Boolean | `true` |  | RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor |
+| `RpmFbkFromCtrl` | Boolean | `true` |  | RpmFbk worked out, Rpm while it runs (RpmFbkCalc); false, RpmSensor |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FwdOp` | Boolean |  | The operator's forward, reverse, stop (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: running (1) or stopped (0) |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `FwdEn` | Boolean |  | Its directions enabled |
+| `RpmMin` | Real |  | Its set point's limits |
+| `RpmSclMin` | Real |  | Its scale |
+| `RpmUnit` | Integer |  | Its unit's MTP code |
+| `RpmMan` | Real |  | The POL's set point (Manual) |
+| `RpmRbk` | Real |  | The set point read back: RpmInt or RpmMan, as the source says |
+| `FwdFbkCalc` | Boolean |  | Its feedbacks worked out (1) or sensed (0) |
+| `FwdFbk` | Boolean |  | Running forward, in reverse |
+| `RpmFbk` | Real |  | Its speed |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### MonAnaDrv
+
+`Fabelica.Automation.MTP.MonAnaDrv`: A drive's operating and control side with its speed (MonAnaDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor, Rpm its speed set point within Min..Max, from the PEA's logic (RpmInt) or the POL (RpmMan) as its source says (Internal, Manual). In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 stops it. FwdFbk, RevFbk and RpmFbk worked out or from the plant (FwdSensor, RevSensor, RpmSensor); their disagreement monitored (Feedback Monitoring: MonDynErr, MonStatErr, each until a reset; an error stops it with MonSafePos), RpmErr = Rpm - RpmFbk, alarms on RpmFbk above RpmAHLim and, running, below RpmALLim. Run once a cycle Ts, as a PLC task runs it.
+
+See example [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `FwdAut` | Boolean input |  |  | The PEA's logic: run forward (in Automatic) |
+| `RevAut` | Boolean input |  |  | The PEA's logic: run in reverse (in Automatic) |
+| `StopAut` | Boolean input |  |  | The PEA's logic: stop (in Automatic) |
+| `RpmInt` | Real input |  |  | The PEA's logic's speed set point (source Internal) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Trip` | Boolean input |  | `true` | Its motor protection: 1 no error, 0 tripped (stops it) |
+| `FwdCtrl` | Boolean output |  |  | 1: run forward; to the motor |
+| `RevCtrl` | Boolean output |  |  | 1: run in reverse; to the motor |
+| `Rpm` | Real output |  |  | The speed set point in force; to the motor's speed (a PumpDrive's LowSpeed, its Speed 0) |
+| `FwdSensor` | Boolean input |  |  | The motor runs forward, as the plant reports it (without FwdFbkFromCtrl) |
+| `RevSensor` | Boolean input |  |  | The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl) |
+| `RpmSensor` | Real input |  |  | The motor's speed as measured (without RpmFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeRunning` | Boolean | `false` |  | Its safe position (SafePos): running forward (true) or stopped (false) |
+| `Forward` | Boolean | `true` |  | It may run forward (FwdEn) |
+| `Reverse` | Boolean | `false` |  | It may run in reverse (RevEn) |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `Min` | Real | `0` |  | The least speed taken (RpmMin) |
+| `Max` | Real | `100` |  | The greatest speed taken (RpmMax) |
+| `SclMin` | Real | `Min` |  | Its scale's start (RpmSclMin) |
+| `SclMax` | Real | `Max` |  | Its scale's end (RpmSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (RpmUnit) |
+| `ManualStart` | Real | `100` |  | RpmMan at the start: the POL's set point |
+| `FwdFbkFromCtrl` | Boolean | `true` |  | FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor |
+| `RevFbkFromCtrl` | Boolean | `true` |  | RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor |
+| `RpmFbkFromCtrl` | Boolean | `true` |  | RpmFbk worked out, Rpm while it runs (RpmFbkCalc); false, RpmSensor |
+| `Monitor` | Boolean | `true` |  | MonEn at the start: its feedback monitored (the POL may switch it) |
+| `MonitorSafePos` | Boolean | `true` |  | A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds |
+| `StaticTime` | Real | `5` | s | MonStatTi: how long the feedback may leave what it was commanded to unasked |
+| `DynamicTime` | Real | `10` | s | MonDynTi: how long the feedback may take to follow a command |
+| `HighAlarm` | Boolean | `false` |  | Its speed above RpmAHLim an alarm (RpmAHEn) |
+| `LowAlarm` | Boolean | `false` |  | Its speed below RpmALLim, while it runs, an alarm (RpmALEn) |
+| `HighLimit` | Real | `100` |  | RpmAHLim at the start (the POL may set it) |
+| `LowLimit` | Real | `0` |  | RpmALLim at the start (the POL may set it) |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FwdOp` | Boolean |  | The operator's forward, reverse, stop (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: running (1) or stopped (0) |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `FwdEn` | Boolean |  | Its directions enabled |
+| `RpmMin` | Real |  | Its set point's limits |
+| `RpmSclMin` | Real |  | Its scale |
+| `RpmUnit` | Integer |  | Its unit's MTP code |
+| `RpmMan` | Real |  | The POL's set point (Manual) |
+| `RpmRbk` | Real |  | The set point read back: RpmInt or RpmMan, as the source says |
+| `FwdFbkCalc` | Boolean |  | Its feedbacks worked out (1) or sensed (0) |
+| `FwdFbk` | Boolean |  | Running forward, in reverse |
+| `RpmFbk` | Real |  | Its speed |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `MonEn` | Boolean |  | Its feedback monitored (the POL may switch it) |
+| `MonSafePos` | Boolean |  | A monitored error puts it into its safe position |
+| `MonStatTi` | Real |  | Its monitoring times, in s |
+| `MonStatErr` | Boolean |  | Static error: the feedback left what it was commanded to, unasked, for MonStatTi |
+| `MonDynErr` | Boolean |  | Dynamic error: the feedback did not follow a command within MonDynTi |
+| `RpmErr` | Real |  | Rpm - RpmFbk |
+| `RpmAHEn` | Boolean |  | Its speed alarms enabled |
+| `RpmAHLim` | Real |  | Its speed alarms' limits (the POL may set them) |
+| `RpmAHAct` | Boolean |  | Its speed above RpmAHLim; running, below RpmALLim |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 
 ### AnaProcessValueOut
 

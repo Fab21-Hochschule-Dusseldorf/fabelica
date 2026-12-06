@@ -621,6 +621,7 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         }
     }
     let within = src.trim_start().strip_prefix("within").and_then(|r| r.split_once(';')).map(|(w, _)| format!("within{w};\n")).unwrap_or_default();
+    let open = super::prepare::open_inputs(&super::diagram::load(src), lib, &scope);
     let mut body = String::new();
     if let Some(m) = &medium {
         body += &format!("  replaceable package Medium = {m} constrainedby Modelica.Media.Interfaces.PartialMedium \"Medium of its fluid parts\";\n");
@@ -631,25 +632,33 @@ fn subsystem_of(src: &str, insts: &[String], name: &str, lib: &MoLib, superstate
         for (a, b, n) in rewrites.iter().rev().filter(|(a, ..)| (s.s..s.e).contains(a)) {
             text.replace_range(a - s.s..b - s.s, &named[*n].port);
         }
-        // (a superstate's step: Reset = Abort, its abort; each block of its sequence: Ts = Ts, its cycle)
+        // (its modifiers, edited: those kept, those added; written in brackets where it had none)
         let part = moved.iter().find(|(m, _)| m.s == s.s).map(|(_, c)| c.inst.as_str()).unwrap_or("");
-        if superstate && blocks.contains(&part) {
-            let (a, b, had) = match mods_of(&text, part) {
+        let edit = |text: &mut String, keep: &dyn Fn(&str) -> bool, first: Vec<String>, last: Vec<String>| -> Result<(), String> {
+            let (a, b, had) = match mods_of(text, part) {
                 Some((a, b)) => (a, b, true),
                 None => {
-                    let t = lex(&text);
-                    let at = after_name(&text, part).and_then(|j| t.get(j - 1)).map(|n| n.e).ok_or_else(|| format!("{part}: its declaration not as expected, its name not found after its type"))?;
+                    let t = lex(text);
+                    let at = after_name(text, part).and_then(|j| t.get(j - 1)).map(|n| n.e).ok_or_else(|| format!("{part}: its declaration not as expected, its name not found after its type"))?;
                     (at, at, false)
                 }
             };
             let inner = &text[a..b];
-            let mut list: Vec<String> = top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| !matches!(mod_parts(m).0, "Ts" | "Reset")).collect();
-            if steps.contains(&part) {
-                list.insert(0, "Reset = Abort".into());
-            }
-            list.push("Ts = Ts".into());
+            let list: Vec<String> = first.into_iter().chain(top_level(inner).into_iter().map(|(x, y)| inner[x..y].trim().to_string()).filter(|m| keep(m))).chain(last).collect();
             let joined = list.join(", ");
             text.replace_range(a..b, &if had { joined } else { format!("({joined})") });
+            Ok(())
+        };
+        // (a superstate's step: Reset = Abort, its abort; each block of its sequence: Ts = Ts, its cycle)
+        if superstate && blocks.contains(&part) {
+            let reset = if steps.contains(&part) { vec!["Reset = Abort".to_string()] } else { vec![] };
+            edit(&mut text, &|m| !matches!(mod_parts(m).0, "Ts" | "Reset"), reset, vec!["Ts = Ts".into()])?;
+        }
+        // (an input of it that nothing gives a value, which a run of the diagram gives its preset: given it
+        // here, where no run does it: in a class an input left open has no equation)
+        let presets: Vec<String> = open.iter().filter(|(i, ..)| i == part).map(|(_, p, _, v)| format!("{p} = {v}")).collect();
+        if !presets.is_empty() {
+            edit(&mut text, &|_| true, vec![], presets)?;
         }
         body += "  ";
         body += &match medium_at(&text) {

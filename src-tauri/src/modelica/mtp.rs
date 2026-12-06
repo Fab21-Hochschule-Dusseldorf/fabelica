@@ -138,6 +138,34 @@ const BIN_DRV: &[Attr] = cat!(
      a("FwdFbkCalc", "BOOL", Read), a("FwdFbk", "BOOL", Read), a("Trip", "BOOL", Read)],
     LOCKS,
 );
+/// An analog one's source mode (sheet 3, 2020-09, table 16: Internal, Manual).
+const SRC_MODES: [Attr; 7] = [
+    a("SrcChannel", "BOOL", Read), a("SrcManAut", "BOOL", Read), a("SrcIntAut", "BOOL", Read), a("SrcIntOp", "BOOL", Pulse), a("SrcManOp", "BOOL", Pulse), a("SrcIntAct", "BOOL", Read), a("SrcManAct", "BOOL", Read),
+];
+/// Its set point (`Pos`, `Rpm`): scale, unit, limits, the PEA's and the POL's, the one read back, the one in force.
+macro_rules! setpoint {
+    ($x:literal) => {
+        [a(concat!($x, "SclMin"), "REAL", Read), a(concat!($x, "SclMax"), "REAL", Read), a(concat!($x, "Unit"), "INT", Read), a(concat!($x, "Min"), "REAL", Read), a(concat!($x, "Max"), "REAL", Read),
+         a(concat!($x, "Int"), "REAL", Read), w(concat!($x, "Man"), "REAL", "ManualStart"), a(concat!($x, "Rbk"), "REAL", Read), a($x, "REAL", Read), a(concat!($x, "FbkCalc"), "BOOL", Read), a(concat!($x, "Fbk"), "REAL", Read)]
+    };
+}
+/// AnaVlv (table 42).
+const ANA_VLV: &[Attr] = cat!(
+    STATE_MODES, SRC_MODES,
+    [a("SafePos", "BOOL", Read), a("SafePosEn", "BOOL", Read), a("SafePosAct", "BOOL", Read), a("OpenAut", "BOOL", Read), a("CloseAut", "BOOL", Read), a("OpenOp", "BOOL", Pulse), a("CloseOp", "BOOL", Pulse),
+     a("OpenAct", "BOOL", Read), a("CloseAct", "BOOL", Read), a("OpenFbkCalc", "BOOL", Read), a("OpenFbk", "BOOL", Read), a("CloseFbkCalc", "BOOL", Read), a("CloseFbk", "BOOL", Read)],
+    setpoint!("Pos"),
+    LOCKS,
+);
+/// AnaDrv (table 46).
+const ANA_DRV: &[Attr] = cat!(
+    STATE_MODES, SRC_MODES,
+    [a("SafePos", "BOOL", Read), a("SafePosAct", "BOOL", Read), a("FwdEn", "BOOL", Read), a("RevEn", "BOOL", Read), a("StopOp", "BOOL", Pulse), a("FwdOp", "BOOL", Pulse), a("RevOp", "BOOL", Pulse),
+     a("StopAut", "BOOL", Read), a("FwdAut", "BOOL", Read), a("RevAut", "BOOL", Read), a("FwdCtrl", "BOOL", Read), a("RevCtrl", "BOOL", Read), a("RevFbkCalc", "BOOL", Read), a("RevFbk", "BOOL", Read),
+     a("FwdFbkCalc", "BOOL", Read), a("FwdFbk", "BOOL", Read), a("Trip", "BOOL", Read)],
+    setpoint!("Rpm"),
+    LOCKS,
+);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -156,11 +184,21 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "MonBinVlv", suc: "ActiveElement/BinVlv/MonBinVlv", attrs: cat!(BIN_VLV, MON), ts: true },
     Block { class: "BinDrv", suc: "ActiveElement/BinDrv", attrs: BIN_DRV, ts: true },
     Block { class: "MonBinDrv", suc: "ActiveElement/BinDrv/MonBinDrv", attrs: cat!(BIN_DRV, MON), ts: true },
+    Block { class: "AnaVlv", suc: "ActiveElement/AnaVlv", attrs: ANA_VLV, ts: true },
+    Block { class: "MonAnaVlv", suc: "ActiveElement/AnaVlv/MonAnaVlv", attrs: cat!(ANA_VLV, MON, [a("PosReachedFbk", "BOOL", Read), a("PosTolerance", "REAL", Read), a("MonPosTi", "REAL", Read), a("MonPosErr", "BOOL", Read)]), ts: true },
+    Block { class: "AnaDrv", suc: "ActiveElement/AnaDrv", attrs: ANA_DRV, ts: true },
+    Block {
+        class: "MonAnaDrv",
+        suc: "ActiveElement/AnaDrv/MonAnaDrv",
+        attrs: cat!(ANA_DRV, MON, [a("RpmErr", "REAL", Read), a("RpmAHEn", "BOOL", Read), a("RpmALEn", "BOOL", Read), a("RpmAHAct", "BOOL", Read), a("RpmALAct", "BOOL", Read), w("RpmAHLim", "REAL", "HighLimit"), w("RpmALLim", "REAL", "LowLimit")]),
+        ts: true,
+    },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
-const STATIC: [&str; 5] = ["VMin", "VMax", "VSclMin", "VSclMax", "VUnit"];
+/// (an active element's set point's too, PosMin …, RpmMin …: from its parameters Min, Max, SclMin, SclMax, Unit)
+const STATIC: [&str; 15] = ["VMin", "VMax", "VSclMin", "VSclMax", "VUnit", "PosMin", "PosMax", "PosSclMin", "PosSclMax", "PosUnit", "RpmMin", "RpmMax", "RpmSclMin", "RpmSclMax", "RpmUnit"];
 /// VUnit's codes, by the library's Types.Unit (sheet 3 (2019); kg/s Recipol's, no unit 0): its test holds
 /// them against the library's own `unitCode`.
 pub const UNITS: [(&str, i32); 13] = [("percent", 1342), ("bar", 1137), ("degC", 1001), ("K", 1000), ("m3h", 1349), ("kgs", 1322), ("m", 1010), ("mm", 1013), ("l", 1038), ("kW", 1190), ("s", 1054), ("minute", 1058), ("none", 0)];
@@ -220,8 +258,8 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let value = |n: &str| pars.value(n);
         let statics = STATIC.iter().filter(|s| block.attrs.iter().any(|a| a.name == **s)).filter_map(|s| {
             let v = match *s {
-                "VUnit" => value("Unit").and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())),
-                other => value(&other[1..]).map(|v| num_text(&v)),
+                unit if unit.ends_with("Unit") => value("Unit").and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())),
+                other => value(other.trim_start_matches("Pos").trim_start_matches("Rpm").trim_start_matches('V')).map(|v| num_text(&v)),
             };
             v.map(|v| (*s, v))
         }).collect();
@@ -426,6 +464,8 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     let own: Vec<(String, Option<String>)> = there.iter().map(|(n, ..)| (n.clone(), own_start(n))).collect();
     // (the connectors there that take their block's start, having none of their own)
     let mut give: Vec<(String, String)> = vec![];
+    // (the diagram's connections, which a connector there may be one of)
+    let conns: Vec<(String, String)> = items.iter().filter_map(|it| match it { Item::Conn { a, b, .. } => Some((a.clone(), b.clone())), _ => None }).collect();
     for it in items.iter_mut() {
         let Item::Sym { sym, attrs, .. } = it else { continue };
         let Some(block) = lib.resolve(&scope, sym).and_then(|q| q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c))) else { continue };
@@ -467,13 +507,16 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
                 }
                 None => String::new(),
             };
-            // (one there is taken only as the connector it would be: an input of its kind, an output bound
-            // to the attribute; another of that name is said)
+            // (one there is taken only as the connector it would be: an input of its kind, an output bound or
+            // connected to the attribute; another of that name is said)
             if let Some((_, ty, decl)) = there.iter().find(|(name, ..)| *name == n) {
                 let side = if a.kind == Read { "Output" } else { "Input" };
                 // (an output bound to the attribute itself, `= Filling.StateCur`, not to what is made of it)
                 let bound = |d: &str| { let (c, b) = (d.replace(' ', ""), format!("={inst}.{}", a.name)); c.find(&b).is_some_and(|i| { let r = &c[i + b.len()..]; r.starts_with('"') || r.starts_with(';') || r.starts_with("annotation") }) };
-                let fits = ty.rsplit('.').next() == Some(&format!("{k}{side}")) && (a.kind != Read || bound(decl));
+                // (or connected to it, the connector Create subsystem made for it: `connect(V101.Pos, V101_Pos)`)
+                let attr = format!("{inst}.{}", a.name);
+                let connected = conns.iter().any(|(x, y)| (*x == n && *y == attr) || (*y == n && *x == attr));
+                let fits = ty.rsplit('.').next() == Some(&format!("{k}{side}")) && (a.kind != Read || bound(decl) || connected);
                 if !fits {
                     return Err(format!("{n}: a part of that name is there, and {inst}.{}'s {} is lifted to it: rename it (or make it a {k}{side}{})", a.name, if a.kind == Read { "value" } else { "request" }, if a.kind == Read { format!(" = {inst}.{}", a.name) } else { String::new() }));
                 }

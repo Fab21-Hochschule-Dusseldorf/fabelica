@@ -7,9 +7,9 @@ model DosingRecipe "The dosing tank's PEA (as DosingPEA) with a recipe in its di
   Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.8, 0}, LevelStart = 15, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank of 1 m2: the feed at 1.8 m, the outlet at its bottom; 0.3 m at the start" annotation(Placement(transformation(origin = {-20, 20}, extent = {{-18, -18}, {18, 18}})));
   Fabelica.Process.Measurements.LevelIndicator lt101 "Level transmitter" annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Pumps.Pump pump(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 5, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Drain pump" annotation(Placement(transformation(origin = {20, -20}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.Drives.PumpDrive pump_ACT "Its motor" annotation(Placement(transformation(origin = {20, 0}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Automation.Drives.PumpDrive pump_ACT(Speed = false) "Its motor: at the speed LowSpeed, P101's set point" annotation(Placement(transformation(origin = {20, 0}, extent = {{-7, -7}, {7, 7}})));
   Fabelica.Process.Valves.ControlValve v102(Kvs = 20, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet valve" annotation(Placement(transformation(origin = {70, -20}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.Drives.ValvePositioner v102_ACT "Its positioner" annotation(Placement(transformation(origin = {70, -2}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Automation.Drives.ValveDrive v102_ACT "Its drive" annotation(Placement(transformation(origin = {70, -2}, extent = {{-7, -7}, {7, 7}})));
   Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {110, -20}, extent = {{10, -10}, {-10, 10}})));
   Fabelica.Automation.Logic.LimitSwitch lshh101(UpperLimit = 1.9, Hysteresis = 0.05, UseLowerLimit = false) "Level high-high: aborts Filling" annotation(Placement(transformation(origin = {45, 30}, extent = {{-7, -7}, {7, 7}})));
   Fabelica.Automation.MTP.Service Filling(ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5) "Fills the tank to TargetLevel" annotation(Placement(transformation(origin = {-80, -60}, extent = {{-10, -10}, {10, 10}})));
@@ -20,9 +20,7 @@ model DosingRecipe "The dosing tank's PEA (as DosingPEA) with a recipe in its di
   Fabelica.Automation.MTP.Procedure Drain(Ts = 0.5, NumberOfCalls = 1) "Runs the pump with the outlet open until the level is DrainLevel" annotation(Placement(transformation(origin = {80, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaServParam DrainLevel(Start = 0.2, Min = 0.1, Max = 1, Unit = Fabelica.Automation.MTP.Types.Unit.m, ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5) "Draining's level to stop at, in m: a configuration parameter" annotation(Placement(transformation(origin = {80, -85}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.AnaView Level(SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.m) "The tank's level, in m" annotation(Placement(transformation(origin = {140, -60}, extent = {{-10, -10}, {10, 10}})));
-  Modelica.Blocks.Math.BooleanToReal open101(realTrue = 100) "Fill open: V101 at 100 %" annotation(Placement(transformation(origin = {-14, -56}, extent = {{-6, -6}, {6, 6}})));
-  Modelica.Blocks.Math.BooleanToReal slow101(realTrue = 0.3, realFalse = 1) "Slow: V101 at 30 % of it" annotation(Placement(transformation(origin = {-14, -70}, extent = {{-6, -6}, {6, 6}})));
-  Modelica.Blocks.Math.Product setpoint101 "V101's set point" annotation(Placement(transformation(origin = {6, -60}, extent = {{-6, -6}, {6, 6}})));
+  Modelica.Blocks.Math.BooleanToReal slow101(realTrue = 30, realFalse = 100) "V101's set point: 30 % with Slow, else 100 %" annotation(Placement(transformation(origin = {-14, -70}, extent = {{-6, -6}, {6, 6}})));
   Fabelica.Automation.MTP.BinServParam Slow(ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5) "Fill slowly: the feed valve at 30 %" annotation(Placement(transformation(origin = {-40, -105}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.DIntServParam Batch(Start = 1, Min = 1, Max = 9999, Unit = Fabelica.Automation.MTP.Types.Unit.none, ModeAtStart = Fabelica.Automation.MTP.Types.Automatic, Ts = 0.5) "The batch the POL fills, its number" annotation(Placement(transformation(origin = {-40, -125}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.DIntView BatchInTank(Unit = Fabelica.Automation.MTP.Types.Unit.none) "The batch's number in the tank: what Fill took as it started" annotation(Placement(transformation(origin = {-10, -125}, extent = {{-10, -10}, {10, 10}})));
@@ -32,7 +30,6 @@ model DosingRecipe "The dosing tank's PEA (as DosingPEA) with a recipe in its di
   Fabelica.Automation.MTP.BinMon PumpSwitching(Ts = 0.5) "The pump's run signal watched for flutter: more than 5 changes, each within 10 s of the one before" annotation(Placement(transformation(origin = {140, -135}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Logical.GreaterEqual fillDone "Fill is through: the level at TargetLevel" annotation(Placement(transformation(origin = {-80, -95}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Logical.LessEqual drainDone "Drain is through: the level at DrainLevel" annotation(Placement(transformation(origin = {40, -95}, extent = {{-10, -10}, {10, 10}})));
-  Modelica.Blocks.Math.BooleanToReal open102(realTrue = 100) "Drain: V102 at 100 %" annotation(Placement(transformation(origin = {106, -56}, extent = {{-6, -6}, {6, 6}})));
   Fabelica.Automation.Sequence.InitialStep Init(nIn = 0, Ts = 0.5) "The recipe waits to start" annotation(Placement(transformation(origin = {-170, -195}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Sequence.Transition t0(Ts = 0.5) "Started at once" annotation(Placement(transformation(origin = {-138, -195}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Sequence.ServiceStep fillStep(Values = "TargetLevel = 1.2, Batch = 7", Ts = 0.5) "Fill to 1.2 m, batch 7" annotation(Placement(transformation(origin = {-106, -195}, extent = {{-10, -10}, {10, 10}})));
@@ -40,6 +37,11 @@ model DosingRecipe "The dosing tank's PEA (as DosingPEA) with a recipe in its di
   Fabelica.Automation.Sequence.ServiceStep drainStep(Ts = 0.5) "Drain" annotation(Placement(transformation(origin = {-42, -195}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Sequence.Transition t2(Condition = drainStep.Done, Ts = 0.5) "Drained" annotation(Placement(transformation(origin = {-10, -195}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Sequence.Step End(nOut = 0, Ts = 0.5) "The recipe is through" annotation(Placement(transformation(origin = {22, -195}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.AnaVlv V101(Ts = 0.5) "The feed valve: open while Fill runs, on 100 % or 30 % (Slow)" annotation(Placement(transformation(origin = {10, -62}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.AnaDrv P101(Ts = 0.5, SourceAtStart = Fabelica.Automation.MTP.Types.Man) "The drain pump: running while Drain runs, at RpmMan (100 %, the POL may set it)" annotation(Placement(transformation(origin = {110, -80}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.BinVlv V102(Ts = 0.5) "The outlet valve: open while Drain runs" annotation(Placement(transformation(origin = {110, -55}, extent = {{-8, -8}, {8, 8}})));
+  Modelica.Blocks.Logical.Not notFill "1 while Fill does not run: V101 closes" annotation(Placement(transformation(origin = {-14, -56}, extent = {{-5, -5}, {5, 5}})));
+  Modelica.Blocks.Logical.Not notDrain "1 while Drain does not run: V102 closes, P101 stops" annotation(Placement(transformation(origin = {95, -100}, extent = {{-4, -4}, {4, 4}})));
 equation
   connect(Init.outPort[1], t0.inPort[1]);
   connect(t0.outPort[1], fillStep.inPort[1]);
@@ -62,10 +64,6 @@ equation
   connect(lt101.PV, Level.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {126, -40}, {126, -60}, {129, -60}}, color = {37, 99, 235}));
   connect(lt101.PV, FilledLevel.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {-60, -40}, {-60, -145}, {-51, -145}}, color = {37, 99, 235}));
   connect(lshh101.Above, Filling.Fault) annotation(Line(points = {{52.75, 32.75}, {56, 32.75}, {56, -44}, {-96, -44}, {-96, -60}, {-91, -60}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(Fill.Execute, open101.u) annotation(Line(points = {{-29, -56}, {-21.25, -56}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(open101.y, setpoint101.u1) annotation(Line(points = {{-7.375, -56}, {-4, -56}, {-4, -56.375}, {-1.25, -56.375}}, color = {37, 99, 235}));
-  connect(slow101.y, setpoint101.u2) annotation(Line(points = {{-7.375, -70}, {-4, -70}, {-4, -63.625}, {-1.25, -63.625}}, color = {37, 99, 235}));
-  connect(setpoint101.y, v101_ACT.Value) annotation(Line(points = {{12.625, -60}, {16, -60}, {16, -36}, {-84, -36}, {-84, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));
   connect(Slow.Y, slow101.u) annotation(Line(points = {{-29, -105}, {-25, -105}, {-25, -70}, {-21.25, -70}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(Fill.Parameters, Slow.Owner) annotation(Line(points = {{-51, -64}, {-56, -64}, {-56, -109}, {-51, -109}}, color = {91, 33, 182}));
   connect(Fill.Parameters, Batch.Owner) annotation(Line(points = {{-51, -64}, {-56, -64}, {-56, -129}, {-51, -129}}, color = {91, 33, 182}));
@@ -74,9 +72,6 @@ equation
   connect(lt101.PV, FillLevel.U) annotation(Line(points = {{23, 17}, {30, 17}, {30, -40}, {-60, -40}, {-60, -165}, {-51, -165}}, color = {37, 99, 235}));
   connect(pump_ACT.IsRunning, PumpRunning.U) annotation(Line(points = {{27.75, 3.125}, {34, 3.125}, {34, -28}, {124, -28}, {124, -85}, {129, -85}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(v101_ACT.Y, v101.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}, color = {37, 99, 235}));
-  connect(Drain.Execute, pump_ACT.Run) annotation(Line(points = {{91, -56}, {94, -56}, {94, -34}, {8, -34}, {8, 3.125}, {12.25, 3.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(Drain.Execute, open102.u) annotation(Line(points = {{91, -56}, {98.75, -56}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(open102.y, v102_ACT.Value) annotation(Line(points = {{112.625, -56}, {116, -56}, {116, -32}, {58, -32}, {58, 1.125}, {62.25, 1.125}}, color = {37, 99, 235}));
   connect(v102_ACT.Y, v102.Position) annotation(Line(points = {{70, -6.875}, {70, -12}}, color = {37, 99, 235}));
   connect(pump_ACT.Y, pump.Speed) annotation(Line(points = {{20, -4.875}, {20, -10}}, color = {37, 99, 235}));
   connect(Filling.Procedures[1], Fill.Service) annotation(Line(points = {{-69, -56}, {-51, -56}}, color = {91, 33, 182}));
@@ -90,5 +85,18 @@ equation
   connect(lt101.PV, drainDone.u1) annotation(Line(points = {{23, 17}, {32, 17}, {32, -53}, {25, -53}, {25, -95}, {28, -95}}));
   connect(DrainLevel.Y, drainDone.u2) annotation(Line(points = {{91, -85}, {92.75, -85}, {92.75, -106}, {25, -106}, {25, -103}, {28, -103}}));
   connect(drainDone.y, Drain.Done) annotation(Line(points = {{51, -95}, {64, -95}, {64, -60}, {69, -60}}));
+  connect(Fill.Execute, V101.OpenAut) annotation(Line(points = {{-29, -56}, {-22, -56}, {-22, -62}, {-4, -62}, {-4, -57.5}, {-1, -57.5}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(Fill.Execute, notFill.u) annotation(Line(points = {{-29, -56}, {-20, -56}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(notFill.y, V101.CloseAut) annotation(Line(points = {{-8.5, -56}, {-2.75, -56}, {-2.75, -60.5}, {-1, -60.5}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(slow101.y, V101.PosInt) annotation(Line(points = {{-7.375, -70}, {-2.75, -70}, {-2.75, -63.5}, {-1, -63.5}}, color = {37, 99, 235}));
+  connect(V101.Pos, v101_ACT.Value) annotation(Line(points = {{21, -57.5}, {22.75, -57.5}, {22.75, -32}, {-82, -32}, {-82, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));
+  connect(Drain.Execute, notDrain.u) annotation(Line(points = {{91, -56}, {92.75, -56}, {92.75, -95}, {88.375, -95}, {88.375, -100}, {90.25, -100}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(Drain.Execute, V102.OpenAut) annotation(Line(points = {{91, -56}, {99.375, -56}, {99.375, -51.75}, {101.25, -51.75}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(notDrain.y, V102.CloseAut) annotation(Line(points = {{99.375, -100}, {101.25, -100}, {101.25, -88.75}, {97.25, -88.75}, {97.25, -55}, {101.25, -55}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(V102.Ctrl, v102_ACT.Open) annotation(Line(points = {{118.75, -51.75}, {121, -51.75}, {121, -10.25}, {60.75, -10.25}, {60.75, 1.125}, {62.25, 1.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(Drain.Execute, P101.FwdAut) annotation(Line(points = {{91, -56}, {96, -56}, {96, -75}, {99, -75}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(notDrain.y, P101.StopAut) annotation(Line(points = {{99.375, -100}, {101.25, -100}, {101.25, -88.75}, {97.25, -88.75}, {97.25, -80}, {99, -80}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(P101.FwdCtrl, pump_ACT.Run) annotation(Line(points = {{121, -75}, {66, -75}, {66, 3.125}, {12.25, 3.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(P101.Rpm, pump_ACT.LowSpeed) annotation(Line(points = {{121, -79}, {122.75, -79}, {122.75, -29}, {8, -29}, {8, 0}, {12.25, 0}}, color = {37, 99, 235}));
   annotation(experiment(StopTime = 360, Interval = 0.5));
 end DosingRecipe;

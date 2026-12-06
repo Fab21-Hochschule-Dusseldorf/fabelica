@@ -5220,6 +5220,7 @@ of the modeller. Increase nPorts to add an additional port.
       package Types "The codes of VDI/VDE/NAMUR 2658: operation and source modes, the states (StateCur), the commands (CommandOp/Int/Ext, CommandEn's bits), the units (VUnit)"
         constant Integer Off = 1, Operator = 2, Automatic = 3 "Operation modes";
         constant Integer Int = 1, Ext = 2 "Source modes: internal (the PEA), external (the POL)";
+        constant Integer Man = 2 "An active element's source mode Manual (sheet 3): the POL's set point, as Ext a service's";
         constant Integer Stopped = 4, Starting = 8, Idle = 16, Paused = 32, Execute = 64, Stopping = 128, Aborting = 256, Aborted = 512, Holding = 1024, Held = 2048, Unholding = 4096, Pausing = 8192, Resuming = 16384, Resetting = 32768, Completing = 65536, Completed = 131072 "States: StateCur";
         constant Integer Reset = 2, Start = 4, Stop = 8, Hold = 16, Unhold = 32, Pause = 64, Resume = 128, Abort = 256, Restart = 512, Complete = 1024 "Commands, and the bits of CommandEn";
         type Unit = enumeration(percent "%", bar "bar", degC "°C", K "K", m3h "m³/h", kgs "kg/s", m "m", mm "mm", l "l", kW "kW", s "s", minute "min", none "no unit") "A value's unit, written as its MTP code (VUnit)";
@@ -6089,6 +6090,437 @@ of the modeller. Increase nPorts to add an additional port.
         end when;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MON BIN DRV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk then "Fwd" elseif RevFbk then "Rev" else "Stop"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct or not Trip or MonStatErr or MonDynErr then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end MonBinDrv;
+
+      model AnaVlv "An analog valve's operating and control side (AnaVlv, VDI/VDE/NAMUR 2658-3): Pos, its position set point, to the plant's positioner. Open, it follows its set point within Min..Max: PosInt from the PEA's logic or PosMan from the POL, as its source says (Internal, Manual); closed, Min. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeOpen: Max, else Min; without HasSafePos it holds), and it goes on as it was once they are gone; Permit (Perm 0) keeps it from leaving it. OpenFbk, CloseFbk and PosFbk worked out from Pos or from the plant (OpenSensor, CloseSensor, PosSensor). Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean SafeOpen = false "Its safe position (SafePos): Max (true) or Min (false)";
+        parameter Boolean HasSafePos = true "It has a safe position (SafePosEn); false, a lock holds Pos where it is";
+        parameter Boolean WithPermit = false "Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on";
+        parameter Boolean WithInterlock = false "Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position";
+        parameter Boolean WithProtect = false "Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset";
+        parameter Real Min = 0 "The least position taken (PosMin)";
+        parameter Real Max = 100 "The greatest position taken (PosMax)";
+        parameter Real SclMin = Min "Its scale's start (PosSclMin)";
+        parameter Real SclMax = Max "Its scale's end (PosSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (PosUnit)";
+        parameter Real ManualStart = 0 "PosMan at the start: the POL's set point";
+        parameter Boolean OpenFbkFromCtrl = true "OpenFbk worked out, Pos at Max (OpenFbkCalc); false, OpenSensor";
+        parameter Boolean CloseFbkFromCtrl = true "CloseFbk worked out, Pos at Min (CloseFbkCalc); false, CloseSensor";
+        parameter Boolean PosFbkFromCtrl = true "PosFbk worked out, Pos (PosFbkCalc); false, PosSensor";
+        parameter Integer ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput OpenAut "The PEA's logic: open (in Automatic)" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.BooleanInput CloseAut "The PEA's logic: close (in Automatic)" annotation(Placement(transformation(extent = {{-120, 5}, {-100, 25}})));
+        Interfaces.RealInput PosInt "The PEA's logic's position set point (source Internal)" annotation(Placement(transformation(extent = {{-120, -25}, {-100, -5}})));
+        Interfaces.BooleanInput ResetAut "The PEA's logic: reset (Protect, a monitored error)" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.BooleanInput Perm(start = true) "1: switching on permitted (Permit)" annotation(Placement(transformation(origin = {-60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Intl(start = true) "1: no interlock (0: its safe position)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Prot(start = true) "1: no protective trip (0: its safe position, latched until a reset)" annotation(Placement(transformation(origin = {60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Pos(start = Min, fixed = true) "The position set point in force; to the valve's positioner (Value)" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanInput OpenSensor "The valve's open end position switch (without OpenFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, 5}, {120, 25}})));
+        Interfaces.BooleanInput CloseSensor "The valve's closed end position switch (without CloseFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -25}, {120, -5}})));
+        Interfaces.RealInput PosSensor "The valve's position as measured (without PosFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+        input Boolean OpenOp = false, CloseOp = false "The operator's open and close (pulses, in Operator)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean SafePos = SafeOpen, SafePosEn = HasSafePos "Its safe position: Max (1) or Min (0); whether it has one";
+        output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";
+        output Boolean OpenAct(start = false, fixed = true), CloseAct(start = true, fixed = true) "It is set to open, to close";
+        output Real PosMin = Min, PosMax = Max "Its set point's limits";
+        output Real PosSclMin = SclMin, PosSclMax = SclMax "Its scale";
+        output Integer PosUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real PosMan = ManualStart "The POL's set point (Manual)";
+        output Real PosRbk(start = 0, fixed = true) "The set point read back: PosInt or PosMan, as the source says";
+        output Boolean OpenFbkCalc = OpenFbkFromCtrl, CloseFbkCalc = CloseFbkFromCtrl, PosFbkCalc = PosFbkFromCtrl "Its feedbacks worked out from Pos (1) or sensed (0)";
+        output Boolean OpenFbk(start = false, fixed = true), CloseFbk(start = true, fixed = true) "At its open, its closed end";
+        output Real PosFbk(start = Min, fixed = true) "Its position";
+        output Boolean PermEn = WithPermit, IntlEn = WithInterlock, ProtEn = WithProtect "Its locks enabled";
+        output Boolean Permit(start = true, fixed = true), Interlock(start = true, fixed = true), Protect(start = true, fixed = true) "1: the lock lets it (Protect: until a reset)";
+        input Boolean ResetOp = false "The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Integer WQC = 255 "Worst quality code: good";
+        output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          Permit = not PermEn or Perm;
+          Interlock = not IntlEn or Intl;
+          Protect = not ProtEn or Prot and (pre(Protect) or ResetOp or ResetAut);
+          SafePosAct = not Interlock or not Protect;
+          // (a lock leaves it as it was set: it goes on so once the lock is gone)
+          OpenAct = if SafePosAct or StateOffAct then pre(OpenAct)
+            elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (StateOpAct and CloseOp or StateAutAct and CloseAut) then SafePos
+            elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (Permit or SafePos) then true
+            elseif (StateOpAct and CloseOp or StateAutAct and CloseAut) and (Permit or not SafePos) then false
+            else pre(OpenAct);
+          CloseAct = not OpenAct;
+          PosRbk = if SrcIntAct then PosInt else PosMan;
+          Pos = if SafePosAct then (if SafePosEn then (if SafePos then PosMax else PosMin) else pre(Pos)) elseif OpenAct then min(PosMax, max(PosMin, PosRbk)) else PosMin;
+          PosFbk = if PosFbkCalc then Pos else PosSensor;
+          OpenFbk = if OpenFbkCalc then Pos >= PosMax else OpenSensor;
+          CloseFbk = if CloseFbkCalc then Pos <= PosMin else CloseSensor;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA VLV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif OpenAct then String(Pos, significantDigits = 3) + " %" else "Closed"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaVlv;
+
+      model MonAnaVlv "An analog valve's operating and control side (MonAnaVlv, VDI/VDE/NAMUR 2658-3): Pos, its position set point, to the plant's positioner. Open, it follows its set point within Min..Max: PosInt from the PEA's logic or PosMan from the POL, as its source says (Internal, Manual); closed, Min. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeOpen: Max, else Min; without HasSafePos it holds), and it goes on as it was once they are gone; Permit (Perm 0) keeps it from leaving it. OpenFbk, CloseFbk and PosFbk worked out from Pos or from the plant (OpenSensor, CloseSensor, PosSensor); their disagreement monitored (Feedback Monitoring: MonDynErr, MonStatErr, each until a reset), and the position: PosReachedFbk within PosTolerance, MonPosErr while it is not reached for MonPosTi. Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean SafeOpen = false "Its safe position (SafePos): Max (true) or Min (false)";
+        parameter Boolean HasSafePos = true "It has a safe position (SafePosEn); false, a lock holds Pos where it is";
+        parameter Boolean WithPermit = false "Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on";
+        parameter Boolean WithInterlock = false "Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position";
+        parameter Boolean WithProtect = false "Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset";
+        parameter Real Min = 0 "The least position taken (PosMin)";
+        parameter Real Max = 100 "The greatest position taken (PosMax)";
+        parameter Real SclMin = Min "Its scale's start (PosSclMin)";
+        parameter Real SclMax = Max "Its scale's end (PosSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (PosUnit)";
+        parameter Real ManualStart = 0 "PosMan at the start: the POL's set point";
+        parameter Boolean OpenFbkFromCtrl = true "OpenFbk worked out, Pos at Max (OpenFbkCalc); false, OpenSensor";
+        parameter Boolean CloseFbkFromCtrl = true "CloseFbk worked out, Pos at Min (CloseFbkCalc); false, CloseSensor";
+        parameter Boolean PosFbkFromCtrl = true "PosFbk worked out, Pos (PosFbkCalc); false, PosSensor";
+        parameter Boolean Monitor = true "MonEn at the start: its feedback monitored (the POL may switch it)";
+        parameter Boolean MonitorSafePos = true "A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds";
+        parameter Real StaticTime(unit = "s") = 5 "MonStatTi: how long the feedback may leave what it was commanded to unasked";
+        parameter Real DynamicTime(unit = "s") = 10 "MonDynTi: how long the feedback may take to follow a command";
+        parameter Real Tolerance = 2 "PosTolerance: PosFbk this near Pos is the position reached";
+        parameter Real PositionTime(unit = "s") = 15 "MonPosTi: how long the position may stay unreached";
+        parameter Integer ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput OpenAut "The PEA's logic: open (in Automatic)" annotation(Placement(transformation(extent = {{-120, 35}, {-100, 55}})));
+        Interfaces.BooleanInput CloseAut "The PEA's logic: close (in Automatic)" annotation(Placement(transformation(extent = {{-120, 5}, {-100, 25}})));
+        Interfaces.RealInput PosInt "The PEA's logic's position set point (source Internal)" annotation(Placement(transformation(extent = {{-120, -25}, {-100, -5}})));
+        Interfaces.BooleanInput ResetAut "The PEA's logic: reset (Protect, a monitored error)" annotation(Placement(transformation(extent = {{-120, -55}, {-100, -35}})));
+        Interfaces.BooleanInput Perm(start = true) "1: switching on permitted (Permit)" annotation(Placement(transformation(origin = {-60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Intl(start = true) "1: no interlock (0: its safe position)" annotation(Placement(transformation(origin = {0, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Prot(start = true) "1: no protective trip (0: its safe position, latched until a reset)" annotation(Placement(transformation(origin = {60, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.RealOutput Pos(start = Min, fixed = true) "The position set point in force; to the valve's positioner (Value)" annotation(Placement(transformation(extent = {{100, 35}, {120, 55}})));
+        Interfaces.BooleanInput OpenSensor "The valve's open end position switch (without OpenFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, 5}, {120, 25}})));
+        Interfaces.BooleanInput CloseSensor "The valve's closed end position switch (without CloseFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -25}, {120, -5}})));
+        Interfaces.RealInput PosSensor "The valve's position as measured (without PosFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -55}, {120, -35}})));
+        input Boolean OpenOp = false, CloseOp = false "The operator's open and close (pulses, in Operator)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean SafePos = SafeOpen, SafePosEn = HasSafePos "Its safe position: Max (1) or Min (0); whether it has one";
+        output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";
+        output Boolean OpenAct(start = false, fixed = true), CloseAct(start = true, fixed = true) "It is set to open, to close";
+        output Real PosMin = Min, PosMax = Max "Its set point's limits";
+        output Real PosSclMin = SclMin, PosSclMax = SclMax "Its scale";
+        output Integer PosUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real PosMan = ManualStart "The POL's set point (Manual)";
+        output Real PosRbk(start = 0, fixed = true) "The set point read back: PosInt or PosMan, as the source says";
+        output Boolean OpenFbkCalc = OpenFbkFromCtrl, CloseFbkCalc = CloseFbkFromCtrl, PosFbkCalc = PosFbkFromCtrl "Its feedbacks worked out from Pos (1) or sensed (0)";
+        output Boolean OpenFbk(start = false, fixed = true), CloseFbk(start = true, fixed = true) "At its open, its closed end";
+        output Real PosFbk(start = Min, fixed = true) "Its position";
+        output Boolean PermEn = WithPermit, IntlEn = WithInterlock, ProtEn = WithProtect "Its locks enabled";
+        output Boolean Permit(start = true, fixed = true), Interlock(start = true, fixed = true), Protect(start = true, fixed = true) "1: the lock lets it (Protect: until a reset)";
+        input Boolean ResetOp = false "The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error";
+        input Boolean MonEn = Monitor "Its feedback monitored (the POL may switch it)";
+        output Boolean MonSafePos = MonitorSafePos "A monitored error puts it into its safe position";
+        output Real MonStatTi = StaticTime, MonDynTi = DynamicTime "Its monitoring times, in s";
+        output Boolean MonStatErr(start = false, fixed = true) "Static error: the feedback left what it was commanded to, unasked, for MonStatTi";
+        output Boolean MonDynErr(start = false, fixed = true) "Dynamic error: the feedback did not follow a command within MonDynTi";
+        output Boolean PosReachedFbk(start = true, fixed = true) "PosFbk within PosTolerance of Pos";
+        output Real PosTolerance = Tolerance, MonPosTi = PositionTime "Its position's tolerance; how long it may stay unreached, in s";
+        output Boolean MonPosErr(start = false, fixed = true) "The position not reached for MonPosTi";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Integer WQC = 255 "Worst quality code: good";
+        output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+        discrete Boolean changed(start = false, fixed = true) "The command changed this cycle";
+        discrete Integer since(start = 0, fixed = true) "Cycles since the command changed";
+        discrete Boolean reached(start = true, fixed = true) "The feedback agreed with the command since it changed";
+        discrete Integer away(start = 0, fixed = true) "Cycles the feedback has disagreed after it had agreed";
+        discrete Boolean openEnd(start = false, fixed = true), closeEnd(start = true, fixed = true) "Pos at its ends: what the end switches should say";
+        discrete Integer apart(start = 0, fixed = true) "Cycles the position has not been reached";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          Permit = not PermEn or Perm;
+          Interlock = not IntlEn or Intl;
+          Protect = not ProtEn or Prot and (pre(Protect) or ResetOp or ResetAut);
+          SafePosAct = not Interlock or not Protect or (pre(MonStatErr) or pre(MonDynErr)) and MonSafePos;
+          // (a lock leaves it as it was set: it goes on so once the lock is gone)
+          OpenAct = if SafePosAct or StateOffAct then pre(OpenAct)
+            elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (StateOpAct and CloseOp or StateAutAct and CloseAut) then SafePos
+            elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (Permit or SafePos) then true
+            elseif (StateOpAct and CloseOp or StateAutAct and CloseAut) and (Permit or not SafePos) then false
+            else pre(OpenAct);
+          CloseAct = not OpenAct;
+          PosRbk = if SrcIntAct then PosInt else PosMan;
+          Pos = if SafePosAct then (if SafePosEn then (if SafePos then PosMax else PosMin) else pre(Pos)) elseif OpenAct then min(PosMax, max(PosMin, PosRbk)) else PosMin;
+          PosFbk = if PosFbkCalc then Pos else PosSensor;
+          OpenFbk = if OpenFbkCalc then Pos >= PosMax else OpenSensor;
+          CloseFbk = if CloseFbkCalc then Pos <= PosMin else CloseSensor;
+          openEnd = Pos >= PosMax;
+          closeEnd = Pos <= PosMin;
+          changed = openEnd and not pre(openEnd) or pre(openEnd) and not openEnd or closeEnd and not pre(closeEnd) or pre(closeEnd) and not closeEnd;
+          since = if changed then 0 else min(pre(since) + 1, 1000000000);
+          reached = if changed then not (OpenFbk and not openEnd or openEnd and not OpenFbk or CloseFbk and not closeEnd or closeEnd and not CloseFbk) else pre(reached) or not (OpenFbk and not openEnd or openEnd and not OpenFbk or CloseFbk and not closeEnd or closeEnd and not CloseFbk);
+          away = if reached and (OpenFbk and not openEnd or openEnd and not OpenFbk or CloseFbk and not closeEnd or closeEnd and not CloseFbk) then min(pre(away) + 1, 1000000000) else 0;
+          MonDynErr = MonEn and (pre(MonDynErr) and not (ResetOp or ResetAut) or not reached and since >= integer(MonDynTi/Ts + 0.5));
+          MonStatErr = MonEn and (pre(MonStatErr) and not (ResetOp or ResetAut) or away > 0 and away >= integer(MonStatTi/Ts + 0.5));
+          PosReachedFbk = abs(PosFbk - Pos) <= PosTolerance;
+          apart = if PosReachedFbk then 0 else min(pre(apart) + 1, 1000000000);
+          MonPosErr = MonEn and apart > 0 and apart >= integer(MonPosTi/Ts + 0.5);
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MON ANA VLV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif OpenAct then String(Pos, significantDigits = 3) + " %" else "Closed"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct or MonStatErr or MonDynErr or MonPosErr then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end MonAnaVlv;
+
+      model AnaDrv "A drive's operating and control side with its speed (AnaDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor, Rpm its speed set point within Min..Max, from the PEA's logic (RpmInt) or the POL (RpmMan) as its source says (Internal, Manual). In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 stops it. FwdFbk, RevFbk and RpmFbk worked out or from the plant (FwdSensor, RevSensor, RpmSensor). Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean SafeRunning = false "Its safe position (SafePos): running forward (true) or stopped (false)";
+        parameter Boolean Forward = true "It may run forward (FwdEn)";
+        parameter Boolean Reverse = false "It may run in reverse (RevEn)";
+        parameter Boolean WithPermit = false "Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on";
+        parameter Boolean WithInterlock = false "Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position";
+        parameter Boolean WithProtect = false "Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset";
+        parameter Real Min = 0 "The least speed taken (RpmMin)";
+        parameter Real Max = 100 "The greatest speed taken (RpmMax)";
+        parameter Real SclMin = Min "Its scale's start (RpmSclMin)";
+        parameter Real SclMax = Max "Its scale's end (RpmSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (RpmUnit)";
+        parameter Real ManualStart = 100 "RpmMan at the start: the POL's set point";
+        parameter Boolean FwdFbkFromCtrl = true "FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor";
+        parameter Boolean RevFbkFromCtrl = true "RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor";
+        parameter Boolean RpmFbkFromCtrl = true "RpmFbk worked out, Rpm while it runs (RpmFbkCalc); false, RpmSensor";
+        parameter Integer ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput FwdAut "The PEA's logic: run forward (in Automatic)" annotation(Placement(transformation(extent = {{-120, 40}, {-100, 60}})));
+        Interfaces.BooleanInput RevAut "The PEA's logic: run in reverse (in Automatic)" annotation(Placement(transformation(extent = {{-120, 15}, {-100, 35}})));
+        Interfaces.BooleanInput StopAut "The PEA's logic: stop (in Automatic)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput RpmInt "The PEA's logic's speed set point (source Internal)" annotation(Placement(transformation(extent = {{-120, -35}, {-100, -15}})));
+        Interfaces.BooleanInput ResetAut "The PEA's logic: reset (Protect, a monitored error)" annotation(Placement(transformation(extent = {{-120, -60}, {-100, -40}})));
+        Interfaces.BooleanInput Perm(start = true) "1: switching on permitted (Permit)" annotation(Placement(transformation(origin = {-75, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Intl(start = true) "1: no interlock (0: its safe position)" annotation(Placement(transformation(origin = {-25, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Prot(start = true) "1: no protective trip (0: its safe position, latched until a reset)" annotation(Placement(transformation(origin = {25, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Trip(start = true) "Its motor protection: 1 no error, 0 tripped (stops it)" annotation(Placement(transformation(origin = {75, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanOutput FwdCtrl(start = false, fixed = true) "1: run forward; to the motor" annotation(Placement(transformation(extent = {{100, 40}, {120, 60}})));
+        Interfaces.BooleanOutput RevCtrl(start = false, fixed = true) "1: run in reverse; to the motor" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+        Interfaces.RealOutput Rpm(start = 0, fixed = true) "The speed set point in force; to the motor's speed (a PumpDrive's LowSpeed, its Speed 0)" annotation(Placement(transformation(extent = {{100, 0}, {120, 20}})));
+        Interfaces.BooleanInput FwdSensor "The motor runs forward, as the plant reports it (without FwdFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -20}, {120, 0}})));
+        Interfaces.BooleanInput RevSensor "The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+        Interfaces.RealInput RpmSensor "The motor's speed as measured (without RpmFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
+        input Boolean FwdOp = false, RevOp = false, StopOp = false "The operator's forward, reverse, stop (pulses, in Operator)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean SafePos = SafeRunning "Its safe position: running (1) or stopped (0)";
+        output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";
+        output Boolean FwdEn = Forward, RevEn = Reverse "Its directions enabled";
+        output Real RpmMin = Min, RpmMax = Max "Its set point's limits";
+        output Real RpmSclMin = SclMin, RpmSclMax = SclMax "Its scale";
+        output Integer RpmUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real RpmMan = ManualStart "The POL's set point (Manual)";
+        output Real RpmRbk(start = 0, fixed = true) "The set point read back: RpmInt or RpmMan, as the source says";
+        output Boolean FwdFbkCalc = FwdFbkFromCtrl, RevFbkCalc = RevFbkFromCtrl, RpmFbkCalc = RpmFbkFromCtrl "Its feedbacks worked out (1) or sensed (0)";
+        output Boolean FwdFbk(start = false, fixed = true), RevFbk(start = false, fixed = true) "Running forward, in reverse";
+        output Real RpmFbk(start = 0, fixed = true) "Its speed";
+        output Boolean PermEn = WithPermit, IntlEn = WithInterlock, ProtEn = WithProtect "Its locks enabled";
+        output Boolean Permit(start = true, fixed = true), Interlock(start = true, fixed = true), Protect(start = true, fixed = true) "1: the lock lets it (Protect: until a reset)";
+        input Boolean ResetOp = false "The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Integer WQC = 255 "Worst quality code: good";
+        output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+        discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          Permit = not PermEn or Perm;
+          Interlock = not IntlEn or Intl;
+          Protect = not ProtEn or Prot and (pre(Protect) or ResetOp or ResetAut);
+          SafePosAct = not Interlock or not Protect;
+          run = if SafePosAct then (if SafePos then 1 else 0)
+            elseif not Trip then 0
+            elseif StateOffAct then pre(run)
+            elseif StateOpAct and StopOp or StateAutAct and StopAut then 0
+            elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn then pre(run)
+            elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (Permit or pre(run) == 1) then 1
+            elseif (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn and (Permit or pre(run) == -1) then -1
+            else pre(run);
+          FwdCtrl = run == 1;
+          RevCtrl = run == -1;
+          RpmRbk = if SrcIntAct then RpmInt else RpmMan;
+          Rpm = min(RpmMax, max(RpmMin, RpmRbk));
+          FwdFbk = if FwdFbkCalc then FwdCtrl else FwdSensor;
+          RevFbk = if RevFbkCalc then RevCtrl else RevSensor;
+          RpmFbk = if RpmFbkCalc then (if run <> 0 then Rpm else 0) else RpmSensor;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA DRV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk or RevFbk then String(RpmFbk, significantDigits = 3) + " %" else "Stop"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct or not Trip then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaDrv;
+
+      model MonAnaDrv "A drive's operating and control side with its speed (MonAnaDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor, Rpm its speed set point within Min..Max, from the PEA's logic (RpmInt) or the POL (RpmMan) as its source says (Internal, Manual). In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 stops it. FwdFbk, RevFbk and RpmFbk worked out or from the plant (FwdSensor, RevSensor, RpmSensor); their disagreement monitored (Feedback Monitoring: MonDynErr, MonStatErr, each until a reset; an error stops it with MonSafePos), RpmErr = Rpm - RpmFbk, alarms on RpmFbk above RpmAHLim and, running, below RpmALLim. Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean SafeRunning = false "Its safe position (SafePos): running forward (true) or stopped (false)";
+        parameter Boolean Forward = true "It may run forward (FwdEn)";
+        parameter Boolean Reverse = false "It may run in reverse (RevEn)";
+        parameter Boolean WithPermit = false "Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on";
+        parameter Boolean WithInterlock = false "Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position";
+        parameter Boolean WithProtect = false "Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset";
+        parameter Real Min = 0 "The least speed taken (RpmMin)";
+        parameter Real Max = 100 "The greatest speed taken (RpmMax)";
+        parameter Real SclMin = Min "Its scale's start (RpmSclMin)";
+        parameter Real SclMax = Max "Its scale's end (RpmSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (RpmUnit)";
+        parameter Real ManualStart = 100 "RpmMan at the start: the POL's set point";
+        parameter Boolean FwdFbkFromCtrl = true "FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor";
+        parameter Boolean RevFbkFromCtrl = true "RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor";
+        parameter Boolean RpmFbkFromCtrl = true "RpmFbk worked out, Rpm while it runs (RpmFbkCalc); false, RpmSensor";
+        parameter Boolean Monitor = true "MonEn at the start: its feedback monitored (the POL may switch it)";
+        parameter Boolean MonitorSafePos = true "A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds";
+        parameter Real StaticTime(unit = "s") = 5 "MonStatTi: how long the feedback may leave what it was commanded to unasked";
+        parameter Real DynamicTime(unit = "s") = 10 "MonDynTi: how long the feedback may take to follow a command";
+        parameter Boolean HighAlarm = false "Its speed above RpmAHLim an alarm (RpmAHEn)";
+        parameter Boolean LowAlarm = false "Its speed below RpmALLim, while it runs, an alarm (RpmALEn)";
+        parameter Real HighLimit = 100 "RpmAHLim at the start (the POL may set it)";
+        parameter Real LowLimit = 0 "RpmALLim at the start (the POL may set it)";
+        parameter Integer ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanInput FwdAut "The PEA's logic: run forward (in Automatic)" annotation(Placement(transformation(extent = {{-120, 40}, {-100, 60}})));
+        Interfaces.BooleanInput RevAut "The PEA's logic: run in reverse (in Automatic)" annotation(Placement(transformation(extent = {{-120, 15}, {-100, 35}})));
+        Interfaces.BooleanInput StopAut "The PEA's logic: stop (in Automatic)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealInput RpmInt "The PEA's logic's speed set point (source Internal)" annotation(Placement(transformation(extent = {{-120, -35}, {-100, -15}})));
+        Interfaces.BooleanInput ResetAut "The PEA's logic: reset (Protect, a monitored error)" annotation(Placement(transformation(extent = {{-120, -60}, {-100, -40}})));
+        Interfaces.BooleanInput Perm(start = true) "1: switching on permitted (Permit)" annotation(Placement(transformation(origin = {-75, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Intl(start = true) "1: no interlock (0: its safe position)" annotation(Placement(transformation(origin = {-25, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Prot(start = true) "1: no protective trip (0: its safe position, latched until a reset)" annotation(Placement(transformation(origin = {25, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanInput Trip(start = true) "Its motor protection: 1 no error, 0 tripped (stops it)" annotation(Placement(transformation(origin = {75, -70}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
+        Interfaces.BooleanOutput FwdCtrl(start = false, fixed = true) "1: run forward; to the motor" annotation(Placement(transformation(extent = {{100, 40}, {120, 60}})));
+        Interfaces.BooleanOutput RevCtrl(start = false, fixed = true) "1: run in reverse; to the motor" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
+        Interfaces.RealOutput Rpm(start = 0, fixed = true) "The speed set point in force; to the motor's speed (a PumpDrive's LowSpeed, its Speed 0)" annotation(Placement(transformation(extent = {{100, 0}, {120, 20}})));
+        Interfaces.BooleanInput FwdSensor "The motor runs forward, as the plant reports it (without FwdFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -20}, {120, 0}})));
+        Interfaces.BooleanInput RevSensor "The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+        Interfaces.RealInput RpmSensor "The motor's speed as measured (without RpmFbkFromCtrl)" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
+        input Boolean FwdOp = false, RevOp = false, StopOp = false "The operator's forward, reverse, stop (pulses, in Operator)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean SafePos = SafeRunning "Its safe position: running (1) or stopped (0)";
+        output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";
+        output Boolean FwdEn = Forward, RevEn = Reverse "Its directions enabled";
+        output Real RpmMin = Min, RpmMax = Max "Its set point's limits";
+        output Real RpmSclMin = SclMin, RpmSclMax = SclMax "Its scale";
+        output Integer RpmUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Real RpmMan = ManualStart "The POL's set point (Manual)";
+        output Real RpmRbk(start = 0, fixed = true) "The set point read back: RpmInt or RpmMan, as the source says";
+        output Boolean FwdFbkCalc = FwdFbkFromCtrl, RevFbkCalc = RevFbkFromCtrl, RpmFbkCalc = RpmFbkFromCtrl "Its feedbacks worked out (1) or sensed (0)";
+        output Boolean FwdFbk(start = false, fixed = true), RevFbk(start = false, fixed = true) "Running forward, in reverse";
+        output Real RpmFbk(start = 0, fixed = true) "Its speed";
+        output Boolean PermEn = WithPermit, IntlEn = WithInterlock, ProtEn = WithProtect "Its locks enabled";
+        output Boolean Permit(start = true, fixed = true), Interlock(start = true, fixed = true), Protect(start = true, fixed = true) "1: the lock lets it (Protect: until a reset)";
+        input Boolean ResetOp = false "The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error";
+        input Boolean MonEn = Monitor "Its feedback monitored (the POL may switch it)";
+        output Boolean MonSafePos = MonitorSafePos "A monitored error puts it into its safe position";
+        output Real MonStatTi = StaticTime, MonDynTi = DynamicTime "Its monitoring times, in s";
+        output Boolean MonStatErr(start = false, fixed = true) "Static error: the feedback left what it was commanded to, unasked, for MonStatTi";
+        output Boolean MonDynErr(start = false, fixed = true) "Dynamic error: the feedback did not follow a command within MonDynTi";
+        output Real RpmErr(start = 0, fixed = true) "Rpm - RpmFbk";
+        output Boolean RpmAHEn = HighAlarm, RpmALEn = LowAlarm "Its speed alarms enabled";
+        input Real RpmAHLim = HighLimit, RpmALLim = LowLimit "Its speed alarms' limits (the POL may set them)";
+        output Boolean RpmAHAct(start = false, fixed = true), RpmALAct(start = false, fixed = true) "Its speed above RpmAHLim; running, below RpmALLim";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Integer WQC = 255 "Worst quality code: good";
+        output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+        discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";
+        discrete Boolean changed(start = false, fixed = true) "The command changed this cycle";
+        discrete Integer since(start = 0, fixed = true) "Cycles since the command changed";
+        discrete Boolean reached(start = true, fixed = true) "The feedback agreed with the command since it changed";
+        discrete Integer away(start = 0, fixed = true) "Cycles the feedback has disagreed after it had agreed";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          Permit = not PermEn or Perm;
+          Interlock = not IntlEn or Intl;
+          Protect = not ProtEn or Prot and (pre(Protect) or ResetOp or ResetAut);
+          SafePosAct = not Interlock or not Protect or (pre(MonStatErr) or pre(MonDynErr)) and MonSafePos;
+          run = if SafePosAct then (if SafePos and not (pre(MonStatErr) or pre(MonDynErr)) then 1 else 0)
+            elseif not Trip then 0
+            elseif StateOffAct then pre(run)
+            elseif StateOpAct and StopOp or StateAutAct and StopAut then 0
+            elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn then pre(run)
+            elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (Permit or pre(run) == 1) then 1
+            elseif (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn and (Permit or pre(run) == -1) then -1
+            else pre(run);
+          FwdCtrl = run == 1;
+          RevCtrl = run == -1;
+          RpmRbk = if SrcIntAct then RpmInt else RpmMan;
+          Rpm = min(RpmMax, max(RpmMin, RpmRbk));
+          FwdFbk = if FwdFbkCalc then FwdCtrl else FwdSensor;
+          RevFbk = if RevFbkCalc then RevCtrl else RevSensor;
+          RpmFbk = if RpmFbkCalc then (if run <> 0 then Rpm else 0) else RpmSensor;
+          changed = run <> pre(run);
+          since = if changed then 0 else min(pre(since) + 1, 1000000000);
+          reached = if changed then not (FwdFbk and not FwdCtrl or FwdCtrl and not FwdFbk or RevFbk and not RevCtrl or RevCtrl and not RevFbk) else pre(reached) or not (FwdFbk and not FwdCtrl or FwdCtrl and not FwdFbk or RevFbk and not RevCtrl or RevCtrl and not RevFbk);
+          away = if reached and (FwdFbk and not FwdCtrl or FwdCtrl and not FwdFbk or RevFbk and not RevCtrl or RevCtrl and not RevFbk) then min(pre(away) + 1, 1000000000) else 0;
+          MonDynErr = MonEn and (pre(MonDynErr) and not (ResetOp or ResetAut) or not reached and since >= integer(MonDynTi/Ts + 0.5));
+          MonStatErr = MonEn and (pre(MonStatErr) and not (ResetOp or ResetAut) or away > 0 and away >= integer(MonStatTi/Ts + 0.5));
+          RpmErr = Rpm - RpmFbk;
+          RpmAHAct = RpmAHEn and RpmFbk > RpmAHLim;
+          RpmALAct = RpmALEn and run <> 0 and RpmFbk < RpmALLim;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MON ANA DRV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk or RevFbk then String(RpmFbk, significantDigits = 3) + " %" else "Stop"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct or not Trip or MonStatErr or MonDynErr or RpmAHAct or RpmALAct then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end MonAnaDrv;
 
       model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
         parameter Real SclMin = 0 "Scale's start (VSclMin)";
