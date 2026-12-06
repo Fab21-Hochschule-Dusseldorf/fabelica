@@ -333,6 +333,7 @@ const serve = () => {
     }
     client = sock;
     raw = false;
+    early = []; // (what one before it typed: not this one's)
     sock.setNoDelay(true);
     const told = new Set();
     const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));

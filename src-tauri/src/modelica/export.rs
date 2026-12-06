@@ -624,6 +624,11 @@ print("{name}: a step takes at most %d us, of a cycle of %d us" % (took, round({
 /// ponytail: one instance a module, arrays not reachable; an object type of the module's if a
 /// program needs two controllers of one class
 fn natmod(header: &str, name: &str, cycle: f64) -> Result<(String, String), String> {
+    // (`import <name>` finds the firmware's own module of that name first; the harness imports time)
+    const BUILTIN: [&str; 24] = ["array", "binascii", "builtins", "cmath", "collections", "deflate", "errno", "framebuf", "gc", "hashlib", "heapq", "io", "json", "machine", "math", "micropython", "network", "os", "platform", "random", "re", "rp2", "sys", "time"];
+    if BUILTIN.contains(&name) || name.starts_with('_') {
+        return Err(format!("{name}: MicroPython has a module of that name, which `import {name}` would find first: give the model another name"));
+    }
     let tag = header.lines().find_map(|l| l.trim().strip_prefix("typedef struct ")?.strip_suffix("StateTag {")).ok_or("no state struct in the header")?;
     let vars = members(header);
     let conv = |ty: &str| match ty {

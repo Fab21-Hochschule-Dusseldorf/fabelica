@@ -852,9 +852,11 @@ async fn mo_export_code(text: String, dir: Option<String>, libraries: Option<Vec
         // (a compiler named relative to a folder: the diagram's, as the command line's to where it started)
         // (`bin` too, where the diagram's folder has one; else a bare name is a program's on the PATH)
         let compiler = compiler.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).map(|c| match d {
-            Some(d) if !c.starts_with('~') && std::path::Path::new(&c).is_relative() && (c.contains(['/', '\\']) || d.join(&c).exists()) => d.join(&c),
-            _ => std::path::PathBuf::from(c),
-        });
+            Some(d) if !c.starts_with('~') && std::path::Path::new(&c).is_relative() && (c.contains(['/', '\\']) || d.join(&c).exists()) => Ok(d.join(&c)),
+            // (a diagram not saved yet has no folder to be relative to)
+            None if !c.starts_with('~') && c.contains(['/', '\\']) && std::path::Path::new(&c).is_relative() => Err(format!("{c}: relative to what? The diagram has no folder yet: name the compiler's whole path")),
+            _ => Ok(std::path::PathBuf::from(c)),
+        }).transpose()?;
         let (files, built) = export_and_build(&text, d, &libs, target, cycle, std::path::Path::new(&out), compiler.as_deref())?;
         let note = [built, modelica::recipe_note(&text, d, &libs)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         Ok((files.into_iter().map(|f| f.to_string_lossy().into_owned()).collect(), Some(note).filter(|n| !n.is_empty())))
@@ -2913,6 +2915,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         }
         if mode == "--mo-export" {
             let target: modelica::CodeTarget = to.parse().map_err(|e| format!("--to: {e}"))?;
+            if cc.is_some() && target != modelica::CodeTarget::Mpy {
+                return Err("--cc: the Arm compiler builds a MicroPython module only (--to mpy)".into());
+            }
             let into = into.clone().or_else(|| dir.map(|d| d.to_path_buf())).unwrap_or_default();
             let (files, built) = export_and_build(&text, dir, &libs, target, cycle, &into, cc.as_deref())?;
             let note = [built, modelica::recipe_note(&text, dir, &libs)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
