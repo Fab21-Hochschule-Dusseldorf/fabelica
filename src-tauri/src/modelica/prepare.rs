@@ -374,10 +374,10 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
 
 /// The diagram's open inputs: a part's input its icon shows (not a vector's, not one
 /// switched off), connected to nothing, given no value (`v101(y = 0.5)`), not set by the model's
-/// equations (`f.in_ = …`): (part, input, Boolean, its preset). A run and a check take its
-/// preset for it: the start value the part gives it (`Position(start = 20)`), else its class, else 0
-/// or false.
-pub(super) fn open_inputs(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(String, String, bool, String)> {
+/// equations (`f.in_ = …`): (part, input, its kind: Real, Boolean or Integer, its preset). A run and a
+/// check take its preset for it: the start value the part gives it (`Position(start = 20)`), else its
+/// class, else 0 or false.
+pub(super) fn open_inputs(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(String, String, &'static str, String)> {
     let wired = wired(items);
     // (its comments and strings not)
     let text = items.iter().filter_map(|it| match it { Item::Raw { line } => Some(line.as_str()), _ => None }).collect::<Vec<_>>().join("\n");
@@ -395,7 +395,8 @@ pub(super) fn open_inputs(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(Stri
         let mut shown = None; // (its icon's connectors: worked out once one is needed)
         for (p, ty, ..) in lib.members(scope, sym) {
             let last = ty.rsplit('.').next().unwrap_or("");
-            if !(last.starts_with("Real") || last.starts_with("Boolean")) || !last.ends_with("Input") || wired.contains(&format!("{inst}.{p}")) || own_mod(&mods, &p).is_some() || named(inst, &p) {
+            let Some(kind) = ["Real", "Boolean", "Integer"].into_iter().find(|k| last.starts_with(k)).filter(|_| last.ends_with("Input")) else { continue };
+            if wired.contains(&format!("{inst}.{p}")) || own_mod(&mods, &p).is_some() || named(inst, &p) {
                 continue;
             }
             // (a conditional one, `u if use_u`: there as the part's own `use_u = …` says, else as its
@@ -416,9 +417,8 @@ pub(super) fn open_inputs(items: &[Item], lib: &MoLib, scope: &str) -> Vec<(Stri
             }
             let there = set.unwrap_or_else(|| shown.get_or_insert_with(|| lib.symbol_in("", &q).map(|d| d.pins).unwrap_or_default()).iter().any(|x: &Pin| x.name == p && x.dir == "in" && x.dim.is_empty()));
             if there {
-                let boolean = last.starts_with("Boolean");
-                let preset = own_start(&mods, &p).or_else(|| lib.start_of(&q, &p, 0)).unwrap_or_else(|| if boolean { "false" } else { "0" }.to_string());
-                out.push((inst.clone(), p, boolean, preset));
+                let preset = own_start(&mods, &p).or_else(|| lib.start_of(&q, &p, 0)).unwrap_or_else(|| if kind == "Boolean" { "false" } else { "0" }.to_string());
+                out.push((inst.clone(), p, kind, preset));
             }
         }
     }
@@ -456,6 +456,11 @@ fn forceable_values(kept: &mut [Item], items: &[Item], lib: &MoLib, scope: &str)
         // (an input not connected: its value switched, the one given, else the default)
         for (p, ty, ..) in lib.members(scope, sym) {
             let last = ty.rsplit('.').next().unwrap_or("");
+            // (an open Integer input: its preset, as a run takes it, not forceable by hand)
+            if let Some(o) = open.iter().find(|o| o.0 == inst && o.1 == p && o.2 == "Integer") {
+                mods.push(format!("{p} = {}", o.3));
+                continue;
+            }
             if !(last.starts_with("Real") || last.starts_with("Boolean")) || !last.ends_with("Input") || wired.contains(&format!("{inst}.{p}")) {
                 continue;
             }

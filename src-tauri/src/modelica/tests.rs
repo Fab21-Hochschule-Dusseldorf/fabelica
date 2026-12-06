@@ -86,13 +86,9 @@ fn a_diagram_s_own_classes_have_symbols() {
     assert_eq!(lib.symbol_in("InvertedPendulum", "CartPendulum").unwrap().pins.len(), 6);
 }
 
-#[test]
-fn connections_end_on_their_pins() {
-    // (the examples' folder: a SPICE block's schematic is one of it)
-    let lib = MoLib::for_dir(Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[]);
-    for (file, text) in EXAMPLES {
-    let items = load(text);
-    assert_eq!(write(&items).unwrap(), text, "{file}: nothing edited: the very same file");
+/// Where connection end `r` (`tank.N[1]`) is, in the diagram's internal coordinates, as the canvas
+/// places it; and the pin's own place in its symbol.
+fn pin_at(file: &str, items: &[Item], lib: &MoLib, r: &str) -> ((i32, i32), (f64, f64)) {
     // (a vector's element: at its height over the part's (a tank's ShellLength, a reactor's
     // Height), PortHeights or MeasuringPointHeights as it sets them, else its class's: a
     // drum's feed at its bottom, its steam at its top)
@@ -107,25 +103,33 @@ fn connections_end_on_their_pins() {
             None => 0.0,
         }
     };
-    let pin = |r: &str| -> (i32, i32) {
-        let (inst, pin) = r.split_once('.').unwrap_or((r, ""));
-        let Some(Item::Sym { sym, x, y, rot, attrs, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { panic!("{inst}") };
-        // (as the app looks it up: within the diagram's model, whose own classes the pendulum's parts are)
-        let d = lib.symbol_in(file, sym).unwrap_or_else(|| panic!("symbol {sym}"));
-        let (pin, el) = pin.split_once('[').map_or((pin, None), |(n, i)| (n, i.trim_end_matches(']').parse::<usize>().ok()));
-        let p = d.pins.iter().find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
-        // (a vector without heights of its own, a step chain's Transition[i]: spread evenly over
-        // its size, as the canvas places them)
-        let size = || attrs.get("Modifiers").and_then(|m| m.split(", ").find_map(|m| m.strip_prefix(&format!("{} = ", p.dim))).and_then(|n| n.parse::<f64>().ok()))
-            .or_else(|| d.params.iter().find(|q| q.0 == p.dim).and_then(|q| q.1.parse::<f64>().ok())).unwrap_or_else(|| panic!("{r}: its size"));
-        let (px, py) = match el {
-            Some(i) => { let f = if p.along.is_empty() { (i as f64 - 0.5) / size() } else { frac(attrs, sym, pin, i) }; (p.seg[0] + f * (p.seg[2] - p.seg[0]), p.seg[1] + f * (p.seg[3] - p.seg[1])) }
-            None => (p.x as f64, p.y as f64),
-        };
-        let k = sym_place(*x, *y, rot, attrs);
-        let (dx, dy) = xform(rot, (px * k.kx).round() as i32, (py * k.ky).round() as i32);
-        (x + dx, y + dy)
+    let (inst, pin) = r.split_once('.').unwrap_or((r, ""));
+    let Some(Item::Sym { sym, x, y, rot, attrs, .. }) = items.iter().find(|i| matches!(i, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst))) else { panic!("{inst}") };
+    // (as the app looks it up: within the diagram's model, whose own classes the pendulum's parts are)
+    let d = lib.symbol_in(file, sym).unwrap_or_else(|| panic!("symbol {sym}"));
+    let (pin, el) = pin.split_once('[').map_or((pin, None), |(n, i)| (n, i.trim_end_matches(']').parse::<usize>().ok()));
+    let p = d.pins.iter().find(|p| p.name == pin).unwrap_or_else(|| panic!("{r}"));
+    // (a vector without heights of its own, a step chain's Transition[i]: spread evenly over
+    // its size, as the canvas places them)
+    let size = || attrs.get("Modifiers").and_then(|m| m.split(", ").find_map(|m| m.strip_prefix(&format!("{} = ", p.dim))).and_then(|n| n.parse::<f64>().ok()))
+        .or_else(|| d.params.iter().find(|q| q.0 == p.dim).and_then(|q| q.1.parse::<f64>().ok())).unwrap_or_else(|| panic!("{r}: its size"));
+    let (px, py) = match el {
+        Some(i) => { let f = if p.along.is_empty() { (i as f64 - 0.5) / size() } else { frac(attrs, sym, pin, i) }; (p.seg[0] + f * (p.seg[2] - p.seg[0]), p.seg[1] + f * (p.seg[3] - p.seg[1])) }
+        None => (p.x as f64, p.y as f64),
     };
+    let k = sym_place(*x, *y, rot, attrs);
+    let (dx, dy) = xform(rot, (px * k.kx).round() as i32, (py * k.ky).round() as i32);
+    ((x + dx, y + dy), (px, py))
+}
+
+#[test]
+fn connections_end_on_their_pins() {
+    // (the examples' folder: a SPICE block's schematic is one of it)
+    let lib = MoLib::for_dir(Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[]);
+    for (file, text) in EXAMPLES {
+    let items = load(text);
+    assert_eq!(write(&items).unwrap(), text, "{file}: nothing edited: the very same file");
+    let pin = |r: &str| pin_at(file, &items, &lib, r).0;
     for it in &items {
         // (a connect without a line: drawn from its pins, nothing to check)
         if let Item::Conn { a, b, p, .. } = it.clone() {
@@ -138,6 +142,51 @@ fn connections_end_on_their_pins() {
         }
     }
     }
+}
+
+/// A tool, not a test: an example's connections that have no line get the one the canvas draws for
+/// them (geom.ts's squareLine: out of each pin along its way, across halfway on the grid), written
+/// into its file (`FABELICA_ROUTE=FillingStationPEA cargo test --release -- --ignored
+/// routes_an_example_s_lines`).
+#[test]
+#[ignore]
+fn routes_an_example_s_lines() {
+    let Ok(name) = std::env::var("FABELICA_ROUTE") else { return };
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
+    let path = dir.join(format!("{name}.mo"));
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    let lib = MoLib::for_dir(Some(dir), &[]);
+    let items = load(&text);
+    const GRID: f64 = 16.0;
+    // (its way out: along x from a left or right edge, along y from the top or bottom, as connPins says)
+    let side = |q: (f64, f64)| if (q.0 + 100.0).abs().min((q.0 - 100.0).abs()) <= (q.1 + 100.0).abs().min((q.1 - 100.0).abs()) { 'h' } else { 'v' };
+    let num = |v: i32| { let s = format!("{:.3}", v as f64 / 8.0); s.trim_end_matches('0').trim_end_matches('.').to_string() };
+    for it in &items {
+        let Item::Conn { a, b, p, .. } = it else { continue };
+        if !p.is_empty() {
+            continue;
+        }
+        let ((pa, la), (pb, lb)) = (pin_at(&name, &items, &lib, a), pin_at(&name, &items, &lib, b));
+        let (sa, sb) = (side(la), side(lb));
+        let snap = |v: f64| ((v / GRID).round() * GRID) as i32;
+        let mut pts = if pa.0 == pb.0 || pa.1 == pb.1 {
+            vec![pa, pb]
+        } else if sa != sb {
+            if sa == 'h' { vec![pa, (pb.0, pa.1), pb] } else { vec![pa, (pa.0, pb.1), pb] }
+        } else if sa == 'h' {
+            let m = snap((pa.0 + pb.0) as f64 / 2.0);
+            vec![pa, (m, pa.1), (m, pb.1), pb]
+        } else {
+            let m = snap((pa.1 + pb.1) as f64 / 2.0);
+            vec![pa, (pa.0, m), (pb.0, m), pb]
+        };
+        pts.dedup();
+        let line = pts.iter().map(|(x, y)| format!("{{{}, {}}}", num(*x), num(-*y))).collect::<Vec<_>>().join(", ");
+        let plain = format!("  connect({a}, {b});\n");
+        assert!(text.contains(&plain), "{plain}");
+        text = text.replace(&plain, &format!("  connect({a}, {b}) annotation(Line(points = {{{line}}}));\n"));
+    }
+    std::fs::write(&path, text).unwrap();
 }
 
 #[test]
@@ -810,18 +859,24 @@ fn unconnected_inputs_and_bound_values_are_forceable() {
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let with = |m: &str| format!("model C\n  inner Modelica.Fluid.System system;\n  Modelica.Fluid.Sources.Boundary_pT b(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, nPorts = 1{m}) {pl};\n  Modelica.Fluid.Sources.Boundary_pT c(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater, nPorts = 1) {pl};\nequation\n  connect(b.ports[1], c.ports[1]);\nend C;\n");
     let lib = MoLib::for_dir(None, &[]);
-    assert_eq!(open_inputs(&load(&with(", use_p_in = true")), &lib, ""), [("b".to_string(), "p_in".to_string(), false, "0".to_string())]);
+    assert_eq!(open_inputs(&load(&with(", use_p_in = true")), &lib, ""), [("b".to_string(), "p_in".to_string(), "Real", "0".to_string())]);
     assert!(open_inputs(&load(&with("")), &lib, "").is_empty() && open_inputs(&load(&with(", use_p_in = false")), &lib, "").is_empty());
     // (a condition its class's defaults do not decide, `if b` with `b = a`: not taken to be there)
     let class = "model P\n  parameter Boolean a = true;\n  parameter Boolean b = a;\n  Modelica.Blocks.Interfaces.RealInput u if b annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));\n  Modelica.Blocks.Interfaces.RealInput v if a annotation(Placement(transformation(extent = {{-110, 20}, {-90, 40}})));\nend P;\n";
     let mut own = MoLib::for_dir(None, &[]);
     own.defs.extend(MoLib::new(&[("P.mo".to_string(), class.to_string())]).defs);
-    assert_eq!(open_inputs(&load(&format!("model D\n  P x {pl};\nend D;\n")), &own, ""), [("x".to_string(), "v".to_string(), false, "0".to_string())]);
+    assert_eq!(open_inputs(&load(&format!("model D\n  P x {pl};\nend D;\n")), &own, ""), [("x".to_string(), "v".to_string(), "Real", "0".to_string())]);
     // (an input the model's equations set is not open; one they only read is)
     let read = src.replace("equation\n", "  Real seen = if pump_ACT.Run then 1 else 0;\nequation\n");
-    assert!(open_inputs(&load(&read), &lib, "").contains(&("pump_ACT".to_string(), "Run".to_string(), true, "false".to_string())));
+    assert!(open_inputs(&load(&read), &lib, "").contains(&("pump_ACT".to_string(), "Run".to_string(), "Boolean", "false".to_string())));
     let set = src.replace("equation\n", "equation\n  pump_ACT.Run = time > 1;\n");
     assert!(!open_inputs(&load(&set), &lib, "").iter().any(|o| o.0 == "pump_ACT" && o.1 == "Run"));
+    // (an Integer input open too: its preset, 0, in a run's text and a check's, not forceable by hand)
+    let int = format!("model I\n  Fabelica.Automation.MTP.DIntMan n(ManualStart = 3) {pl};\n  annotation(experiment(StopTime = 1));\nend I;\n");
+    assert!(open_inputs(&load(&int), &lib, "").contains(&("n".to_string(), "Fbk".to_string(), "Integer", "0".to_string())), "{:?}", open_inputs(&load(&int), &lib, ""));
+    let forced = prepare(&load(&int), None, &[], true).unwrap();
+    assert!(forced.src.contains("Fbk = 0") && !forced.forces.iter().any(|f| f.0 == "n.Fbk"), "{}", forced.src);
+    assert!(prepare(&load(&int), None, &[], false).unwrap().src.contains("n.Fbk = 0;"), "a check's");
     // (a check takes them so too: what runs, checks)
     assert!(check_model(&src, None, &[]).is_ok_and(|m| m.summary.starts_with("TankWithPlc:")), "{:?}", check_model(&src, None, &[]));
     assert!(p.src.contains("Position = if force__v102__Position then forceval__v102__Position else (0)") && p.src.contains("Run = if force__pump_ACT__Run then forceval__pump_ACT__Run > 0.5 else (false)"), "{}", p.src);
@@ -3478,6 +3533,94 @@ end AnaPea;
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The operation elements and DIntMon (sheet 3, 2020-09, tables 27, 31 to 37), each 0.1 s: AnaManInt on
+/// its VInt, 30 then 60 (from 2 s), to Manual at 3 s, its VMan 150 held at VMax 100; DIntManInt alike
+/// (3, then 12 held at 10, Manual 7), a DIntMon on it (alarm low below 4, high above 8); BinManInt on
+/// its VInt (true from 1 s), Manual at 3 s on VMan false; AnaMan, DIntMan, BinMan on their VMan, the
+/// AnaMan's feedback measured (a lag). In the run as said; as C and Structured Text the same, cycle for
+/// cycle (reals within 1e-4: the C's floats).
+#[test]
+fn mtp_operation_elements_take_their_values_and_run_as_exported() {
+    let pea = format!("model ManPea
+  {MTP}.AnaManInt A(Ts = 0.1, ManualStart = 150) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.DIntManInt D(Ts = 0.1, Max = 10, ManualStart = 7) annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  {MTP}.BinManInt B(Ts = 0.1) annotation(Placement(transformation(extent = {{{{70, -10}}, {{90, 10}}}})));
+  {MTP}.AnaMan AM(Ts = 0.1, ManualStart = 40, FbkFromOut = false) annotation(Placement(transformation(extent = {{{{-10, -50}}, {{10, -30}}}})));
+  {MTP}.DIntMan DM(Ts = 0.1, Min = -5, Max = 5, ManualStart = -3) annotation(Placement(transformation(extent = {{{{30, -50}}, {{50, -30}}}})));
+  {MTP}.BinMan BM(Ts = 0.1, ManualStart = true) annotation(Placement(transformation(extent = {{{{70, -50}}, {{90, -30}}}})));
+  {MTP}.DIntMon N(AHEn = true, AHLim = 8, ALEn = true, ALLim = 4) annotation(Placement(transformation(extent = {{{{30, -90}}, {{50, -70}}}})));
+  discrete Real lag(start = 0, fixed = true) \"AM's quantity: half the way to its VOut each cycle\";
+equation
+  when sample(0, 0.1) then
+    lag = pre(lag) + (pre(AM.VOut) - pre(lag))/2;
+  end when;
+  A.VInt = if time < 2.05 then 30 else 60;
+  D.VInt = if time < 2.05 then 3 else 12;
+  B.VInt = time > 1.05;
+  AM.Fbk = lag;
+  A.Fbk = 0;
+  D.Fbk = 0;
+  B.Fbk = false;
+  DM.Fbk = 0;
+  BM.Fbk = false;
+  N.U = D.VOut;
+  annotation(experiment(StopTime = 5, Interval = 0.05));
+end ManPea;
+");
+    // (the POL's: Manual at 3 s; in the run as the export's inputs below)
+    let man = "SrcManOp = time > 3.05 and time < 3.15, Ts = 0.1";
+    let run = pea.replace("A(Ts = 0.1", &format!("A({man}")).replace("D(Ts = 0.1", &format!("D({man}")).replace("B(Ts = 0.1", &format!("B({man}"));
+    let at = run_at(&run);
+    let state = |t: f64| (at("A.VOut", t), at("A.SrcManAct", t), at("D.VOut", t), at("B.VOut", t), at("N.VALAct", t), at("N.VAHAct", t));
+    assert_eq!([0.55, 1.55, 2.55, 3.55].map(state), [(30.0, 0.0, 3.0, 0.0, 1.0, 0.0), (30.0, 0.0, 3.0, 1.0, 1.0, 0.0), (60.0, 0.0, 10.0, 1.0, 0.0, 1.0), (100.0, 1.0, 7.0, 0.0, 0.0, 0.0)],
+        "on VInt; B on; VInt raised, D held at its VMax; Manual: A's VMan held at VMax, D's 7, B's false");
+    assert_eq!((at("A.VRbk", 3.55), at("D.VRbk", 2.55), at("AM.VOut", 0.55), at("DM.VOut", 0.55), at("DM.VRbk", 0.55), at("BM.VOut", 0.55)), (150.0, 12.0, 40.0, -3.0, -3.0, 1.0), "readback as given; the POL's values");
+    assert!((at("AM.VFbk", 2.55) - 40.0).abs() < 0.01 && at("AM.VFbk", 0.05) < 30.0 && at("B.VFbk", 1.55) == 1.0, "{} {}", at("AM.VFbk", 0.05), at("AM.VFbk", 2.55));
+    // (the run's values each cycle, for the exports: exact ones, then reals)
+    let flags = ["A.SrcManAct", "D.SrcManAct", "B.SrcManAct", "B.VOut", "B.VFbk", "BM.VOut", "N.VAHAct", "N.VALAct", "D.VOut", "D.VRbk", "DM.VOut"];
+    let reals = ["A.VOut", "A.VRbk", "AM.VOut", "AM.VFbk"];
+    let want: Vec<Vec<f64>> = (0..50).map(|k| flags.iter().chain(reals.iter()).map(|n| at(n, k as f64 * 0.1 + 0.05)).collect()).collect();
+    let runs_alike = |out: &str, lang: &str| {
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 50, "{lang}: {out}");
+        for (k, l) in lines.iter().enumerate() {
+            let got: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let near = got.iter().zip(&want[k]).enumerate().all(|(i, (g, w))| if i < flags.len() { g == w } else { (g - w).abs() <= 1e-4 * w.abs().max(1.0) });
+            assert!(near, "cycle {k} in {lang}: {got:?}, its run's {:?} ({flags:?}, {reals:?})", want[k]);
+        }
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-export-man-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ManPea.mo"), &pea).unwrap();
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("A_VMan : LREAL") && (st.contains("D_VMan : DINT") || st.contains("D_VMan : INT")), "{st}");
+    // (the POL's inputs cycle by cycle: k 31 is 3.1 s; the values it gives, the limits it sets)
+    let pol: [(&str, &str); 11] = [("A_SrcManOp", "k == 31"), ("D_SrcManOp", "k == 31"), ("B_SrcManOp", "k == 31"), ("A_VMan", "150"), ("D_VMan", "7"), ("B_VMan", "0"),
+        ("AM_VMan", "40"), ("DM_VMan", "-3"), ("BM_VMan", "1"), ("N_VAHLim", "8"), ("N_VALLim", "4")];
+    let fmt = vec!["%d"; flags.len()].into_iter().chain(vec!["%.9g"; reals.len()]).collect::<Vec<_>>().join(" ");
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("ManPea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let fields: Vec<String> = flags.iter().map(|n| format!("(int)s.{}", n.replace('.', "_"))).chain(reals.iter().map(|n| format!("(double)s.{}", n.replace('.', "_")))).collect();
+        let set: String = pol.iter().map(|(n, v)| format!("s.{n} = {v};\n    ")).collect();
+        let driver = format!("#include <stdio.h>\n#include \"ManPea.h\"\nint main(void) {{\n  static ManPeaState s;\n  ManPea_startup(&s);\n  for (int k = 0; k < 50; k++) {{\n    {set}ManPea_dostep(&s);\n    printf(\"{fmt}\\n\", {});\n  }}\n  return 0;\n}}\n", fields.join(", "));
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), driver).unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "ManPea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = std::process::Command::new(c.join("drv")).output().unwrap();
+        runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    }
+    let print = format!("printf(\"{fmt}\\n\", {});", flags.iter().map(|n| format!("(int)fb.{}.value", n.replace('.', "_").to_uppercase())).chain(reals.iter().map(|n| format!("fb.{}.value", n.replace('.', "_").to_uppercase()))).collect::<Vec<_>>().join(", "));
+    let set: String = pol.iter().map(|(n, v)| format!("fb.{}.value = {v};\n    ", n.to_uppercase())).collect();
+    if let Some(out) = st_runs(&st, "ManPea", 0.1, 50, &set, &print) {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
 /// PIDCtrl (sheet 3, 2020-09), each 0.1 s, on a lag of 5 s worked out in its clock: SP the POL's,
 /// 20 then 40 (from 20 s) then 90, held at SPMax 80 (from 70 s); in Operator from 40 s, MV its MVMan
 /// 25; in Automatic again from 50 s, MV going on from 25 without a bump. In the run; as C and
@@ -3556,6 +3699,21 @@ fn the_level_loop_pea_controls_as_the_pol_says() {
     near("lt301.PV", 1420.0, 1.4, 0.01);
     assert_eq!((at("LIC301.MV", 700.0), at("LIC301.StateOpAct", 700.0), at("LIC301.Ti", 900.0)), (10.0, 1.0, 200.0));
     assert!((at("LIC301.MV", 800.25) - 10.0).abs() < 0.5, "taken over at 10 %: {}", at("LIC301.MV", 800.25));
+}
+
+/// FillingStationPEA as its manual's entry says: batches from 20, 521, 1001 (product 2 at 40 %), 1669
+/// and 2337 s, the fill level 1.2 m from 2100 s, NB402's warning on the fifth, which ends at 2629.5 s
+/// at 1.2 m; the POL's drain closed from 2500 s holds it, 1.21 m at the end, no sixth.
+#[test]
+fn the_filling_station_pea_fills_its_batches_as_the_pol_says() {
+    let at = run_at(EXAMPLES.iter().find(|e| e.0 == "FillingStationPEA").unwrap().1);
+    let batches = [19.5, 20.5, 520.5, 521.5, 1000.5, 1001.5, 1668.5, 1669.5, 2336.5, 2337.5, 2999.5].map(|t| at("count.y", t));
+    assert_eq!(batches, [0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0], "batches started");
+    assert_eq!((at("HC401.VOut", 100.0), at("HC401.VOut", 1200.0), at("QC401.VOut", 999.5), at("QC401.VOut", 1000.5), at("QC401.SrcManAct", 1000.5)), (80.0, 40.0, 1.0, 2.0, 1.0), "product 2 from 1000 s");
+    assert_eq!((at("fill.Q", 2056.5), at("fill.Q", 2057.5), at("LS401.VOut", 2099.5), at("LS401.VOut", 2100.5), at("NB402.VWHAct", 2336.5), at("NB402.VWHAct", 2337.5), at("NB402.VAHAct", 2999.5)), (1.0, 0.0, 1.5, 1.2, 0.0, 1.0, 0.0));
+    assert_eq!((at("fill.Q", 2629.0), at("fill.Q", 2630.0)), (1.0, 0.0), "the fifth ends at 1.2 m");
+    assert_eq!((at("XV402.SrcManAct", 2501.0), at("XV402.VOut", 2999.5)), (1.0, 0.0), "the POL's drain, closed");
+    assert!((at("lt401.PV", 2999.5) - 1.21).abs() < 0.01 && (at("LS401.VFbk", 300.0) - at("lt401.PV", 300.0)).abs() < 0.01, "{} {}", at("lt401.PV", 2999.5), at("LS401.VFbk", 300.0));
 }
 
 /// The lock views (sheet 3, 2020-09, tables 49 to 51): AND of the inputs used, In1 inverted, In3 not

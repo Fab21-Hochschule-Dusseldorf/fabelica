@@ -111,6 +111,7 @@ A plant as a process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, its serv
 - [**A dosing tank with its recipe**](pea.md#dosingrecipe) (`DosingRecipe`): DosingPEA with a recipe in its diagram, ServiceSteps that fill and drain in the POL's place, exported as BatchML.
 - [**Valves, a pump and an agitator as active elements**](pea.md#stirredtankpea) (`StirredTankPEA`): on/off valves and drives of sheet 3, their Interlock, Permit and Protect, a reset, and a valve whose monitoring finds it too slow.
 - [**A level control loop of a PEA**](pea.md#levellooppea) (`LevelLoopPEA`): a PIDCtrl on an analog valve, its set point, manual mode and integral time set by the POL.
+- [**A filling station: what the POL gives its logic**](pea.md#fillingstationpea) (`FillingStationPEA`): a tank filled and drained in batches, its release, fill level, product, number of batches and drain as operation elements, the batches counted in a DIntMon.
 
 ## Microcontrollers
 

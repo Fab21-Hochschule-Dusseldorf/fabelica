@@ -5768,6 +5768,50 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MON", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {71, 92, 167}), Rectangle(extent = {{64, -28}, {92, -54}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if VAHAct or VALAct then {236, 134, 41} elseif VWHAct or VWLAct then {245, 225, 27} elseif VTHAct or VTLAct then {145, 106, 173} else {128, 128, 128}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct)), Text(extent = {{64, -28}, {92, -54}}, textString = DynamicSelect("", if VAHAct or VALAct then "2" elseif VWHAct or VWLAct then "3" elseif VTHAct or VTLAct then "4" else ""), textColor = DynamicSelect({255, 255, 255}, if VAHAct or VALAct then {255, 255, 255} elseif VWHAct or VWLAct then {63, 63, 63} elseif VTHAct or VTLAct then {255, 255, 255} else {255, 255, 255}), visible = DynamicSelect(false, VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end AnaMon;
 
+      model DIntMon "An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers"
+        parameter Integer SclMin = 0 "Scale's start (VSclMin)";
+        parameter Integer SclMax = 100 "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean AHEn = false "Its alarm high limit monitored (VAHEn)";
+        parameter Integer AHLim = 95 "Its alarm high limit at the start (VAHLim, which the POL may set)";
+        parameter Boolean WHEn = false "Its warning high limit monitored (VWHEn)";
+        parameter Integer WHLim = 90 "Its warning high limit at the start (VWHLim, which the POL may set)";
+        parameter Boolean THEn = false "Its tolerance high limit monitored (VTHEn)";
+        parameter Integer THLim = 85 "Its tolerance high limit at the start (VTHLim, which the POL may set)";
+        parameter Boolean TLEn = false "Its tolerance low limit monitored (VTLEn)";
+        parameter Integer TLLim = 15 "Its tolerance low limit at the start (VTLLim, which the POL may set)";
+        parameter Boolean WLEn = false "Its warning low limit monitored (VWLEn)";
+        parameter Integer WLLim = 10 "Its warning low limit at the start (VWLLim, which the POL may set)";
+        parameter Boolean ALEn = false "Its alarm low limit monitored (VALEn)";
+        parameter Integer ALLim = 5 "Its alarm low limit at the start (VALLim, which the POL may set)";
+        Modelica.Blocks.Interfaces.IntegerInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        output Integer V = U "The value";
+        output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        input Integer VAHLim = AHLim "The alarm high limit (the POL may set it)";
+        output Boolean VAHEn = AHEn "The alarm high limit monitored";
+        output Boolean VAHAct = AHEn and U > VAHLim "U beyond the alarm high limit";
+        input Integer VWHLim = WHLim "The warning high limit (the POL may set it)";
+        output Boolean VWHEn = WHEn "The warning high limit monitored";
+        output Boolean VWHAct = WHEn and U > VWHLim "U beyond the warning high limit";
+        input Integer VTHLim = THLim "The tolerance high limit (the POL may set it)";
+        output Boolean VTHEn = THEn "The tolerance high limit monitored";
+        output Boolean VTHAct = THEn and U > VTHLim "U beyond the tolerance high limit";
+        input Integer VTLLim = TLLim "The tolerance low limit (the POL may set it)";
+        output Boolean VTLEn = TLEn "The tolerance low limit monitored";
+        output Boolean VTLAct = TLEn and U < VTLLim "U beyond the tolerance low limit";
+        input Integer VWLLim = WLLim "The warning low limit (the POL may set it)";
+        output Boolean VWLEn = WLEn "The warning low limit monitored";
+        output Boolean VWLAct = WLEn and U < VWLLim "U beyond the warning low limit";
+        input Integer VALLim = ALLim "The alarm low limit (the POL may set it)";
+        output Boolean VALEn = ALEn "The alarm low limit monitored";
+        output Boolean VALAct = ALEn and U < VALLim "U beyond the alarm low limit";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer WQC = 255 "Worst quality code: good";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT MON", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(V)), textColor = {71, 92, 167}), Rectangle(extent = {{64, -28}, {92, -54}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if VAHAct or VALAct then {236, 134, 41} elseif VWHAct or VWLAct then {245, 225, 27} elseif VTHAct or VTLAct then {145, 106, 173} else {128, 128, 128}), fillPattern = FillPattern.Solid, visible = DynamicSelect(false, VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct)), Text(extent = {{64, -28}, {92, -54}}, textString = DynamicSelect("", if VAHAct or VALAct then "2" elseif VWHAct or VWLAct then "3" elseif VTHAct or VTLAct then "4" else ""), textColor = DynamicSelect({255, 255, 255}, if VAHAct or VALAct then {255, 255, 255} elseif VWHAct or VWLAct then {63, 63, 63} elseif VTHAct or VTLAct then {255, 255, 255} else {255, 255, 255}), visible = DynamicSelect(false, VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct)), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DIntMon;
+
       model BinMon "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it"
         parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";
         parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";
@@ -6773,6 +6817,193 @@ of the modeller. Increase nPorts to add an additional port.
         OutQC = min({if In1En then In1QC else 255, if In2En then In2QC else 255, if In3En then In3QC else 255, if In4En then In4QC else 255, if In5En then In5QC else 255, if In6En then In6QC else 255, if In7En then In7QC else 255, if In8En then In8QC else 255, if In9En then In9QC else 255, if In10En then In10QC else 255, if In11En then In11QC else 255, if In12En then In12QC else 255, if In13En then In13QC else 255, if In14En then In14QC else 255, if In15En then In15QC else 255, if In16En then In16QC else 255});
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 94}, {90, 66}}, textString = "LOCK 16", textColor = {63, 63, 70}), Text(extent = {{-60, 20}, {60, -20}}, textString = DynamicSelect("&", if Logic then "&" else "≥" + "1"), textColor = {63, 63, 70}, visible = DynamicSelect(true, true)), Rectangle(extent = {{64, -70}, {90, -92}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if not Out then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 134}, {150, 104}}, textString = "%name")}));
       end LockView16;
+
+      model AnaMan "An analog operation element (AnaMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Real ManualStart = 0 "VMan at the start: the POL's value";
+        parameter Real Min = 0 "Least value taken (VMin)";
+        parameter Real Max = 100 "Greatest value taken (VMax)";
+        parameter Real SclMin = Min "Scale's start (VSclMin)";
+        parameter Real SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.RealOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Real VMan = ManualStart "The POL's value (Manual)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Real VOut(start = min(Max, max(Min, ManualStart)), fixed = true) "The value in force";
+        output Real VMin = Min, VMax = Max "Its limits";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Real VRbk(start = ManualStart, fixed = true) "The value as given: VMan";
+        output Real VFbk(start = min(Max, max(Min, ManualStart)), fixed = true) "The quantity it acts on";
+      equation
+        when sample(0, Ts) then
+          VRbk = VMan;
+          VOut = min(VMax, max(VMin, VRbk));
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {14, 155, 170}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaMan;
+
+      model AnaManInt "An analog operation element (AnaManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Real ManualStart = 0 "VMan at the start: the POL's value";
+        parameter Real Min = 0 "Least value taken (VMin)";
+        parameter Real Max = 100 "Greatest value taken (VMax)";
+        parameter Real SclMin = Min "Scale's start (VSclMin)";
+        parameter Real SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.RealOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.RealInput VInt "The PEA's logic's value (source Internal)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Interfaces.RealInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Real VMan = ManualStart "The POL's value (Manual)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Real VOut(start = min(Max, max(Min, ManualStart)), fixed = true) "The value in force";
+        output Real VMin = Min, VMax = Max "Its limits";
+        output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Real VRbk(start = ManualStart, fixed = true) "The value as given: VInt or VMan, as the source says";
+        output Real VFbk(start = min(Max, max(Min, ManualStart)), fixed = true) "The quantity it acts on";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+      equation
+        when sample(0, Ts) then
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          VRbk = if SrcIntAct then VInt else VMan;
+          VOut = min(VMax, max(VMin, VRbk));
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "ANA MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {14, 155, 170}), Text(extent = {{-94, -26}, {94, -54}}, textString = DynamicSelect("Int / Man", if SrcIntAct then "Int" else "Man"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end AnaManInt;
+
+      model DIntMan "An integer operation element (DIntMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Integer ManualStart = 0 "VMan at the start: the POL's value";
+        parameter Integer Min = 0 "Least value taken (VMin)";
+        parameter Integer Max = 100 "Greatest value taken (VMax)";
+        parameter Integer SclMin = Min "Scale's start (VSclMin)";
+        parameter Integer SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Modelica.Blocks.Interfaces.IntegerOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Modelica.Blocks.Interfaces.IntegerInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Integer VMan = ManualStart "The POL's value (Manual)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer VOut(start = min(Max, max(Min, ManualStart)), fixed = true) "The value in force";
+        output Integer VMin = Min, VMax = Max "Its limits";
+        output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Integer VRbk(start = ManualStart, fixed = true) "The value as given: VMan";
+        output Integer VFbk(start = min(Max, max(Min, ManualStart)), fixed = true) "The quantity it acts on";
+      equation
+        when sample(0, Ts) then
+          VRbk = VMan;
+          VOut = min(VMax, max(VMin, VRbk));
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {14, 155, 170}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DIntMan;
+
+      model DIntManInt "An integer operation element (DIntManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Integer ManualStart = 0 "VMan at the start: the POL's value";
+        parameter Integer Min = 0 "Least value taken (VMin)";
+        parameter Integer Max = 100 "Greatest value taken (VMax)";
+        parameter Integer SclMin = Min "Scale's start (VSclMin)";
+        parameter Integer SclMax = Max "Scale's end (VSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Modelica.Blocks.Interfaces.IntegerOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Modelica.Blocks.Interfaces.IntegerInput VInt "The PEA's logic's value (source Internal)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Modelica.Blocks.Interfaces.IntegerInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Integer VMan = ManualStart "The POL's value (Manual)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Integer VOut(start = min(Max, max(Min, ManualStart)), fixed = true) "The value in force";
+        output Integer VMin = Min, VMax = Max "Its limits";
+        output Integer VSclMin = SclMin, VSclMax = SclMax "Its scale";
+        output Integer VUnit = Internal.unitCode(Unit) "Its unit's MTP code";
+        output Integer VRbk(start = ManualStart, fixed = true) "The value as given: VInt or VMan, as the source says";
+        output Integer VFbk(start = min(Max, max(Min, ManualStart)), fixed = true) "The quantity it acts on";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+      equation
+        when sample(0, Ts) then
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          VRbk = if SrcIntAct then VInt else VMan;
+          VOut = min(VMax, max(VMin, VRbk));
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "DINT MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", String(VOut)), textColor = {14, 155, 170}), Text(extent = {{-94, -26}, {94, -54}}, textString = DynamicSelect("Int / Man", if SrcIntAct then "Int" else "Man"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end DIntManInt;
+
+      model BinMan "A binary operation element (BinMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean ManualStart = false "VMan at the start: the POL's value";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Boolean VMan = ManualStart "The POL's value (Manual)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean VOut(start = ManualStart, fixed = true) "The value in force";
+        output Boolean VFbk(start = ManualStart, fixed = true) "The quantity it acts on";
+      equation
+        when sample(0, Ts) then
+          VOut = VMan;
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VOut then "1" else "0"), textColor = {14, 155, 170}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinMan;
+
+      model BinManInt "A binary operation element (BinManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual). VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+        parameter Boolean ManualStart = false "VMan at the start: the POL's value";
+        parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.BooleanOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        Interfaces.BooleanInput VInt "The PEA's logic's value (source Internal)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 30}})));
+        Interfaces.BooleanInput Fbk "The quantity it acts on, as measured (without FbkFromOut)" annotation(Placement(transformation(extent = {{-120, -30}, {-100, -10}})));
+        input Boolean VMan = ManualStart "The POL's value (Manual)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Boolean VOut(start = ManualStart, fixed = true) "The value in force";
+        output Boolean VFbk(start = ManualStart, fixed = true) "The quantity it acts on";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Integer WQC = 255 "Worst quality code: good";
+      protected
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+      equation
+        when sample(0, Ts) then
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          VOut = if SrcIntAct then VInt else VMan;
+          VFbk = if FbkFromOut then VOut else Fbk;
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "BIN MAN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if VOut then "1" else "0"), textColor = {14, 155, 170}), Text(extent = {{-94, -26}, {94, -54}}, textString = DynamicSelect("Int / Man", if SrcIntAct then "Int" else "Man"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end BinManInt;
 
       model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
         parameter Real SclMin = 0 "Scale's start (VSclMin)";

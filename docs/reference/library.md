@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -127,7 +127,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 41 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 43 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -145,7 +145,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 37 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 39 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -410,7 +410,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 24 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 26 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -819,7 +819,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 27 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 29 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -1012,7 +1012,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 23 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 25 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -1066,7 +1066,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.TemperatureIndicator`: Temperature indicator: the temperature of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 15 more of the [examples](../examples/index.md).
+See the examples [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Tempered water station](../examples/heat-and-temperature.md#temperedwaterstation), [Split-range temperature control](../examples/heat-and-temperature.md#splitrangetemperature), [Two-point control with dead time](../examples/heat-and-temperature.md#twopointtemperature), 16 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2032,7 +2032,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -2124,7 +2124,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 `Fabelica.Automation.Drives.ValvePositioner`: Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 6 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 8 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2516,7 +2516,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set.
 
@@ -3817,6 +3817,66 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
+### DIntMon
+
+`Fabelica.Automation.MTP.DIntMon`: An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `U` | `Modelica.Blocks.Interfaces.IntegerInput` |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SclMin` | Integer | `0` |  | Scale's start (VSclMin) |
+| `SclMax` | Integer | `100` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `AHEn` | Boolean | `false` |  | Its alarm high limit monitored (VAHEn) |
+| `AHLim` | Integer | `95` |  | Its alarm high limit at the start (VAHLim, which the POL may set) |
+| `WHEn` | Boolean | `false` |  | Its warning high limit monitored (VWHEn) |
+| `WHLim` | Integer | `90` |  | Its warning high limit at the start (VWHLim, which the POL may set) |
+| `THEn` | Boolean | `false` |  | Its tolerance high limit monitored (VTHEn) |
+| `THLim` | Integer | `85` |  | Its tolerance high limit at the start (VTHLim, which the POL may set) |
+| `TLEn` | Boolean | `false` |  | Its tolerance low limit monitored (VTLEn) |
+| `TLLim` | Integer | `15` |  | Its tolerance low limit at the start (VTLLim, which the POL may set) |
+| `WLEn` | Boolean | `false` |  | Its warning low limit monitored (VWLEn) |
+| `WLLim` | Integer | `10` |  | Its warning low limit at the start (VWLLim, which the POL may set) |
+| `ALEn` | Boolean | `false` |  | Its alarm low limit monitored (VALEn) |
+| `ALLim` | Integer | `5` |  | Its alarm low limit at the start (VALLim, which the POL may set) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `V` | Integer |  | The value |
+| `VSclMin` | Integer |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VAHLim` | Integer |  | The alarm high limit (the POL may set it) |
+| `VAHEn` | Boolean |  | The alarm high limit monitored |
+| `VAHAct` | Boolean |  | U beyond the alarm high limit |
+| `VWHLim` | Integer |  | The warning high limit (the POL may set it) |
+| `VWHEn` | Boolean |  | The warning high limit monitored |
+| `VWHAct` | Boolean |  | U beyond the warning high limit |
+| `VTHLim` | Integer |  | The tolerance high limit (the POL may set it) |
+| `VTHEn` | Boolean |  | The tolerance high limit monitored |
+| `VTHAct` | Boolean |  | U beyond the tolerance high limit |
+| `VTLLim` | Integer |  | The tolerance low limit (the POL may set it) |
+| `VTLEn` | Boolean |  | The tolerance low limit monitored |
+| `VTLAct` | Boolean |  | U beyond the tolerance low limit |
+| `VWLLim` | Integer |  | The warning low limit (the POL may set it) |
+| `VWLEn` | Boolean |  | The warning low limit monitored |
+| `VWLAct` | Boolean |  | U beyond the warning low limit |
+| `VALLim` | Integer |  | The alarm low limit (the POL may set it) |
+| `VALEn` | Boolean |  | The alarm low limit monitored |
+| `VALAct` | Boolean |  | U beyond the alarm low limit |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `WQC` | Integer |  | Worst quality code: good |
+
 ### BinMon
 
 `Fabelica.Automation.MTP.BinMon`: A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it.
@@ -4718,6 +4778,246 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 | `In16En` | Boolean |  | Input 16 used, inverted |
 | `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
 | `WQC` | Integer |  | Worst quality code |
+
+### AnaMan
+
+`Fabelica.Automation.MTP.AnaMan`: An analog operation element (AnaMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Real output |  | VOut, to the PEA's logic |
+| `Fbk` | Real input |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Real | `0` |  | VMan at the start: the POL's value |
+| `Min` | Real | `0` |  | Least value taken (VMin) |
+| `Max` | Real | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Real | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Real |  | The POL's value (Manual) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Real |  | The value in force |
+| `VMin` | Real |  | Its limits |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VRbk` | Real |  | The value as given: VMan |
+| `VFbk` | Real |  | The quantity it acts on |
+
+### AnaManInt
+
+`Fabelica.Automation.MTP.AnaManInt`: An analog operation element (AnaManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Real output |  | VOut, to the PEA's logic |
+| `VInt` | Real input |  | The PEA's logic's value (source Internal) |
+| `Fbk` | Real input |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Real | `0` |  | VMan at the start: the POL's value |
+| `Min` | Real | `0` |  | Least value taken (VMin) |
+| `Max` | Real | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Real | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Real | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Real |  | The POL's value (Manual) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Real |  | The value in force |
+| `VMin` | Real |  | Its limits |
+| `VSclMin` | Real |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VRbk` | Real |  | The value as given: VInt or VMan, as the source says |
+| `VFbk` | Real |  | The quantity it acts on |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### DIntMan
+
+`Fabelica.Automation.MTP.DIntMan`: An integer operation element (DIntMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Integer output |  | VOut, to the PEA's logic |
+| `Fbk` | `Modelica.Blocks.Interfaces.IntegerInput` |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Integer | `0` |  | VMan at the start: the POL's value |
+| `Min` | Integer | `0` |  | Least value taken (VMin) |
+| `Max` | Integer | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Integer | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Integer | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Integer |  | The POL's value (Manual) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Integer |  | The value in force |
+| `VMin` | Integer |  | Its limits |
+| `VSclMin` | Integer |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VRbk` | Integer |  | The value as given: VMan |
+| `VFbk` | Integer |  | The quantity it acts on |
+
+### DIntManInt
+
+`Fabelica.Automation.MTP.DIntManInt`: An integer operation element (DIntManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual) within VMin..VMax; VRbk the value as given. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Integer output |  | VOut, to the PEA's logic |
+| `VInt` | `Modelica.Blocks.Interfaces.IntegerInput` |  | The PEA's logic's value (source Internal) |
+| `Fbk` | `Modelica.Blocks.Interfaces.IntegerInput` |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Integer | `0` |  | VMan at the start: the POL's value |
+| `Min` | Integer | `0` |  | Least value taken (VMin) |
+| `Max` | Integer | `100` |  | Greatest value taken (VMax) |
+| `SclMin` | Integer | `Min` |  | Scale's start (VSclMin) |
+| `SclMax` | Integer | `Max` |  | Scale's end (VSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | Its unit (VUnit) |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Integer |  | The POL's value (Manual) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Integer |  | The value in force |
+| `VMin` | Integer |  | Its limits |
+| `VSclMin` | Integer |  | Its scale |
+| `VUnit` | Integer |  | Its unit's MTP code |
+| `VRbk` | Integer |  | The value as given: VInt or VMan, as the source says |
+| `VFbk` | Integer |  | The quantity it acts on |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
+
+### BinMan
+
+`Fabelica.Automation.MTP.BinMan`: A binary operation element (BinMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Boolean output |  | VOut, to the PEA's logic |
+| `Fbk` | Boolean input |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Boolean | `false` |  | VMan at the start: the POL's value |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Boolean |  | The POL's value (Manual) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Boolean |  | The value in force |
+| `VFbk` | Boolean |  | The quantity it acts on |
+
+### BinManInt
+
+`Fabelica.Automation.MTP.BinManInt`: A binary operation element (BinManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual). VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it.
+
+See example [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Y` | Boolean output |  | VOut, to the PEA's logic |
+| `VInt` | Boolean input |  | The PEA's logic's value (source Internal) |
+| `Fbk` | Boolean input |  | The quantity it acts on, as measured (without FbkFromOut) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ManualStart` | Boolean | `false` |  | VMan at the start: the POL's value |
+| `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `VMan` | Boolean |  | The POL's value (Manual) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `VOut` | Boolean |  | The value in force |
+| `VFbk` | Boolean |  | The quantity it acts on |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaProcessValueOut
 

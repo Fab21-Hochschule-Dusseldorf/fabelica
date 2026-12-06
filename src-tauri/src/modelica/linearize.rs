@@ -13,7 +13,7 @@ pub fn compile_driven(items: &[Item], dir: Option<&std::path::Path>, libs: &[std
     let own: Vec<(String, f64)> = signals(items)?.into_iter().filter(|s| s.0.input).map(|s| (s.0.name, s.1)).collect();
     let (mut opens, mut names) = (vec![], vec![]);
     for (k, n) in driven.iter().enumerate() {
-        if open.iter().any(|(i, p, boolean, _)| !boolean && format!("{i}.{p}") == *n) {
+        if open.iter().any(|(i, p, kind, _)| *kind == "Real" && format!("{i}.{p}") == *n) {
             let u = format!("apc__in{}", k + 1);
             opens.push((n.clone(), u.clone()));
             names.push(u);
@@ -168,8 +168,8 @@ pub fn linearization(items: &[Item], dir: Option<&std::path::Path>, libs: &[std:
     let u_of = |k: usize| format!("lin__u{}", k + 1);
     // (an input asked for: an open one of a part, `v101.Position`, driven by an input of its own;
     // else the diagram's own input, as it is)
-    if let Some((i, p, ..)) = open.iter().find(|(i, p, boolean, _)| *boolean && ask.inputs.contains(&format!("{i}.{p}"))) {
-        return Err(format!("{i}.{p}: a Boolean input is not linearized"));
+    if let Some((i, p, kind, _)) = open.iter().find(|(i, p, kind, _)| *kind != "Real" && ask.inputs.contains(&format!("{i}.{p}"))) {
+        return Err(format!("{i}.{p}: {} {kind} input is not linearized", if *kind == "Integer" { "an" } else { "a" }));
     }
     let opens: Vec<(String, String)> = ask.inputs.iter().enumerate().filter(|(_, n)| open.iter().any(|(i, p, ..)| format!("{i}.{p}") == **n)).map(|(k, n)| (n.clone(), format!("lin__open{}", k + 1))).collect();
     let at = |n: &str| ask.op.as_ref().and_then(|s| s.values.iter().find(|v| v.0 == n)).map(|v| v.1);

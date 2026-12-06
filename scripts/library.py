@@ -3506,6 +3506,48 @@ def lock_view(n):
         + "      // ponytail: the worst taken as the least byte; the series' sheet on quality codes orders them\n"
         + "      OutQC = min({%s});\n" % ", ".join("if In%dEn then In%dQC else 255" % (i, i) for i in ins),
         ic)
+# Operation elements (sheet 3, 2020-09, tables 31 to 37): a value the POL gives the PEA's logic, VMan;
+# VOut the one in force (within VMin..VMax), VRbk the one as written, VFbk the quantity it acts on. The
+# ...Int variants take the PEA's logic's VInt instead while their source is Internal. BinMan's VState0/1
+# are strings: not yet (#11, step 8).
+def man(kind, internal):
+    typ, t = {"Ana": ("Real", "REAL"), "DInt": ("Integer", "DINT"), "Bin": ("Boolean", "BOOL")}[kind]
+    cls = kind + "Man" + ("Int" if internal else "")
+    conn = lambda d, n, ext, desc: ('      %s %s "%s" annotation(Placement(transformation(extent = %s)));\n'
+                                    % ({"Real": "Interfaces.Real", "Integer": "Modelica.Blocks.Interfaces.Integer", "Boolean": "Interfaces.Boolean"}[typ] + d, n, desc, ext))
+    lim = (lambda v: v) if kind == "Bin" else (lambda v: "min(VMax, max(VMin, %s))" % v)
+    start = {"Real": "0", "Integer": "0", "Boolean": "false"}[typ]
+    what = {"Ana": "An analog", "DInt": "An integer", "Bin": "A binary"}[kind]
+    desc = ("%s operation element (%s, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: %s%s. "
+            "VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
+            % (what, cls, "VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual)" if internal else "VMan, the POL's value",
+               "" if kind == "Bin" else " within VMin..VMax; VRbk the value as given"))
+    pars = ('      parameter %s ManualStart = %s "VMan at the start: the POL\'s value";\n' % (typ, start)
+            + ("" if kind == "Bin" else (ANA_PAR if kind == "Ana" else DINT_PAR).replace('      parameter %s Start = 0 "VOut at the start";\n' % typ, ""))
+            + '      parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";\n')
+    first = "min(Max, max(Min, ManualStart))" if kind != "Bin" else "ManualStart"
+    return block(cls, desc,
+        pars + (SRC_PAR if internal else "") + MTS
+        + conn("Output", "Y = VOut", pin_r(0), "VOut, to the PEA's logic")
+        + (conn("Input", "VInt", pin_l(20), "The PEA's logic's value (source Internal)") if internal else "")
+        + conn("Input", "Fbk", pin_l(-20), "The quantity it acts on, as measured (without FbkFromOut)")
+        + '      input %s VMan = ManualStart "The POL\'s value (Manual)";\n' % typ
+        + (SRC_IN if internal else "") + OSLEVEL
+        + '      output %s VOut(start = %s, fixed = true) "The value in force";\n' % (typ, first)
+        + ("" if kind == "Bin" else (ANA_OUT if kind == "Ana" else DINT_OUT)
+           + '      output %s VRbk(start = ManualStart, fixed = true) "The value as given: %s";\n' % (typ, "VInt or VMan, as the source says" if internal else "VMan"))
+        + '      output %s VFbk(start = %s, fixed = true) "The quantity it acts on";\n' % (typ, first)
+        + (SRC_OUT + '      output Integer WQC = 255 "Worst quality code: good";\n' if internal else ""),
+        "      when sample(0, Ts) then\n" + (SRC_EQS if internal else "")
+        + ("" if kind == "Bin" else "        VRbk = %s;\n" % ("if SrcIntAct then VInt else VMan" if internal else "VMan"))
+        + "        VOut = %s;\n" % lim("VRbk" if kind != "Bin" else ("if SrcIntAct then VInt else VMan" if internal else "VMan"))
+        + "        VFbk = if FbkFromOut then VOut else Fbk;\n      end when;\n",
+        mtp_ic(kind.upper() + " MAN",
+               text("{{-94, 20}, {94, -20}}", None, SETPOINT, 'if VOut then "1" else "0"' if kind == "Bin" else "String(VOut)"),
+               # (its source: both in the design, the one in force in a run)
+               *(['Text(extent = {{-94, -26}, {94, -54}}, textString = DynamicSelect("Int / Man", if SrcIntAct then "Int" else "Man"), textColor = %s)' % VIOLET_MTP] if internal else [])),
+        protected=SRC_STATE if internal else "")
+
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
     serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
@@ -3520,11 +3562,15 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
     view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …). On its symbol the worst limit U is beyond as an alarm: alarm 2 High, warning 3 Medium, tolerance 4 Low (ISA-18.2's priorities)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO, "",
          alarm("{{64, -28}, {92, -54}}", [("VAHAct or VALAct", "High"), ("VWHAct or VWLAct", "Medium"), ("VTHAct or VTLAct", "Low")], "VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct")),
+    view("DIntMon", "DINT MON", "An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers", U_INT, '      output Integer V = U "The value";\n',
+         VIEW_PAR.replace("parameter Real", "parameter Integer") + MON_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer") + MON_IO.replace("input Real", "input Integer"), "",
+         alarm("{{64, -28}, {92, -54}}", [("VAHAct or VALAct", "High"), ("VWHAct or VWLAct", "Medium"), ("VTHAct or VTLAct", "Low")], "VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct")),
     BIN_MON,
     bin_vlv(False), bin_vlv(True), bin_drv(False), bin_drv(True),
     ana_vlv(False), ana_vlv(True), ana_drv(False), ana_drv(True),
     pid_ctrl(),
     lock_view(4), lock_view(8), lock_view(16),
+    man("Ana", False), man("Ana", True), man("DInt", False), man("DInt", True), man("Bin", False), man("Bin", True),
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])

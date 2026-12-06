@@ -104,10 +104,16 @@ const OS_LEVEL: [Attr; 1] = [a("OSLevel", "BYTE", Held)];
 /// AnaMon's limits (sheet 3, 2020-09, table 25): each enabled by the PEA, set by the POL, active while V is beyond it.
 macro_rules! limit {
     ($l:literal) => {
-        [a(concat!("V", $l, "En"), "BOOL", Read), w(concat!("V", $l, "Lim"), "REAL", concat!($l, "Lim")), a(concat!("V", $l, "Act"), "BOOL", Read)]
+        limit!($l, "REAL")
+    };
+    ($l:literal, $t:literal) => {
+        [a(concat!("V", $l, "En"), "BOOL", Read), w(concat!("V", $l, "Lim"), $t, concat!($l, "Lim")), a(concat!("V", $l, "Act"), "BOOL", Read)]
     };
 }
 const ANA_MON: &[Attr] = cat!(ANA_VIEW, OS_LEVEL, limit!("AH"), limit!("WH"), limit!("TH"), limit!("TL"), limit!("WL"), limit!("AL"));
+/// DIntView (table 26) and DIntMon (table 27): AnaView's and AnaMon's, whole numbers.
+const DINT_VIEW: &[Attr] = &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)];
+const DINT_MON: &[Attr] = cat!(DINT_VIEW, OS_LEVEL, limit!("AH", "DINT"), limit!("WH", "DINT"), limit!("TH", "DINT"), limit!("TL", "DINT"), limit!("WL", "DINT"), limit!("AL", "DINT"));
 const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)];
 /// BinMon's flutter monitoring (2020-09, table 29).
 const BIN_MON: &[Attr] = cat!(BIN_VIEW, OS_LEVEL, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
@@ -190,6 +196,21 @@ const LOCK_VIEW16: &[Attr] = cat!(
     lock_in!("9"), lock_in!("10"), lock_in!("11"), lock_in!("12"), lock_in!("13"), lock_in!("14"), lock_in!("15"), lock_in!("16"),
     LOCK_OUT,
 );
+/// An operation element (tables 31, 32, 34): the POL's value VMan, the one in force VOut, the one as given VRbk,
+/// the quantity it acts on VFbk; BinMan (table 36) without limits and readback (its VState0/1 strings: not yet).
+macro_rules! man {
+    ($t:literal) => {
+        [a("VOut", $t, Read), a("VSclMin", $t, Read), a("VSclMax", $t, Read), a("VUnit", "INT", Read), w("VMan", $t, "ManualStart"), a("VMin", $t, Read), a("VMax", $t, Read),
+         a("VRbk", $t, Read), a("VFbk", $t, Read), a("OSLevel", "BYTE", Held)]
+    };
+}
+const BIN_MAN: [Attr; 4] = [a("VOut", "BOOL", Read), w("VMan", "BOOL", "ManualStart"), a("VFbk", "BOOL", Read), a("OSLevel", "BYTE", Held)];
+/// What the ...Int ones add (tables 33, 35, 37): the PEA's logic's value VInt, the source mode, their quality.
+macro_rules! man_int {
+    ($t:literal) => {
+        [a("VInt", $t, Read), a("WQC", "BYTE", Read)]
+    };
+}
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -200,9 +221,10 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS), ts: true },
     Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS), ts: true },
     Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
-    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)], ts: false },
+    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: DINT_VIEW, ts: false },
     Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: BIN_VIEW, ts: false },
     Block { class: "AnaMon", suc: "IndicatorElement/AnaView/AnaMon", attrs: ANA_MON, ts: false },
+    Block { class: "DIntMon", suc: "IndicatorElement/DIntView/DIntMon", attrs: DINT_MON, ts: false },
     Block { class: "BinMon", suc: "IndicatorElement/BinView/BinMon", attrs: BIN_MON, ts: true },
     Block { class: "BinVlv", suc: "ActiveElement/BinVlv", attrs: BIN_VLV, ts: true },
     Block { class: "MonBinVlv", suc: "ActiveElement/BinVlv/MonBinVlv", attrs: cat!(BIN_VLV, MON), ts: true },
@@ -221,6 +243,12 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "LockView4", suc: "LockView4", attrs: LOCK_VIEW4, ts: false },
     Block { class: "LockView8", suc: "LockView8", attrs: LOCK_VIEW8, ts: false },
     Block { class: "LockView16", suc: "LockView16", attrs: LOCK_VIEW16, ts: false },
+    Block { class: "AnaMan", suc: "OperationElement/AnaMan", attrs: cat!(man!("REAL")), ts: true },
+    Block { class: "AnaManInt", suc: "OperationElement/AnaMan/AnaManInt", attrs: cat!(man!("REAL"), man_int!("REAL"), SRC_MODES), ts: true },
+    Block { class: "DIntMan", suc: "OperationElement/DIntMan", attrs: cat!(man!("DINT")), ts: true },
+    Block { class: "DIntManInt", suc: "OperationElement/DIntMan/DIntManInt", attrs: cat!(man!("DINT"), man_int!("DINT"), SRC_MODES), ts: true },
+    Block { class: "BinMan", suc: "OperationElement/BinMan", attrs: &BIN_MAN, ts: true },
+    Block { class: "BinManInt", suc: "OperationElement/BinMan/BinManInt", attrs: cat!(BIN_MAN, man_int!("BOOL"), SRC_MODES), ts: true },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];

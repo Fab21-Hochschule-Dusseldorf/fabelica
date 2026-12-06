@@ -32,7 +32,7 @@ What the POL runs, a recipe, can be drawn in fabelica too: in the PEA's diagram,
 
 ## The blocks
 
-The library's [MTP](../reference/library.md#automationmtp) blocks are the guideline's data objects: Service (the state machine of sheet 4), Procedure, the service parameters, the views and the monitors (AnaMon, BinMon). Each block's variables are named as its attributes are: `CommandExt`, `StateCur`, `VExt`, `ApplyExt`, `VAHLim`. They are written for a PLC: services, procedures, parameters and BinMon run once a cycle `Ts`, as a PLC task does, and they go through fabelica's code export like any sampled block. Their C export gives cycle for cycle what the run gives.
+The library's [MTP](../reference/library.md#automationmtp) blocks are the guideline's data objects: Service (the state machine of sheet 4), Procedure, the service parameters, the views and the monitors (AnaMon, DIntMon, BinMon), and the operation elements, values the POL gives the PEA's logic (AnaMan, DIntMan, BinMan and their Int variants). Each block's variables are named as its attributes are: `CommandExt`, `StateCur`, `VExt`, `ApplyExt`, `VAHLim`. They are written for a PLC: services, procedures, parameters and BinMon run once a cycle `Ts`, as a PLC task does, and they go through fabelica's code export like any sampled block. Their C export gives cycle for cycle what the run gives.
 
 ## One table
 
@@ -60,4 +60,4 @@ What is not checked yet: the MTP imported into a process control system besides 
 
 ## What is not there yet
 
-Of the active elements of sheet 3 the valves and drives are there, on/off and analog (BinVlv, AnaVlv, BinDrv, AnaDrv and their Mon variants, after its edition of 2020-09; the examples [DosingPEA](../examples/pea.md#dosingpea) and [StirredTankPEA](../examples/pea.md#stirredtankpea)), the PID controller (PIDCtrl, [LevelLoopPEA](../examples/pea.md#levellooppea)) and the lock views (LockView4, 8, 16); their texts (VState0/1, In1Txt …) are not yet, being strings, nor the operator's pictures (HMI) in the MTP, nor events and alarms beyond what AnaMon and BinMon report.
+Of the active elements of sheet 3 the valves and drives are there, on/off and analog (BinVlv, AnaVlv, BinDrv, AnaDrv and their Mon variants, after its edition of 2020-09; the examples [DosingPEA](../examples/pea.md#dosingpea) and [StirredTankPEA](../examples/pea.md#stirredtankpea)), the PID controller (PIDCtrl, [LevelLoopPEA](../examples/pea.md#levellooppea)) and the lock views (LockView4, 8, 16), and the operation elements ([FillingStationPEA](../examples/pea.md#fillingstationpea)); their texts (VState0/1, In1Txt …) are not yet, being strings, nor the operator's pictures (HMI) in the MTP, nor events and alarms beyond what AnaMon, DIntMon and BinMon report.

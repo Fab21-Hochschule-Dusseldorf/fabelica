@@ -63,3 +63,24 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 **What you should see.** The level comes up to 1 m, 1.02 at 300 s; MV settles near 40 %. From 300 s it rises to 1.4 m, 1.43 at 600 s at most. In Operator MV is 10 % and the level falls, to 1.02 m at 800 s. Back in Automatic, MV goes on from 10 % without a bump and the integral part takes it up; the level is down to 0.97 m at 900 s and back at 1.4 m near 1420 s, 1.42 at 1600 s.
 
 [Download LevelLoopPEA.mo](LevelLoopPEA.mo){ download="LevelLoopPEA.mo" }
+
+## A filling station: what the POL gives its logic {#fillingstationpea}
+
+![The FillingStationPEA diagram: the feed, the feed valve with its positioner and HC401 beside it, the tank with LT401 and LS401, the outlet valve with its drive and XV402 beside it, the sink; below them HS400, NB401, QC401, the PEA's logic fill and count, and the monitor NB402](../img/examples/FillingStationPEA.png)
+
+**The plant.** A tank of 2 m³ and 2 m high (1 m² across) is fed from 3 bar through a valve (Kvs 20) with a positioner and drained at its bottom through an on/off valve (Kvs 60) to the ambient 1 bar. LT401 measures the level, 0.2 m at the start.
+
+**What it shows.** The operation elements of VDI/VDE/NAMUR 2658-3 (2020-09): values the POL gives the PEA's logic, each in its VMan, and the one in force in its VOut. The POL's actions are scripted in their inputs. The PEA's logic, `fill`, fills the tank in batches: from the low level 0.3 m, while released and with batches left, up to the fill level; between batches XV402 drains it.
+- **HS400**, a BinMan: the release, the POL's switch, on at 20 s.
+- **LS401**, an AnaMan: the fill level, 1.5 m, 1.2 m from 2100 s, within its VMin..VMax 0.5..1.7 m. Its feedback VFbk is the level it acts on, LT401's.
+- **NB401**, a DIntMan: the batches wanted, 5.
+- **QC401**, a DIntManInt: the product, 1 from the PEA's logic (its source Internal), until the POL takes it over at 1000 s (SrcManOp) with its VMan 2.
+- **HC401**, an AnaManInt: the feed valve's opening, the logic's while filling, 80 % for product 1 and 40 % for product 2, to the positioner.
+- **XV402**, a BinManInt: the drain, the logic's while not filling, until the POL takes it over at 2500 s with its VMan off.
+- **NB402**, a DIntMon: the batches started, counted by the logic (`count`); its warning high above 4, its alarm high above 5.
+
+**Try it.** Run it in Simulate and plot lt401.PV, fill.Q, HC401.VOut and NB402.V. Set NB401's ManualStart to 3: after the third batch the tank drains empty, by 1800 s. Set HC401's SourceAtStart to `Fabelica.Automation.MTP.Types.Man`: the POL's 30 % is in force from the start, whatever the logic asks, so the feed keeps running while the tank drains, and only two batches start by 3000 s.
+
+**What you should see.** The first batch starts at 20 s with the release, the feed at 80 %; it ends at 238 s at 1.5 m and the tank drains. The second runs from 521 s to 718 s. At 1000 s the POL makes the product 2: the third batch, from 1001 s, fills at 40 % and takes until 1389 s. The fourth runs from 1669 s to 2057 s; at 2100 s, while it drains, the POL lowers the fill level to 1.2 m. The fifth starts at 2337 s and NB402 warns: the last batch. At 2500 s the POL takes the drain over and keeps it closed: the fifth batch ends at 2629.5 s at 1.2 m and stays in the tank, 1.21 m at 3000 s. No sixth batch starts: five were wanted.
+
+[Download FillingStationPEA.mo](FillingStationPEA.mo){ download="FillingStationPEA.mo" }
