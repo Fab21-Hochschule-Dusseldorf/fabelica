@@ -11,7 +11,7 @@ export default async function (app) {
   await app.shot("01-export");
   app.useS.setState({ dialog: null });
   const st = await import("/src/store.ts");
-  const files = await st.exportMtp("opc.tcp://localhost:4840", "urn:fabelica:signals", "{instance}.{attribute}", "/tmp/fabelica-docs-mtp");
+  const [files] = await st.exportMtp("opc.tcp://localhost:4840", "urn:fabelica:signals", "{instance}.{attribute}", "/tmp/fabelica-docs-mtp");
   if (files.length !== 2 || !files[0].endsWith("DosingPEA.mtp")) throw new Error("files: " + JSON.stringify(files));
   await virtual(app);
 }
