@@ -94,6 +94,36 @@ pub struct Shaped {
     pub skipped: Vec<String>,
 }
 
+/// A part's protected parameter's binding as the part's outside sees it, `one` the part: each of its
+/// class's parameters by the part's name (`Stroke + 0.5*Bore` → `lift.Stroke + 0.5*lift.Bore`), a protected
+/// one, `hidden`, its binding in its place in turn; none past a depth of 8 (bindings in a circle).
+fn from_outside(binding: &str, one: &str, hidden: &[(String, String)], publics: &[String], depth: usize) -> Option<String> {
+    use super::syntax::{lex, Kind};
+    if depth > 8 {
+        return None;
+    }
+    let t = lex(binding);
+    let (mut out, mut at) = (String::new(), 0);
+    for (k, tok) in t.iter().enumerate() {
+        let w = &binding[tok.s..tok.e];
+        if tok.k != Kind::Ident || (k > 0 && &binding[t[k - 1].s..t[k - 1].e] == ".") {
+            continue;
+        }
+        let instead = if publics.iter().any(|p| p == w) {
+            format!("{one}.{w}")
+        } else if let Some((_, b)) = hidden.iter().find(|(n, _)| n == w) {
+            format!("({})", from_outside(b, one, hidden, publics, depth + 1)?)
+        } else {
+            continue;
+        };
+        out += &binding[at..tok.s];
+        out += &instead;
+        at = tok.e;
+    }
+    out += &binding[at..];
+    Some(out)
+}
+
 /// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
 /// variable for each of their parameters, bound to it (`Real shape3d__3 = belt.L;`), read at the
 /// run's start; its World's gravity too (which way is up). None of it where there is neither.
@@ -844,14 +874,26 @@ impl MoLib {
             let Some(d) = lib.symbol_in("", &ty) else { continue };
             let Some(shape) = d.shape3d.clone() else { continue };
             let (mut wanted, mut skipped) = (vec![], vec![]);
+            let publics: Vec<String> = d.params.iter().map(|p| p.0.clone()).collect();
             for name in d.params.iter().map(|p| &p.0).chain(shape.hidden.iter().map(|h| &h.0)) {
                 // (a number, a Boolean as one, an array of numbers, an enumeration's literal by its
                 // number; a String, an array of arrays: none)
                 let Some((pt, dims)) = lib.param_type(&ty, name, 0) else { continue };
                 let literals = lib.find(&pt).map(|c| c.enum_literals.iter().map(|l| l.ident.text.to_string()).collect::<Vec<_>>()).unwrap_or_default();
                 let v = format!("shape3d__{}", asks.decls.len());
-                // (the model's own: its parameter by its name)
-                let of = if one.is_empty() { name.clone() } else { format!("{one}.{name}") };
+                // (the model's own: its parameter by its name; a part's protected one, which Modelica reads
+                // not from outside (OpenModelica refuses `lift.Housing`), by its binding as the part sees it)
+                let of = match shape.hidden.iter().find(|h| &h.0 == name).filter(|_| !one.is_empty()) {
+                    None if one.is_empty() => name.clone(),
+                    None => format!("{one}.{name}"),
+                    Some((_, b)) => match from_outside(b, &one, &shape.hidden, &publics, 0) {
+                        Some(x) => format!("({x})"),
+                        None => {
+                            skipped.push(name.clone());
+                            continue;
+                        }
+                    },
+                };
                 let decl = match (lib.builtin(&pt, 0), dims) {
                     (_, 0) if !literals.is_empty() => format!("Real {v} = Integer({of});"),
                     (Some("Boolean"), 0) => format!("Real {v} = if {of} then 1 else 0;"),

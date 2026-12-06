@@ -7573,6 +7573,13 @@ fn a_class_s_look_is_seen_alone() {
     let station = EXAMPLES.iter().find(|e| e.0 == "PickAndPlace").unwrap().1;
     let (_, names, shapes, up, _) = doc_preview(&load(station), 7, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(shapes.iter().any(|s| s.inst == "lift") && names.iter().any(|n| n == "lift.rod.frame_a.r_0[1]") && up == Some([0.0, 0.0, -1.0]), "{:?}", shapes.iter().map(|s| &s.inst).collect::<Vec<_>>());
+    // (a part's protected parameter, the cylinder's Housing, asked by its binding as the part sees it:
+    // Modelica reads no protected name from outside, OpenModelica refuses `lift.Housing`)
+    let lift = shapes.iter().find(|s| s.inst == "lift").unwrap();
+    let v = |n: &str| lift.values.iter().find(|(k, _)| k == n).and_then(|(_, v)| v.as_f64()).unwrap_or_else(|| panic!("{n}: {:?}", lift.values));
+    assert!((v("Housing") - (v("Stroke") + 0.5 * v("Bore") + 44.0)).abs() < 1e-9, "{:?}", lift.values);
+    let asks = MoLib::for_dir(None, &[]).shape_asks(station, "PickAndPlace", None);
+    assert!(asks.decls.iter().any(|d| d.ends_with("= (lift.Stroke + 0.5 * lift.Bore + 44);")) && !asks.decls.iter().any(|d| d.contains("lift.Housing")), "{:?}", asks.decls);
     // (an array type's own dimensions, `Types.Axis n` a Real[3]: asked as an array, not refused)
     let lib = MoLib::for_dir(None, &[]);
     assert_eq!(lib.param_type("Modelica.Mechanics.MultiBody.Joints.Revolute", "n", 0).map(|t| t.1), Some(1));
