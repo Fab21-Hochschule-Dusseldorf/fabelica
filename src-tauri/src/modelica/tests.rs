@@ -3143,7 +3143,11 @@ end M;
 fn the_mtp_table_is_the_library_s() {
     for b in mtp::BLOCKS {
         let class = FABELICA_LIB.split(&format!("    model {} \"", b.class)).nth(1).and_then(|c| c.split(&format!("    end {};", b.class)).next()).unwrap_or_else(|| panic!("{} in the library", b.class));
-        let declared = |side: &str, n: &str| class.lines().map(str::trim_start).filter(|l| l.starts_with(side)).any(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n));
+        // (a connector's too: an active element's OpenAut from the PEA's logic, its Ctrl to the plant)
+        let declared = |side: &str, n: &str| {
+            let connector = |l: &str| l.starts_with("Interfaces.") && l.split_whitespace().next().is_some_and(|t| t.ends_with(if side == "input " { "Input" } else { "Output" }));
+            class.lines().map(str::trim_start).filter(|l| l.starts_with(side) || side != "parameter " && connector(l)).any(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == n))
+        };
         for a in b.attrs {
             // (what the POL reads an output, or an input the PEA's logic gives, CommandInt; what it writes an input)
             let ok = if a.kind == mtp::AttrKind::Read { declared("output ", a.name) || declared("input ", a.name) } else { declared("input ", a.name) };
@@ -3265,6 +3269,139 @@ end Pea;
         runs_alike(&out, "Structured Text");
     }
     _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The active elements of sheet 3 (2020-09), cycle by cycle each 0.1 s: a monitored on/off valve, open
+/// in Automatic, closed by its Interlock while it lasts and by Protect until a reset, its open switch
+/// lost at 5 s: a static error after 0.5 s that closes it for good; a monitored drive forward, stopped by
+/// its Trip, kept from starting in reverse without its Permit, in reverse without feedback: a dynamic
+/// error after 1 s that stops it until a reset. In the run as said, and as C and Structured Text the
+/// same, cycle for cycle. BinVlv in Operator by the operator's pulses, deaf in Off; BinDrv as MonBinDrv.
+#[test]
+fn mtp_active_elements_lock_monitor_and_run_as_exported() {
+    let pea = format!("model Pea
+  {MTP}.MonBinVlv V(Ts = 0.1, WithInterlock = true, WithProtect = true, OpenFbkFromCtrl = false, CloseFbkFromCtrl = false, DynamicTime = 1, StaticTime = 0.5) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  {MTP}.MonBinDrv P(Ts = 0.1, Reverse = true, WithPermit = true, FwdFbkFromCtrl = false, RevFbkFromCtrl = false, DynamicTime = 1) annotation(Placement(transformation(extent = {{{{30, -10}}, {{50, 10}}}})));
+  discrete Integer travel(start = 0, fixed = true) \"The valve's travel: 3 cycles after its command (the cycle before's, as a plant answers)\";
+  discrete Boolean openSw(start = false, fixed = true), closeSw(start = true, fixed = true) \"Its end switches, open lost from 5 to 7 s (each in the clock's clause: an expression between two clauses is read a cycle late in rumoca's run, not in the C)\";
+equation
+  when sample(0, 0.1) then
+    travel = if pre(V.Ctrl) then min(pre(travel) + 1, 3) else max(pre(travel) - 1, 0);
+    openSw = travel >= 3 and not (time > 5.05 and time < 7.05);
+    closeSw = travel <= 0;
+  end when;
+  V.OpenAut = time > 1.05 and time < 8.05;
+  V.CloseAut = not V.OpenAut;
+  V.ResetAut = time > 4.05 and time < 4.25;
+  V.Perm = true;
+  V.Intl = not (time > 2.05 and time < 2.55);
+  V.Prot = not (time > 3.05 and time < 3.25);
+  V.OpenSensor = openSw;
+  V.CloseSensor = closeSw;
+  P.FwdAut = time > 1.05 and time < 3.05;
+  P.RevAut = time > 4.05 and time < 7.55;
+  P.StopAut = time > 3.05 and time < 4.05 or time > 7.55;
+  P.ResetAut = time > 6.55 and time < 6.75;
+  P.Perm = not (time > 3.55 and time < 4.55);
+  P.Intl = true;
+  P.Prot = true;
+  P.Trip = not (time > 2.05 and time < 2.35);
+  P.FwdSensor = P.FwdCtrl;
+  P.RevSensor = false;
+  annotation(experiment(StopTime = 8.5, Interval = 0.05));
+end Pea;
+");
+    let at = run_at(&pea);
+    // (read halfway through a cycle: after its tick)
+    let v = |n: &str, t: f64| at(n, t);
+    let valve = |t: f64| (v("V.Ctrl", t), v("V.OpenFbk", t), v("V.SafePosAct", t), v("V.Protect", t), v("V.MonStatErr", t));
+    assert_eq!(valve(1.55), (1.0, 1.0, 0.0, 1.0, 0.0), "open");
+    assert_eq!(valve(2.35), (0.0, 0.0, 1.0, 1.0, 0.0), "interlocked: closed");
+    assert_eq!(valve(2.95), (1.0, 1.0, 0.0, 1.0, 0.0), "open again, the interlock gone");
+    assert_eq!(valve(3.95), (0.0, 0.0, 1.0, 0.0, 0.0), "Protect latched after its trip");
+    assert_eq!(valve(4.75), (1.0, 1.0, 0.0, 1.0, 0.0), "reset: open again");
+    assert_eq!((valve(5.45).4, valve(5.55).4, valve(5.55).0, valve(5.65).0, valve(7.95).0, valve(7.95).4), (0.0, 1.0, 1.0, 0.0, 0.0, 1.0), "its open switch lost at 5.05: the error at 5.5, closed the cycle after, for good");
+    let drive = |t: f64| (v("P.FwdCtrl", t), v("P.RevCtrl", t), v("P.MonDynErr", t), v("P.SafePosAct", t));
+    assert_eq!([1.55, 2.25, 2.75, 3.45, 4.25, 4.85, 5.75, 7.05, 7.95].map(drive), [(1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 1.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0)],
+        "forward, tripped, forward, stopped, no permit, reverse, its error stopping it, reset: reverse, stopped");
+    // (the run's values each cycle, for the exports below: taken now, a later run's results replace these)
+    let names = ["V.Ctrl", "V.OpenFbk", "V.SafePosAct", "V.Protect", "V.MonStatErr", "V.MonDynErr", "P.FwdCtrl", "P.RevCtrl", "P.MonStatErr", "P.MonDynErr", "P.SafePosAct"];
+    let want: Vec<Vec<f64>> = (0..85).map(|k| names.iter().map(|n| v(n, k as f64 * 0.1 + 0.05)).collect()).collect();
+    // (BinVlv by the operator, BinDrv without monitoring: a pulse each, Off deaf to them)
+    let op = format!("model Op
+  {MTP}.BinVlv B(Ts = 0.1, ModeAtStart = {MTP}.Types.Operator, OpenOp = time > 1.05 and time < 1.15 or time > 3.55 and time < 3.65, CloseOp = time > 2.05 and time < 2.15, StateOffOp = time > 3.05 and time < 3.15);
+  {MTP}.BinDrv D(Ts = 0.1, ModeAtStart = {MTP}.Types.Operator, FwdOp = time > 1.05 and time < 1.15, StopOp = time > 2.05 and time < 2.15, RevOp = time > 2.55 and time < 2.65);
+equation
+  B.OpenAut = false; B.CloseAut = false; B.ResetAut = false; B.Perm = true; B.Intl = true; B.Prot = true; B.OpenSensor = false; B.CloseSensor = false;
+  D.FwdAut = false; D.RevAut = false; D.StopAut = false; D.ResetAut = false; D.Perm = true; D.Intl = true; D.Prot = true; D.Trip = true; D.FwdSensor = false; D.RevSensor = false;
+  annotation(experiment(StopTime = 4, Interval = 0.05));
+end Op;
+");
+    let at = run_at(&op);
+    assert_eq!([0.55, 1.55, 2.55, 3.35, 3.95].map(|t| (at("B.Ctrl", t), at("B.StateOffAct", t))), [(0.0, 0.0), (1.0, 0.0), (0.0, 0.0), (0.0, 1.0), (0.0, 1.0)], "opened, closed, Off, an open ignored");
+    assert_eq!([1.55, 2.35, 2.95].map(|t| (at("D.FwdCtrl", t), at("D.RevCtrl", t))), [(1.0, 0.0), (0.0, 0.0), (0.0, 0.0)], "forward, stopped; reverse not enabled");
+    // (exported: C and Structured Text, cycle for cycle as the run)
+    let dir = std::env::temp_dir().join(format!("fabelica-export-act-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Pea.mo"), &pea).unwrap();
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    assert!(st.contains("V_OpenOp : BOOL") && st.contains("P_FwdCtrl : BOOL"), "{st}");
+    let runs_alike = |out: &str, lang: &str| {
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 85, "{lang}: {out}");
+        for (k, l) in lines.iter().enumerate() {
+            let got: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert_eq!(got, want[k], "cycle {k} in {lang}: {names:?}");
+        }
+    };
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("Pea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let fields: Vec<String> = names.iter().map(|n| format!("(int)s.{}", n.replace('.', "_"))).collect();
+        let driver = format!("#include <stdio.h>\n#include \"Pea.h\"\nint main(void) {{\n  static PeaState s;\n  Pea_startup(&s);\n  for (int k = 0; k < 85; k++) {{\n    s.V_MonEn = 1;\n    s.P_MonEn = 1;\n    Pea_dostep(&s);\n    printf(\"{}\\n\", {});\n  }}\n  return 0;\n}}\n", vec!["%d"; names.len()].join(" "), fields.join(", "));
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), driver).unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "Pea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = std::process::Command::new(c.join("drv")).output().unwrap();
+        runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    }
+    let print = format!("printf(\"{}\\n\", {});", vec!["%d"; names.len()].join(" "), names.iter().map(|n| format!("(int)fb.{}.value", n.replace('.', "_").to_uppercase())).collect::<Vec<_>>().join(", "));
+    if let Some(out) = st_runs(&st, "Pea", 0.1, 85, "fb.V_MONEN.value = 1;\n    fb.P_MONEN.value = 1;", &print) {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// StirredTankPEA as its manual's entry says: XV201 open at 10.5 s (its switch at 20.5), M201 waiting
+/// for its Permit until 28.5, XV201 interlocked closed at 134.5; P201 reset at 190.5, running from 200.5
+/// with XV202, the interlock gone at 222 (XV201 kept closed); P201's Protect at 413.5 stops it and closes
+/// XV202 while M201 runs on; XV201 too slow from 500.5: MonDynErr at 515.5, closed at 516; M201 off at 550.5.
+#[test]
+fn the_stirred_tank_pea_locks_and_monitors() {
+    let at = run_at(EXAMPLES.iter().find(|e| e.0 == "StirredTankPEA").unwrap().1);
+    // (the value recorded at t, on its grid of 0.5 s: after that instant's tick)
+    let on = |n: &str, t: f64| at(n, t - 0.25);
+    let edge = |n: &str, t: f64, to: f64| assert_eq!((on(n, t - 0.5), on(n, t)), (1.0 - to, to), "{n} to {to} at {t} s");
+    edge("XV201.Ctrl", 10.5, 1.0);
+    edge("XV201.OpenFbk", 20.5, 1.0);
+    edge("M201.FwdCtrl", 28.5, 1.0);
+    edge("XV201.Ctrl", 134.5, 0.0);
+    edge("XV201.SafePosAct", 134.5, 1.0);
+    edge("P201.Protect", 190.5, 1.0);
+    edge("P201.FwdCtrl", 200.5, 1.0);
+    edge("XV202.Ctrl", 200.5, 1.0);
+    edge("XV201.SafePosAct", 222.0, 0.0);
+    edge("P201.FwdCtrl", 413.5, 0.0);
+    edge("P201.Protect", 413.5, 0.0);
+    edge("XV202.Ctrl", 413.5, 0.0);
+    edge("XV201.MonDynErr", 515.5, 1.0);
+    edge("XV201.Ctrl", 516.0, 0.0);
+    edge("M201.FwdCtrl", 550.5, 0.0);
+    assert_eq!((on("XV201.Ctrl", 300.0), on("M201.FwdCtrl", 450.0), on("M201.Permit", 450.0), on("XV201.MonDynErr", 600.0)), (0.0, 1.0, 0.0, 1.0), "kept closed; the agitator on without its Permit; the error held");
+    assert!((on("lt201.PV", 190.0) - 1.66).abs() < 0.01 && (on("lt201.PV", 600.0) - 0.35).abs() < 0.01, "{} m full, {} m at the end", on("lt201.PV", 190.0), on("lt201.PV", 600.0));
 }
 
 /// DosingPEA as its manual's entry says, by hand: its recipe fills to 1.2 m and drains to 0.2 m. The
@@ -3803,7 +3940,9 @@ fn exported_structured_text_compiles_in_iec2c() {
 /// time at `cycle` s, an input `fb.SP.value`, names in capitals), after it `print`.
 fn st_runs(st: &str, fb: &str, cycle: f64, cycles: usize, set: &str, print: &str) -> Option<String> {
     let iec = std::path::PathBuf::from(std::env::var_os("FABELICA_IEC2C")?);
-    let dir = std::env::temp_dir().join(format!("fabelica-st-run-{fb}-{}", std::process::id()));
+    // (a folder of each call's own: two tests' blocks of one name run at once)
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("fabelica-st-run-{fb}-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("fb.st"), st).unwrap();

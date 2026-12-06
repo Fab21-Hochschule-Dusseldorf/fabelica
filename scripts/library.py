@@ -2764,7 +2764,7 @@ MTP_CONNECTORS = '''    connector ProcedurePort "A service's port to one of its 
     end CallSocket;
 '''
 MTP_INTERNAL = '''    package Internal "The state machine's rules and the modes', as functions"
-      function mode "The operation mode after a cycle's requests: Off and Automatic each reached from Operator, Operator from both"
+      function mode "The operation mode after a cycle's requests: Off and Automatic each reached from Operator, Operator from both; Off before Operator before Automatic (sheet 3, 7.10.1)"
         input Integer m;
         input Boolean off, op, aut;
         output Integer next;
@@ -2772,10 +2772,10 @@ MTP_INTERNAL = '''    package Internal "The state machine's rules and the modes'
         next := m;
         if m == Types.Off and op then
           next := Types.Operator;
-        elseif m == Types.Operator and aut then
-          next := Types.Automatic;
         elseif m == Types.Operator and off then
           next := Types.Off;
+        elseif m == Types.Operator and aut then
+          next := Types.Automatic;
         elseif m == Types.Automatic and op then
           next := Types.Operator;
         end if;
@@ -2975,7 +2975,8 @@ DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
 # (Owner.Take: a procedure's Starting, its service's not in a transient state)
 TAKE = "Owner.Take"
 def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner="", *more):
-    return block(cls, desc, extra_par + u + owner + v_decl + extra_out + OSLEVEL + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
+    # (an OSLevel the monitors only: sheet 3, 2020-09, tables 24 to 29; a view has none)
+    return block(cls, desc, extra_par + u + owner + v_decl + extra_out + (OSLEVEL if cls.endswith("Mon") else "") + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
                  mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, VALUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"'), *more))
 VIEW_PAR = '      parameter Real SclMin = 0 "Scale\'s start (VSclMin)";\n      parameter Real SclMax = 100 "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n'
 VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n'
@@ -3098,6 +3099,145 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
 """,
     mtp_ic("PROC", text("{{-94, 22}, {94, -8}}", None, VALUE, 'if Execute then "Execute" elseif Starting then "Starting" else ""')),
     protected='      discrete Boolean present(start = false, fixed = true) "A recipe\'s step is connected to it: the recipe calls, not the POL";\n      discrete Boolean request(start = false, fixed = true) "A recipe\'s step calls it this cycle";\n')
+# Active elements (VDI/VDE/NAMUR 2658-3, 2020-09, 8.4): an on/off valve (BinVlv) and a drive (BinDrv), with
+# Feedback Monitoring their Mon variants; in front of the plant's drive as its operating and control side.
+# Their operation mode (7.10, no source mode), locks (7.12: Permit a switch-on lock, Interlock and Protect
+# put it into its safe position, Protect latched until a reset), reset (7.14), feedback (7.9) and its
+# monitoring (7.13), each a cycle of Ts. Inputs Perm, Intl, Prot: 1 while the lock's condition holds (the
+# attributes Permit, Interlock, Protect: 1 too while a lock is not enabled); a monitored error takes effect
+# the cycle after it.
+def state_only(s): return "".join(l + "\n" for l in s.splitlines() if "Src" not in l and "Source" not in l)
+ACT_MODES = state_only(MODES).replace('ModeAtStart = Types.Operator "Its operation mode at the start', 'ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA\'s logic)')
+ACT_MODE_INPUTS = state_only(MODE_INPUTS)
+ACT_MODE_OUTPUTS = state_only(MODE_OUTPUTS) + '      output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA\'s logic (*Aut)";\n'
+ACT_MODE_EQS = state_only(MODE_EQS)
+ACT_MODE_TEXT = 'if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"'
+LOCK_PAR = ('      parameter Boolean WithPermit = false "Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on";\n'
+            '      parameter Boolean WithInterlock = false "Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position";\n'
+            '      parameter Boolean WithProtect = false "Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset";\n')
+LOCK_IN = lambda xs: (rin("Perm", pin_b(xs[0]), "", "1: switching on permitted (Permit)", start="true", rot=90, boolean=True)
+                      + rin("Intl", pin_b(xs[1]), "", "1: no interlock (0: its safe position)", start="true", rot=90, boolean=True)
+                      + rin("Prot", pin_b(xs[2]), "", "1: no protective trip (0: its safe position, latched until a reset)", start="true", rot=90, boolean=True))
+LOCK_OUT = ('      output Boolean PermEn = WithPermit, IntlEn = WithInterlock, ProtEn = WithProtect "Its locks enabled";\n'
+            '      output Boolean Permit(start = true, fixed = true), Interlock(start = true, fixed = true), Protect(start = true, fixed = true) "1: the lock lets it (Protect: until a reset)";\n'
+            '      input Boolean ResetOp = false "The operator\'s reset (a pulse): Protect, once Prot is 1 again, and a monitored error";\n')
+LOCK_EQS = """        Permit = not PermEn or Perm;
+        Interlock = not IntlEn or Intl;
+        Protect = not ProtEn or Prot and (pre(Protect) or ResetOp or ResetAut);
+"""
+MON_PAR_ACT = ('      parameter Boolean Monitor = true "MonEn at the start: its feedback monitored (the POL may switch it)";\n'
+               '      parameter Boolean MonitorSafePos = true "A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds";\n'
+               '      parameter Real StaticTime(unit = "s") = 5 "MonStatTi: how long the feedback may leave what it was commanded to unasked";\n'
+               '      parameter Real DynamicTime(unit = "s") = 10 "MonDynTi: how long the feedback may take to follow a command";\n')
+MON_OUT_ACT = ('      input Boolean MonEn = Monitor "Its feedback monitored (the POL may switch it)";\n'
+               '      output Boolean MonSafePos = MonitorSafePos "A monitored error puts it into its safe position";\n'
+               '      output Real MonStatTi = StaticTime, MonDynTi = DynamicTime "Its monitoring times, in s";\n'
+               '      output Boolean MonStatErr(start = false, fixed = true) "Static error: the feedback left what it was commanded to, unasked, for MonStatTi";\n'
+               '      output Boolean MonDynErr(start = false, fixed = true) "Dynamic error: the feedback did not follow a command within MonDynTi";\n')
+MON_STATE_ACT = ('      discrete Boolean changed(start = false, fixed = true) "The command changed this cycle";\n'
+                 '      discrete Integer since(start = 0, fixed = true) "Cycles since the command changed";\n'
+                 '      discrete Boolean reached(start = true, fixed = true) "The feedback agreed with the command since it changed";\n'
+                 '      discrete Integer away(start = 0, fixed = true) "Cycles the feedback has disagreed after it had agreed";\n')
+def mon_eqs(ctrl_changed, mismatch):
+    return """        changed = %s;
+        since = if changed then 0 else min(pre(since) + 1, 1000000000);
+        reached = if changed then not (%s) else pre(reached) or not (%s);
+        away = if reached and (%s) then min(pre(away) + 1, 1000000000) else 0;
+        MonDynErr = MonEn and (pre(MonDynErr) and not (ResetOp or ResetAut) or not reached and since >= integer(MonDynTi/Ts + 0.5));
+        MonStatErr = MonEn and (pre(MonStatErr) and not (ResetOp or ResetAut) or away > 0 and away >= integer(MonStatTi/Ts + 0.5));
+""" % (ctrl_changed, mismatch, mismatch, mismatch)
+def bin_vlv(mon):
+    cls = "MonBinVlv" if mon else "BinVlv"
+    err = " or (pre(MonStatErr) or pre(MonDynErr)) and MonSafePos" if mon else ""
+    mismatch = "Ctrl and (not OpenFbk or CloseFbk) or not Ctrl and (OpenFbk or not CloseFbk)"
+    desc = ("An on/off valve's operating and control side (%s, VDI/VDE/NAMUR 2658-3): Ctrl, open or closed, to the plant's valve drive. "
+            "In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut; both at once: its safe position). "
+            "Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position SafeOpen; Permit (Perm 0) keeps it from leaving it. "
+            "OpenFbk and CloseFbk from Ctrl, or from the plant's end position switches (OpenSensor, CloseSensor)%s. Run once a cycle Ts, as a PLC task runs it"
+            % (cls, "; their disagreement with Ctrl monitored (Feedback Monitoring): MonDynErr if they do not follow a command within MonDynTi, MonStatErr if they leave it unasked for MonStatTi, each until a reset" if mon else ""))
+    return block(cls, desc,
+        '      parameter Boolean SafeOpen = false "Its safe position (SafePos): open (true) or closed (false)";\n'
+        + '      parameter Boolean HasSafePos = true "It has a safe position (SafePosEn); false, a lock holds it where it is";\n'
+        + LOCK_PAR
+        + '      parameter Boolean OpenFbkFromCtrl = true "OpenFbk worked out from Ctrl (OpenFbkCalc); false, OpenSensor";\n'
+        + '      parameter Boolean CloseFbkFromCtrl = true "CloseFbk worked out from Ctrl (CloseFbkCalc); false, CloseSensor";\n'
+        + (MON_PAR_ACT if mon else "") + ACT_MODES + MTS
+        + rin("OpenAut", pin_l(40), "", "The PEA's logic: open (in Automatic)", boolean=True) + rin("CloseAut", pin_l(0), "", "The PEA's logic: close (in Automatic)", boolean=True)
+        + rin("ResetAut", pin_l(-40), "", "The PEA's logic: reset (Protect, a monitored error)", boolean=True) + LOCK_IN((-60, 0, 60))
+        + rout("Ctrl", pin_r(40), "", "1: open, 0: closed; to the valve's drive", boolean=True).replace("BooleanOutput Ctrl ", "BooleanOutput Ctrl(start = SafeOpen, fixed = true) ")
+        + rin("OpenSensor", pin_r(0), "", "The valve's open end position switch (without OpenFbkFromCtrl)", boolean=True)
+        + rin("CloseSensor", pin_r(-40), "", "The valve's closed end position switch (without CloseFbkFromCtrl)", boolean=True)
+        + '      input Boolean OpenOp = false, CloseOp = false "The operator\'s open and close (pulses, in Operator)";\n'
+        + ACT_MODE_INPUTS + OSLEVEL
+        + '      output Boolean SafePos = SafeOpen, SafePosEn = HasSafePos "Its safe position: open (1) or closed (0); whether it has one";\n'
+        + '      output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";\n'
+        + '      output Boolean OpenFbkCalc = OpenFbkFromCtrl, CloseFbkCalc = CloseFbkFromCtrl "Its feedbacks worked out from Ctrl (1) or sensed (0)";\n'
+        + '      output Boolean OpenFbk(start = SafeOpen, fixed = true), CloseFbk(start = not SafeOpen, fixed = true) "Open, closed";\n'
+        + LOCK_OUT + (MON_OUT_ACT if mon else "") + ACT_MODE_OUTPUTS,
+        "      when sample(0, Ts) then\n" + ACT_MODE_EQS + LOCK_EQS
+        + "        SafePosAct = not Interlock or not Protect%s;\n" % err
+        + """        Ctrl = if SafePosAct then (if SafePosEn then SafePos else pre(Ctrl))
+          elseif StateOffAct then pre(Ctrl)
+          elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (StateOpAct and CloseOp or StateAutAct and CloseAut) then SafePos
+          elseif (StateOpAct and OpenOp or StateAutAct and OpenAut) and (Permit or SafePos) then true
+          elseif (StateOpAct and CloseOp or StateAutAct and CloseAut) and (Permit or not SafePos) then false
+          else pre(Ctrl);
+        OpenFbk = if OpenFbkCalc then Ctrl else OpenSensor;
+        CloseFbk = if CloseFbkCalc then not Ctrl else CloseSensor;
+""" + (mon_eqs("Ctrl and not pre(Ctrl) or pre(Ctrl) and not Ctrl", mismatch) if mon else "") + "      end when;\n",
+        mtp_ic("MON BIN VLV" if mon else "BIN VLV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif OpenFbk then "Open" elseif CloseFbk then "Closed" else "Moving"'),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True)),
+        protected=MODE_STATE.split("\n")[0] + "\n" + (MON_STATE_ACT if mon else ""))
+def bin_drv(mon):
+    cls = "MonBinDrv" if mon else "BinDrv"
+    mismatch = "FwdFbk and not FwdCtrl or FwdCtrl and not FwdFbk or RevFbk and not RevCtrl or RevCtrl and not RevFbk"
+    desc = ("A drive's operating and control side, on and off and its direction (%s, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor. "
+            "In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was; "
+            "a direction not enabled (Forward, Reverse) is not taken. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); "
+            "Permit (Perm 0) keeps it from starting; Trip 0 (its motor protection) stops it. FwdFbk and RevFbk from the controls, or from the plant (FwdSensor, RevSensor)%s. Run once a cycle Ts, as a PLC task runs it"
+            % (cls, "; their disagreement with the controls monitored (Feedback Monitoring): MonDynErr if they do not follow a command within MonDynTi, MonStatErr if they leave it unasked for MonStatTi, each until a reset; an error stops it with MonSafePos" if mon else ""))
+    err = " or (pre(MonStatErr) or pre(MonDynErr)) and MonSafePos" if mon else ""
+    return block(cls, desc,
+        '      parameter Boolean SafeRunning = false "Its safe position (SafePos): running forward (true) or stopped (false)";\n'
+        + '      parameter Boolean Forward = true "It may run forward (FwdEn)";\n' + '      parameter Boolean Reverse = false "It may run in reverse (RevEn)";\n'
+        + LOCK_PAR
+        + '      parameter Boolean FwdFbkFromCtrl = true "FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor";\n'
+        + '      parameter Boolean RevFbkFromCtrl = true "RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor";\n'
+        + (MON_PAR_ACT if mon else "") + ACT_MODES + MTS
+        + rin("FwdAut", pin_l(45), "", "The PEA's logic: run forward (in Automatic)", boolean=True) + rin("RevAut", pin_l(15), "", "The PEA's logic: run in reverse (in Automatic)", boolean=True)
+        + rin("StopAut", pin_l(-15), "", "The PEA's logic: stop (in Automatic)", boolean=True) + rin("ResetAut", pin_l(-45), "", "The PEA's logic: reset (Protect, a monitored error)", boolean=True)
+        + LOCK_IN((-75, -25, 25))
+        + rin("Trip", pin_b(75), "", "Its motor protection: 1 no error, 0 tripped (stops it)", start="true", rot=90, boolean=True)
+        + rout("FwdCtrl", pin_r(45), "", "1: run forward; to the motor", boolean=True).replace("BooleanOutput FwdCtrl ", "BooleanOutput FwdCtrl(start = false, fixed = true) ")
+        + rout("RevCtrl", pin_r(15), "", "1: run in reverse; to the motor", boolean=True).replace("BooleanOutput RevCtrl ", "BooleanOutput RevCtrl(start = false, fixed = true) ")
+        + rin("FwdSensor", pin_r(-15), "", "The motor runs forward, as the plant reports it (without FwdFbkFromCtrl)", boolean=True)
+        + rin("RevSensor", pin_r(-45), "", "The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl)", boolean=True)
+        + '      input Boolean FwdOp = false, RevOp = false, StopOp = false "The operator\'s forward, reverse, stop (pulses, in Operator)";\n'
+        + ACT_MODE_INPUTS + OSLEVEL
+        + '      output Boolean SafePos = SafeRunning "Its safe position: running (1) or stopped (0)";\n'
+        + '      output Boolean SafePosAct(start = false, fixed = true) "A lock (or a monitored error) holds it in its safe position";\n'
+        + '      output Boolean FwdEn = Forward, RevEn = Reverse "Its directions enabled";\n'
+        + '      output Boolean FwdFbkCalc = FwdFbkFromCtrl, RevFbkCalc = RevFbkFromCtrl "Its feedbacks worked out from the controls (1) or sensed (0)";\n'
+        + '      output Boolean FwdFbk(start = false, fixed = true), RevFbk(start = false, fixed = true) "Running forward, in reverse";\n'
+        + LOCK_OUT + (MON_OUT_ACT if mon else "") + ACT_MODE_OUTPUTS,
+        "      when sample(0, Ts) then\n" + ACT_MODE_EQS + LOCK_EQS
+        + "        SafePosAct = not Interlock or not Protect%s;\n" % err
+        + """        run = if SafePosAct then (if SafePos%s then 1 else 0)
+          elseif not Trip then 0
+          elseif StateOffAct then pre(run)
+          elseif StateOpAct and StopOp or StateAutAct and StopAut then 0
+          elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn then pre(run)
+          elseif (StateOpAct and FwdOp or StateAutAct and FwdAut) and FwdEn and (Permit or pre(run) == 1) then 1
+          elseif (StateOpAct and RevOp or StateAutAct and RevAut) and RevEn and (Permit or pre(run) == -1) then -1
+          else pre(run);
+        FwdCtrl = run == 1;
+        RevCtrl = run == -1;
+        FwdFbk = if FwdFbkCalc then FwdCtrl else FwdSensor;
+        RevFbk = if RevFbkCalc then RevCtrl else RevSensor;
+""" % (" and not (pre(MonStatErr) or pre(MonDynErr))" if mon else "") + (mon_eqs("run <> pre(run)", mismatch) if mon else "") + "      end when;\n",
+        mtp_ic("MON BIN DRV" if mon else "BIN DRV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk then "Fwd" elseif RevFbk then "Rev" else "Stop"'),
+               text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr" if mon else ""), bad=True)),
+        protected=MODE_STATE.split("\n")[0] + "\n" + '      discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";\n' + (MON_STATE_ACT if mon else ""))
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
     serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
@@ -3113,6 +3253,7 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …). On its symbol the worst limit U is beyond as an alarm: alarm 2 High, warning 3 Medium, tolerance 4 Low (ISA-18.2's priorities)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO, "",
          alarm("{{64, -28}, {92, -54}}", [("VAHAct or VALAct", "High"), ("VWHAct or VWLAct", "Medium"), ("VTHAct or VTLAct", "Low")], "VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct")),
     BIN_MON,
+    bin_vlv(False), bin_vlv(True), bin_drv(False), bin_drv(True),
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])

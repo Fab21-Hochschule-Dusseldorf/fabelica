@@ -31,3 +31,21 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 **What you should see.** Filling is Starting at 0.5 s (StateCur 8), its TargetLevel 1.2 m and BatchInTank 7, in Execute from 1 s (64) and Completed at 121 s (131072), the level at 1.2 m. fillStep is left: Filling is reset (Resetting at 121.5 s, Idle at 122 s), and Draining starts at 121.5 s, the cycle after, in Execute from 122 s until it is Completed at 286.5 s, the level at 0.2 m. End is active from 287 s on, Draining Idle at 287.5 s; the level comes to rest at 0.19 m.
 
 [Download DosingRecipe.mo](DosingRecipe.mo){ download="DosingRecipe.mo" }
+
+## Valves, a pump and an agitator as active elements {#stirredtankpea}
+
+![The StirredTankPEA diagram: at the top the feed, V201 with its drive, the tank with its agitator and the agitator's motor, LT201 and LS201 with notHigh and notLow; the pump with its motor and V202 with its drive to the outlet; below them the active elements XV201, M201, P201 and XV202, and notRun between P201 and XV202](../img/examples/StirredTankPEA.png)
+
+**The plant.** A tank of 2 m³ and 2 m high (1 m² across) is fed from 3 bar through the on/off valve V201 (Kvs 30, at 1.8 m) and drained at its bottom by a pump through V202 to the ambient 1 bar; an agitator stirs it. Each valve has a drive with end switches, the pump and the agitator a motor. LT201 measures the level, 0.2 m at the start; LS201 switches above 1.6 m and below 0.3 m. From 480 s V201's drive needs 30 s to open instead of 10: its spindle sticks.
+
+**What it shows.** The active elements of VDI/VDE/NAMUR 2658-3 (2020-09), each in front of the plant's drive as its operating and control side, here in Automatic: the PEA's logic commands them (OpenAut, FwdAut …, scripted in their inputs), in Operator the POL would (OpenOp, FwdOp …).
+- **XV201**, a MonBinVlv: its Interlock is the level not high, so a high level closes it, its safe position, and it may open again once the level is down. Its end switches give OpenFbk and CloseFbk, monitored: open within 15 s of the command (MonDynTi) and no change unasked (MonStatTi).
+- **M201**, a BinDrv on the agitator: its Permit is the level not low. It does not start before the level is up; once running, a low level does not stop it (a Permit only keeps an element from switching on).
+- **P201**, a MonBinDrv on the pump: its Protect is the level not low, dry running. A Protect is latched: the pump stays stopped until a reset (ResetAut, ResetOp) once the level is up again. Its motor's running signal is its feedback, monitored.
+- **XV202**, a BinVlv: open while P201 is commanded to run (notRun closes it).
+
+**Try it.** Run it in Simulate and plot lt201.PV, XV201.Ctrl, XV201.SafePosAct, XV201.MonDynErr, P201.FwdCtrl and P201.Protect. Remove P201's ResetAut: its Protect, latched by the low level at the start, keeps the pump from ever running. Set XV201's ModeAtStart to `Fabelica.Automation.MTP.Types.Operator`: the PEA's OpenAut is not heard, XV201 stays closed until the POL opens it (OpenOp).
+
+**What you should see.** XV201 opens at 10.5 s, its open switch at 20.5 s. P201's Protect is latched from the start (the level 0.2 m); M201 waits for its Permit and starts at 28.5 s, the level at 0.35 m. The level is high at 134.5 s: XV201 is in its safe position, closed (SafePosAct), the level at rest at 1.66 m. P201 is reset at 190.5 s and runs from 200.5 s (its feedback at 201.5 s), XV202 open; the level is down from high at 222 s, XV201's Interlock gone, but the logic now asks it to stay closed. At 413.5 s the level is low: P201's Protect stops it and XV202 closes, while M201 runs on. At 500.5 s the logic opens XV201 again; with its sticking spindle it is not open at 515.5 s: MonDynErr, and it closes into its safe position at 516 s and stays there, the level at 0.35 m. M201 stops at 550.5 s.
+
+[Download StirredTankPEA.mo](StirredTankPEA.mo){ download="StirredTankPEA.mo" }

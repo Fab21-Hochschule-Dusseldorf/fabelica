@@ -56,8 +56,8 @@ Sheet 4 has the POL send a command only once `CommandEn` enables it, and has the
 - Virtual: Recipol runs a recipe on DosingPEA, fill to a level and then drain (`scripts/mtp-e2e.py`).
 - Real: the same recipe on a soft PLC that runs DosingPEA's logic, the plant simulated in fabelica.
 
-What is not checked yet: the MTP imported into a process control system besides Recipol. Sheet 3 follows its draft of 2019.
+What is not checked yet: the MTP imported into a process control system besides Recipol. Sheet 3's indicators follow its draft of 2019, its valves and drives its edition of 2020-09.
 
 ## What is not there yet
 
-The active elements of sheet 3 (valves, drives, the PID controller, the interlock views), the operator's pictures (HMI) in the MTP, and events and alarms beyond what AnaMon and BinMon report.
+Of the active elements of sheet 3 the on/off valves and drives are there (BinVlv, BinDrv and their Mon variants, after its edition of 2020-09; the example [StirredTankPEA](../examples/pea.md#stirredtankpea)); the analog valves and drives, the PID controller and the interlock views are not yet, nor the operator's pictures (HMI) in the MTP, nor events and alarms beyond what AnaMon and BinMon report.

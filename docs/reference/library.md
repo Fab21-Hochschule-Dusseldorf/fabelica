@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -127,7 +127,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 39 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 40 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -145,7 +145,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 35 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 36 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -410,7 +410,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 22 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 23 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -637,7 +637,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Pumps.Pump`: Pump: pressure rise quadratic in the mass flow, through ShutoffPressure and NominalPressure at NominalMassFlow, scaled by the speed squared; against the flow a check valve (Kv0).
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 9 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), [Room heating by a heating curve](../examples/heat-losses-and-buildings.md#roomheating), [Hybrid heating of a house](../examples/heat-losses-and-buildings.md#hybridheating), 10 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.Pump`): Pump curve: pressure rise over mass flow at Speed 100, 75, 50 %.
 
@@ -819,7 +819,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 25 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 26 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -961,7 +961,7 @@ See the examples [Two-point control with dead time](../examples/heat-and-tempera
 
 `Fabelica.Process.Vessels.Agitator`: Agitator of a tank: turns as its Speed (%%) says, shown; mixing is ideal in the tank anyway.
 
-See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semibatchreactor), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
 
 **Connectors**
 
@@ -1012,7 +1012,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 21 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 22 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2032,7 +2032,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Drives.ValveDrive`: Valve drive with one command: Open 1 opens it within TOpen, 0 closes it within TClose.
 
-See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
 
 Preview (`Fabelica.Previews.ValveDrive`): A valve drive: open at 1 s, close at 12 s; 5 s to open, 8 s to close.
 
@@ -2151,7 +2151,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Automation.Drives.PumpDrive`: Pump drive: Run 1 runs it up within TUp, 0 down within TDown; Dir backwards, Speed 0 at the low speed LowSpeed; IsRunning at the speed chosen.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 3 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a sequence with branches](../examples/sequences-and-interlocks.md#batchbranches), [Batch with a superstate and an emergency stop](../examples/sequences-and-interlocks.md#batchabort), 4 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.PumpDrive`): A pump drive: run at 1 s, low speed (40 %) at 7 s, stop at 12 s.
 
@@ -2489,7 +2489,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
 
-See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
 
 Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5).
 
@@ -3707,7 +3707,6 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### DIntView
@@ -3737,7 +3736,6 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `V` | Integer |  | The value |
 | `VSclMin` | Integer |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### BinView
@@ -3757,7 +3755,6 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `V` | Boolean |  | The value |
-| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaMon
@@ -3853,6 +3850,250 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `VFlutAct` | Boolean |  | U flutters |
 | `WQC` | Integer |  | Worst quality code: good |
 
+### BinVlv
+
+`Fabelica.Automation.MTP.BinVlv`: An on/off valve's operating and control side (BinVlv, VDI/VDE/NAMUR 2658-3): Ctrl, open or closed, to the plant's valve drive. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut; both at once: its safe position). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position SafeOpen; Permit (Perm 0) keeps it from leaving it. OpenFbk and CloseFbk from Ctrl, or from the plant's end position switches (OpenSensor, CloseSensor). Run once a cycle Ts, as a PLC task runs it.
+
+See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `OpenAut` | Boolean input |  |  | The PEA's logic: open (in Automatic) |
+| `CloseAut` | Boolean input |  |  | The PEA's logic: close (in Automatic) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Ctrl` | Boolean output |  |  | 1: open, 0: closed; to the valve's drive |
+| `OpenSensor` | Boolean input |  |  | The valve's open end position switch (without OpenFbkFromCtrl) |
+| `CloseSensor` | Boolean input |  |  | The valve's closed end position switch (without CloseFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeOpen` | Boolean | `false` |  | Its safe position (SafePos): open (true) or closed (false) |
+| `HasSafePos` | Boolean | `true` |  | It has a safe position (SafePosEn); false, a lock holds it where it is |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `OpenFbkFromCtrl` | Boolean | `true` |  | OpenFbk worked out from Ctrl (OpenFbkCalc); false, OpenSensor |
+| `CloseFbkFromCtrl` | Boolean | `true` |  | CloseFbk worked out from Ctrl (CloseFbkCalc); false, CloseSensor |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `OpenOp` | Boolean |  | The operator's open and close (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: open (1) or closed (0); whether it has one |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `OpenFbkCalc` | Boolean |  | Its feedbacks worked out from Ctrl (1) or sensed (0) |
+| `OpenFbk` | Boolean |  | Open, closed |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### MonBinVlv
+
+`Fabelica.Automation.MTP.MonBinVlv`: An on/off valve's operating and control side (MonBinVlv, VDI/VDE/NAMUR 2658-3): Ctrl, open or closed, to the plant's valve drive. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut; both at once: its safe position). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position SafeOpen; Permit (Perm 0) keeps it from leaving it. OpenFbk and CloseFbk from Ctrl, or from the plant's end position switches (OpenSensor, CloseSensor); their disagreement with Ctrl monitored (Feedback Monitoring): MonDynErr if they do not follow a command within MonDynTi, MonStatErr if they leave it unasked for MonStatTi, each until a reset. Run once a cycle Ts, as a PLC task runs it.
+
+See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `OpenAut` | Boolean input |  |  | The PEA's logic: open (in Automatic) |
+| `CloseAut` | Boolean input |  |  | The PEA's logic: close (in Automatic) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Ctrl` | Boolean output |  |  | 1: open, 0: closed; to the valve's drive |
+| `OpenSensor` | Boolean input |  |  | The valve's open end position switch (without OpenFbkFromCtrl) |
+| `CloseSensor` | Boolean input |  |  | The valve's closed end position switch (without CloseFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeOpen` | Boolean | `false` |  | Its safe position (SafePos): open (true) or closed (false) |
+| `HasSafePos` | Boolean | `true` |  | It has a safe position (SafePosEn); false, a lock holds it where it is |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `OpenFbkFromCtrl` | Boolean | `true` |  | OpenFbk worked out from Ctrl (OpenFbkCalc); false, OpenSensor |
+| `CloseFbkFromCtrl` | Boolean | `true` |  | CloseFbk worked out from Ctrl (CloseFbkCalc); false, CloseSensor |
+| `Monitor` | Boolean | `true` |  | MonEn at the start: its feedback monitored (the POL may switch it) |
+| `MonitorSafePos` | Boolean | `true` |  | A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds |
+| `StaticTime` | Real | `5` | s | MonStatTi: how long the feedback may leave what it was commanded to unasked |
+| `DynamicTime` | Real | `10` | s | MonDynTi: how long the feedback may take to follow a command |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `OpenOp` | Boolean |  | The operator's open and close (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: open (1) or closed (0); whether it has one |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `OpenFbkCalc` | Boolean |  | Its feedbacks worked out from Ctrl (1) or sensed (0) |
+| `OpenFbk` | Boolean |  | Open, closed |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `MonEn` | Boolean |  | Its feedback monitored (the POL may switch it) |
+| `MonSafePos` | Boolean |  | A monitored error puts it into its safe position |
+| `MonStatTi` | Real |  | Its monitoring times, in s |
+| `MonStatErr` | Boolean |  | Static error: the feedback left what it was commanded to, unasked, for MonStatTi |
+| `MonDynErr` | Boolean |  | Dynamic error: the feedback did not follow a command within MonDynTi |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### BinDrv
+
+`Fabelica.Automation.MTP.BinDrv`: A drive's operating and control side, on and off and its direction (BinDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor. In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was; a direction not enabled (Forward, Reverse) is not taken. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 (its motor protection) stops it. FwdFbk and RevFbk from the controls, or from the plant (FwdSensor, RevSensor). Run once a cycle Ts, as a PLC task runs it.
+
+See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `FwdAut` | Boolean input |  |  | The PEA's logic: run forward (in Automatic) |
+| `RevAut` | Boolean input |  |  | The PEA's logic: run in reverse (in Automatic) |
+| `StopAut` | Boolean input |  |  | The PEA's logic: stop (in Automatic) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Trip` | Boolean input |  | `true` | Its motor protection: 1 no error, 0 tripped (stops it) |
+| `FwdCtrl` | Boolean output |  |  | 1: run forward; to the motor |
+| `RevCtrl` | Boolean output |  |  | 1: run in reverse; to the motor |
+| `FwdSensor` | Boolean input |  |  | The motor runs forward, as the plant reports it (without FwdFbkFromCtrl) |
+| `RevSensor` | Boolean input |  |  | The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeRunning` | Boolean | `false` |  | Its safe position (SafePos): running forward (true) or stopped (false) |
+| `Forward` | Boolean | `true` |  | It may run forward (FwdEn) |
+| `Reverse` | Boolean | `false` |  | It may run in reverse (RevEn) |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `FwdFbkFromCtrl` | Boolean | `true` |  | FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor |
+| `RevFbkFromCtrl` | Boolean | `true` |  | RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FwdOp` | Boolean |  | The operator's forward, reverse, stop (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: running (1) or stopped (0) |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `FwdEn` | Boolean |  | Its directions enabled |
+| `FwdFbkCalc` | Boolean |  | Its feedbacks worked out from the controls (1) or sensed (0) |
+| `FwdFbk` | Boolean |  | Running forward, in reverse |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### MonBinDrv
+
+`Fabelica.Automation.MTP.MonBinDrv`: A drive's operating and control side, on and off and its direction (MonBinDrv, VDI/VDE/NAMUR 2658-3): FwdCtrl and RevCtrl to the plant's motor. In Operator the POL starts and stops it (FwdOp, RevOp, StopOp), in Automatic the PEA's logic (FwdAut, RevAut, StopAut); Stop before Fwd and Rev, Fwd and Rev at once leave it as it was; a direction not enabled (Forward, Reverse) is not taken. Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeRunning: forward, else stopped); Permit (Perm 0) keeps it from starting; Trip 0 (its motor protection) stops it. FwdFbk and RevFbk from the controls, or from the plant (FwdSensor, RevSensor); their disagreement with the controls monitored (Feedback Monitoring): MonDynErr if they do not follow a command within MonDynTi, MonStatErr if they leave it unasked for MonStatTi, each until a reset; an error stops it with MonSafePos. Run once a cycle Ts, as a PLC task runs it.
+
+See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `FwdAut` | Boolean input |  |  | The PEA's logic: run forward (in Automatic) |
+| `RevAut` | Boolean input |  |  | The PEA's logic: run in reverse (in Automatic) |
+| `StopAut` | Boolean input |  |  | The PEA's logic: stop (in Automatic) |
+| `ResetAut` | Boolean input |  |  | The PEA's logic: reset (Protect, a monitored error) |
+| `Perm` | Boolean input |  | `true` | 1: switching on permitted (Permit) |
+| `Intl` | Boolean input |  | `true` | 1: no interlock (0: its safe position) |
+| `Prot` | Boolean input |  | `true` | 1: no protective trip (0: its safe position, latched until a reset) |
+| `Trip` | Boolean input |  | `true` | Its motor protection: 1 no error, 0 tripped (stops it) |
+| `FwdCtrl` | Boolean output |  |  | 1: run forward; to the motor |
+| `RevCtrl` | Boolean output |  |  | 1: run in reverse; to the motor |
+| `FwdSensor` | Boolean input |  |  | The motor runs forward, as the plant reports it (without FwdFbkFromCtrl) |
+| `RevSensor` | Boolean input |  |  | The motor runs in reverse, as the plant reports it (without RevFbkFromCtrl) |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `SafeRunning` | Boolean | `false` |  | Its safe position (SafePos): running forward (true) or stopped (false) |
+| `Forward` | Boolean | `true` |  | It may run forward (FwdEn) |
+| `Reverse` | Boolean | `false` |  | It may run in reverse (RevEn) |
+| `WithPermit` | Boolean | `false` |  | Its Permit lock enabled (PermEn): Perm 0 keeps it from switching on |
+| `WithInterlock` | Boolean | `false` |  | Its Interlock enabled (IntlEn): Intl 0 puts it into its safe position |
+| `WithProtect` | Boolean | `false` |  | Its Protect lock enabled (ProtEn): Prot 0 puts it into its safe position until a reset |
+| `FwdFbkFromCtrl` | Boolean | `true` |  | FwdFbk worked out from FwdCtrl (FwdFbkCalc); false, FwdSensor |
+| `RevFbkFromCtrl` | Boolean | `true` |  | RevFbk worked out from RevCtrl (RevFbkCalc); false, RevSensor |
+| `Monitor` | Boolean | `true` |  | MonEn at the start: its feedback monitored (the POL may switch it) |
+| `MonitorSafePos` | Boolean | `true` |  | A monitored error puts it into its safe position (MonSafePos; a drive: stopped); false, it holds |
+| `StaticTime` | Real | `5` | s | MonStatTi: how long the feedback may leave what it was commanded to unasked |
+| `DynamicTime` | Real | `10` | s | MonDynTi: how long the feedback may take to follow a command |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FwdOp` | Boolean |  | The operator's forward, reverse, stop (pulses, in Operator) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `SafePos` | Boolean |  | Its safe position: running (1) or stopped (0) |
+| `SafePosAct` | Boolean |  | A lock (or a monitored error) holds it in its safe position |
+| `FwdEn` | Boolean |  | Its directions enabled |
+| `FwdFbkCalc` | Boolean |  | Its feedbacks worked out from the controls (1) or sensed (0) |
+| `FwdFbk` | Boolean |  | Running forward, in reverse |
+| `PermEn` | Boolean |  | Its locks enabled |
+| `Permit` | Boolean |  | 1: the lock lets it (Protect: until a reset) |
+| `ResetOp` | Boolean |  | The operator's reset (a pulse): Protect, once Prot is 1 again, and a monitored error |
+| `MonEn` | Boolean |  | Its feedback monitored (the POL may switch it) |
+| `MonSafePos` | Boolean |  | A monitored error puts it into its safe position |
+| `MonStatTi` | Real |  | Its monitoring times, in s |
+| `MonStatErr` | Boolean |  | Static error: the feedback left what it was commanded to, unasked, for MonStatTi |
+| `MonDynErr` | Boolean |  | Dynamic error: the feedback did not follow a command within MonDynTi |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
 ### AnaProcessValueOut
 
 `Fabelica.Automation.MTP.AnaProcessValueOut`: A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters.
@@ -3881,7 +4122,6 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ### AnaReportValue
@@ -3912,7 +4152,6 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `V` | Real |  | The value |
 | `VSclMin` | Real |  | Its scale |
 | `VUnit` | Integer |  | Its unit's MTP code |
-| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
 | `WQC` | Integer |  | Worst quality code: good |
 
 ## Handling

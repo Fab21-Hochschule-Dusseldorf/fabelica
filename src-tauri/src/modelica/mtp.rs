@@ -98,18 +98,46 @@ macro_rules! serv_param {
 const ANA_LIMITS: [Attr; 5] = [a("VMin", "REAL", Read), a("VMax", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read)];
 const DINT_LIMITS: [Attr; 5] = [a("VMin", "DINT", Read), a("VMax", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read)];
 const NO_LIMITS: [Attr; 0] = [];
-/// A view's (sheet 3: its value, scale, unit, and the standard functions OSLevel and WQC).
-const ANA_VIEW: &[Attr] = &[a("V", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)];
-/// AnaMon's limits (sheet 3, table 25): each enabled by the PEA, set by the POL, active while V is beyond it.
+/// A view's (sheet 3, 2020-09, table 24: its value, scale and unit; WQC, table 23). OSLevel the monitors only.
+const ANA_VIEW: &[Attr] = &[a("V", "REAL", Read), a("VSclMin", "REAL", Read), a("VSclMax", "REAL", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)];
+const OS_LEVEL: [Attr; 1] = [a("OSLevel", "BYTE", Held)];
+/// AnaMon's limits (sheet 3, 2020-09, table 25): each enabled by the PEA, set by the POL, active while V is beyond it.
 macro_rules! limit {
     ($l:literal) => {
         [a(concat!("V", $l, "En"), "BOOL", Read), w(concat!("V", $l, "Lim"), "REAL", concat!($l, "Lim")), a(concat!("V", $l, "Act"), "BOOL", Read)]
     };
 }
-const ANA_MON: &[Attr] = cat!(ANA_VIEW, limit!("AH"), limit!("WH"), limit!("TH"), limit!("TL"), limit!("WL"), limit!("AL"));
-const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)];
-/// BinMon's flutter monitoring (table 35).
-const BIN_MON: &[Attr] = cat!(BIN_VIEW, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
+const ANA_MON: &[Attr] = cat!(ANA_VIEW, OS_LEVEL, limit!("AH"), limit!("WH"), limit!("TH"), limit!("TL"), limit!("WL"), limit!("AL"));
+const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)];
+/// BinMon's flutter monitoring (2020-09, table 29).
+const BIN_MON: &[Attr] = cat!(BIN_VIEW, OS_LEVEL, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
+/// An active element's operation mode (sheet 3, 2020-09, table 15: no source mode), as a service's without Src*.
+const STATE_MODES: [Attr; 10] = [
+    a("StateOffOp", "BOOL", Pulse), a("StateOpOp", "BOOL", Pulse), a("StateAutOp", "BOOL", Pulse), a("StateOffAct", "BOOL", Read), a("StateOpAct", "BOOL", Read), a("StateAutAct", "BOOL", Read),
+    a("StateChannel", "BOOL", Read), a("StateOffAut", "BOOL", Read), a("StateOpAut", "BOOL", Read), a("StateAutAut", "BOOL", Read),
+];
+/// Its locks and reset (tables 17 and 19), and what every active element has (table 38).
+const LOCKS: [Attr; 10] = [
+    a("PermEn", "BOOL", Read), a("Permit", "BOOL", Read), a("IntlEn", "BOOL", Read), a("Interlock", "BOOL", Read), a("ProtEn", "BOOL", Read), a("Protect", "BOOL", Read),
+    a("ResetOp", "BOOL", Pulse), a("ResetAut", "BOOL", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read),
+];
+/// Feedback Monitoring (table 18): MonEn the POL switches, its start the block's Monitor.
+const MON: [Attr; 6] = [w("MonEn", "BOOL", "Monitor"), a("MonSafePos", "BOOL", Read), a("MonStatErr", "BOOL", Read), a("MonDynErr", "BOOL", Read), a("MonStatTi", "REAL", Read), a("MonDynTi", "REAL", Read)];
+/// BinVlv (table 40).
+const BIN_VLV: &[Attr] = cat!(
+    STATE_MODES,
+    [a("SafePos", "BOOL", Read), a("SafePosEn", "BOOL", Read), a("SafePosAct", "BOOL", Read), a("OpenOp", "BOOL", Pulse), a("CloseOp", "BOOL", Pulse), a("OpenAut", "BOOL", Read), a("CloseAut", "BOOL", Read),
+     a("Ctrl", "BOOL", Read), a("OpenFbkCalc", "BOOL", Read), a("OpenFbk", "BOOL", Read), a("CloseFbkCalc", "BOOL", Read), a("CloseFbk", "BOOL", Read)],
+    LOCKS,
+);
+/// BinDrv (table 44).
+const BIN_DRV: &[Attr] = cat!(
+    STATE_MODES,
+    [a("SafePos", "BOOL", Read), a("SafePosAct", "BOOL", Read), a("FwdEn", "BOOL", Read), a("RevEn", "BOOL", Read), a("StopOp", "BOOL", Pulse), a("FwdOp", "BOOL", Pulse), a("RevOp", "BOOL", Pulse),
+     a("StopAut", "BOOL", Read), a("FwdAut", "BOOL", Read), a("RevAut", "BOOL", Read), a("FwdCtrl", "BOOL", Read), a("RevCtrl", "BOOL", Read), a("RevFbkCalc", "BOOL", Read), a("RevFbk", "BOOL", Read),
+     a("FwdFbkCalc", "BOOL", Read), a("FwdFbk", "BOOL", Read), a("Trip", "BOOL", Read)],
+    LOCKS,
+);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -120,10 +148,14 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS), ts: true },
     Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS), ts: true },
     Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
-    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)], ts: false },
+    Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)], ts: false },
     Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: BIN_VIEW, ts: false },
     Block { class: "AnaMon", suc: "IndicatorElement/AnaView/AnaMon", attrs: ANA_MON, ts: false },
     Block { class: "BinMon", suc: "IndicatorElement/BinView/BinMon", attrs: BIN_MON, ts: true },
+    Block { class: "BinVlv", suc: "ActiveElement/BinVlv", attrs: BIN_VLV, ts: true },
+    Block { class: "MonBinVlv", suc: "ActiveElement/BinVlv/MonBinVlv", attrs: cat!(BIN_VLV, MON), ts: true },
+    Block { class: "BinDrv", suc: "ActiveElement/BinDrv", attrs: BIN_DRV, ts: true },
+    Block { class: "MonBinDrv", suc: "ActiveElement/BinDrv/MonBinDrv", attrs: cat!(BIN_DRV, MON), ts: true },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];
