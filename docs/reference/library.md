@@ -3502,7 +3502,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 ### Procedure
 
-`Fabelica.Automation.MTP.Procedure`: A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (open: the POL calls it).
+`Fabelica.Automation.MTP.Procedure`: A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (NumberOfCalls of them; 0, the POL calls it).
 
 See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
@@ -3511,7 +3511,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
 | `Service` | `ProcedureSocket` |  | To its service's Procedures[i], i its ProcedureID |
-| `Call[NumberOfCalls]` | `CallSocket` |  | From the recipe's steps that call it (ServiceSteps); open, the POL calls it |
+| `Call[NumberOfCalls]` | `CallSocket` |  | From the recipe's steps that call it (ServiceSteps), each connected: NumberOfCalls of them |
 | `Parameters` | `ParameterPort` |  | To its procedure parameters, process values and report values |
 | `Done` | Boolean input |  | Its logic is through (a self-completing procedure) |
 | `Execute` | Boolean output |  | It runs |
@@ -3523,7 +3523,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 |---|---|---|---|---|
 | `SelfCompleting` | Boolean | `true` |  | It ends by itself, by Done; else it runs until Complete or Stop (continuous) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
-| `NumberOfCalls` | Integer | `1` |  | Recipe steps that call it (ServiceSteps): Call[1..n]; open, the POL calls it |
+| `NumberOfCalls` | Integer | `0` |  | Recipe steps that call it (ServiceSteps), connected to Call[1..n]; 0, the POL calls it |
 
 **Variables**
 

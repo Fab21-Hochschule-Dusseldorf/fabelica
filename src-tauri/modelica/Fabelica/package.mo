@@ -5494,12 +5494,12 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "SERVICE", textColor = {63, 63, 70}), Text(extent = {{-94, 22}, {94, -8}}, textString = DynamicSelect("", if StateCur == 4 then "Stopped" elseif StateCur == 8 then "Starting" elseif StateCur == 16 then "Idle" elseif StateCur == 32 then "Paused" elseif StateCur == 64 then "Execute" elseif StateCur == 128 then "Stopping" elseif StateCur == 256 then "Aborting" elseif StateCur == 512 then "Aborted" elseif StateCur == 1024 then "Holding" elseif StateCur == 2048 then "Held" elseif StateCur == 4096 then "Unholding" elseif StateCur == 8192 then "Pausing" elseif StateCur == 16384 then "Resuming" elseif StateCur == 32768 then "Resetting" elseif StateCur == 65536 then "Completing" elseif StateCur == 131072 then "Completed" else ""), textColor = {71, 92, 167}), Text(extent = {{-94, -14}, {94, -44}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then (if SrcExtAct then "Aut Ext" else "Aut Int") else "Op"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end Service;
 
-      model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (open: the POL calls it)"
+      model Procedure "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe's ServiceStep that calls it to Call[i] (NumberOfCalls of them; 0, the POL calls it)"
         parameter Boolean SelfCompleting = true "It ends by itself, by Done; else it runs until Complete or Stop (continuous)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
-        parameter Integer NumberOfCalls = 1 "Recipe steps that call it (ServiceSteps): Call[1..n]; open, the POL calls it" annotation(Evaluate = true);
+        parameter Integer NumberOfCalls = 0 "Recipe steps that call it (ServiceSteps), connected to Call[1..n]; 0, the POL calls it" annotation(Evaluate = true);
         ProcedureSocket Service "To its service's Procedures[i], i its ProcedureID" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
-        CallSocket Call[NumberOfCalls] "From the recipe's steps that call it (ServiceSteps); open, the POL calls it" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
+        CallSocket Call[NumberOfCalls] "From the recipe's steps that call it (ServiceSteps), each connected: NumberOfCalls of them" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
         ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         Interfaces.BooleanInput Done "Its logic is through (a self-completing procedure)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         Interfaces.BooleanOutput Execute(start = false, fixed = true) "It runs" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
@@ -5512,15 +5512,23 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         Service.Done = Done;
         Service.SelfCompleting = SelfCompleting;
-        // (Call read in the cycle only: a Call left open is false there, as the POL's procedure)
+        // (Call read in the cycle only; none, the POL's procedure. An empty Call's fields only in a
+        // structural branch: rumoca does not flatten them; a Call left open has no equation in Modelica)
         Service.Recipe = present;
         Service.Request = request;
         for i in 1:NumberOfCalls loop
           Call[i].State = Service.State;
         end for;
+        if NumberOfCalls > 0 then
+          when sample(0, Ts) then
+            present = Internal.anyOf(Call.Present);
+            request = Internal.anyOf(Call.Request);
+          end when;
+        else
+          present = false;
+          request = false;
+        end if;
         when sample(0, Ts) then
-          present = Internal.anyOf(Call.Present);
-          request = Internal.anyOf(Call.Request);
           Execute = Service.Selected and Service.State == Types.Execute;
           Starting = Service.Selected and Service.State == Types.Starting;
           CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;

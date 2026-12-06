@@ -70,7 +70,7 @@ Without a window, for a POL's tests: `fabelica --mo-serve DosingPEA.mo --port 48
 A recipe, the steps a POL runs (fill to a level, then drain), is drawn in the PEA's diagram and simulated with it: a sequence of the [Sequence](../reference/library.md#automationsequence) package ([Build interlocks and sequences](interlocks-and-sequences.md#a-sequence-with-branches)) whose steps call the procedures. The example [DosingRecipe](../examples/pea.md#dosingrecipe) is one.
 
 1. **Its steps.** An InitialStep to begin with (nIn = 0), a **ServiceStep** for each procedure it calls, a step with nOut = 0 at its end, transitions between them.
-2. **Each ServiceStep to its procedure.** Connect its **Service** (at its top) to the procedure's **Call[1]** (at its bottom); a procedure that two steps call gets `NumberOfCalls = 2`, a step at each Call[i].
+2. **Each ServiceStep to its procedure.** Set the procedure's `NumberOfCalls` to the steps that call it, 1 for one (0, its default, has no Call: the POL calls it), and connect each step's **Service** (at its top) to one of its **Call[i]** (at its bottom).
 3. **Its values.** In the ServiceStep's properties, **Values**: its procedure's parameters by their names, `TargetLevel = 1.2, Batch = 7`; its service's configuration parameters too (`DrainLevel = 0.3`). A number, a whole number for a DIntServParam, true or false for a BinServParam. A name that is none of them: the run says so.
 4. **Its transitions.** After a ServiceStep, `fillStep.Done`: its service has completed its procedure. The first transition, `true`.
 

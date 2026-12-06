@@ -215,7 +215,11 @@ def check(binary, path, corpus, work, a):
         return dict(out, outcome="FABELICA", said=err)
     ours = {n: [math.nan if x is None else x for x in v] for n, v in run["values"].items()}
     out.update(compare(times, ours, theirs, series, set(own)))
-    out.update(compared=len(common), own=len([n for n in own if n in theirs]), missing=[n for n in own if n not in theirs], seconds=round(time.time() - t0, 1))
+    # (a signal OpenModelica makes a parameter, an output bound to one, `StateChannel = ModeByLogic`, is not in
+    # its result, which holds what varies: told apart, constant all along in fabelica's run, not a difference)
+    gone = [n for n in own if n not in theirs]
+    constant = [n for n in gone if len(set(ref["values"][n])) == 1]
+    out.update(compared=len(common), own=len([n for n in own if n in theirs]), missing=[n for n in gone if n not in constant], constant=constant, seconds=round(time.time() - t0, 1))
     out["outcome"] = "DIFFERS" if out["signals"] or out["missing"] else "INSIDE" if out["inside"] else "ok"
     return out
 
@@ -226,7 +230,7 @@ def line(r):
         return f"{r['outcome']:10} {r['model']}: " + " | ".join(l.strip() for l in r["said"].splitlines() if l.strip())[:400]
     tell = lambda f: f"{f['name']} {f['fabelica']:.6g} / {f['openmodelica']:.6g} at {f['at']:g} s ({f['parts'] or math.inf:.2g} of its scale, {f['samples']} samples from {f['from']:g} s" + (f", a shift of {f['shift']:g} s" if f.get("shift") is not None else "") + ")"
     worst = max([d for d in r["distances"].values() if d is not None] or [0.0])
-    head = f"{r['outcome']:10} {r['model']}: {r['own']} signals, {r['compared'] - r['own']} inner variables, the most {worst:.2g} of its scale"
+    head = f"{r['outcome']:10} {r['model']}: {r['own']} signals, {r['compared'] - r['own']} inner variables, the most {worst:.2g} of its scale" + (f"; {len(r['constant'])} constant signals parameters there" if r.get("constant") else "")
     parts = [f"{n}: not in OpenModelica's result" for n in r["missing"]] + [tell(f) for f in r["signals"][:4]]
     if r["inside"]:
         parts.append(f"{len(r['inside'])} inner variables differ, the worst: " + tell(r["inside"][0]))

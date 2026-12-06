@@ -3068,11 +3068,11 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
     + '      Boolean recipe = Internal.anyOf(Procedures.Recipe) "A recipe\'s steps call its procedures, in the POL\'s place";\n'
     + '      Boolean finished = sum(if Procedures[i].Done and Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its self-completing procedure is through";\n'
     + '      Boolean continuous = sum(if not Procedures[i].SelfCompleting and ProcedureCur == i then 1 else 0 for i in 1:NumberOfProcedures) > 0 "Its procedure is continuous: Complete ends it";\n')
-PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe\'s ServiceStep that calls it to Call[i] (open: the POL calls it)",
+PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): its instance name the procedure's, connected to the service's Procedures[i] (i its ProcedureID). Execute while it runs, Starting for the cycle it starts (its logic resets); Done from its logic ends it if it is self-completing, else Complete does. Its procedure parameters, process values and report values connect to Parameters; a recipe\'s ServiceStep that calls it to Call[i] (NumberOfCalls of them; 0, the POL calls it)",
     '      parameter Boolean SelfCompleting = true "It ends by itself, by Done; else it runs until Complete or Stop (continuous)";\n' + MTS
-    + '      parameter Integer NumberOfCalls = 1 "Recipe steps that call it (ServiceSteps): Call[1..n]; open, the POL calls it" annotation(Evaluate = true);\n'
+    + '      parameter Integer NumberOfCalls = 0 "Recipe steps that call it (ServiceSteps), connected to Call[1..n]; 0, the POL calls it" annotation(Evaluate = true);\n'
     + '      ProcedureSocket Service "To its service\'s Procedures[i], i its ProcedureID" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));\n'
-    + '      CallSocket Call[NumberOfCalls] "From the recipe\'s steps that call it (ServiceSteps); open, the POL calls it" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));\n'
+    + '      CallSocket Call[NumberOfCalls] "From the recipe\'s steps that call it (ServiceSteps), each connected: NumberOfCalls of them" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));\n'
     + '      ParameterPort Parameters "To its procedure parameters, process values and report values" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
     + rin("Done", pin_l(0), "", "Its logic is through (a self-completing procedure)", boolean=True)
     + rout("Execute", pin_r(40), "", "It runs", boolean=True).replace("Execute ", "Execute(start = false, fixed = true) ")
@@ -3081,15 +3081,23 @@ PROCEDURE = block("Procedure", "A procedure of a service (ProcedureHealthView): 
     + '      output Integer WQC = 255 "Worst quality code: good";\n',
     """      Service.Done = Done;
       Service.SelfCompleting = SelfCompleting;
-      // (Call read in the cycle only: a Call left open is false there, as the POL's procedure)
+      // (Call read in the cycle only; none, the POL's procedure. An empty Call's fields only in a
+      // structural branch: rumoca does not flatten them; a Call left open has no equation in Modelica)
       Service.Recipe = present;
       Service.Request = request;
       for i in 1:NumberOfCalls loop
         Call[i].State = Service.State;
       end for;
+      if NumberOfCalls > 0 then
+        when sample(0, Ts) then
+          present = Internal.anyOf(Call.Present);
+          request = Internal.anyOf(Call.Request);
+        end when;
+      else
+        present = false;
+        request = false;
+      end if;
       when sample(0, Ts) then
-        present = Internal.anyOf(Call.Present);
-        request = Internal.anyOf(Call.Request);
         Execute = Service.Selected and Service.State == Types.Execute;
         Starting = Service.Selected and Service.State == Types.Starting;
         CommandInfo = if Service.Online then Internal.commandEn(Service.State, 1, not SelfCompleting) else 0;
