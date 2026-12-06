@@ -78,10 +78,11 @@ pub(super) fn modules(m: &McuSpec) -> Vec<std::path::PathBuf> {
         .filter(|p| p != main && p.is_file() && p.extension().is_some_and(|x| x == "py" || x == "mpy"))
         .collect();
     found.sort();
+    // (those kept counted only: a large one left off leaves room for the smaller after it)
     let mut total = 0;
     found.retain(|p| {
-        total += std::fs::metadata(p).map_or(0, |m| m.len());
-        total <= 512 * 1024
+        let size = std::fs::metadata(p).map_or(0, |m| m.len());
+        (total + size <= 512 * 1024).then(|| total += size).is_some()
     });
     found
 }

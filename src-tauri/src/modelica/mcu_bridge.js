@@ -98,6 +98,8 @@ const loadFlash = () => {
   // (another firmware's flash kept aside, not lost: that firmware's again when it runs; one other
   // kept, beside this one's: a firmware rebuilt twenty times leaves no twenty)
   const other = head.slice(MAGIC.length, MAGIC.length + 64);
+  // (a firmware's hash, 64 hex digits, or no flash of fabelica's: a name is made of it)
+  if (!/^[0-9a-f]{64}$/.test(other)) return (foreign = true), `${FLASH}: no flash of fabelica's, not taken (and left as it is)\n`;
   let said = '';
   if (other !== fwHash) {
     const aside = `${FLASH}.fw-${other.slice(0, 8)}`;
@@ -114,6 +116,8 @@ const loadFlash = () => {
       b = e; // (this firmware's not taken back: kept aside as it is, the chip empty)
     }
     if (b instanceof Error || !b) return `${said}; the chip starts with its file system empty\n`;
+    // (the one taken back, this firmware's by its header too: else left as it is, the chip empty)
+    if (b.subarray(0, MAGIC.length + 64).toString('latin1') !== MAGIC + fwHash) return (foreign = true), `${said}; ${base}, taken back, is no flash of this firmware's: the chip starts with its file system empty\n`;
     said += `; this firmware's, kept before, taken back\n`;
   }
   for (let at = MAGIC.length + 65; at + 4 + SECTOR <= b.length; at += 4 + SECTOR) {
@@ -370,6 +374,8 @@ const serve = () => {
   // not end the emulator)
   const server = require('net').createServer((sock) => (sock.on('error', () => {}), take(sock, 10)));
   server.on('error', (e) => {
+    // (2217 itself waited for a moment, as the chip before may hold it yet; then the next free one)
+    if (e.code === 'EADDRINUSE' && !asked && port === free(2217) && tries++ < 10) return void setTimeout(() => server.listen(port, '127.0.0.1'), 200);
     if (e.code === 'EADDRINUSE' && !asked && port < 2217 + 50) return void server.listen((port = free(port + 1)), '127.0.0.1');
     // (its own port held a moment more by the chip before it, one restarted or a run just ended: tried for 5 s)
     if (e.code === 'EADDRINUSE' && asked && tries++ < 20) return void setTimeout(() => server.listen(port, '127.0.0.1'), 250);
