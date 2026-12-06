@@ -94,10 +94,11 @@ jobs:
       - name: Rust tests (netlister, ngspice FFI, MCP, git, the plants' runs)
         # (on Linux: the suite takes a Windows runner hours, and one test of a run that sticks asks
         # Windows for more memory than it gives beside the others; release: the plants' runs in a
-        # debug build take longer than a run's 30 s stall limit)
+        # debug build take longer than a run's 30 s stall limit; two at a time: four took 9.4 GB on
+        # a Mac and starved the runner, which lost its connection or cut the step off, 0.8.0)
         if: runner.os == 'Linux'
         working-directory: src-tauri
-        run: cargo test --release
+        run: cargo test --release -- --test-threads 2
       # (rumoca's parse cache keyed by rumoca's revision: an update of fabelica alone finds the last one's)
       - name: rumoca's cache key
         shell: bash
