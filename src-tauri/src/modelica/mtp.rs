@@ -40,6 +40,15 @@ pub struct Block {
 const fn a(name: &'static str, ty: &'static str, kind: AttrKind) -> Attr {
     Attr { name, ty, kind, start: None }
 }
+/// A text (STRING) the POL reads, its block's String parameter `param`'s: in the MTP and the PLC's frame
+/// alone, no signal of the function block (GALEC knows no strings).
+const fn t(name: &'static str, param: &'static str) -> Attr {
+    Attr { name, ty: "STRING", kind: Read, start: Some(param) }
+}
+/// One the POL may write too (the PeaInformationLabel's AssetId …), starting at its parameter's.
+const fn tw(name: &'static str, param: &'static str) -> Attr {
+    Attr { name, ty: "STRING", kind: Held, start: Some(param) }
+}
 /// Written by the POL and kept, its start the block's parameter `start`.
 const fn w(name: &'static str, ty: &'static str, start: &'static str) -> Attr {
     Attr { name, ty, kind: Held, start: Some(start) }
@@ -82,7 +91,7 @@ const SERVICE: &[Attr] = cat!(
     modes!(ops),
     [a("OSLevel", "BYTE", Held), a("StateCur", "DWORD", Read), a("CommandEn", "DWORD", Read), a("ProcedureCur", "DWORD", Read), a("ProcedureReq", "DWORD", Read), a("CommandInt", "DWORD", Read), a("ProcedureInt", "DWORD", Read)],
     modes!(acts),
-    [a("PosTextID", "DWORD", Read), a("InteractQuestionID", "DWORD", Read), a("InteractAnswerID", "DWORD", Pulse)],
+    [a("PosTextID", "DWORD", Read), a("InteractQuestionID", "DWORD", Read), a("InteractAnswerID", "DWORD", Pulse), Attr { name: "InteractAddInfo", ty: "STRING", kind: Read, start: None }],
     [a("ProcParamApplyEn", "BOOL", Read), a("ProcParamApplyExt", "BOOL", Pulse), a("ProcParamApplyOp", "BOOL", Pulse), a("ProcParamApplyInt", "BOOL", Read),
      a("ConfigParamApplyEn", "BOOL", Read), a("ConfigParamApplyExt", "BOOL", Pulse), a("ConfigParamApplyOp", "BOOL", Pulse), a("ConfigParamApplyInt", "BOOL", Read), a("ReportValueFreeze", "BOOL", Held)],
 );
@@ -117,7 +126,9 @@ const ANA_MON: &[Attr] = cat!(ANA_VIEW, OS_LEVEL, limit!("AH"), limit!("WH"), li
 /// DIntView (table 26) and DIntMon (table 27): AnaView's and AnaMon's, whole numbers.
 const DINT_VIEW: &[Attr] = &[a("V", "DINT", Read), a("VSclMin", "DINT", Read), a("VSclMax", "DINT", Read), a("VUnit", "INT", Read), a("WQC", "BYTE", Read)];
 const DINT_MON: &[Attr] = cat!(DINT_VIEW, OS_LEVEL, limit!("AH", "DINT"), limit!("WH", "DINT"), limit!("TH", "DINT"), limit!("TL", "DINT"), limit!("WL", "DINT"), limit!("AL", "DINT"));
-const BIN_VIEW: &[Attr] = &[a("V", "BOOL", Read), a("WQC", "BYTE", Read)];
+/// A binary value's texts (VState0/1: sheet 3, 2020-09, tables 28, 36, 37; sheet 4, tables 19, 25).
+const VSTATE: [Attr; 2] = [t("VState0", "State0"), t("VState1", "State1")];
+const BIN_VIEW: &[Attr] = cat!([a("V", "BOOL", Read), a("WQC", "BYTE", Read)], VSTATE);
 /// BinMon's flutter monitoring (2020-09, table 29).
 const BIN_MON: &[Attr] = cat!(BIN_VIEW, OS_LEVEL, [a("VFlutEn", "BOOL", Read), w("VFlutTi", "REAL", "FlutTi"), w("VFlutCnt", "INT", "FlutCnt"), a("VFlutAct", "BOOL", Read)]);
 /// An active element's operation mode (sheet 3, 2020-09, table 15: no source mode), as a service's without Src*.
@@ -187,7 +198,7 @@ const PID_CTRL: &[Attr] = cat!(
 /// text, In1Txt …, a string: not yet).
 macro_rules! lock_in {
     ($i:literal) => {
-        [a(concat!("In", $i, "En"), "BOOL", Read), a(concat!("In", $i), "BOOL", Read), a(concat!("In", $i, "QC"), "BYTE", Read), a(concat!("In", $i, "Inv"), "BOOL", Read)]
+        [a(concat!("In", $i, "En"), "BOOL", Read), a(concat!("In", $i), "BOOL", Read), a(concat!("In", $i, "QC"), "BYTE", Read), a(concat!("In", $i, "Inv"), "BOOL", Read), t(concat!("In", $i, "Txt"), concat!("Text", $i))]
     };
 }
 const LOCK_OUT: [Attr; 3] = [a("Out", "BOOL", Read), a("OutQC", "BYTE", Read), a("WQC", "BYTE", Read)];
@@ -207,7 +218,7 @@ macro_rules! man {
          a("VRbk", $t, Read), a("VFbk", $t, Read), a("OSLevel", "BYTE", Held)]
     };
 }
-const BIN_MAN: [Attr; 4] = [a("VOut", "BOOL", Read), w("VMan", "BOOL", "ManualStart"), a("VFbk", "BOOL", Read), a("OSLevel", "BYTE", Held)];
+const BIN_MAN: &[Attr] = cat!([a("VOut", "BOOL", Read), w("VMan", "BOOL", "ManualStart"), a("VFbk", "BOOL", Read), a("OSLevel", "BYTE", Held)], VSTATE);
 /// What the ...Int ones add (tables 33, 35, 37): the PEA's logic's value VInt, the source mode, their quality.
 macro_rules! man_int {
     ($t:literal) => {
@@ -222,6 +233,13 @@ macro_rules! pv_in {
          a("UnitExt", "INT", Held), w("SclMinExt", $t, "SclMin"), w("SclMaxExt", $t, "SclMax"), a("Apply", "BOOL", Pulse), a("ApplyEn", "BOOL", Read)]
     };
 }
+/// The PEA's identity (sheet 1, 2022-01, table 31): the operator's three texts the POL may set, the
+/// maker's the PEA gives; its health and its parameters' revision.
+const PEA_INFO: &[Attr] = &[
+    tw("AssetId", "AssetId"), tw("ComponentName", "ComponentName"), tw("DeviceClass", "DeviceClass"), a("DeviceHealth", "BYTE", Read), t("DeviceManual", "DeviceManual"),
+    t("DeviceRevision", "DeviceRevision"), t("HardwareRevision", "HardwareRevision"), t("Manufacturer", "Manufacturer"), t("ManufacturerUri", "ManufacturerUri"), t("Model", "Model"),
+    t("ProductCode", "ProductCode"), t("ProductInstanceUri", "ProductInstanceUri"), a("RevisionCounter", "INT", Read), t("SerialNumber", "SerialNumber"), t("SoftwareRevision", "SoftwareRevision"),
+];
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -230,7 +248,7 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "Procedure", suc: "ServiceElement/ProcedureHealthView", attrs: &[a("CommandInfo", "DWORD", Read), a("WQC", "BYTE", Read)], ts: true },
     Block { class: "AnaServParam", suc: "ServiceElement/ParameterElement/AnaServParam", attrs: serv_param!("REAL", ANA_LIMITS), ts: true },
     Block { class: "DIntServParam", suc: "ServiceElement/ParameterElement/DIntServParam", attrs: serv_param!("DINT", DINT_LIMITS), ts: true },
-    Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: serv_param!("BOOL", NO_LIMITS), ts: true },
+    Block { class: "BinServParam", suc: "ServiceElement/ParameterElement/BinServParam", attrs: cat!(serv_param!("BOOL", NO_LIMITS), VSTATE), ts: true },
     Block { class: "AnaView", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "DIntView", suc: "IndicatorElement/DIntView", attrs: DINT_VIEW, ts: false },
     Block { class: "BinView", suc: "IndicatorElement/BinView", attrs: BIN_VIEW, ts: false },
@@ -258,13 +276,14 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "AnaManInt", suc: "OperationElement/AnaMan/AnaManInt", attrs: cat!(man!("REAL"), man_int!("REAL"), SRC_MODES), ts: true },
     Block { class: "DIntMan", suc: "OperationElement/DIntMan", attrs: cat!(man!("DINT")), ts: true },
     Block { class: "DIntManInt", suc: "OperationElement/DIntMan/DIntManInt", attrs: cat!(man!("DINT"), man_int!("DINT"), SRC_MODES), ts: true },
-    Block { class: "BinMan", suc: "OperationElement/BinMan", attrs: &BIN_MAN, ts: true },
+    Block { class: "BinMan", suc: "OperationElement/BinMan", attrs: BIN_MAN, ts: true },
     Block { class: "BinManInt", suc: "OperationElement/BinMan/BinManInt", attrs: cat!(BIN_MAN, man_int!("BOOL"), SRC_MODES), ts: true },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaProcessValueIn", suc: "InputElement/AnaProcessValueIn", attrs: &pv_in!("REAL"), ts: true },
     Block { class: "DIntProcessValueIn", suc: "InputElement/DIntProcessValueIn", attrs: &pv_in!("DINT"), ts: true },
-    Block { class: "BinProcessValueIn", suc: "InputElement/BinProcessValueIn", attrs: &[a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), w("V", "BOOL", "Start")], ts: false },
+    Block { class: "BinProcessValueIn", suc: "InputElement/BinProcessValueIn", attrs: cat!([a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), w("V", "BOOL", "Start")], VSTATE), ts: false },
+    Block { class: "PeaInformationLabel", suc: "PeaElement/PeaInformationLabel", attrs: PEA_INFO, ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
 /// (each with the block's parameter that gives it: an active element's set point's too, PosMin …, RpmMin
@@ -299,6 +318,12 @@ pub struct Inst {
 /// The text parameters the MTP takes from its blocks (sheet 4, 9.3: a service's position texts and
 /// its questions with their answers).
 const TEXTS: [&str; 2] = ["PositionTexts", "Questions"];
+
+/// A text attribute's value: its block's String parameter's; a PEA's Model, none given, the PEA's name.
+fn text_of(pars: &Params, a: &Attr, pea: &str) -> String {
+    let v = a.start.map_or(String::new(), |p| pars.text(p));
+    if v.is_empty() && a.name == "Model" { pea.to_string() } else { v }
+}
 
 /// A Modelica string's text: its quotes off, its escapes read.
 fn unquote(s: &str) -> String {
@@ -376,7 +401,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let statics = STATIC.iter().filter(|(s, _)| block.attrs.iter().any(|a| a.name == *s)).filter_map(|(s, par)| {
             let v = if par.ends_with("Unit") { value(par).and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())) } else { value(par).map(|v| num_text(&v)) };
             v.map(|v| (*s, v))
-        }).collect();
+        }).chain(block.attrs.iter().filter(|a| a.ty == "STRING").map(|a| (a.name, text_of(&pars, a, &name)))).collect();
         let texts = TEXTS.iter().map(|n| (*n, pars.texts(n))).filter(|(_, t)| !t.is_empty()).collect();
         blocks.push(Inst { name: inst, block, statics, desc, texts });
     }
@@ -519,6 +544,10 @@ impl Params {
         let defaults = lib.symbol_in(scope, sym).map(|d| d.params.iter().map(|p| (p.0.clone(), p.1.clone())).collect()).unwrap_or_default();
         Params { given, defaults }
     }
+    /// A String parameter's text, as given or as its class has it; "" for none or an expression.
+    fn text(&self, n: &str) -> String {
+        self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.trim()).filter(|v| v.starts_with('"') && v.ends_with('"') && v.len() > 1).map_or(String::new(), unquote)
+    }
     /// A text parameter's strings, as given or as its class has them (`{"Filling", "Draining"}`), none
     /// empty (`fill("", 0)`: no texts).
     fn texts(&self, n: &str) -> Vec<String> {
@@ -602,7 +631,7 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let given = attrs.get("Modifiers").cloned().unwrap_or_default();
         let pars = Params::of(&lib, &scope, sym, &given);
         let mut l = Lifted { inst: inst.clone(), block, starts: vec![] };
-        let written: Vec<&Attr> = block.attrs.iter().filter(|a| a.kind != Read).collect();
+        let written: Vec<&Attr> = block.attrs.iter().filter(|a| a.kind != Read && a.ty != "STRING").collect();
         // (what the POL writes given by an equation of the diagram: two definitions once lifted; said)
         for a in &written {
             let given = format!("{inst}.{}", a.name);
@@ -612,7 +641,16 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         }
         // (its own modifiers kept but those of what is lifted)
         let mut mods: Vec<String> = top_level(&given).into_iter().map(|(a, b)| given[a..b].trim().to_string()).filter(|m| !written.iter().any(|a| mod_parts(m).0 == a.name)).collect();
-        for a in block.attrs {
+        // (its texts: no signals, GALEC knowing no strings; the frame's structure starts with them)
+        let pea = model_name(text).unwrap_or_default();
+        // (an empty one none: a STRING starts empty)
+        for a in block.attrs.iter().filter(|a| a.ty == "STRING") {
+            let v = text_of(&pars, a, &pea);
+            if !v.is_empty() {
+                l.starts.push((a.name, v));
+            }
+        }
+        for a in block.attrs.iter().filter(|a| a.ty != "STRING") {
             let (n, k) = (l.signal(a), mo_kind(a.ty));
             // (placed beside the diagram, a column of them: a connector the run takes as one of its signals)
             let at = format!("annotation(Placement(transformation(origin = {{300, {}}}, extent = {{{{-2, -2}}, {{2, 2}}}})))", -4 * placed);
@@ -997,12 +1035,14 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         let mut attrs: Vec<&Attr> = l.block.attrs.iter().collect();
         attrs.sort_by_key(|a| a.name.to_uppercase());
         for a in attrs {
+            // (a text a STRING of IEC's default length, 80 characters on most PLCs: iec2c takes no length
+            // in a structure's field)
             out += &format!("    {} : {};\n", a.name, a.ty);
         }
         out += "END_STRUCT;\nEND_TYPE\n\n";
         made.push(s);
     }
-    let ours: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().map(|a| l.signal(a))).collect();
+    let ours: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().filter(|a| a.ty != "STRING").map(|a| l.signal(a))).collect();
     let (ins, outs) = (fb_vars(st, fb, "VAR_INPUT"), fb_vars(st, fb, "VAR_OUTPUT"));
     // (the block's own signals, Error and NanSignal, no plant's: read at pea.Error, pea.NanSignal)
     let plant = |v: &Vec<(String, String)>| v.iter().filter(|(n, _)| !ours.contains(n) && n != "Error" && n != "NanSignal").cloned().collect::<Vec<_>>();
@@ -1035,7 +1075,9 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         // (a REAL's number with its point, as the ST writes one: a strict compiler takes no `100` or `1e3`
         // for it there)
         let real = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "REAL");
-        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if v == "true" || v == "false" { v.to_uppercase() } else if let Some(r) = v.parse::<f64>().ok().filter(|_| real(a)).and_then(|f| crate::st::real(f).ok()) { r } else { v.clone() })).collect();
+        let text = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "STRING");
+        // (a text an ST literal: its $ and ' escaped as $$ and $')
+        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if text(a) { format!("'{}'", v.replace('$', "$$").replace('\'', "$'")) } else if v == "true" || v == "false" { v.to_uppercase() } else if let Some(r) = v.parse::<f64>().ok().filter(|_| real(a)).and_then(|f| crate::st::real(f).ok()) { r } else { v.clone() })).collect();
         let init = if init.is_empty() { String::new() } else { format!(" := ({})", init.join(", ")) };
         out += &format!("    {} : {}{init};\n", l.inst, struct_name(l.block));
     }
@@ -1044,12 +1086,12 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     }
     out += "END_VAR\n";
     out += "(* The PEA's frame, a cycle: the POL's requests from the structures (the MTP's nodes) and the plant's\n   signals into the block; its states and values back; what the POL wrote as a pulse taken *)\n";
-    let mut args: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().filter(|a| a.kind != Read).map(|a| format!("{} := {}", l.signal(a), into(a.ty, format!("{}.{}", l.inst, a.name))))).collect();
+    let mut args: Vec<String> = lifted.iter().flat_map(|l| l.block.attrs.iter().filter(|a| a.kind != Read && a.ty != "STRING").map(|a| format!("{} := {}", l.signal(a), into(a.ty, format!("{}.{}", l.inst, a.name))))).collect();
     args.extend(pin.iter().map(|(n, _)| format!("{n} := {n}")));
     out += &format!("{ctl}({});\n", args.join(",\n    "));
     out += &format!("IF NOT {ctl}.Error THEN\n");
     for l in &lifted {
-        for a in l.block.attrs.iter().filter(|a| a.kind == Read) {
+        for a in l.block.attrs.iter().filter(|a| a.kind == Read && a.ty != "STRING") {
             out += &format!("    {}.{} := {};\n", l.inst, a.name, from(a.ty, format!("{ctl}.{}", l.signal(a))));
         }
     }
@@ -1074,6 +1116,15 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         }
     }
     out + "END_IF;\nEND_PROGRAM\n"
+}
+
+/// A virtual PEA's texts on fabelica's OPC UA server: each text attribute's node (`Feed.VState0`, as the
+/// MTP names it), its value (its block's parameter's), whether the POL may write it (the
+/// PeaInformationLabel's AssetId …). No signals of the run: GALEC and the run's inputs know no strings.
+pub fn texts(lifted: &[Lifted]) -> Vec<(String, String, bool)> {
+    lifted.iter().flat_map(|l| l.block.attrs.iter().filter(|a| a.ty == "STRING").map(move |a| {
+        (format!("{}.{}", l.inst, a.name), l.starts.iter().find(|(n, _)| *n == a.name).map(|(_, v)| v.clone()).unwrap_or_default(), a.kind != Read)
+    })).collect()
 }
 
 /// A virtual PEA's attribute on fabelica's OPC UA server: its node (`Filling.CommandExt`, as the MTP

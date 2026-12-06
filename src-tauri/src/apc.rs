@@ -547,7 +547,7 @@ fn run_cycles(cfg: Config, dir: &Path, cycles: Option<usize>) -> Result<Vec<f64>
     let signals = server_signals(&cfg);
     if let Some(port) = cfg.server {
         let op = op.clone();
-        let url = crate::opcua::serve(port, None, None, false, &signals, move |name, v| op.lock().unwrap_or_else(|e| e.into_inner()).set(name, v))?;
+        let url = crate::opcua::serve(port, None, None, false, &signals, &[], move |name, v| op.lock().unwrap_or_else(|e| e.into_inner()).set(name, v))?;
         eprintln!("apc: its server at {url}");
     }
     let t0 = std::time::Instant::now();
@@ -727,7 +727,7 @@ mod tests {
         let place = |x: i32| format!("annotation(Placement(transformation(origin = {{{x}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))");
         std::fs::write(dir.join("Lags.mo"), format!("model Lags\n  Modelica.Blocks.Continuous.FirstOrder p1(k = 2, T = 3) {};\nend Lags;\n", place(0))).unwrap();
         let sig = |name: &str, input: bool| crate::modelica::Signal { name: name.into(), input, ..Default::default() };
-        let url = crate::opcua::serve(48425, None, None, false, &[sig("PV", false), sig("V_SP", true)], |_, _| {}).unwrap();
+        let url = crate::opcua::serve(48425, None, None, false, &[sig("PV", false), sig("V_SP", true)], &[], |_, _| {}).unwrap();
         crate::opcua::publish(&[1.0, 0.0]);
         let host = url.trim_start_matches("opc.tcp://").split(':').next().unwrap().to_string();
         std::fs::write(dir.join("op.apc"), format!(r#"{{"model": "Lags.mo", "cycle": 1, "horizon": 10, "mvs": [{{"name": "p1.u", "node": "ns=2;s=V_SP"}}], "cvs": [{{"name": "p1.y", "node": "ns=2;s=PV", "setpoint": 3}}], "plc": {{"endpoint": "opc.tcp://{host}:48425/"}}, "server": 48426}}"#)).unwrap();
@@ -767,7 +767,7 @@ mod tests {
         let sp = std::sync::Arc::new(std::sync::Mutex::new(0.0));
         let (sp2, beat) = (sp.clone(), std::sync::Arc::new(std::sync::Mutex::new(0.0)));
         let beat2 = beat.clone();
-        crate::opcua::serve(48422, None, None, false, &[sig("PV", false), sig("V_SP", true), sig("Beat", true)], move |n, v| match n {
+        crate::opcua::serve(48422, None, None, false, &[sig("PV", false), sig("V_SP", true), sig("Beat", true)], &[], move |n, v| match n {
             "V_SP" => *sp2.lock().unwrap() = v,
             "Beat" => *beat2.lock().unwrap() = v,
             _ => {}

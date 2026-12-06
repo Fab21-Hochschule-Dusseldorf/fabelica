@@ -166,8 +166,31 @@ fn ty_xml(t: &str) -> R<String> {
     }
     Ok(match t {
         "BOOL" | "BYTE" | "WORD" | "DWORD" | "INT" | "DINT" | "LINT" | "REAL" | "LREAL" => format!("<{t}/>"),
+        "STRING" => "<string/>".into(),
+        _ if t.starts_with("STRING[") && t.ends_with(']') => format!("<string length=\"{}\"/>", &t[7..t.len() - 1]),
         _ => format!("<derived name=\"{}\"/>", esc(t)),
     })
+}
+
+/// A structure's initial members, `VAHLim := 1.9, VState0 := 'a, b'`, split at the commas outside its
+/// texts (an ST string's quote escaped as $').
+fn outside_texts(s: &str) -> Vec<&str> {
+    let (mut out, mut from, mut text, mut escaped) = (vec![], 0, false, false);
+    for (i, c) in s.char_indices() {
+        if text && c == '$' && !escaped {
+            escaped = true;
+            continue;
+        }
+        if c == '\'' && !escaped {
+            text = !text;
+        } else if c == ',' && !text && s[i..].starts_with(", ") {
+            out.push(&s[from..i]);
+            from = i + 2;
+        }
+        escaped = false;
+    }
+    out.push(&s[from..]);
+    out
 }
 
 fn var_xml(v: &Var) -> R<String> {
@@ -176,7 +199,7 @@ fn var_xml(v: &Var) -> R<String> {
         let value = match (i.strip_prefix('[').and_then(|r| r.strip_suffix(']')), i.strip_prefix('(').and_then(|r| r.strip_suffix(')'))) {
             (Some(list), _) => format!("<arrayValue>{}</arrayValue>", list.split(", ").map(|x| format!("<value><simpleValue value=\"{}\"/></value>", esc(x))).collect::<String>()),
             // (a structure's, `(VAHLim := 1.9, …)`: its members')
-            (_, Some(members)) => format!("<structValue>{}</structValue>", members.split(", ").map(|m| m.split_once(" := ").map_or(String::new(), |(n, x)| format!("<value member=\"{}\"><simpleValue value=\"{}\"/></value>", esc(n), esc(x)))).collect::<String>()),
+            (_, Some(members)) => format!("<structValue>{}</structValue>", outside_texts(members).into_iter().map(|m| m.split_once(" := ").map_or(String::new(), |(n, x)| format!("<value member=\"{}\"><simpleValue value=\"{}\"/></value>", esc(n), esc(x)))).collect::<String>()),
             _ => format!("<simpleValue value=\"{}\"/>", esc(i)),
         };
         s += &format!("              <initialValue>{value}</initialValue>\n");
@@ -377,6 +400,15 @@ pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, Stri
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A structure's members split at the commas outside its texts, a quote in one escaped.
+    #[test]
+    fn members_split_outside_their_texts() {
+        assert_eq!(outside_texts("VAHLim := 1.9, VState0 := 'Off, then on', VState1 := 'It$'s on', V := 2"), ["VAHLim := 1.9", "VState0 := 'Off, then on'", "VState1 := 'It$'s on'", "V := 2"]);
+        assert_eq!(ty_xml("STRING[255]").unwrap(), "<string length=\"255\"/>");
+    }
+
     use super::*;
 
     fn notes_of_odd(st: &str) -> String {

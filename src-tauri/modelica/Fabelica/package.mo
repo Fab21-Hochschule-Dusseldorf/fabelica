@@ -5691,6 +5691,8 @@ of the modeller. Increase nPorts to add an additional port.
 
       model BinServParam "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic"
         parameter Boolean Start = false "VOut at the start";
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         parameter Integer ModeAtStart = Types.Operator "Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3)";
         parameter Integer SourceAtStart = Types.Ext "Its source mode at the start (in Automatic): Types.Int (1), Ext (2)";
         parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
@@ -5763,6 +5765,8 @@ of the modeller. Increase nPorts to add an additional port.
       end DIntView;
 
       model BinView "A binary indicator (BinView): V is U, for the POL to read"
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         output Boolean V = U "The value";
         output Integer WQC = 255 "Worst quality code: good";
@@ -5862,6 +5866,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";
         parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";
         parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         Interfaces.BooleanInput U "The value shown" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
         output Boolean V = U "The value";
@@ -6695,6 +6701,10 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean Invert3 = false "In3Inv: input 3 inverted";
         parameter Boolean Use4 = false "In4En: input 4 used";
         parameter Boolean Invert4 = false "In4Inv: input 4 inverted";
+        parameter String Text1 = "" "In1Txt: input 1's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text2 = "" "In2Txt: input 2's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text3 = "" "In3Txt: input 3's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text4 = "" "In4Txt: input 4's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         Interfaces.BooleanInput In1(start = true) "Input 1 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 40}, {-100, 50}})));
         Interfaces.BooleanInput In2(start = true) "Input 2 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 20}})));
         Interfaces.BooleanInput In3(start = true) "Input 3 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, -20}, {-100, -10}})));
@@ -6736,6 +6746,14 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean Invert7 = false "In7Inv: input 7 inverted";
         parameter Boolean Use8 = false "In8En: input 8 used";
         parameter Boolean Invert8 = false "In8Inv: input 8 inverted";
+        parameter String Text1 = "" "In1Txt: input 1's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text2 = "" "In2Txt: input 2's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text3 = "" "In3Txt: input 3's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text4 = "" "In4Txt: input 4's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text5 = "" "In5Txt: input 5's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text6 = "" "In6Txt: input 6's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text7 = "" "In7Txt: input 7's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text8 = "" "In8Txt: input 8's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         Interfaces.BooleanInput In1(start = true) "Input 1 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 40}})));
         Interfaces.BooleanInput In2(start = true) "Input 2 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 30}})));
         Interfaces.BooleanInput In3(start = true) "Input 3 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 10}, {-100, 20}})));
@@ -6805,6 +6823,22 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean Invert15 = false "In15Inv: input 15 inverted";
         parameter Boolean Use16 = false "In16En: input 16 used";
         parameter Boolean Invert16 = false "In16Inv: input 16 inverted";
+        parameter String Text1 = "" "In1Txt: input 1's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text2 = "" "In2Txt: input 2's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text3 = "" "In3Txt: input 3's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text4 = "" "In4Txt: input 4's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text5 = "" "In5Txt: input 5's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text6 = "" "In6Txt: input 6's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text7 = "" "In7Txt: input 7's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text8 = "" "In8Txt: input 8's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text9 = "" "In9Txt: input 9's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text10 = "" "In10Txt: input 10's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text11 = "" "In11Txt: input 11's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text12 = "" "In12Txt: input 12's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text13 = "" "In13Txt: input 13's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text14 = "" "In14Txt: input 14's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text15 = "" "In15Txt: input 15's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String Text16 = "" "In16Txt: input 16's text (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         Interfaces.BooleanInput In1(start = true) "Input 1 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 70}, {-100, 80}})));
         Interfaces.BooleanInput In2(start = true) "Input 2 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 60}, {-100, 70}})));
         Interfaces.BooleanInput In3(start = true) "Input 3 (1 lets it, unless inverted)" annotation(Placement(transformation(extent = {{-120, 50}, {-100, 60}})));
@@ -7004,6 +7038,8 @@ of the modeller. Increase nPorts to add an additional port.
 
       model BinMan "A binary operation element (BinMan, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VMan, the POL's value. VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
         parameter Boolean ManualStart = false "VMan at the start: the POL's value";
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
         Interfaces.BooleanOutput Y = VOut "VOut, to the PEA's logic" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
@@ -7022,6 +7058,8 @@ of the modeller. Increase nPorts to add an additional port.
 
       model BinManInt "A binary operation element (BinManInt, VDI/VDE/NAMUR 2658-3): Y, VOut, to the PEA's logic: VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual). VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
         parameter Boolean ManualStart = false "VMan at the start: the POL's value";
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";
         parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
         parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
@@ -7143,6 +7181,8 @@ of the modeller. Increase nPorts to add an additional port.
 
       model BinProcessValueIn "A process value the POL gives a procedure (BinProcessValueIn, VDI/VDE/NAMUR 2658-4): V, another PEA's value say, with its quality VQC; Y, V, to the procedure's logic. Its Owner to the procedure's Parameters"
         parameter Boolean Start = false "V at the start";
+        parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
+        parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC's frame)" annotation(Dialog(group = "Texts"));
         ParameterSocket Owner "To its procedure's Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));
         input Boolean V = Start "The value, as the POL gives it";
         input Integer VQC = 255 "Its quality code, as the POL gives it";
@@ -7151,6 +7191,28 @@ of the modeller. Increase nPorts to add an additional port.
       equation
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PV IN", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if V then "1" else "0"), textColor = {14, 155, 170}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end BinProcessValueIn;
+
+      model PeaInformationLabel "The PEA's identity (PeaInformationLabel, VDI/VDE/NAMUR 2658-1, table 31): its maker, type, revisions, serial number, as texts in the MTP and the PLC's frame (GALEC knows no strings); the operator's AssetId, ComponentName and DeviceClass, which the POL may set; DeviceHealth, the PEA's worst quality code. One in a PEA"
+        parameter String AssetId = "" "Its asset's id, the operator's (the POL may set it)" annotation(Dialog(group = "Texts"));
+        parameter String ComponentName = "" "Its name in the plant (the POL may set it)" annotation(Dialog(group = "Texts"));
+        parameter String DeviceClass = "" "Its class (the POL may set it)" annotation(Dialog(group = "Texts"));
+        parameter String DeviceManual = "" "Its manual, a URL" annotation(Dialog(group = "Texts"));
+        parameter String DeviceRevision = "1.0.0" "Its revision" annotation(Dialog(group = "Texts"));
+        parameter String HardwareRevision = "" "Its hardware's revision" annotation(Dialog(group = "Texts"));
+        parameter String Manufacturer = "" "Its maker" annotation(Dialog(group = "Texts"));
+        parameter String ManufacturerUri = "" "Its maker's URI" annotation(Dialog(group = "Texts"));
+        parameter String Model = "" "Its type's name (empty: the diagram's, its MTP's)" annotation(Dialog(group = "Texts"));
+        parameter String ProductCode = "" "Its type's code" annotation(Dialog(group = "Texts"));
+        parameter String ProductInstanceUri = "" "Its URI" annotation(Dialog(group = "Texts"));
+        parameter String SerialNumber = "" "Its serial number" annotation(Dialog(group = "Texts"));
+        parameter String SoftwareRevision = "" "Its software's revision" annotation(Dialog(group = "Texts"));
+        parameter Integer Revision = 0 "RevisionCounter: its parameters' revision";
+        input Integer Health = 255 "Its worst quality code, as the PEA's logic aggregates it (255: good)";
+        output Integer DeviceHealth = Health "The PEA's worst quality code";
+        output Integer RevisionCounter = Revision "Its parameters' revision";
+      equation
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PEA INFO", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = "", textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PeaInformationLabel;
     end MTP;
   end Automation;
 

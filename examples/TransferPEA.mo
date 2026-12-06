@@ -19,6 +19,7 @@ model TransferPEA "A tank's contents pumped to one of two receiving PEAs by a se
   Fabelica.Automation.MTP.AnaProcessValueIn ReceiverLevel(Ts = 0.5, V = 50 + time/10) "The receiving PEA's level, in %, from the POL" annotation(Placement(transformation(origin = {-62, -127}, extent = {{-8, -8}, {8, 8}})));
   Fabelica.Automation.MTP.BinProcessValueIn ReceiverReady(V = not (time > 150 and time < 200)) "The receiving PEA ready, from the POL: not from 150 to 200 s" annotation(Placement(transformation(origin = {-62, -143}, extent = {{-8, -8}, {8, 8}})));
   Fabelica.Automation.MTP.DIntProcessValueIn Route(Ts = 0.5, Start = 1, SclMin = 1, SclMax = 2, Unit = Fabelica.Automation.MTP.Types.Unit.none, V = if time < 250 then 1 else 2) "The receiving PEA, from the POL: 1 (A), 2 (B) from 250 s" annotation(Placement(transformation(origin = {-62, -159}, extent = {{-8, -8}, {8, 8}})));
+  Fabelica.Automation.MTP.PeaInformationLabel Info(Manufacturer = "Fab21, HSD", DeviceRevision = "1.2.0", SoftwareRevision = "0.8", SerialNumber = "TR-0001", DeviceManual = "https://fab21-hochschule-dusseldorf.github.io/fabelica/") "The PEA's identity in its MTP: its model the diagram's name" annotation(Placement(transformation(origin = {-90, -100}, extent = {{-8, -8}, {8, 8}})));
 equation
   connect(tank.N[1], pump.A) annotation(Line(points = {{-76.25, 3.75}, {-54, 3.75}, {-54, -20}, {-30, -20}}));
   connect(pump.B, j501.A) annotation(Line(points = {{-10, -20}, {5, -20}}));

@@ -537,6 +537,8 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         // (a recipe in it left out there, the POL calling: said as the run starts)
         let notice = if opcua.is_some() { modelica::recipe_served_note(&items, dir.as_deref().map(std::path::Path::new), &libs) } else { None };
         let pea = if opcua.is_some() { modelica::mtp::lift_for_run(&items, dir.as_deref().map(std::path::Path::new), &libs)? } else { None };
+        // (its texts, nodes of their own on the server: no signals of the run)
+        let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));
         let items = pea.as_ref().map_or(items, |p| p.0.clone());
         // (to the window that runs it: another window's run is not this one's)
         let to = tauri::EventTarget::webview_window(window.label());
@@ -623,7 +625,7 @@ async fn simulate_mo(window: tauri::Window, items: Vec<Item>, dir: Option<String
         let served = match opcua {
             _ if !coupled && coupling.0 != 0 => None, // (another run's: not stopped)
             Some(port) => {
-                Some(crate::opcua::serve(port, host.as_deref(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, set))
+                Some(crate::opcua::serve(port, host.as_deref(), login.clone().filter(|l| !l.0.is_empty()), secure.unwrap_or(false), &st.signals, &texts, set))
             }
             None => {
                 crate::opcua::stop();
@@ -2989,7 +2991,8 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 modelica::mtp::mark(&mut st.signals, &p.1, &p.2);
             }
             let run = st.id;
-            let url = crate::opcua::serve(port, None, None, false, &st.signals, move |n, v| modelica::set_input(run, n, v))?;
+            let texts = pea.as_ref().map_or_else(Vec::new, |p| modelica::mtp::texts(&p.1));
+            let url = crate::opcua::serve(port, None, None, false, &st.signals, &texts, move |n, v| modelica::set_input(run, n, v))?;
             println!("{}", serde_json::json!({ "endpoint": url, "namespace": crate::opcua::NAMESPACE, "signals": st.signals.iter().map(|s| s.mtp.as_ref().map_or_else(|| s.name.clone(), |m| m.node.clone())).collect::<Vec<_>>() }));
             use std::io::Write;
             _ = std::io::stdout().flush();

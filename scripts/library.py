@@ -2963,6 +2963,8 @@ MODE_EQS = """        m = Internal.mode(pre(m), if StateChannel then StateOffAut
 SOCKET = '      ParameterSocket Owner "To a procedure\'s Parameters (a procedure parameter: VOut takes VReq as it starts) or to a service\'s Configuration (at once)" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
 OSLEVEL = '      input Integer OSLevel = 0 "The operator station\'s level (the POL writes it)";\n'
 VALUE_SOCKET = '      ParameterSocket Owner "To its procedure\'s Parameters: whose value it is" annotation(Placement(transformation(extent = {{-120, -50}, {-100, -30}})));\n'
+VSTATES = ('      parameter String State0 = "Off" "VState0: its text for false (in the MTP and the PLC\'s frame)" annotation(Dialog(group = "Texts"));\n'
+           '      parameter String State1 = "On" "VState1: its text for true (in the MTP and the PLC\'s frame)" annotation(Dialog(group = "Texts"));\n')
 def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
     """A service parameter: requested (VExt by the POL, VOp by the operator, VInt by the PEA), applied
     into VReq by its Apply, VOut taking VReq as its owner says (a procedure parameter as its procedure
@@ -3014,7 +3016,7 @@ MON_IO = "".join('      input Real V%sLim = %sLim "The %s limit (the POL may set
 BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a BinView): V is U, for the POL to read; with FlutEn, VFlutAct says that U flutters: it changed more than VFlutCnt times, each within VFlutTi of the one before; it clears once U has kept its value for VFlutTi. The POL may set VFlutTi and VFlutCnt. Counted once a cycle Ts, as a PLC task runs it",
     '      parameter Boolean FlutEn = true "Flutter monitored (VFlutEn)";\n'
     + '      parameter Real FlutTi(unit = "s") = 10 "VFlutTi at the start: U kept that long is no flutter";\n'
-    + '      parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";\n' + MTS
+    + '      parameter Integer FlutCnt = 5 "VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before";\n' + VSTATES + MTS
     + U_BOOL + '      output Boolean V = U "The value";\n' + OSLEVEL
     + '      input Real VFlutTi = FlutTi "U kept that long is no flutter, in s (the POL may set it)";\n'
     + '      input Integer VFlutCnt = FlutCnt "The changes allowed, each within VFlutTi of the one before (the POL may set it)";\n'
@@ -3539,6 +3541,7 @@ def lock_view(n):
         "active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given)" % cls,
         '      parameter Boolean And = true "Logic: AND of its inputs used (true), else OR";\n'
         + "".join('      parameter Boolean Use%d = false "In%dEn: input %d used";\n      parameter Boolean Invert%d = false "In%dInv: input %d inverted";\n' % (i, i, i, i, i, i) for i in ins)
+        + "".join('      parameter String Text%d = "" "In%dTxt: input %d\'s text (in the MTP and the PLC\'s frame)" annotation(Dialog(group = "Texts"));\n' % (i, i, i) for i in ins)
         + "".join('      Interfaces.BooleanInput In%d(start = true) "Input %d (1 lets it, unless inverted)" annotation(Placement(transformation(extent = %s)));\n' % (i, i, pin(ys[i - 1])) for i in ins)
         + rout("Out", pin_r(0), "", "1: not locked; to an active element's Perm, Intl or Prot", boolean=True)
         + "".join('      input Integer In%dQC = 255 "Input %d\'s quality code (255: none)";\n' % (i, i) for i in ins)
@@ -3566,7 +3569,7 @@ def man(kind, internal):
             "VFbk is the quantity it acts on, worked out (VOut) or measured (Fbk). Run once a cycle Ts, as a PLC task runs it"
             % (what, cls, "VInt from the PEA's logic or VMan from the POL, as its source says (Internal, Manual)" if internal else "VMan, the POL's value",
                "" if kind == "Bin" else " within VMin..VMax; VRbk the value as given"))
-    pars = ('      parameter %s ManualStart = %s "VMan at the start: the POL\'s value";\n' % (typ, start)
+    pars = ('      parameter %s ManualStart = %s "VMan at the start: the POL\'s value";\n' % (typ, start) + (VSTATES if kind == "Bin" else "")
             + ("" if kind == "Bin" else (ANA_PAR if kind == "Ana" else DINT_PAR).replace('      parameter %s Start = 0 "VOut at the start";\n' % typ, ""))
             + '      parameter Boolean FbkFromOut = true "VFbk worked out, VOut; false, Fbk";\n')
     first = "min(Max, max(Min, ManualStart))" if kind != "Bin" else "ManualStart"
@@ -3621,7 +3624,7 @@ def pv_in(kind):
     desc = ("A process value the POL gives a procedure (%s, VDI/VDE/NAMUR 2658-4): V, another PEA's value say, with its quality VQC; Y, V, to the procedure's logic. %sIts Owner to the procedure's Parameters"
             % (cls, "" if kind == "Bin" else "The POL may configure its unit and scale: UnitExt, SclMinExt, SclMaxExt, taken by Apply into UnitCur, SclMinCur, SclMaxCur. "))
     if kind == "Bin":
-        return block(cls, desc, '      parameter Boolean Start = false "V at the start";\n' + VALUE_SOCKET + common, "",
+        return block(cls, desc, '      parameter Boolean Start = false "V at the start";\n' + VSTATES + VALUE_SOCKET + common, "",
                      mtp_ic("PV IN", text("{{-94, 20}, {94, -20}}", None, SETPOINT, 'if V then "1" else "0"')))
     return block(cls, desc,
         '      parameter %s Start = 0 "V at the start";\n' % typ
@@ -3641,6 +3644,19 @@ def pv_in(kind):
 """,
         mtp_ic("PV IN", text("{{-94, 20}, {94, -20}}", None, SETPOINT, "String(V)")))
 
+PEA_INFO_TEXTS = [("AssetId", "", "its asset's id, the operator's (the POL may set it)"), ("ComponentName", "", "its name in the plant (the POL may set it)"),
+                  ("DeviceClass", "", "its class (the POL may set it)"), ("DeviceManual", "", "its manual, a URL"), ("DeviceRevision", "1.0.0", "its revision"),
+                  ("HardwareRevision", "", "its hardware's revision"), ("Manufacturer", "", "its maker"), ("ManufacturerUri", "", "its maker's URI"),
+                  ("Model", "", "its type's name (empty: the diagram's, its MTP's)"), ("ProductCode", "", "its type's code"), ("ProductInstanceUri", "", "its URI"),
+                  ("SerialNumber", "", "its serial number"), ("SoftwareRevision", "", "its software's revision")]
+PEA_INFO = block("PeaInformationLabel", "The PEA's identity (PeaInformationLabel, VDI/VDE/NAMUR 2658-1, table 31): its maker, type, revisions, serial number, as texts in the MTP and the PLC's frame (GALEC knows no strings); the operator's AssetId, ComponentName and DeviceClass, which the POL may set; DeviceHealth, the PEA's worst quality code. One in a PEA",
+    "".join('      parameter String %s = "%s" "%s" annotation(Dialog(group = "Texts"));\n' % (n, v, d[0].upper() + d[1:]) for n, v, d in PEA_INFO_TEXTS)
+    + '      parameter Integer Revision = 0 "RevisionCounter: its parameters\' revision";\n'
+    + '      input Integer Health = 255 "Its worst quality code, as the PEA\'s logic aggregates it (255: good)";\n'
+    + '      output Integer DeviceHealth = Health "The PEA\'s worst quality code";\n'
+    + '      output Integer RevisionCounter = Revision "Its parameters\' revision";\n',
+    "", mtp_ic("PEA INFO", text("{{-94, 20}, {94, -20}}", "", VALUE, "")))
+
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
     serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
@@ -3649,10 +3665,10 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
                "Integer", rout("Y", pin_r(0), "", "VOut, to the logic").replace("Interfaces.RealOutput Y ", "Interfaces.IntegerOutput Y = VOut "), ANA_LIM, DINT_PAR, DINT_OUT, TAKE),
     serv_param("BinServParam", "BIN PAR", "A binary service parameter (BinServParam): as AnaServParam, its value true or false (no limits). Y: VOut, to the procedure's logic",
                "Boolean", rout("Y", pin_r(0), "", "VOut, to the logic", boolean=True).replace("BooleanOutput Y ", "BooleanOutput Y = VOut "), lambda v: v,
-               '      parameter Boolean Start = false "VOut at the start";\n', "", TAKE),
+               '      parameter Boolean Start = false "VOut at the start";\n' + VSTATES, "", TAKE),
     view("AnaView", "ANA VIEW", "An analog indicator (AnaView): V is U, for the POL to read", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT),
     view("DIntView", "DINT VIEW", "An integer indicator (DIntView): V is U, for the POL to read", U_INT, '      output Integer V = U "The value";\n', VIEW_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer")),
-    view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
+    view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', VSTATES, ""),
     view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …). On its symbol the worst limit U is beyond as an alarm: alarm 2 High, warning 3 Medium, tolerance 4 Low (ISA-18.2's priorities)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO, "",
          alarm("{{64, -28}, {92, -54}}", [("VAHAct or VALAct", "High"), ("VWHAct or VWLAct", "Medium"), ("VTHAct or VTLAct", "Low")], "VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct")),
     view("DIntMon", "DINT MON", "An integer indicator with limit monitoring (DIntMon, a DIntView): as AnaMon, its value and limits whole numbers", U_INT, '      output Integer V = U "The value";\n',
@@ -3667,6 +3683,7 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     REPORT_VALUE,
     pv_in("Ana"), pv_in("DInt"), pv_in("Bin"),
+    PEA_INFO,
 ])
 
 # Instrumentation ----------------------------------------------------------------------------------

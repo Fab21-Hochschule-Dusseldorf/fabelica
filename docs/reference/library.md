@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -3899,6 +3899,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Start` | Boolean | `false` |  | VOut at the start |
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 | `ModeAtStart` | Integer | `Types.Operator` |  | Its operation mode at the start: Types.Off (1), Operator (2), Automatic (3) |
 | `SourceAtStart` | Integer | `Types.Ext` |  | Its source mode at the start (in Automatic): Types.Int (1), Ext (2) |
 | `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
@@ -4002,6 +4004,13 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
 | `U` | Boolean input |  | The value shown |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 
 **Variables**
 
@@ -4155,6 +4164,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `FlutEn` | Boolean | `true` |  | Flutter monitored (VFlutEn) |
 | `FlutTi` | Real | `10` | s | VFlutTi at the start: U kept that long is no flutter |
 | `FlutCnt` | Integer | `5` |  | VFlutCnt at the start: the changes allowed, each within VFlutTi of the one before |
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
 **Variables**
@@ -4869,6 +4880,10 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `Invert3` | Boolean | `false` |  | In3Inv: input 3 inverted |
 | `Use4` | Boolean | `false` |  | In4En: input 4 used |
 | `Invert4` | Boolean | `false` |  | In4Inv: input 4 inverted |
+| `Text1` | String | `""` |  | In1Txt: input 1's text (in the MTP and the PLC's frame) |
+| `Text2` | String | `""` |  | In2Txt: input 2's text (in the MTP and the PLC's frame) |
+| `Text3` | String | `""` |  | In3Txt: input 3's text (in the MTP and the PLC's frame) |
+| `Text4` | String | `""` |  | In4Txt: input 4's text (in the MTP and the PLC's frame) |
 
 **Variables**
 
@@ -4929,6 +4944,14 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 | `Invert7` | Boolean | `false` |  | In7Inv: input 7 inverted |
 | `Use8` | Boolean | `false` |  | In8En: input 8 used |
 | `Invert8` | Boolean | `false` |  | In8Inv: input 8 inverted |
+| `Text1` | String | `""` |  | In1Txt: input 1's text (in the MTP and the PLC's frame) |
+| `Text2` | String | `""` |  | In2Txt: input 2's text (in the MTP and the PLC's frame) |
+| `Text3` | String | `""` |  | In3Txt: input 3's text (in the MTP and the PLC's frame) |
+| `Text4` | String | `""` |  | In4Txt: input 4's text (in the MTP and the PLC's frame) |
+| `Text5` | String | `""` |  | In5Txt: input 5's text (in the MTP and the PLC's frame) |
+| `Text6` | String | `""` |  | In6Txt: input 6's text (in the MTP and the PLC's frame) |
+| `Text7` | String | `""` |  | In7Txt: input 7's text (in the MTP and the PLC's frame) |
+| `Text8` | String | `""` |  | In8Txt: input 8's text (in the MTP and the PLC's frame) |
 
 **Variables**
 
@@ -5021,6 +5044,22 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 | `Invert15` | Boolean | `false` |  | In15Inv: input 15 inverted |
 | `Use16` | Boolean | `false` |  | In16En: input 16 used |
 | `Invert16` | Boolean | `false` |  | In16Inv: input 16 inverted |
+| `Text1` | String | `""` |  | In1Txt: input 1's text (in the MTP and the PLC's frame) |
+| `Text2` | String | `""` |  | In2Txt: input 2's text (in the MTP and the PLC's frame) |
+| `Text3` | String | `""` |  | In3Txt: input 3's text (in the MTP and the PLC's frame) |
+| `Text4` | String | `""` |  | In4Txt: input 4's text (in the MTP and the PLC's frame) |
+| `Text5` | String | `""` |  | In5Txt: input 5's text (in the MTP and the PLC's frame) |
+| `Text6` | String | `""` |  | In6Txt: input 6's text (in the MTP and the PLC's frame) |
+| `Text7` | String | `""` |  | In7Txt: input 7's text (in the MTP and the PLC's frame) |
+| `Text8` | String | `""` |  | In8Txt: input 8's text (in the MTP and the PLC's frame) |
+| `Text9` | String | `""` |  | In9Txt: input 9's text (in the MTP and the PLC's frame) |
+| `Text10` | String | `""` |  | In10Txt: input 10's text (in the MTP and the PLC's frame) |
+| `Text11` | String | `""` |  | In11Txt: input 11's text (in the MTP and the PLC's frame) |
+| `Text12` | String | `""` |  | In12Txt: input 12's text (in the MTP and the PLC's frame) |
+| `Text13` | String | `""` |  | In13Txt: input 13's text (in the MTP and the PLC's frame) |
+| `Text14` | String | `""` |  | In14Txt: input 14's text (in the MTP and the PLC's frame) |
+| `Text15` | String | `""` |  | In15Txt: input 15's text (in the MTP and the PLC's frame) |
+| `Text16` | String | `""` |  | In16Txt: input 16's text (in the MTP and the PLC's frame) |
 
 **Variables**
 
@@ -5262,6 +5301,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `ManualStart` | Boolean | `false` |  | VMan at the start: the POL's value |
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 | `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
 
@@ -5295,6 +5336,8 @@ See example [A filling station: what the POL gives its logic](../examples/pea.md
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `ManualStart` | Boolean | `false` |  | VMan at the start: the POL's value |
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 | `FbkFromOut` | Boolean | `true` |  | VFbk worked out, VOut; false, Fbk |
 | `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
 | `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
@@ -5478,6 +5521,8 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Start` | Boolean | `false` |  | V at the start |
+| `State0` | String | `"Off"` |  | VState0: its text for false (in the MTP and the PLC's frame) |
+| `State1` | String | `"On"` |  | VState1: its text for true (in the MTP and the PLC's frame) |
 
 **Variables**
 
@@ -5486,6 +5531,41 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 | `V` | Boolean |  | The value, as the POL gives it |
 | `VQC` | Integer |  | Its quality code, as the POL gives it |
 | `WQC` | Integer |  | Worst quality code of its configuration: good |
+
+<a id="fabelica-automation-mtp-peainformationlabel"></a>
+
+### PeaInformationLabel
+
+`Fabelica.Automation.MTP.PeaInformationLabel`: The PEA's identity (PeaInformationLabel, VDI/VDE/NAMUR 2658-1, table 31): its maker, type, revisions, serial number, as texts in the MTP and the PLC's frame (GALEC knows no strings); the operator's AssetId, ComponentName and DeviceClass, which the POL may set; DeviceHealth, the PEA's worst quality code. One in a PEA.
+
+See example [A transfer to receiving PEAs: the service level](../examples/pea.md#transferpea).
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `AssetId` | String | `""` |  | Its asset's id, the operator's (the POL may set it) |
+| `ComponentName` | String | `""` |  | Its name in the plant (the POL may set it) |
+| `DeviceClass` | String | `""` |  | Its class (the POL may set it) |
+| `DeviceManual` | String | `""` |  | Its manual, a URL |
+| `DeviceRevision` | String | `"1.0.0"` |  | Its revision |
+| `HardwareRevision` | String | `""` |  | Its hardware's revision |
+| `Manufacturer` | String | `""` |  | Its maker |
+| `ManufacturerUri` | String | `""` |  | Its maker's URI |
+| `Model` | String | `""` |  | Its type's name (empty: the diagram's, its MTP's) |
+| `ProductCode` | String | `""` |  | Its type's code |
+| `ProductInstanceUri` | String | `""` |  | Its URI |
+| `SerialNumber` | String | `""` |  | Its serial number |
+| `SoftwareRevision` | String | `""` |  | Its software's revision |
+| `Revision` | Integer | `0` |  | RevisionCounter: its parameters' revision |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `Health` | Integer |  | Its worst quality code, as the PEA's logic aggregates it (255: good) |
+| `DeviceHealth` | Integer |  | The PEA's worst quality code |
+| `RevisionCounter` | Integer |  | Its parameters' revision |
 
 ## Handling
 

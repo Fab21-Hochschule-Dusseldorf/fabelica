@@ -10,7 +10,7 @@ use opcua::server::address_space::VariableBuilder;
 use opcua::server::diagnostics::NamespaceMetadata;
 use opcua::server::node_manager::memory::{simple_node_manager, SimpleNodeManager};
 use opcua::server::{ServerBuilder, ServerHandle};
-use opcua::types::{DataTypeId, DataValue, NodeId, StatusCode, Variant};
+use opcua::types::{DataTypeId, DataValue, NodeId, StatusCode, UAString, Variant};
 use std::sync::{Arc, Mutex};
 
 pub const NAMESPACE: &str = "urn:fabelica:signals";
@@ -74,7 +74,7 @@ fn value(sig: &Signal, v: f64) -> DataValue {
 ///
 /// `host`: the address its endpoints name, which clients connect to (a PLC on another network
 /// than the default route's; None: the default route's interface).
-pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, secure: bool, signals: &[Signal], write: impl Fn(&str, f64) + Send + Sync + Clone + 'static) -> Result<String, String> {
+pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, secure: bool, signals: &[Signal], texts: &[(String, String, bool)], write: impl Fn(&str, f64) + Send + Sync + Clone + 'static) -> Result<String, String> {
     let mut srv = SRV.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(old) = srv.take() {
         old.handle.cancel();
@@ -135,6 +135,12 @@ pub fn serve(port: u16, host: Option<&str>, login: Option<(String, String)>, sec
                 };
                 let v = VariableBuilder::new(id, shown, shown).data_type(ty).value(zero).organized_by(folder.clone());
                 let v = if sig.input { v.writable() } else { v };
+                v.insert(&mut *space);
+            }
+            // (a virtual PEA's texts: constants, the POL's own where it may write them (kept, the run not told))
+            for (node, value, writable) in texts {
+                let v = VariableBuilder::new(&NodeId::new(ns, node.as_str()), node.as_str(), node.as_str()).data_type(DataTypeId::String).value(Variant::from(UAString::from(value.as_str()))).organized_by(folder.clone());
+                let v = if *writable { v.writable() } else { v };
                 v.insert(&mut *space);
             }
         }
@@ -561,7 +567,7 @@ pub(crate) mod tests {
     fn a_secured_server() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let sig = Signal { name: "LT101_PV".into(), ..Default::default() };
-        serve(48421, None, Some(("hmi".into(), "geheim".into())), true, &[sig.clone()], |_, _| {}).unwrap();
+        serve(48421, None, Some(("hmi".into(), "geheim".into())), true, &[sig.clone()], &[], |_, _| {}).unwrap();
         publish(&[42.0]);
         let model = [Signal { input: true, ..sig }];
         let got = Arc::new(Mutex::new(vec![]));
@@ -588,7 +594,7 @@ pub(crate) mod tests {
         // the PLC: P101_ON is its output (read-only here), LT101_PV its input (written to)
         let plc = Arc::new(Mutex::new(vec![]));
         let p = plc.clone();
-        let url = serve(48419, Some("127.0.0.1"), None, false, &[sig("P101_ON", false, true), sig("LT101_PV", true, false)], move |n, v| p.lock().unwrap().push((n.to_string(), v))).unwrap();
+        let url = serve(48419, Some("127.0.0.1"), None, false, &[sig("P101_ON", false, true), sig("LT101_PV", true, false)], &[], move |n, v| p.lock().unwrap().push((n.to_string(), v))).unwrap();
         assert!(url.starts_with("opc.tcp://127.0.0.1:48419"), "{url}"); // (the address given: the one its endpoints name)
         publish(&[1.0, 0.0]);
         let model = [sig("P101_ON", true, true), sig("LT101_PV", false, false)];
@@ -612,7 +618,8 @@ pub(crate) mod tests {
         stop();
     }
 
-    /// A client reads what the model publishes and writes an input, which reaches the model.
+    /// A client reads what the model publishes and writes an input, which reaches the model; a virtual
+    /// PEA's texts are String nodes, the POL's own writable (kept there, the model not told).
     #[test]
     fn a_client_reads_and_writes() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -620,7 +627,8 @@ pub(crate) mod tests {
         let signals = [sig("LT101_PV", false, false), sig("P101_ON", true, true), sig("V101_Y", true, false)];
         let written = Arc::new(Mutex::new(vec![]));
         let w = written.clone();
-        serve(48417, None, None, false, &signals, move |n, v| w.lock().unwrap().push((n.to_string(), v))).unwrap();
+        let texts = [("Feed.VState0".to_string(), "closed".to_string(), false), ("Info.AssetId".to_string(), "A-1".to_string(), true)];
+        serve(48417, None, None, false, &signals, &texts, move |n, v| w.lock().unwrap().push((n.to_string(), v))).unwrap();
         publish(&[52.5, 1.0, 0.25]);
         tauri::async_runtime::block_on(async {
             let mut client = ClientBuilder::new().application_name("test").application_uri("urn:test").pki_dir(std::env::temp_dir().join("fabelica-pki-client"))
@@ -639,6 +647,11 @@ pub(crate) mod tests {
             // (a PLC's REAL is a Float; an output is read-only)
             let res = session.write(&[write("P101_ON", Variant::Boolean(false)), write("V101_Y", Variant::Float(0.5)), write("LT101_PV", Variant::Double(1.0))]).await.unwrap();
             assert!(res[0].is_good() && res[1].is_good() && !res[2].is_good(), "{res:?}");
+            let text = |v: &str| Variant::String(UAString::from(v));
+            let res = session.write(&[write("Info.AssetId", text("B-2")), write("Feed.VState0", text("shut"))]).await.unwrap();
+            assert!(res[0].is_good() && !res[1].is_good(), "{res:?}");
+            let got = session.read(&[read("Feed.VState0"), read("Info.AssetId")], TimestampsToReturn::Neither, 0.0).await.unwrap();
+            assert_eq!((got[0].value.clone(), got[1].value.clone()), (Some(text("closed")), Some(text("B-2"))));
             _ = session.disconnect().await;
             run.abort();
         });
