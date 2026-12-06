@@ -3991,6 +3991,50 @@ fn a_file_within_a_package_it_is_not_in_runs_as_its_own() {
     _ = std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
 }
 
+/// A PEA's operator picture (sheet 2): DosingPEA's plant parts are its objects, its drives, controllers,
+/// MTP blocks and medium not; each valve and the pump show their active element (through their drives),
+/// the level indicator its monitor before its view; its lines pipes and a measurement line whose ends meet
+/// their ports, linked at the picture. An indicator wired to two views asks which; its annotation says it.
+/// TransferPEA's joint a junction of three nozzles.
+#[test]
+fn a_pea_s_picture_is_its_plant() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
+    let pea = mtp::pea_of(text, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let pic = pea.picture.as_ref().unwrap();
+    let objs: Vec<(&str, &str, Option<&str>)> = pic.objects.iter().map(|o| (o.part.as_str(), o.tag.as_str(), o.link.as_deref())).collect();
+    assert_eq!(objs, [("feed", "feed", None), ("v101", "V101", Some("V101")), ("tank", "tank", None), ("lt101", "LevelLimits", Some("LevelLimits")), ("pump", "P101", Some("P101")), ("v102", "V102", Some("V102")), ("sink", "sink", None)]);
+    for l in &pic.lines {
+        let (a, b) = (&pic.objects[l.a.0].ports[l.a.1], &pic.objects[l.b.0].ports[l.b.1]);
+        assert_eq!(((a.x, a.y), (b.x, b.y)), (l.path[0], *l.path.last().unwrap()), "{l:?}");
+    }
+    assert_eq!((pic.lines.iter().filter(|l| !l.measure).count(), pic.lines.iter().filter(|l| l.measure).count()), (5, 1));
+    let ml = pic.lines.iter().find(|l| l.measure).unwrap();
+    assert_eq!((pic.objects[ml.a.0].part.as_str(), pic.objects[ml.b.0].part.as_str()), ("tank", "lt101"), "from what is measured to the indicator");
+    assert_eq!(pic.objects.iter().find(|o| o.part == "sink").map(|o| o.rot), Some(180.0), "the sink mirrored: its flow right to left");
+    assert!(pic.width <= 1920 && pic.height <= 1080 && (pic.width == 1920 || pic.height == 1080));
+    let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z");
+    let hmi = mtp::gid(&["DosingPEA", "HMI"]);
+    assert!(aml.contains(&format!("<InstanceHierarchy Name=\"HMI\" ID=\"{hmi}\">")) && aml.contains(&format!("<Value>{hmi}</Value>")), "the HMISet names the picture's hierarchy");
+    let at_hmi = &aml[aml.find("<InstanceHierarchy Name=\"HMI\"").unwrap()..];
+    assert!(at_hmi.contains(&format!("<Value>{}</Value>", mtp::gid(&["DosingPEA", "V101"]))), "a symbol's RefID its data assembly's");
+    let links: Vec<&str> = aml.split("RefPartnerSide").skip(1).map(|s| s.split('"').nth(1).unwrap().split(':').next().unwrap()).collect();
+    assert_eq!(links.len(), 24);
+    assert!(links.iter().all(|id| aml.contains(&format!(" ID=\"{id}\""))), "every link between ports of the picture");
+    // (two views on the indicator's value: which one, its annotation says)
+    let two = text.replace("Fabelica.Automation.MTP.AnaMon LevelLimits", "Fabelica.Automation.MTP.AnaView LevelLimits");
+    let e = mtp::pea_of(&two, None, &[]).unwrap_err();
+    assert!(e.starts_with("lt101: ") && e.contains("Level, LevelLimits") && e.contains("__fabelica(hmi = \"Level\")"), "{e}");
+    let lt = "\"Level transmitter\" annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}}))";
+    assert!(two.contains(lt));
+    let said = two.replace(lt, &format!("{lt}, __fabelica(hmi = \"LevelLimits\")"));
+    let p = mtp::pea_of(&said, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.picture.unwrap().objects.iter().find(|o| o.part == "lt101").and_then(|o| o.link.clone()).as_deref(), Some("LevelLimits"));
+    assert!(mtp::pea_of(&two.replace(lt, &format!("{lt}, __fabelica(hmi = \"tank\")")), None, &[]).unwrap_err().contains("names no MTP block"));
+    let transfer = mtp::pea_of(EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1, None, &[]).unwrap();
+    let j = transfer.picture.as_ref().unwrap().objects.iter().find(|o| o.part == "j501").unwrap();
+    assert_eq!((j.shape, j.ports.iter().map(|q| q.name.as_str()).collect::<Vec<_>>()), (hmi::Shape::Junction, vec!["Nozzle1", "Nozzle2", "Nozzle3"]));
+}
+
 /// DosingPEA's MTP carries the classes it names: every RefBaseSystemUnitPath, RefBaseClassPath and
 /// RefAttributeType a class of a library in the file, nested as its path has it (what an AutomationML tool
 /// resolves); a data assembly's class with its attributes and below its parent.

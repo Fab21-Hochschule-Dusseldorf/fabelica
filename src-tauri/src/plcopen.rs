@@ -409,8 +409,6 @@ mod tests {
         assert_eq!(ty_xml("STRING[255]").unwrap(), "<string length=\"255\"/>");
     }
 
-    use super::*;
-
     fn notes_of_odd(st: &str) -> String {
         project(st, "B", 1.0, "B").unwrap().1
     }

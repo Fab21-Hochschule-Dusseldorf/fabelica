@@ -103,6 +103,9 @@ export interface State {
   faceplates: string[];
   /** The 3D view beside the diagram (or the plot): a MultiBody run's bodies as they move. */
   show3d: boolean;
+  /** The diagram as its operator picture (VDI/VDE/NAMUR 2658-2): its plant's parts, pipes and
+   *  measurement lines alone, as the MTP carries it. */
+  picture: boolean;
   /** the 3D view alone, in the diagram's place */
   only3d: boolean;
   /** A part being moved by hand (a handle in 3D dragged, its Position scrubbed): `d` from where it is,
@@ -332,7 +335,7 @@ async function projectFile(dir: string) {
 
 export const useS = create<State>(() => ({
   items: [], past: [], future: [], sel: [], tool: { k: "select" }, lib: {}, path: null, dirty: false,
-  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, watch: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
+  nets: null, netsItems: null, sim: null, running: false, stale: false, traces: [], live: false, panel: null, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, dialog: null, mo: null, watch: null, pace: 0, endless: false, coupling: savedCoupling(), snapshots: [], learn: null, linear: { runs: [], inputs: [], outputs: [] }, linearOut: false, from: null, libraries: [], moMode: "design", view: "diagram", designView: "diagram", text: null, icon: null, faceplates: [], show3d: false, picture: false, only3d: false, nudge: null, view3dOut: false, lookOwn: false, at: null, forced: {},
   fitToken: 0, doc: 0, unwritten: null, parents: [], plot: NO_PLOT, menu: null, git: null, diff: null, tab: null, tabs: {}, shown: null,
 }));
 const set = useS.setState;

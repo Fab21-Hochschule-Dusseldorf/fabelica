@@ -16,7 +16,7 @@ export default async function (app) {
   await virtual(app);
 }
 // (the same diagram as a virtual PEA: in Real time behind fabelica's server, its MTP attributes in the
-// Signals tab, a group of each block, Filling's unfolded)
+// Signals tab, a group of each block, Filling's unfolded; then its operator picture)
 export async function virtual(app) {
   const st = await import("/src/store.ts");
   const S = () => app.useS.getState();
@@ -37,5 +37,14 @@ export async function virtual(app) {
   await app.settle(800);
   if (![...document.querySelectorAll("td")].some((d) => d.textContent === "ns=2;s=Filling.StateCur")) throw new Error("Filling's attributes not shown with their nodes");
   await app.shot("02-signals");
+  // (the operator picture: the plant alone, its values live, as the MTP's picture has it; the drives not drawn)
+  st.setPace(20);
+  for (let i = 0; i < 600 && !(S().mo?.t > 160); i++) await app.sleep(100);
+  app.useS.setState({ panel: null, picture: true });
+  await app.settle(2500);
+  const labels = [...document.querySelectorAll("svg text")].map((t) => t.textContent);
+  if (!labels.includes("tank") || labels.includes("v101_ACT")) throw new Error("not the operator picture: " + JSON.stringify(labels.slice(0, 20)));
+  await app.shot("03-picture");
+  app.useS.setState({ picture: false });
   await st.moStop();
 }

@@ -9,7 +9,7 @@ import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   Camera, Code, Component, Copy, FilePlus, FlipHorizontal2, FolderOpen, Moon, MousePointer2, Move, Network, Pause, Play, Redo2, RotateCw, Save,
   BookOpen, Circle, CircleHelp, Info, Pentagon, Plus, Scissors, X, ScrollText, SlidersHorizontal, Spline, Square, Sun, Tag, Type, Undo2, Zap,
-  PictureInPicture2, Box,
+  PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
 import type { Item } from "./types";
 import { exportSchematic, Schematic } from "./Schematic";
@@ -551,7 +551,7 @@ export function App() {
   // (the run's state, not its ticks: those re-draw its clock only)
   const s = useS(useShallow((x) => ({
     hasItems: x.items.length > 0, sim: x.sim, tool: x.tool, selCount: x.sel.length, canUndo: x.past.length > 0, canRedo: x.future.length > 0,
-    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, only3d: x.only3d, watch: x.watch,
+    running: x.running, live: x.live, stale: x.stale, panel: x.panel, moOn: !!x.mo, moLive: moRunning(x), moPaused: !!x.mo?.paused, pace: x.pace, endless: x.endless, coupling: x.coupling, snapshots: x.snapshots, from: x.from, moMode: x.moMode, view: x.view, path: x.path, dirty: x.dirty, warnings: x.nets?.warnings, git: x.git, parents: x.parents, show3d: x.show3d, picture: x.picture, only3d: x.only3d, watch: x.watch,
   })));
   const [mode, setMode] = useState<ThemeMode>(() => initializeTheme().mode);
   const [split, setSplit] = useState(0.45);
@@ -846,6 +846,7 @@ export function App() {
             ))}
           </div>
           <ToolbarButton label="3D view beside the diagram: the run's MultiBody bodies as they move" icon={<Box />} pressable active={s.show3d} onClick={() => useS.setState({ show3d: !s.show3d })} />
+          <ToolbarButton label="Operator picture: the plant's parts, pipes and measurement lines alone, as the MTP's picture has them (VDI/VDE/NAMUR 2658-2)" icon={<MonitorCog />} pressable active={s.picture} onClick={() => useS.setState({ picture: !s.picture })} />
           <ToolbarSeparator />
         </>)}
         {(!moDoc || drawing) && (<>

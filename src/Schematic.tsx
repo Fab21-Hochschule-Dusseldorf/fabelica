@@ -12,7 +12,7 @@ import {
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
   unwiredPins, symKey, pinsOn,
 } from "./geom";
-import { canProbe, commit, currentNets, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
+import { canProbe, commit, currentNets, dirOf as folderOf, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
 import { pinSide, rankClasses, type MoClass } from "./catalog";
 import { useMoClasses } from "./moClasses";
@@ -654,6 +654,21 @@ export const Schematic = memo(function Schematic() {
   const moFile = isModelicaDoc(useS((s) => s.path)), moDoc = moFile && !icon; // (a diagram: not while its icon is drawn)
   const realtime = useS((s) => s.moMode === "realtime") && moDoc; // (a click on a component: its faceplate)
   const design = useS((s) => s.moMode === "design") && moDoc; // (its parts' connectors named)
+  // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the
+  // diagram changes; a part's data unclear, all shown: Problems says why)
+  const pictureOn = useS((s) => s.picture) && moDoc;
+  const [picture, setPicture] = useState<{ parts: Set<string>; lines: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!pictureOn) return setPicture(null);
+    const t = window.setTimeout(() => {
+      const s = useS.getState();
+      void invoke<{ objects: { part: string }[]; lines: { ends: [string, string] }[] } | null>("mo_picture", { items: s.items, dir: s.path ? folderOf(s.path) : null, libraries: s.libraries })
+        .then((p) => setPicture({ parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
+        .catch(() => setPicture(null));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [pictureOn, items]);
+  const inPicture = (it: Item) => !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`));
   // git comparison: items only in the old revision (removed) and only in the current one (added)
   const diffSets = useMemo(() => {
     if (!diff) return null;
@@ -750,6 +765,8 @@ export const Schematic = memo(function Schematic() {
   // (each connection's shape once per change: the same object while nothing moves, so its view is not drawn anew)
   const connShapes = useMemo(() => new Map(shown.flatMap((it) => (it.t === "conn" ? [[it, connShape(it, connAt)] as const] : []))), [shown, connAt]);
   const main = mainDomain([...connShapes.values()].map((c) => c.domain)), inkStyle = useMemo(() => inkVars(main), [main]);
+  // (the operator picture's legend: its lines' kinds alone)
+  const legendShapes = useMemo(() => (picture ? new Map([...connShapes].filter(([it]) => inPicture(it))) : connShapes), [picture, connShapes]); // eslint-disable-line react-hooks/exhaustive-deps
   // (Simulate, Real time, a playback: what each connection shows of the run then, `lines.ts`: a Binary
   // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
   // scale over the run; asked as the symbols' values are)
@@ -882,10 +899,17 @@ export const Schematic = memo(function Schematic() {
   };
   const fit = () => {
     autoFit.current = true;
-    frame(items);
+    frame(items.filter(inPicture));
   };
   // refit on document load, and on layout changes (waveform pane opening) while still auto-fitted
   useEffect(fit, [fitToken, size.w === 0]);
+  // (the operator picture switched on or off, another document: fitted to it once it is there (the last
+  // one's dropped), to all when off; not as it is edited)
+  const refit = useRef(false);
+  useEffect(() => void ((refit.current = true), setPicture(null)), [pictureOn, fitToken]);
+  useEffect(() => {
+    if (refit.current && (picture || !pictureOn)) (refit.current = false), fit();
+  }, [picture, pictureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const prevSize = useRef(size);
   useEffect(() => {
     const p = prevSize.current;
@@ -1549,6 +1573,7 @@ export const Schematic = memo(function Schematic() {
             if (!isShape(it)) return null;
             // (Real time: the process alone; Modelica.Fluid's `system`, its settings, not drawn)
             if (realtime && it.t === "sym" && it.sym === "Modelica.Fluid.System") return null;
+            if (!inPicture(it)) return null;
             const selected = selSet.has(i);
             const net = it.t === "wire" ? nets?.nets[i]?.[0] : undefined;
             const netHi = probing && !!net && (net === hoverNet || net === diffNet);
@@ -1573,7 +1598,7 @@ export const Schematic = memo(function Schematic() {
             </g>
           ))}
           {/* (a symbol's origin: where it is placed) */}
-          {conn.dots.map(([x, y, d]) => <circle key={`d${x},${y}`} cx={x} cy={y} r={4} fill={d ? domainStyle(d).color : "var(--sch-wire)"} />)}
+          {!picture && conn.dots.map(([x, y, d]) => <circle key={`d${x},${y}`} cx={x} cy={y} r={4} fill={d ? domainStyle(d).color : "var(--sch-wire)"} />)}
           {marks.size > 0 && items.map((it, i) => {
             const m = it.t === "sym" ? marks.get(it.attrs.InstName ?? "") : undefined;
             if (!m || it.t !== "sym") return null;
@@ -1601,7 +1626,7 @@ export const Schematic = memo(function Schematic() {
           })}
           {symbolDoc && <path d="M-12 0H12M0 -12V12" stroke="var(--text-tertiary)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
           {/* (open connectors: a hint for drawing, not for a running diagram) */}
-          {!realtime && conn.open.map(([x, y]) => <rect key={`o${x},${y}`} x={x - 3} y={y - 3} width={6} height={6} stroke="var(--sch-pin)" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+          {!realtime && !picture && conn.open.map(([x, y]) => <rect key={`o${x},${y}`} x={x - 3} y={y - 3} width={6} height={6} stroke="var(--sch-pin)" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
           {!!ghosts.length && (
             <g color="var(--selection)" stroke="currentColor" strokeWidth={1.6} opacity={0.7} className="[&_*]:[vector-effect:non-scaling-stroke]">
               {ghosts.map((it, k) => <ItemView key={k} it={it} lib={lib} />)}
@@ -1701,7 +1726,7 @@ export const Schematic = memo(function Schematic() {
         </div>
       )}
       <Controls view={view} onZoom={zoomBy} onReset={() => zoomAt(1, size.w / 2, size.h / 2)} onFit={fit} />
-      <Legend shapes={connShapes} live={lineLook} heat={heatRange} />
+      <Legend shapes={legendShapes} live={lineLook} heat={heatRange} />
       <MiniMap items={items} lib={lib} view={view} size={size} onCenter={centerAt} />
       {quick && <QuickInsert x={quick.sx} y={quick.sy} w={size.w} h={size.h} mo={moDoc} onPick={(n) => (setQuick(null), void insertAt(n, quick.at))} onClose={() => setQuick(null)} />}
     </div>

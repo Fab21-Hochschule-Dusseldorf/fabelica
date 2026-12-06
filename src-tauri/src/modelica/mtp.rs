@@ -371,12 +371,14 @@ pub struct Svc {
     pub positions: Vec<String>,
     pub questions: Vec<(String, Vec<String>)>,
 }
-/// The PEA a diagram is: its name (the model's), its blocks in the diagram's order, its services.
+/// The PEA a diagram is: its name (the model's), its blocks in the diagram's order, its services, its
+/// operator picture (none: no process part in the diagram).
 #[derive(Debug)]
 pub struct Pea {
     pub name: String,
     pub blocks: Vec<Inst>,
     pub services: Vec<Svc>,
+    pub picture: Option<super::hmi::Picture>,
 }
 
 /// The PEA of a diagram's MTP blocks, from their instances and connections: a procedure is its service's
@@ -527,7 +529,9 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             }
         }
     }
-    Ok(Pea { name, blocks, services })
+    let mtp: Vec<(&str, &str)> = blocks.iter().map(|b| (b.name.as_str(), b.block.class)).collect();
+    let picture = super::hmi::picture(&items, &lib, &scope, &mtp)?;
+    Ok(Pea { name, blocks, services, picture })
 }
 
 /// A block instance's parameters: as its modifiers give them, else as its class does.
@@ -813,6 +817,8 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         // (its TagName and TagDescription: in the MTP alone, static (sheet 3, 2020-09, table 22), no node)
         x += &attr("TagName", "xs:string", &b.name, "            ");
         x += &attr("TagDescription", "xs:string", &b.desc, "            ");
+        // (its RefID, the one its service's and its picture's objects name: sheet 1, 8.5)
+        x += &attr("RefID", "xs:string", &gid(&[p, &b.name]), "            ");
         for at in b.block.attrs {
             x += &format!("            <Attribute Name=\"{}\" AttributeDataType=\"xs:IDREF\">\n", at.name);
             if let Some((_, v)) = b.statics.iter().find(|(s, _)| *s == at.name) {
@@ -848,6 +854,13 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         x += &format!("      <InternalElement Name=\"TextSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n", gid(&[p, "TextSet"]));
         x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "TextSet", "ref"]));
         x += &attr("AspectRef", "xs:string", &gid(&[p, "Texts"]), "          ");
+        x += "        </ExternalInterface>\n      </InternalElement>\n";
+    }
+    // (the HMISet, where the diagram has a plant: its AspectSetReference names the picture's hierarchy, sheet 2)
+    if pea.picture.is_some() {
+        x += &format!("      <InternalElement Name=\"HMISet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/HMISet\">\n", gid(&[p, "HMISet"]));
+        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "HMISet", "ref"]));
+        x += &attr("AspectRef", "xs:string", &gid(&[p, "HMI"]), "          ");
         x += "        </ExternalInterface>\n      </InternalElement>\n";
     }
     x += "    </InternalElement>\n  </InstanceHierarchy>\n";
@@ -913,8 +926,88 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         }
         x += "  </InstanceHierarchy>\n";
     }
+    if let Some(pic) = &pea.picture {
+        x += &picture_ih(pic, p);
+    }
     x += &libraries(&x);
     x + "</CAEXFile>\n"
+}
+
+/// The operator picture as its instance hierarchy (sheet 2, as its annex C has one): the picture, its
+/// objects with their ports, its lines with theirs, the links of the ports at the picture. A port's X, Y
+/// where its line ends, as a linked port's partner has them (sheet 2, table 3).
+fn picture_ih(pic: &super::hmi::Picture, p: &str) -> String {
+    use super::hmi::Shape;
+    let attr = |name: &str, ty: &str, value: &str, ind: &str| format!("{ind}<Attribute Name=\"{name}\" AttributeDataType=\"{ty}\">\n{ind}  <Value>{}</Value>\n{ind}</Attribute>\n", esc(value));
+    let num = |v: f64| format!("{}", (v * 10.0).round() / 10.0 + 0.0);
+    let port = |id: &str, name: &str, measure: bool, (px, py): (f64, f64), ind: &str| {
+        let (cls, ic) = if measure { ("MeasurementPoint", "InformationFlowConnector") } else { ("Nozzle", "MassFlowConnector") };
+        format!("{ind}<InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/PortObject/{cls}\">\n{}{}{ind}  <ExternalInterface Name=\"Connector\" ID=\"{}\" RefBaseClassPath=\"MTPHMIICLib/ConnectorInterface/{ic}\" />\n{ind}</InternalElement>\n",
+            esc(name), attr("X", "xs:double", &num(px), &format!("{ind}  ")), attr("Y", "xs:double", &num(py), &format!("{ind}  ")), gid(&[id, "Connector"]))
+    };
+    let port_id = |o: &super::hmi::Obj, k: usize| gid(&[p, "HMI", &o.part, &o.ports[k].name]);
+    let line_id = |l: &super::hmi::Line| {
+        let (a, b) = (&pic.objects[l.a.0], &pic.objects[l.b.0]);
+        gid(&[p, "HMI", &a.part, &a.ports[l.a.1].name, &b.part, &b.ports[l.b.1].name])
+    };
+    let mut x = format!("  <InstanceHierarchy Name=\"HMI\" ID=\"{}\">\n", gid(&[p, "HMI"]));
+    x += &format!("    <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Picture\">\n", esc(p), gid(&[p, "HMI", "Picture"]));
+    x += &attr("Width", "xs:integer", &pic.width.to_string(), "      ");
+    x += &attr("Height", "xs:integer", &pic.height.to_string(), "      ");
+    x += &attr("HierarchyLevel", "xs:string", "1", "      ");
+    for o in &pic.objects {
+        let (path, centre) = match o.shape {
+            Shape::Visual => ("VisualObject", false),
+            Shape::Junction => ("TopologyObject/Junction", true),
+            Shape::Termination => ("TopologyObject/Termination", true),
+        };
+        x += &format!("      <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/{path}\">\n", esc(&o.tag), gid(&[p, "HMI", &o.part]));
+        let ind = "        ";
+        if centre {
+            // (a topology object: where it is, its centre; a termination's partner in another picture: none)
+            x += &attr("X", "xs:double", &num(o.x + o.w / 2.0), ind);
+            x += &attr("Y", "xs:double", &num(o.y + o.h / 2.0), ind);
+            if o.shape == Shape::Termination {
+                x += &attr("RefID", "xs:string", "", ind);
+            }
+        } else {
+            for (n, v) in [("Width", o.w), ("Height", o.h), ("X", o.x), ("Y", o.y), ("Rotation", o.rot)] {
+                x += &attr(n, "xs:double", &num(v), ind);
+            }
+            // (no view of a part of its data, no eCl@ss class yet; its data assembly's RefID, a static one none)
+            for n in ["ViewType", "eClassVersion", "eClassClassificationClass", "eClassIRDI"] {
+                x += &attr(n, "xs:string", "", ind);
+            }
+            x += &attr("RefID", "xs:string", &o.link.as_ref().map_or(String::new(), |l| gid(&[p, l])), ind);
+        }
+        for (k, q) in o.ports.iter().enumerate() {
+            x += &port(&port_id(o, k), &q.name, q.measure, (q.x, q.y), ind);
+        }
+        x += "      </InternalElement>\n";
+    }
+    for l in &pic.lines {
+        let (a, b) = (&pic.objects[l.a.0], &pic.objects[l.b.0]);
+        let name = format!("{}.{} {}.{}", a.tag, a.ports[l.a.1].name, b.tag, b.ports[l.b.1].name);
+        let (cls, ends) = if l.measure { ("MeasurementLine", ["Start", "End"]) } else { ("Pipe", ["Nozzle1", "Nozzle2"]) };
+        let id = line_id(l);
+        x += &format!("      <InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Connection/{cls}\">\n", esc(&name));
+        x += &attr("Edgepath", "xs:string", &l.path.iter().map(|(u, v)| format!("{},{}", num(*u), num(*v))).collect::<Vec<_>>().join(";"), "        ");
+        let (first, last) = (l.path[0], l.path[l.path.len() - 1]);
+        x += &port(&gid(&[&id, ends[0]]), ends[0], l.measure, first, "        ");
+        x += &port(&gid(&[&id, ends[1]]), ends[1], l.measure, last, "        ");
+        x += "      </InternalElement>\n";
+    }
+    // (the links: each line's ends to the ports they meet, at the picture, sheet 2, table 2)
+    for (k, l) in pic.lines.iter().enumerate() {
+        let id = line_id(l);
+        let ends = if l.measure { ["Start", "End"] } else { ["Nozzle1", "Nozzle2"] };
+        for (j, (o, q)) in [l.a, l.b].into_iter().enumerate() {
+            x += &format!("      <InternalLink Name=\"Link{}\" ID=\"{}\" RefPartnerSideA=\"{}:Connector\" RefPartnerSideB=\"{}:Connector\" />\n",
+                2 * k + j + 1, gid(&[&id, "link", ends[j]]), port_id(&pic.objects[o], q), gid(&[&id, ends[j]]));
+        }
+    }
+    x += "    </InternalElement>\n  </InstanceHierarchy>\n";
+    x
 }
 
 /// The classes a document names, as class libraries in it: each path's classes nested as the path has them

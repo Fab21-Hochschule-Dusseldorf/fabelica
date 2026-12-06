@@ -33,6 +33,7 @@ mod recipe;
 mod preview;
 mod libs;
 pub mod mtp;
+pub mod hmi;
 #[cfg(test)]
 pub(crate) mod tests;
 
