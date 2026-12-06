@@ -30,11 +30,12 @@ model DosingPEA "A dosing tank as a process equipment assembly (PEA) after VDI/V
   Fabelica.Automation.MTP.BinMon PumpSwitching(Ts = 0.5) "The pump's run signal watched for flutter: more than 5 changes, each within 10 s of the one before" annotation(Placement(transformation(origin = {140, -135}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Logical.GreaterEqual fillDone "Fill is through: the level at TargetLevel" annotation(Placement(transformation(origin = {-80, -95}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Logical.LessEqual drainDone "Drain is through: the level at DrainLevel" annotation(Placement(transformation(origin = {40, -95}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.MTP.MonAnaVlv V101(Ts = 0.5, PosFbkFromCtrl = false, Tolerance = 2, PositionTime = 15, DynamicTime = 15) "The feed valve: open while Fill runs, on 100 % or 30 % (Slow); its position from its positioner, monitored" annotation(Placement(transformation(origin = {10, -62}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.MTP.MonAnaVlv V101(Ts = 0.5, WithInterlock = true, PosFbkFromCtrl = false, Tolerance = 2, PositionTime = 15, DynamicTime = 15) "The feed valve: open while Fill runs, on 100 % or 30 % (Slow); its position from its positioner, monitored" annotation(Placement(transformation(origin = {10, -62}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.MonAnaDrv P101(Ts = 0.5, SourceAtStart = Fabelica.Automation.MTP.Types.Man, FwdFbkFromCtrl = false, RpmFbkFromCtrl = false, DynamicTime = 5, StaticTime = 5) "The drain pump: running while Drain runs, at RpmMan (100 %, the POL may set it); its running signal and speed monitored" annotation(Placement(transformation(origin = {110, -80}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.BinVlv V102(Ts = 0.5) "The outlet valve: open while Drain runs" annotation(Placement(transformation(origin = {110, -55}, extent = {{-8, -8}, {8, 8}})));
   Modelica.Blocks.Logical.Not notFill "1 while Fill does not run: V101 closes" annotation(Placement(transformation(origin = {-14, -56}, extent = {{-5, -5}, {5, 5}})));
   Modelica.Blocks.Logical.Not notDrain "1 while Drain does not run: V102 closes, P101 stops" annotation(Placement(transformation(origin = {95, -100}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Automation.MTP.LockView4 IS101(Use1 = true, Invert1 = true) "Overfill protection: V101 interlocked while LSHH101 is on (its input inverted)" annotation(Placement(transformation(origin = {65, 30}, extent = {{-5, -5}, {5, 5}})));
 equation
   connect(feed.A, v101.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
   connect(v101.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-48.125, 30}, {-48.125, 33}, {-36.25, 33}}, color = {168, 123, 0}, thickness = 1));
@@ -86,5 +87,7 @@ equation
   connect(v101_ACT.Y, V101.PosSensor) annotation(Line(points = {{-70, 43.125}, {-70, 39.75}, {5.5, 39.75}, {5.5, -55}, {22.75, -55}, {22.75, -66.5}, {21, -66.5}}, color = {37, 99, 235}));
   connect(pump_ACT.IsRunning, P101.FwdSensor) annotation(Line(points = {{27.75, 3.125}, {60.75, 3.125}, {60.75, 3.25}, {127.25, 3.25}, {127.25, -81}, {121, -81}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(pump_ACT.Y, P101.RpmSensor) annotation(Line(points = {{20, -4.875}, {20, -8.25}, {58, -8.25}, {58, -73}, {122.75, -73}, {122.75, -85}, {121, -85}}, color = {37, 99, 235}));
+  connect(lshh101.Above, IS101.In1) annotation(Line(points = {{52.75, 32.75}, {58, 32.75}, {58, 32.25}, {59.5, 32.25}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(IS101.Out, V101.Intl) annotation(Line(points = {{70.5, 30}, {71.875, 30}, {71.875, 3.25}, {53, 3.25}, {53, -70.75}, {10, -70.75}, {10, -69}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   annotation(experiment(StopTime = 600, Interval = 0.5));
 end DosingPEA;

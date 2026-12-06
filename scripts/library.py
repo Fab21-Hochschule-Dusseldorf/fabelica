@@ -3471,6 +3471,41 @@ def pid_ctrl():
         + '      discrete Real I(start = YStart, fixed = true) "The integral part (without one, MV\'s bias)";\n'
         + '      discrete Real pvLast(start = 0, fixed = true) "PV the cycle before";\n'
         + '      discrete Boolean first(start = true, fixed = true) "Its first cycle";\n')
+# LockView4, 8, 16 (8.5, tables 49 to 51): a lock's display and its logic, AND or OR of its inputs used,
+# each inverted or not, active low as Permit, Interlock and Protect: Out to an active element's Perm,
+# Intl or Prot. Their texts (In1Txt …) are strings: not yet (GALEC has none).
+def lock_view(n):
+    cls = "LockView%d" % n
+    # (its inputs 30 apart, 8 and 16 of them 10 apart, 16 in a taller frame: placed at a size of 5 or 10 each
+    # pin's middle on the diagram's grid, a line ends on it exactly)
+    half, step = {4: (60, 30), 8: (60, 10), 16: (100, 10)}[n]
+    ys = [step * (n - 1) / 2 - step * i for i in range(n)]
+    pin = lambda y: "{{-120, %s}, {-100, %s}}" % (fmt(y - 5), fmt(y + 5))
+    xor = lambda i: "(In%d and not In%dInv or In%dInv and not In%d)" % (i, i, i, i)
+    ins = range(1, n + 1)
+    andl = " and ".join("(not In%dEn or %s)" % (i, xor(i)) for i in ins)
+    orl = " or ".join("In%dEn and %s" % (i, xor(i)) for i in ins)
+    used = " or ".join("In%dEn" % i for i in ins)
+    frame = "{{-100, %d}, {100, %d}}" % (half, -half)
+    ic = icon(rect(frame), text("{{-90, %d}, {90, %d}}" % (half - 6, half - 34), "LOCK %d" % n, C),
+              by_parameters('Text(extent = {{-60, 20}, {60, -20}}, textString = DynamicSelect("&", if Logic then "&" else "≥" + "1"), textColor = %s)' % C),
+              lamp("{{64, %d}, {90, %d}}" % (-half + 30, -half + 8), "not Out", bad=True), name("{{-150, %d}, {150, %d}}" % (half + 45, half + 10)))
+    return block(cls,
+        "A lock's display and logic (%s, VDI/VDE/NAMUR 2658-3): Out, the AND (Logic) or OR of its inputs used (In1En …), each inverted where In1Inv …, "
+        "active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given)" % cls,
+        '      parameter Boolean And = true "Logic: AND of its inputs used (true), else OR";\n'
+        + "".join('      parameter Boolean Use%d = false "In%dEn: input %d used";\n      parameter Boolean Invert%d = false "In%dInv: input %d inverted";\n' % (i, i, i, i, i, i) for i in ins)
+        + "".join('      Interfaces.BooleanInput In%d(start = true) "Input %d (1 lets it, unless inverted)" annotation(Placement(transformation(extent = %s)));\n' % (i, i, pin(ys[i - 1])) for i in ins)
+        + rout("Out", pin_r(0), "", "1: not locked; to an active element's Perm, Intl or Prot", boolean=True)
+        + "".join('      input Integer In%dQC = 255 "Input %d\'s quality code (255: none)";\n' % (i, i) for i in ins)
+        + '      output Boolean Logic = And "Its logic: 1 AND, 0 OR";\n'
+        + "".join('      output Boolean In%dEn = Use%d, In%dInv = Invert%d "Input %d used, inverted";\n' % (i, i, i, i, i) for i in ins)
+        + '      output Integer OutQC "Out\'s quality code: the worst of the inputs used";\n'
+        + '      output Integer WQC = OutQC "Worst quality code";\n',
+        "      Out = if not (%s) then true elseif Logic then %s else %s;\n" % (used, andl, orl)
+        + "      // ponytail: the worst taken as the least byte; the series' sheet on quality codes orders them\n"
+        + "      OutQC = min({%s});\n" % ", ".join("if In%dEn then In%dQC else 255" % (i, i) for i in ins),
+        ic)
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
     serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
@@ -3489,6 +3524,7 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     bin_vlv(False), bin_vlv(True), bin_drv(False), bin_drv(True),
     ana_vlv(False), ana_vlv(True), ana_drv(False), ana_drv(True),
     pid_ctrl(),
+    lock_view(4), lock_view(8), lock_view(16),
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])

@@ -9,7 +9,6 @@ model StirredTankPEA "A stirred tank's valves, pump and agitator as active eleme
   Fabelica.Automation.Drives.PumpDrive stirrer_ACT "The agitator's motor" annotation(Placement(transformation(origin = {-20, 52}, extent = {{-7, -7}, {7, 7}})));
   Fabelica.Process.Measurements.LevelIndicator lt201 "Level transmitter" annotation(Placement(transformation(origin = {12, 13}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Logic.LimitSwitch ls201(UpperLimit = 1.6, LowerLimit = 0.3, Hysteresis = 0.05) "Level high 1.6 m, low 0.3 m" annotation(Placement(transformation(origin = {45, 30}, extent = {{-7, -7}, {7, 7}})));
-  Modelica.Blocks.Logical.Not notHigh "1 while the level is not high" annotation(Placement(transformation(origin = {65, 34}, extent = {{-5, -5}, {5, 5}})));
   Modelica.Blocks.Logical.Not notLow "1 while the level is not low" annotation(Placement(transformation(origin = {65, 22}, extent = {{-5, -5}, {5, 5}})));
   Fabelica.Process.Pumps.Pump pump(ShutoffPressure = 3, NominalPressure = 2, NominalMassFlow = 5, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Drain pump" annotation(Placement(transformation(origin = {20, -20}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.Drives.PumpDrive pump_ACT "Its motor" annotation(Placement(transformation(origin = {20, 0}, extent = {{-7, -7}, {7, 7}})));
@@ -21,6 +20,7 @@ model StirredTankPEA "A stirred tank's valves, pump and agitator as active eleme
   Fabelica.Automation.MTP.MonBinDrv P201(Ts = 0.5, WithProtect = true, FwdFbkFromCtrl = false, StaticTime = 5, DynamicTime = 5, FwdAut = time > 200, StopAut = false, ResetAut = time > 190 and time < 191) "The drain pump: its Protect the level low (dry running), reset once the tank is full; its running feedback monitored" annotation(Placement(transformation(origin = {30, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Automation.MTP.BinVlv XV202(Ts = 0.5) "The outlet valve: open while the pump is commanded to run" annotation(Placement(transformation(origin = {80, -60}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Logical.Not notRun "1 while the pump is not commanded to run" annotation(Placement(transformation(origin = {55, -70}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Automation.MTP.LockView8 IS201(Use1 = true, Invert1 = true) "XV201's interlock: the level not high (LS201's Above, inverted)" annotation(Placement(transformation(origin = {65, 34}, extent = {{-5, -5}, {5, 5}})));
 equation
   connect(feed.A, v201.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
   connect(v201.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-38.125, 30}, {-38.125, 33}, {-36.25, 33}}, color = {168, 123, 0}, thickness = 1));
@@ -30,7 +30,6 @@ equation
   connect(water.A, sink.A) annotation(Line(points = {{95, 36}, {95, -20}, {100, -20}}, color = {168, 123, 0}, thickness = 1));
   connect(tank.M[1], lt201.Measure) annotation(Line(points = {{-3.75, 3.75}, {5.5, 3.75}, {5.5, 1}, {12, 1}, {12, 3}}, color = {37, 99, 235}));
   connect(lt201.PV, ls201.U) annotation(Line(points = {{23, 17}, {32.5, 17}, {32.5, 30}, {37.25, 30}}, color = {37, 99, 235}));
-  connect(ls201.Above, notHigh.u) annotation(Line(points = {{52.75, 32.75}, {56, 32.75}, {56, 34}, {59, 34}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(ls201.Below, notLow.u) annotation(Line(points = {{52.75, 27.25}, {57, 27.25}, {57, 22}, {59, 22}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(v201_ACT.Y, v201.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}, color = {37, 99, 235}));
   connect(v202_ACT.Y, v202.Position) annotation(Line(points = {{70, -6.875}, {70, -12}}, color = {37, 99, 235}));
@@ -39,7 +38,6 @@ equation
   connect(XV201.Ctrl, v201_ACT.Open) annotation(Line(points = {{-59, -56}, {-52, -56}, {-52, 53.25}, {-79.25, 53.25}, {-79.25, 51.125}, {-77.75, 51.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(v201_ACT.IsOpen, XV201.OpenSensor) annotation(Line(points = {{-62.25, 51.125}, {-56, 51.125}, {-56, -60}, {-59, -60}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(v201_ACT.IsClosed, XV201.CloseSensor) annotation(Line(points = {{-62.25, 44.875}, {-57.25, 44.875}, {-57.25, -64}, {-59, -64}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
-  connect(notHigh.y, XV201.Intl) annotation(Line(points = {{70.5, 34}, {72, 34}, {72, 40}, {0, 40}, {0, -70}, {-70, -70}, {-70, -67}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(M201.FwdCtrl, stirrer_ACT.Run) annotation(Line(points = {{-9, -55.5}, {-1.875, -55.5}, {-1.875, 57.25}, {-29.125, 57.25}, {-29.125, 55.125}, {-27.75, 55.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(notLow.y, M201.Perm) annotation(Line(points = {{70.5, 22}, {72, 22}, {72, 3.75}, {44, 3.75}, {44, -68.75}, {-27.5, -68.75}, {-27.5, -67}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(P201.FwdCtrl, pump_ACT.Run) annotation(Line(points = {{41, -55.5}, {26, -55.5}, {26, 3.125}, {12.25, 3.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
@@ -49,5 +47,7 @@ equation
   connect(P201.FwdCtrl, notRun.u) annotation(Line(points = {{41, -55.5}, {47, -55.5}, {47, -70}, {49, -70}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(notRun.y, XV202.CloseAut) annotation(Line(points = {{60.5, -70}, {64, -70}, {64, -60}, {69, -60}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   connect(XV202.Ctrl, v202_ACT.Open) annotation(Line(points = {{91, -56}, {92.75, -56}, {92.75, 3.25}, {60.75, 3.25}, {60.75, 1.125}, {62.25, 1.125}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(ls201.Above, IS201.In1) annotation(Line(points = {{52.75, 32.75}, {58, 32.75}, {58, 35.75}, {59.5, 35.75}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(IS201.Out, XV201.Intl) annotation(Line(points = {{70.5, 34}, {72, 34}, {72, 3.25}, {42.75, 3.25}, {42.75, -68.75}, {-70, -68.75}, {-70, -67}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
   annotation(experiment(StopTime = 600, Interval = 0.5));
 end StirredTankPEA;

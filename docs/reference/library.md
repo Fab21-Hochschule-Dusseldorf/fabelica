@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -2489,7 +2489,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 `Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
 
-See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea), [A level control loop of a PEA](../examples/pea.md#levellooppea).
 
 Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on above 80, off again below 75; Below off above 25, on again below 20 (Hysteresis 5).
 
@@ -4500,6 +4500,224 @@ See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
 | `SrcIntAct` | Boolean |  | The source: Internal, Manual |
 | `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### LockView4
+
+`Fabelica.Automation.MTP.LockView4`: A lock's display and logic (LockView4, VDI/VDE/NAMUR 2658-3): Out, the AND (Logic) or OR of its inputs used (In1En …), each inverted where In1Inv …, active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given).
+
+See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `In1` | Boolean input |  | `true` | Input 1 (1 lets it, unless inverted) |
+| `In2` | Boolean input |  | `true` | Input 2 (1 lets it, unless inverted) |
+| `In3` | Boolean input |  | `true` | Input 3 (1 lets it, unless inverted) |
+| `In4` | Boolean input |  | `true` | Input 4 (1 lets it, unless inverted) |
+| `Out` | Boolean output |  |  | 1: not locked; to an active element's Perm, Intl or Prot |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `And` | Boolean | `true` |  | Logic: AND of its inputs used (true), else OR |
+| `Use1` | Boolean | `false` |  | In1En: input 1 used |
+| `Invert1` | Boolean | `false` |  | In1Inv: input 1 inverted |
+| `Use2` | Boolean | `false` |  | In2En: input 2 used |
+| `Invert2` | Boolean | `false` |  | In2Inv: input 2 inverted |
+| `Use3` | Boolean | `false` |  | In3En: input 3 used |
+| `Invert3` | Boolean | `false` |  | In3Inv: input 3 inverted |
+| `Use4` | Boolean | `false` |  | In4En: input 4 used |
+| `Invert4` | Boolean | `false` |  | In4Inv: input 4 inverted |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `In1QC` | Integer |  | Input 1's quality code (255: none) |
+| `In2QC` | Integer |  | Input 2's quality code (255: none) |
+| `In3QC` | Integer |  | Input 3's quality code (255: none) |
+| `In4QC` | Integer |  | Input 4's quality code (255: none) |
+| `Logic` | Boolean |  | Its logic: 1 AND, 0 OR |
+| `In1En` | Boolean |  | Input 1 used, inverted |
+| `In2En` | Boolean |  | Input 2 used, inverted |
+| `In3En` | Boolean |  | Input 3 used, inverted |
+| `In4En` | Boolean |  | Input 4 used, inverted |
+| `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
+| `WQC` | Integer |  | Worst quality code |
+
+### LockView8
+
+`Fabelica.Automation.MTP.LockView8`: A lock's display and logic (LockView8, VDI/VDE/NAMUR 2658-3): Out, the AND (Logic) or OR of its inputs used (In1En …), each inverted where In1Inv …, active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given).
+
+See example [Valves, a pump and an agitator as active elements](../examples/pea.md#stirredtankpea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `In1` | Boolean input |  | `true` | Input 1 (1 lets it, unless inverted) |
+| `In2` | Boolean input |  | `true` | Input 2 (1 lets it, unless inverted) |
+| `In3` | Boolean input |  | `true` | Input 3 (1 lets it, unless inverted) |
+| `In4` | Boolean input |  | `true` | Input 4 (1 lets it, unless inverted) |
+| `In5` | Boolean input |  | `true` | Input 5 (1 lets it, unless inverted) |
+| `In6` | Boolean input |  | `true` | Input 6 (1 lets it, unless inverted) |
+| `In7` | Boolean input |  | `true` | Input 7 (1 lets it, unless inverted) |
+| `In8` | Boolean input |  | `true` | Input 8 (1 lets it, unless inverted) |
+| `Out` | Boolean output |  |  | 1: not locked; to an active element's Perm, Intl or Prot |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `And` | Boolean | `true` |  | Logic: AND of its inputs used (true), else OR |
+| `Use1` | Boolean | `false` |  | In1En: input 1 used |
+| `Invert1` | Boolean | `false` |  | In1Inv: input 1 inverted |
+| `Use2` | Boolean | `false` |  | In2En: input 2 used |
+| `Invert2` | Boolean | `false` |  | In2Inv: input 2 inverted |
+| `Use3` | Boolean | `false` |  | In3En: input 3 used |
+| `Invert3` | Boolean | `false` |  | In3Inv: input 3 inverted |
+| `Use4` | Boolean | `false` |  | In4En: input 4 used |
+| `Invert4` | Boolean | `false` |  | In4Inv: input 4 inverted |
+| `Use5` | Boolean | `false` |  | In5En: input 5 used |
+| `Invert5` | Boolean | `false` |  | In5Inv: input 5 inverted |
+| `Use6` | Boolean | `false` |  | In6En: input 6 used |
+| `Invert6` | Boolean | `false` |  | In6Inv: input 6 inverted |
+| `Use7` | Boolean | `false` |  | In7En: input 7 used |
+| `Invert7` | Boolean | `false` |  | In7Inv: input 7 inverted |
+| `Use8` | Boolean | `false` |  | In8En: input 8 used |
+| `Invert8` | Boolean | `false` |  | In8Inv: input 8 inverted |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `In1QC` | Integer |  | Input 1's quality code (255: none) |
+| `In2QC` | Integer |  | Input 2's quality code (255: none) |
+| `In3QC` | Integer |  | Input 3's quality code (255: none) |
+| `In4QC` | Integer |  | Input 4's quality code (255: none) |
+| `In5QC` | Integer |  | Input 5's quality code (255: none) |
+| `In6QC` | Integer |  | Input 6's quality code (255: none) |
+| `In7QC` | Integer |  | Input 7's quality code (255: none) |
+| `In8QC` | Integer |  | Input 8's quality code (255: none) |
+| `Logic` | Boolean |  | Its logic: 1 AND, 0 OR |
+| `In1En` | Boolean |  | Input 1 used, inverted |
+| `In2En` | Boolean |  | Input 2 used, inverted |
+| `In3En` | Boolean |  | Input 3 used, inverted |
+| `In4En` | Boolean |  | Input 4 used, inverted |
+| `In5En` | Boolean |  | Input 5 used, inverted |
+| `In6En` | Boolean |  | Input 6 used, inverted |
+| `In7En` | Boolean |  | Input 7 used, inverted |
+| `In8En` | Boolean |  | Input 8 used, inverted |
+| `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
+| `WQC` | Integer |  | Worst quality code |
+
+### LockView16
+
+`Fabelica.Automation.MTP.LockView16`: A lock's display and logic (LockView16, VDI/VDE/NAMUR 2658-3): Out, the AND (Logic) or OR of its inputs used (In1En …), each inverted where In1Inv …, active low as an active element's locks: to its Perm, Intl or Prot, 0 locked. None used: Out 1. OutQC the worst quality code of the inputs used (16#FF, 255: none given).
+
+See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Open: value | Description |
+|---|---|---|---|---|
+| `In1` | Boolean input |  | `true` | Input 1 (1 lets it, unless inverted) |
+| `In2` | Boolean input |  | `true` | Input 2 (1 lets it, unless inverted) |
+| `In3` | Boolean input |  | `true` | Input 3 (1 lets it, unless inverted) |
+| `In4` | Boolean input |  | `true` | Input 4 (1 lets it, unless inverted) |
+| `In5` | Boolean input |  | `true` | Input 5 (1 lets it, unless inverted) |
+| `In6` | Boolean input |  | `true` | Input 6 (1 lets it, unless inverted) |
+| `In7` | Boolean input |  | `true` | Input 7 (1 lets it, unless inverted) |
+| `In8` | Boolean input |  | `true` | Input 8 (1 lets it, unless inverted) |
+| `In9` | Boolean input |  | `true` | Input 9 (1 lets it, unless inverted) |
+| `In10` | Boolean input |  | `true` | Input 10 (1 lets it, unless inverted) |
+| `In11` | Boolean input |  | `true` | Input 11 (1 lets it, unless inverted) |
+| `In12` | Boolean input |  | `true` | Input 12 (1 lets it, unless inverted) |
+| `In13` | Boolean input |  | `true` | Input 13 (1 lets it, unless inverted) |
+| `In14` | Boolean input |  | `true` | Input 14 (1 lets it, unless inverted) |
+| `In15` | Boolean input |  | `true` | Input 15 (1 lets it, unless inverted) |
+| `In16` | Boolean input |  | `true` | Input 16 (1 lets it, unless inverted) |
+| `Out` | Boolean output |  |  | 1: not locked; to an active element's Perm, Intl or Prot |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `And` | Boolean | `true` |  | Logic: AND of its inputs used (true), else OR |
+| `Use1` | Boolean | `false` |  | In1En: input 1 used |
+| `Invert1` | Boolean | `false` |  | In1Inv: input 1 inverted |
+| `Use2` | Boolean | `false` |  | In2En: input 2 used |
+| `Invert2` | Boolean | `false` |  | In2Inv: input 2 inverted |
+| `Use3` | Boolean | `false` |  | In3En: input 3 used |
+| `Invert3` | Boolean | `false` |  | In3Inv: input 3 inverted |
+| `Use4` | Boolean | `false` |  | In4En: input 4 used |
+| `Invert4` | Boolean | `false` |  | In4Inv: input 4 inverted |
+| `Use5` | Boolean | `false` |  | In5En: input 5 used |
+| `Invert5` | Boolean | `false` |  | In5Inv: input 5 inverted |
+| `Use6` | Boolean | `false` |  | In6En: input 6 used |
+| `Invert6` | Boolean | `false` |  | In6Inv: input 6 inverted |
+| `Use7` | Boolean | `false` |  | In7En: input 7 used |
+| `Invert7` | Boolean | `false` |  | In7Inv: input 7 inverted |
+| `Use8` | Boolean | `false` |  | In8En: input 8 used |
+| `Invert8` | Boolean | `false` |  | In8Inv: input 8 inverted |
+| `Use9` | Boolean | `false` |  | In9En: input 9 used |
+| `Invert9` | Boolean | `false` |  | In9Inv: input 9 inverted |
+| `Use10` | Boolean | `false` |  | In10En: input 10 used |
+| `Invert10` | Boolean | `false` |  | In10Inv: input 10 inverted |
+| `Use11` | Boolean | `false` |  | In11En: input 11 used |
+| `Invert11` | Boolean | `false` |  | In11Inv: input 11 inverted |
+| `Use12` | Boolean | `false` |  | In12En: input 12 used |
+| `Invert12` | Boolean | `false` |  | In12Inv: input 12 inverted |
+| `Use13` | Boolean | `false` |  | In13En: input 13 used |
+| `Invert13` | Boolean | `false` |  | In13Inv: input 13 inverted |
+| `Use14` | Boolean | `false` |  | In14En: input 14 used |
+| `Invert14` | Boolean | `false` |  | In14Inv: input 14 inverted |
+| `Use15` | Boolean | `false` |  | In15En: input 15 used |
+| `Invert15` | Boolean | `false` |  | In15Inv: input 15 inverted |
+| `Use16` | Boolean | `false` |  | In16En: input 16 used |
+| `Invert16` | Boolean | `false` |  | In16Inv: input 16 inverted |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `In1QC` | Integer |  | Input 1's quality code (255: none) |
+| `In2QC` | Integer |  | Input 2's quality code (255: none) |
+| `In3QC` | Integer |  | Input 3's quality code (255: none) |
+| `In4QC` | Integer |  | Input 4's quality code (255: none) |
+| `In5QC` | Integer |  | Input 5's quality code (255: none) |
+| `In6QC` | Integer |  | Input 6's quality code (255: none) |
+| `In7QC` | Integer |  | Input 7's quality code (255: none) |
+| `In8QC` | Integer |  | Input 8's quality code (255: none) |
+| `In9QC` | Integer |  | Input 9's quality code (255: none) |
+| `In10QC` | Integer |  | Input 10's quality code (255: none) |
+| `In11QC` | Integer |  | Input 11's quality code (255: none) |
+| `In12QC` | Integer |  | Input 12's quality code (255: none) |
+| `In13QC` | Integer |  | Input 13's quality code (255: none) |
+| `In14QC` | Integer |  | Input 14's quality code (255: none) |
+| `In15QC` | Integer |  | Input 15's quality code (255: none) |
+| `In16QC` | Integer |  | Input 16's quality code (255: none) |
+| `Logic` | Boolean |  | Its logic: 1 AND, 0 OR |
+| `In1En` | Boolean |  | Input 1 used, inverted |
+| `In2En` | Boolean |  | Input 2 used, inverted |
+| `In3En` | Boolean |  | Input 3 used, inverted |
+| `In4En` | Boolean |  | Input 4 used, inverted |
+| `In5En` | Boolean |  | Input 5 used, inverted |
+| `In6En` | Boolean |  | Input 6 used, inverted |
+| `In7En` | Boolean |  | Input 7 used, inverted |
+| `In8En` | Boolean |  | Input 8 used, inverted |
+| `In9En` | Boolean |  | Input 9 used, inverted |
+| `In10En` | Boolean |  | Input 10 used, inverted |
+| `In11En` | Boolean |  | Input 11 used, inverted |
+| `In12En` | Boolean |  | Input 12 used, inverted |
+| `In13En` | Boolean |  | Input 13 used, inverted |
+| `In14En` | Boolean |  | Input 14 used, inverted |
+| `In15En` | Boolean |  | Input 15 used, inverted |
+| `In16En` | Boolean |  | Input 16 used, inverted |
+| `OutQC` | Integer |  | Out's quality code: the worst of the inputs used |
+| `WQC` | Integer |  | Worst quality code |
 
 ### AnaProcessValueOut
 

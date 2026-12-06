@@ -174,6 +174,22 @@ const PID_CTRL: &[Attr] = cat!(
      a("SP", "REAL", Read), w("MVMan", "REAL", "YStart"), a("MV", "REAL", Read), a("MVMin", "REAL", Read), a("MVMax", "REAL", Read), a("MVUnit", "INT", Read), a("MVSclMin", "REAL", Read), a("MVSclMax", "REAL", Read),
      w("P", "REAL", "Kp"), w("Ti", "REAL", "Tn"), w("Td", "REAL", "Tv"), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)],
 );
+/// A lock view's input (tables 49 to 51, their classes right under DataAssembly as the tables have them; its
+/// text, In1Txt …, a string: not yet).
+macro_rules! lock_in {
+    ($i:literal) => {
+        [a(concat!("In", $i, "En"), "BOOL", Read), a(concat!("In", $i), "BOOL", Read), a(concat!("In", $i, "QC"), "BYTE", Read), a(concat!("In", $i, "Inv"), "BOOL", Read)]
+    };
+}
+const LOCK_OUT: [Attr; 3] = [a("Out", "BOOL", Read), a("OutQC", "BYTE", Read), a("WQC", "BYTE", Read)];
+const LOCK_VIEW4: &[Attr] = cat!([a("Logic", "BOOL", Read)], lock_in!("1"), lock_in!("2"), lock_in!("3"), lock_in!("4"), LOCK_OUT);
+const LOCK_VIEW8: &[Attr] = cat!([a("Logic", "BOOL", Read)], lock_in!("1"), lock_in!("2"), lock_in!("3"), lock_in!("4"), lock_in!("5"), lock_in!("6"), lock_in!("7"), lock_in!("8"), LOCK_OUT);
+const LOCK_VIEW16: &[Attr] = cat!(
+    [a("Logic", "BOOL", Read)],
+    lock_in!("1"), lock_in!("2"), lock_in!("3"), lock_in!("4"), lock_in!("5"), lock_in!("6"), lock_in!("7"), lock_in!("8"),
+    lock_in!("9"), lock_in!("10"), lock_in!("11"), lock_in!("12"), lock_in!("13"), lock_in!("14"), lock_in!("15"), lock_in!("16"),
+    LOCK_OUT,
+);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -202,6 +218,9 @@ pub const BLOCKS: &[Block] = &[
         ts: true,
     },
     Block { class: "PIDCtrl", suc: "ActiveElement/PIDCtrl", attrs: PID_CTRL, ts: true },
+    Block { class: "LockView4", suc: "LockView4", attrs: LOCK_VIEW4, ts: false },
+    Block { class: "LockView8", suc: "LockView8", attrs: LOCK_VIEW8, ts: false },
+    Block { class: "LockView16", suc: "LockView16", attrs: LOCK_VIEW16, ts: false },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];

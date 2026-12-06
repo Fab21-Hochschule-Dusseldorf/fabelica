@@ -3558,6 +3558,25 @@ fn the_level_loop_pea_controls_as_the_pol_says() {
     assert!((at("LIC301.MV", 800.25) - 10.0).abs() < 0.5, "taken over at 10 %: {}", at("LIC301.MV", 800.25));
 }
 
+/// The lock views (sheet 3, 2020-09, tables 49 to 51): AND of the inputs used, In1 inverted, In3 not
+/// used; OR of two; none used: 1. OutQC the least quality code of the inputs used (255: none given).
+#[test]
+fn mtp_lock_views_and_or_their_inputs() {
+    // (the other inputs given, as a diagram's run gives its open ones)
+    let rest = |from: usize, to: usize| (from..=to).map(|i| format!(", In{i} = true")).collect::<String>();
+    let at = run_at(&format!("model Locks
+  {MTP}.LockView4 A(Use1 = true, Invert1 = true, Use2 = true, In3 = false, In1 = time > 2, In2 = time < 4, In2QC = if time > 5 then 16 else 255, In4 = true);
+  {MTP}.LockView8 O(And = false, Use1 = true, Use8 = true, In1 = time > 2 and time < 3, In8 = time > 6{});
+  {MTP}.LockView16 N(In1 = false{});
+  annotation(experiment(StopTime = 8, Interval = 0.1));
+end Locks;
+", rest(2, 7), rest(2, 16)));
+    // (A: not In1 and In2, In3 not counted; O: In1 or In8; N: none used)
+    assert_eq!([1.0, 3.0, 4.5, 5.5].map(|t| at("A.Out", t)), [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!([1.0, 2.5, 4.0, 7.0].map(|t| at("O.Out", t)), [0.0, 1.0, 0.0, 1.0]);
+    assert_eq!((at("N.Out", 1.0), at("A.OutQC", 4.0), at("A.OutQC", 6.0), at("A.WQC", 6.0), at("A.Logic", 1.0), at("O.Logic", 1.0)), (1.0, 255.0, 16.0, 16.0, 1.0, 0.0));
+}
+
 /// StirredTankPEA as its manual's entry says: XV201 open at 10.5 s (its switch at 20.5), M201 waiting
 /// for its Permit until 28.5, XV201 interlocked closed at 134.5; P201 reset at 190.5, running from 200.5
 /// with XV202, the interlock gone at 222 (XV201 kept closed); P201's Protect at 413.5 stops it and closes
@@ -4104,7 +4123,7 @@ fn exported_structured_text_compiles_in_iec2c() {
     // (a part of a sequence with branches; a PEA's logic, which exports with its frame)
     let branches: Vec<String> = ["t2", "dwell", "heat", "t5", "t4", "dwelt", "hot", "t6"].map(String::from).into();
     models.push(("Branches".into(), subsystem(example("BatchBranches"), &branches, "Branches", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.1));
-    let pea: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+    let pea: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "IS101", "V101", "notFill", "slow101",
         "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
     models.push(("DosingCtl".into(), subsystem(example("DosingPEA"), &pea, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}")).1, 0.5));
     for (name, text, cycle) in &models {
@@ -5051,7 +5070,7 @@ fn a_part_of_a_sequence_is_a_superstate() {
 fn the_dosing_pea_s_logic_is_a_subsystem_for_a_plc() {
     let src = EXAMPLES.iter().find(|e| e.0 == "DosingPEA").unwrap().1;
     let lib = MoLib::for_dir(None, &[]);
-    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "IS101", "V101", "notFill", "slow101",
         "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching"].map(String::from).into();
     let (outer, model) = subsystem(src, &insts, "DosingCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
     // (the level, which feeds seven of its blocks: one input, named after it; connected once outside)
@@ -5128,7 +5147,7 @@ fn a_recipe_calls_its_procedures_in_the_pol_s_place() {
     assert!(e.contains("fillStep: its Values name Level, which is no parameter of its procedure Fill (its parameters: "), "{e}");
     // (exported for a PLC: its logic and the recipe a subsystem; the recipe left out)
     let lib = MoLib::for_dir(None, &[]);
-    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "V101", "notFill", "slow101",
+    let insts: Vec<String> = ["Filling", "Fill", "TargetLevel", "FilledLevel", "Slow", "Batch", "BatchInTank", "FillLevel", "fillDone", "lshh101", "IS101", "V101", "notFill", "slow101",
         "Draining", "Drain", "DrainLevel", "drainDone", "V102", "P101", "notDrain", "Level", "PumpRunning", "LevelLimits", "PumpSwitching", "Init", "t0", "fillStep", "t1", "drainStep", "t2", "End"].map(String::from).into();
     let (_, model) = subsystem(src, &insts, "RecipeCtl", &lib).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(dir.join("RecipeCtl.mo"), &model).unwrap();
