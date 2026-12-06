@@ -1,0 +1,34 @@
+model IOLinkTank "A tank whose sensor and valve are IO-Link devices of a simulated master: its level and temperature to the PLC through the sensor, the PLC's set point to the valve"
+  inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-100, 66}, extent = {{-4, -4}, {4, 4}})));
+  Fabelica.Process.Net.NetMedium water(redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The fluid net's medium: written into each of its components" annotation(Placement(transformation(origin = {95, 42}, extent = {{-6, -6}, {6, 6}})));
+  Fabelica.Process.Net.PressureBoundary feed(Pressure = 3, Temperature = 35, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Warm water at 3 bar, 35 degC" annotation(Placement(transformation(origin = {-100, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v1(Kvs = 10, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "The IO-Link valve" annotation(Placement(transformation(origin = {-70, 30}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Drives.ValvePositioner v1_ACT "Its positioner" annotation(Placement(transformation(origin = {-70, 48}, extent = {{-7, -7}, {7, 7}})));
+  Fabelica.Process.Vessels.StorageTank tank(Volume = 2, ShellLength = 2, NumberOfPorts = 2, PortHeights = {1.8, 0}, LevelStart = 50, TemperatureStart = 15, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "2 m tank of 1 m2, half full of water at 15 degC" annotation(Placement(transformation(origin = {-20, 20}, extent = {{-18, -18}, {18, 18}})));
+  Fabelica.Process.Measurements.LevelIndicator lt(UseUpperLimit = true, UpperLimit = 1.6) "Level, full above 1.6 m" annotation(Placement(transformation(origin = {12, 20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Measurements.TemperatureIndicator tt "Temperature" annotation(Placement(transformation(origin = {12, -2}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Valves.ControlValve v2(Kvs = 5, Position = 100, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet, open" annotation(Placement(transformation(origin = {40, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Process.Net.PressureBoundary sink(Pressure = 1, redeclare package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater) "Outlet at the ambient 1 bar" annotation(Placement(transformation(origin = {80, -20}, extent = {{10, -10}, {-10, 10}})));
+  Modelica.Blocks.Math.BooleanToReal enabled "The valve's enable" annotation(Placement(transformation(origin = {-110, 0}, extent = {{-5, -5}, {5, 5}})));
+  Modelica.Blocks.Math.Product position "Its set point while enabled, else closed" annotation(Placement(transformation(origin = {-95, 10}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.RealInput Setpoint(unit = "%", min = 0, max = 100) "The valve's set point, from the PLC (port 2's 2.out.0)" annotation(Placement(transformation(origin = {-140, 20}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.BooleanInput Enable "The valve's enable, from the PLC (port 2's 2.out.1)" annotation(Placement(transformation(origin = {-140, 0}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.RealOutput Distance(unit = "mm") = 1000*(2.1 - lt.PV) "The sensor's distance to the water, mounted 2.1 m above the bottom (port 1's 1.in.1)" annotation(Placement(transformation(origin = {60, 30}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.RealOutput Temperature(unit = "degC") = tt.PV "The water's temperature (port 1's 1.in.0)" annotation(Placement(transformation(origin = {60, 0}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.BooleanOutput Full = lt.Above "The sensor's switching output: above 1.6 m (port 1's 1.in.2)" annotation(Placement(transformation(origin = {60, 15}, extent = {{-5, -5}, {5, 5}})));
+  Fabelica.Interfaces.RealOutput Position(unit = "%") = v1_ACT.Y "The valve's position (port 2's 2.in.0)" annotation(Placement(transformation(origin = {-40, 60}, extent = {{-5, -5}, {5, 5}})));
+equation
+  connect(feed.A, v1.A) annotation(Line(points = {{-90, 30}, {-80, 30}}, color = {168, 123, 0}, thickness = 1));
+  connect(v1.B, tank.N[1]) annotation(Line(points = {{-60, 30}, {-40, 30}, {-40, 33}, {-36.25, 33}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.N[2], v2.A) annotation(Line(points = {{-36.25, 3.75}, {-38.125, 3.75}, {-38.125, -20}, {30, -20}}, color = {168, 123, 0}, thickness = 1));
+  connect(v2.B, sink.A) annotation(Line(points = {{50, -20}, {70, -20}}, color = {168, 123, 0}, thickness = 1));
+  connect(water.A, sink.A) annotation(Line(points = {{95, 36}, {95, -14}, {68, -14}, {68, -20}, {70, -20}}, color = {168, 123, 0}, thickness = 1));
+  connect(tank.M[1], lt.Measure) annotation(Line(points = {{-3.75, 3.75}, {5.5, 3.75}, {5.5, 8}, {12, 8}, {12, 10}}, color = {37, 99, 235}));
+  connect(tank.M[1], tt.Measure) annotation(Line(points = {{-3.75, 3.75}, {5.5, 3.75}, {5.5, -14}, {12, -14}, {12, -12}}, color = {37, 99, 235}));
+  connect(v1_ACT.Y, v1.Position) annotation(Line(points = {{-70, 43.125}, {-70, 38}}, color = {37, 99, 235}));
+  connect(Enable, enabled.u) annotation(Line(points = {{-140, 0}, {-116, 0}}, color = {124, 58, 237}, pattern = LinePattern.Dash));
+  connect(Setpoint, position.u1) annotation(Line(points = {{-140, 20}, {-103, 20}, {-103, 13}, {-101, 13}}, color = {37, 99, 235}));
+  connect(enabled.y, position.u2) annotation(Line(points = {{-104.5, 0}, {-103, 0}, {-103, 7}, {-101, 7}}, color = {37, 99, 235}));
+  connect(position.y, v1_ACT.Value) annotation(Line(points = {{-89.5, 10}, {-82, 10}, {-82, 51.125}, {-77.75, 51.125}}, color = {37, 99, 235}));
+  annotation(experiment(StopTime = 600, Interval = 0.5));
+end IOLinkTank;

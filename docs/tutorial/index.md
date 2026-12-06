@@ -8,6 +8,7 @@ Lessons that build on each other: four on process simulation, four on circuits, 
 2. **[Build a tank system](process-build.md)**: place parts with the quick search, connect them, set a boundary's pressure and the valves' positions, run it and plot the level.
 3. **[Analyze a level control loop](level-loop.md)**: a PI controller holds a tank's level; raise its set point in Real time, linearize the loop at its steady state, read its margins, and compare a faster controller.
 4. **[Control a level with a model predictive controller](mpc.md)**: linearize the tank, make a linear MPC of it at a button, put it in the PI controller's place and compare, then export it as Structured Text for a PLC.
+5. **[IO-Link devices on a simulated master](io-link.md)**: a tank's sensor and valve as IO-Link devices of a master pn-device-sim simulates; couple the model to them, and close the loop with a PLC.
 
 ## Circuit simulation
 

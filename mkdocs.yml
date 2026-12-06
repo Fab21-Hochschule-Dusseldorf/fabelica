@@ -70,6 +70,7 @@ nav:
           - Build a tank system: tutorial/process-build.md
           - Analyze a level control loop: tutorial/level-loop.md
           - Control a level with a model predictive controller: tutorial/mpc.md
+          - IO-Link devices on a simulated master: tutorial/io-link.md
       - Circuit simulation:
           - Your first circuit: tutorial/first-circuit.md
           - Frequency response: tutorial/frequency-response.md

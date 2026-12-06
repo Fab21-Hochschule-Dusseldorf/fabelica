@@ -43,3 +43,18 @@ What lies between a measured value and its controller: a thermowell's lag, a 4�
 **What you should see.** The filter's corner is f₀ = 1/(2π R √(C1 C2)) = 0.023 Hz, its Q = √(C1 C2)/(2 C2) = 0.73; at rest it passes the level as it is (1 m on the line is 5 V, read as 1 m). From 300 s on, the reading scatters by 11.1 mm (a standard deviation) and what the controller gets by 4.2 mm; the valve moves by 0.86 %, where the PLC's lag of 10 s of LevelControlNoisy leaves it 0.75 %. With ten times the capacitors the valve moves by 0.49 %, but the level itself by 2.2 mm instead of 1.2 mm: the controller sees it later.
 
 [Download LevelControlAnalogFilter.mo](LevelControlAnalogFilter.mo){ download="LevelControlAnalogFilter.mo" }
+
+## A tank's sensor and valve as IO-Link devices {#iolinktank}
+
+![The IOLinkTank diagram: the warm feed, valve v1 with its positioner, the tank with its level and temperature indicators, the open outlet; at the edges the signals Setpoint and Enable in, Distance, Temperature, Full and Position out](../img/examples/IOLinkTank.png)
+
+**The plant.** A tank of 2 m³ and 2 m high (1 m² across), half full of water at 15 °C, is fed with water at 35 °C from 3 bar through valve v1 (Kvs 10) and its positioner, and drains through an open outlet (Kvs 5) to the ambient 1 bar.
+
+**What it shows.** A plant whose sensor and actuator are IO-Link devices on a PLC's IO-Link master, simulated by pn-device-sim: its signals are named after their channels. The sensor, mounted 2.1 m above the tank's bottom, gives its **Distance** to the water in mm, the **Temperature** in °C and a switching output **Full**, on above 1.6 m; the valve takes its **Setpoint** in % and **Enable** from the PLC and gives its **Position** back. [Tutorial: IO-Link devices on a simulated master](../tutorial/io-link.md) couples them.
+
+**Try it.** In Real time, set Setpoint to 80 and Enable on in the **Signals** tab, as the PLC would: the tank fills.
+
+**What you should see.** Left alone, the valve is closed and the tank drains: the distance grows from 1100 mm to 1344 mm in 600 s, the temperature stays at 15 °C. With the valve at 80 %, the distance falls, Full is on from 231 s (499 mm), and the level settles where the outlet takes what the valve gives, 192 mm below the sensor; the warm feed brings the temperature to 28.9 °C at 600 s.
+
+[Download IOLinkTank.mo](IOLinkTank.mo){ download="IOLinkTank.mo" }
+

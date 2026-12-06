@@ -88,6 +88,7 @@ Between a measured value and its controller.
 - [**Thermowell and 4-20 mA loop**](measurement-chains.md#temperaturetransmitter) (`TemperatureTransmitter`): a sensor's lag, a transmitter's faults, a controller that holds.
 - [**Noisy level, filtered**](measurement-chains.md#levelcontrolnoisy) (`LevelControlNoisy`): noise on a level, and a filter in the PLC.
 - [**Noisy level, filtered by a circuit**](measurement-chains.md#levelcontrolanalogfilter) (`LevelControlAnalogFilter`): the filter an op-amp circuit on the transmitter's line, run by ngspice with the plant (a SPICE block).
+- [**A tank's sensor and valve as IO-Link devices**](measurement-chains.md#iolinktank) (`IOLinkTank`): its level and temperature to a PLC through an IO-Link sensor of a simulated master, the PLC's set point to an IO-Link valve.
 
 ## Mechanics
 

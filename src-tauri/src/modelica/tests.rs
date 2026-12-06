@@ -3606,6 +3606,23 @@ fn the_stirred_tank_pea_locks_and_monitors() {
     assert!((on("lt201.PV", 190.0) - 1.66).abs() < 0.01 && (on("lt201.PV", 600.0) - 0.35).abs() < 0.01, "{} m full, {} m at the end", on("lt201.PV", 190.0), on("lt201.PV", 600.0));
 }
 
+/// IOLinkTank as its manual's entry says: left alone (the valve shut), the sensor's distance from
+/// 1100 mm to 1344 mm in 600 s at 15 °C; the valve at 80 % (its set point and enable given as a PLC
+/// would), Full from 231 s at 499 mm, the level at rest 192 mm below the sensor, 28.9 °C at 600 s.
+#[test]
+fn the_io_link_tank_fills_and_drains() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "IOLinkTank").unwrap().1;
+    let at = run_at(text);
+    let near = |a: f64, b: f64, tol: f64| (a - b).abs() < tol;
+    assert!(near(at("Distance", 0.0), 1100.0, 0.1) && near(at("Distance", 600.0), 1343.8, 0.5) && near(at("Temperature", 600.0), 15.0, 0.01), "{} mm", at("Distance", 600.0));
+    let open = text.lines().filter(|l| !l.contains("connect(Setpoint, position.u1)") && !l.contains("connect(Enable, enabled.u)")).collect::<Vec<_>>().join("\n")
+        .replace("Modelica.Blocks.Math.BooleanToReal enabled ", "Modelica.Blocks.Math.BooleanToReal enabled(u = true) ")
+        .replace("Modelica.Blocks.Math.Product position ", "Modelica.Blocks.Math.Product position(u1 = 80) ");
+    let at = run_at(&open);
+    assert!((at("Full", 230.0), at("Full", 232.0)) == (0.0, 1.0) && near(at("Position", 100.0), 80.0, 1e-3), "{} %", at("Position", 100.0));
+    assert!(near(at("Distance", 600.0), 192.4, 0.5) && near(at("Temperature", 600.0), 28.89, 0.05), "{} mm, {} °C", at("Distance", 600.0), at("Temperature", 600.0));
+}
+
 /// DosingPEA as its manual's entry says, by hand: its recipe fills to 1.2 m and drains to 0.2 m. The
 /// feed is Kvs 20 on 2 bar, 20*sqrt(2) m3/h of water (995.586 kg/m3): 7.822 kg/s, within 1 % (the tank's
 /// inlet a little below the feed). Filling Starting at 12 s, Execute at 12.5 (CommandEn 856, a

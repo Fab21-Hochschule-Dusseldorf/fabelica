@@ -21,4 +21,14 @@ The diagram's signals are its top-level input and output connectors, as for [OPC
 
 A channel's value is the one the station's page shows: on or off for a digital channel, the physical value for a channel with a unit (mA, V, °C: its range from the PLC's parameters or the station's own setting), else the normalized one, else the raw one. Set a channel's range in pn-device-sim, not in the model.
 
+## IO-Link devices
+
+A station of pn-device-sim may be an IO-Link master: a PROFINET station whose ports each carry an IO-Link device, a sensor, a valve, an actuator, described by its IODD. Its manual says how to configure the master and its devices. fabelica couples to the devices, not to the master's bytes: each device channel in its unit, as the device's card in pn-device-sim shows it.
+
+1. In **Browse**, open the master's station: below its own channels are its ports, **Port 1: …**, each a folder of its device's channels.
+2. Give a signal a device's channel as any other. Its id is `station/p<port>:<channel id>`: `iolm-1/p1:1.in.0` is the channel 1.in.0 of the device on port 1, which the PLC reads; `iolm-1/p2:2.out.0` one of port 2's, which the PLC writes.
+3. A channel of one bit (a switching output, a flag) is on or off, a Boolean signal's; any other is a number in its unit (°C, mm, %, or a count where the IODD gives none).
+
+The model's outputs set the devices' input data, as a sensor would; its inputs read what the PLC sends a device. The PLC decodes a port's bytes itself (pn-device-sim exports a function block for each device). [Tutorial: IO-Link devices on a simulated master](../tutorial/io-link.md) couples a tank to two of them.
+
 A channel the station does not have, or one of the wrong direction, is named in the **Log**, and the run goes on uncoupled. A simulator that stops answering is said once in the **Log**, and again when all works (*working again*); then every output is set anew.
