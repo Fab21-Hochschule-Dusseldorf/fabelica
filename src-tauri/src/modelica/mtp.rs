@@ -166,6 +166,14 @@ const ANA_DRV: &[Attr] = cat!(
     setpoint!("Rpm"),
     LOCKS,
 );
+/// PIDCtrl (table 39).
+const PID_CTRL: &[Attr] = cat!(
+    STATE_MODES, SRC_MODES,
+    [a("PV", "REAL", Read), a("PVSclMin", "REAL", Read), a("PVSclMax", "REAL", Read), a("PVUnit", "INT", Read), w("SPMan", "REAL", "SPStart"), a("SPInt", "REAL", Read),
+     a("SPSclMin", "REAL", Read), a("SPSclMax", "REAL", Read), a("SPUnit", "INT", Read), a("SPIntMin", "REAL", Read), a("SPIntMax", "REAL", Read), a("SPManMin", "REAL", Read), a("SPManMax", "REAL", Read),
+     a("SP", "REAL", Read), w("MVMan", "REAL", "YStart"), a("MV", "REAL", Read), a("MVMin", "REAL", Read), a("MVMax", "REAL", Read), a("MVUnit", "INT", Read), a("MVSclMin", "REAL", Read), a("MVSclMax", "REAL", Read),
+     w("P", "REAL", "Kp"), w("Ti", "REAL", "Tn"), w("Td", "REAL", "Tv"), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)],
+);
 const DA: &str = "MTPDataObjectSUCLib/DataAssembly/";
 
 /// The blocks, as the library has them (`scripts/library.py`, its MTP part).
@@ -193,12 +201,21 @@ pub const BLOCKS: &[Block] = &[
         attrs: cat!(ANA_DRV, MON, [a("RpmErr", "REAL", Read), a("RpmAHEn", "BOOL", Read), a("RpmALEn", "BOOL", Read), a("RpmAHAct", "BOOL", Read), a("RpmALAct", "BOOL", Read), w("RpmAHLim", "REAL", "HighLimit"), w("RpmALLim", "REAL", "LowLimit")]),
         ts: true,
     },
+    Block { class: "PIDCtrl", suc: "ActiveElement/PIDCtrl", attrs: PID_CTRL, ts: true },
     Block { class: "AnaProcessValueOut", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
-/// (an active element's set point's too, PosMin …, RpmMin …: from its parameters Min, Max, SclMin, SclMax, Unit)
-const STATIC: [&str; 15] = ["VMin", "VMax", "VSclMin", "VSclMax", "VUnit", "PosMin", "PosMax", "PosSclMin", "PosSclMax", "PosUnit", "RpmMin", "RpmMax", "RpmSclMin", "RpmSclMax", "RpmUnit"];
+/// (each with the block's parameter that gives it: an active element's set point's too, PosMin …, RpmMin
+/// …, and a PIDCtrl's)
+const STATIC: [(&str, &str); 30] = [
+    ("VMin", "Min"), ("VMax", "Max"), ("VSclMin", "SclMin"), ("VSclMax", "SclMax"), ("VUnit", "Unit"),
+    ("PosMin", "Min"), ("PosMax", "Max"), ("PosSclMin", "SclMin"), ("PosSclMax", "SclMax"), ("PosUnit", "Unit"),
+    ("RpmMin", "Min"), ("RpmMax", "Max"), ("RpmSclMin", "SclMin"), ("RpmSclMax", "SclMax"), ("RpmUnit", "Unit"),
+    ("PVSclMin", "ScaleMin"), ("PVSclMax", "ScaleMax"), ("PVUnit", "Unit"), ("SPSclMin", "ScaleMin"), ("SPSclMax", "ScaleMax"), ("SPUnit", "Unit"),
+    ("SPIntMin", "SPMin"), ("SPIntMax", "SPMax"), ("SPManMin", "SPMin"), ("SPManMax", "SPMax"),
+    ("MVMin", "YMin"), ("MVMax", "YMax"), ("MVSclMin", "YMin"), ("MVSclMax", "YMax"), ("MVUnit", "YUnit"),
+];
 /// VUnit's codes, by the library's Types.Unit (sheet 3 (2019); kg/s Recipol's, no unit 0): its test holds
 /// them against the library's own `unitCode`.
 pub const UNITS: [(&str, i32); 13] = [("percent", 1342), ("bar", 1137), ("degC", 1001), ("K", 1000), ("m3h", 1349), ("kgs", 1322), ("m", 1010), ("mm", 1013), ("l", 1038), ("kW", 1190), ("s", 1054), ("minute", 1058), ("none", 0)];
@@ -256,11 +273,8 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
         let pars = Params::of(&lib, &scope, sym, &mods);
         let value = |n: &str| pars.value(n);
-        let statics = STATIC.iter().filter(|s| block.attrs.iter().any(|a| a.name == **s)).filter_map(|s| {
-            let v = match *s {
-                unit if unit.ends_with("Unit") => value("Unit").and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())),
-                other => value(other.trim_start_matches("Pos").trim_start_matches("Rpm").trim_start_matches('V')).map(|v| num_text(&v)),
-            };
+        let statics = STATIC.iter().filter(|(s, _)| block.attrs.iter().any(|a| a.name == *s)).filter_map(|(s, par)| {
+            let v = if s.ends_with("Unit") { value(par).and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())) } else { value(par).map(|v| num_text(&v)) };
             v.map(|v| (*s, v))
         }).collect();
         blocks.push(Inst { name: inst, block, statics });

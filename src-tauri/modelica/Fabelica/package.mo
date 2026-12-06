@@ -6522,6 +6522,79 @@ of the modeller. Increase nPorts to add an additional port.
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "MON ANA DRV", textColor = {63, 63, 70}), Text(extent = {{-94, 20}, {94, -20}}, textString = DynamicSelect("", if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk or RevFbk then String(RpmFbk, significantDigits = 3) + " %" else "Stop"), textColor = {71, 92, 167}), Text(extent = {{-94, -26}, {50, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Op"), textColor = {91, 33, 182}), Rectangle(extent = {{64, -30}, {90, -52}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if SafePosAct or not Trip or MonStatErr or MonDynErr or RpmAHAct or RpmALAct then {236, 134, 41} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end MonAnaDrv;
 
+      model PIDCtrl "A PID controller's operating and control side (PIDCtrl, VDI/VDE/NAMUR 2658-3): MV to the plant (a valve's PosInt, a positioner's Value) from PV and its set point SP. In Automatic its algorithm runs with P, Ti and Td, which the POL may change: P the gain, % of MV per unit of PV; Ti the integral time (0: none); Td the derivative time (0: none), on PV, so that a step of SP does not kick. In Operator (manual) MV is MVMan, the POL's; Offline it holds. SP is SPInt from the PEA's logic or SPMan from the POL, as its source says (Internal, Manual), within SPMin..SPMax; MV within YMin..YMax, the integral part held there (no windup), taken over from manual without a bump. Run once a cycle Ts, as a PLC task runs it"
+        parameter Real Kp = 1 "P at the start: the gain, % of MV per unit of PV (the POL may change it)";
+        parameter Real Tn(unit = "s") = 10 "Ti at the start: the integral time (0: no integral part)";
+        parameter Real Tv(unit = "s") = 0 "Td at the start: the derivative time (0: no derivative part)";
+        parameter Boolean DirectActing = false "false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve)";
+        parameter Real YMin = 0 "The least MV (MVMin)";
+        parameter Real YMax = 100 "The greatest MV (MVMax)";
+        parameter Types.Unit YUnit = Types.Unit.percent "MV's unit (MVUnit)";
+        parameter Real YStart = 0 "MVMan at the start, and the integral part's";
+        parameter Real SPMin = 0 "The least set point taken (SPIntMin, SPManMin)";
+        parameter Real SPMax = 100 "The greatest set point taken (SPIntMax, SPManMax)";
+        parameter Real SPStart = 0 "SPMan at the start: the POL's set point";
+        parameter Real ScaleMin = 0 "PV's and SP's scale's start (PVSclMin, SPSclMin)";
+        parameter Real ScaleMax = 100 "Their scale's end (PVSclMax, SPSclMax)";
+        parameter Types.Unit Unit = Types.Unit.percent "PV's and SP's unit (PVUnit, SPUnit)";
+        parameter Integer ModeAtStart = Types.Automatic "Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3)";
+        parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
+        parameter Integer SourceAtStart = Types.Int "Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's";
+        parameter Boolean SourceByLogic = false "The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp)";
+        parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        Interfaces.RealInput PV "Process value" annotation(Placement(transformation(extent = {{-120, 30}, {-100, 50}})));
+        Interfaces.RealInput SPInt "The PEA's logic's set point (source Internal), in PV's unit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
+        Interfaces.RealOutput MV(start = YStart, fixed = true) "Manipulated value, YMin..YMax; to the plant" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+        input Real SPMan = SPStart "The POL's set point (Manual)";
+        input Real MVMan = YStart "The POL's MV (in Operator)";
+        input Real P = Kp, Ti = Tn, Td = Tv "Its gain, integral and derivative time (the POL may change them)";
+        input Boolean StateOffOp = false, StateOpOp = false, StateAutOp = false "The operator asks for Off, Operator, Automatic";
+        input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
+        input Boolean SrcIntOp = false, SrcManOp = false "The operator asks for the source Internal, Manual";
+        input Boolean SrcIntAut = false, SrcManAut = false "The PEA's logic asks for the source Internal, Manual (with SourceByLogic)";
+        input Integer OSLevel = 0 "The operator station's level (the POL writes it)";
+        output Real PVSclMin = ScaleMin, PVSclMax = ScaleMax, SPSclMin = ScaleMin, SPSclMax = ScaleMax "PV's and SP's scale";
+        output Integer PVUnit = Internal.unitCode(Unit), SPUnit = Internal.unitCode(Unit) "Their unit's MTP code";
+        output Real SPIntMin = SPMin, SPIntMax = SPMax, SPManMin = SPMin, SPManMax = SPMax "The set points' limits";
+        output Real SP(start = SPStart, fixed = true) "The set point in force: SPInt or SPMan, as the source says";
+        output Real MVMin = YMin, MVMax = YMax, MVSclMin = YMin, MVSclMax = YMax "MV's limits and scale";
+        output Integer MVUnit = Internal.unitCode(YUnit) "MV's unit's MTP code";
+        output Boolean StateOffAct(start = false, fixed = true), StateOpAct(start = false, fixed = true), StateAutAct(start = false, fixed = true) "The operation mode";
+        output Integer WQC = 255 "Worst quality code: good";
+        output Boolean StateChannel = ModeByLogic "Who switches its operation mode: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+        output Boolean SrcIntAct(start = SourceAtStart == Types.Int, fixed = true), SrcManAct(start = SourceAtStart == Types.Man, fixed = true) "The source: Internal, Manual";
+        output Boolean SrcChannel = SourceByLogic "Who switches its source: 0 the operator (*Op), 1 the PEA's logic (*Aut)";
+      protected
+        discrete Integer m(start = ModeAtStart, fixed = true) "The operation mode";
+        discrete Integer src(start = SourceAtStart, fixed = true) "The source";
+        discrete Real err(start = 0, fixed = true) "The control error, signed as it acts";
+        discrete Real der_(start = 0, fixed = true) "The derivative part";
+        discrete Real I(start = YStart, fixed = true) "The integral part (without one, MV's bias)";
+        discrete Real pvLast(start = 0, fixed = true) "PV the cycle before";
+        discrete Boolean first(start = true, fixed = true) "Its first cycle";
+      equation
+        when sample(0, Ts) then
+          m = Internal.mode(pre(m), if StateChannel then StateOffAut else StateOffOp, if StateChannel then StateOpAut else StateOpOp, if StateChannel then StateAutAut else StateAutOp);
+          StateOffAct = m == Types.Off;
+          StateOpAct = m == Types.Operator;
+          StateAutAct = m == Types.Automatic;
+          src = if (if SrcChannel then SrcIntAut else SrcIntOp) then Types.Int elseif (if SrcChannel then SrcManAut else SrcManOp) then Types.Man else pre(src);
+          SrcIntAct = src == Types.Int;
+          SrcManAct = src == Types.Man;
+          SP = if SrcIntAct then min(SPIntMax, max(SPIntMin, SPInt)) else min(SPManMax, max(SPManMin, SPMan));
+          err = (if DirectActing then PV - SP else SP - PV);
+          // (the derivative on PV, none in its first cycle)
+          der_ = if Td > 0 and not pre(first) then (if DirectActing then 1 else -1)*P*Td*(PV - pre(pvLast))/Ts else 0;
+          pvLast = PV;
+          first = false;
+          // (automatic: the integral part on, within what leaves MV inside its limits; else it follows MV, for a
+          // take-over without a bump)
+          I = if StateAutAct then min(MVMax - P*err - der_, max(MVMin - P*err - der_, pre(I) + (if Ti > 0 then P*Ts/Ti*err else 0))) else (if StateOpAct then min(MVMax, max(MVMin, MVMan)) else pre(MV)) - P*err - der_;
+          MV = if StateAutAct then min(MVMax, max(MVMin, P*err + I + der_)) else (if StateOpAct then min(MVMax, max(MVMin, MVMan)) else pre(MV));
+        end when;
+        annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-90, 54}, {90, 26}}, textString = "PID CTRL", textColor = {63, 63, 70}), Text(extent = {{-94, 22}, {94, 2}}, textString = DynamicSelect("", String(PV, significantDigits = 3)), textColor = {71, 92, 167}), Text(extent = {{-94, -2}, {94, -22}}, textString = DynamicSelect("", String(SP, significantDigits = 3)), textColor = {14, 155, 170}), Text(extent = {{-94, -26}, {94, -54}}, textString = DynamicSelect("", if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Man"), textColor = {91, 33, 182}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
+      end PIDCtrl;
+
       model AnaProcessValueOut "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters"
         parameter Real SclMin = 0 "Scale's start (VSclMin)";
         parameter Real SclMax = 100 "Scale's end (VSclMax)";

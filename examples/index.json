@@ -66,7 +66,8 @@
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},
     {"name": "DosingRecipe", "title": "A dosing tank with its recipe"},
-    {"name": "StirredTankPEA", "title": "Valves, a pump and an agitator as active elements"}
+    {"name": "StirredTankPEA", "title": "Valves, a pump and an agitator as active elements"},
+    {"name": "LevelLoopPEA", "title": "A level control loop of a PEA"}
   ]},
   {"theme": "Microcontrollers", "page": "microcontrollers.md", "examples": [
     {"name": "PicoLedDimmer", "title": "Hello Pico: a LED, a knob, a button"},

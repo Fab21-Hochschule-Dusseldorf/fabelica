@@ -38,7 +38,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Sampled](#automationsampled) | PIDController, TwoPointController, SplitRange, Selector, RatioStation, LeadLag, DeadTime, SetpointRamp, LookupTable1D, LookupTable2D, LimitSwitch, Latch, OnDelay, OffDelay, Voter2oo3, EdgeDetector, StepChain |
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
-| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, AnaProcessValueOut, AnaReportValue |
+| [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, AnaProcessValueOut, AnaReportValue |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
@@ -127,7 +127,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Net.NetMedium`: Net parametrization: the medium of its fluid net; fabelica writes it into every component of the net.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 40 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 41 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -145,7 +145,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 
 `Fabelica.Process.Net.PressureBoundary`: Boundary of the net at a fixed pressure and temperature: a source or a sink; its arrow, running, the way the fluid goes.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 36 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 37 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -410,7 +410,7 @@ Preview (`Fabelica.Previews.Valve`): Opening characteristic: Kv over the positio
 
 `Fabelica.Process.Valves.ControlValve`: Control valve with diaphragm actuator: flow by its Kvs, characteristic and position; Kv0 when closed.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 23 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), [A tank for a controller on a PLC](../examples/tanks-and-levels.md#levelmpcplant), 24 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.ControlValve`): Opening characteristic: Kv over the position at 1 bar, each characteristic.
 
@@ -819,7 +819,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 `Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 26 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 27 more of the [examples](../examples/index.md).
 
 Preview (`Fabelica.Previews.StorageTank`): Draining: the level of a standing and of a lying tank of 1 m3, through a valve of Kvs 20.
 
@@ -1012,7 +1012,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 
 `Fabelica.Process.Measurements.LevelIndicator`: Level indicator: the level of its measuring point (Measure) as PV in its unit Unit, switches above and below.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 22 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 23 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -2124,7 +2124,7 @@ See the examples [Semi-batch reactor](../examples/mixtures-and-reactions.md#semi
 
 `Fabelica.Automation.Drives.ValvePositioner`: Valve positioner: its position follows Value (0..100 %), at most as fast as TOpen and TClose allow.
 
-See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 5 more of the [examples](../examples/index.md).
+See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Flow control, level override](../examples/tanks-and-levels.md#flowcontrolwithoverride), [Pressure reducing station](../examples/flow-and-pressure.md#pressurereducingstation), [Ratio control of two streams](../examples/flow-and-pressure.md#ratiocontrol), [Product cooler](../examples/heat-and-temperature.md#productcooler), [Oil cooler with sand separator](../examples/heat-and-temperature.md#oilcooler), 6 more of the [examples](../examples/index.md).
 
 **Connectors**
 
@@ -4098,7 +4098,7 @@ See example [Valves, a pump and an agitator as active elements](../examples/pea.
 
 `Fabelica.Automation.MTP.AnaVlv`: An analog valve's operating and control side (AnaVlv, VDI/VDE/NAMUR 2658-3): Pos, its position set point, to the plant's positioner. Open, it follows its set point within Min..Max: PosInt from the PEA's logic or PosMan from the POL, as its source says (Internal, Manual); closed, Min. In Operator the POL opens and closes it (OpenOp, CloseOp), in Automatic the PEA's logic (OpenAut, CloseAut). Interlock (Intl 0) and Protect (Prot 0, latched until ResetOp or ResetAut) put it into its safe position (SafeOpen: Max, else Min; without HasSafePos it holds), and it goes on as it was once they are gone; Permit (Perm 0) keeps it from leaving it. OpenFbk, CloseFbk and PosFbk worked out from Pos or from the plant (OpenSensor, CloseSensor, PosSensor). Run once a cycle Ts, as a PLC task runs it.
 
-See example [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
+See the examples [A dosing tank with its recipe](../examples/pea.md#dosingrecipe), [A level control loop of a PEA](../examples/pea.md#levellooppea).
 
 **Connectors**
 
@@ -4433,6 +4433,68 @@ See example [A dosing tank as a process equipment assembly](../examples/pea.md#d
 | `RpmAHEn` | Boolean |  | Its speed alarms enabled |
 | `RpmAHLim` | Real |  | Its speed alarms' limits (the POL may set them) |
 | `RpmAHAct` | Boolean |  | Its speed above RpmAHLim; running, below RpmALLim |
+| `StateOffAct` | Boolean |  | The operation mode |
+| `WQC` | Integer |  | Worst quality code: good |
+| `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+| `SrcIntAct` | Boolean |  | The source: Internal, Manual |
+| `SrcChannel` | Boolean |  | Who switches its source: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |
+
+### PIDCtrl
+
+`Fabelica.Automation.MTP.PIDCtrl`: A PID controller's operating and control side (PIDCtrl, VDI/VDE/NAMUR 2658-3): MV to the plant (a valve's PosInt, a positioner's Value) from PV and its set point SP. In Automatic its algorithm runs with P, Ti and Td, which the POL may change: P the gain, % of MV per unit of PV; Ti the integral time (0: none); Td the derivative time (0: none), on PV, so that a step of SP does not kick. In Operator (manual) MV is MVMan, the POL's; Offline it holds. SP is SPInt from the PEA's logic or SPMan from the POL, as its source says (Internal, Manual), within SPMin..SPMax; MV within YMin..YMax, the integral part held there (no windup), taken over from manual without a bump. Run once a cycle Ts, as a PLC task runs it.
+
+See example [A level control loop of a PEA](../examples/pea.md#levellooppea).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `PV` | Real input |  | Process value |
+| `SPInt` | Real input |  | The PEA's logic's set point (source Internal), in PV's unit |
+| `MV` | Real output |  | Manipulated value, YMin..YMax; to the plant |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Kp` | Real | `1` |  | P at the start: the gain, % of MV per unit of PV (the POL may change it) |
+| `Tn` | Real | `10` | s | Ti at the start: the integral time (0: no integral part) |
+| `Tv` | Real | `0` | s | Td at the start: the derivative time (0: no derivative part) |
+| `DirectActing` | Boolean | `false` |  | false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve) |
+| `YMin` | Real | `0` |  | The least MV (MVMin) |
+| `YMax` | Real | `100` |  | The greatest MV (MVMax) |
+| `YUnit` | Types.Unit | `Types.Unit.percent` |  | MV's unit (MVUnit) |
+| `YStart` | Real | `0` |  | MVMan at the start, and the integral part's |
+| `SPMin` | Real | `0` |  | The least set point taken (SPIntMin, SPManMin) |
+| `SPMax` | Real | `100` |  | The greatest set point taken (SPIntMax, SPManMax) |
+| `SPStart` | Real | `0` |  | SPMan at the start: the POL's set point |
+| `ScaleMin` | Real | `0` |  | PV's and SP's scale's start (PVSclMin, SPSclMin) |
+| `ScaleMax` | Real | `100` |  | Their scale's end (PVSclMax, SPSclMax) |
+| `Unit` | Types.Unit | `Types.Unit.percent` |  | PV's and SP's unit (PVUnit, SPUnit) |
+| `ModeAtStart` | Integer | `Types.Automatic` |  | Its operation mode at the start (Automatic: it follows the PEA's logic): Types.Off (1), Operator (2), Automatic (3) |
+| `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
+| `SourceAtStart` | Integer | `Types.Int` |  | Its source at the start: Types.Int (1), the set point from the PEA's logic; Types.Man (2), Manual, the POL's |
+| `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source (SrcIntAut, SrcManAut; SrcChannel 1), not the operator (SrcIntOp, SrcManOp) |
+| `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `SPMan` | Real |  | The POL's set point (Manual) |
+| `MVMan` | Real |  | The POL's MV (in Operator) |
+| `P` | Real |  | Its gain, integral and derivative time (the POL may change them) |
+| `StateOffOp` | Boolean |  | The operator asks for Off, Operator, Automatic |
+| `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
+| `SrcIntOp` | Boolean |  | The operator asks for the source Internal, Manual |
+| `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, Manual (with SourceByLogic) |
+| `OSLevel` | Integer |  | The operator station's level (the POL writes it) |
+| `PVSclMin` | Real |  | PV's and SP's scale |
+| `PVUnit` | Integer |  | Their unit's MTP code |
+| `SPIntMin` | Real |  | The set points' limits |
+| `SP` | Real |  | The set point in force: SPInt or SPMan, as the source says |
+| `MVMin` | Real |  | MV's limits and scale |
+| `MVUnit` | Integer |  | MV's unit's MTP code |
 | `StateOffAct` | Boolean |  | The operation mode |
 | `WQC` | Integer |  | Worst quality code: good |
 | `StateChannel` | Boolean |  | Who switches its operation mode: 0 the operator (\*Op), 1 the PEA's logic (\*Aut) |

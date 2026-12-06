@@ -3478,6 +3478,86 @@ end AnaPea;
     _ = std::fs::remove_dir_all(&dir);
 }
 
+/// PIDCtrl (sheet 3, 2020-09), each 0.1 s, on a lag of 5 s worked out in its clock: SP the POL's,
+/// 20 then 40 (from 20 s) then 90, held at SPMax 80 (from 70 s); in Operator from 40 s, MV its MVMan
+/// 25; in Automatic again from 50 s, MV going on from 25 without a bump. In the run; as C and
+/// Structured Text the same, cycle for cycle (within 1e-4: the C's floats).
+#[test]
+fn mtp_pid_ctrl_controls_and_runs_as_exported() {
+    let pea = format!("model PidPea
+  {MTP}.PIDCtrl C(Ts = 0.1, Kp = 2, Tn = 5, SourceAtStart = {MTP}.Types.Man, SPStart = 20, SPMax = 80) annotation(Placement(transformation(extent = {{{{-10, -10}}, {{10, 10}}}})));
+  discrete Real pv(start = 0, fixed = true) \"A lag of 5 s, its gain 1, a cycle a step\";
+equation
+  when sample(0, 0.1) then
+    pv = pre(pv) + (pre(C.MV) - pre(pv))*0.1/5;
+  end when;
+  C.PV = pv;
+  C.SPInt = 0;
+  annotation(experiment(StopTime = 100, Interval = 0.05));
+end PidPea;
+");
+    let run = pea.replace("C(Ts = 0.1,", "C(SPMan = if time < 20.05 then 20 elseif time < 70.05 then 40 else 90, StateOpOp = time > 40.05 and time < 40.15, MVMan = 25, StateAutOp = time > 50.05 and time < 50.15, Ts = 0.1,");
+    let at = run_at(&run);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} not {v}", at(n, t));
+    near("C.PV", 19.95, 20.0, 0.05);
+    near("C.PV", 39.95, 40.0, 0.05);
+    assert_eq!((at("C.StateOpAct", 40.15), at("C.MV", 40.15), at("C.MV", 49.95)), (1.0, 25.0, 25.0), "in Operator: MVMan");
+    let (before, after) = (at("C.MV", 49.95), at("C.MV", 50.15));
+    assert!(at("C.StateAutAct", 50.15) == 1.0 && (after - before).abs() < 1.0, "back in Automatic without a bump: {before} then {after}");
+    assert_eq!((at("C.SP", 75.0), at("C.SPManMax", 75.0)), (80.0, 80.0), "SPMan 90 held at SPMax");
+    near("C.PV", 99.95, 80.0, 0.5);
+    let names = ["C.SP", "C.MV", "C.StateAutAct"];
+    let want: Vec<Vec<f64>> = (0..1000).map(|k| names.iter().map(|n| at(n, k as f64 * 0.1 + 0.05)).collect()).collect();
+    let runs_alike = |out: &str, lang: &str| {
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 1000, "{lang}: {out}");
+        for (k, l) in lines.iter().enumerate() {
+            let got: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            assert!(got.iter().zip(&want[k]).all(|(g, w)| (g - w).abs() <= 1e-4 * w.abs().max(1.0)), "cycle {k} in {lang}: {got:?}, its run's {:?}", want[k]);
+        }
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-export-pid-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("PidPea.mo"), &pea).unwrap();
+    // (the POL's inputs cycle by cycle, as the run's: SPMan, Operator at k 401 (40.1 s), MVMan, Automatic at k 501, P, Ti, Td)
+    let pol = |pre: &str, v: &str, up: bool| {
+        let n = |x: &str| format!("{pre}{}{v}", if up { x.to_uppercase() } else { x.to_string() });
+        format!("{} = k < 201 ? 20 : k < 701 ? 40 : 90;\n    {} = k == 401;\n    {} = 25;\n    {} = k == 501;\n    {} = 2;\n    {} = 5;\n    {} = 0;", n("C_SPMan"), n("C_StateOpOp"), n("C_MVMan"), n("C_StateAutOp"), n("C_P"), n("C_Ti"), n("C_Td"))
+    };
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::C, 0.1, &dir.join("c")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.iter().any(|f| f.ends_with("PidPea.c")), "{files:?}");
+    if std::process::Command::new("cc").arg("--version").output().is_ok() {
+        let driver = format!("#include <stdio.h>\n#include \"PidPea.h\"\nint main(void) {{\n  static PidPeaState s;\n  PidPea_startup(&s);\n  for (int k = 0; k < 1000; k++) {{\n    {}\n    PidPea_dostep(&s);\n    printf(\"%.9g %.9g %d\\n\", (double)s.C_SP, (double)s.C_MV, (int)s.C_StateAutAct);\n  }}\n  return 0;\n}}\n", pol("s.", "", false));
+        let c = dir.join("c");
+        std::fs::write(c.join("drv.c"), driver).unwrap();
+        let built = std::process::Command::new("cc").current_dir(&c).args(["-std=c99", "-O2", "drv.c", "PidPea.c", "rumoca_galec_kernels.c", "-lm", "-o", "drv"]).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = std::process::Command::new(c.join("drv")).output().unwrap();
+        runs_alike(&String::from_utf8_lossy(&out.stdout), "C");
+    }
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
+    let st = std::fs::read_to_string(&st[0]).unwrap();
+    if let Some(out) = st_runs(&st, "PidPea", 0.1, 1000, &pol("fb.", ".value", true), "printf(\"%.17g %.17g %d\\n\", fb.C_SP.value, fb.C_MV.value, (int)fb.C_STATEAUTACT.value);") {
+        runs_alike(&out, "Structured Text");
+    }
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+/// LevelLoopPEA as its manual's entry says: the level up to 1 m, 1.4 m from 300 s (1.43 at most), down
+/// to 1.02 m in Operator at 10 %, back without a bump from 800 s, 1.4 m near 1420 s.
+#[test]
+fn the_level_loop_pea_controls_as_the_pol_says() {
+    let at = run_at(EXAMPLES.iter().find(|e| e.0 == "LevelLoopPEA").unwrap().1);
+    let near = |n: &str, t: f64, v: f64, tol: f64| assert!((at(n, t) - v).abs() < tol, "{n} at {t} s: {} not {v}", at(n, t));
+    near("lt301.PV", 300.0, 1.015, 0.01);
+    near("lt301.PV", 600.0, 1.428, 0.01);
+    near("lt301.PV", 800.0, 1.023, 0.01);
+    near("lt301.PV", 1420.0, 1.4, 0.01);
+    assert_eq!((at("LIC301.MV", 700.0), at("LIC301.StateOpAct", 700.0), at("LIC301.Ti", 900.0)), (10.0, 1.0, 200.0));
+    assert!((at("LIC301.MV", 800.25) - 10.0).abs() < 0.5, "taken over at 10 %: {}", at("LIC301.MV", 800.25));
+}
+
 /// StirredTankPEA as its manual's entry says: XV201 open at 10.5 s (its switch at 20.5), M201 waiting
 /// for its Permit until 28.5, XV201 interlocked closed at 134.5; P201 reset at 190.5, running from 200.5
 /// with XV202, the interlock gone at 222 (XV201 kept closed); P201's Protect at 413.5 stops it and closes

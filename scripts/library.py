@@ -3415,6 +3415,62 @@ def ana_drv(mon):
         mtp_ic("MON ANA DRV" if mon else "ANA DRV", text("{{-94, 20}, {94, -20}}", None, VALUE, 'if SafePosAct then "Safe" elseif not Trip then "Trip" elseif FwdFbk or RevFbk then String(RpmFbk, significantDigits = 3) + " %" else "Stop"'),
                text("{{-94, -26}, {50, -54}}", None, VIOLET_MTP, ACT_MODE_TEXT), lamp("{{64, -30}, {90, -52}}", "SafePosAct or not Trip" + (" or MonStatErr or MonDynErr or RpmAHAct or RpmALAct" if mon else ""), bad=True)),
         protected=MODE_STATE.split("\n")[0] + "\n" + SRC_STATE + '      discrete Integer run(start = 0, fixed = true) "1 forward, -1 reverse, 0 stopped";\n' + (MON_STATE_ACT if mon else ""))
+# PIDCtrl (8.4.1): a PID controller in front of the plant, its parameters P, Ti, Td the POL's at run time,
+# so its algorithm here, sampled: its integral part held within MV's limits (no windup), its derivative
+# on PV (no kick at a step of SP), taken over from manual without a bump (the integral part follows MV).
+def pid_ctrl():
+    e = "(if DirectActing then PV - SP else SP - PV)"
+    hold = "(if StateOpAct then min(MVMax, max(MVMin, MVMan)) else pre(MV))"
+    return block("PIDCtrl",
+        "A PID controller's operating and control side (PIDCtrl, VDI/VDE/NAMUR 2658-3): MV to the plant (a valve's PosInt, a positioner's Value) from PV and its set point SP. "
+        "In Automatic its algorithm runs with P, Ti and Td, which the POL may change: P the gain, % of MV per unit of PV; Ti the integral time (0: none); Td the derivative time (0: none), on PV, so that a step of SP does not kick. "
+        "In Operator (manual) MV is MVMan, the POL's; Offline it holds. SP is SPInt from the PEA's logic or SPMan from the POL, as its source says (Internal, Manual), within SPMin..SPMax; MV within YMin..YMax, the integral part held there (no windup), "
+        "taken over from manual without a bump. Run once a cycle Ts, as a PLC task runs it",
+        '      parameter Real Kp = 1 "P at the start: the gain, % of MV per unit of PV (the POL may change it)";\n'
+        + '      parameter Real Tn(unit = "s") = 10 "Ti at the start: the integral time (0: no integral part)";\n'
+        + '      parameter Real Tv(unit = "s") = 0 "Td at the start: the derivative time (0: no derivative part)";\n'
+        + '      parameter Boolean DirectActing = false "%s";\n' % REVERSE
+        + '      parameter Real YMin = 0 "The least MV (MVMin)";\n      parameter Real YMax = 100 "The greatest MV (MVMax)";\n'
+        + '      parameter Types.Unit YUnit = Types.Unit.percent "MV\'s unit (MVUnit)";\n'
+        + '      parameter Real YStart = 0 "MVMan at the start, and the integral part\'s";\n'
+        + '      parameter Real SPMin = 0 "The least set point taken (SPIntMin, SPManMin)";\n      parameter Real SPMax = 100 "The greatest set point taken (SPIntMax, SPManMax)";\n'
+        + '      parameter Real SPStart = 0 "SPMan at the start: the POL\'s set point";\n'
+        + '      parameter Real ScaleMin = 0 "PV\'s and SP\'s scale\'s start (PVSclMin, SPSclMin)";\n      parameter Real ScaleMax = 100 "Their scale\'s end (PVSclMax, SPSclMax)";\n'
+        + '      parameter Types.Unit Unit = Types.Unit.percent "PV\'s and SP\'s unit (PVUnit, SPUnit)";\n'
+        + ACT_MODES + SRC_PAR + MTS
+        + rin("PV", pin_l(40), "", "Process value") + rin("SPInt", pin_l(0), "", "The PEA's logic's set point (source Internal), in PV's unit")
+        + rout("MV", pin_r(0), "", "Manipulated value, YMin..YMax; to the plant").replace("RealOutput MV ", "RealOutput MV(start = YStart, fixed = true) ")
+        + '      input Real SPMan = SPStart "The POL\'s set point (Manual)";\n'
+        + '      input Real MVMan = YStart "The POL\'s MV (in Operator)";\n'
+        + '      input Real P = Kp, Ti = Tn, Td = Tv "Its gain, integral and derivative time (the POL may change them)";\n'
+        + ACT_MODE_INPUTS + SRC_IN + OSLEVEL
+        + '      output Real PVSclMin = ScaleMin, PVSclMax = ScaleMax, SPSclMin = ScaleMin, SPSclMax = ScaleMax "PV\'s and SP\'s scale";\n'
+        + '      output Integer PVUnit = Internal.unitCode(Unit), SPUnit = Internal.unitCode(Unit) "Their unit\'s MTP code";\n'
+        + '      output Real SPIntMin = SPMin, SPIntMax = SPMax, SPManMin = SPMin, SPManMax = SPMax "The set points\' limits";\n'
+        + '      output Real SP(start = SPStart, fixed = true) "The set point in force: SPInt or SPMan, as the source says";\n'
+        + '      output Real MVMin = YMin, MVMax = YMax, MVSclMin = YMin, MVSclMax = YMax "MV\'s limits and scale";\n'
+        + '      output Integer MVUnit = Internal.unitCode(YUnit) "MV\'s unit\'s MTP code";\n'
+        + ACT_MODE_OUTPUTS + SRC_OUT,
+        "      when sample(0, Ts) then\n" + ACT_MODE_EQS + SRC_EQS
+        + """        SP = if SrcIntAct then min(SPIntMax, max(SPIntMin, SPInt)) else min(SPManMax, max(SPManMin, SPMan));
+        err = %s;
+        // (the derivative on PV, none in its first cycle)
+        der_ = if Td > 0 and not pre(first) then (if DirectActing then 1 else -1)*P*Td*(PV - pre(pvLast))/Ts else 0;
+        pvLast = PV;
+        first = false;
+        // (automatic: the integral part on, within what leaves MV inside its limits; else it follows MV, for a
+        // take-over without a bump)
+        I = if StateAutAct then min(MVMax - P*err - der_, max(MVMin - P*err - der_, pre(I) + (if Ti > 0 then P*Ts/Ti*err else 0))) else %s - P*err - der_;
+        MV = if StateAutAct then min(MVMax, max(MVMin, P*err + I + der_)) else %s;
+""" % (e, hold, hold) + "      end when;\n",
+        mtp_ic("PID CTRL", text("{{-94, 22}, {94, 2}}", None, VALUE, 'String(PV, significantDigits = 3)'), text("{{-94, -2}, {94, -22}}", None, SETPOINT, 'String(SP, significantDigits = 3)'),
+               text("{{-94, -26}, {94, -54}}", None, VIOLET_MTP, 'if StateOffAct then "Off" elseif StateAutAct then "Aut" else "Man"')),
+        protected=MODE_STATE.split("\n")[0] + "\n" + SRC_STATE
+        + '      discrete Real err(start = 0, fixed = true) "The control error, signed as it acts";\n'
+        + '      discrete Real der_(start = 0, fixed = true) "The derivative part";\n'
+        + '      discrete Real I(start = YStart, fixed = true) "The integral part (without one, MV\'s bias)";\n'
+        + '      discrete Real pvLast(start = 0, fixed = true) "PV the cycle before";\n'
+        + '      discrete Boolean first(start = true, fixed = true) "Its first cycle";\n')
 parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (Module Type Package): its services with their state machine, their procedures, the parameters the POL sets and the values it reads, as blocks a PLC runs (sampled every Ts, exported as C and Structured Text). Each block\'s attributes are named as the guideline\'s; fabelica writes the MTP of a diagram of them"', [
     MTP_TYPES, MTP_CONNECTORS, MTP_INTERNAL, SERVICE, PROCEDURE,
     serv_param("AnaServParam", "ANA PAR", "An analog service parameter (AnaServParam): requested by the POL (VExt), the operator (VOp) or the PEA (VInt), applied into VReq by its Apply within Min..Max; a procedure parameter's VOut takes VReq as its procedure starts (Start, Restart), a configuration parameter's at once (but not in a transient state). Y: VOut, to the procedure's logic",
@@ -3432,6 +3488,7 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     BIN_MON,
     bin_vlv(False), bin_vlv(True), bin_drv(False), bin_drv(True),
     ana_vlv(False), ana_vlv(True), ana_drv(False), ana_drv(True),
+    pid_ctrl(),
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
 ])

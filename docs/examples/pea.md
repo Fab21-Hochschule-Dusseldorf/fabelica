@@ -49,3 +49,17 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 **What you should see.** XV201 opens at 10.5 s, its open switch at 20.5 s. P201's Protect is latched from the start (the level 0.2 m); M201 waits for its Permit and starts at 28.5 s, the level at 0.35 m. The level is high at 134.5 s: XV201 is in its safe position, closed (SafePosAct), the level at rest at 1.66 m. P201 is reset at 190.5 s and runs from 200.5 s (its feedback at 201.5 s), XV202 open; the level is down from high at 222 s, XV201's Interlock gone, but the logic now asks it to stay closed. At 413.5 s the level is low: P201's Protect stops it and XV202 closes, while M201 runs on. At 500.5 s the logic opens XV201 again; with its sticking spindle it is not open at 515.5 s: MonDynErr, and it closes into its safe position at 516 s and stays there, the level at 0.35 m. M201 stops at 550.5 s.
 
 [Download StirredTankPEA.mo](StirredTankPEA.mo){ download="StirredTankPEA.mo" }
+
+## A level control loop of a PEA {#levellooppea}
+
+![The LevelLoopPEA diagram: at the top the feed, V301's valve with its positioner, the tank with LT301 and the open outlet valve to the sink; below them the controller LIC301 and the active element V301 that drives the positioner](../img/examples/LevelLoopPEA.png)
+
+**The plant.** A tank of 2 m³ and 2 m high (1 m² across) is fed from 3 bar through a valve (Kvs 20) with a positioner and drains through an open outlet (Kvs 30) to the ambient 1 bar, the more the higher its level. LT301 measures the level, 0.5 m at the start.
+
+**What it shows.** A control loop of a PEA as the active elements of VDI/VDE/NAMUR 2658-3 (2020-09) have it: LIC301, a PIDCtrl, gives its MV to V301, an AnaVlv open in Automatic, as its internal set point (PosInt); V301 drives the positioner. The POL runs the controller through its attributes, scripted in its inputs: the set point SPMan (its source Manual) 1 m, 1.4 m from 300 s; Operator at 600 s with MVMan 10 %, the valve then held there; Automatic again at 800 s, and Ti, its integral time, from 500 s down to 200 s with it. The controller runs each 0.5 s: P 100 % of the valve per metre, its integral part held within MV's limits, its derivative (none here, Td 0) on PV.
+
+**Try it.** Run it in Simulate and plot lt301.PV, LIC301.SP and LIC301.MV. Leave Ti at 500 s (remove its expression from LIC301's modifiers): after the hand-over at 800 s the level climbs back far more slowly. Set Tn to 30 s: the loop swings, the tank, which hardly levels itself out, being nearly an integrator.
+
+**What you should see.** The level comes up to 1 m, 1.02 at 300 s; MV settles near 40 %. From 300 s it rises to 1.4 m, 1.43 at 600 s at most. In Operator MV is 10 % and the level falls, to 1.02 m at 800 s. Back in Automatic, MV goes on from 10 % without a bump and the integral part takes it up; the level is down to 0.97 m at 900 s and back at 1.4 m near 1420 s, 1.42 at 1600 s.
+
+[Download LevelLoopPEA.mo](LevelLoopPEA.mo){ download="LevelLoopPEA.mo" }
