@@ -96,6 +96,7 @@ A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658, the Module Type Pac
 - **Process values in:** ReceiverLevel (an AnaProcessValueIn), the receiver's level from the POL, 50 % rising by 1 % every 10 s; ReceiverReady (a BinProcessValueIn), not ready from 150 to 200 s; Route (a DIntProcessValueIn), 2 from 250 s. Each passes the POL's value on to the logic.
 - **A transient state held:** Transfer's Busy is 1 while a valve is not closed. Completing, Stopping and Aborting last until both are closed, as a state change (SC) after the work in them is done.
 - **A report value frozen:** MovedLevel, the level Move left, is frozen while the POL sets ReportValueFreeze (100 to 120 s) and again as the service is Completed.
+- **Position texts:** Transfer's PosTextID, set by the logic, says where it is: 1 Pumping, 2 Waiting for the receiver, 3 Closing the valves; the texts are in the MTP, the number is what goes over OPC UA.
 
 **Try it.** Run it in Simulate and plot lt501.PV, Transfer.StateCur, v502.Position, v503.Position and MovedLevel.V. Remove Transfer's Busy: Completing lasts a cycle, Completed comes at 266.5 s while the valves are still closing, and MovedLevel keeps 0.296 m though the level goes on to 0.292 m. Let the receiver fill faster (ReceiverLevel's V `50 + time/4`): Move ends at 160.5 s, the receiver at 90 %. Remove TargetLevel's `Synced`: the service's apply does not reach it, and Move stops at its start value, 0.5 m.
 

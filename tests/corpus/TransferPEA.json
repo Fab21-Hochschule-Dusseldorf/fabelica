@@ -125,7 +125,10 @@
   "Transfer.Configuration.State": 72116.0,
   "Transfer.Configuration.Take": 1.0,
   "Transfer.Fault": 0.0,
+  "Transfer.InteractAnswerID": 0.0,
+  "Transfer.InteractQuestionID": 0.0,
   "Transfer.OSLevel": 0.0,
+  "Transfer.PosTextID": 0.5,
   "Transfer.ProcParamApplyEn": 1.0,
   "Transfer.ProcParamApplyExt": 0.0,
   "Transfer.ProcParamApplyInt": 0.0,
@@ -493,7 +496,7 @@
   "water.A.m_flow": 0.0,
   "water.A.p": 100000.0
  },
- "seconds": 4.7,
+ "seconds": 4.8,
  "t": [
   15.0,
   45.0,

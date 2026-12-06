@@ -82,6 +82,7 @@ const SERVICE: &[Attr] = cat!(
     modes!(ops),
     [a("OSLevel", "BYTE", Held), a("StateCur", "DWORD", Read), a("CommandEn", "DWORD", Read), a("ProcedureCur", "DWORD", Read), a("ProcedureReq", "DWORD", Read), a("CommandInt", "DWORD", Read), a("ProcedureInt", "DWORD", Read)],
     modes!(acts),
+    [a("PosTextID", "DWORD", Read), a("InteractQuestionID", "DWORD", Read), a("InteractAnswerID", "DWORD", Pulse)],
     [a("ProcParamApplyEn", "BOOL", Read), a("ProcParamApplyExt", "BOOL", Pulse), a("ProcParamApplyOp", "BOOL", Pulse), a("ProcParamApplyInt", "BOOL", Read),
      a("ConfigParamApplyEn", "BOOL", Read), a("ConfigParamApplyExt", "BOOL", Pulse), a("ConfigParamApplyOp", "BOOL", Pulse), a("ConfigParamApplyInt", "BOOL", Read), a("ReportValueFreeze", "BOOL", Held)],
 );
@@ -289,6 +290,37 @@ pub struct Inst {
     pub name: String,
     pub block: &'static Block,
     pub statics: Vec<(&'static str, String)>,
+    /// (its description in the diagram: its TagDescription, as its name is its TagName)
+    pub desc: String,
+    /// (its texts, by their parameters: a service's PositionTexts and Questions)
+    pub texts: Vec<(&'static str, Vec<String>)>,
+}
+
+/// The text parameters the MTP takes from its blocks (sheet 4, 9.3: a service's position texts and
+/// its questions with their answers).
+const TEXTS: [&str; 2] = ["PositionTexts", "Questions"];
+
+/// A Modelica string's text: its quotes off, its escapes read.
+fn unquote(s: &str) -> String {
+    let s = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s);
+    s.replace("\\\"", "\"").replace("\\\\", "\\")
+}
+
+/// A declaration's own description: its string outside brackets before `annotation` (`V101(…) "Feed
+/// valve" annotation(…)`; not a modifier's text, `(State0 = "shut")`).
+fn description(decl: &str) -> String {
+    let t = lex(decl);
+    let (mut depth, mut found) = (0i32, None);
+    for k in &t {
+        match &decl[k.s..k.e] {
+            "annotation" if depth == 0 => break,
+            "(" | "{" | "[" => depth += 1,
+            ")" | "}" | "]" => depth -= 1,
+            _ if depth == 0 && k.k == Kind::Str => found = Some(&decl[k.s..k.e]),
+            _ => {}
+        }
+    }
+    found.map_or(String::new(), unquote)
 }
 /// A procedure of a service: its ProcedureID (its port, Procedures[i]), self-completing or not, its
 /// procedure parameters, process values and report values (instance names).
@@ -309,6 +341,10 @@ pub struct Svc {
     pub name: String,
     pub procedures: Vec<Proc>,
     pub config: Vec<String>,
+    /// (its position texts, PosTextID 1, 2 …; its questions, each with its answers, InteractQuestionID
+    /// 1, 2 …, InteractAnswerID 1, 2 …)
+    pub positions: Vec<String>,
+    pub questions: Vec<(String, Vec<String>)>,
 }
 /// The PEA a diagram is: its name (the model's), its blocks in the diagram's order, its services.
 #[derive(Debug)]
@@ -329,10 +365,11 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
     let name = model_name(text).ok_or("no model in the text")?;
     let mut blocks = vec![];
     for it in &items {
-        let Item::Sym { sym, attrs, .. } = it else { continue };
+        let Item::Sym { sym, attrs, extra, .. } = it else { continue };
         let Some(q) = lib.resolve(&scope, sym) else { continue };
         let Some(block) = q.strip_prefix(PKG).and_then(|c| BLOCKS.iter().find(|b| b.class == c)) else { continue };
         let inst = attrs.get("InstName").cloned().unwrap_or_default();
+        let desc = extra.first().map_or(String::new(), |d| description(d));
         let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
         let pars = Params::of(&lib, &scope, sym, &mods);
         let value = |n: &str| pars.value(n);
@@ -340,7 +377,8 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
             let v = if par.ends_with("Unit") { value(par).and_then(|u| UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map(|(_, c)| c.to_string())) } else { value(par).map(|v| num_text(&v)) };
             v.map(|v| (*s, v))
         }).collect();
-        blocks.push(Inst { name: inst, block, statics });
+        let texts = TEXTS.iter().map(|n| (*n, pars.texts(n))).filter(|(_, t)| !t.is_empty()).collect();
+        blocks.push(Inst { name: inst, block, statics, desc, texts });
     }
     let class_of = |n: &str| blocks.iter().find(|b| b.name == n).map(|b| b.block.class);
     // (the connections' sets: a port and all that is connected to it, Fill.Parameters with each Owner)
@@ -368,7 +406,14 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         };
         Some((inst.to_string(), p.to_string(), i))
     };
-    let mut services: Vec<Svc> = blocks.iter().filter(|b| b.block.class == "Service").map(|b| Svc { name: b.name.clone(), procedures: vec![], config: vec![] }).collect();
+    let text = |b: &Inst, n: &str| b.texts.iter().find(|(k, _)| *k == n).map(|(_, t)| t.clone()).unwrap_or_default();
+    // (a question with its answers: `Vessel clean?|Yes|No`)
+    let asked = |q: &String| {
+        let mut parts = q.split('|').map(|x| x.trim().to_string());
+        (parts.next().unwrap_or_default(), parts.filter(|x| !x.is_empty()).collect::<Vec<_>>())
+    };
+    let mut services: Vec<Svc> = blocks.iter().filter(|b| b.block.class == "Service")
+        .map(|b| Svc { name: b.name.clone(), procedures: vec![], config: vec![], positions: text(b, "PositionTexts"), questions: text(b, "Questions").iter().map(asked).collect() }).collect();
     let mut placed: Vec<String> = vec![];
     let ends = |set: &Vec<String>, cls: &str, p: &str| -> Vec<(String, Option<usize>)> {
         set.iter().filter_map(|e| port(e)).filter(|(i, q, _)| q == p && class_of(i) == Some(cls)).map(|(i, _, k)| (i, k)).collect()
@@ -473,6 +518,12 @@ impl Params {
         }).collect();
         let defaults = lib.symbol_in(scope, sym).map(|d| d.params.iter().map(|p| (p.0.clone(), p.1.clone())).collect()).unwrap_or_default();
         Params { given, defaults }
+    }
+    /// A text parameter's strings, as given or as its class has them (`{"Filling", "Draining"}`), none
+    /// empty (`fill("", 0)`: no texts).
+    fn texts(&self, n: &str) -> Vec<String> {
+        let Some(v) = self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.clone()) else { return vec![] };
+        lex(&v).iter().filter(|t| t.k == Kind::Str).map(|t| unquote(&v[t.s..t.e])).filter(|s| !s.is_empty()).collect()
     }
     /// A parameter's value, a number, a Boolean or a unit (one that names another of its parameters
     /// followed); None for an expression.
@@ -721,6 +772,9 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
     x += &format!("        <InternalElement Name=\"InstanceList\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPSUCLib/CommunicationSet/InstanceList\">\n", gid(&[p, "InstanceList"]));
     for b in &pea.blocks {
         x += &format!("          <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"{DA}{}\">\n", esc(&b.name), gid(&[p, &b.name]), b.block.suc);
+        // (its TagName and TagDescription: in the MTP alone, static (sheet 3, 2020-09, table 22), no node)
+        x += &attr("TagName", "xs:string", &b.name, "            ");
+        x += &attr("TagDescription", "xs:string", &b.desc, "            ");
         for at in b.block.attrs {
             x += &format!("            <Attribute Name=\"{}\" AttributeDataType=\"xs:IDREF\">\n", at.name);
             if let Some((_, v)) = b.statics.iter().find(|(s, _)| *s == at.name) {
@@ -749,7 +803,16 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
     x += &format!("      <InternalElement Name=\"ServiceSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPServiceSUCLib/ServiceSet\">\n", gid(&[p, "ServiceSet"]));
     x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "ServiceSet", "ref"]));
     x += &attr("AspectRef", "xs:string", &gid(&[p, "Services"]), "          ");
-    x += "        </ExternalInterface>\n      </InternalElement>\n    </InternalElement>\n  </InstanceHierarchy>\n";
+    x += "        </ExternalInterface>\n      </InternalElement>\n";
+    // (the TextSet, where a service has texts: its AspectSetReference names the texts' hierarchy, sheet 4, 9.3.2)
+    let texts = pea.services.iter().any(|s| !s.positions.is_empty() || !s.questions.is_empty());
+    if texts {
+        x += &format!("      <InternalElement Name=\"TextSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n", gid(&[p, "TextSet"]));
+        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "TextSet", "ref"]));
+        x += &attr("AspectRef", "xs:string", &gid(&[p, "Texts"]), "          ");
+        x += "        </ExternalInterface>\n      </InternalElement>\n";
+    }
+    x += "    </InternalElement>\n  </InstanceHierarchy>\n";
     x += &format!("  <InstanceHierarchy Name=\"Services\" ID=\"{}\">\n", gid(&[p, "Services"]));
     let member = |s: &str, q: &str, n: &str, path: &str, ind: &str| format!("{ind}<InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"{path}\">\n{}{ind}</InternalElement>\n", esc(n), gid(&[p, "Services", s, q, n]), attr("RefID", "xs:string", &gid(&[p, n]), &format!("{ind}  ")));
     for s in &pea.services {
@@ -770,9 +833,48 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         for n in &s.config {
             x += &member(&s.name, "Configuration", n, "MTPServiceSUCLib/ServiceParameter/ConfigurationParameter", "      ");
         }
+        // (its texts, by reference: sheet 4, 9.3.15 and 9.3.16)
+        for (has, kind, any) in [("HasServicePosition", "Position", !s.positions.is_empty()), ("HasServiceInteraction", "Interaction", !s.questions.is_empty())] {
+            if any {
+                x += &format!("      <RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/{has}\">\n");
+                x += &format!("        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>\n        </Attribute>\n", gid(&[p, "Texts", &s.name, kind]));
+                x += "      </RoleRequirements>\n";
+            }
+        }
         x += "    </InternalElement>\n";
     }
     x += "  </InstanceHierarchy>\n";
+    // (the texts: each service's position texts and its questions with their answers, each by its number,
+    // its Name, from 1: sheet 4, table 58)
+    if texts {
+        x += &format!("  <InstanceHierarchy Name=\"Texts\" ID=\"{}\">\n", gid(&[p, "Texts"]));
+        let text = |name: &str, id: &str, path: &str, value: &str, inner: &str, ind: &str| {
+            format!("{ind}<InternalElement Name=\"{name}\" ID=\"{id}\" RefBaseSystemUnitPath=\"{path}\">\n{}{inner}{ind}</InternalElement>\n", attr("Text", "xs:string", value, &format!("{ind}  ")))
+        };
+        for s in &pea.services {
+            if !s.positions.is_empty() {
+                x += &format!("    <InternalElement Name=\"{}Position\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServicePosition\">\n", esc(&s.name), gid(&[p, "Texts", &s.name, "Position"]));
+                for (k, t) in s.positions.iter().enumerate() {
+                    let n = (k + 1).to_string();
+                    x += &text(&n, &gid(&[p, "Texts", &s.name, "Position", &n]), "MTPTextSUCLib/ServicePosition/PositionText", t, "", "      ");
+                }
+                x += "    </InternalElement>\n";
+            }
+            if !s.questions.is_empty() {
+                x += &format!("    <InternalElement Name=\"{}Interaction\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServiceInteraction\">\n", esc(&s.name), gid(&[p, "Texts", &s.name, "Interaction"]));
+                for (k, (q, answers)) in s.questions.iter().enumerate() {
+                    let n = (k + 1).to_string();
+                    let inner: String = answers.iter().enumerate().map(|(j, a)| {
+                        let m = (j + 1).to_string();
+                        text(&m, &gid(&[p, "Texts", &s.name, "Interaction", &n, &m]), "MTPTextSUCLib/ServiceInteraction/Question/Answer", a, "", "        ")
+                    }).collect();
+                    x += &text(&n, &gid(&[p, "Texts", &s.name, "Interaction", &n]), "MTPTextSUCLib/ServiceInteraction/Question", q, &inner, "      ");
+                }
+                x += "    </InternalElement>\n";
+            }
+        }
+        x += "  </InstanceHierarchy>\n";
+    }
     x += &libraries(&x);
     x + "</CAEXFile>\n"
 }
@@ -786,7 +888,8 @@ fn libraries(doc: &str) -> String {
     #[derive(Default)]
     struct Class(BTreeMap<String, Class>);
     let mut out = String::new();
-    for (refer, lib, class) in [("RefBaseClassPath", "InterfaceClassLib", "InterfaceClass"), ("RefBaseSystemUnitPath", "SystemUnitClassLib", "SystemUnitClass"), ("RefAttributeType", "AttributeTypeLib", "AttributeType")] {
+    // (in CAEX 3.0's order: interface classes, role classes, system unit classes, attribute types)
+    for (refer, lib, class) in [("RefBaseClassPath", "InterfaceClassLib", "InterfaceClass"), ("RefBaseRoleClassPath", "RoleClassLib", "RoleClass"), ("RefBaseSystemUnitPath", "SystemUnitClassLib", "SystemUnitClass"), ("RefAttributeType", "AttributeTypeLib", "AttributeType")] {
         let mut libs: BTreeMap<String, Class> = BTreeMap::new();
         for part in doc.split(&format!(" {refer}=\"")).skip(1) {
             let path = &part[..part.find('"').unwrap_or(0)];
@@ -804,6 +907,10 @@ fn libraries(doc: &str) -> String {
             let block = full.strip_prefix(DA).and_then(|suc| BLOCKS.iter().find(|b| b.suc == suc));
             let base = if full.starts_with(DA) { format!(" RefBaseClassPath=\"{path}\"") } else { String::new() };
             *out += &format!("{pad}<{kind} Name=\"{}\"{base}>\n", esc(name));
+            // (every data assembly's TagName and TagDescription, static, at their base: table 22)
+            if full == DA.trim_end_matches('/') {
+                *out += &format!("{pad}  <Attribute Name=\"TagName\" AttributeDataType=\"xs:string\" />\n{pad}  <Attribute Name=\"TagDescription\" AttributeDataType=\"xs:string\" />\n");
+            }
             for a in block.map_or(&[][..], |b| b.attrs) {
                 *out += &format!("{pad}  <Attribute Name=\"{}\" AttributeDataType=\"xs:IDREF\" />\n", a.name);
             }

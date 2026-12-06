@@ -5444,6 +5444,8 @@ of the modeller. Increase nPorts to add an additional port.
         parameter Boolean ModeByLogic = false "The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …)";
         parameter Boolean SourceByLogic = false "The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp)";
         parameter Real Ts(unit = "s") = 0.1 "Cycle time: the period of the PLC task it runs in, its service's" annotation(Evaluate = true);
+        parameter String PositionTexts[:] = fill("", 0) "Its position texts, PosTextID 1, 2 … (in the MTP's TextSet)" annotation(Dialog(group = "Texts"));
+        parameter String Questions[:] = fill("", 0) "Its questions to the operator, each with its answers after a bar, \"Vessel clean?|Yes|No\": InteractQuestionID 1, 2 …, InteractAnswerID 1, 2 … (in the MTP's TextSet)" annotation(Dialog(group = "Texts"));
         ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
         ParameterPort Configuration "To its configuration parameters" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
         Interfaces.BooleanInput Fault "The PEA aborts it (an interlock)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
@@ -5460,6 +5462,9 @@ of the modeller. Increase nPorts to add an additional port.
         input Boolean StateOffAut = false, StateOpAut = false, StateAutAut = false "The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic)";
         input Boolean SrcIntAut = false, SrcExtAut = false "The PEA's logic asks for the source Internal, External (with SourceByLogic)";
         input Integer OSLevel = 0 "The operator station's level";
+        input Integer PosTextID = 0 "From the PEA's logic: where it is, a position text's number (0: none)";
+        input Integer InteractQuestionID = 0 "From the PEA's logic: a question to the operator, its number (0: none)";
+        input Integer InteractAnswerID = 0 "The operator's answer, its number (the POL writes it; back to 0 once a cycle has taken it)";
         output Integer StateCur(start = Types.Idle, fixed = true) "Its state (Types: Idle 16, Execute 64 …)";
         output Integer CommandEn(start = 0, fixed = true) "The commands it takes now, a bit each";
         output Integer ProcedureCur(start = 0, fixed = true) "The procedure it runs (0: none)";

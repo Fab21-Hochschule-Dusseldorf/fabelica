@@ -3798,6 +3798,32 @@ fn the_manual_has_each_example_s_entry_and_each_part_s() {
     }
 }
 
+/// A service's texts in its MTP (sheet 4, 2022-10, 6.2.6 and 9.3): TransferPEA's position texts, its
+/// PosTextID from the logic in the run; a question with its answers; a TextSet in the manifest naming
+/// the texts' hierarchy, each text by its number, the service referring to its lists; every data
+/// assembly with its TagName and TagDescription.
+#[test]
+fn an_mtp_carries_its_service_s_texts() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1;
+    let at = run_at(text);
+    assert_eq!([10.0, 100.0, 175.0, 270.0, 300.0].map(|t| at("Transfer.PosTextID", t)), [0.0, 1.0, 2.0, 3.0, 0.0], "pumping, waiting, closing the valves");
+    let asked = text.replace("PositionTexts = {", "Questions = {\"Take receiver B?|Yes|No\", \"Stop \\\"now\\\"?|Stop\"}, PositionTexts = {");
+    let pea = mtp::pea_of(&asked, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    let s = &pea.services[0];
+    assert_eq!(s.positions, ["Pumping", "Waiting for the receiver", "Closing the valves"]);
+    assert_eq!(s.questions, [("Take receiver B?".to_string(), vec!["Yes".to_string(), "No".into()]), ("Stop \"now\"?".to_string(), vec!["Stop".to_string()])]);
+    let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z");
+    let texts = mtp::gid(&["TransferPEA", "Texts"]);
+    assert!(aml.contains(&format!("RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n        <ExternalInterface Name=\"AspectSetReference\"")) && aml.contains(&format!("<Value>{texts}</Value>")), "the TextSet");
+    assert!(aml.contains("RefBaseSystemUnitPath=\"MTPTextSUCLib/ServicePosition/PositionText\">\n        <Attribute Name=\"Text\" AttributeDataType=\"xs:string\">\n          <Value>Waiting for the receiver</Value>"));
+    assert!(aml.contains("<Value>Stop &quot;now&quot;?</Value>") && aml.contains("RefBaseSystemUnitPath=\"MTPTextSUCLib/ServiceInteraction/Question/Answer\""), "the questions");
+    assert!(aml.contains(&format!("<RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/HasServicePosition\">\n        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>", mtp::gid(&["TransferPEA", "Texts", "Transfer", "Position"]))));
+    assert!(aml.contains("<RoleClassLib Name=\"MTPTextRCLib\">") && aml.contains("<Attribute Name=\"TagName\" AttributeDataType=\"xs:string\">\n              <Value>MovedLevel</Value>"), "its role classes; its tags");
+    // (none: no TextSet)
+    let plain = mtp::pea_of(&text.replace("PositionTexts = {\"Pumping\", \"Waiting for the receiver\", \"Closing the valves\"}, ", ""), None, &[]).unwrap();
+    assert!(!mtp::aml(&plain, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z").contains("TextSet"));
+}
+
 /// The lock views (sheet 3, 2020-09, tables 49 to 51): AND of the inputs used, In1 inverted, In3 not
 /// used; OR of two; none used: 1. OutQC the least quality code of the inputs used (255: none given).
 #[test]
@@ -3951,6 +3977,8 @@ fn a_diagram_s_mtp_is_its_pea() {
     assert_eq!((mtp::gid(&["DosingPEA", "Fill"]), mtp::gid(&["DosingPEA", "TargetLevel", "VExt"])), ("65d8db2d-bf7f-5467-b55e-d2e0369d48a9".into(), "1396b41e-886e-5f3a-943d-47ed595fad5f".into()));
     let to = mtp::MtpTarget { endpoint: "opc.tcp://plc:4840".into(), namespace: "urn:plc".into(), ids: "|var|PLC.Application.GVL_MTP.{instance}.{attribute}".into() };
     let aml = mtp::aml(&pea, &to, "2026-11-30T12:00:00");
+    // (each block's TagName and TagDescription, static: its name and its description in the diagram)
+    assert!(aml.contains("<Attribute Name=\"TagName\" AttributeDataType=\"xs:string\">\n              <Value>TargetLevel</Value>\n            </Attribute>\n            <Attribute Name=\"TagDescription\" AttributeDataType=\"xs:string\">\n              <Value>Fill's level to reach, in m</Value>"), "{aml}");
     let items = pea.blocks.iter().map(|b| b.block.attrs.len()).sum::<usize>();
     assert_eq!(aml.matches("RefBaseClassPath=\"MTPCommunicationICLib/DataItem/OPCUAItem\"").count(), items);
     assert!(aml.contains("<Value>|var|PLC.Application.GVL_MTP.Filling.CommandExt</Value>") && aml.contains("<Value>opc.tcp://plc:4840</Value>") && aml.contains("<Value>urn:plc</Value>"), "{aml}");

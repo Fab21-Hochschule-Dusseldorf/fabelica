@@ -3039,6 +3039,10 @@ BIN_MON = block("BinMon", "A binary indicator with flutter monitoring (BinMon, a
     + '      discrete Integer count(start = 0, fixed = true) "Its changes, each within VFlutTi of the one before";\n')
 SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 2658-4): the full state machine (16 states, its transient ones a cycle each), run once a cycle Ts as a PLC task runs it. The POL commands it by CommandExt and chooses a procedure by ProcedureExt (in Automatic with the source External; in Operator by CommandOp and ProcedureOp); where a recipe's ServiceStep is connected to one of its procedures, the steps do so in the POL's place (Start from Idle, Reset once none calls). StateCur, CommandEn and ProcedureCur report. Its procedures connect to Procedures[i], i their ProcedureID; its configuration parameters to Configuration. Fault aborts it. A procedure's Done (self-completing) and Fault are taken a cycle later, as a PLC reads what the logic after it wrote",
     '      parameter Integer NumberOfProcedures = 1 "Its procedures: Procedures[1..n], each a ProcedureID";\n' + MODES + MTS
+    # (its texts, sheet 4, 2022-10, 6.2.6 and 9.3: in the MTP's TextSet, by their numbers; the run and
+    # the code know the numbers alone, GALEC knowing no strings)
+    + '      parameter String PositionTexts[:] = fill("", 0) "Its position texts, PosTextID 1, 2 … (in the MTP\'s TextSet)" annotation(Dialog(group = "Texts"));\n'
+    + '      parameter String Questions[:] = fill("", 0) "Its questions to the operator, each with its answers after a bar, \\"Vessel clean?|Yes|No\\": InteractQuestionID 1, 2 …, InteractAnswerID 1, 2 … (in the MTP\'s TextSet)" annotation(Dialog(group = "Texts"));\n'
     + '      ProcedurePort Procedures[NumberOfProcedures] "To its procedures, Procedures[i] to the one whose ProcedureID is i" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));\n'
     + '      ParameterPort Configuration "To its configuration parameters" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));\n'
     + rin("Fault", pin_l(0), "", "The PEA aborts it (an interlock)", boolean=True)
@@ -3051,6 +3055,9 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
     + '      input Integer CommandOp = 0, CommandExt = 0, CommandInt = 0 "A command (a pulse): by the operator, by the POL, by the PEA";\n'
     + '      input Integer ProcedureOp = 0, ProcedureExt = 0, ProcedureInt = 0 "The procedure chosen (its ProcedureID; 0: none): by the operator, by the POL, by the PEA";\n'
     + MODE_INPUTS + '      input Integer OSLevel = 0 "The operator station\'s level";\n'
+    + '      input Integer PosTextID = 0 "From the PEA\'s logic: where it is, a position text\'s number (0: none)";\n'
+    + '      input Integer InteractQuestionID = 0 "From the PEA\'s logic: a question to the operator, its number (0: none)";\n'
+    + '      input Integer InteractAnswerID = 0 "The operator\'s answer, its number (the POL writes it; back to 0 once a cycle has taken it)";\n'
     + '      output Integer StateCur(start = Types.Idle, fixed = true) "Its state (Types: Idle 16, Execute 64 …)";\n'
     + '      output Integer CommandEn(start = 0, fixed = true) "The commands it takes now, a bit each";\n'
     + '      output Integer ProcedureCur(start = 0, fixed = true) "The procedure it runs (0: none)";\n'

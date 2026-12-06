@@ -3702,6 +3702,8 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `ModeByLogic` | Boolean | `false` |  | The PEA's logic switches its operation mode (StateOffAut, StateOpAut, StateAutAut; StateChannel 1), not the operator (StateOffOp …) |
 | `SourceByLogic` | Boolean | `false` |  | The PEA's logic switches its source mode (SrcIntAut, SrcExtAut; SrcChannel 1), not the operator (SrcIntOp, SrcExtOp) |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in, its service's |
+| `PositionTexts[:]` | String | `fill("", 0)` |  | Its position texts, PosTextID 1, 2 … (in the MTP's TextSet) |
+| `Questions[:]` | String | `fill("", 0)` |  | Its questions to the operator, each with its answers after a bar, \\"Vessel clean?\|Yes\|No\\": InteractQuestionID 1, 2 …, InteractAnswerID 1, 2 … (in the MTP's TextSet) |
 
 **Variables**
 
@@ -3719,6 +3721,9 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 | `StateOffAut` | Boolean |  | The PEA's logic asks for Off, Operator, Automatic (with ModeByLogic) |
 | `SrcIntAut` | Boolean |  | The PEA's logic asks for the source Internal, External (with SourceByLogic) |
 | `OSLevel` | Integer |  | The operator station's level |
+| `PosTextID` | Integer |  | From the PEA's logic: where it is, a position text's number (0: none) |
+| `InteractQuestionID` | Integer |  | From the PEA's logic: a question to the operator, its number (0: none) |
+| `InteractAnswerID` | Integer |  | The operator's answer, its number (the POL writes it; back to 0 once a cycle has taken it) |
 | `StateCur` | Integer |  | Its state (Types: Idle 16, Execute 64 …) |
 | `CommandEn` | Integer |  | The commands it takes now, a bit each |
 | `ProcedureCur` | Integer |  | The procedure it runs (0: none) |
