@@ -26,8 +26,8 @@ ISA = {
     "alarm_priority": {"urgent": {"level": 1, "bg": "urgent_alarm", "fg": "#FFFFFF"}, "high": {"level": 2, "bg": "high_alarm", "fg": "#FFFFFF"},
                        "medium": {"level": 3, "bg": "medium_alarm", "fg": "#3F3F3F"}, "low": {"level": 4, "bg": "low_alarm", "fg": "#FFFFFF"}},
 }
-def isa(role):
-    h = ISA["light"][role]; return "{%d, %d, %d}" % tuple(int(h[k:k + 2], 16) for k in (1, 3, 5))
+def rgbof(h): return "{%d, %d, %d}" % tuple(int(h[k:k + 2], 16) for k in (1, 3, 5))
+def isa(role): return rgbof(ISA["light"][role])
 # (the values the symbols use, and their roles: `transition` shares normal_band's light value, so the
 # symbols use normal_band only; the lines' near-black {63, 63, 70}, drawn for white paper, is heading)
 ON, OFF = isa("state_on"), isa("state_off")   # a state: open, running, on, active; and closed, stopped, off
@@ -41,9 +41,26 @@ def palette_json():
     """Resources/Palette/isa101.json: the roles, light and dark, and the values the symbols use with
     their roles, so a reader maps a symbol's color to its role (and so to the dark value)."""
     used = {"{63, 63, 70}": "heading", "{255, 255, 255}": "on", ON: "state_on", OFF: "state_off", CONTENT: "normal_band", VALUE: "data_foreground",
-            SETPOINT: "setpoint_cyan", EU: "eu_text", ABNORMAL: "high_alarm", NEUTRAL: "process_line", STEEL: "grouping_box"}
+            SETPOINT: "setpoint_cyan", EU: "eu_text", ABNORMAL: "high_alarm", NEUTRAL: "process_line", STEEL: "grouping_box",
+            isa("urgent_alarm"): "urgent_alarm", isa("medium_alarm"): "medium_alarm", isa("low_alarm"): "low_alarm"}
     return {"_note": "ISA-101 palette of the Fabelica library (fabelica#24). The symbols use the light values only; `symbols` lists the values they use and their roles, so a reader maps a value to its role and the role to its dark value. Colours outside it are kept on purpose: the connectors' domain colours and a light emitting diode's own colour.",
             "roles": ISA["light"], "dark": ISA["dark"], "alarm_priority": ISA["alarm_priority"], "symbols": {hexof(k): v for k, v in used.items()}}
+# (an alarm's priority, #24: ISA-18.2's 1 urgent to 4 low, drawn as the palette's alarm_priority says, a box
+# in its color with its number in it, so that it is told without the color too)
+PRIO = "Fabelica.Automation.Logic.AlarmPriority"
+LEVELS = ("Urgent", "High", "Medium", "Low")
+def alarm(ext, cases, shown=None):
+    """An alarm's box: the first of `cases` (condition, one of LEVELS, or None: a state, on) that holds
+    gives its fill and number; none, off. `shown`: only while that holds."""
+    def chain(f, last):
+        return " ".join("%s %s then %s" % ("if" if k == 0 else "elseif", c, f(ISA["alarm_priority"][p.lower()] if p else None)) for k, (c, p) in enumerate(cases)) + " else " + last
+    vis = ", visible = DynamicSelect(false, %s)" % shown if shown else ""
+    return ('Rectangle(extent = %s, lineColor = %s, fillColor = DynamicSelect(%s, %s), fillPattern = FillPattern.Solid%s), Text(extent = %s, textString = DynamicSelect("", %s), textColor = DynamicSelect(%s, %s)%s)'
+            % (ext, C, W, chain(lambda a: isa(a["bg"]) if a else ON, OFF), vis, ext, chain(lambda a: '"%d"' % a["level"] if a else '""', '""'), W, chain(lambda a: rgbof(a["fg"]) if a else W, W), vis))
+def by_priority(cond, state=True):
+    """A switch's cases by its parameter Priority: cond its priority's alarm; with Priority None a state."""
+    return [("%s and Priority == %s.%s" % (cond, PRIO, l), l) for l in LEVELS] + ([(cond, None)] if state else [])
+PRIORITY = ("Its alarm's priority while %s (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): %s in the palette's alarm color with its number; None, no alarm")
 def fmt(v):
     v = round(v, 1); return str(int(v)) if v == int(v) else str(v)
 def pts(ps): return "{" + ", ".join("{%s, %s}" % (fmt(x), fmt(y)) for x, y in ps) + "}"
@@ -555,9 +572,9 @@ def unit_type(kind, what):
 def chain(kind, f, last):
     """An if-expression over the indicator's Unit: f(literal, text, expr) for each, `last` else."""
     return "".join("if Unit == %sUnit.%s then %s else" % (kind, l, f(l, t, e)) + (" " if k < len(UNITS[kind]) - 1 else "") for k, (l, t, e) in enumerate(UNITS[kind])) + " " + last
-def bubble(letters, shown):
+def bubble(letters, shown, *more):
     """An instrument's bubble (ISA-5.1, DIN EN 62424): its letters above the line, its value below it."""
-    return icon(ell("{{-55, 55}, {55, -55}}"), line([(-55, 0), (55, 0)]), text("{{-45, 42}, {45, 10}}", letters), text("{{-50, -8}, {50, -30}}", None, VALUE, shown), name())
+    return icon(ell("{{-55, 55}, {55, -55}}"), line([(-55, 0), (55, 0)]), text("{{-45, 42}, {45, 10}}", letters), text("{{-50, -8}, {50, -30}}", None, VALUE, shown), *more, name())
 def indicator(cls, ica, what, kind, field):
     unit = UNITS[kind][0][0]
     value = chain(kind, lambda l, t, e: "(%s)" % e.replace("@", "Measure.%s" % field), "Measure.%s" % field)
@@ -565,6 +582,7 @@ def indicator(cls, ica, what, kind, field):
     return ('''    model %s "%s indicator: the %s of its measuring point (Measure) as PV in its unit Unit, switches above and below"
 ''' % (cls, what.capitalize(), what) + par("String", "FunctionCode", '"%s"' % ica, "", "Its PCE task (DIN EN 62424)") + par("%sUnit" % kind, "Unit", "%sUnit.%s" % (kind, unit), "", "Unit of PV and the switching values")
 + par("Boolean", "UseUpperLimit", "false", "", "Switch above UpperLimit") + par("Real", "UpperLimit", "0.0", "", "Upper switching value, in Unit") + par("Boolean", "UseLowerLimit", "false", "", "Switch below LowerLimit") + par("Real", "LowerLimit", "0.0", "", "Lower switching value, in Unit")
++ par(PRIO, "Priority", PRIO + ".None", "", PRIORITY % ("Above or Below is on", "a box beside its bubble"))
 + '''      Interfaces.MeasureIn Measure "Its measuring point" annotation(Placement(transformation(origin = {0, -100}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
 ''' + rout("PV", "{{100, 30}, {120, 50}}", "", "%s in Unit" % what.capitalize()) + rout("Above", "{{100, -10}, {120, 10}}", "", "Above UpperLimit", boolean=True) + rout("Below", "{{100, -50}, {120, -30}}", "", "Below LowerLimit", boolean=True) + '''    equation
       PV = %s;
@@ -573,7 +591,7 @@ def indicator(cls, ica, what, kind, field):
       Below = if UseLowerLimit then PV < LowerLimit else false;
       %s;
     end %s;
-''' % (value, bubble(ica, shown), cls))
+''' % (value, bubble(ica, shown, alarm("{{42, 66}, {68, 42}}", by_priority("(Above or Below)", False), "(Above or Below) and Priority <> %s.None" % PRIO)), cls))
 parts["Measurements"] = ('"Measuring points and indicators"', [
 '''    model MeasuringPoint "Measuring point in a pipe: its Measure the mass flow (absolute, kg/s), the pressure at A (bar) and the temperature (degC)"
 ''' + MEDIUM + port("A", "{{-110, -10}, {-90, 10}}") + port("B", "{{90, -10}, {110, 10}}", b=True) + '''      Interfaces.MeasureOut Measure "The flow, pressure and temperature" annotation(Placement(transformation(origin = {0, 40}, extent = {{-10, -10}, {10, 10}}, rotation = 90)));
@@ -1235,11 +1253,13 @@ def step_bar(k):
     return ("Line(points = DynamicSelect({{-15, %s}, {15, %s}}, {{-15, %s}, {15, %s}}), color = %s, thickness = 0.5, visible = DynamicSelect(%s, N > %d))"
             % (fmt(step_slot(k, 5)), fmt(step_slot(k, 5)), y, y, C, "true" if k < 5 else "false", k))
 SINE = [(-85 + 130 * k / 24, 42 * math.sin(2 * math.pi * k / 24)) for k in range(25)]
-parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out"', [
-    block("LimitSwitch", "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run",
+parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm\'s priority"', [
+    'type AlarmPriority = enumeration(None "None: no alarm, a state in greys", Urgent "1 Urgent: a protective function, a trip", High "2 High", Medium "3 Medium", Low "4 Low") "An alarm\'s priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101)";\n',
+    block("LimitSwitch", "Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run",
           par("Real", "UpperLimit", "90.0", "", "Above switches on above it, in the unit of U") + par("Real", "LowerLimit", "10.0", "", "Below switches on below it, in the unit of U")
           + par("Real", "Hysteresis", "1.0", "", "An output switches back once U is this far inside its limit, in the unit of U; above 0 (a switch without one chatters)")
           + par("Boolean", "UseUpperLimit", "true", "", "Switch Above at UpperLimit (false: Above stays 0); set before a run") + par("Boolean", "UseLowerLimit", "true", "", "Switch Below at LowerLimit (false: Below stays 0); set before a run")
+          + par("AlarmPriority", "Priority", "AlarmPriority.None", "", PRIORITY % ("Above or Below is on", "its lamp"))
           + rin("U", pin_l(0), "", "The signal watched") + rout("Above", pin_r(40), "", "1 above UpperLimit, until U is below UpperLimit - Hysteresis", boolean=True)
           + rout("Below", pin_r(-40), "", "1 below LowerLimit, until U is above LowerLimit + Hysteresis", boolean=True),
           '''      assert(Hysteresis > 0, "LimitSwitch: its Hysteresis must be above 0 (a switch without one chatters)");
@@ -1248,7 +1268,7 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
       Above = if UseUpperLimit then (if U > UpperLimit then true elseif U < UpperLimit - Hysteresis then false else pre(Above)) else false;
       Below = if UseLowerLimit then (if U < LowerLimit then true elseif U > LowerLimit + Hysteresis then false else pre(Below)) else false;
 ''',
-          block_ic(line(SINE, thick="0.5"), limit_line(25, "UseUpperLimit"), limit_line(-25, "UseLowerLimit"), lamp("{{62, 50}, {88, 30}}", "Above"), lamp("{{62, -30}, {88, -50}}", "Below"))),
+          block_ic(line(SINE, thick="0.5"), limit_line(25, "UseUpperLimit"), limit_line(-25, "UseLowerLimit"), alarm("{{62, 50}, {88, 30}}", by_priority("Above")), alarm("{{62, -30}, {88, -50}}", by_priority("Below")))),
     block("Latch", "Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState",
           par("Boolean", "ResetPriority", "true", "", "Set and Reset at once: true, Reset wins (Q 0); false, Set wins (Q 1)") + par("Boolean", "InitialState", "false", "", "Q at the start, until Set or Reset")
           + rin("Set", pin_l(40), "", "1: Q becomes 1", boolean=True) + rin("Reset", pin_l(-40), "", "1: Q becomes 0", boolean=True)
@@ -1333,7 +1353,7 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
 # next cycle. Their parameters, connectors and icons are their continuous twins'. What fabelica
 # exports as C and as IEC 61131-3 Structured Text (rumoca's GALEC, eFMI's algorithm code): state
 # only in `when sample`, pre() only of what it sets, arrays only in functions.
-CONTROL_TYPES = ("Selection", "TableInterpolation", "TableExtrapolation")
+TWIN_TYPES = {"Selection": "Control", "TableInterpolation": "Control", "TableExtrapolation": "Control", "AlarmPriority": "Logic"}
 def twin(pkg, cls, eqs, protected="", public=""):
     src = next(c for c in parts[pkg][1] if c.lstrip().startswith("model %s " % cls))
     desc = re.match(r'\s*model \w+ "([^"]*)"', src).group(1)
@@ -1343,8 +1363,8 @@ def twin(pkg, cls, eqs, protected="", public=""):
         if not re.match(r"\s*(parameter |Interfaces\.)", l):
             continue
         code, q, rest = l.partition('"')
-        for t in CONTROL_TYPES:
-            code = re.sub(r"(?<![.\w])%s\b" % t, "Control." + t, code)
+        for t, pkg_of in TWIN_TYPES.items():
+            code = re.sub(r"(?<![.\w])%s\b" % t, pkg_of + "." + t, code)
         keep.append(code + q + rest)
     ic = re.search(r"\n(      annotation\(Icon\(.*\);)\n", src).group(1)
     return ('    model %s "%s. Sampled every Ts, as a PLC task runs it"\n' % (cls, desc) + "\n".join(keep) + "\n"
@@ -2954,9 +2974,9 @@ DINT_PAR = ANA_PAR.replace("parameter Real", "parameter Integer")
 DINT_OUT = ANA_OUT.replace("output Real", "output Integer")
 # (Owner.Take: a procedure's Starting, its service's not in a transient state)
 TAKE = "Owner.Take"
-def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner=""):
+def view(cls, tag, desc, u, v_decl, extra_par, extra_out, owner="", *more):
     return block(cls, desc, extra_par + u + owner + v_decl + extra_out + OSLEVEL + '      output Integer WQC = 255 "Worst quality code: good";\n', "",
-                 mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, VALUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"')))
+                 mtp_ic(tag, text("{{-94, 20}, {94, -20}}", None, VALUE, "String(V)" if "Bin" not in cls else 'if V then "1" else "0"'), *more))
 VIEW_PAR = '      parameter Real SclMin = 0 "Scale\'s start (VSclMin)";\n      parameter Real SclMax = 100 "Scale\'s end (VSclMax)";\n      parameter Types.Unit Unit = Types.Unit.percent "Its unit (VUnit)";\n'
 VIEW_OUT = '      output Real VSclMin = SclMin, VSclMax = SclMax "Its scale";\n      output Integer VUnit = Internal.unitCode(Unit) "Its unit\'s MTP code";\n'
 U_REAL = rin("U", pin_l(0), "", "The value shown")
@@ -3090,7 +3110,8 @@ parts["MTP"] = ('"A process equipment assembly (PEA) after VDI/VDE/NAMUR 2658 (M
     view("AnaView", "ANA VIEW", "An analog indicator (AnaView): V is U, for the POL to read", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT),
     view("DIntView", "DINT VIEW", "An integer indicator (DIntView): V is U, for the POL to read", U_INT, '      output Integer V = U "The value";\n', VIEW_PAR.replace("parameter Real", "parameter Integer"), VIEW_OUT.replace("output Real", "output Integer")),
     view("BinView", "BIN VIEW", "A binary indicator (BinView): V is U, for the POL to read", U_BOOL, '      output Boolean V = U "The value";\n', "", ""),
-    view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO),
+    view("AnaMon", "ANA MON", "An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …). On its symbol the worst limit U is beyond as an alarm: alarm 2 High, warning 3 Medium, tolerance 4 Low (ISA-18.2's priorities)", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR + MON_PAR, VIEW_OUT + MON_IO, "",
+         alarm("{{64, -28}, {92, -54}}", [("VAHAct or VALAct", "High"), ("VWHAct or VWLAct", "Medium"), ("VTHAct or VTLAct", "Low")], "VAHAct or VALAct or VWHAct or VWLAct or VTHAct or VTLAct")),
     BIN_MON,
     view("AnaProcessValueOut", "PV OUT", "A process value a procedure reports (ProcessValueOut, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),
     view("AnaReportValue", "REPORT", "A value a procedure reports at its end (ReportValue, an AnaView): V is U, for the POL to read; its Owner to the procedure's Parameters", U_REAL, '      output Real V = U "The value";\n', VIEW_PAR, VIEW_OUT, VALUE_SOCKET),

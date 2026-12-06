@@ -1033,6 +1033,7 @@ See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tan
 | `UpperLimit` | Real | `0.0` |  | Upper switching value, in Unit |
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
+| `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
 
 ### PressureIndicator
 
@@ -1059,6 +1060,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 | `UpperLimit` | Real | `0.0` |  | Upper switching value, in Unit |
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
+| `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
 
 ### TemperatureIndicator
 
@@ -1085,6 +1087,7 @@ See the examples [Ratio control of two streams](../examples/flow-and-pressure.md
 | `UpperLimit` | Real | `0.0` |  | Upper switching value, in Unit |
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
+| `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
 
 ### FlowIndicator
 
@@ -1111,6 +1114,7 @@ See the examples [Level control with feedforward](../examples/tanks-and-levels.m
 | `UpperLimit` | Real | `0.0` |  | Upper switching value, in Unit |
 | `UseLowerLimit` | Boolean | `false` |  | Switch below LowerLimit |
 | `LowerLimit` | Real | `0.0` |  | Lower switching value, in Unit |
+| `Priority` | Fabelica.Automation.Logic.AlarmPriority | `Fabelica.Automation.Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): a box beside its bubble in the palette's alarm color with its number; None, no alarm |
 
 ## Process.HeatExchangers
 
@@ -2473,13 +2477,17 @@ Preview (`Fabelica.Previews.LookupTable2D`): A map of three by three points over
 
 ## Automation.Logic
 
-Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out.
+Interlocks and sequences: limit switch, latch, on and off delay, two-out-of-three voter, edge detector, step chain; Boolean signals in and out; an alarm's priority.
 
 In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), controllers and the blocks a control loop is built of (Control), interlocks and sequences (Logic), the measurement as the PLC sees it (Instrumentation), the controllers and logic as a PLC runs them (Sampled), model predictive control (Predictive), controllers learned on the plant (Learned), the services, procedures and parameters of a process equipment assembly after VDI/VDE/NAMUR 2658 (MTP), sequences of steps and transitions with branches (Sequence).
 
+| Type | Values | Description |
+|---|---|---|
+| `AlarmPriority` | `None` (None: no alarm, a state in greys), `Urgent` (1 Urgent: a protective function, a trip), `High` (2 High), `Medium` (3 Medium), `Low` (4 Low) | An alarm's priority (ISA-18.2): its color and number on the symbol, from the palette (ISA-101) |
+
 ### LimitSwitch
 
-`Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
+`Fabelica.Automation.Logic.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run.
 
 See the examples [A laboratory rig for flow and level](../examples/tanks-and-levels.md#levelflowrig), [Cooling water pump and filter](../examples/flow-and-pressure.md#coolingwaterloop), [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 
@@ -2502,6 +2510,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 | `Hysteresis` | Real | `1.0` |  | An output switches back once U is this far inside its limit, in the unit of U; above 0 (a switch without one chatters) |
 | `UseUpperLimit` | Boolean | `true` |  | Switch Above at UpperLimit (false: Above stays 0); set before a run |
 | `UseLowerLimit` | Boolean | `true` |  | Switch Below at LowerLimit (false: Below stays 0); set before a run |
+| `Priority` | AlarmPriority | `AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): its lamp in the palette's alarm color with its number; None, no alarm |
 
 ### Latch
 
@@ -3155,7 +3164,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 
 ### LimitSwitch
 
-`Fabelica.Automation.Sampled.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run. Sampled every Ts, as a PLC task runs it.
+`Fabelica.Automation.Sampled.LimitSwitch`: Limit switch: Above as U rises above UpperLimit, Below as it falls below LowerLimit; each switches back only once U is Hysteresis inside its limit again. The alarm or trip switch on any signal: a high temperature, a low level; with a Priority its lamps light in that alarm's color, with its number. UseUpperLimit and UseLowerLimit decide its equations (a side switched off has none): set them before a run. Sampled every Ts, as a PLC task runs it.
 
 **Connectors**
 
@@ -3174,6 +3183,7 @@ In the group `Fabelica.Automation`: The drives of valves and pumps (Drives), con
 | `Hysteresis` | Real | `1.0` |  | An output switches back once U is this far inside its limit, in the unit of U; above 0 (a switch without one chatters) |
 | `UseUpperLimit` | Boolean | `true` |  | Switch Above at UpperLimit (false: Above stays 0); set before a run |
 | `UseLowerLimit` | Boolean | `true` |  | Switch Below at LowerLimit (false: Below stays 0); set before a run |
+| `Priority` | Logic.AlarmPriority | `Logic.AlarmPriority.None` |  | Its alarm's priority while Above or Below is on (ISA-18.2: 1 Urgent, a protective function, a trip; 2 High; 3 Medium; 4 Low): its lamp in the palette's alarm color with its number; None, no alarm |
 | `Ts` | Real | `0.1` | s | Cycle time: the period of the PLC task it runs in |
 
 ### Latch
@@ -3752,7 +3762,7 @@ See the examples [A dosing tank as a process equipment assembly](../examples/pea
 
 ### AnaMon
 
-`Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …).
+`Fabelica.Automation.MTP.AnaMon`: An analog indicator with limit monitoring (AnaMon, an AnaView): V is U, for the POL to read; each limit enabled (AHEn …: alarm, warning and tolerance, high and low) monitored, V..Act while U is beyond it. The POL may set the limits (VAHLim …); a limit's start is the block's (AHLim …). On its symbol the worst limit U is beyond as an alarm: alarm 2 High, warning 3 Medium, tolerance 4 Low (ISA-18.2's priorities).
 
 See the examples [A dosing tank as a process equipment assembly](../examples/pea.md#dosingpea), [A dosing tank with its recipe](../examples/pea.md#dosingrecipe).
 

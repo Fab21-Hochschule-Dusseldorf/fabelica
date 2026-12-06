@@ -23,7 +23,7 @@ import { useSize } from "./lib/useSize";
 import { cn } from "@/lib/utils";
 import { inlineStyles, saveSvg, withLightTheme } from "./svgExport";
 import { DOMAINS, domainOfColor, domainStyle, inkVars, mainDomain } from "./domains";
-import { roleOfColor, roleVar } from "./palette";
+import { fixedInk, roleOfColor, roleVar } from "./palette";
 import { heatColor, lineLive, lineRefs, ON_COLOR, type LineLive } from "./lines";
 import { usePick } from "./lib/usePick";
 
@@ -129,14 +129,16 @@ const drawEl = (it: Extract<Item, { t: "draw" }>) => (
 /** White fills as the theme's paper (an icon's white body stays a body in the dark); a domain's color
  *  as the domain's, a color of the library's palette (ISA-101, #24) as its role's, in either theme:
  *  in the Fabelica library's icons only (`isa`), the MSL's greys are not the palette's. */
+const hexOf = (c: number[]) => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const rgb = (c?: number[], isa?: boolean) => {
   if (!c) return "none";
   if (c[0] + c[1] + c[2] > 3 * 245) return "var(--sch-paper)";
-  const hex = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`, d = domainOfColor.get(hex), r = isa ? roleOfColor.get(hex) : undefined;
+  const hex = hexOf(c), d = domainOfColor.get(hex), r = isa ? roleOfColor.get(hex) : undefined;
   return d ? `var(--dom-${d}, rgb(${c.join(",")}))` : r ? `var(${roleVar(r)}, rgb(${c.join(",")}))` : `rgb(${c.join(",")})`;
 };
-/** Near-black lines in the theme's color (Modelica icons are drawn for white paper). */
-const ink = (c?: number[], isa?: boolean) => (c && c[0] + c[1] + c[2] < 3 * 80 ? "currentColor" : rgb(c, isa));
+/** Near-black lines in the theme's color (Modelica icons are drawn for white paper); not an alarm's
+ *  number on its color. */
+const ink = (c?: number[], isa?: boolean) => (c && c[0] + c[1] + c[2] < 3 * 80 && !(isa && fixedInk.has(hexOf(c))) ? "currentColor" : rgb(c, isa));
 const pts = (p: number[]) => pairs(p).map((q) => q.join(",")).join(" ");
 
 /** A graphic of the icon being edited: in its own colors, where it is now (selected: its outline

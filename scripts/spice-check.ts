@@ -500,6 +500,15 @@ assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
   const map = shapes("LookupTable2D", two, "", { "t.U1": 50, "t.U2": 100, "t.Y": 75 });
   assert.deepEqual([map[0], map[2], map[3]], [[-70, -40, 70, 0], [-70, -40, 70, 0], [-70, 0, 70, 40]]);
   assert.deepEqual(map[4], [-5, 25, 5, 15]);
+  // (a limit switch's lamp, #24: with a Priority an alarm in its color with its number, else a state's grey)
+  const above = (mods: string, on: number) => {
+    const s = dynamicShapes(part(mods), { name: "L.T", pins: [], shapes: [], params: [["Priority", "AlarmPriority.None", ""]], enums: ["Priority"], mo: dyn("LimitSwitch").map((d) => ({ m: [1, 0, 0, 1, 0, 0], dyn: [d] })) } as never, { "t.Above": on })! as { fill?: number[]; text?: string; stroke?: number[] }[];
+    return [s[2].fill, s[3].text, s[4].stroke];
+  };
+  assert.deepEqual(above("", 1).slice(0, 2), [[240, 240, 240], ""], "no priority: on, a light grey");
+  assert.deepEqual(above("Priority = Fabelica.Automation.Logic.AlarmPriority.Medium", 1), [[245, 225, 27], "3", [63, 63, 63]], "3 Medium: yellow, its number dark");
+  assert.deepEqual(above("Priority = Fabelica.Automation.Logic.AlarmPriority.Urgent", 1), [[226, 31, 40], "1", [255, 255, 255]]);
+  assert.deepEqual(above("Priority = Fabelica.Automation.Logic.AlarmPriority.Urgent", 0).slice(0, 2), [[128, 128, 128], ""], "off: grey, no number");
 }
 
 // a coupling signal's kind by its connector (the core's rule): a step chain's Integer apart from Real

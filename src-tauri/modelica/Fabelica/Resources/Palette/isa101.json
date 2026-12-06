@@ -85,6 +85,9 @@
     "#919191": "eu_text",
     "#EC8629": "high_alarm",
     "#A0A0A4": "process_line",
-    "#E8E8E8": "grouping_box"
+    "#E8E8E8": "grouping_box",
+    "#E21F28": "urgent_alarm",
+    "#F5E11B": "medium_alarm",
+    "#916AAD": "low_alarm"
   }
 }

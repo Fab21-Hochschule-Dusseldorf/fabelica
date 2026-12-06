@@ -4,6 +4,8 @@ import palette from "../src-tauri/modelica/Fabelica/Resources/Palette/isa101.jso
 
 /** The role of a symbol's color (`#rrggbb`), if the palette has it. */
 export const roleOfColor = new Map(Object.entries(palette.symbols).map(([hex, role]) => [hex.toLowerCase(), role]));
+/** The alarms' numbers' colors (alarm_priority's fg), on their alarm's color: as they are in either theme. */
+export const fixedInk = new Set(Object.values(palette.alarm_priority).map((p) => p.fg.toLowerCase()));
 /** A role's CSS variable. */
 export const roleVar = (role: string) => `--isa-${role.replaceAll("_", "-")}`;
 

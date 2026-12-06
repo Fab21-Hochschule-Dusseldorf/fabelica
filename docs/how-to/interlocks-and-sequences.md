@@ -6,7 +6,7 @@ The package `Fabelica.Automation.Logic` holds the blocks interlocks and sequence
 
 | Block | What it does | Use it for |
 |---|---|---|
-| **LimitSwitch** | **Above** above UpperLimit, **Below** below LowerLimit, each back only once U is **Hysteresis** inside its limit | an alarm or a trip on any signal: a high temperature, a low level |
+| **LimitSwitch** | **Above** above UpperLimit, **Below** below LowerLimit, each back only once U is **Hysteresis** inside its limit | an alarm or a trip on any signal: a high temperature, a low level; **Priority** (1 Urgent … 4 Low) lights its lamps in that alarm's colour with its number |
 | **Latch** | **Set** sets **Q**, **Reset** resets it; both at once: **ResetPriority** says who wins | a trip that holds until acknowledged; a start/stop memory |
 | **OnDelay** | **Y** follows U's rise once U has stayed 1 for **T** | riding through a short dip or spike; a hold time |
 | **OffDelay** | **Y** follows U's fall once U has stayed 0 for **T** | a stirrer or a fan running on |
