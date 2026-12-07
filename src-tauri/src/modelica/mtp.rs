@@ -283,7 +283,7 @@ pub const BLOCKS: &[Block] = &[
     Block { class: "AnaReportValue", suc: "IndicatorElement/AnaView", attrs: ANA_VIEW, ts: false },
     Block { class: "AnaProcessValueIn", suc: "InputElement/AnaProcessValueIn", attrs: &pv_in!("REAL"), ts: true },
     Block { class: "DIntProcessValueIn", suc: "InputElement/DIntProcessValueIn", attrs: &pv_in!("DINT"), ts: true },
-    Block { class: "BinProcessValueIn", suc: "InputElement/BinProcessValueIn", attrs: cat!([a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), w("V", "BOOL", "Start")], VSTATE), ts: false },
+    Block { class: "BinProcessValueIn", suc: "InputElement/BinProcessValueIn", attrs: cat!([a("WQC", "BYTE", Read), w("VQC", "BYTE", "255"), w("V", "BOOL", "Start")], VSTATE), ts: false },
     Block { class: "PeaInformationLabel", suc: "PeaElement/PeaInformationLabel", attrs: PEA_INFO, ts: false },
 ];
 /// The attributes whose values the MTP carries as well: a parameter's limits and unit, a view's scale.
@@ -570,9 +570,10 @@ impl Params {
         let defaults = lib.symbol_in(scope, sym).map(|d| d.params.iter().map(|p| (p.0.clone(), p.1.clone())).collect()).unwrap_or_default();
         Params { given, defaults }
     }
-    /// A String parameter's text, as given or as its class has it; "" for none or an expression.
+    /// A String parameter's text, as given or as its class has it; "" for none or an expression (`"a" + "b"`
+    /// too: one literal alone).
     fn text(&self, n: &str) -> String {
-        self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.trim()).filter(|v| v.starts_with('"') && v.ends_with('"') && v.len() > 1).map_or(String::new(), unquote)
+        self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.trim()).filter(|v| matches!(lex(v).as_slice(), [t] if t.k == Kind::Str)).map_or(String::new(), unquote)
     }
     /// A text parameter's strings, as given or as its class has them (`{"Filling", "Draining"}`), none
     /// empty at the end (`fill("", 0)`: no texts); one empty between kept, the numbers after it theirs
@@ -1205,8 +1206,9 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
         // for it there)
         let real = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "REAL");
         let text = |a: &str| l.block.attrs.iter().any(|x| x.name == a && x.ty == "STRING");
-        // (a text an ST literal: its $ and ' escaped as $$ and $')
-        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if text(a) { format!("'{}'", v.replace('$', "$$").replace('\'', "$'")) } else if v == "true" || v == "false" { v.to_uppercase() } else if let Some(r) = v.parse::<f64>().ok().filter(|_| real(a)).and_then(|f| crate::st::real(f).ok()) { r } else { v.clone() })).collect();
+        // (a text an ST literal: its $ and ' escaped as $$ and $', a line break or tab as $N, $R, $T: the
+        // declaration on one line)
+        let init: Vec<String> = l.starts.iter().map(|(a, v)| format!("{a} := {}", if text(a) { format!("'{}'", v.replace('$', "$$").replace('\'', "$'").replace('\n', "$N").replace('\r', "$R").replace('\t', "$T")) } else if v == "true" || v == "false" { v.to_uppercase() } else if let Some(r) = v.parse::<f64>().ok().filter(|_| real(a)).and_then(|f| crate::st::real(f).ok()) { r } else { v.clone() })).collect();
         let init = if init.is_empty() { String::new() } else { format!(" := ({})", init.join(", ")) };
         out += &format!("    {} : {}{init};\n", l.inst, struct_name(l.block));
     }

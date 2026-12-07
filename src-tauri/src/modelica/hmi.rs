@@ -85,7 +85,8 @@ fn role(class: &str) -> Option<Role> {
         "Net.PressureBoundary" | "Net.FlowBoundary" => Role::Termination,
         "Fittings.Joint" => Role::Junction,
         _ if c.starts_with("Valves.") || c.starts_with("Pumps.") => Role::Actuator,
-        _ if c.starts_with("Measurements.") && c.ends_with("Indicator") => Role::Indicator,
+        // (a refrigeration cycle's superheat and subcooling indicators too)
+        _ if c.ends_with("Indicator") => Role::Indicator,
         _ => Role::Static,
     })
 }
@@ -149,7 +150,8 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
     let link = |p: &Part, wanted: &[&str], through: &str| -> Result<Option<String>, String> {
         if let Some(n) = hmi_of(p.decl) {
             return match mtp_class(&n) {
-                Some(_) => Ok(Some(n)),
+                Some(c) if wanted.contains(&c) => Ok(Some(n)),
+                Some(c) => Err(format!("{}: `__fabelica(hmi = \"{n}\")` names a {c}; its symbol shows one of {}", p.inst, wanted.join(", "))),
                 None => Err(format!("{}: `__fabelica(hmi = \"{n}\")` names no MTP block of the diagram", p.inst)),
             };
         }

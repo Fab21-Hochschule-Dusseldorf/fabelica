@@ -3075,7 +3075,8 @@ SERVICE = block("Service", "A service of the PEA (ServiceControl, VDI/VDE/NAMUR 
         ProcedureReq = if req > 0 then req else pre(ProcedureReq);
         // (a command as the state before takes it, with this cycle's procedure request)
         StateCur = if m == Types.Off then pre(StateCur) else Internal.serviceNext(pre(StateCur), cmd, ProcedureReq, pre(continuous), pre(finished), pre(Fault), pre(Busy));
-        ProcedureCur = if StateCur == Types.Starting then ProcedureReq elseif StateCur == Types.Idle then 0 else pre(ProcedureCur);
+        // (taken as it enters Starting: one the POL chooses while Busy holds it there stays for the next start)
+        ProcedureCur = if StateCur == Types.Starting and pre(StateCur) <> Types.Starting then ProcedureReq elseif StateCur == Types.Idle then 0 else pre(ProcedureCur);
         CommandEn = if m == Types.Off then 0 else Internal.commandEn(StateCur, ProcedureReq, pre(continuous));
         sel = Internal.selected(ProcedureCur, NumberOfProcedures);
         steady = Internal.steady(StateCur);

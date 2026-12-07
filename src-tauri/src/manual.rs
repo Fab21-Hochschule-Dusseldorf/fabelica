@@ -20,7 +20,12 @@ pub fn port(dir: &Path) -> Result<u16, String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let dir = dir.to_path_buf();
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for stream in listener.incoming() {
+            // (an accept that fails, out of file handles: a pause, not a loop at full speed)
+            let Ok(stream) = stream else {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            };
             let dir = dir.clone();
             std::thread::spawn(move || _ = answer(stream, &dir));
         }

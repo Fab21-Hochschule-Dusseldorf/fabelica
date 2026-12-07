@@ -3125,7 +3125,7 @@ end M;
 #[test]
 fn mtp_service_level_holds_applies_syncs_and_freezes() {
     let src = format!("model M
-  {MTP}.Service S(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = 1, CommandExt = {} + {}, ProcParamApplyExt = time > 3.05 and time < 3.15, ConfigParamApplyExt = time > 3.05 and time < 3.15, ReportValueFreeze = time > 4.05 and time < 5.05, StateOpOp = time > 8.05 and time < 8.15);
+  {MTP}.Service S(ModeAtStart = {MTP}.Types.Automatic, ProcedureExt = if time < 2 then 1 else 2, CommandExt = {} + {}, ProcParamApplyExt = time > 3.05 and time < 3.15, ConfigParamApplyExt = time > 3.05 and time < 3.15, ReportValueFreeze = time > 4.05 and time < 5.05, StateOpOp = time > 8.05 and time < 8.15);
   {MTP}.Procedure P(SelfCompleting = false);
   {MTP}.AnaServParam Amount(Start = 5, ModeAtStart = {MTP}.Types.Automatic, Synced = true, VExt = 40);
   {MTP}.AnaServParam Rate(Start = 1, ModeAtStart = {MTP}.Types.Automatic, VExt = 3);
@@ -3148,6 +3148,8 @@ end M;
     let at = run_at(&src);
     // (Starting 8, Execute 64, Stopping 128, Stopped 4: held while busy)
     assert_eq!([1.45, 1.55, 2.35, 2.55, 6.45, 6.55, 7.35, 7.55].map(|t| at("S.StateCur", t)), [16.0, 8.0, 8.0, 64.0, 64.0, 128.0, 128.0, 4.0], "Starting and Stopping held while busy");
+    // (the procedure as it entered Starting: one the POL chooses while Busy holds it there, 2 from 2 s, is for the next start)
+    assert_eq!([1.55, 2.35, 3.5].map(|t| at("S.ProcedureCur", t)), [1.0, 1.0, 1.0], "ProcedureCur kept through a held Starting");
     assert_eq!((at("Amount.VReq", 3.05), at("Amount.VReq", 3.15), at("Rate.VReq", 3.15), at("Limit.VOut", 3.05), at("Limit.VOut", 3.15)), (5.0, 40.0, 1.0, 10.0, 20.0), "the service's applies: the synced ones");
     let frozen = [3.5, 4.55, 5.55, 8.55].map(|t| at("R.V", t));
     assert!(frozen.iter().zip([3.5, 4.05, 5.55, 7.5]).all(|(v, w)| (v - w).abs() < 1e-9), "frozen by the flag, then by Stopped as it came: {frozen:?}");

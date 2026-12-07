@@ -277,6 +277,12 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 if let Some(l) = mtp.iter().find(|l| crate::st::reserved(&l.inst)) {
                     return Err(format!("{}: a name Structured Text reserves; rename the block (its name is its nodes' in the MTP too)", l.inst));
                 }
+                // (a text is a STRING of the PLC's default length, 80 characters (the frame's fields take no
+                // length): a longer one would not compile or be cut on the PLC, said here)
+                let mut texts = mtp.iter().flat_map(|l| l.starts.iter().filter(|(a, _)| l.block.attrs.iter().any(|x| x.name == *a && x.ty == "STRING")).map(move |(a, v)| (l, a, v)));
+                if let Some((l, a, v)) = texts.find(|(.., v)| v.chars().count() > 80) {
+                    return Err(format!("{}.{a}: its text has {} characters, a PLC's STRING 80: shorten it", l.inst, v.chars().count()));
+                }
                 let fb = st.lines().rev().find_map(|l| l.strip_prefix("FUNCTION_BLOCK ")).unwrap_or(&name).to_string();
                 st = format!("{st}\n{}", super::mtp::frame_st(&st, &fb, &mtp));
             }
