@@ -1314,9 +1314,10 @@ pub fn lift_for_run(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::
     if lifted.is_empty() {
         return Ok(None);
     }
-    // (each block's Ts as given, else its default, 0.1 s)
+    // (each sampled block's Ts as given, else its default, 0.1 s; a view has none: no 0.1 s of its own
+    // for `mark`'s slowest block to take)
     let ts = items.iter().filter_map(|it| match it {
-        Item::Sym { attrs, .. } if lifted.iter().any(|l| attrs.get("InstName") == Some(&l.inst)) => {
+        Item::Sym { attrs, .. } if lifted.iter().any(|l| attrs.get("InstName") == Some(&l.inst) && l.block.ts) => {
             let inst = attrs.get("InstName")?.clone();
             Some(block_ts(&inst, attrs.get("Modifiers").map_or("", |m| m.as_str())).map(|t| (inst, t)))
         }
