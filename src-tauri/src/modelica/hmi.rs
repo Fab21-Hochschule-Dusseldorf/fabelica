@@ -255,6 +255,10 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
         };
         let a = (from.0, port(from, start));
         let b = (to.0, port(to, end));
+        // (a connection written twice: one line, its id and name one in the MTP)
+        if lines.iter().any(|l: &Line| (l.a, l.b) == (a, b) || (l.a, l.b) == (b, a)) {
+            continue;
+        }
         lines.push(Line { measure: !fluid, ends: (a_end.clone(), b_end.clone()), a, b, path });
     }
     // (a junction's three nozzles and a termination's one, whether connected or not: their classes have them)

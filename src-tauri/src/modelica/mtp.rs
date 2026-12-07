@@ -549,7 +549,9 @@ fn pea(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], w
     for b in &blocks {
         if b.block.class.ends_with("ServParam") || b.block.class.ends_with("ProcessValueIn") || b.block.class == "AnaProcessValueOut" || b.block.class == "AnaReportValue" {
             if !owned.contains(&b.name) {
-                return Err(format!("{}: its Owner is open: connect it to a procedure's Parameters or a service's Configuration", b.name));
+                // (a service's Configuration takes service parameters alone)
+                let or_config = if b.block.class.ends_with("ServParam") { " or a service's Configuration" } else { "" };
+                return Err(format!("{}: its Owner is open: connect it to a procedure's Parameters{or_config}", b.name));
             }
         }
     }
@@ -1330,6 +1332,10 @@ pub fn mark(signals: &mut [Signal], lifted: &[Lifted], ts: &[(String, f64)]) {
     for s in signals.iter_mut() {
         if let Some((l, a)) = lifted.iter().flat_map(|l| l.block.attrs.iter().map(move |a| (l, a))).find(|(l, a)| l.signal(a) == s.name) {
             let cycle = ts.iter().find(|(i, _)| *i == l.inst).map_or(0.1, |(_, t)| *t);
+            // (a service-wide apply, ProcParamApplyExt …: its synced parameters take it at their own Ts, so it
+            // is held for the slowest block's cycle, not its service's alone)
+            // ponytail: the slowest of all the PEA's blocks, its own synced parameters' if that ever matters
+            let cycle = if l.block.class == "Service" && a.name.contains("ParamApply") { ts.iter().map(|(_, t)| *t).fold(cycle, f64::max) } else { cycle };
             s.mtp = Some(MtpNode { node: format!("{}.{}", l.inst, a.name), ty: a.ty, kind: a.kind, inst: l.inst.clone(), ts: cycle });
             s.node = Some(format!("{}.{}", l.inst, a.name));
         }

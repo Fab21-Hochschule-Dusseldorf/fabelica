@@ -3777,7 +3777,7 @@ fn the_filling_station_pea_fills_its_batches_as_the_pol_says() {
 }
 
 /// TransferPEA as its manual's entry says: TargetLevel 0.3 m applied service-wide at 10 s, taken at the
-/// start; the pump stopped while the receiver is not ready; route 2 from 250 s; Move done at 266 s,
+/// start; the pump stopped while the receiver is not ready; route 2 from 250 s; Discharge done at 266 s,
 /// Completing held until both valves are closed (Completed at 276 s); MovedLevel frozen from 100 s and
 /// at the end.
 #[test]
