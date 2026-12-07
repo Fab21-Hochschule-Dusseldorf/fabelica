@@ -1257,7 +1257,10 @@ pub fn frame_st(st: &str, fb: &str, lifted: &[Lifted]) -> String {
     for (n, _) in &pout {
         out += &format!("    {n} := {ctl}.{n};\n");
     }
-    // (after a call that went through only: a failed one took nothing, its next is to take them)
+    // (after a call that went through only: a failed one took nothing, its next is to take them. One call
+    // suffices: the export holds every MTP block's Ts to the task's cycle (export.rs), so each block samples in
+    // every call, a synced parameter the service's ParamApply too; the virtual PEA, whose blocks may differ,
+    // holds such a pulse for the slowest, `mark`)
     out += "END_IF;\n(* Acknowledged after a call that went through: a pulse once its cycle has taken it; the procedure\n   chosen as its service starts *)\n";
     out += &format!("IF NOT {ctl}.Error THEN\n");
     for l in &lifted {

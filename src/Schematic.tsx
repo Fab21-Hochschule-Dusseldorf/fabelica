@@ -684,6 +684,8 @@ export const Schematic = memo(function Schematic() {
   // (what is not drawn is no target either: a click or a band selects no part hidden by the picture)
   const shownOnly = picture ? inPicture : undefined;
   pictureShows = shownOnly;
+  // (the diagram gone, Simulate's plot or the text in its place: Select all takes all again)
+  useEffect(() => () => void (pictureShows = undefined), []);
   // (what the picture hides no longer selected, however it was (Find, a problem shown): Delete, Rotate or a
   // drag would act on parts not drawn)
   useEffect(() => {

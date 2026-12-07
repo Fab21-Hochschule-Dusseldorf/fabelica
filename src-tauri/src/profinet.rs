@@ -157,7 +157,29 @@ struct PortChannel {
     name: String,
     dir: String,
     bit_length: u32,
+    signed: bool,
+    #[serde(rename = "type")]
+    data_type: String,
+    scale: Option<f64>,
+    offset: f64,
     unit: String,
+}
+
+impl PortChannel {
+    /// The values its bits hold, in its unit (raw × scale + offset), as the simulator takes them (its
+    /// IOLinkSignal.bits): none for a float or a bit.
+    fn range(&self) -> Option<(f64, f64)> {
+        let n = self.bit_length as i32;
+        let kind = if !self.data_type.is_empty() { self.data_type.as_str() } else if n == 1 && !self.signed { "bool" } else if self.signed { "int" } else { "uint" };
+        let (lo, hi) = match kind {
+            "int" if n > 0 => (-(2f64.powi(n - 1)), 2f64.powi(n - 1) - 1.0),
+            "uint" if n > 0 => (0.0, 2f64.powi(n) - 1.0),
+            _ => return None,
+        };
+        let s = self.scale.unwrap_or(1.0);
+        let (a, b) = (lo * s + self.offset, hi * s + self.offset);
+        Some((a.min(b), a.max(b)))
+    }
 }
 
 impl Port {
@@ -167,12 +189,15 @@ impl Port {
         self.channels.iter().map(|c| {
             let v = self.engineering.get(&c.id).copied();
             let dir = if c.dir == "out" { "out" } else { "in" };
+            let (lo, hi) = c.range().unwrap_or_default();
             Channel {
                 id: c.id.clone(),
                 name: c.name.clone(),
                 dir: dir.into(),
                 kind: if c.bit_length == 1 { "digital".into() } else { "iolink".into() },
                 unit: c.unit.clone(),
+                lo,
+                hi,
                 on: v.map(|x| x != 0.0),
                 physical: v,
                 good: dir == "in" || self.output_good,
@@ -208,13 +233,15 @@ impl Target {
         if self.iolink { get::<Port>(http, self.get.clone()).await.map(|p| p.channels()) } else { get(http, self.get.clone()).await }
     }
 
-    /// What sets channels `values` (id, value as its field): a station's `{id: {"physical": v}}`, a
-    /// device's `{"engineering": {id: v}}` (on: 1, off: 0).
-    fn body(&self, values: &[(String, Field, f64)]) -> serde_json::Value {
+    /// What sets channels `values` (id, its scale, value): a station's `{id: {"physical": v}}`, a
+    /// device's `{"engineering": {id: v}}` (on: 1, off: 0), held within what its bits hold (its scale's
+    /// range), as a module saturates: the simulator refuses a value beyond them, and with it the port's
+    /// other channels written at once.
+    fn body(&self, values: &[(String, &Scale, f64)]) -> serde_json::Value {
         if self.iolink {
-            serde_json::json!({ "engineering": values.iter().map(|(id, f, v)| (id.clone(), serde_json::json!(if *f == Field::On { f64::from(u8::from(*v != 0.0)) } else { *v }))).collect::<serde_json::Map<_, _>>() })
+            serde_json::json!({ "engineering": values.iter().map(|(id, s, v)| (id.clone(), serde_json::json!(if s.0 == Field::On { f64::from(u8::from(*v != 0.0)) } else if s.2 < s.3 { v.clamp(s.2, s.3) } else { *v }))).collect::<serde_json::Map<_, _>>() })
         } else {
-            serde_json::Value::Object(values.iter().map(|(id, f, v)| (id.clone(), f.json(*v))).collect())
+            serde_json::Value::Object(values.iter().map(|(id, s, v)| (id.clone(), s.0.json(*v))).collect())
         }
     }
 }
@@ -502,7 +529,7 @@ async fn station(st: String, at: Target, chans: Vec<(usize, String, Scale)>, sig
             // (ended meanwhile: the values published now may be the next run's; looked at once the write is
             // counted, so that the next run's start waits for it)
             let Some(_writing) = crate::coupling::writing(&on) else { return };
-            let body = at.body(&js.iter().map(|&j| (chans[j].1.clone(), scales[j].0, latest[chans[j].0])).collect::<Vec<_>>());
+            let body = at.body(&js.iter().map(|&j| (chans[j].1.clone(), &scales[j], latest[chans[j].0])).collect::<Vec<_>>());
             match http.post(at.post.clone()).json(&body).send().await {
                 Ok(r) if r.status().is_success() => js.iter().for_each(|&j| sent[j] = Some(latest[chans[j].0])),
                 Ok(r) => errors.push(r.text().await.unwrap_or_default().trim().to_string()),
@@ -574,8 +601,15 @@ mod tests {
         assert_eq!((sp.dir.as_str(), sp.good, sp.value(), count.shown(), count.number()), ("out", false, Some(60.0), "value".to_string(), true), "the PLC's output not good till the port says so");
         let t = Target::port("http://127.0.0.1:8099", "iolm 1", 2).unwrap();
         assert_eq!((t.get.as_str(), t.post.as_str()), ("http://127.0.0.1:8099/api/iolink/ports/iolm%201/2", "http://127.0.0.1:8099/api/iolink/ports/iolm%201/2/device"));
-        assert_eq!(t.body(&[("2.in.0".into(), Field::Physical, 12.5), ("2.in.1".into(), Field::On, 1.0)]), serde_json::json!({"engineering": {"2.in.0": 12.5, "2.in.1": 1.0}}));
-        assert_eq!(Target::station("http://h:1", "rio-1").unwrap().body(&[("3.1.in.0".into(), Field::Physical, 12.0)]), serde_json::json!({"3.1.in.0": {"physical": 12.0}}));
+        let (ps, es) = (pos.scale(), err.scale());
+        assert_eq!(t.body(&[("2.in.0".into(), &ps, 12.5), ("2.in.1".into(), &es, 1.0)]), serde_json::json!({"engineering": {"2.in.0": 12.5, "2.in.1": 1.0}}));
+        // (beyond what its 15 bits hold: held within, as a module saturates, not refused with the port's others)
+        assert_eq!((ps.2, ps.3), (0.0, 32767.0));
+        assert_eq!(t.body(&[("2.in.0".into(), &ps, -3.0), ("2.in.1".into(), &es, 1.0)]), serde_json::json!({"engineering": {"2.in.0": 0.0, "2.in.1": 1.0}}));
+        let scaled = PortChannel { bit_length: 16, signed: true, scale: Some(0.1), ..Default::default() };
+        assert_eq!((scaled.range().map(|(a, b)| (a, (b * 10.0).round() / 10.0)), PortChannel { bit_length: 32, data_type: "float32".into(), ..Default::default() }.range()), (Some((-3276.8, 3276.7)), None));
+        let ma: Scale = (Field::Physical, "mA".into(), 4.0, 20.0, 0.0, 27648.0);
+        assert_eq!(Target::station("http://h:1", "rio-1").unwrap().body(&[("3.1.in.0".into(), &ma, 22.0)]), serde_json::json!({"3.1.in.0": {"physical": 22.0}}));
     }
 
     /// Against a pn-device-sim with the source's IO-Link master example on its demo network:
