@@ -362,11 +362,19 @@ pub fn lint_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
     found.extend(version_findings(&text, libs, &|name| all.find(name).is_some()));
     // (a loaded library made for another Standard Library: its classes will not compile)
     found.extend(library_misfits(libs).into_iter().map(|message| Finding { inst: String::new(), pin: String::new(), error: false, message }));
+    // (the part an error names first, `V101: …`, where it is one of the diagram's)
+    let inst = |e: &str| e.split_once(':').map(|(i, _)| i.split('.').next().unwrap_or(i).to_string()).filter(|i| items.iter().any(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(i)))).unwrap_or_default();
     // (a diagram of MTP blocks that is no PEA: said at its part, before its MTP is exported; it runs all the same)
     if items.iter().any(|it| matches!(it, Item::Sym { sym, .. } if all.resolve(&scope_of(&text), sym).is_some_and(|q| q.starts_with("Fabelica.Automation.MTP.")))) {
         if let Err(e) = super::mtp::pea_of(&text, dir, libs) {
-            let inst = e.split_once(':').map(|(i, _)| i.split('.').next().unwrap_or(i).to_string()).filter(|i| items.iter().any(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName") == Some(i)))).unwrap_or_default();
-            found.push(Finding { inst, pin: String::new(), error: false, message: format!("No MTP to export: {e}") });
+            found.push(Finding { inst: inst(&e), pin: String::new(), error: false, message: format!("No MTP to export: {e}") });
+        }
+    }
+    // (the operator picture's own, a part whose data assembly is unclear: said too where the PEA's check stops
+    // before it, or there is no PEA; the editor's picture shows all meanwhile)
+    if let Err(e) = super::hmi::of_lib(items, &all, &scope_of(&text)) {
+        if !found.iter().any(|f| f.message.ends_with(&e)) {
+            found.push(Finding { inst: inst(&e), pin: String::new(), error: false, message: format!("Operator picture: {e}") });
         }
     }
     found

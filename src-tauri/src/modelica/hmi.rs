@@ -282,15 +282,19 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
 /// whether the diagram is a PEA yet or not.
 pub fn of_items(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Option<Picture>, String> {
     let text = diagram::write(items)?;
-    let (lib, scope) = (MoLib::for_dir(dir, libs), scope_of(&text));
+    of_lib(items, &MoLib::for_dir(dir, libs), &scope_of(&text))
+}
+
+/// As [of_items], with the library and scope at hand (the diagram's problems).
+pub fn of_lib(items: &[Item], lib: &MoLib, scope: &str) -> Result<Option<Picture>, String> {
     let mtp: Vec<(String, &str)> = items.iter().filter_map(|it| {
         let Item::Sym { sym, attrs, .. } = it else { return None };
-        let class = lib.resolve(&scope, sym)?;
+        let class = lib.resolve(scope, sym)?;
         let block = mtp::BLOCKS.iter().find(|b| class.strip_prefix("Fabelica.Automation.MTP.") == Some(b.class))?;
         Some((attrs.get("InstName")?.clone(), block.class))
     }).collect();
     let refs: Vec<(&str, &str)> = mtp.iter().map(|(i, c)| (i.as_str(), *c)).collect();
-    picture(items, &lib, &scope, &refs)
+    picture(items, lib, scope, &refs)
 }
 
 /// The picture in pixels: the plant's box with a margin, scaled into 1920 by 1080 (sheet 2's picture).

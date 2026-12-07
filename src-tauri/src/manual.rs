@@ -75,6 +75,10 @@ fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
         None => ("404 Not Found", b"not in the manual".to_vec(), "text/plain", String::new()),
     };
     write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{part}Connection: close\r\n\r\n", body.len())?;
+    // (a HEAD asks for the headers alone)
+    if line.starts_with("HEAD ") {
+        return Ok(());
+    }
     stream.write_all(&body)
 }
 
@@ -167,6 +171,12 @@ mod tests {
         let get = |path: &str| ask(path, "");
         let css = get("/how%20to/a.css?v=1");
         assert!(css.starts_with("HTTP/1.1 200 OK\r\n") && css.contains("Content-Type: text/css") && css.ends_with("\r\n\r\np {}"), "{css}");
+        // (a HEAD: its headers alone)
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "HEAD /how%20to/a.css HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut head = String::new();
+        std::io::Read::read_to_string(&mut s, &mut head).unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n") && head.contains("Content-Length: 4\r\n") && head.ends_with("\r\n\r\n"), "{head}");
         assert!(get("/../index.html").starts_with("HTTP/1.1 404"));
         // (a part of a file, as Safari asks for a video's: its bytes alone; one it cannot give, the whole)
         let part = ask("/how%20to/a.css", "Range: bytes=1-2\r\n");

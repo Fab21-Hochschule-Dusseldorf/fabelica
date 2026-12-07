@@ -4055,6 +4055,15 @@ fn a_pea_s_picture_is_its_plant() {
     let p = mtp::pea_of(&said, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(p.picture.unwrap().objects.iter().find(|o| o.part == "lt101").and_then(|o| o.link.clone()).as_deref(), Some("LevelLimits"));
     assert!(mtp::pea_of(&two.replace(lt, &format!("{lt}, __fabelica(hmi = \"tank\")")), None, &[]).unwrap_err().contains("names no MTP block"));
+    // (in the diagram's problems once; there too where the PEA's check stops before the picture, a procedure of no service)
+    assert_eq!(lint_items(&load(&two), None, &[]).iter().filter(|f| f.message.contains("lt101: its symbol")).count(), 1);
+    let cut = two.replace("connect(Filling.Procedures[1], Fill.Service)", "//");
+    let found = lint_items(&load(&cut), None, &[]);
+    assert!(found.iter().any(|f| f.message.starts_with("No MTP to export: Fill: a procedure of no service")) && found.iter().any(|f| f.inst == "lt101" && f.message.starts_with("Operator picture: lt101: ")), "{found:?}");
+    // (no example's picture unclear: none said in its problems)
+    for (name, text) in EXAMPLES {
+        assert!(!lint_items(&load(text), None, &[]).iter().any(|f| f.message.starts_with("Operator picture")), "{name}");
+    }
     let transfer = mtp::pea_of(EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1, None, &[]).unwrap();
     let j = transfer.picture.as_ref().unwrap().objects.iter().find(|o| o.part == "j501").unwrap();
     assert_eq!((j.shape, j.ports.iter().map(|q| q.name.as_str()).collect::<Vec<_>>()), (hmi::Shape::Junction, vec!["Nozzle1", "Nozzle2", "Nozzle3"]));
@@ -4143,6 +4152,8 @@ fn an_mtp_says_what_makes_no_pea() {
     assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaServParam", "A")], &[("S.Procedures[1]", "P.Service")]).contains("A: its Owner is open"));
     assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaView", "V"), ("AnaProcessValueOut", "O")], &[("S.Procedures[1]", "P.Service"), ("S.Configuration", "O.Owner")]).contains("O: a AnaProcessValueOut is a procedure's value"));
     assert!(pea(&[("Service", "S")], &[]).contains("S: a service without a procedure"));
+    // (a block named as an element of the MTP's own, its id that element's too)
+    assert!(pea(&[("Service", "S"), ("Procedure", "P"), ("AnaView", "Services")], &[("S.Procedures[1]", "P.Service")]).starts_with("Services: a name the MTP's own structure has"));
     assert!(pea(&[("Service", "S"), ("Procedure", "P")], &[("S.Procedures[0]", "P.Service")]).contains("S.Procedures[0]: its elements are Procedures[1] and on"));
     // (SelfCompleting as an expression: not known, said; as false: a continuous procedure)
     let with = |m: &str| mtp::pea_of(&format!("model P\n{}{}equation\n  connect(S.Procedures[1], P.Service);\nend P;\n", blk("Service", "S"), blk("Procedure", "P").replace(" P annotation", &format!(" P({m}) annotation"))), None, &[]);

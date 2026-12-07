@@ -443,6 +443,10 @@ fn pea(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], w
     if let Some(second) = blocks.iter().filter(|b| b.block.class == "PeaInformationLabel").nth(1) {
         return Err(format!("{}: a second PeaInformationLabel: a PEA has one identity", second.name));
     }
+    // (a block's id is its name's, as the MTP's own elements' are theirs: one named as one of them would share its id)
+    if let Some(b) = blocks.iter().find(|b| ["IH", "CommunicationSet", "InstanceList", "SourceList", "OPCServer", "ServiceSet", "Services"].contains(&b.name.as_str())) {
+        return Err(format!("{}: a name the MTP's own structure has (its id would be one of two): rename the block", b.name));
+    }
     let class_of = |n: &str| blocks.iter().find(|b| b.name == n).map(|b| b.block.class);
     // (the connections' sets: a port and all that is connected to it, Fill.Parameters with each Owner)
     let mut sets: Vec<Vec<String>> = vec![];
