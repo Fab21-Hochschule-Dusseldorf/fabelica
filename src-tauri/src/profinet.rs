@@ -497,7 +497,9 @@ async fn station(st: String, at: Target, chans: Vec<(usize, String, Scale)>, sig
                     // none: no number, a Float32's NaN or infinity)
                     let Some(v) = c.value_as(scales[j].0) else {
                         if c.good {
-                            errors.push(format!("{id}: its value is no number ({}): a NaN or an infinity the PLC wrote?", c.hex));
+                            // (an IO-Link device's channel has no bytes of its own here: none shown)
+                            let bytes = if c.hex.is_empty() { String::new() } else { format!(" ({})", c.hex) };
+                            errors.push(format!("{id}: its value is no number{bytes}: a NaN or an infinity the PLC wrote?"));
                         }
                         continue;
                     };

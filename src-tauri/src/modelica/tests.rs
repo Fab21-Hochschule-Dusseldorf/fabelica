@@ -4853,6 +4853,14 @@ fn a_virtual_pea_acknowledges_as_the_guideline_says() {
     assert!(mtp::acknowledged(&slow, &mut pending, 0.12, &[4.0, 0.0, 16.0, 0.0]).is_empty() && pending[0].due == Some(0.5));
     assert!(mtp::acknowledged(&slow, &mut pending, 0.3, &[4.0, 0.0, 16.0, 0.0]).is_empty());
     assert_eq!(mtp::acknowledged(&slow, &mut pending, 0.52, &[4.0, 0.0, 8.0, 1.0]), vec![0]);
+    // (a service-wide apply, held for the slowest block's cycle, 0.5 s: a whole one from the tick at 0.45, not
+    // till 0.5, as a synced parameter of Ts 0.2 s takes it at 0.6)
+    let mut apply = slow.clone();
+    apply[0].mtp.as_mut().unwrap().node = "S.ProcParamApplyExt".into();
+    let mut pending = vec![mtp::Pending { sig: 0, value: 1.0, due: None, idle_seen: false }];
+    assert!(mtp::acknowledged(&apply, &mut pending, 0.45, &[1.0, 0.0, 64.0, 1.0]).is_empty() && pending[0].due.is_some_and(|d| (d - 0.95).abs() < 1e-9));
+    assert!(mtp::acknowledged(&apply, &mut pending, 0.62, &[1.0, 0.0, 64.0, 1.0]).is_empty());
+    assert_eq!(mtp::acknowledged(&apply, &mut pending, 0.96, &[1.0, 0.0, 64.0, 1.0]), vec![0]);
     // (a procedure chosen anew, 2, after the tick that saw the service Starting with 1: kept for its next start)
     let mut pending = vec![mtp::Pending { sig: 1, value: 2.0, due: None, idle_seen: false }];
     assert!(mtp::acknowledged(&signals, &mut pending, 0.12, &[0.0, 1.0, 8.0, 1.0]).is_empty() && pending.len() == 1);

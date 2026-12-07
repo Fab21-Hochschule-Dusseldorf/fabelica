@@ -1401,8 +1401,10 @@ pub fn acknowledged(signals: &[Signal], pending: &mut Vec<Pending>, t: f64, valu
         }
         let ts = m.ts;
         let Some(due) = p.due else {
-            // (the next sample instant after this tick: the input is there before that step)
-            p.due = Some(((t / ts + 1e-9).floor() + 1.0) * ts);
+            // (the next sample instant after this tick: the input is there before that step. A service-wide
+            // apply, its ts the slowest block's (`mark`): a whole cycle of it, as a synced parameter of a Ts that
+            // does not divide it, 0.2 s beside 0.5, may sample after the slowest one's next instant)
+            p.due = Some(if m.node.rsplit('.').next().is_some_and(|a| a.contains("ParamApply")) { t + ts } else { ((t / ts + 1e-9).floor() + 1.0) * ts });
             return true;
         };
         if t + 1e-9 < due {
