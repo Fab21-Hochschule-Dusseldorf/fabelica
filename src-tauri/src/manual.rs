@@ -2,7 +2,7 @@
 //! a page opened from disk is kept to its own folder by some browsers (Safari: its styles and scripts
 //! in ../assets not loaded, a place on it, `#…`, dropped), a page served by http is not.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -38,6 +38,8 @@ pub fn port(dir: &Path) -> Result<u16, String> {
 fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
     // (a connection that never asks, a browser's opened ahead: given up, its thread not kept)
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30)))?;
+    // (nor one that stops reading what it asked for)
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(30)))?;
     let mut reader = BufReader::new(&stream);
     let mut line = String::new();
     reader.read_line(&mut line)?;
@@ -51,12 +53,25 @@ fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
         header.clear();
     }
     let path = line.split_whitespace().nth(1).unwrap_or("/");
-    let found = file_of(dir, &decode(path.split(['?', '#']).next().unwrap_or("/"))).and_then(|f| std::fs::read(&f).ok().map(|b| (b, f)));
+    let found = file_of(dir, &decode(path.split(['?', '#']).next().unwrap_or("/"))).and_then(|f| Some((std::fs::File::open(&f).ok()?, f)));
     let (status, body, kind, part) = match found {
-        Some((body, f)) => match range.as_deref().and_then(|r| span(r, body.len())) {
-            Some((a, b)) => ("206 Partial Content", body[a..=b].to_vec(), kind_of(&f), format!("Content-Range: bytes {a}-{b}/{}\r\n", body.len())),
-            None => ("200 OK", body, kind_of(&f), String::new()),
-        },
+        Some((mut file, f)) => {
+            let len = file.metadata()?.len() as usize;
+            match range.as_deref().and_then(|r| span(r, len)) {
+                // (its span alone read: a video's many parts, not the whole file for each)
+                Some((a, b)) => {
+                    let mut body = vec![0; b - a + 1];
+                    file.seek(SeekFrom::Start(a as u64))?;
+                    file.read_exact(&mut body)?;
+                    ("206 Partial Content", body, kind_of(&f), format!("Content-Range: bytes {a}-{b}/{len}\r\n"))
+                }
+                None => {
+                    let mut body = vec![];
+                    file.read_to_end(&mut body)?;
+                    ("200 OK", body, kind_of(&f), String::new())
+                }
+            }
+        }
         None => ("404 Not Found", b"not in the manual".to_vec(), "text/plain", String::new()),
     };
     write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{part}Connection: close\r\n\r\n", body.len())?;

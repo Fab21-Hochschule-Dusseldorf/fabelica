@@ -662,7 +662,8 @@ export const Schematic = memo(function Schematic() {
   // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the
   // diagram changes; a part's data unclear, all shown: Problems says why)
   const pictureOn = useS((s) => s.picture) && moDoc;
-  // (undefined: not answered yet (off, or asked anew for another document); null: its data unclear; `asked`
+  // (undefined: not answered yet (off, or asked anew for another document); null: its data unclear, or no plant
+  // part in it (all shown, not a blank canvas); `asked`
   // the parts and connections it was asked for, by name and ends: one placed or pasted since is shown, and stays
   // selected, until it answers anew)
   const [picture, setPicture] = useState<{ asked: Set<string>; parts: Set<string>; lines: Set<string> } | null | undefined>(undefined);
@@ -673,7 +674,7 @@ export const Schematic = memo(function Schematic() {
     const t = window.setTimeout(() => {
       const s = useS.getState();
       void invoke<{ objects: { part: string }[]; lines: { ends: [string, string] }[] } | null>("mo_picture", { items: s.items, dir: s.path ? folderOf(s.path) : null, libraries: s.libraries })
-        .then((p) => on && setPicture({ asked: new Set(s.items.map(pictureKey)), parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
+        .then((p) => on && setPicture(p ? { asked: new Set(s.items.map(pictureKey)), parts: new Set(p.objects.map((o) => o.part)), lines: new Set(p.lines.map((l) => l.ends.join(" "))) } : null))
         .catch(() => on && setPicture(null));
     }, 300);
     return () => ((on = false), window.clearTimeout(t));
