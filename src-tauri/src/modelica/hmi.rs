@@ -2,9 +2,9 @@
 //! diagram is the P&ID. Its process parts are the picture's objects at their places, the net's boundaries
 //! its terminations, a joint a junction; a connection of two fluid ports a pipe, an indicator's to what it
 //! measures a measurement line. The rest (drives, controllers, the MTP blocks, the net's medium) is not in
-//! the picture. A valve or a pump shows the active element that drives it (through its drive), an indicator
-//! the view or monitor its value goes to; `__fabelica(hmi = "LevelLimits")` on a part says which, where
-//! there are more. Coordinates in pixels, from the top left, y down; an object's X, Y the top left of its
+//! the picture. A valve, a pump or an agitator shows the active element that drives it (through its drive),
+//! an indicator the view or monitor its value goes to; `__fabelica(hmi = "LevelLimits")` on a part says
+//! which, where there are more. Coordinates in pixels, from the top left, y down; an object's X, Y the top left of its
 //! symbol unturned, turned about its centre by Rotation (counter-clockwise, 0: its flow left to right).
 use super::*;
 
@@ -64,7 +64,7 @@ pub struct Picture {
     pub lines: Vec<Line>,
 }
 
-/// The active elements a valve's or a pump's symbol shows; the indicators an indicator's, monitors first.
+/// The active elements a valve's, a pump's or an agitator's symbol shows; the indicators an indicator's, monitors first.
 const ACTIVE: [&str; 8] = ["BinVlv", "MonBinVlv", "AnaVlv", "MonAnaVlv", "BinDrv", "MonBinDrv", "AnaDrv", "MonAnaDrv"];
 const VIEWS: [&str; 6] = ["AnaMon", "DIntMon", "BinMon", "AnaView", "DIntView", "BinView"];
 
@@ -84,7 +84,7 @@ fn role(class: &str) -> Option<Role> {
         "Net.NetMedium" => return None,
         "Net.PressureBoundary" | "Net.FlowBoundary" => Role::Termination,
         "Fittings.Joint" => Role::Junction,
-        _ if c.starts_with("Valves.") || c.starts_with("Pumps.") => Role::Actuator,
+        _ if c.starts_with("Valves.") || c.starts_with("Pumps.") || c == "Vessels.Agitator" => Role::Actuator,
         // (a refrigeration cycle's superheat and subcooling indicators too)
         _ if c.ends_with("Indicator") => Role::Indicator,
         _ => Role::Static,

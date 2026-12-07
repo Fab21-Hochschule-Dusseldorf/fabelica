@@ -34,6 +34,8 @@ let drawn: { items: Item[]; lib: Lib; view: View } | null = null;
 /** What the operator picture leaves shown (undefined: all): Select all takes only that. */
 let pictureShows: ((it: Item) => boolean) | undefined;
 export const isShown = (it: Item) => !pictureShows || pictureShows(it);
+/** A part or connection as the operator picture names it: its name, its ends. */
+const pictureKey = (it: Item) => (it.t === "sym" ? `s ${it.attrs.InstName ?? ""}` : it.t === "conn" ? `c ${it.a} ${it.b}` : "");
 /** The diagram's components on the canvas (pixels from its top left), by name. */
 export function componentsOnScreen(): Map<string, Box> {
   if (!drawn) return new Map();
@@ -660,8 +662,10 @@ export const Schematic = memo(function Schematic() {
   // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the
   // diagram changes; a part's data unclear, all shown: Problems says why)
   const pictureOn = useS((s) => s.picture) && moDoc;
-  // (undefined: not answered yet (off, or asked anew for another document); null: its data unclear)
-  const [picture, setPicture] = useState<{ parts: Set<string>; lines: Set<string> } | null | undefined>(undefined);
+  // (undefined: not answered yet (off, or asked anew for another document); null: its data unclear; `asked`
+  // the parts and connections it was asked for, by name and ends: one placed or pasted since is shown, and stays
+  // selected, until it answers anew)
+  const [picture, setPicture] = useState<{ asked: Set<string>; parts: Set<string>; lines: Set<string> } | null | undefined>(undefined);
   useEffect(() => {
     if (!pictureOn) return setPicture(undefined);
     // (an answer asked for before the picture was switched off or the diagram changed: not taken)
@@ -669,23 +673,24 @@ export const Schematic = memo(function Schematic() {
     const t = window.setTimeout(() => {
       const s = useS.getState();
       void invoke<{ objects: { part: string }[]; lines: { ends: [string, string] }[] } | null>("mo_picture", { items: s.items, dir: s.path ? folderOf(s.path) : null, libraries: s.libraries })
-        .then((p) => on && setPicture({ parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
+        .then((p) => on && setPicture({ asked: new Set(s.items.map(pictureKey)), parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
         .catch(() => on && setPicture(null));
     }, 300);
     return () => ((on = false), window.clearTimeout(t));
   }, [pictureOn, items]);
   // (switched off: all, though the last picture is still in this render's state)
-  const inPicture = (it: Item) => !pictureOn || !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`));
+  const inPicture = (it: Item) => !pictureOn || !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`)) || (it.t === "sym" || it.t === "conn") && !picture.asked.has(pictureKey(it));
   // (what is not drawn is no target either: a click or a band selects no part hidden by the picture)
   const shownOnly = picture ? inPicture : undefined;
   pictureShows = shownOnly;
-  // (what the picture hides no longer selected: Delete, Rotate or a drag would act on parts not drawn)
+  // (what the picture hides no longer selected, however it was (Find, a problem shown): Delete, Rotate or a
+  // drag would act on parts not drawn)
   useEffect(() => {
     if (!shownOnly) return;
     const { items, sel } = useS.getState();
     const kept = sel.filter((i) => items[i] && shownOnly(items[i]));
     if (kept.length < sel.length) useS.setState({ sel: kept });
-  }, [picture]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picture, sel]); // eslint-disable-line react-hooks/exhaustive-deps
   // git comparison: items only in the old revision (removed) and only in the current one (added)
   const diffSets = useMemo(() => {
     if (!diff) return null;

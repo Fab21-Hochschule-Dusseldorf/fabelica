@@ -3836,6 +3836,10 @@ fn an_mtp_carries_its_service_s_texts() {
     assert!(aml.contains(&format!("<RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/HasServicePosition\">\n        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>", mtp::gid(&["TransferPEA", "#Texts", "Transfer", "Position"]))));
     assert!(aml.contains("<RoleClassLib Name=\"MTPTextRCLib\">") && aml.contains("<Attribute Name=\"TagName\" AttributeDataType=\"xs:string\">\n              <Value>MovedLevel</Value>"), "its role classes; its tags");
     assert!(aml.contains("      <Attribute Name=\"DeviceRevision\" AttributeDataType=\"xs:string\">\n        <Value>1.2.0</Value>"), "the manifest's revision its PeaInformationLabel's");
+    // (one identity: a second label said, not the first one's taken silently)
+    let info = text.lines().find(|l| l.contains("PeaInformationLabel Info(")).unwrap();
+    let twice = text.replace(info, &format!("{info}\n{}", info.replace(" Info(", " Info2(")));
+    assert!(mtp::pea_of(&twice, None, &[]).unwrap_err().starts_with("Info2: a second PeaInformationLabel"));
     // (none: no TextSet)
     let plain = mtp::pea_of(&text.replace("PositionTexts = {\"Pumping\", \"Waiting for the receiver\", \"Closing the valves\"}, ", ""), None, &[]).unwrap();
     assert!(!mtp::aml(&plain, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z").contains("TextSet"));
@@ -4054,6 +4058,9 @@ fn a_pea_s_picture_is_its_plant() {
     let transfer = mtp::pea_of(EXAMPLES.iter().find(|e| e.0 == "TransferPEA").unwrap().1, None, &[]).unwrap();
     let j = transfer.picture.as_ref().unwrap().objects.iter().find(|o| o.part == "j501").unwrap();
     assert_eq!((j.shape, j.ports.iter().map(|q| q.name.as_str()).collect::<Vec<_>>()), (hmi::Shape::Junction, vec!["Nozzle1", "Nozzle2", "Nozzle3"]));
+    // (an agitator shows its motor's active element, through its drive, as a pump does)
+    let stirred = mtp::pea_of(EXAMPLES.iter().find(|e| e.0 == "StirredTankPEA").unwrap().1, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(stirred.picture.unwrap().objects.iter().find(|o| o.part == "stirrer").and_then(|o| o.link.clone()).as_deref(), Some("M201"));
 }
 
 /// DosingPEA's MTP carries the classes it names: every RefBaseSystemUnitPath, RefBaseClassPath and

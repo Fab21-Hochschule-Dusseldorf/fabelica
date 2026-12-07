@@ -439,6 +439,10 @@ fn pea(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], w
         let texts = TEXTS.iter().map(|n| (*n, pars.texts(n))).filter(|(_, t)| !t.is_empty()).collect();
         blocks.push(Inst { name: inst, block, statics, desc, texts });
     }
+    // (the PEA's identity once: its manifest and its MTP take one)
+    if let Some(second) = blocks.iter().filter(|b| b.block.class == "PeaInformationLabel").nth(1) {
+        return Err(format!("{}: a second PeaInformationLabel: a PEA has one identity", second.name));
+    }
     let class_of = |n: &str| blocks.iter().find(|b| b.name == n).map(|b| b.block.class);
     // (the connections' sets: a port and all that is connected to it, Fill.Parameters with each Owner)
     let mut sets: Vec<Vec<String>> = vec![];

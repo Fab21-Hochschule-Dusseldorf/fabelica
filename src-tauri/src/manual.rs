@@ -41,19 +41,40 @@ fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
     let mut reader = BufReader::new(&stream);
     let mut line = String::new();
     reader.read_line(&mut line)?;
-    // (its headers read too: a socket closed with them unread may be reset before the answer is)
-    let mut header = String::new();
+    // (its headers read too: a socket closed with them unread may be reset before the answer is; a part of
+    // the file asked for, `Range: bytes=0-1`, as Safari asks for a video, which it plays only so)
+    let (mut header, mut range) = (String::new(), None);
     while reader.read_line(&mut header)? > 2 {
+        if let Some((_, v)) = header.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("range")) {
+            range = v.trim().strip_prefix("bytes=").map(str::to_string);
+        }
         header.clear();
     }
     let path = line.split_whitespace().nth(1).unwrap_or("/");
     let found = file_of(dir, &decode(path.split(['?', '#']).next().unwrap_or("/"))).and_then(|f| std::fs::read(&f).ok().map(|b| (b, f)));
-    let (status, body, kind) = match found {
-        Some((body, f)) => ("200 OK", body, kind_of(&f)),
-        None => ("404 Not Found", b"not in the manual".to_vec(), "text/plain"),
+    let (status, body, kind, part) = match found {
+        Some((body, f)) => match range.as_deref().and_then(|r| span(r, body.len())) {
+            Some((a, b)) => ("206 Partial Content", body[a..=b].to_vec(), kind_of(&f), format!("Content-Range: bytes {a}-{b}/{}\r\n", body.len())),
+            None => ("200 OK", body, kind_of(&f), String::new()),
+        },
+        None => ("404 Not Found", b"not in the manual".to_vec(), "text/plain", String::new()),
     };
-    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{part}Connection: close\r\n\r\n", body.len())?;
     stream.write_all(&body)
+}
+
+/// A `Range: bytes=…` header's span of a file of `len` bytes, first and last byte: `a-b`, `a-`, `-n` (its
+/// last n); none for one it cannot give (several spans, none inside the file): the whole file then.
+fn span(r: &str, len: usize) -> Option<(usize, usize)> {
+    let (a, b) = r.trim().split_once('-')?;
+    let last = len.checked_sub(1)?;
+    let (a, b) = match (a.trim().parse::<usize>().ok(), b.trim().parse::<usize>().ok()) {
+        (Some(a), Some(b)) => (a, b.min(last)),
+        (Some(a), None) if b.trim().is_empty() => (a, last),
+        (None, Some(n)) if a.trim().is_empty() && n > 0 => (len.saturating_sub(n), last),
+        _ => return None,
+    };
+    (a <= b).then_some((a, b))
 }
 
 /// The file a request's path names: inside `dir` (no `..`, no root), a folder's index.html.
@@ -96,6 +117,8 @@ fn kind_of(f: &Path) -> &'static str {
         "ttf" => "font/ttf",
         "xml" => "application/xml",
         "txt" | "mo" | "asc" => "text/plain; charset=utf-8",
+        // (a video's subtitles: a browser takes a track of no other type)
+        "vtt" => "text/vtt; charset=utf-8",
         "mp4" => "video/mp4",
         _ => "application/octet-stream",
     }
@@ -119,16 +142,22 @@ mod tests {
         assert_eq!(file_of(&dir, "/"), Some(dir.join("index.html")));
         assert_eq!((file_of(&dir, "/../etc/passwd"), file_of(&dir, "/how to/../index.html"), file_of(&dir, "//etc/passwd")), (None, None, None));
         let port = port(&dir).unwrap();
-        let get = |path: &str| {
+        let ask = |path: &str, more: &str| {
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: */*\r\n\r\n").unwrap();
+            write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{more}Accept: */*\r\n\r\n").unwrap();
             let mut out = String::new();
             std::io::Read::read_to_string(&mut s, &mut out).unwrap();
             out
         };
+        let get = |path: &str| ask(path, "");
         let css = get("/how%20to/a.css?v=1");
         assert!(css.starts_with("HTTP/1.1 200 OK\r\n") && css.contains("Content-Type: text/css") && css.ends_with("\r\n\r\np {}"), "{css}");
         assert!(get("/../index.html").starts_with("HTTP/1.1 404"));
+        // (a part of a file, as Safari asks for a video's: its bytes alone; one it cannot give, the whole)
+        let part = ask("/how%20to/a.css", "Range: bytes=1-2\r\n");
+        assert!(part.starts_with("HTTP/1.1 206 Partial Content\r\n") && part.contains("Content-Range: bytes 1-2/4\r\n") && part.ends_with("\r\n\r\n {"), "{part}");
+        assert_eq!([span("0-1", 4), span("2-", 4), span("-3", 4), span("1-99", 4), span("4-5", 4), span("0-1,3-3", 4), span("0-", 0)], [Some((0, 1)), Some((2, 3)), Some((1, 3)), Some((1, 3)), None, None, None]);
+        assert_eq!(kind_of(Path::new("videos/blocks.vtt")), "text/vtt; charset=utf-8");
         _ = std::fs::remove_dir_all(&dir);
     }
 }
