@@ -3853,7 +3853,7 @@ fn a_pea_s_texts_are_in_its_mtp_its_frame_and_on_its_server() {
   {MTP}.BinServParam Open(State0 = \"closed\", State1 = \"it's open\") {pl};
   {MTP}.PeaInformationLabel Info(Manufacturer = \"Fab21, HSD\", AssetId = \"A-1\") {pl};
   {MTP}.LockView4 Lock(Use1 = true, Text1 = \"level high\") {pl};
-  {MTP}.BinView Shown(U = true) {pl};
+  {MTP}.BinView Shown(U = true, State0 = \"down\\nand \\\"out\\\"\") {pl};
 equation
   connect(Svc.Procedures[1], P.Service);
   connect(P.Parameters, Open.Owner);
@@ -3867,6 +3867,8 @@ end TxtPea;
     let default = |b: &str, a: &str| p.blocks.iter().find(|x| x.name == b).and_then(|x| x.statics.iter().find(|(n, _)| *n == a)).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("{b}.{a}"));
     assert_eq!([default("Open", "VState0"), default("Open", "VState1"), default("Shown", "VState1"), default("Lock", "In1Txt"), default("Info", "Model"), default("Info", "Manufacturer")],
         ["closed", "it's open", "On", "level high", "TxtPea", "Fab21, HSD"]);
+    // (a text's Modelica escapes read once: `\n` a line break, `\"` a quote)
+    assert_eq!(default("Shown", "VState0"), "down\nand \"out\"");
     assert!(aml.contains("<Attribute Name=\"VState1\" AttributeDataType=\"xs:IDREF\">\n              <DefaultValue>it's open</DefaultValue>") && aml.contains("RefBaseSystemUnitPath=\"MTPDataObjectSUCLib/DataAssembly/PeaElement/PeaInformationLabel\""), "the MTP");
     // (the PLC's frame: STRING fields starting at their texts, not the block's signals)
     let dir = std::env::temp_dir().join(format!("fabelica-export-texts-{}", std::process::id()));
@@ -3875,7 +3877,8 @@ end TxtPea;
     let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st")).unwrap_or_else(|e| panic!("{e}"));
     let st = std::fs::read_to_string(&st[0]).unwrap();
     for want in ["    VState0 : STRING;\n", "    Open : MTP_BinServParam := (VState0 := 'closed', VState1 := 'it$'s open', Sync := FALSE);\n", "    In1Txt : STRING;\n",
-        "    Info : MTP_PeaInformationLabel := (AssetId := 'A-1', DeviceRevision := '1.0.0', Manufacturer := 'Fab21, HSD', Model := 'TxtPea');\n"] {
+        "    Info : MTP_PeaInformationLabel := (AssetId := 'A-1', DeviceRevision := '1.0.0', Manufacturer := 'Fab21, HSD', Model := 'TxtPea');\n",
+        "    Shown : MTP_BinView := (VState0 := 'down$Nand \"out\"', VState1 := 'On');\n"] {
         assert!(st.contains(want), "{want:?} in\n{st}");
     }
     assert!(!st.contains("Open_VState0") && !st.contains("Info_AssetId") && st.contains("Info_DeviceHealth"), "texts no signals of the block:\n{st}");

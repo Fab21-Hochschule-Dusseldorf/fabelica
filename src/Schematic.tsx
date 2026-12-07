@@ -660,9 +660,10 @@ export const Schematic = memo(function Schematic() {
   // (the operator picture: its parts and lines as the backend finds them (hmi.rs), asked anew as the
   // diagram changes; a part's data unclear, all shown: Problems says why)
   const pictureOn = useS((s) => s.picture) && moDoc;
-  const [picture, setPicture] = useState<{ parts: Set<string>; lines: Set<string> } | null>(null);
+  // (undefined: not answered yet (off, or asked anew for another document); null: its data unclear)
+  const [picture, setPicture] = useState<{ parts: Set<string>; lines: Set<string> } | null | undefined>(undefined);
   useEffect(() => {
-    if (!pictureOn) return setPicture(null);
+    if (!pictureOn) return setPicture(undefined);
     // (an answer asked for before the picture was switched off or the diagram changed: not taken)
     let on = true;
     const t = window.setTimeout(() => {
@@ -673,10 +674,18 @@ export const Schematic = memo(function Schematic() {
     }, 300);
     return () => ((on = false), window.clearTimeout(t));
   }, [pictureOn, items]);
-  const inPicture = (it: Item) => !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`));
+  // (switched off: all, though the last picture is still in this render's state)
+  const inPicture = (it: Item) => !pictureOn || !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`));
   // (what is not drawn is no target either: a click or a band selects no part hidden by the picture)
   const shownOnly = picture ? inPicture : undefined;
   pictureShows = shownOnly;
+  // (what the picture hides no longer selected: Delete, Rotate or a drag would act on parts not drawn)
+  useEffect(() => {
+    if (!shownOnly) return;
+    const { items, sel } = useS.getState();
+    const kept = sel.filter((i) => items[i] && shownOnly(items[i]));
+    if (kept.length < sel.length) useS.setState({ sel: kept });
+  }, [picture]); // eslint-disable-line react-hooks/exhaustive-deps
   // git comparison: items only in the old revision (removed) and only in the current one (added)
   const diffSets = useMemo(() => {
     if (!diff) return null;
@@ -775,6 +784,8 @@ export const Schematic = memo(function Schematic() {
   const main = mainDomain([...connShapes.values()].map((c) => c.domain)), inkStyle = useMemo(() => inkVars(main), [main]);
   // (the operator picture's legend: its lines' kinds alone)
   const legendShapes = useMemo(() => (picture ? new Map([...connShapes].filter(([it]) => inPicture(it))) : connShapes), [picture, connShapes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the minimap: what is drawn)
+  const mapped = useMemo(() => (shownOnly ? items.filter(shownOnly) : items), [items, picture, pictureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // (Simulate, Real time, a playback: what each connection shows of the run then, `lines.ts`: a Binary
   // signal's state, which way a fluid or heat flows, a heat line's temperature on the heat lines'
   // scale over the run; asked as the symbols' values are)
@@ -911,12 +922,12 @@ export const Schematic = memo(function Schematic() {
   };
   // refit on document load, and on layout changes (waveform pane opening) while still auto-fitted
   useEffect(fit, [fitToken, size.w === 0]);
-  // (the operator picture switched on or off, another document: fitted to it once it is there (the last
-  // one's dropped), to all when off; not as it is edited)
+  // (the operator picture switched on or off, another document: fitted to it once it is answered (the last
+  // one's dropped; its data unclear, to all), to all when off; not as it is edited)
   const refit = useRef(false);
-  useEffect(() => void ((refit.current = true), setPicture(null)), [pictureOn, fitToken]);
+  useEffect(() => void ((refit.current = true), setPicture(undefined)), [pictureOn, fitToken]);
   useEffect(() => {
-    if (refit.current && (picture || !pictureOn)) (refit.current = false), fit();
+    if (refit.current && (picture !== undefined || !pictureOn)) (refit.current = false), fit();
   }, [picture, pictureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const prevSize = useRef(size);
   useEffect(() => {
@@ -1609,7 +1620,7 @@ export const Schematic = memo(function Schematic() {
           {!picture && conn.dots.map(([x, y, d]) => <circle key={`d${x},${y}`} cx={x} cy={y} r={4} fill={d ? domainStyle(d).color : "var(--sch-wire)"} />)}
           {marks.size > 0 && items.map((it, i) => {
             const m = it.t === "sym" ? marks.get(it.attrs.InstName ?? "") : undefined;
-            if (!m || it.t !== "sym") return null;
+            if (!m || it.t !== "sym" || !inPicture(it)) return null;
             const [, y0, x1] = symBox(it, defOf(lib, it));
             return (
               <g key={`mark${i}`} aria-label={`Problem: ${it.attrs.InstName}`} style={{ cursor: "help" }}>
@@ -1622,7 +1633,7 @@ export const Schematic = memo(function Schematic() {
           })}
           {/* (parameters to estimate from data: ≈ at its top left, which they are on hover) */}
           {moDoc && items.map((it, i) => {
-            if (it.t !== "sym" || !it.attrs.Estimate) return null;
+            if (it.t !== "sym" || !it.attrs.Estimate || !inPicture(it)) return null;
             const [x0, y0] = symBox(it, defOf(lib, it));
             return (
               <g key={`est${i}`} aria-label={`Parameters to estimate: ${it.attrs.InstName}`} style={{ cursor: "help" }}>
@@ -1735,7 +1746,7 @@ export const Schematic = memo(function Schematic() {
       )}
       <Controls view={view} onZoom={zoomBy} onReset={() => zoomAt(1, size.w / 2, size.h / 2)} onFit={fit} />
       <Legend shapes={legendShapes} live={lineLook} heat={heatRange} />
-      <MiniMap items={items} lib={lib} view={view} size={size} onCenter={centerAt} />
+      <MiniMap items={mapped} lib={lib} view={view} size={size} onCenter={centerAt} />
       {quick && <QuickInsert x={quick.sx} y={quick.sy} w={size.w} h={size.h} mo={moDoc} onPick={(n) => (setQuick(null), void insertAt(n, quick.at))} onClose={() => setQuick(null)} />}
     </div>
   );

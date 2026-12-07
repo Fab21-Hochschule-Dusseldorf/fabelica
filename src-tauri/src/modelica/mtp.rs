@@ -334,7 +334,23 @@ fn text_of(pars: &Params, a: &Attr, pea: &str) -> String {
 /// A Modelica string's text: its quotes off, its escapes read.
 fn unquote(s: &str) -> String {
     let s = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s);
-    s.replace("\\\"", "\"").replace("\\\\", "\\")
+    // (each escape read once, left to right: `\n` a line break, `\'` a quote, `\\` a backslash)
+    let mut cs = s.chars();
+    let mut out = String::new();
+    while let Some(c) = cs.next() {
+        out.push(if c != '\\' {
+            c
+        } else {
+            match cs.next() {
+                Some('n') => '\n',
+                Some('t') => '\t',
+                Some('r') => '\r',
+                Some(e) => e,
+                None => c,
+            }
+        });
+    }
+    out
 }
 
 /// A declaration's own description: its string outside brackets before `annotation` (`V101(…) "Feed
