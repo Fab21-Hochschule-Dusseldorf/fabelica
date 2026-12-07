@@ -47,12 +47,12 @@ fn galec_name(n: &V) -> R<String> {
     v.as_str().or_else(|| v[0].as_str()).map(str::to_string).ok_or_else(|| format!("a name without its text: {n}"))
 }
 
-/// One scope's names: each GALEC name a unique ST identifier.
 /// Whether `name` is one ST reserves (a keyword, a type, a standard function …; case aside).
 pub fn reserved(name: &str) -> bool {
     RESERVED.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
+/// One scope's names: each GALEC name a unique ST identifier.
 #[derive(Default, Clone)]
 struct Names {
     used: HashSet<String>,

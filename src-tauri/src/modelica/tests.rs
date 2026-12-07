@@ -877,6 +877,10 @@ fn unconnected_inputs_and_bound_values_are_forceable() {
     let forced = prepare(&load(&int), None, &[], true).unwrap();
     assert!(forced.src.contains("Fbk = 0") && !forced.forces.iter().any(|f| f.0 == "n.Fbk"), "{}", forced.src);
     assert!(prepare(&load(&int), None, &[], false).unwrap().src.contains("n.Fbk = 0;"), "a check's");
+    // (one with a start of its own: that start, its modifier given the value, not a second one)
+    let own_start = int.replace("ManualStart = 3", "ManualStart = 3, Fbk(start = 2)");
+    let forced = prepare(&load(&own_start), None, &[], true).unwrap();
+    assert!(forced.src.contains("Fbk(start = 2) = 2") && !forced.src.contains("Fbk = 2"), "{}", forced.src);
     // (a check takes them so too: what runs, checks)
     assert!(check_model(&src, None, &[]).is_ok_and(|m| m.summary.starts_with("TankWithPlc:")), "{:?}", check_model(&src, None, &[]));
     assert!(p.src.contains("Position = if force__v102__Position then forceval__v102__Position else (0)") && p.src.contains("Run = if force__pump_ACT__Run then forceval__pump_ACT__Run > 0.5 else (false)"), "{}", p.src);
@@ -3260,7 +3264,8 @@ fn the_mtp_table_is_the_library_s() {
             // (what the POL reads an output, or an input the PEA's logic gives, CommandInt; what it writes an input)
             let ok = if a.kind == mtp::AttrKind::Read { declared("output ", a.name) || declared("input ", a.name) } else { declared("input ", a.name) };
             assert!(ok, "{}.{}: in the library as {}", b.class, a.name, if a.kind == mtp::AttrKind::Read { "output or input" } else { "input" });
-            if let Some(p) = a.start {
+            // (or a number, as its input's default has it: VQC's 255)
+            if let Some(p) = a.start.filter(|p| p.parse::<f64>().is_err()) {
                 assert!(declared("parameter ", p), "{}.{p}: a parameter in the library", b.class);
             }
         }
@@ -3817,12 +3822,16 @@ fn an_mtp_carries_its_service_s_texts() {
     let s = &pea.services[0];
     assert_eq!(s.positions, ["Pumping", "Waiting for the receiver", "Closing the valves"]);
     assert_eq!(s.questions, [("Take receiver B?".to_string(), vec!["Yes".to_string(), "No".into()]), ("Stop \"now\"?".to_string(), vec!["Stop".to_string()])]);
+    // (an empty one between kept, the numbers after it as the logic's PosTextID and answers count them)
+    let gap = asked.replace("\"Waiting for the receiver\"", "\"\", \"Waiting for the receiver\"").replace("|Yes|No", "|Yes||No|");
+    let s = &mtp::pea_of(&gap, None, &[]).unwrap_or_else(|e| panic!("{e}")).services[0];
+    assert_eq!((s.positions[2].as_str(), s.questions[0].1.len(), s.questions[0].1[2].as_str()), ("Waiting for the receiver", 3, "No"));
     let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z");
-    let texts = mtp::gid(&["TransferPEA", "Texts"]);
+    let texts = mtp::gid(&["TransferPEA", "#Texts"]);
     assert!(aml.contains(&format!("RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n        <ExternalInterface Name=\"AspectSetReference\"")) && aml.contains(&format!("<Value>{texts}</Value>")), "the TextSet");
     assert!(aml.contains("RefBaseSystemUnitPath=\"MTPTextSUCLib/ServicePosition/PositionText\">\n        <Attribute Name=\"Text\" AttributeDataType=\"xs:string\">\n          <Value>Waiting for the receiver</Value>"));
     assert!(aml.contains("<Value>Stop &quot;now&quot;?</Value>") && aml.contains("RefBaseSystemUnitPath=\"MTPTextSUCLib/ServiceInteraction/Question/Answer\""), "the questions");
-    assert!(aml.contains(&format!("<RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/HasServicePosition\">\n        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>", mtp::gid(&["TransferPEA", "Texts", "Transfer", "Position"]))));
+    assert!(aml.contains(&format!("<RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/HasServicePosition\">\n        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>", mtp::gid(&["TransferPEA", "#Texts", "Transfer", "Position"]))));
     assert!(aml.contains("<RoleClassLib Name=\"MTPTextRCLib\">") && aml.contains("<Attribute Name=\"TagName\" AttributeDataType=\"xs:string\">\n              <Value>MovedLevel</Value>"), "its role classes; its tags");
     // (none: no TextSet)
     let plain = mtp::pea_of(&text.replace("PositionTexts = {\"Pumping\", \"Waiting for the receiver\", \"Closing the valves\"}, ", ""), None, &[]).unwrap();
@@ -4013,7 +4022,7 @@ fn a_pea_s_picture_is_its_plant() {
     assert_eq!(pic.objects.iter().find(|o| o.part == "sink").map(|o| o.rot), Some(180.0), "the sink mirrored: its flow right to left");
     assert!(pic.width <= 1920 && pic.height <= 1080 && (pic.width == 1920 || pic.height == 1080));
     let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z");
-    let hmi = mtp::gid(&["DosingPEA", "HMI"]);
+    let hmi = mtp::gid(&["DosingPEA", "#HMI"]);
     assert!(aml.contains(&format!("<InstanceHierarchy Name=\"HMI\" ID=\"{hmi}\">")) && aml.contains(&format!("<Value>{hmi}</Value>")), "the HMISet names the picture's hierarchy");
     let at_hmi = &aml[aml.find("<InstanceHierarchy Name=\"HMI\"").unwrap()..];
     assert!(at_hmi.contains(&format!("<Value>{}</Value>", mtp::gid(&["DosingPEA", "V101"]))), "a symbol's RefID its data assembly's");

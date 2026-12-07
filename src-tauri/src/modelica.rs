@@ -119,7 +119,6 @@ pub const EXAMPLES: [(&str, &str); 58] = [
     ("LevelFlowRig", include_str!("../../examples/LevelFlowRig.mo")),
     ("InvertedPendulum", include_str!("../../examples/InvertedPendulum.mo")),
     ("LevelControlAnalogFilter", include_str!("../../examples/LevelControlAnalogFilter.mo")),
-    ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
     ("PickAndPlace", include_str!("../../examples/PickAndPlace.mo")),
     ("IndexingStation", include_str!("../../examples/IndexingStation.mo")),
     ("DosingPEA", include_str!("../../examples/DosingPEA.mo")),
@@ -137,6 +136,7 @@ pub const EXAMPLES: [(&str, &str); 58] = [
     ("LevelLoopPEA", include_str!("../../examples/LevelLoopPEA.mo")),
     ("FillingStationPEA", include_str!("../../examples/FillingStationPEA.mo")),
     ("TransferPEA", include_str!("../../examples/TransferPEA.mo")),
+    ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -165,8 +165,6 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 18] = [
     ("PicoSolenoid", "valves/main.py", include_str!("../../examples/valves/main.py")),
 ];
 
-/// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
-/// (theme, name, title) each.
 /// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.
 pub fn example_page(name: &str) -> Option<String> {
     #[derive(serde::Deserialize)]
@@ -183,6 +181,8 @@ pub fn example_page(name: &str) -> Option<String> {
     Some(format!("examples/{}.html#{}", t.page.trim_end_matches(".md"), name.to_ascii_lowercase()))
 }
 
+/// The examples by theme, in the manual's order (examples/index.json, which docs/examples/ follows):
+/// (theme, name, title) each.
 pub fn example_index() -> Vec<(String, String, String)> {
     #[derive(serde::Deserialize)]
     struct Theme {

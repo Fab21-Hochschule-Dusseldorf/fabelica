@@ -218,7 +218,7 @@ pub fn export_batchml(text: &str, dir: Option<&std::path::Path>, libs: &[std::pa
     if recipe.is_empty() {
         return Err("no recipe in the diagram: a sequence of ServiceSteps (Fabelica.Automation.Sequence), each connected to the procedure it calls".into());
     }
-    let pea = super::mtp::pea_of(text, dir, libs)?;
+    let pea = super::mtp::services_of(text, dir, libs)?;
     let sym = |inst: &str| items.iter().find(|it| matches!(it, Item::Sym { attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst)));
     let cls = |inst: &str| sym(inst).and_then(|it| match it {
         Item::Sym { sym, .. } => lib.resolve(&scope, sym).map(|q| q.rsplit('.').next().unwrap_or("").to_string()),

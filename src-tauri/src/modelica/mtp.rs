@@ -49,7 +49,7 @@ const fn t(name: &'static str, param: &'static str) -> Attr {
 const fn tw(name: &'static str, param: &'static str) -> Attr {
     Attr { name, ty: "STRING", kind: Held, start: Some(param) }
 }
-/// Written by the POL and kept, its start the block's parameter `start`.
+/// Written by the POL and kept, its start the block's parameter `start` (or that number, `"255"`).
 const fn w(name: &'static str, ty: &'static str, start: &'static str) -> Attr {
     Attr { name, ty, kind: Held, start: Some(start) }
 }
@@ -195,7 +195,7 @@ const PID_CTRL: &[Attr] = cat!(
      w("P", "REAL", "Kp"), w("Ti", "REAL", "Tn"), w("Td", "REAL", "Tv"), a("OSLevel", "BYTE", Held), a("WQC", "BYTE", Read)],
 );
 /// A lock view's input (tables 49 to 51, their classes right under DataAssembly as the tables have them; its
-/// text, In1Txt …, a string: not yet).
+/// text, In1Txt …, its block's Text1 …).
 macro_rules! lock_in {
     ($i:literal) => {
         [a(concat!("In", $i, "En"), "BOOL", Read), a(concat!("In", $i), "BOOL", Read), a(concat!("In", $i, "QC"), "BYTE", Read), a(concat!("In", $i, "Inv"), "BOOL", Read), t(concat!("In", $i, "Txt"), concat!("Text", $i))]
@@ -211,7 +211,7 @@ const LOCK_VIEW16: &[Attr] = cat!(
     LOCK_OUT,
 );
 /// An operation element (tables 31, 32, 34): the POL's value VMan, the one in force VOut, the one as given VRbk,
-/// the quantity it acts on VFbk; BinMan (table 36) without limits and readback (its VState0/1 strings: not yet).
+/// the quantity it acts on VFbk; BinMan (table 36) without limits and readback, with its VState0/1 texts.
 macro_rules! man {
     ($t:literal) => {
         [a("VOut", $t, Read), a("VSclMin", $t, Read), a("VSclMax", $t, Read), a("VUnit", "INT", Read), w("VMan", $t, "ManualStart"), a("VMin", $t, Read), a("VMax", $t, Read),
@@ -226,11 +226,12 @@ macro_rules! man_int {
     };
 }
 /// A process value the POL gives (InputElement, sheet 4, tables 22 to 25): its value and quality; an
-/// analog or integer one's unit and scale, configured by the POL and applied.
+/// analog or integer one's unit and scale, configured by the POL and applied. (VQC and UnitExt start as
+/// the block has them, 255 and its Unit's code: an Apply of a scale alone keeps the unit)
 macro_rules! pv_in {
     ($t:literal) => {
-        [a("WQC", "BYTE", Read), a("VQC", "BYTE", Held), a("OSLevel", "BYTE", Held), w("V", $t, "Start"), a("UnitCur", "INT", Read), a("SclMinCur", $t, Read), a("SclMaxCur", $t, Read),
-         a("UnitExt", "INT", Held), w("SclMinExt", $t, "SclMin"), w("SclMaxExt", $t, "SclMax"), a("Apply", "BOOL", Pulse), a("ApplyEn", "BOOL", Read)]
+        [a("WQC", "BYTE", Read), w("VQC", "BYTE", "255"), a("OSLevel", "BYTE", Held), w("V", $t, "Start"), a("UnitCur", "INT", Read), a("SclMinCur", $t, Read), a("SclMaxCur", $t, Read),
+         w("UnitExt", "INT", "Unit"), w("SclMinExt", $t, "SclMin"), w("SclMaxExt", $t, "SclMax"), a("Apply", "BOOL", Pulse), a("ApplyEn", "BOOL", Read)]
     };
 }
 /// The PEA's identity (sheet 1, 2022-01, table 31): the operator's three texts the POL may set, the
@@ -301,6 +302,11 @@ const STATIC: [(&str, &str); 33] = [
 /// them against the library's own `unitCode`.
 pub const UNITS: [(&str, i32); 13] = [("percent", 1342), ("bar", 1137), ("degC", 1001), ("K", 1000), ("m3h", 1349), ("kgs", 1322), ("m", 1010), ("mm", 1013), ("l", 1038), ("kW", 1190), ("s", 1054), ("minute", 1058), ("none", 0)];
 const PKG: &str = "Fabelica.Automation.MTP.";
+
+/// A unit's MTP code, by its name (`Types.Unit.percent`: 1342); one not in UNITS none, 0.
+fn unit_code(u: &str) -> String {
+    UNITS.iter().find(|(n, _)| u.rsplit('.').next() == Some(*n)).map_or(0, |(_, c)| *c).to_string()
+}
 
 /// A block placed in the diagram: its instance name, its block, its configuration's values as given or
 /// as its class sets them (a number; none where it is not one).
@@ -386,6 +392,16 @@ pub struct Pea {
 /// connected to, a configuration parameter its service's Configuration's. What does not make one is said:
 /// a procedure of no service, two on one ProcedureID, a service without a procedure, an Owner open.
 pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Pea, String> {
+    pea(text, dir, libs, true)
+}
+
+/// As [pea_of], without its operator picture (none): what needs its services alone, a recipe's BatchML,
+/// is not stopped by a part whose symbol's data assembly is unclear.
+pub fn services_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Pea, String> {
+    pea(text, dir, libs, false)
+}
+
+fn pea(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], with_picture: bool) -> Result<Pea, String> {
     let items = load(text);
     let lib = MoLib::for_dir(dir, libs);
     let scope = scope_of(text);
@@ -434,10 +450,16 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         Some((inst.to_string(), p.to_string(), i))
     };
     let text = |b: &Inst, n: &str| b.texts.iter().find(|(k, _)| *k == n).map(|(_, t)| t.clone()).unwrap_or_default();
-    // (a question with its answers: `Vessel clean?|Yes|No`)
+    // (a question with its answers: `Vessel clean?|Yes|No`; an empty one between kept, the answers'
+    // numbers, InteractAnswerID, as written)
     let asked = |q: &String| {
         let mut parts = q.split('|').map(|x| x.trim().to_string());
-        (parts.next().unwrap_or_default(), parts.filter(|x| !x.is_empty()).collect::<Vec<_>>())
+        let question = parts.next().unwrap_or_default();
+        let mut answers: Vec<String> = parts.collect();
+        while answers.last().is_some_and(|a| a.is_empty()) {
+            answers.pop();
+        }
+        (question, answers)
     };
     let mut services: Vec<Svc> = blocks.iter().filter(|b| b.block.class == "Service")
         .map(|b| Svc { name: b.name.clone(), procedures: vec![], config: vec![], positions: text(b, "PositionTexts"), questions: text(b, "Questions").iter().map(asked).collect() }).collect();
@@ -530,7 +552,7 @@ pub fn pea_of(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
         }
     }
     let mtp: Vec<(&str, &str)> = blocks.iter().map(|b| (b.name.as_str(), b.block.class)).collect();
-    let picture = super::hmi::picture(&items, &lib, &scope, &mtp)?;
+    let picture = if with_picture { super::hmi::picture(&items, &lib, &scope, &mtp)? } else { None };
     Ok(Pea { name, blocks, services, picture })
 }
 
@@ -553,14 +575,23 @@ impl Params {
         self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.trim()).filter(|v| v.starts_with('"') && v.ends_with('"') && v.len() > 1).map_or(String::new(), unquote)
     }
     /// A text parameter's strings, as given or as its class has them (`{"Filling", "Draining"}`), none
-    /// empty (`fill("", 0)`: no texts).
+    /// empty at the end (`fill("", 0)`: no texts); one empty between kept, the numbers after it theirs
+    /// (PosTextID 3 the third).
     fn texts(&self, n: &str) -> Vec<String> {
         let Some(v) = self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n).map(|(_, v)| v.clone()) else { return vec![] };
-        lex(&v).iter().filter(|t| t.k == Kind::Str).map(|t| unquote(&v[t.s..t.e])).filter(|s| !s.is_empty()).collect()
+        let mut out: Vec<String> = lex(&v).iter().filter(|t| t.k == Kind::Str).map(|t| unquote(&v[t.s..t.e])).collect();
+        while out.last().is_some_and(|s| s.is_empty()) {
+            out.pop();
+        }
+        out
     }
     /// A parameter's value, a number, a Boolean or a unit (one that names another of its parameters
-    /// followed); None for an expression.
+    /// followed); None for an expression. A number for its name is that number (a start no parameter
+    /// gives, VQC's 255).
     fn value(&self, n: &str) -> Option<String> {
+        if n.parse::<f64>().is_ok() {
+            return Some(n.to_string());
+        }
         let mut n = n.to_string();
         for _ in 0..4 {
             let v = self.given.iter().chain(&self.defaults).find(|(k, _)| *k == n)?.1.clone();
@@ -668,7 +699,8 @@ pub fn lifted(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::Path
                     let v = match mine.and_then(|(_, s)| s.clone()) {
                         Some(v) if v.parse::<f64>().is_ok() || v == "true" || v == "false" => v,
                         Some(v) => return Err(format!("{n}: its start `{v}`, a number, please: it is the start of {inst}.{} on the PLC too", a.name)),
-                        None => pars.value(p).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?,
+                        // (a unit its MTP code, UnitExt's)
+                        None => pars.value(p).map(|v| if v.contains("Types.Unit.") { unit_code(&v) } else { v }).ok_or_else(|| format!("{inst}.{p}: a number, please: it is the start of {inst}.{}, which the POL may change", a.name))?,
                     };
                     if mine.is_some_and(|(_, s)| s.is_none()) {
                         give.push((n.clone(), v.clone()));
@@ -849,18 +881,20 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
     x += &attr("AspectRef", "xs:string", &gid(&[p, "Services"]), "          ");
     x += "        </ExternalInterface>\n      </InternalElement>\n";
     // (the TextSet, where a service has texts: its AspectSetReference names the texts' hierarchy, sheet 4, 9.3.2)
+    // (the texts' and the picture's ids by `#…`, which no name has: a block or a part named Texts, HMI or
+    // Picture keeps an id of its own)
     let texts = pea.services.iter().any(|s| !s.positions.is_empty() || !s.questions.is_empty());
     if texts {
-        x += &format!("      <InternalElement Name=\"TextSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n", gid(&[p, "TextSet"]));
-        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "TextSet", "ref"]));
-        x += &attr("AspectRef", "xs:string", &gid(&[p, "Texts"]), "          ");
+        x += &format!("      <InternalElement Name=\"TextSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPServiceSUCLib/TextSet\">\n", gid(&[p, "#TextSet"]));
+        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "#TextSet", "ref"]));
+        x += &attr("AspectRef", "xs:string", &gid(&[p, "#Texts"]), "          ");
         x += "        </ExternalInterface>\n      </InternalElement>\n";
     }
     // (the HMISet, where the diagram has a plant: its AspectSetReference names the picture's hierarchy, sheet 2)
     if pea.picture.is_some() {
-        x += &format!("      <InternalElement Name=\"HMISet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/HMISet\">\n", gid(&[p, "HMISet"]));
-        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "HMISet", "ref"]));
-        x += &attr("AspectRef", "xs:string", &gid(&[p, "HMI"]), "          ");
+        x += &format!("      <InternalElement Name=\"HMISet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/HMISet\">\n", gid(&[p, "#HMISet"]));
+        x += &format!("        <ExternalInterface Name=\"AspectSetReference\" ID=\"{}\" RefBaseClassPath=\"MTPICLib/AspectSetReference\">\n", gid(&[p, "#HMISet", "ref"]));
+        x += &attr("AspectRef", "xs:string", &gid(&[p, "#HMI"]), "          ");
         x += "        </ExternalInterface>\n      </InternalElement>\n";
     }
     x += "    </InternalElement>\n  </InstanceHierarchy>\n";
@@ -888,7 +922,7 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
         for (has, kind, any) in [("HasServicePosition", "Position", !s.positions.is_empty()), ("HasServiceInteraction", "Interaction", !s.questions.is_empty())] {
             if any {
                 x += &format!("      <RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/{has}\">\n");
-                x += &format!("        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>\n        </Attribute>\n", gid(&[p, "Texts", &s.name, kind]));
+                x += &format!("        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>\n        </Attribute>\n", gid(&[p, "#Texts", &s.name, kind]));
                 x += "      </RoleRequirements>\n";
             }
         }
@@ -898,28 +932,28 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
     // (the texts: each service's position texts and its questions with their answers, each by its number,
     // its Name, from 1: sheet 4, table 58)
     if texts {
-        x += &format!("  <InstanceHierarchy Name=\"Texts\" ID=\"{}\">\n", gid(&[p, "Texts"]));
+        x += &format!("  <InstanceHierarchy Name=\"Texts\" ID=\"{}\">\n", gid(&[p, "#Texts"]));
         let text = |name: &str, id: &str, path: &str, value: &str, inner: &str, ind: &str| {
             format!("{ind}<InternalElement Name=\"{name}\" ID=\"{id}\" RefBaseSystemUnitPath=\"{path}\">\n{}{inner}{ind}</InternalElement>\n", attr("Text", "xs:string", value, &format!("{ind}  ")))
         };
         for s in &pea.services {
             if !s.positions.is_empty() {
-                x += &format!("    <InternalElement Name=\"{}Position\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServicePosition\">\n", esc(&s.name), gid(&[p, "Texts", &s.name, "Position"]));
+                x += &format!("    <InternalElement Name=\"{}Position\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServicePosition\">\n", esc(&s.name), gid(&[p, "#Texts", &s.name, "Position"]));
                 for (k, t) in s.positions.iter().enumerate() {
                     let n = (k + 1).to_string();
-                    x += &text(&n, &gid(&[p, "Texts", &s.name, "Position", &n]), "MTPTextSUCLib/ServicePosition/PositionText", t, "", "      ");
+                    x += &text(&n, &gid(&[p, "#Texts", &s.name, "Position", &n]), "MTPTextSUCLib/ServicePosition/PositionText", t, "", "      ");
                 }
                 x += "    </InternalElement>\n";
             }
             if !s.questions.is_empty() {
-                x += &format!("    <InternalElement Name=\"{}Interaction\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServiceInteraction\">\n", esc(&s.name), gid(&[p, "Texts", &s.name, "Interaction"]));
+                x += &format!("    <InternalElement Name=\"{}Interaction\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPTextSUCLib/TextDefinition/ServiceInteraction\">\n", esc(&s.name), gid(&[p, "#Texts", &s.name, "Interaction"]));
                 for (k, (q, answers)) in s.questions.iter().enumerate() {
                     let n = (k + 1).to_string();
                     let inner: String = answers.iter().enumerate().map(|(j, a)| {
                         let m = (j + 1).to_string();
-                        text(&m, &gid(&[p, "Texts", &s.name, "Interaction", &n, &m]), "MTPTextSUCLib/ServiceInteraction/Question/Answer", a, "", "        ")
+                        text(&m, &gid(&[p, "#Texts", &s.name, "Interaction", &n, &m]), "MTPTextSUCLib/ServiceInteraction/Question/Answer", a, "", "        ")
                     }).collect();
-                    x += &text(&n, &gid(&[p, "Texts", &s.name, "Interaction", &n]), "MTPTextSUCLib/ServiceInteraction/Question", q, &inner, "      ");
+                    x += &text(&n, &gid(&[p, "#Texts", &s.name, "Interaction", &n]), "MTPTextSUCLib/ServiceInteraction/Question", q, &inner, "      ");
                 }
                 x += "    </InternalElement>\n";
             }
@@ -945,23 +979,25 @@ fn picture_ih(pic: &super::hmi::Picture, p: &str) -> String {
         format!("{ind}<InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/PortObject/{cls}\">\n{}{}{ind}  <ExternalInterface Name=\"Connector\" ID=\"{}\" RefBaseClassPath=\"MTPHMIICLib/ConnectorInterface/{ic}\" />\n{ind}</InternalElement>\n",
             esc(name), attr("X", "xs:double", &num(px), &format!("{ind}  ")), attr("Y", "xs:double", &num(py), &format!("{ind}  ")), gid(&[id, "Connector"]))
     };
-    let port_id = |o: &super::hmi::Obj, k: usize| gid(&[p, "HMI", &o.part, &o.ports[k].name]);
+    let port_id = |o: &super::hmi::Obj, k: usize| gid(&[p, "#HMI", &o.part, &o.ports[k].name]);
     let line_id = |l: &super::hmi::Line| {
         let (a, b) = (&pic.objects[l.a.0], &pic.objects[l.b.0]);
-        gid(&[p, "HMI", &a.part, &a.ports[l.a.1].name, &b.part, &b.ports[l.b.1].name])
+        gid(&[p, "#HMI", &a.part, &a.ports[l.a.1].name, &b.part, &b.ports[l.b.1].name])
     };
-    let mut x = format!("  <InstanceHierarchy Name=\"HMI\" ID=\"{}\">\n", gid(&[p, "HMI"]));
-    x += &format!("    <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Picture\">\n", esc(p), gid(&[p, "HMI", "Picture"]));
+    let mut x = format!("  <InstanceHierarchy Name=\"HMI\" ID=\"{}\">\n", gid(&[p, "#HMI"]));
+    x += &format!("    <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Picture\">\n", esc(p), gid(&[p, "#HMI", "#Picture"]));
     x += &attr("Width", "xs:integer", &pic.width.to_string(), "      ");
     x += &attr("Height", "xs:integer", &pic.height.to_string(), "      ");
     x += &attr("HierarchyLevel", "xs:string", "1", "      ");
+    // (an object's name its tag; two showing one data assembly, each its part's: names in the picture are one each)
+    let named = |o: &super::hmi::Obj| if pic.objects.iter().filter(|q| q.tag == o.tag).count() > 1 { o.part.clone() } else { o.tag.clone() };
     for o in &pic.objects {
         let (path, centre) = match o.shape {
             Shape::Visual => ("VisualObject", false),
             Shape::Junction => ("TopologyObject/Junction", true),
             Shape::Termination => ("TopologyObject/Termination", true),
         };
-        x += &format!("      <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/{path}\">\n", esc(&o.tag), gid(&[p, "HMI", &o.part]));
+        x += &format!("      <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/{path}\">\n", esc(&named(o)), gid(&[p, "#HMI", &o.part]));
         let ind = "        ";
         if centre {
             // (a topology object: where it is, its centre; a termination's partner in another picture: none)
@@ -987,7 +1023,7 @@ fn picture_ih(pic: &super::hmi::Picture, p: &str) -> String {
     }
     for l in &pic.lines {
         let (a, b) = (&pic.objects[l.a.0], &pic.objects[l.b.0]);
-        let name = format!("{}.{} {}.{}", a.tag, a.ports[l.a.1].name, b.tag, b.ports[l.b.1].name);
+        let name = format!("{}.{} {}.{}", named(a), a.ports[l.a.1].name, named(b), b.ports[l.b.1].name);
         let (cls, ends) = if l.measure { ("MeasurementLine", ["Start", "End"]) } else { ("Pipe", ["Nozzle1", "Nozzle2"]) };
         let id = line_id(l);
         x += &format!("      <InternalElement Name=\"{}\" ID=\"{id}\" RefBaseSystemUnitPath=\"MTPHMISUCLib/Connection/{cls}\">\n", esc(&name));

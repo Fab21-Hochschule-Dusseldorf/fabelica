@@ -31,6 +31,9 @@ type View = { x: number; y: number; k: number };
 
 /** The diagram as last drawn: what overlays (faceplates) are placed around. */
 let drawn: { items: Item[]; lib: Lib; view: View } | null = null;
+/** What the operator picture leaves shown (undefined: all): Select all takes only that. */
+let pictureShows: ((it: Item) => boolean) | undefined;
+export const isShown = (it: Item) => !pictureShows || pictureShows(it);
 /** The diagram's components on the canvas (pixels from its top left), by name. */
 export function componentsOnScreen(): Map<string, Box> {
   if (!drawn) return new Map();
@@ -660,15 +663,20 @@ export const Schematic = memo(function Schematic() {
   const [picture, setPicture] = useState<{ parts: Set<string>; lines: Set<string> } | null>(null);
   useEffect(() => {
     if (!pictureOn) return setPicture(null);
+    // (an answer asked for before the picture was switched off or the diagram changed: not taken)
+    let on = true;
     const t = window.setTimeout(() => {
       const s = useS.getState();
       void invoke<{ objects: { part: string }[]; lines: { ends: [string, string] }[] } | null>("mo_picture", { items: s.items, dir: s.path ? folderOf(s.path) : null, libraries: s.libraries })
-        .then((p) => setPicture({ parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
-        .catch(() => setPicture(null));
+        .then((p) => on && setPicture({ parts: new Set(p?.objects.map((o) => o.part)), lines: new Set(p?.lines.map((l) => l.ends.join(" "))) }))
+        .catch(() => on && setPicture(null));
     }, 300);
-    return () => window.clearTimeout(t);
+    return () => ((on = false), window.clearTimeout(t));
   }, [pictureOn, items]);
   const inPicture = (it: Item) => !picture || (it.t === "sym" ? picture.parts.has(it.attrs.InstName ?? "") : it.t === "conn" && picture.lines.has(`${it.a} ${it.b}`));
+  // (what is not drawn is no target either: a click or a band selects no part hidden by the picture)
+  const shownOnly = picture ? inPicture : undefined;
+  pictureShows = shownOnly;
   // git comparison: items only in the old revision (removed) and only in the current one (added)
   const diffSets = useMemo(() => {
     if (!diff) return null;
@@ -1117,10 +1125,10 @@ export const Schematic = memo(function Schematic() {
       useS.setState({ tool: { k: "select" } });
       pastedAt.current = { t: Date.now(), x: e.clientX, y: e.clientY };
     } else if (tool.k === "delete") {
-      const i = hit(items, lib, p, 6 / view.k);
+      const i = hit(items, lib, p, 6 / view.k, true, shownOnly);
       if (i >= 0) commit(items.filter((_, j) => j !== i), []), setHover(-1);
     } else {
-      const i = hit(items, lib, p, 6 / view.k, !probing); // (probing: a drawing is no target; its edge plots or pans)
+      const i = hit(items, lib, p, 6 / view.k, !probing, shownOnly); // (probing: a drawing is no target; its edge plots or pans)
       if (i >= 0) {
         let next = sel;
         if (e.shiftKey || e.metaKey || e.ctrlKey) next = selSet.has(i) ? sel.filter((j) => j !== i) : [...sel, i];
@@ -1160,7 +1168,7 @@ export const Schematic = memo(function Schematic() {
       setHFirst(Math.abs(g[0] - wireStart[0]) >= Math.abs(g[1] - wireStart[1]));
     const d = drag.current;
     if (!d) {
-      const h = tool.k === "place" || tool.k === "paste" || tool.k === "wire" ? -1 : hit(items, lib, p, 6 / view.k, !probing, undefined, itemsAt);
+      const h = tool.k === "place" || tool.k === "paste" || tool.k === "wire" ? -1 : hit(items, lib, p, 6 / view.k, !probing, shownOnly, itemsAt);
       setHover(h);
       return setHoverPin((probing || opNow) && h >= 0 ? pinAt(items[h], p) : undefined); // (.op: a pin's current in the status bar)
     }
@@ -1277,7 +1285,7 @@ export const Schematic = memo(function Schematic() {
         // (a drawing only when wholly inside: a band around parts within a frame does not take the frame)
         const within = (q: Box) => q[0] >= r[0] && q[2] <= r[2] && q[1] >= r[1] && q[3] <= r[3];
         const at = connPins(items, lib);
-        const hits = items.flatMap((it, i) => { const q = box(it, lib, left, at); return q && (it.t === "draw" ? within(q) : q[0] <= r[2] && q[2] >= r[0] && q[1] <= r[3] && q[3] >= r[1]) ? [i] : []; });
+        const hits = items.flatMap((it, i) => { const q = inPicture(it) && box(it, lib, left, at); return q && (it.t === "draw" ? within(q) : q[0] <= r[2] && q[2] >= r[0] && q[1] <= r[3] && q[3] >= r[1]) ? [i] : []; });
         useS.setState({ sel: [...new Set([...sel, ...hits])] });
       }
     }
@@ -1290,7 +1298,7 @@ export const Schematic = memo(function Schematic() {
     if (polyPts) return finishPoly(polyPts);
     if (!selecting) return useS.setState({ tool: { k: "select" } });
     const p = toWorld(e), g: Pt = [snap(p[0]), snap(p[1])];
-    const i = hit(items, lib, p, 6 / view.k, !probing); // (as hover and click: no drawing while probing)
+    const i = hit(items, lib, p, 6 / view.k, !probing, shownOnly); // (as hover and click: no drawing while probing)
     // right-click acts on what is under the pointer: it joins/sets the selection first
     if (i >= 0 && !selSet.has(i)) useS.setState({ sel: [i] });
     openMenu(e.clientX, e.clientY, menuFor(i, g, i >= 0 && selSet.has(i) ? sel.length : 1));
@@ -1460,7 +1468,7 @@ export const Schematic = memo(function Schematic() {
 
   /** Open the edit dialog for the item under the pointer (wires have nothing to edit). */
   const editAt = (e: React.MouseEvent) => {
-    const i = hit(items, lib, toWorld(e), 6 / view.k);
+    const i = hit(items, lib, toWorld(e), 6 / view.k, true, shownOnly);
     // (a drawing: nothing to edit; a connector in the Icon view: edited in the diagram, only placed here)
     if (i >= 0 && items[i].t !== "wire" && items[i].t !== "draw" && !(icon && items[i].t === "sym")) useS.setState({ sel: [i], dialog: { k: "edit", index: i } });
   };
@@ -1487,7 +1495,7 @@ export const Schematic = memo(function Schematic() {
     // while probing, clicks plot (LTspice); editing is right-click there
     if (!selecting || probing) return;
     const p = toWorld(e);
-    if (!symbolDoc && !realtime && hit(items, lib, p, 6 / view.k) < 0) {
+    if (!symbolDoc && !realtime && hit(items, lib, p, 6 / view.k, true, shownOnly) < 0) {
       const r = svgRef.current!.getBoundingClientRect();
       return setQuick({ sx: e.clientX - r.left, sy: e.clientY - r.top, at: [snap(p[0]), snap(p[1])] });
     }

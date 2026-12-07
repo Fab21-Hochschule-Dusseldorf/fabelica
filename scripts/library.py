@@ -3556,7 +3556,7 @@ def lock_view(n):
 # Operation elements (sheet 3, 2020-09, tables 31 to 37): a value the POL gives the PEA's logic, VMan;
 # VOut the one in force (within VMin..VMax), VRbk the one as written, VFbk the quantity it acts on. The
 # ...Int variants take the PEA's logic's VInt instead while their source is Internal. BinMan's VState0/1
-# are strings: not yet (#11, step 8).
+# its State0, State1 (in the MTP and the PLC's frame).
 def man(kind, internal):
     typ, t = {"Ana": ("Real", "REAL"), "DInt": ("Integer", "DINT"), "Bin": ("Boolean", "BOOL")}[kind]
     cls = kind + "Man" + ("Int" if internal else "")

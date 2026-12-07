@@ -457,8 +457,12 @@ fn forceable_values(kept: &mut [Item], items: &[Item], lib: &MoLib, scope: &str)
         for (p, ty, ..) in lib.members(scope, sym) {
             let last = ty.rsplit('.').next().unwrap_or("");
             // (an open Integer input: its preset, as a run takes it, not forceable by hand)
+            // (its own modifiers kept, `Fbk(start = 3) = 3`, not given twice)
             if let Some(o) = open.iter().find(|o| o.0 == inst && o.1 == p && o.2 == "Integer") {
-                mods.push(format!("{p} = {}", o.3));
+                match mods.iter().position(|m| mod_parts(m).0 == p) {
+                    Some(k) => mods[k] = format!("{} = {}", mod_parts(&mods[k]).1, o.3),
+                    None => mods.push(format!("{p} = {}", o.3)),
+                }
                 continue;
             }
             if !(last.starts_with("Real") || last.starts_with("Boolean")) || !last.ends_with("Input") || wired.contains(&format!("{inst}.{p}")) {

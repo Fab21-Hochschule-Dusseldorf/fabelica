@@ -46,6 +46,8 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 
 Signal connectors (the fluid and heat ones are Modelica.Fluid's and Modelica.Thermal's).
 
+<a id="fabelica-interfaces-realinput"></a><a id="fabelica-interfaces-realoutput"></a><a id="fabelica-interfaces-booleaninput"></a><a id="fabelica-interfaces-booleanoutput"></a><a id="fabelica-interfaces-integeroutput"></a><a id="fabelica-interfaces-measureout"></a><a id="fabelica-interfaces-measurein"></a>
+
 | Connector | Description |
 |---|---|
 | `RealInput` | Analog signal in |

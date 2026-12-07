@@ -245,6 +245,8 @@ def page(packages):
             out += ["In the group `Fabelica.%s`: %s" % (name.split(".")[0], sentence(GROUPS[name.split(".")[0]])), ""]
         if name == "Interfaces":
             rows = [[code(c[1]), md(c[2])] for c in classes if c[0] == "connector"]
+            # (each one's anchor, the Properties link of a connector placed in a diagram: at its table)
+            out += ["".join(anchor("Fabelica.Interfaces." + c[1]) for c in classes if c[0] == "connector"), ""]
             out += table(["Connector", "Description"], rows)
             meas = next(c for c in classes if c[1] == "MeasureOut")
             out += ["The fields of `MeasureOut` (outputs) and `MeasureIn` (the same, inputs):", ""]

@@ -12,7 +12,7 @@ import {
   PictureInPicture2, Box, MonitorCog,
 } from "lucide-react";
 import type { Item } from "./types";
-import { exportSchematic, Schematic } from "./Schematic";
+import { exportSchematic, isShown, Schematic } from "./Schematic";
 import { Measurements, Waveform } from "./Waveform";
 import { PoleZero } from "./PoleZero";
 import { ExampleTree } from "./Examples";
@@ -489,7 +489,7 @@ const C: Record<string, () => unknown> = {
   about: () => useS.setState({ dialog: { k: "about" } }), help: () => useS.setState({ dialog: { k: "help" } }),
   manual: () => invoke("open_manual").catch((e) => message(String(e), { kind: "error" })),
   undo: () => undo(), redo: () => redo(), cut: () => copySelection(true), copy: () => copySelection(), paste: () => pasteClipboard(),
-  "select-all": () => useS.setState({ sel: useS.getState().items.flatMap((it, i) => (it.t === "raw" ? [] : [i])) }),
+  "select-all": () => useS.setState({ sel: useS.getState().items.flatMap((it, i) => (it.t === "raw" || !isShown(it) ? [] : [i])) }),
   duplicate: () => duplicate(), delete: () => deleteSelection(), rotate: () => transform(rotate), mirror: () => transform(mirror),
   find: () => useS.setState({ dialog: { k: "find" } }),
   wire: () => useS.setState({ tool: { k: "wire" }, sel: [] }), ground: () => placeFlag("0"), label: () => newItem({ t: "flag", x: 0, y: 0, name: "" }),
