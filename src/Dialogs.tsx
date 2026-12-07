@@ -1072,7 +1072,7 @@ function ExportMtpDialog() {
   };
   return (
     <Modal title="Export MTP" onSubmit={submit}>
-      <p className="text-2xs text-text-secondary">The diagram as a process equipment assembly after VDI/VDE/NAMUR 2658: its services, procedures, parameters and values (the blocks of Fabelica.Automation.MTP), each attribute a node of the OPC UA server below, for a process orchestration layer (POL) to import. Written as &lt;Model&gt;.mtp, and as &lt;Model&gt;.aml beside it (for a POL that reads the AML alone). Their ids stay the same from export to export.</p>
+      <p className="text-2xs text-text-secondary">The diagram as a process equipment assembly after VDI/VDE/NAMUR 2658: its services, procedures, parameters and values (the blocks of Fabelica.Automation.MTP), each attribute a node of the OPC UA server below, for a process orchestration layer (POL) to import. Written as &lt;Model&gt;.mtp, and as &lt;Model&gt;.aml beside it (for a POL that reads the AML alone), with the NodeSets of its type plate for a PLC's information model (VDI/VDE/NAMUR 2658-5.1). Their ids stay the same from export to export.</p>
       <TextField label="Endpoint" value={endpoint} set={setEndpoint} autofocus compact />
       <TextField label="Namespace" value={namespace} set={setNamespace} compact />
       <TextField label="Node ids" value={ids} set={setIds} compact />

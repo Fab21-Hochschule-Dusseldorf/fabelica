@@ -902,6 +902,7 @@ async fn mo_export_batchml(text: String, dir: Option<String>, libraries: Option<
     }).await?
 }
 /// A diagram's MTP (VDI/VDE/NAMUR 2658, see modelica::mtp) written into `out`: `<Model>.mtp` and `<Model>.aml`,
+/// the type plate's NodeSets beside them (modelica::nodeset),
 /// the POL pointed at `endpoint`'s server, `namespace`, each attribute's node by `ids`; the files.
 #[tauri::command]
 async fn mo_export_mtp(text: String, dir: Option<String>, libraries: Option<Vec<String>>, endpoint: String, namespace: String, ids: String, out: String) -> Result<(Vec<String>, Option<String>), String> {

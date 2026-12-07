@@ -1155,7 +1155,11 @@ pub fn export_mtp(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::
     let (m, a) = (out.join(format!("{}.mtp", pea.name)), out.join(format!("{}.aml", pea.name)));
     std::fs::write(&m, mtp_package(&doc)?).map_err(|e| format!("{}: {e}", m.display()))?;
     std::fs::write(&a, &doc).map_err(|e| format!("{}: {e}", a.display()))?;
-    Ok(vec![m, a])
+    // (its type plate's types for the PLC's information model, VDI/VDE/NAMUR 2658-5.1: the sheet's and the PEA's own)
+    let (v, n) = (out.join(super::nodeset::VDI_FILE), out.join(format!("{}.NodeSet2.xml", pea.name)));
+    std::fs::write(&v, super::nodeset::vdi()).map_err(|e| format!("{}: {e}", v.display()))?;
+    std::fs::write(&n, super::nodeset::pea(&pea.name)).map_err(|e| format!("{}: {e}", n.display()))?;
+    Ok(vec![m, a, v, n])
 }
 
 /// A block's structure on the PLC: its attributes in their MTP types, named as its data object.

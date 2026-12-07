@@ -3893,6 +3893,21 @@ end TxtPea;
     let xml = export_code(&pea, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml")).unwrap_or_else(|e| panic!("{e}"));
     let xml = std::fs::read_to_string(xml.iter().find(|f| f.extension().is_some_and(|e| e == "xml")).unwrap()).unwrap();
     assert!(xml.contains("<type><string/></type>") && xml.contains("<value member=\"Manufacturer\"><simpleValue value=\"'Fab21, HSD'\"/></value>"), "{xml}");
+    // (its type plate in the PLC's information model, VDI/VDE/NAMUR 2658-5.1: a program of its own, in a file of
+    // its own, that sets the instance's variables through their addresses from the frame's label)
+    let st = export_code(&pea, Some(&dir), &[], CodeTarget::St, 0.1, &dir.join("st2")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(st.len() == 2 && st[1].ends_with("TxtPea_PeaDevice.st"), "{st:?}");
+    let dev = std::fs::read_to_string(&st[1]).unwrap();
+    for want in ["PROGRAM TxtPea_PeaDevice\n", "    pText : POINTER TO OpcUa_LocalizedText;\n", "pText := ADR(OPC_UA_Symbols.TxtPea_Device.Manufacturer);\npText^.Text.strContent := ADR(TxtPea_PEA.Info.Manufacturer);\npText^.Text.uLength := INT_TO_UDINT(LEN(TxtPea_PEA.Info.Manufacturer));\n",
+        "pString := ADR(OPC_UA_Symbols.TxtPea_Device.AssetId);\npString^ := TxtPea_PEA.Info.AssetId;\n", "pNumber^ := INT_TO_DINT(TxtPea_PEA.Info.RevisionCounter);\n", "IF TxtPea_PEA.Info.DeviceHealth = 16#FF THEN\n    pHealth^ := DeviceHealthEnumeration.NORMAL;\n"] {
+        assert!(dev.contains(want), "{want:?} in\n{dev}");
+    }
+    assert!(!dev.contains("DeviceManual"), "the optional one left out: the PLC makes no member of it unasked\n{dev}");
+    let files = export_code(&pea, Some(&dir), &[], CodeTarget::Plcopen, 0.1, &dir.join("xml2")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(files.len() == 3 && files[1].ends_with("TxtPea_notes.txt") && files[2].ends_with("TxtPea_PeaDevice.xml"), "{files:?}");
+    let (notes, dev) = (std::fs::read_to_string(&files[1]).unwrap(), std::fs::read_to_string(&files[2]).unwrap());
+    assert!(dev.contains("<pou name=\"TxtPea_PeaDevice\" pouType=\"program\">") && dev.contains("<variable name=\"pText\">\n              <type><pointer><baseType><derived name=\"OpcUa_LocalizedText\"/></baseType></pointer></type>"), "{dev}");
+    assert!(notes.contains("make an instance of TxtPeaType named TxtPea_Device") && notes.find("2658-5.1), if wanted") < notes.find("Not in the file"), "{notes}");
     _ = std::fs::remove_dir_all(&dir);
     // (a virtual PEA's String nodes, the POL's own writable)
     let (_, lifted, _) = mtp::lift_for_run(&load(&pea), None, &[]).unwrap().unwrap();
@@ -4134,6 +4149,14 @@ fn a_diagram_s_mtp_is_its_pea() {
         assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap(), "{}", a.display());
     }
     assert_eq!(std::fs::read_to_string(&once[1]).unwrap(), aml);
+    // (the type plate's NodeSets beside it, VDI/VDE/NAMUR 2658-5.1: the sheet's abstract PeaDeviceType with
+    // the DI name plates' variables, the PEA's own type derived from it in its namespace)
+    let names: Vec<String> = once.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names[2..], ["VDI2658-5-1.NodeSet2.xml".to_string(), "DosingPEA.NodeSet2.xml".into()]);
+    let (vdi, own) = (std::fs::read_to_string(&once[2]).unwrap(), std::fs::read_to_string(&once[3]).unwrap());
+    assert!(vdi.contains("BrowseName=\"1:PeaDeviceType\" IsAbstract=\"true\"") && vdi.matches("<UAVariable ").count() == 15 && vdi.contains("BrowseName=\"2:Manufacturer\" ParentNodeId=\"ns=1;i=1001\" DataType=\"LocalizedText\"")
+        && vdi.contains("<Reference ReferenceType=\"HasInterface\">ns=2;i=15035</Reference>") && vdi.contains("BrowseName=\"1:CommunicationSet\""), "{vdi}");
+    assert!(own.contains("<Uri>urn:fabelica:pea:DosingPEA</Uri>") && own.contains("BrowseName=\"1:DosingPEAType\"") && own.contains("<Reference ReferenceType=\"HasSubtype\" IsForward=\"false\">ns=2;i=1001</Reference>"), "{own}");
     assert_eq!(mtp::utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_123_045)), "2026-12-01T11:04:05");
     _ = std::fs::remove_dir_all(&dir);
 }

@@ -34,6 +34,7 @@ mod preview;
 mod libs;
 pub mod mtp;
 pub mod hmi;
+pub mod nodeset;
 #[cfg(test)]
 pub(crate) mod tests;
 

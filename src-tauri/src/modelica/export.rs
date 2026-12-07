@@ -269,6 +269,7 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         CodeTarget::St | CodeTarget::Plcopen => {
             let about = format!("{name}: {}", if p.library { "a library class" } else { "a diagram's controllers and logic" });
             let mut st = crate::st::structured_text(&ac, &name, cycle, &about)?;
+            let mut device = None;
             // (a PEA's: its frame after the block, its structures and the program that holds them)
             // (the block by the name it has in the ST: a model's name ST takes otherwise, as Step, is numbered)
             if !mtp.is_empty() {
@@ -285,12 +286,28 @@ pub fn export_code(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
                 }
                 let fb = st.lines().rev().find_map(|l| l.strip_prefix("FUNCTION_BLOCK ")).unwrap_or(&name).to_string();
                 st = format!("{st}\n{}", super::mtp::frame_st(&st, &fb, &mtp));
+                // (its type plate in the PLC's information model, VDI/VDE/NAMUR 2658-5.1: a program of its own,
+                // in a file of its own, as it needs the types the PLC's environment makes of the MTP's NodeSets)
+                if let Some(info) = mtp.iter().find(|l| l.block.class == "PeaInformationLabel") {
+                    device = Some((super::nodeset::device_st(&name, &format!("{fb}_PEA"), &info.inst), super::nodeset::device_doc(&name, &format!("{fb}_PEA"))));
+                }
             }
+            let device_file = |ext: &str| format!("{name}_PeaDevice.{ext}");
             if target == CodeTarget::St {
-                vec![(format!("{name}.st"), st)]
+                let mut files = vec![(format!("{name}.st"), st)];
+                if let Some((dev, doc)) = device {
+                    files.push((device_file("st"), format!("(* {doc} *)\n{dev}")));
+                }
+                files
             } else {
-                let (xml, notes) = crate::plcopen::project(&st, &name, cycle, &about)?;
-                vec![(format!("{name}.xml"), xml), (format!("{name}_notes.txt"), notes)]
+                let (xml, mut notes) = crate::plcopen::project(&st, &name, cycle, &about)?;
+                let mut files = vec![(format!("{name}.xml"), xml)];
+                if let Some((dev, doc)) = device {
+                    files.push((device_file("xml"), crate::plcopen::program(&dev, &format!("{name}_PeaDevice"), &doc)?));
+                    notes = notes.replacen("Not in the file\n", &format!("{}Not in the file\n", super::nodeset::notes(&name)), 1);
+                }
+                files.insert(1, (format!("{name}_notes.txt"), notes));
+                files
             }
         }
     };

@@ -37,6 +37,15 @@ fn esc(s: &str) -> String {
 /// The Structured Text's units: `FUNCTION name : T` and `FUNCTION_BLOCK name`, their VAR sections
 /// (a declaration a line), the statements after them.
 fn pous(st: &str) -> R<Vec<Pou>> {
+    let out = units(st)?;
+    if !out.iter().any(|p| p.kind == "functionBlock") {
+        return Err("the Structured Text has no whole function block".into());
+    }
+    Ok(out)
+}
+
+/// The units of `st`, as [pous] reads them, whatever they are.
+fn units(st: &str) -> R<Vec<Pou>> {
     let (mut out, mut cur): (Vec<Pou>, Option<Pou>) = (vec![], None);
     let (mut section, mut body, mut param) = (false, false, false);
     let mut attrs: Vec<(String, String)> = vec![];
@@ -96,8 +105,8 @@ fn pous(st: &str) -> R<Vec<Pou>> {
             }
         }
     }
-    if cur.is_some() || !out.iter().any(|p| p.kind == "functionBlock") {
-        return Err("the Structured Text has no whole function block".into());
+    if cur.is_some() {
+        return Err("the Structured Text has a unit without its end".into());
     }
     Ok(out)
 }
@@ -163,6 +172,9 @@ fn ty_xml(t: &str) -> R<String> {
             s += &format!("<dimension lower=\"{lo}\" upper=\"{hi}\"/>");
         }
         return Ok(format!("{s}<baseType>{}</baseType></array>", ty_xml(base)?));
+    }
+    if let Some(base) = t.strip_prefix("POINTER TO ") {
+        return Ok(format!("<pointer><baseType>{}</baseType></pointer>", ty_xml(base)?));
     }
     Ok(match t {
         "BOOL" | "BYTE" | "WORD" | "DWORD" | "INT" | "DINT" | "LINT" | "REAL" | "LREAL" => format!("<{t}/>"),
@@ -311,6 +323,33 @@ fn example(fb: &Pou, name: &str, units: &[String]) -> (Pou, Vec<[String; 3]>, St
     (Pou { kind: "program", name: format!("{}_Example", fb.name), ret: None, vars: vec![("localVars", vars)], attrs: vec![], body, doc: Some(doc) }, map, full)
 }
 
+/// A PLCopen XML project's head, up to its types: the file's and its content's.
+fn head(name: &str) -> String {
+    let stamp = now();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<project xmlns=\"http://www.plcopen.org/xml/tc6_0200\">\n  <fileHeader companyName=\"\" productName=\"fabelica\" productVersion=\"{}\" creationDateTime=\"{stamp}\"/>\n  <contentHeader name=\"{}\" modificationDateTime=\"{stamp}\">\n    <coordinateInfo>\n      <fbd><scaling x=\"1\" y=\"1\"/></fbd>\n      <ld><scaling x=\"1\" y=\"1\"/></ld>\n      <sfc><scaling x=\"1\" y=\"1\"/></sfc>\n    </coordinateInfo>\n  </contentHeader>\n  <types>\n",
+        env!("CARGO_PKG_VERSION"),
+        esc(name)
+    )
+}
+
+/// Its end, after the units. (No configuration with its task: a development environment takes one only
+/// as a device of its own, and refuses the import's; the notes say what task to make.)
+const TAIL: &str = "    </pous>\n  </types>\n  <instances>\n    <configurations/>\n  </instances>\n</project>\n";
+
+/// A program of its own, `st` (one PROGRAM, as [pous] reads it), as a PLCopen XML project `name`; `doc`
+/// what it is.
+pub fn program(st: &str, name: &str, doc: &str) -> R<String> {
+    let mut all = units(st)?;
+    let p = all.first_mut().ok_or("no program in the Structured Text")?;
+    p.doc = Some(doc.to_string());
+    let mut xml = head(name) + "    <dataTypes/>\n    <pous>\n";
+    for p in &all {
+        xml += &pou_xml(p)?;
+    }
+    Ok(xml + TAIL)
+}
+
 /// The Structured Text export `st` of the diagram `name` (a cycle of `cycle` seconds) as a PLCopen
 /// XML project, and the notes that go with it.
 pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, String)> {
@@ -339,12 +378,7 @@ pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, Stri
         }
     };
     let types = structs(st);
-    let stamp = now();
-    let mut xml = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<project xmlns=\"http://www.plcopen.org/xml/tc6_0200\">\n  <fileHeader companyName=\"\" productName=\"fabelica\" productVersion=\"{}\" creationDateTime=\"{stamp}\"/>\n  <contentHeader name=\"{}\" modificationDateTime=\"{stamp}\">\n    <coordinateInfo>\n      <fbd><scaling x=\"1\" y=\"1\"/></fbd>\n      <ld><scaling x=\"1\" y=\"1\"/></ld>\n      <sfc><scaling x=\"1\" y=\"1\"/></sfc>\n    </coordinateInfo>\n  </contentHeader>\n  <types>\n",
-        env!("CARGO_PKG_VERSION"),
-        esc(name)
-    );
+    let mut xml = head(name);
     if types.is_empty() {
         xml += "    <dataTypes/>\n";
     } else {
@@ -362,9 +396,7 @@ pub fn project(st: &str, name: &str, cycle: f64, about: &str) -> R<(String, Stri
     for p in &all {
         xml += &pou_xml(p)?;
     }
-    // (no configuration with its task: a development environment takes one only as a device of its
-    // own, and refuses the import's; the notes say what task to make)
-    xml += "    </pous>\n  </types>\n  <instances>\n    <configurations/>\n  </instances>\n</project>\n";
+    xml += TAIL;
     // the notes: what the file holds, and what stays to do by hand
     let secs = crate::modelica::num(cycle);
     let width = map.iter().map(|m| m[0].len()).max().unwrap_or(0);

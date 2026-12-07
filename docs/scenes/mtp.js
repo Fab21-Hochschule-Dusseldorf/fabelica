@@ -12,7 +12,7 @@ export default async function (app) {
   app.useS.setState({ dialog: null });
   const st = await import("/src/store.ts");
   const [files] = await st.exportMtp("opc.tcp://localhost:4840", "urn:fabelica:signals", "{instance}.{attribute}", "/tmp/fabelica-docs-mtp");
-  if (files.length !== 2 || !files[0].endsWith("DosingPEA.mtp")) throw new Error("files: " + JSON.stringify(files));
+  if (files.length !== 4 || !files[0].endsWith("DosingPEA.mtp")) throw new Error("files: " + JSON.stringify(files));
   await virtual(app);
 }
 // (the same diagram as a virtual PEA: in Real time behind fabelica's server, its MTP attributes in the
