@@ -207,12 +207,15 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
     // (the lines: two fluid ports a pipe; an indicator's port and the other end's a measurement line, from it)
     let names: Vec<String> = objects.iter().map(|o: &Obj| o.part.clone()).collect();
     let at = |o: &str| names.iter().position(|x| x == o);
-    // (each shown part's connectors and their domains, in its class's order: read once)
-    let pins: Vec<Vec<(String, String)>> = shown.iter().map(|(p, _)| lib.symbol_in("", &p.class).map_or(vec![], |s| s.pins.iter().map(|q| (q.name.clone(), q.domain.clone())).collect())).collect();
-    let domain = |o: usize, conn: &str| -> &str {
+    // (each shown part's connectors, their domains and directions, in its class's order: read once)
+    let pins: Vec<Vec<(String, String, String)>> = shown.iter().map(|(p, _)| lib.symbol_in("", &p.class).map_or(vec![], |s| s.pins.iter().map(|q| (q.name.clone(), q.domain.clone(), q.dir.clone())).collect())).collect();
+    let pin_of = |o: usize, conn: &str| {
         let pin = conn.split('[').next().unwrap_or(conn);
-        pins[o].iter().find(|(n, _)| n == pin).map_or("", |(_, d)| d.as_str())
+        pins[o].iter().find(|(n, ..)| n == pin)
     };
+    let domain = |o: usize, conn: &str| pin_of(o, conn).map_or("", |(_, d, _)| d.as_str());
+    // (an indicator's end of a measurement line: what it measures with, its Measure, not an output, PV …)
+    let measuring = |o: usize, conn: &str| shown[o].1 == Role::Indicator && !pin_of(o, conn).is_some_and(|(.., dir)| dir == "out");
     let mut lines = vec![];
     for it in items {
         let Item::Conn { a: a_end, b: b_end, p, .. } = it else { continue };
@@ -221,11 +224,16 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
         let indicator = |o: usize| shown[o].1 == Role::Indicator;
         let fluid = domain(oa, ca) == "fluid" && domain(ob, cb) == "fluid";
         let mut path: Vec<(f64, f64)> = p.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0] as f64 / K, c[1] as f64 / K)).collect();
+        // (a connection written without its line, as another tool may: from centre to centre, not left out)
+        if path.len() < 2 {
+            let centre = |o: usize| (objects[o].x + objects[o].w / 2.0, objects[o].y + objects[o].h / 2.0);
+            path = vec![centre(oa), centre(ob)];
+        }
         let (from, to) = if fluid {
             ((oa, ca), (ob, cb))
-        } else if indicator(ob) && !indicator(oa) {
+        } else if measuring(ob, cb) && !indicator(oa) {
             ((oa, ca), (ob, cb))
-        } else if indicator(oa) && !indicator(ob) {
+        } else if measuring(oa, ca) && !indicator(ob) {
             path.reverse();
             ((ob, cb), (oa, ca))
         } else {
@@ -236,7 +244,7 @@ pub fn picture(items: &[Item], lib: &MoLib, scope: &str, mtp: &[(&str, &str)]) -
             let name = match objects[o].shape {
                 Shape::Termination => "Nozzle".to_string(),
                 // (its ports in its class's order: Nozzle1 … 3)
-                Shape::Junction => format!("Nozzle{}", pins[o].iter().position(|(n, _)| n == c).map_or(1, |k| k + 1)),
+                Shape::Junction => format!("Nozzle{}", pins[o].iter().position(|(n, ..)| n == c).map_or(1, |k| k + 1)),
                 Shape::Visual => c.to_string(),
             };
             let ports = &mut objects[o].ports;

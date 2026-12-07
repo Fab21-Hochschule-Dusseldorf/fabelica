@@ -2978,7 +2978,9 @@ def serv_param(cls, kind, desc, typ, conn, y, extra_par, extra_out, take):
         + '      output %s VOut(start = Start, fixed = true) "The value in force";\n' % typ
         + '      output %s VFbk = VOut "Its feedback: VOut";\n' % typ
         + extra_out + '      output Boolean ApplyEn = true "It takes a request";\n' + MODE_OUTPUTS,
-        # (synced: its service's operation mode, and its service's applies too; unsynced again, it keeps the mode it had)
+        # (synced: its service's operation mode, and its service's applies too; unsynced again, it keeps the mode it had.
+        # Its source mode stays its own: sheet 4 (2022-10), 8.1.4 and table 11, synchronises the ServiceOperationMode
+        # alone; a service-wide apply reaches all synced parameters of the service, table 13, not the chosen procedure's)
         "      when sample(0, Ts) then\n" + MODE_EQS.replace("        m = Internal.mode(", "        m = if Sync then Owner.Mode else Internal.mode(")
         + "        VReq = if m == Types.Operator and (ApplyOp or Sync and Owner.ApplyOp) then %s\n          elseif m == Types.Automatic and src == Types.Ext and (ApplyExt or Sync and Owner.ApplyExt) then %s\n          elseif m == Types.Automatic and src == Types.Int and (ApplyInt or Sync and Owner.ApplyInt) then %s\n          else pre(VReq);\n" % (y("VOp"), y("VExt"), y("VInt"))
         + "        VOut = if %s then VReq else pre(VOut);\n      end when;\n" % take,

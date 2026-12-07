@@ -665,7 +665,8 @@ export function MoInspector() {
   }, [text, part]);
   useEffect(() => setNote(""), [idx]);
   // (an example's: its entry in the manual, by the model's name)
-  const model = useMemo(() => /(?:^|\u0000)\s*(?:partial\s+)?model\s+(\w+)/.exec(text)?.[1] ?? "", [text]);
+  // (at a line's start: after a `within …;` or a comment too)
+  const model = useMemo(() => /(?:^|[\n\u0000])\s*(?:partial\s+)?model\s+(\w+)/.exec(text)?.[1] ?? "", [text]);
   const [page, setPage] = useState<string | null>(null);
   useEffect(() => {
     let on = true;

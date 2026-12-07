@@ -3835,6 +3835,7 @@ fn an_mtp_carries_its_service_s_texts() {
     assert!(aml.contains("<Value>Stop &quot;now&quot;?</Value>") && aml.contains("RefBaseSystemUnitPath=\"MTPTextSUCLib/ServiceInteraction/Question/Answer\""), "the questions");
     assert!(aml.contains(&format!("<RoleRequirements RefBaseRoleClassPath=\"MTPTextRCLib/HasTextReference/HasServicePosition\">\n        <Attribute Name=\"TextRef\" AttributeDataType=\"xs:string\" RefAttributeType=\"MTPTextATLib/TextRefAttributeType\">\n          <Value>{}</Value>", mtp::gid(&["TransferPEA", "#Texts", "Transfer", "Position"]))));
     assert!(aml.contains("<RoleClassLib Name=\"MTPTextRCLib\">") && aml.contains("<Attribute Name=\"TagName\" AttributeDataType=\"xs:string\">\n              <Value>MovedLevel</Value>"), "its role classes; its tags");
+    assert!(aml.contains("      <Attribute Name=\"DeviceRevision\" AttributeDataType=\"xs:string\">\n        <Value>1.2.0</Value>"), "the manifest's revision its PeaInformationLabel's");
     // (none: no TextSet)
     let plain = mtp::pea_of(&text.replace("PositionTexts = {\"Pumping\", \"Waiting for the receiver\", \"Closing the valves\"}, ", ""), None, &[]).unwrap();
     assert!(!mtp::aml(&plain, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z").contains("TextSet"));
@@ -4024,6 +4025,12 @@ fn a_pea_s_picture_is_its_plant() {
     assert_eq!((pic.lines.iter().filter(|l| !l.measure).count(), pic.lines.iter().filter(|l| l.measure).count()), (5, 1));
     let ml = pic.lines.iter().find(|l| l.measure).unwrap();
     assert_eq!((pic.objects[ml.a.0].part.as_str(), pic.objects[ml.b.0].part.as_str()), ("tank", "lt101"), "from what is measured to the indicator");
+    // (a connection written without its line still a pipe; an indicator's output wired to a part no measurement line)
+    let odd = text.replace("connect(pump.B, v102.A) annotation(Line(points = {{30, -20}, {60, -20}}, color = {168, 123, 0}, thickness = 1));", "connect(pump.B, v102.A);")
+        .replace("connect(v102_ACT.Y, v102.Position)", "connect(lt101.PV, v102.Position)");
+    assert!(odd.contains("connect(pump.B, v102.A);") && odd.contains("connect(lt101.PV, v102.Position)"));
+    let op = mtp::pea_of(&odd, None, &[]).unwrap_or_else(|e| panic!("{e}")).picture.unwrap();
+    assert_eq!((op.lines.iter().filter(|l| !l.measure).count(), op.lines.iter().filter(|l| l.measure).count()), (5, 1));
     assert_eq!(pic.objects.iter().find(|o| o.part == "sink").map(|o| o.rot), Some(180.0), "the sink mirrored: its flow right to left");
     assert!(pic.width <= 1920 && pic.height <= 1080 && (pic.width == 1920 || pic.height == 1080));
     let aml = mtp::aml(&pea, &mtp::MtpTarget::default(), "2026-12-06T00:00:00Z");

@@ -371,9 +371,11 @@ pub fn connect(url: &str, channels: &HashMap<String, String>, signals: &[Signal]
     if map.is_empty() {
         return Err("PROFINET: no signal has a channel: give the signals theirs in the coupling dialog".into());
     }
-    let mut targets: Vec<Option<String>> = vec![None; signals.len()];
-    map.iter().for_each(|(k, st, id)| targets[*k] = Some(format!("{st}/{id}")));
     let urls = targets_at;
+    // (a channel as it is typed: a station's `rio-1/3.1.in.0`, an IO-Link device's `iolm-1/p1:1.in.0`)
+    let label = |st: &str, id: &str| if urls.get(st).is_some_and(|t| t.iolink) { format!("{st}:{id}") } else { format!("{st}/{id}") };
+    let mut targets: Vec<Option<String>> = vec![None; signals.len()];
+    map.iter().for_each(|(k, st, id)| targets[*k] = Some(label(st, id)));
     crate::coupling::one_writer(signals, &targets, "an input channel").map_err(|e| format!("PROFINET: {e}"))?;
     // every channel, once: there, of its signal's direction and kind (the stations at once; the run's
     // start holds its coupling lock meanwhile, as for the OPC UA client's: one timeout at most)
@@ -387,8 +389,8 @@ pub fn connect(url: &str, channels: &HashMap<String, String>, signals: &[Signal]
     for (k, st, id) in &map {
         let s = &signals[*k];
         match found[st].iter().find(|c| c.id == *id).map(|c| (c, misfit(c, s, None))) {
-            None => bad.push(format!("{} ({st}/{id}: no such channel)", s.name)),
-            Some((_, Some(e))) => bad.push(format!("{} ({st}/{id}: {e})", s.name)),
+            None => bad.push(format!("{} ({}: no such channel)", s.name, label(st, id))),
+            Some((_, Some(e))) => bad.push(format!("{} ({}: {e})", s.name, label(st, id))),
             Some((c, None)) => scales.push(c.scale()),
         }
     }

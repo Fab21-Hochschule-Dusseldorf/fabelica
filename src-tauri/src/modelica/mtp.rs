@@ -856,7 +856,9 @@ pub fn aml(pea: &Pea, to: &MtpTarget, written: &str) -> String {
     let attr = |name: &str, ty: &str, value: &str, ind: &str| format!("{ind}<Attribute Name=\"{name}\" AttributeDataType=\"{ty}\">\n{ind}  <Value>{}</Value>\n{ind}</Attribute>\n", esc(value));
     x += &format!("  <InstanceHierarchy Name=\"ModuleTypePackage\" ID=\"{}\">\n", gid(&[p, "IH"]));
     x += &format!("    <InternalElement Name=\"{}\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPSUCLib/ModuleTypePackage\">\n", esc(p), gid(&[p]));
-    for (n, v) in [("Version", "1.0.0"), ("Description", &format!("{p}, a process equipment assembly made with fabelica")[..]), ("DeviceRevision", "1.0.0"), ("ManufacturerUri", "urn:fabelica"), ("ProductCode", p)] {
+    // (the PEA's identity as its PeaInformationLabel gives it, where it has one and says it: its manifest's too)
+    let label = |n: &str| pea.blocks.iter().find(|b| b.block.class == "PeaInformationLabel").and_then(|b| b.statics.iter().find(|(s, _)| *s == n)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty());
+    for (n, v) in [("Version", "1.0.0"), ("Description", &format!("{p}, a process equipment assembly made with fabelica")[..]), ("DeviceRevision", label("DeviceRevision").unwrap_or("1.0.0")), ("ManufacturerUri", label("ManufacturerUri").unwrap_or("urn:fabelica")), ("ProductCode", label("ProductCode").unwrap_or(p))] {
         x += &attr(n, "xs:string", v, "      ");
     }
     x += &format!("      <InternalElement Name=\"CommunicationSet\" ID=\"{}\" RefBaseSystemUnitPath=\"MTPSUCLib/CommunicationSet\">\n", gid(&[p, "CommunicationSet"]));
