@@ -135,12 +135,22 @@ MicroPico itself cannot connect to such a port; for completion it serves as befo
 
 ## Debug in VS Code: breakpoints, stepping, variables
 
-The [MicroPython Debugger](https://github.com/ghi-electronics/micropython-vsc-extension) of GHI Electronics debugs a MicroPython program in VS Code at its source: breakpoints, stepping, the call stack, variables and a watch window, on a board over USB. It needs its own build of MicroPython on the chip, with a second USB serial port for its debug channel. The block runs that build as it runs a board's, and serves the second port too: the REPL at the block's `"port"`, the debug channel at the next one, both by RFC 2217. The log says it: *debug channel (USB CDC 2) on rfc2217://localhost:2218*.
+The [MicroPython Debugger](https://github.com/ghi-electronics/micropython-vsc-extension) of GHI Electronics debugs a MicroPython program in VS Code at its source: breakpoints, stepping, the call stack, variables and a watch window, on a board over USB. It needs its own build of MicroPython on the chip, with a second USB serial port for its debug channel. The block runs that build as it runs a board's and serves both ports: the REPL at the block's `"port"`, the debug channel at the next one, by RFC 2217. The log says it: *debug channel (USB CDC 2) on rfc2217://localhost:2218*.
 
-[Fab21's fork of it](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension) takes ports over the network, `rfc2217://`, on Windows, macOS and Linux alike:
+[Fab21's fork of it](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension) reaches such ports over the network, `rfc2217://`, on Windows, macOS and Linux alike. Once for VS Code:
 
-1. Put GHI's RP2350 debugger firmware (`micropython-rp2350-generic-….uf2`, from its [firmware folder](https://github.com/ghi-electronics/micropython-vsc-extension/tree/main/docs/firmware)) beside the block's `.mcu.json` and name it there, with a port: `{"board": "Pico 2", "firmware": "micropython-rp2350-generic-v1.29.0-16-g201fc48cf9.uf2", "port": 2217}`. No `program`: the debugger puts it on the chip itself.
-2. Install the fork's `.vsix` (*Extensions → … → Install from VSIX…*) and set, in the workspace's settings:
+1. **MicroPico** (*Extensions*, `paulober.pico-w-go`): its MicroPython stubs give the editor's hints and completion. In the diagram's folder, its command *MicroPico: Initialize MicroPico project* sets them up (`.vscode/settings.json`, `.vscode/extensions.json`, `.micropico`).
+2. **The debugger**: `fab21.micropython-debugger-<version>.vsix` from the fork's [latest release](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension/releases/latest), installed by *Extensions → … → Install from VSIX…* (or `code --install-extension fab21.micropython-debugger-0.3.0.vsix`). It is apart from GHI's own (`ghielectronics.micropython-debugger`): keep only one of the two.
+
+For each diagram's folder:
+
+1. **The firmware**: GHI's RP2350 debugger build, [`micropython-rp2350-generic-….uf2`](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension/tree/main/docs/firmware) (MicroPython 1.29.0 with the debugger), beside the block's `.mcu.json`, named there with a port and without a program (the debugger puts the program on the chip itself):
+
+    ```json
+    {"board": "Pico 2", "firmware": "micropython-rp2350-generic-v1.29.0-16-g201fc48cf9.uf2", "port": 2217, "out": ["GP25"]}
+    ```
+
+2. **The ports**, added to `.vscode/settings.json` beside what MicroPico wrote there (its initialization keeps them, whichever comes first):
 
     ```json
     {
@@ -149,9 +159,10 @@ The [MicroPython Debugger](https://github.com/ghi-electronics/micropython-vsc-ex
     }
     ```
 
-3. Run the diagram in **Real time**, set a breakpoint in `main.py`, press F5: the debugger writes the program's files onto the chip, restarts it, and stops at the breakpoint while the plant runs on, as on a board. A long stop at a breakpoint holds the program, not the plant: what it should have switched meanwhile, it does not.
+    The debug port is the block's `"port"` + 1. A second block of the folder has a port of its own, its debug channel the one after it.
+3. **Debug**: run the diagram in **Real time**, set a breakpoint in `main.py`, press F5 (the debugger *MicroPython*; it offers to keep a `launch.json`). It writes the folder's program files onto the chip, restarts the chip and stops at the breakpoint, the call stack and the variables on the left; F5 runs on, F10 and F11 step. *MicroPython: Open Device Console* is the REPL in a terminal. The plant runs on while the program stands at a breakpoint, as on a board: what the program should have switched meanwhile, it does not.
 
-The chip's reset (the debugger's restart, `machine.reset()`) is the chip's own: its flash kept, its USB serial enumerated anew on the same ports.
+The chip's reset (the debugger's restart, `machine.reset()`) is the chip's own: its flash kept, its USB serial enumerated anew on the same ports. No firmware update is offered for a board reached over the network. With a real Pico 2 on USB, the same extension finds the board itself: leave the two port settings out.
 
 ## Network
 
