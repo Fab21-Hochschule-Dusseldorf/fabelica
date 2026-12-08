@@ -546,11 +546,12 @@ const serveDebug = () => {
 // (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
 if (process.env.FABELICA_MCU_PORT !== '-') serve();
 // The USB serial on a terminal device of this computer too (macOS, Linux): fabelica's pseudo-terminal,
-// its other side this process's fd 3, the bytes as they are; beside the RFC 2217 client, not in its
+// its other side a socket of fabelica's this process connects to (FABELICA_MCU_TTY_SOCK), the bytes as
+// they are; beside the RFC 2217 client, not in its
 // place (a terminal device is there whether a program has it open or not).
 if (process.env.FABELICA_MCU_TTY) {
   const mine = { raw: false };
-  tty = new (require('net').Socket)({ fd: 3, readable: true, writable: true });
+  tty = require('net').connect(process.env.FABELICA_MCU_TTY_SOCK);
   tty.on('data', (buf) => toChip(Array.from(buf), mine));
   tty.on('error', () => {});
 }

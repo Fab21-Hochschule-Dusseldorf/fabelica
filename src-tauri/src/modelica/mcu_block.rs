@@ -387,8 +387,9 @@ pub(super) struct McuStepper {
 }
 
 /// The chip's USB serial as a terminal device of this computer too (macOS, Linux): a pseudo-terminal,
-/// linked as `/tmp/fabelica-<Class>`, its other side the bridge's fd 3 (a socket pair: the bytes as they
-/// are, apart from the log). A program that opens a serial device has the REPL there: mpremote's repl
+/// linked as `/tmp/fabelica-<Class>`, its other side the bridge's connection to a socket of this run's
+/// (`FABELICA_MCU_TTY_SOCK`: the bytes as they are, apart from the log; no descriptor handed down, which
+/// would need a fork of this process, refused on Linux once it is large). A program that opens a serial device has the REPL there: mpremote's repl
 /// (which an RFC 2217 port does not give it on these systems), a terminal program, an editor's serial
 /// port. It stays beside RFC 2217; what the chip sends while no program reads it is dropped once the
 /// terminal's buffer is full, as a port with nothing on it does. Windows has no such device (a COM port
@@ -398,11 +399,13 @@ pub(super) struct Tty {
     /// `/tmp/fabelica-<Class>`, and the device it names (`/dev/ttys012`)
     pub(super) link: std::path::PathBuf,
     pub(super) device: String,
-    /// the bridge's end, its fd 3 once it is started (then dropped here)
-    theirs: Option<std::os::unix::net::UnixStream>,
+    /// the socket the bridge connects to (removed once it has)
+    pub(super) sock: std::path::PathBuf,
     stop: Arc<std::sync::atomic::AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
-    /// the device's own side, held open: without one its other side reads an error, not nothing
+    /// the pseudo-terminal, its threads' (closed once they are done) and the device's own side, held
+    /// open: without one its other side reads an error, not nothing
+    _master: std::os::fd::OwnedFd,
     _slave: std::os::fd::OwnedFd,
 }
 
@@ -442,7 +445,12 @@ impl Tty {
         let link = std::path::PathBuf::from(format!("/tmp/fabelica-{class}"));
         _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&device, &link)?;
-        let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+        // (a path of this process's own: two runs of one class at once do not meet)
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let sock = std::env::temp_dir().join(format!("fabelica-tty-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        _ = std::fs::remove_file(&sock);
+        let listener = std::os::unix::net::UnixListener::bind(&sock)?;
+        listener.set_nonblocking(true)?;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let fd = master.as_raw_fd();
         let ready = move |events: libc::c_short, ms: libc::c_int| {
@@ -450,42 +458,57 @@ impl Tty {
             // SAFETY: one pollfd of a descriptor this Tty owns while its threads run
             unsafe { libc::poll(&mut p, 1, ms) == 1 && p.revents & events != 0 }
         };
-        // (the chip's bytes to the device, as far as its buffer takes them: the rest dropped, no reader
-        // holds the chip back)
-        let mut from = ours.try_clone()?;
-        let master_out = master.try_clone()?;
-        let out = std::thread::spawn(move || {
-            let mut buf = [0u8; 4096];
-            while let Ok(n) = from.read(&mut buf).map(|n| n.min(buf.len())) {
-                if n == 0 {
-                    break;
+        let (halt, path) = (stop.clone(), sock.clone());
+        let pump = std::thread::spawn(move || {
+            // (the bridge's connection, once it comes; looked for every 0.05 s until the end)
+            let ours = loop {
+                match listener.accept() {
+                    Ok((c, _)) => break c,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && !halt.load(std::sync::atomic::Ordering::Relaxed) => {
+                        std::thread::sleep(std::time::Duration::from_millis(50))
+                    }
+                    Err(_) => return,
                 }
-                for piece in buf[..n].chunks(64) {
-                    if !ready(libc::POLLOUT, 0) {
+            };
+            drop(listener);
+            _ = std::fs::remove_file(&path);
+            if ours.set_nonblocking(false).is_err() {
+                return;
+            }
+            // (the chip's bytes to the device, as far as its buffer takes them: the rest dropped, no
+            // reader holds the chip back)
+            let (Ok(mut from), mut to) = (ours.try_clone(), ours) else { return };
+            let out = std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = from.read(&mut buf).map(|n| n.min(buf.len())) {
+                    if n == 0 {
                         break;
                     }
-                    // SAFETY: a piece of buf, written to the device's other side
-                    unsafe { libc::write(master_out.as_raw_fd(), piece.as_ptr().cast(), piece.len()) };
+                    for piece in buf[..n].chunks(64) {
+                        if !ready(libc::POLLOUT, 0) {
+                            break;
+                        }
+                        // SAFETY: a piece of buf, written to the device's other side
+                        unsafe { libc::write(fd, piece.as_ptr().cast(), piece.len()) };
+                    }
                 }
-            }
-        });
-        // (what a program writes to the device, to the chip; looked at every 0.2 s for the end)
-        let (mut to, halt) = (ours, stop.clone());
-        let master_in = master;
-        let back = std::thread::spawn(move || {
+            });
+            // (what a program writes to the device, to the chip; looked at every 0.2 s for the end)
             let mut buf = [0u8; 4096];
             while !halt.load(std::sync::atomic::Ordering::Relaxed) {
                 if !ready(libc::POLLIN, 200) {
                     continue;
                 }
                 // SAFETY: into buf, at most its length
-                let n = unsafe { libc::read(master_in.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+                let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
                 if n > 0 && to.write_all(&buf[..n as usize]).is_err() {
                     break;
                 }
             }
+            _ = to.shutdown(std::net::Shutdown::Both);
+            _ = out.join();
         });
-        Ok(Tty { link, device, theirs: Some(theirs), stop, threads: vec![out, back], _slave: slave })
+        Ok(Tty { link, device, sock, stop, threads: vec![pump], _master: master, _slave: slave })
     }
 }
 
@@ -494,7 +517,7 @@ impl Drop for Tty {
     /// Its threads ended (the bridge gone, its end closed), its link removed where it still names this device.
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        drop(self.theirs.take());
+        _ = std::fs::remove_file(&self.sock);
         unlink(&self.link, &self.device);
         LINKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l, d)| !(l == &self.link && d == &self.device));
         for t in self.threads.drain(..) {
@@ -840,14 +863,7 @@ impl McuStepper {
         let mut command = crate::git::command(&node.to_string_lossy());
         #[cfg(unix)]
         if let Some(t) = &tty {
-            use std::os::fd::AsRawFd;
-            use std::os::unix::process::CommandExt;
-            let fd = t.theirs.as_ref().map_or(-1, |s| s.as_raw_fd());
-            command.env("FABELICA_MCU_TTY", &t.link);
-            // SAFETY: only dup2, async-signal-safe, between fork and exec
-            unsafe {
-                command.pre_exec(move || if libc::dup2(fd, 3) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
-            }
+            command.env("FABELICA_MCU_TTY", &t.link).env("FABELICA_MCU_TTY_SOCK", &t.sock);
         }
         let mut child = command
             .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
@@ -868,8 +884,6 @@ impl McuStepper {
         let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
             .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
             .collect();
-        #[cfg(unix)]
-        let tty = tty.map(|mut t| (drop(t.theirs.take()), t).1);
         #[cfg(unix)]
         if let Some(t) = &tty {
             LINKS.lock().unwrap_or_else(|e| e.into_inner()).push((run, t.link.clone(), t.device.clone()));
