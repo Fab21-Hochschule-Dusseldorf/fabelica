@@ -680,6 +680,24 @@ pub(super) fn debugger_settings(text: Option<&str>, port: u16) -> Result<String,
     serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
 }
 
+/// A workspace's `.vscode/launch.json` (`text`, None: none yet) with a debug configuration of the
+/// debugger's for `program` (the file the board runs as main.py; its folder is what goes onto the
+/// board): its first one set to it, or one added. Lines that are a comment alone (the extension's own
+/// launch.json has three) are dropped; an error for what is still no plain JSON.
+pub(super) fn debugger_launch(text: Option<&str>, program: &str) -> Result<String, String> {
+    let plain = text.map(|t| t.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n"));
+    let mut v: serde_json::Value = match plain.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => serde_json::from_str(t).map_err(|e| format!("its launch.json is no plain JSON ({e})"))?,
+        None => serde_json::json!({ "version": "0.2.0", "configurations": [] }),
+    };
+    let list = v.get_mut("configurations").and_then(|c| c.as_array_mut()).ok_or("its launch.json has no list of configurations")?;
+    match list.iter_mut().find(|c| c["type"] == "micropython" && c["request"] == "launch") {
+        Some(c) => c["program"] = program.into(),
+        None => list.push(serde_json::json!({ "type": "micropython", "request": "launch", "name": "MicroPython: debug the block's program", "program": program })),
+    }
+    serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
+}
+
 /// VS Code made ready to debug the program of the block `.mcu.json` `path` names, its firmware the
 /// MicroPython debugger: the debugger's extension ([`DEBUGGER_VSIX`], downloaded) and MicroPico (its
 /// hints and completion) installed, the two ports in the folder's `.vscode/settings.json`. What was
@@ -723,7 +741,20 @@ pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
         }
         Err(e) => done.push(format!(".vscode/settings.json not changed, {e}: add \"micropython-debugger.replPort\": \"rfc2217://localhost:{port}\" and \"micropython-debugger.debugPort\": \"rfc2217://localhost:{}\"", port + 1)),
     }
-    done.push("in VS Code, open the folder and run MicroPico: Initialize MicroPico project once (its hints); then run the diagram in Real time, set a breakpoint, F5".into());
+    // (the program F5 puts onto the board: the block's, else a main.py beside it)
+    let program = match &m.script {
+        Some(s) => s.strip_prefix(&m.dir).map_or_else(|_| s.to_string_lossy().into_owned(), |r| format!("${{workspaceFolder}}/{}", r.to_string_lossy().replace('\\', "/"))),
+        None => "${workspaceFolder}/main.py".into(),
+    };
+    let launch = m.dir.join(".vscode").join("launch.json");
+    match debugger_launch(std::fs::read_to_string(&launch).ok().as_deref(), &program) {
+        Ok(text) => {
+            std::fs::write(&launch, text).map_err(|e| format!("{}: {e}", launch.display()))?;
+            done.push(format!(".vscode/launch.json: F5 debugs {program}"));
+        }
+        Err(e) => done.push(format!(".vscode/launch.json not changed, {e}: set its MicroPython configuration's \"program\" to \"{program}\"")),
+    }
+    done.push(format!("in VS Code, open this folder itself, {} (not one above it: the settings are its), run MicroPico: Initialize MicroPico project once (its hints); then run the diagram in Real time, set a breakpoint, F5", m.dir.display()));
     Ok(done.join("\n"))
 }
 

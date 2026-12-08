@@ -1968,6 +1968,14 @@ fn the_micropython_debugger_is_a_firmware_of_its_own() {
     let kept: serde_json::Value = serde_json::from_str(&mcu_block::debugger_settings(Some(micropico), 3000).unwrap()).unwrap();
     assert_eq!((kept["micropico.openOnStart"].clone(), kept["micropython-debugger.debugPort"].clone(), kept["micropython-debugger.replPort"].clone()), (serde_json::json!(true), serde_json::json!("rfc2217://localhost:3001"), serde_json::json!("rfc2217://localhost:3000")));
     assert!(mcu_block::debugger_settings(Some("{\n  // mine\n  \"a\": 1\n}"), 2217).unwrap_err().contains("no plain JSON"));
+    // (launch.json: the block's program, also into the extension's own file with its comment lines)
+    let launch = |t: Option<&str>| serde_json::from_str::<serde_json::Value>(&mcu_block::debugger_launch(t, "${workspaceFolder}/dimmer/main.py").unwrap()).unwrap();
+    assert_eq!(launch(None)["configurations"][0]["program"], "${workspaceFolder}/dimmer/main.py");
+    let theirs = "{\n    // Use IntelliSense to learn about possible attributes.\n    \"version\": \"0.2.0\",\n    \"configurations\": [\n        {\"type\": \"python\", \"request\": \"launch\", \"name\": \"Py\"},\n        {\"type\": \"micropython\", \"request\": \"launch\", \"name\": \"MicroPython Deploy and Debug\", \"program\": \"${workspaceFolder}/main.py\", \"sync\": true}\n    ]\n}";
+    let l = launch(Some(theirs));
+    assert_eq!((l["configurations"].as_array().unwrap().len(), l["configurations"][1]["program"].clone(), l["configurations"][1]["sync"].clone()), (2, serde_json::json!("${workspaceFolder}/dimmer/main.py"), serde_json::json!(true)));
+    assert_eq!(launch(Some(r#"{"version": "0.2.0", "configurations": []}"#))["configurations"][0]["type"], "micropython");
+    assert!(mcu_block::debugger_launch(Some("{ /* mine */ }"), "x").unwrap_err().contains("no plain JSON"));
     std::fs::remove_dir_all(dir).ok();
 }
 
