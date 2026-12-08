@@ -2182,6 +2182,87 @@ fn a_board_s_usb_serial_is_served_and_its_flash_kept() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A board's USB serial is a terminal device of this computer too (macOS, Linux): the log names it
+/// and its link `/tmp/fabelica-<Class>`; a program that opens it has the REPL, and what the chip sends
+/// reaches an RFC 2217 client at the same time (beside it, not in its place). Needs
+/// FABELICA_MPY_FIRMWARE.
+#[cfg(unix)]
+#[test]
+fn a_board_s_usb_serial_is_a_terminal_device_too() {
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_board_s_usb_serial_is_a_terminal_device_too: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-tty-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("TtyBoard.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model OnTty\n  TtyBoard c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend OnTty;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    let device = loop {
+        if let Some(d) = log.iter().find_map(|l| l.strip_prefix("c: USB serial on /tmp/fabelica-TtyBoard too (")?.split(')').next().map(str::to_string)) {
+            break d;
+        }
+        let t = seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("no terminal device: {e} {log:?}"));
+        log.extend(t.log);
+    };
+    assert_eq!(std::fs::read_link("/tmp/fabelica-TtyBoard").unwrap().to_string_lossy(), device);
+    // (an RFC 2217 client on at the same time, as pyserial opens it)
+    let served = format!("c: USB serial on rfc2217://localhost:{port} (REPL: pyserial-miniterm --raw rfc2217://localhost:{port})");
+    while !log.contains(&served) {
+        log.extend(seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not served: {e} {log:?}")).log);
+    }
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    sock.write_all(&[255, 251, 44, 255, 253, 44, 255, 251, 0, 255, 253, 0, 255, 251, 3, 255, 253, 3]).unwrap();
+    let mut tty = std::fs::OpenOptions::new().read(true).write(true).open(&device).unwrap();
+    // (read as far as it has bytes: looked at by poll, a terminal's read would wait)
+    let fd = tty.as_raw_fd();
+    let mut got: Vec<u8> = vec![];
+    let mut until = |tty: &mut std::fs::File, want: &[u8]| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !got.windows(want.len()).any(|w| w == want) {
+            assert!(std::time::Instant::now() < end, "{:?} not in {:?}", String::from_utf8_lossy(want), String::from_utf8_lossy(&got));
+            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one pollfd of the open device
+            if unsafe { libc::poll(&mut p, 1, 200) } == 1 {
+                let mut b = [0u8; 512];
+                if let Ok(n) = tty.read(&mut b) {
+                    got.extend(&b[..n]);
+                }
+            }
+        }
+        got.clear();
+    };
+    tty.write_all(b"\x03\r\nprint(6*7)\r\n").unwrap();
+    until(&mut tty, b"42\r\n");
+    let mut heard: Vec<u8> = vec![];
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !heard.windows(4).any(|w| w == b"42\r\n") && std::time::Instant::now() < end {
+        let mut b = [0u8; 512];
+        if let Ok(n) = sock.read(&mut b) {
+            heard.extend(&b[..n]);
+        }
+    }
+    assert!(heard.windows(4).any(|w| w == b"42\r\n"), "the RFC 2217 client heard {:?}", String::from_utf8_lossy(&heard));
+    drop((tty, sock));
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    // (its link gone with its run)
+    let gone = std::time::Instant::now();
+    while std::fs::symlink_metadata("/tmp/fabelica-TtyBoard").is_ok() && gone.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(std::fs::symlink_metadata("/tmp/fabelica-TtyBoard").is_err(), "the link stays after its run");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// Two blocks of one board class: the first serves the port its `.mcu.json` names and keeps the
 /// flash, the second neither (both had asked for the one, the second refused). Needs
 /// FABELICA_MPY_FIRMWARE.

@@ -291,6 +291,28 @@ pub fn kill_chips(run: Option<u64>) {
     // (its classes' ports and flashes free: a run given up, its thread stuck in its solver, holds
     // them no longer)
     KEPT.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, r| run.is_some_and(|run| *r != run));
+    // (its terminal devices' links gone, where they still name its devices: fabelica's end too)
+    #[cfg(unix)]
+    LINKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(r, link, device)| {
+        if run.is_some_and(|run| *r != run) {
+            return true;
+        }
+        unlink(link, device);
+        false
+    });
+}
+
+/// The terminal devices' links of the runs under way ([`Tty`]): (run, link, device).
+// ponytail: a process ended by a signal leaves its link; the class's next run replaces it
+#[cfg(unix)]
+static LINKS: Mutex<Vec<(u64, std::path::PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// `link` removed where it still names `device` (not a later run's).
+#[cfg(unix)]
+fn unlink(link: &std::path::Path, device: &str) {
+    if std::fs::read_link(link).is_ok_and(|d| d.to_string_lossy() == device) {
+        _ = std::fs::remove_file(link);
+    }
 }
 
 /// The flash files of the classes whose port and flash a running chip holds ([`Kept`]), across this
@@ -341,6 +363,126 @@ pub(super) struct McuStepper {
     pub(super) born: f64,
     /// it serves its class's port and keeps its flash ([`start`](Self::start))
     pub(super) keep: bool,
+    /// its USB serial as a terminal device of this computer too, while it serves it ([`Tty`])
+    #[cfg(unix)]
+    tty: Option<Tty>,
+}
+
+/// The chip's USB serial as a terminal device of this computer too (macOS, Linux): a pseudo-terminal,
+/// linked as `/tmp/fabelica-<Class>`, its other side the bridge's fd 3 (a socket pair: the bytes as they
+/// are, apart from the log). A program that opens a serial device has the REPL there: mpremote's repl
+/// (which an RFC 2217 port does not give it on these systems), a terminal program, an editor's serial
+/// port. It stays beside RFC 2217; what the chip sends while no program reads it is dropped once the
+/// terminal's buffer is full, as a port with nothing on it does. Windows has no such device (a COM port
+/// is a driver's): there RFC 2217 alone.
+#[cfg(unix)]
+pub(super) struct Tty {
+    /// `/tmp/fabelica-<Class>`, and the device it names (`/dev/ttys012`)
+    pub(super) link: std::path::PathBuf,
+    pub(super) device: String,
+    /// the bridge's end, its fd 3 once it is started (then dropped here)
+    theirs: Option<std::os::unix::net::UnixStream>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+    /// the device's own side, held open: without one its other side reads an error, not nothing
+    _slave: std::os::fd::OwnedFd,
+}
+
+#[cfg(unix)]
+impl Tty {
+    /// A pseudo-terminal for the class `class`'s chip, raw (no echo, no line editing of its own),
+    /// linked as `/tmp/fabelica-<class>` (one there before replaced: the class's chip of an earlier run).
+    pub(super) fn open(class: &str) -> std::io::Result<Tty> {
+        use std::io::Read;
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let (mut m, mut s) = (0, 0);
+        // SAFETY: openpty writes two descriptors into m and s; no name, settings or size asked
+        if unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: both just opened, owned here alone; not handed to the programs this one starts (a
+        // bridge, git): one of theirs would keep the device open
+        let (master, slave) = unsafe {
+            libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(s, libc::F_SETFD, libc::FD_CLOEXEC);
+            (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s))
+        };
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: a zeroed termios filled by tcgetattr; name a buffer of its length
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(s, &mut t) == 0 {
+                libc::cfmakeraw(&mut t);
+                libc::tcsetattr(s, libc::TCSANOW, &t);
+            }
+            if libc::ttyname_r(s, name.as_mut_ptr(), name.len()) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        // SAFETY: ttyname_r wrote a NUL-terminated name into the buffer
+        let device = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned();
+        let link = std::path::PathBuf::from(format!("/tmp/fabelica-{class}"));
+        _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&device, &link)?;
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fd = master.as_raw_fd();
+        let ready = move |events: libc::c_short, ms: libc::c_int| {
+            let mut p = libc::pollfd { fd, events, revents: 0 };
+            // SAFETY: one pollfd of a descriptor this Tty owns while its threads run
+            unsafe { libc::poll(&mut p, 1, ms) == 1 && p.revents & events != 0 }
+        };
+        // (the chip's bytes to the device, as far as its buffer takes them: the rest dropped, no reader
+        // holds the chip back)
+        let mut from = ours.try_clone()?;
+        let master_out = master.try_clone()?;
+        let out = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = from.read(&mut buf).map(|n| n.min(buf.len())) {
+                if n == 0 {
+                    break;
+                }
+                for piece in buf[..n].chunks(64) {
+                    if !ready(libc::POLLOUT, 0) {
+                        break;
+                    }
+                    // SAFETY: a piece of buf, written to the device's other side
+                    unsafe { libc::write(master_out.as_raw_fd(), piece.as_ptr().cast(), piece.len()) };
+                }
+            }
+        });
+        // (what a program writes to the device, to the chip; looked at every 0.2 s for the end)
+        let (mut to, halt) = (ours, stop.clone());
+        let master_in = master;
+        let back = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while !halt.load(std::sync::atomic::Ordering::Relaxed) {
+                if !ready(libc::POLLIN, 200) {
+                    continue;
+                }
+                // SAFETY: into buf, at most its length
+                let n = unsafe { libc::read(master_in.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+                if n > 0 && to.write_all(&buf[..n as usize]).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Tty { link, device, theirs: Some(theirs), stop, threads: vec![out, back], _slave: slave })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Tty {
+    /// Its threads ended (the bridge gone, its end closed), its link removed where it still names this device.
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        drop(self.theirs.take());
+        unlink(&self.link, &self.device);
+        LINKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, l, d)| !(l == &self.link && d == &self.device));
+        for t in self.threads.drain(..) {
+            _ = t.join();
+        }
+    }
 }
 
 /// What keeps a firmware file from running on the RP2350's Arm cores, if anything: the emulator
@@ -574,7 +716,26 @@ impl McuStepper {
         let script = m.script.as_ref().map_or("-".into(), |s| s.as_os_str().to_owned());
         // (no console window on Windows, as git's; no NODE_OPTIONS of the user's, a debugger's
         // --inspect-brk would hold it before it answers)
-        let mut child = crate::git::command(&node.to_string_lossy())
+        // (its USB serial as a terminal device too, where it serves it: macOS and Linux)
+        #[cfg(unix)]
+        let (tty, tty_said) = match (keep && !(m.port.is_none() && m.script.is_some())).then(|| Tty::open(m.flash.file_stem().map_or("mcu".into(), |c| c.to_string_lossy().into_owned()).as_str())) {
+            Some(Ok(t)) => (Some(t), None),
+            Some(Err(e)) => (None, Some(format!("its USB serial as no terminal device: {e}"))),
+            None => (None, None),
+        };
+        let mut command = crate::git::command(&node.to_string_lossy());
+        #[cfg(unix)]
+        if let Some(t) = &tty {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::process::CommandExt;
+            let fd = t.theirs.as_ref().map_or(-1, |s| s.as_raw_fd());
+            command.env("FABELICA_MCU_TTY", &t.link);
+            // SAFETY: only dup2, async-signal-safe, between fork and exec
+            unsafe {
+                command.pre_exec(move || if libc::dup2(fd, 3) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+            }
+        }
+        let mut child = command
             .arg(dir.join("mcu_bridge.js")).arg(&lib).arg(firmware).arg(pins(&m.ins)).arg(pins(&m.outs)).arg(script).arg(m.network.as_deref().unwrap_or("-")).args(modules(m))
             .env_remove("NODE_OPTIONS")
             // (its USB serial served on this port, RFC 2217; its flash kept in this file: fabelica#14)
@@ -593,7 +754,19 @@ impl McuStepper {
         let files = m.script.iter().map(|s| ("<stdin>".to_string(), shown(m, s)))
             .chain(modules(m).iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), shown(m, p)))))
             .collect();
-        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born, keep };
+        #[cfg(unix)]
+        let tty = tty.map(|mut t| (drop(t.theirs.take()), t).1);
+        #[cfg(unix)]
+        if let Some(t) = &tty {
+            LINKS.lock().unwrap_or_else(|e| e.into_inner()).push((run, t.link.clone(), t.device.clone()));
+        }
+        let mut me = McuStepper { child, input: Some(input), output: std::io::BufReader::new(output), said, reader: Some(reader), firmware: firmware.to_path_buf(), files, born, keep, #[cfg(unix)] tty };
+        #[cfg(unix)]
+        if let Some(t) = &me.tty {
+            me.tell(format!("USB serial on {} too ({}): mpremote connect {} repl", t.link.display(), t.device, t.link.display()));
+        } else if let Some(e) = tty_said {
+            me.tell(e);
+        }
         match me.line().map_err(|e| format!("MCU block {inst}: {e}"))?.as_str() {
             "ready" => Ok(me),
             other => Err(format!("MCU block {inst}: the emulator did not start ({other})")),
@@ -613,6 +786,8 @@ impl McuStepper {
         if let Some(r) = self.reader.take() {
             _ = r.join();
         }
+        #[cfg(unix)]
+        drop(self.tty.take());
         self.said()
     }
 

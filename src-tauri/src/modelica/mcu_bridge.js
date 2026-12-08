@@ -232,6 +232,7 @@ let state = script ? 'boot' : 'run';
 let ended = !script; // (its program's raw REPL run over: its prompt after it came)
 let over = !script; // (that seen once: what comes after is the terminal's own, mpremote's raw REPL too)
 let client = null; // (a terminal on the USB serial, RFC 2217: what the chip sends goes there)
+let tty = null; // (the terminal device's side of it, FABELICA_MCU_TTY: what the chip sends goes there too)
 const on = () => client && !client.destroyed; // (one on: not one whose close was missed)
 let early = []; // (a terminal's bytes before its program runs: sent once it does)
 const IAC = 255;
@@ -253,6 +254,7 @@ cdc.onSerialData = (value, length) => {
     }
     // (a terminal that does not read gets no more past 1 MB unread, the chip's memory not this one's)
     if (on() && client.writableLength < 1 << 20) client.write(escaped(bytes));
+    if (tty && tty.writableLength < 1 << 20) tty.write(Buffer.from(bytes));
     return;
   }
   seen += Buffer.from(bytes).toString('latin1');
@@ -308,6 +310,13 @@ outs.forEach((p, k) =>
 // raw REPL run, Ctrl-B first: the friendly REPL, as after a board's boot. Not for a client that
 // enters the raw REPL itself (Ctrl-A: mpremote's run, cp, exec, its Ctrl-C and Ctrl-A in one write,
 // sent before the program's end was seen): a Ctrl-B would throw it out of it.
+// (a terminal's bytes to the chip; `term.raw`: it entered the raw REPL itself)
+const toChip = (data, term) => {
+  if (data.includes(1)) term.raw = true;
+  if (state !== 'run') return void early.push(...data);
+  if (script && ended) (ended = false), term.raw || send([2]); // (out of the raw REPL, but for a raw REPL's client)
+  send(early.splice(0).concat(data));
+};
 const serve = () => {
   const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
   const known = new Set([0, 1, 3, COM_PORT]);
@@ -316,13 +325,7 @@ const serve = () => {
   const avoid = new Set((process.env.FABELICA_MCU_AVOID || '').split(',').filter(Boolean).map(Number));
   const free = (p) => { while (avoid.has(p)) p++; return p; };
   let port = asked || free(2217), tries = 0;
-  let raw = false; // (this client entered the raw REPL itself)
-  const toChip = (data) => {
-    if (data.includes(1)) raw = true;
-    if (state !== 'run') return void early.push(...data);
-    if (script && ended) (ended = false), raw || send([2]); // (out of the raw REPL, but for a raw REPL's client)
-    send(early.splice(0).concat(data));
-  };
+  let term = { raw: false }; // (this client's)
   // (the port is taken, as a serial port's would be; the one before waited for a second first, as
   // its close may not be heard yet: mpremote's next command comes right after the last one's)
   const take = (sock, tries) => {
@@ -332,7 +335,7 @@ const serve = () => {
       return void sock.destroy(); // (turned away: closed, not left half open)
     }
     client = sock;
-    raw = false;
+    term = { raw: false };
     early = []; // (what one before it typed: not this one's)
     sock.setNoDelay(true);
     const told = new Set();
@@ -365,7 +368,7 @@ const serve = () => {
           st = 0;
         } else (sb.push(b), (st = 3)); // (IAC IAC inside: 255)
       }
-      if (data.length) toChip(data);
+      if (data.length) toChip(data, term);
     });
     // (gone: what it typed before the program ran not sent to it)
     sock.on('close', () => client === sock && ((client = null), (early = [])));
@@ -386,6 +389,15 @@ const serve = () => {
 };
 // (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
 if (process.env.FABELICA_MCU_PORT !== '-') serve();
+// The USB serial on a terminal device of this computer too (macOS, Linux): fabelica's pseudo-terminal,
+// its other side this process's fd 3, the bytes as they are; beside the RFC 2217 client, not in its
+// place (a terminal device is there whether a program has it open or not).
+if (process.env.FABELICA_MCU_TTY) {
+  const mine = { raw: false };
+  tty = new (require('net').Socket)({ fd: 3, readable: true, writable: true });
+  tty.on('data', (buf) => toChip(Array.from(buf), mine));
+  tty.on('error', () => {});
+}
 process.stdout.write('ready\n');
 require('readline')
   .createInterface({ input: process.stdin })

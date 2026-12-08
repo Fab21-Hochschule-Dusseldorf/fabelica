@@ -102,7 +102,17 @@ mpremote connect rfc2217://localhost:2217 cp main.py :
 pyserial-miniterm --raw rfc2217://localhost:2217
 ```
 
-`pip install mpremote` puts `pyserial-miniterm` on the PATH; Homebrew's mpremote keeps it in `$(brew --prefix mpremote)/libexec/bin`. `mpremote … repl` works on Windows only: on macOS and Linux it waits on a serial device of the system and stops at a port of the network (`'Serial' object has no attribute 'fd'`).
+`pip install mpremote` puts `pyserial-miniterm` on the PATH; Homebrew's mpremote keeps it in `$(brew --prefix mpremote)/libexec/bin`. `mpremote … repl` over RFC 2217 works on Windows only: on macOS and Linux it waits on a serial device of the system and stops at a port of the network (`'Serial' object has no attribute 'fd'`). There it has a serial device:
+
+**On macOS and Linux the USB serial is a serial device of this computer too**, a pseudo-terminal, linked as `/tmp/fabelica-<Name>` (the block's class, as its `.mcu.json` is named). The log names it beside the port: *USB serial on /tmp/fabelica-Pico too (/dev/ttys004)*. A program that opens a serial device by its path has the REPL there, as on a board's port, and beside an RFC 2217 client, not in its place:
+
+```
+mpremote connect /tmp/fabelica-Pico repl
+mpremote connect /tmp/fabelica-Pico run main.py
+screen /tmp/fabelica-Pico
+```
+
+An editor's serial port too, where it takes a port by its path (one that lists only the USB devices it finds does not see it). What the chip sends while no program has the device open is dropped once its buffer is full, as a port with nothing on it does. The link goes with its run; a run ended by force leaves it, and the class's next run replaces it. **On Windows** a serial port (COM) is a driver's: there RFC 2217 alone, which mpremote and pyserial take as they are. A program that takes nothing but a COM port needs a virtual port pair (the open-source com0com) with a bridge of one of its ports to RFC 2217 (com0com's hub4com, its `com2tcp-rfc2217`).
 
 In the REPL, Ctrl-C stops what runs and Ctrl-D restarts MicroPython, as on the board; Ctrl-] leaves it. While a terminal is connected, what the chip sends over USB goes to it, not to the log. The chip runs as the model does: in **Real time** at its pace; a paused run holds the chip too.
 
