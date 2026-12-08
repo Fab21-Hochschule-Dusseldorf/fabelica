@@ -133,6 +133,26 @@ As VS Code tasks (*Terminal → Run Task*), in `.vscode/tasks.json` of the folde
 
 MicroPico itself cannot connect to such a port; for completion it serves as before.
 
+## Debug in VS Code: breakpoints, stepping, variables
+
+The [MicroPython Debugger](https://github.com/ghi-electronics/micropython-vsc-extension) of GHI Electronics debugs a MicroPython program in VS Code at its source: breakpoints, stepping, the call stack, variables and a watch window, on a board over USB. It needs its own build of MicroPython on the chip, with a second USB serial port for its debug channel. The block runs that build as it runs a board's, and serves the second port too: the REPL at the block's `"port"`, the debug channel at the next one, both by RFC 2217. The log says it: *debug channel (USB CDC 2) on rfc2217://localhost:2218*.
+
+[Fab21's fork of it](https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension) takes ports over the network, `rfc2217://`, on Windows, macOS and Linux alike:
+
+1. Put GHI's RP2350 debugger firmware (`micropython-rp2350-generic-….uf2`, from its [firmware folder](https://github.com/ghi-electronics/micropython-vsc-extension/tree/main/docs/firmware)) beside the block's `.mcu.json` and name it there, with a port: `{"board": "Pico 2", "firmware": "micropython-rp2350-generic-v1.29.0-16-g201fc48cf9.uf2", "port": 2217}`. No `program`: the debugger puts it on the chip itself.
+2. Install the fork's `.vsix` (*Extensions → … → Install from VSIX…*) and set, in the workspace's settings:
+
+    ```json
+    {
+      "micropython-debugger.replPort": "rfc2217://localhost:2217",
+      "micropython-debugger.debugPort": "rfc2217://localhost:2218"
+    }
+    ```
+
+3. Run the diagram in **Real time**, set a breakpoint in `main.py`, press F5: the debugger writes the program's files onto the chip, restarts it, and stops at the breakpoint while the plant runs on, as on a board. A long stop at a breakpoint holds the program, not the plant: what it should have switched meanwhile, it does not.
+
+The chip's reset (the debugger's restart, `machine.reset()`) is the chip's own: its flash kept, its USB serial enumerated anew on the same ports.
+
 ## Network
 
 With `"board": "Pico 2 W"` and `"network": "nat"` (and the Pico 2 W's MicroPython, or a firmware of your own for it), the chip's WiFi is on a network of its own to this computer, as a virtual machine's is:

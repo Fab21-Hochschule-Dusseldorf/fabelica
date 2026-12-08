@@ -2263,6 +2263,118 @@ fn a_board_s_usb_serial_is_a_terminal_device_too() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A board's chip comes back after its watchdog's reset (machine.reset(), a debugger's reboot): its
+/// cores' interrupt controller reset with them (an interrupt left enabled and pending threw its boot
+/// into the unhandled-IRQ trap), the always-on timer's tick source said as chosen (its boot waited
+/// for the crystal for ever), its USB enumerated anew; the REPL answers on the same port. Needs
+/// FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_board_comes_back_after_its_reset() {
+    use std::io::{Read, Write};
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_board_comes_back_after_its_reset: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-reset-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("ResetBoard.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Resets\n  ResetBoard c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Resets;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    let served = format!("c: USB serial on rfc2217://localhost:{port} (REPL: pyserial-miniterm --raw rfc2217://localhost:{port})");
+    while !log.contains(&served) {
+        log.extend(seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("not served: {e} {log:?}")).log);
+    }
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    sock.write_all(&[255, 251, 44, 255, 253, 44, 255, 251, 0, 255, 253, 0, 255, 251, 3, 255, 253, 3]).unwrap();
+    let mut got: Vec<u8> = vec![];
+    let mut until = |sock: &mut std::net::TcpStream, want: &[u8], secs: u64| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while !got.windows(want.len()).any(|w| w == want) {
+            assert!(std::time::Instant::now() < end, "{:?} not in {:?}", String::from_utf8_lossy(want), String::from_utf8_lossy(&got));
+            let mut b = [0u8; 512];
+            if let Ok(n) = sock.read(&mut b) {
+                got.extend(&b[..n]);
+            }
+        }
+        got.clear();
+    };
+    sock.write_all(b"\x03\r\nmarker = 7; print(6*7)\r\n").unwrap();
+    until(&mut sock, b"42\r\n", 60);
+    sock.write_all(b"import machine; machine.reset()\r\n").unwrap();
+    // (booted anew: the REPL answers again, asked until it does (what it is sent while it boots is
+    // lost, as on a board), its variables gone)
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut heard: Vec<u8> = vec![];
+    while !heard.windows(10).any(|w| w == b"back False") {
+        assert!(std::time::Instant::now() < end, "no REPL after the reset: {:?}", String::from_utf8_lossy(&heard));
+        sock.write_all(b"\r\nprint('back', 'marker' in globals())\r\n").unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < until {
+            let mut b = [0u8; 512];
+            if let Ok(n) = sock.read(&mut b) {
+                heard.extend(&b[..n]);
+            }
+        }
+    }
+    drop(sock);
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A firmware of two USB serial ports (a debugger's build of MicroPython: the REPL on the first, the
+/// debug channel on the second, GHI's) has both: the first at the block's port, the second at the
+/// next, said in the log, an RFC 2217 client taken there. Needs FABELICA_MPY_DEBUG_FIRMWARE (the
+/// debugger's RP2350 build).
+#[test]
+fn a_debuggers_second_usb_serial_is_served_on_the_next_port() {
+    use std::io::{Read, Write};
+    let Some(fw) = std::env::var_os("FABELICA_MPY_DEBUG_FIRMWARE") else {
+        eprintln!("a_debuggers_second_usb_serial_is_served_on_the_next_port: skipped (FABELICA_MPY_DEBUG_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-debugger-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // (two free ports in a row)
+    let port = (0..20).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port())
+        .find(|p| *p < u16::MAX && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()).unwrap();
+    std::fs::write(dir.join("DebugBoard.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "port": port, "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Debugged\n  DebugBoard c {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Debugged;\n");
+    let (ticks, seen) = std::sync::mpsc::channel();
+    let st = start(&load(&src), Some(&dir), &[], 1.0, true, None, move |t| void(ticks.send(t))).unwrap_or_else(|e| panic!("{e}"));
+    let mut log: Vec<String> = vec![];
+    let debug = format!("c: debug channel (USB CDC 2) on rfc2217://localhost:{}", port + 1);
+    while !log.contains(&debug) {
+        log.extend(seen.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|e| panic!("no debug channel: {e} {log:?}")).log);
+    }
+    // (an RFC 2217 client there: its baud rate answered with code 101, as on the REPL's port)
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port + 1)).unwrap();
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+    sock.write_all(&[255, 251, 44, 255, 250, 44, 1, 0, 1, 194, 0, 255, 240]).unwrap();
+    let mut got: Vec<u8> = vec![];
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let answer = [255, 250, 44, 101, 0, 1, 194, 0, 255, 240];
+    while !got.windows(answer.len()).any(|w| w == answer) && std::time::Instant::now() < end {
+        let mut b = [0u8; 512];
+        if let Ok(n) = sock.read(&mut b) {
+            got.extend(&b[..n]);
+        }
+    }
+    assert!(got.windows(answer.len()).any(|w| w == answer), "{got:?}");
+    drop(sock);
+    stop_run(st.id);
+    while seen.recv_timeout(std::time::Duration::from_secs(60)).is_ok_and(|t| !t.done) {}
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// Two blocks of one board class: the first serves the port its `.mcu.json` names and keeps the
 /// flash, the second neither (both had asked for the one, the second refused). Needs
 /// FABELICA_MPY_FIRMWARE.

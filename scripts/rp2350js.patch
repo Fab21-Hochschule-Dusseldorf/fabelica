@@ -3577,8 +3577,161 @@ index afafe8c..ee7c4bf 100644
          this.machines[i].stepUnchecked();
        }
      }
+diff --git a/src/peripherals/powman_rp2350.spec.ts b/src/peripherals/powman_rp2350.spec.ts
+new file mode 100644
+index 0000000..ff4ddb2
+--- /dev/null
++++ b/src/peripherals/powman_rp2350.spec.ts
+@@ -0,0 +1,60 @@
++import { describe, expect, it } from 'vitest';
++import { RP2350 } from '../rp2350';
++
++const POWMAN = 0x40100000;
++const TIMER = 0x88;
++const SET = 0x2000;
++const CLEAR = 0x3000;
++const PASSWD = 0x5afe0000;
++const RUN = 1 << 1;
++const USE_XOSC = 1 << 9;
++const USE_LPOSC = 1 << 8;
++const USING_XOSC = 1 << 16;
++const USING_LPOSC = 1 << 17;
++
++describe('RP2350 POWMAN timer', () => {
++  // (the pico-sdk's powman_timer_set_1khz_tick_source_xosc() on a running timer, as MicroPython's boot
++  // after a watchdog reset calls it: stop, USE_XOSC by the SET alias, start, wait for USING_XOSC)
++  it('takes its tick source by a SET alias, its password the written word, and says it', () => {
++    const chip = new RP2350();
++    chip.writeUint32(POWMAN + TIMER, PASSWD | RUN);
++    expect(chip.readUint32(POWMAN + TIMER) & (RUN | USING_LPOSC)).toBe(RUN | USING_LPOSC);
++    chip.writeUint32(POWMAN + CLEAR + TIMER, PASSWD | RUN);
++    expect(chip.readUint32(POWMAN + TIMER) & RUN).toBe(0);
++    chip.writeUint32(POWMAN + SET + TIMER, PASSWD | USE_XOSC);
++    chip.writeUint32(POWMAN + SET + TIMER, PASSWD | RUN);
++    const timer = chip.readUint32(POWMAN + TIMER);
++    expect(timer & (RUN | USING_XOSC | USING_LPOSC)).toBe(RUN | USING_XOSC);
++    expect(timer & USE_XOSC).toBe(0); // (self-clearing)
++    expect(chip.readUint32(POWMAN + 0x00)).toBe(0); // (no bad password)
++    // (back to the LPOSC, by a plain write with the timer running)
++    chip.writeUint32(POWMAN + TIMER, PASSWD | RUN | USE_LPOSC);
++    expect(chip.readUint32(POWMAN + TIMER) & (USING_XOSC | USING_LPOSC)).toBe(USING_LPOSC);
++  });
++
++  it('refuses a SET alias write without the password', () => {
++    const chip = new RP2350();
++    chip.writeUint32(POWMAN + SET + TIMER, RUN);
++    expect(chip.readUint32(POWMAN + TIMER) & RUN).toBe(0);
++    expect(chip.readUint32(POWMAN + 0x00)).toBe(1);
++  });
++});
++
++describe('RP2350 watchdog reset', () => {
++  // (an interrupt the firmware before had enabled and left pending fired at the boot's first enabling
++  // of interrupts, into the image's unhandled-IRQ trap)
++  it('resets the cores NVIC and SysTick with the cores', () => {
++    const chip = new RP2350({ coreArch: 'arm' });
++    const ppb = chip.ppb!;
++    ppb.coreState[0].nvicEnabled[0] = 0xffff;
++    ppb.coreState[0].nvicPending[0] = 0x10;
++    ppb.coreState[1].vtor = 0x10000000;
++    ppb.coreState[0].systickTimer.enable = true;
++    const oldTimer = ppb.coreState[0].systickTimer;
++    chip.writeUint32(0x400d8000, 1 << 31); // WATCHDOG CTRL.TRIGGER
++    expect(ppb.coreState[0].nvicEnabled).toEqual([0, 0]);
++    expect(ppb.coreState[0].nvicPending).toEqual([0, 0]);
++    expect(ppb.coreState[1].vtor).toBe(0);
++    expect(oldTimer.enable).toBe(false);
++  });
++});
+diff --git a/src/peripherals/powman_rp2350.ts b/src/peripherals/powman_rp2350.ts
+index 1c1ffcb..6348f37 100644
+--- a/src/peripherals/powman_rp2350.ts
++++ b/src/peripherals/powman_rp2350.ts
+@@ -1,5 +1,5 @@
+ import { IRPChip } from '../rpchip';
+-import { BasePeripheral, Peripheral } from './peripheral';
++import { BasePeripheral, Peripheral, atomicUpdate } from './peripheral';
+ import { SaveStateStream } from '../utils/save-state';
+ import { Float64 } from '../utils/types';
+ 
+@@ -16,7 +16,16 @@ const PASSWORD = 0x5afe;
+ 
+ const TIMER_RUN = 1 << 1;
+ const TIMER_CLEAR = 1 << 2;
++// the 1 kHz tick's source: USE_* chooses it (self-clearing), USING_* says which ticks it
++const TIMER_USE_LPOSC = 1 << 8;
++const TIMER_USE_XOSC = 1 << 9;
++const TIMER_USE_GPIO_1KHZ = 1 << 10;
++const TIMER_USE_GPIO_1HZ = 1 << 13;
++const TIMER_USE = TIMER_USE_LPOSC | TIMER_USE_XOSC | TIMER_USE_GPIO_1KHZ | TIMER_USE_GPIO_1HZ;
++const TIMER_USING_XOSC = 1 << 16;
+ const TIMER_USING_LPOSC = 1 << 17;
++const TIMER_USING_GPIO_1KHZ = 1 << 18;
++const TIMER_USING_GPIO_1HZ = 1 << 19;
+ 
+ const TWO32 = 0x100000000;
+ const REG_WORDS = 0x100 >> 2;
+@@ -36,6 +45,8 @@ export class RP2350POWMAN<ChipType extends IRPChip = IRPChip>
+   private runStartNanos: Float64 = 0;
+   private running = false;
+   private badPasswd = false;
++  /** The tick's source, its USING_* bit: the LPOSC from reset. */
++  private tickSource = TIMER_USING_LPOSC;
+   private readonly setWords = new Uint16Array(4);
+   private readonly regs = new Uint32Array(REG_WORDS);
+ 
+@@ -53,12 +64,27 @@ export class RP2350POWMAN<ChipType extends IRPChip = IRPChip>
+       case READ_TIME_UPPER:
+         return Math.floor(Math.floor(this.nowMs()) / TWO32) >>> 0;
+       case TIMER:
+-        return (this.regs[TIMER >> 2] | (this.running ? TIMER_RUN | TIMER_USING_LPOSC : 0)) >>> 0;
++        return (this.regs[TIMER >> 2] | (this.running ? TIMER_RUN | this.tickSource : 0)) >>> 0;
+     }
+     if (offset < 0x100) return this.regs[offset >> 2];
+     return super.readUint32(offset);
+   }
+ 
++  /**
++   * A SET, CLEAR or XOR alias's write: the password is the written word's, and the operation works on
++   * the register's lower half alone (its upper half reads status, the tick's source among it: ORed
++   * into the password, USING_XOSC made it 0x5aff, and the write was refused). The pico-sdk's
++   * powman_set_bits() and powman_clear_bits() write so.
++   */
++  writeUint32Atomic(offset: number, value: number, atomicType: number) {
++    if (atomicType === 0) {
++      this.writeUint32(offset, value);
++      return;
++    }
++    const lower = atomicUpdate(this.readUint32(offset) & 0xffff, atomicType, value & 0xffff) & 0xffff;
++    this.writeUint32(offset, ((value & 0xffff0000) | lower) >>> 0);
++  }
++
+   writeUint32(offset: number, value: number) {
+     if (((value >>> 16) & 0xffff) !== PASSWORD) {
+       this.badPasswd = true;
+@@ -97,7 +123,11 @@ export class RP2350POWMAN<ChipType extends IRPChip = IRPChip>
+           this.baseMs = this.nowMs();
+           this.running = false;
+         }
+-        this.regs[TIMER >> 2] = data & ~(TIMER_RUN | TIMER_CLEAR);
++        if (data & TIMER_USE_XOSC) this.tickSource = TIMER_USING_XOSC;
++        else if (data & TIMER_USE_LPOSC) this.tickSource = TIMER_USING_LPOSC;
++        else if (data & TIMER_USE_GPIO_1KHZ) this.tickSource = TIMER_USING_GPIO_1KHZ;
++        else if (data & TIMER_USE_GPIO_1HZ) this.tickSource = TIMER_USING_GPIO_1HZ;
++        this.regs[TIMER >> 2] = data & ~(TIMER_RUN | TIMER_CLEAR | TIMER_USE);
+         return;
+     }
+     if (offset < 0x100) this.regs[offset >> 2] = data;
+@@ -108,6 +138,7 @@ export class RP2350POWMAN<ChipType extends IRPChip = IRPChip>
+     this.runStartNanos = s.f64(this.runStartNanos);
+     this.running = s.bool(this.running);
+     this.badPasswd = s.bool(this.badPasswd);
++    this.tickSource = s.u32(this.tickSource);
+     s.u16array(this.setWords, 4);
+     s.u32array(this.regs, REG_WORDS);
+   }
 diff --git a/src/peripherals/ppb_rp2350.ts b/src/peripherals/ppb_rp2350.ts
-index d24c2a2..e648ed7 100644
+index d24c2a2..35be45c 100644
 --- a/src/peripherals/ppb_rp2350.ts
 +++ b/src/peripherals/ppb_rp2350.ts
 @@ -98,8 +98,8 @@ const NVIC_ICPR0 = 0x180;
@@ -3592,7 +3745,26 @@ index d24c2a2..e648ed7 100644
  
  // ICSR bits.
  const ICSR_NMIPENDSET = 1 << 31;
-@@ -287,7 +287,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -236,6 +236,18 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+     this.coreState = [this.makeCoreState(0), this.makeCoreState(1)];
+   }
+ 
++  /**
++   * The cores' NVIC, SysTick and system control block as at power-on, as a watchdog's reset leaves
++   * them (it resets the cores, and these are theirs). The old SysTick timers stopped.
++   */
++  resetCoreStates() {
++    for (const k of [0, 1] as const) {
++      this.coreState[k].systickAlarm.enable = false;
++      this.coreState[k].systickTimer.enable = false;
++      this.coreState[k] = this.makeCoreState(k);
++    }
++  }
++
+   /** Retunes both cores' SysTick timers after a clk_sys change. */
+   setSystickFrequency(frequency: number) {
+     this.coreState[0].systickTimer.frequency = frequency;
+@@ -287,7 +299,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
        cpacr: 0,
        shpr2: 0,
        shpr3: 0,
@@ -3601,7 +3773,7 @@ index d24c2a2..e648ed7 100644
        fpcar: 0,
        fpdscr: 0,
        dcpHalves: new Uint32Array(16),
-@@ -700,7 +700,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
+@@ -700,7 +712,7 @@ export class RPPPB2350<ChipType extends IRPChip = IRPChip> extends BasePeriphera
      st.cpacr = s.i32(st.cpacr);
      st.shpr2 = s.i32(st.shpr2);
      st.shpr3 = s.i32(st.shpr3);
@@ -4064,7 +4236,7 @@ index 8181992..60a37d5 100644
      this.rxFifoHead = s.i32(this.rxFifoHead);
      this.rxFifoCount = s.i32(this.rxFifoCount);
 diff --git a/src/rp2350.ts b/src/rp2350.ts
-index 155d638..c3bd195 100644
+index 155d638..716c00c 100644
 --- a/src/rp2350.ts
 +++ b/src/rp2350.ts
 @@ -26,6 +26,7 @@ import { RP2350IO } from './peripherals/io_rp2350';
@@ -4103,7 +4275,17 @@ index 155d638..c3bd195 100644
      this.coreArch = options.coreArch ?? 'riscv';
      this.isArmCore = this.coreArch === 'arm';
      if (this.isArmCore) {
-@@ -973,15 +979,18 @@ export class RP2350 implements IRPChip {
+@@ -421,6 +427,9 @@ export class RP2350 implements IRPChip {
+     // scope, so vectored-boot info survives.
+     this.watchdog.onWatchdogTrigger = () => {
+       this.logger.warn('WATCHDOG', 'Watchdog fired — resetting chip');
++      // (the cores' NVIC with them: an interrupt enabled and pending before it fired at the boot's
++      // first enabling of interrupts, into the image's unhandled-IRQ trap)
++      this.ppb?.resetCoreStates();
+       this.reset();
+       this.watchdog.reset();
+     };
+@@ -973,15 +982,18 @@ export class RP2350 implements IRPChip {
      let smCount = 0;
      let pioCount = 0;
      for (const pio of this.pio) {
@@ -4129,7 +4311,7 @@ index 155d638..c3bd195 100644
        }
      }
      this.pioActiveSmCount = smCount;
-@@ -1165,6 +1174,7 @@ export class RP2350 implements IRPChip {
+@@ -1165,6 +1177,7 @@ export class RP2350 implements IRPChip {
      this.sha256.transferState(s);
      this.powman.transferState(s);
      this.pllUsb.transferState(s);

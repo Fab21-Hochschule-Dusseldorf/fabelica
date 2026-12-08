@@ -11,7 +11,8 @@
 // user-mode network of mcu_net.js: 10.0.2.15 by DHCP, the gateway 10.0.2.2 this computer.
 // The chip's USB serial is served on localhost by RFC 2217 (FABELICA_MCU_PORT, else 2217 or the next
 // free port): `pyserial-miniterm --raw rfc2217://localhost:2217` (mpremote's repl needs an fd on POSIX); while a terminal is on it, what the
-// chip sends there goes to it, not to stderr. Without a script, a board: its flash is kept in
+// chip sends there goes to it, not to stderr. A firmware of two USB serial ports (a debugger's
+// build: GHI's, its debug channel the second) has the second served at the next port. Without a script, a board: its flash is kept in
 // FABELICA_MCU_FLASH, the sectors a run changed, and the next run with the same firmware starts with
 // them (its file system, a main.py copied on with mpremote).
 // (an error ends it with one line, its message and where: fabelica's log shows its last words)
@@ -39,7 +40,7 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 const args = process.argv.slice(2);
 const [lib, fw, insArg, outsArg] = args;
 const script = args[4] && args[4] !== '-' ? args[4] : null;
-const { RP2350, USBCDC } = require(lib);
+const { RP2350 } = require(lib);
 const VDD = 3.3;
 const pins = (a) => (a === '-' ? [] : a.split(',').map(Number));
 const ins = pins(insArg);
@@ -199,9 +200,117 @@ const idleSkip = (until) => {
   mcu.stepThings(cycles);
   return true;
 };
-// The chip's USB port, with a host on it: what the chip sends there is said too (MicroPython's
-// REPL; a pico-sdk firmware's stdio over USB does not enumerate in rp2350js yet). Bytes for it are fed as its FIFO has room (a host waits so).
-const cdc = new USBCDC(mcu.usbCtrl);
+// The chip's USB port with a host on it, as a computer's USB port would be: each CDC interface of
+// its configuration a serial port, in order, DTR and RTS set on each (a firmware that writes only
+// to a port "connected" so, a debugger's channel, does so). MicroPython has one; a debugger's build
+// two (the REPL and the debug channel). Enumerated anew each time the chip's USB comes on again: a
+// reset, a watchdog's reboot. (rp2350js's USBCDC took one, the last of the configuration's, set
+// DTR on interface 0 alone and did not enumerate again.)
+class UsbHost {
+  constructor(usb) {
+    this.usb = usb;
+    this.ports = []; // (a CDC each: its endpoints, its bytes for the chip, what it sends)
+    this.onConnected = null; // (all ports open)
+    usb.onUSBEnabled = () => {
+      this.step = 'address';
+      this.size = 0;
+      this.config = [];
+      this.lines = 0;
+      for (const p of this.ports) (p.in = -1), (p.out = -1), (p.waiting = 0);
+      usb.resetDevice();
+    };
+    usb.onResetReceived = () => usb.sendSetupPacket(Uint8Array.from([0x00, 5, 1, 0, 0, 0, 0, 0])); // SET_ADDRESS 1
+    usb.onEndpointWrite = (ep, buffer, length) => {
+      if (ep === 0 && length === 0) return this.done();
+      if (ep === 0) return this.descriptor(buffer, length);
+      const p = this.ports.find((q) => q.in === ep);
+      if (p && p.onData) p.onData(buffer, length);
+    };
+    usb.onEndpointRead = (ep, size) => {
+      const p = this.ports.find((q) => q.out === ep);
+      if (!p) return;
+      if (p.fifo.length) this.deliver(p, size);
+      else p.waiting = size;
+    };
+  }
+  // the port `k` (0 the first CDC): its API as rp2350js's USBCDC had it (txFIFO.full, sendSerialByte,
+  // onSerialData), made before the chip enumerates
+  port(k) {
+    while (this.ports.length <= k) {
+      const p = { in: -1, out: -1, waiting: 0, fifo: [], onData: null, comm: 0 };
+      p.txFIFO = { get full() { return p.fifo.length >= 512; } };
+      p.sendSerialByte = (b) => {
+        p.fifo.push(b);
+        if (p.waiting > 0 && p.out >= 0) {
+          const size = p.waiting;
+          p.waiting = 0;
+          this.deliver(p, size);
+        }
+      };
+      Object.defineProperty(p, 'onSerialData', { set: (f) => (p.onData = f), get: () => p.onData });
+      this.ports.push(p);
+    }
+    return this.ports[k];
+  }
+  // how many CDC ports the firmware has (known once it enumerated)
+  get count() {
+    return this.found || 0;
+  }
+  deliver(p, size) {
+    const n = Math.min(size, p.fifo.length);
+    this.usb.endpointReadDone(p.out, Uint8Array.from(p.fifo.splice(0, n)), n);
+  }
+  // a request without data done (its status stage): the next one
+  done() {
+    if (this.step === 'address') {
+      this.step = 'config9';
+      this.usb.sendSetupPacket(Uint8Array.from([0x80, 6, 0, 2, 0, 0, 9, 0])); // GET_DESCRIPTOR configuration, 9 bytes
+    } else if (this.step === 'configure' || this.step === 'lines') {
+      // (SET_CONTROL_LINE_STATE, DTR | RTS, to each CDC's communication interface; connected as the
+      // last is sent, as rp2350js's host had it: a program's start not moved)
+      const p = this.ports[this.lines++];
+      this.usb.sendSetupPacket(Uint8Array.from([0x21, 0x22, 3, 0, p.comm, 0, 0, 0]));
+      this.step = this.lines < this.found ? 'lines' : 'on';
+      if (this.step === 'on' && this.onConnected) this.onConnected();
+    }
+  }
+  descriptor(buffer, length) {
+    if (this.step === 'config9' && length === 9 && buffer[1] === 2) {
+      this.size = buffer[2] | (buffer[3] << 8);
+      this.step = 'config';
+      this.config = [];
+      this.usb.sendSetupPacket(Uint8Array.from([0x80, 6, 0, 2, 0, 0, this.size & 255, this.size >> 8]));
+    } else if (this.step === 'config') {
+      for (let i = 0; i < length && this.config.length < this.size; i++) this.config.push(buffer[i]);
+      if (this.config.length < this.size) return;
+      this.found = this.cdcs();
+      this.step = 'configure';
+      this.usb.sendSetupPacket(Uint8Array.from([0x00, 9, 1, 0, 0, 0, 0, 0])); // SET_CONFIGURATION 1
+    }
+  }
+  // the configuration's CDC data interfaces in order: each one's bulk endpoints, and its
+  // communication interface (the one before it) for its control lines
+  cdcs() {
+    const d = this.config;
+    let k = -1, comm = 0, data = false;
+    for (let i = 0; i + 1 < d.length && d[i] >= 2; i += d[i]) {
+      if (d[i + 1] === 4 && d[i] === 9) {
+        if (d[i + 5] === 2) comm = d[i + 2];
+        data = d[i + 5] === 10 && d[i + 4] === 2;
+        if (data) Object.assign(this.port(++k), { comm, in: -1, out: -1 });
+      } else if (data && d[i + 1] === 5 && d[i] === 7 && (d[i + 3] & 3) === 2) {
+        if (d[i + 2] & 0x80) this.ports[k].in = d[i + 2] & 15;
+        else this.ports[k].out = d[i + 2] & 15;
+      }
+    }
+    return k + 1;
+  }
+}
+// The chip's USB serial (its first CDC): what the chip sends there is said too (MicroPython's REPL;
+// a pico-sdk firmware's stdio over USB does not enumerate in rp2350js yet). Bytes for it are fed as
+// its FIFO has room (a host waits so).
+const host = new UsbHost(mcu.usbCtrl);
+const cdc = host.port(0);
 let pending = [];
 let head = 0;
 const pump = () => {
@@ -240,7 +349,11 @@ const escaped = (bytes) => Buffer.from(Array.from(bytes).flatMap((b) => (b === I
 let seen = '';
 let ok = script ? 2 : 0; // (the bytes of "OK" still to drop)
 let eot = false; // (a \x04 just came: a ">" after it is the prompt)
-if (script) cdc.onDeviceConnected = () => send([13, 10]);
+// (once it is enumerated: a program's chip woken for its REPL; a second CDC, a debugger's channel, served)
+host.onConnected = () => {
+  if (script) send([13, 10]);
+  if (host.count > 1) serveDebug();
+};
 cdc.onSerialData = (value, length) => {
   const bytes = value.subarray(0, length);
   if (state === 'run') {
@@ -317,9 +430,47 @@ const toChip = (data, term) => {
   if (script && ended) (ended = false), term.raw || send([2]); // (out of the raw REPL, but for a raw REPL's client)
   send(early.splice(0).concat(data));
 };
-const serve = () => {
+// A client of an RFC 2217 port: its telnet options answered (binary, suppress go ahead, echo, COM
+// port), each COM port setting answered as taken (its code + 100, its value), its data to `onData`.
+// One that does not open with telnet options, IAC first (a web page's request sent to the port), is
+// closed, nothing of it reaching the chip; one that says nothing (a port scanner's, an idle nc) after
+// 2 s.
+const telnet = (sock, onData) => {
   const WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240, COM_PORT = 44;
   const known = new Set([0, 1, 3, COM_PORT]);
+  sock.setNoDelay(true);
+  const told = new Set();
+  const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
+  let st = 0, verb = 0, sb = [], opened = false;
+  sock.setTimeout(2000, () => opened || sock.destroy());
+  sock.on('data', (buf) => {
+    if (!opened && buf[0] !== IAC) return void sock.destroy();
+    if (!opened) sock.setTimeout(0);
+    opened = true;
+    const data = [];
+    for (const b of buf) {
+      if (st === 0) b === IAC ? (st = 1) : data.push(b);
+      else if (st === 1) {
+        if (b === IAC) (data.push(IAC), (st = 0));
+        else if (b >= WILL && b <= DONT) (verb = b), (st = 2);
+        else if (b === SB) (sb = []), (st = 3);
+        else st = 0; // (NOP, AYT ...)
+      } else if (st === 2) {
+        const ok = known.has(b);
+        answer(verb === WILL ? (ok ? DO : DONT) : verb === DO ? (ok ? WILL : WONT) : verb === WONT ? DONT : WONT, b);
+        st = 0;
+      } else if (st === 3) b === IAC ? (st = 4) : sb.push(b);
+      else if (b === SE) {
+        // (a COM port setting, taken as asked: the baud rate, data bits, parity, stop bits, control, purge ...)
+        if (sb[0] === COM_PORT && sb.length > 1) sock.write(Buffer.concat([Buffer.from([IAC, SB, COM_PORT, sb[1] + 100]), escaped(sb.slice(2)), Buffer.from([IAC, SE])]));
+        st = 0;
+      } else (sb.push(b), (st = 3)); // (IAC IAC inside: 255)
+    }
+    if (data.length) onData(data);
+  });
+};
+let served = 0; // (the port the USB serial is served at, once it is)
+const serve = () => {
   const asked = Number(process.env.FABELICA_MCU_PORT) || 0;
   // (the ports other blocks of the run name: not taken by one that names none)
   const avoid = new Set((process.env.FABELICA_MCU_AVOID || '').split(',').filter(Boolean).map(Number));
@@ -335,41 +486,9 @@ const serve = () => {
       return void sock.destroy(); // (turned away: closed, not left half open)
     }
     client = sock;
-    term = { raw: false };
+    const mine = (term = { raw: false });
     early = []; // (what one before it typed: not this one's)
-    sock.setNoDelay(true);
-    const told = new Set();
-    const answer = (verb, opt) => told.has(verb * 256 + opt) || (told.add(verb * 256 + opt), sock.write(Buffer.from([IAC, verb, opt])));
-    let st = 0, verb = 0, sb = [], opened = false;
-    // (one that says nothing, a port scanner's, an idle nc: closed after 2 s, the chip's prints back in the log)
-    sock.setTimeout(2000, () => opened || sock.destroy());
-    sock.on('data', (buf) => {
-      // (a serial port's client opens with its telnet options, IAC first: one that does not, a web
-      // page's request sent to the port, is closed, nothing of it reaching the chip)
-      if (!opened && buf[0] !== IAC) return void sock.destroy();
-      if (!opened) sock.setTimeout(0);
-      opened = true;
-      const data = [];
-      for (const b of buf) {
-        if (st === 0) b === IAC ? (st = 1) : data.push(b);
-        else if (st === 1) {
-          if (b === IAC) (data.push(IAC), (st = 0));
-          else if (b >= WILL && b <= DONT) (verb = b), (st = 2);
-          else if (b === SB) (sb = []), (st = 3);
-          else st = 0; // (NOP, AYT ...)
-        } else if (st === 2) {
-          const ok = known.has(b);
-          answer(verb === WILL ? (ok ? DO : DONT) : verb === DO ? (ok ? WILL : WONT) : verb === WONT ? DONT : WONT, b);
-          st = 0;
-        } else if (st === 3) b === IAC ? (st = 4) : sb.push(b);
-        else if (b === SE) {
-          // (a COM port setting, taken as asked: the baud rate, data bits, parity, stop bits, control, purge ...)
-          if (sb[0] === COM_PORT && sb.length > 1) sock.write(Buffer.concat([Buffer.from([IAC, SB, COM_PORT, sb[1] + 100]), escaped(sb.slice(2)), Buffer.from([IAC, SE])]));
-          st = 0;
-        } else (sb.push(b), (st = 3)); // (IAC IAC inside: 255)
-      }
-      if (data.length) toChip(data, term);
-    });
+    telnet(sock, (data) => toChip(data, mine));
     // (gone: what it typed before the program ran not sent to it)
     sock.on('close', () => client === sock && ((client = null), (early = [])));
     sock.on('error', () => {});
@@ -385,7 +504,44 @@ const serve = () => {
     if (e.code === 'EADDRINUSE' && asked && tries++ < 20) return void setTimeout(() => server.listen(port, '127.0.0.1'), 250);
     said.push(...Buffer.from(`its USB serial not served on port ${port}: ${e.code || e.message}\n`));
   });
-  server.listen(port, '127.0.0.1', () => said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (REPL: pyserial-miniterm --raw rfc2217://localhost:${port})\n`)));
+  server.listen(port, '127.0.0.1', () => {
+    served = port;
+    said.push(...Buffer.from(`USB serial on rfc2217://localhost:${port} (REPL: pyserial-miniterm --raw rfc2217://localhost:${port})\n`));
+    if (host.count > 1) serveDebug();
+  });
+};
+// The chip's second CDC, a debugger's channel (GHI's debugger build of MicroPython: the REPL on the
+// first, its debug protocol on the second), served on the next port by RFC 2217 as it is, byte for
+// byte: one client at a time, what the chip sends there to it. Served once the USB serial is and the
+// chip has enumerated with it (not for a chip whose USB serial is not served).
+let debug = null;
+const serveDebug = () => {
+  if (debug || !served) return;
+  const p = host.port(1);
+  debug = { pending: [], head: 0, client: null, port: served + 1 };
+  debug.pump = () => {
+    while (debug.head < debug.pending.length && !p.txFIFO.full) p.sendSerialByte(debug.pending[debug.head++]);
+    if (debug.head === debug.pending.length) (debug.pending = []), (debug.head = 0);
+  };
+  p.onSerialData = (value, length) => {
+    const c = debug.client;
+    if (c && !c.destroyed && c.writableLength < 1 << 20) c.write(escaped(value.subarray(0, length)));
+  };
+  const take = (sock, tries) => {
+    if (sock.destroyed) return;
+    if (debug.client && !debug.client.destroyed && !debug.client.readableEnded) {
+      if (tries > 0) return void setTimeout(() => take(sock, tries - 1), 100);
+      return void sock.destroy();
+    }
+    debug.client = sock;
+    debug.pending = [];
+    debug.head = 0;
+    telnet(sock, (data) => (debug.pending.push(...data), debug.pump()));
+    sock.on('close', () => debug.client === sock && (debug.client = null));
+  };
+  const server = require('net').createServer((sock) => (sock.on('error', () => {}), take(sock, 10)));
+  server.on('error', (e) => said.push(...Buffer.from(`its debug channel not served on port ${debug.port}: ${e.code || e.message}\n`)));
+  server.listen(debug.port, '127.0.0.1', () => said.push(...Buffer.from(`debug channel (USB CDC 2) on rfc2217://localhost:${debug.port}\n`)));
 };
 // (not served: FABELICA_MCU_PORT `-`, a program's block that names no port, a preview's chip)
 if (process.env.FABELICA_MCU_PORT !== '-') serve();
@@ -432,6 +588,7 @@ async function step(line) {
   while (mcu.clock.nanos < target) {
     if (!idleSkip(vnet ? Math.min(target, tickAt) : target)) mcu.step();
     if (head < pending.length) pump();
+    if (debug && debug.head < debug.pending.length) debug.pump();
     if (vnet && mcu.clock.nanos >= tickAt) {
       tickAt = mcu.clock.nanos + 1e6;
       vnet.tick();

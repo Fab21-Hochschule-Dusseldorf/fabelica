@@ -9577,7 +9577,15 @@ var require_powman_rp2350 = __commonJS({
     var PASSWORD = 23294;
     var TIMER_RUN = 1 << 1;
     var TIMER_CLEAR = 1 << 2;
+    var TIMER_USE_LPOSC = 1 << 8;
+    var TIMER_USE_XOSC = 1 << 9;
+    var TIMER_USE_GPIO_1KHZ = 1 << 10;
+    var TIMER_USE_GPIO_1HZ = 1 << 13;
+    var TIMER_USE = TIMER_USE_LPOSC | TIMER_USE_XOSC | TIMER_USE_GPIO_1KHZ | TIMER_USE_GPIO_1HZ;
+    var TIMER_USING_XOSC = 1 << 16;
     var TIMER_USING_LPOSC = 1 << 17;
+    var TIMER_USING_GPIO_1KHZ = 1 << 18;
+    var TIMER_USING_GPIO_1HZ = 1 << 19;
     var TWO32 = 4294967296;
     var REG_WORDS = 256 >> 2;
     var RP2350POWMAN = class extends peripheral_12.BasePeripheral {
@@ -9587,6 +9595,7 @@ var require_powman_rp2350 = __commonJS({
         this.runStartNanos = 0;
         this.running = false;
         this.badPasswd = false;
+        this.tickSource = TIMER_USING_LPOSC;
         this.setWords = new Uint16Array(4);
         this.regs = new Uint32Array(REG_WORDS);
       }
@@ -9604,11 +9613,25 @@ var require_powman_rp2350 = __commonJS({
           case READ_TIME_UPPER:
             return Math.floor(Math.floor(this.nowMs()) / TWO32) >>> 0;
           case TIMER:
-            return (this.regs[TIMER >> 2] | (this.running ? TIMER_RUN | TIMER_USING_LPOSC : 0)) >>> 0;
+            return (this.regs[TIMER >> 2] | (this.running ? TIMER_RUN | this.tickSource : 0)) >>> 0;
         }
         if (offset < 256)
           return this.regs[offset >> 2];
         return super.readUint32(offset);
+      }
+      /**
+       * A SET, CLEAR or XOR alias's write: the password is the written word's, and the operation works on
+       * the register's lower half alone (its upper half reads status, the tick's source among it: ORed
+       * into the password, USING_XOSC made it 0x5aff, and the write was refused). The pico-sdk's
+       * powman_set_bits() and powman_clear_bits() write so.
+       */
+      writeUint32Atomic(offset, value, atomicType) {
+        if (atomicType === 0) {
+          this.writeUint32(offset, value);
+          return;
+        }
+        const lower = (0, peripheral_12.atomicUpdate)(this.readUint32(offset) & 65535, atomicType, value & 65535) & 65535;
+        this.writeUint32(offset, (value & 4294901760 | lower) >>> 0);
       }
       writeUint32(offset, value) {
         if ((value >>> 16 & 65535) !== PASSWORD) {
@@ -9648,7 +9671,15 @@ var require_powman_rp2350 = __commonJS({
               this.baseMs = this.nowMs();
               this.running = false;
             }
-            this.regs[TIMER >> 2] = data & ~(TIMER_RUN | TIMER_CLEAR);
+            if (data & TIMER_USE_XOSC)
+              this.tickSource = TIMER_USING_XOSC;
+            else if (data & TIMER_USE_LPOSC)
+              this.tickSource = TIMER_USING_LPOSC;
+            else if (data & TIMER_USE_GPIO_1KHZ)
+              this.tickSource = TIMER_USING_GPIO_1KHZ;
+            else if (data & TIMER_USE_GPIO_1HZ)
+              this.tickSource = TIMER_USING_GPIO_1HZ;
+            this.regs[TIMER >> 2] = data & ~(TIMER_RUN | TIMER_CLEAR | TIMER_USE);
             return;
         }
         if (offset < 256)
@@ -9659,6 +9690,7 @@ var require_powman_rp2350 = __commonJS({
         this.runStartNanos = s.f64(this.runStartNanos);
         this.running = s.bool(this.running);
         this.badPasswd = s.bool(this.badPasswd);
+        this.tickSource = s.u32(this.tickSource);
         s.u16array(this.setWords, 4);
         s.u32array(this.regs, REG_WORDS);
       }
@@ -17114,6 +17146,17 @@ var require_ppb_rp2350 = __commonJS({
       constructor(rp2350, name) {
         super(rp2350, name);
         this.coreState = [this.makeCoreState(0), this.makeCoreState(1)];
+      }
+      /**
+       * The cores' NVIC, SysTick and system control block as at power-on, as a watchdog's reset leaves
+       * them (it resets the cores, and these are theirs). The old SysTick timers stopped.
+       */
+      resetCoreStates() {
+        for (const k of [0, 1]) {
+          this.coreState[k].systickAlarm.enable = false;
+          this.coreState[k].systickTimer.enable = false;
+          this.coreState[k] = this.makeCoreState(k);
+        }
       }
       /** Retunes both cores' SysTick timers after a clk_sys change. */
       setSystickFrequency(frequency) {
@@ -30892,7 +30935,9 @@ var require_rp2350 = __commonJS({
         this.qspi[1].padValue = 86;
         this.qspi[1].setInputValue(true);
         this.watchdog.onWatchdogTrigger = () => {
+          var _a2;
           this.logger.warn("WATCHDOG", "Watchdog fired \u2014 resetting chip");
+          (_a2 = this.ppb) === null || _a2 === void 0 ? void 0 : _a2.resetCoreStates();
           this.reset();
           this.watchdog.reset();
         };
