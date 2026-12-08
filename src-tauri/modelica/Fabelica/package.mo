@@ -8344,5 +8344,5 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(experiment(StopTime = 5, Interval = 0.01), __fabelica(preview(title = "Power and speed", x = "Time in s", y = "P in W, Speed in %", curves = {"P: time, 1000*d.P", "Speed: time, d.Speed"})));
     end PWMDriver;
   end Previews;
-  annotation(version = "0.9.0", uses(Modelica(version = "4.1.0")));
+  annotation(version = "0.10.0", uses(Modelica(version = "4.1.0")));
 end Fabelica;

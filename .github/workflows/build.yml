@@ -90,6 +90,10 @@ jobs:
           printf '%s  %s\n' 6bfc5d110f293870f60150468dfeec8aec5323b57415a0b9a86e6c334e876e93 "$HOME/mpy.uf2" c49c7ed93eb7eeaaa78436b17bd4329e5d4ccbaebc1e79503ad75e0a29c4530e "$HOME/mpy-w.uf2" | sha256sum -c -
           echo "FABELICA_MPY_FIRMWARE=$HOME/mpy.uf2" >> "$GITHUB_ENV"
           echo "FABELICA_MPY_W_FIRMWARE=$HOME/mpy-w.uf2" >> "$GITHUB_ENV"
+          # (the MicroPython debugger's firmware, as the MCU block's "MicroPython debugger" takes it)
+          curl -fsSL -o "$HOME/mpy-dbg.uf2" https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension/releases/download/v0.3.0/micropython-rp2350-generic-v1.29.0-16-g201fc48cf9.uf2
+          echo "314ce1fee96eaba2b96416dadff781ee785240de7c157b8aa3db16a56f6a8cef  $HOME/mpy-dbg.uf2" | sha256sum -c -
+          echo "FABELICA_MPY_DEBUG_FIRMWARE=$HOME/mpy-dbg.uf2" >> "$GITHUB_ENV"
       # (the bundled emulator and the MCU blocks' downloads against their sources: mcu-check.yml)
       - name: Rust tests (netlister, ngspice FFI, MCP, git, the plants' runs)
         # (on Linux: the suite takes a Windows runner hours, and one test of a run that sticks asks
