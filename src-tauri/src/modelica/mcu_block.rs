@@ -65,6 +65,17 @@ pub struct McuSpec {
     /// (a board): what a run wrote there (the file system, a `main.py` copied onto it with mpremote)
     /// is there at the next. One with a program starts afresh, its program and modules copied on.
     pub flash: std::path::PathBuf,
+    /// `"firmware": "MicroPython debugger"`: GHI Electronics' build of MicroPython with its
+    /// source-level debugger ([`DEBUGGER`], downloaded), its debug channel the second USB serial
+    pub debugger: bool,
+}
+
+impl McuSpec {
+    /// Whether its chip serves its USB serial (where it may, [`McuStepper::start`]'s `keep`): a board's
+    /// (no program), one that names its port, a debugger's (its debug channel is the point of it).
+    pub fn serves(&self) -> bool {
+        self.port.is_some() || self.script.is_none() || self.debugger
+    }
 }
 
 /// The modules beside a MicroPython program, put on the chip's file system before it runs (as
@@ -173,9 +184,11 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     let script = text("program").or_else(|| text("main")).and_then(|f| Some(path.parent()?.join(f)));
     // ("MicroPython" or none: MicroPython's own build for the board; else a file beside it, a C
     // build's. None and no program, as a C block's file before: `<Class>.uf2` where it is there)
+    // ("MicroPython debugger": GHI's debugger build, downloaded, as MicroPython's own is)
+    let debugger = text("firmware").is_some_and(|f| f.eq_ignore_ascii_case("micropython debugger"));
     let firmware = match text("firmware") {
         None => Some(path.parent()?.join(format!("{class}.uf2"))).filter(|f| script.is_none() && f.is_file()),
-        Some(f) if f.eq_ignore_ascii_case("micropython") => None,
+        Some(f) if f.eq_ignore_ascii_case("micropython") || debugger => None,
         Some(f) => Some(path.parent()?.join(f)),
     };
     let network = match text("network") {
@@ -186,6 +199,9 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     };
     if network.is_some() && board != BOARDS[1] {
         errors.push(format!("{file}: a network needs the board {} (its WiFi)", BOARDS[1]));
+    }
+    if network.is_some() && debugger {
+        errors.push(format!("{file}: the MicroPython debugger has no WiFi: network none"));
     }
     let name = |p: &u32| format!("GP{p}");
     let flash = path.parent()?.join(format!("{class}.flash"));
@@ -198,6 +214,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             board, firmware, ins, outs, script, network, error: (!errors.is_empty()).then(|| errors.join("; ")), dir: path.parent()?.to_path_buf(),
             port: v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024),
             flash,
+            debugger,
         }),
     })
 }
@@ -215,7 +232,7 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
     let pins = |k: &str| raw.get(k).and_then(|a| a.as_array()).map_or(vec![], |a| a.iter().map(|p| p.as_str().map_or(p.to_string(), str::to_string)).collect::<Vec<_>>());
     Ok(serde_json::json!({
         "board": m.board,
-        "firmware": m.firmware.as_deref().map_or("MicroPython".to_string(), rel),
+        "firmware": if m.debugger { "MicroPython debugger".to_string() } else { m.firmware.as_deref().map_or("MicroPython".to_string(), rel) },
         "program": m.script.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
         // (as written, one out of range too: kept by a change of another key, its error said)
@@ -268,6 +285,7 @@ pub(super) fn check(inst: &str, m: &McuSpec) -> Result<(), String> {
 pub(super) fn firmware(inst: &str, m: &McuSpec, downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
     match &m.firmware {
         Some(f) => Ok(f.clone()),
+        None if m.debugger => debugger_firmware(downloading).map_err(|e| format!("MCU block {inst}: {e}")),
         None => micropython(m.board == BOARDS[1], downloading).map_err(|e| format!("MCU block {inst}: {e}")),
     }
 }
@@ -590,6 +608,102 @@ pub(super) fn micropython(w: bool, downloading: &dyn Fn()) -> Result<std::path::
     }
 }
 
+/// The MicroPython debugger: GHI Electronics' RP2350 build of MicroPython 1.29 with its source-level
+/// debugger (github.com/ghi-electronics/micropython-firmware-debugger, MIT), for the Pico 2 and the
+/// Pico 2 W (without its WiFi); and the VS Code extension that debugs with it, Fab21's fork of GHI's
+/// (rfc2217:// ports). Both from the fork's release, checked against their SHA-256.
+pub(super) const DEBUGGER: (&str, &str) = ("micropython-rp2350-generic-v1.29.0-16-g201fc48cf9.uf2", "314ce1fee96eaba2b96416dadff781ee785240de7c157b8aa3db16a56f6a8cef");
+pub(super) const DEBUGGER_VSIX: (&str, &str) = ("fab21.micropython-debugger-0.3.0.vsix", "56581f6fdb980ae082da99e326a0aca56255152663bc74031381f977ace1116b");
+pub(super) const DEBUGGER_RELEASE: &str = "https://github.com/Fab21-Hochschule-Dusseldorf/micropython-vsc-extension/releases/download/v0.3.0";
+
+/// The MicroPython debugger's firmware ([`DEBUGGER`]), downloaded into fabelica's data folder if it
+/// is not there yet.
+pub(super) fn debugger_firmware(downloading: &dyn Fn()) -> Result<std::path::PathBuf, String> {
+    let (file, sum) = DEBUGGER;
+    let ours = app_data().join("micropython").join(file);
+    fetched(&format!("{DEBUGGER_RELEASE}/{file}"), sum, &ours, downloading)
+        .map_err(|e| format!("the MicroPython debugger's download failed ({e}): put {file} (the fork's release, {DEBUGGER_RELEASE}) beside the .mcu.json and name it as its \"firmware\""))?;
+    match firmware_fault(&ours) {
+        Some(e) => Err(format!("{}: {e}", ours.display())),
+        None => Ok(ours),
+    }
+}
+
+/// VS Code's command line (`code`): on the PATH, else where its installers put it.
+fn vscode_cli() -> Option<std::path::PathBuf> {
+    let exe = if cfg!(windows) { "code.cmd" } else { "code" };
+    let path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let home = std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }).map(std::path::PathBuf::from).unwrap_or_default();
+    let known: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") {
+        vec!["/Applications/Visual Studio Code.app/Contents/Resources/app/bin".into(), home.join("Applications/Visual Studio Code.app/Contents/Resources/app/bin")]
+    } else if cfg!(windows) {
+        vec![home.join(r"Programs\Microsoft VS Code\bin"), r"C:\Program Files\Microsoft VS Code\bin".into()]
+    } else {
+        vec!["/usr/bin".into(), "/usr/share/code/bin".into(), "/snap/bin".into()]
+    };
+    path.into_iter().chain(known).map(|d| d.join(exe)).find(|p| p.is_file())
+}
+
+/// A workspace's `.vscode/settings.json` (`text`, None: none yet) with the debugger's two ports, the
+/// REPL at `port` and the debug channel at the next, its other settings kept; an error for one that
+/// is no plain JSON object (VS Code takes comments in it, this does not: not written over).
+pub(super) fn debugger_settings(text: Option<&str>, port: u16) -> Result<String, String> {
+    let mut v: serde_json::Map<String, serde_json::Value> = match text.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => serde_json::from_str(t).map_err(|e| format!("its settings.json is no plain JSON ({e})"))?,
+        None => serde_json::Map::new(),
+    };
+    v.insert("micropython-debugger.replPort".into(), format!("rfc2217://localhost:{port}").into());
+    v.insert("micropython-debugger.debugPort".into(), format!("rfc2217://localhost:{}", port + 1).into());
+    serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
+}
+
+/// VS Code made ready to debug the program of the block `.mcu.json` `path` names, its firmware the
+/// MicroPython debugger: the debugger's extension ([`DEBUGGER_VSIX`], downloaded) and MicroPico (its
+/// hints and completion) installed, the two ports in the folder's `.vscode/settings.json`. What was
+/// done, to be said; what is left to do by hand in it too.
+pub fn setup_vscode(path: &std::path::Path) -> Result<String, String> {
+    let b = read_mcu(path).ok_or_else(|| format!("{}: no MCU block", path.display()))?;
+    let m = b.mcu.ok_or("no MCU block")?;
+    if !m.debugger {
+        return Err(format!("{}: its firmware is not \"MicroPython debugger\"", b.class));
+    }
+    let port = m.port.unwrap_or(2217);
+    let mut done = vec![];
+    let code = vscode_cli().ok_or("VS Code's command `code` was not found: install VS Code (on macOS in Applications), or put `code` on the PATH (its command Shell Command: Install 'code' command in PATH)")?;
+    let run = |args: &[&std::ffi::OsStr]| -> Result<String, String> {
+        let o = crate::git::command(&code.to_string_lossy()).args(args).output().map_err(|e| format!("{}: {e}", code.display()))?;
+        let text = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+        if o.status.success() { Ok(text) } else { Err(text.trim().to_string()) }
+    };
+    let (file, sum) = DEBUGGER_VSIX;
+    let vsix = app_data().join("vscode").join(file);
+    fetched(&format!("{DEBUGGER_RELEASE}/{file}"), sum, &vsix, &|| ()).map_err(|e| format!("the debugger's extension: its download failed ({e})"))?;
+    let installed = run(&["--list-extensions".as_ref()]).unwrap_or_default().to_lowercase();
+    run(&["--install-extension".as_ref(), vsix.as_os_str(), "--force".as_ref()]).map_err(|e| format!("the debugger's extension was not installed: {e}"))?;
+    done.push(format!("the debugger installed in VS Code ({})", file.trim_end_matches(".vsix")));
+    if installed.lines().any(|l| l.trim() == "paulober.pico-w-go") {
+        done.push("MicroPico there already".into());
+    } else {
+        match run(&["--install-extension".as_ref(), "paulober.pico-w-go".as_ref()]) {
+            Ok(_) => done.push("MicroPico installed".into()),
+            Err(e) => done.push(format!("MicroPico not installed ({e}): install it in VS Code's Extensions")),
+        }
+    }
+    if installed.lines().any(|l| l.trim() == "ghielectronics.micropython-debugger") {
+        done.push("GHI's own debugger is installed too: uninstall it in VS Code's Extensions (both answer F5's MicroPython)".into());
+    }
+    let settings = m.dir.join(".vscode").join("settings.json");
+    match debugger_settings(std::fs::read_to_string(&settings).ok().as_deref(), port) {
+        Ok(text) => {
+            std::fs::create_dir_all(m.dir.join(".vscode")).and_then(|_| std::fs::write(&settings, text)).map_err(|e| format!("{}: {e}", settings.display()))?;
+            done.push(format!(".vscode/settings.json: the REPL at rfc2217://localhost:{port}, the debug channel at rfc2217://localhost:{}", port + 1));
+        }
+        Err(e) => done.push(format!(".vscode/settings.json not changed, {e}: add \"micropython-debugger.replPort\": \"rfc2217://localhost:{port}\" and \"micropython-debugger.debugPort\": \"rfc2217://localhost:{}\"", port + 1)),
+    }
+    done.push("in VS Code, open the folder and run MicroPico: Initialize MicroPico project once (its hints); then run the diagram in Real time, set a breakpoint, F5".into());
+    Ok(done.join("\n"))
+}
+
 /// `to`, downloaded from `url` if it is not there yet (`downloading` said first) and installed if
 /// its SHA-256 is `sum` (an archive: its `bin/node`). One download at a time: blocks of two
 /// windows' runs wait for the one.
@@ -718,7 +832,7 @@ impl McuStepper {
         // --inspect-brk would hold it before it answers)
         // (its USB serial as a terminal device too, where it serves it: macOS and Linux)
         #[cfg(unix)]
-        let (tty, tty_said) = match (keep && !(m.port.is_none() && m.script.is_some())).then(|| Tty::open(m.flash.file_stem().map_or("mcu".into(), |c| c.to_string_lossy().into_owned()).as_str())) {
+        let (tty, tty_said) = match (keep && m.serves()).then(|| Tty::open(m.flash.file_stem().map_or("mcu".into(), |c| c.to_string_lossy().into_owned()).as_str())) {
             Some(Ok(t)) => (Some(t), None),
             Some(Err(e)) => (None, Some(format!("its USB serial as no terminal device: {e}"))),
             None => (None, None),
@@ -741,7 +855,7 @@ impl McuStepper {
             // (its USB serial served on this port, RFC 2217; its flash kept in this file: fabelica#14)
             // (served where it is a board or names its port, its class's first chip only: a program's
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
-            .env("FABELICA_MCU_PORT", if !keep || (m.port.is_none() && m.script.is_some()) { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
+            .env("FABELICA_MCU_PORT", if !keep || !m.serves() { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())

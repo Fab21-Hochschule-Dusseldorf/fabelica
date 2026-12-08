@@ -1933,6 +1933,41 @@ fn mcu_downloads_are_the_published_ones() {
         mcu_block::fetched(&format!("https://micropython.org/resources/firmware/{file}"), sum, &fw, &|| ()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(mcu_block::firmware_fault(&fw), None, "{file}");
     }
+    // (the MicroPython debugger and its VS Code extension, from the fork's release)
+    for (file, sum) in [mcu_block::DEBUGGER, mcu_block::DEBUGGER_VSIX] {
+        let to = dir.join(file);
+        mcu_block::fetched(&format!("{}/{file}", mcu_block::DEBUGGER_RELEASE), sum, &to, &|| ()).unwrap_or_else(|e| panic!("{e}"));
+    }
+    assert_eq!(mcu_block::firmware_fault(&dir.join(mcu_block::DEBUGGER.0)), None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// "MicroPython debugger" (GHI's debugger build, downloaded): a firmware of its own, its USB serial
+/// served also with a program (its debug channel the point of it), no WiFi; the Properties panel
+/// shows it by name. Its VS Code settings: the two ports added, the folder's other settings kept,
+/// a settings.json with comments not written over.
+#[test]
+fn the_micropython_debugger_is_a_firmware_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mcu-debugger-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Dbg.mcu.json"), r#"{"firmware": "MicroPython debugger", "program": "main.py", "out": ["GP25"]}"#).unwrap();
+    std::fs::write(dir.join("main.py"), "pass\n").unwrap();
+    std::fs::write(dir.join("DbgW.mcu.json"), r#"{"board": "Pico 2 W", "firmware": "micropython Debugger", "network": "nat"}"#).unwrap();
+    std::fs::write(dir.join("Prog.mcu.json"), r#"{"program": "main.py"}"#).unwrap();
+    let blocks = spice_blocks(Some(&dir));
+    let mcu = |c: &str| blocks.iter().find(|b| b.class == c).and_then(|b| b.mcu.clone()).unwrap_or_else(|| panic!("{c}"));
+    let d = mcu("Dbg");
+    assert!(d.debugger && d.firmware.is_none() && d.error.is_none() && d.serves(), "{d:?}");
+    assert!(!mcu("Prog").serves() && !mcu("Prog").debugger);
+    assert!(mcu("DbgW").error.as_deref().is_some_and(|e| e.contains("the MicroPython debugger has no WiFi")));
+    assert_eq!(mcu_config(&dir.join("Dbg.mcu.json")).unwrap()["firmware"], "MicroPython debugger");
+    let fresh: serde_json::Value = serde_json::from_str(&mcu_block::debugger_settings(None, 2217).unwrap()).unwrap();
+    assert_eq!(fresh, serde_json::json!({"micropython-debugger.replPort": "rfc2217://localhost:2217", "micropython-debugger.debugPort": "rfc2217://localhost:2218"}));
+    let micropico = r#"{"python.analysis.extraPaths": ["~/.micropico-stubs/included"], "micropico.openOnStart": true, "micropython-debugger.debugPort": "rfc2217://localhost:9"}"#;
+    let kept: serde_json::Value = serde_json::from_str(&mcu_block::debugger_settings(Some(micropico), 3000).unwrap()).unwrap();
+    assert_eq!((kept["micropico.openOnStart"].clone(), kept["micropython-debugger.debugPort"].clone(), kept["micropython-debugger.replPort"].clone()), (serde_json::json!(true), serde_json::json!("rfc2217://localhost:3001"), serde_json::json!("rfc2217://localhost:3000")));
+    assert!(mcu_block::debugger_settings(Some("{\n  // mine\n  \"a\": 1\n}"), 2217).unwrap_err().contains("no plain JSON"));
     std::fs::remove_dir_all(dir).ok();
 }
 

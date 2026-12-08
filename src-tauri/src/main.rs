@@ -2780,6 +2780,14 @@ fn mcu_set_config(dir: String, class: String, config: serde_json::Value) -> Resu
     modelica::set_mcu_config(&mcu_file(&dir, &class)?, &config)
 }
 
+/// VS Code made ready to debug the block's program (its firmware the MicroPython debugger): the
+/// debugger's extension and MicroPico installed, the ports in the folder's settings; what was done.
+#[tauri::command]
+async fn mcu_setup_vscode(dir: String, class: String) -> Result<String, String> {
+    let path = mcu_file(&dir, &class)?;
+    tauri::async_runtime::spawn_blocking(move || modelica::setup_vscode(&path)).await.map_err(|e| e.to_string())?
+}
+
 /// `<class>.mcu.json` in `dir`, the class a name Modelica takes (not a path elsewhere).
 fn mcu_file(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
     if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
@@ -3343,6 +3351,17 @@ fn main() {
         }
         return;
     }
+    // VS Code made ready to debug an MCU block's program (`fabelica --mcu-vscode Block.mcu.json`)
+    if let Some(k) = std::env::args().position(|a| a == "--mcu-vscode") {
+        match std::env::args().nth(k + 1).ok_or("usage: fabelica --mcu-vscode <Class>.mcu.json".to_string()).and_then(|f| modelica::setup_vscode(std::path::Path::new(&f))) {
+            Ok(done) => println!("{done}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(k) = std::env::args().position(|a| a == "--lib-install") {
         // a library of GitHub's installed for `--lib github:owner/repo@version` and the app's projects
         let got = tauri::async_runtime::block_on(async {
@@ -3378,7 +3397,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_setup_vscode,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

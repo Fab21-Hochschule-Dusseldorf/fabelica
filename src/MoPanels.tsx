@@ -591,6 +591,7 @@ function McuSettings({ cls }: { cls: string }) {
   };
   const pins = (v: string) => v.split(/[\s,;]+/).filter(Boolean).map((p) => p.toUpperCase());
   const micro = cfg.firmware.toLowerCase() === "micropython";
+  const debug = cfg.firmware.toLowerCase() === "micropython debugger";
   const browse = (label: string, onPick: () => void) => (
     <button type="button" aria-label={label} title={label} onClick={onPick} className="h-6 shrink-0 rounded-control border border-border-control px-1.5 text-2xs text-text hover:bg-surface-hover">…</button>
   );
@@ -603,18 +604,28 @@ function McuSettings({ cls }: { cls: string }) {
           {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       </Row>
-      <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; a file: a C build (.uf2, .hex) beside the diagram, or a MicroPython of your own">
+      <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; with debugger: GHI's build with its source-level debugger for VS Code (breakpoints, stepping), its debug channel at the USB port + 1; a file: a C build (.uf2, .hex) beside the diagram, or a MicroPython of your own">
         <span className="flex items-center gap-1">
-          <select aria-label="Firmware" value={micro ? "micropython" : "file"} className={INPUT} onChange={(e) => {
+          <select aria-label="Firmware" value={debug ? "debugger" : micro ? "micropython" : "file"} className={INPUT} onChange={(e) => {
             if (e.target.value === "micropython") return save({ firmware: "MicroPython" });
+            if (e.target.value === "debugger") return save({ firmware: "MicroPython debugger", network: "none" });
             void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f }));
           }}>
             <option value="micropython">MicroPython 1.29</option>
-            <option value="file">{micro ? "A firmware file…" : cfg.firmware}</option>
+            <option value="debugger">MicroPython 1.29 with debugger (VS Code)</option>
+            <option value="file">{micro || debug ? "A firmware file…" : cfg.firmware}</option>
           </select>
-          {!micro && browse("Another firmware file", () => void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f })))}
+          {!micro && !debug && browse("Another firmware file", () => void pick("Firmware", ["uf2", "hex"]).then((f) => f && save({ firmware: f })))}
         </span>
       </Row>
+      {debug && (
+        <Row label="VS Code" hint="installs the debugger's extension (Fab21's) and MicroPico in VS Code, and writes the two ports into the folder's .vscode/settings.json; then in VS Code: MicroPico: Initialize MicroPico project once, run in Real time, a breakpoint, F5">
+          <button type="button" className="h-6 rounded-control border border-border-control px-2 text-2xs text-text hover:bg-surface-hover" onClick={() => {
+            setErr("setting up VS Code…");
+            void invoke<string>("mcu_setup_vscode", { dir, class: cls }).then((done) => (setErr(""), void message(done, { title: "VS Code set up for debugging" })), (e) => setErr(String(e)));
+          }}>Set up VS Code for debugging</button>
+        </Row>
+      )}
       <Row label="Program" hint="with MicroPython, the program it runs (the other .py files of its folder go onto the chip too); saved during a run, the chip restarts with it. A C build: none">
         <span className="flex items-center gap-1">
           <Field label="Program" value={cfg.program} placeholder="none: the REPL" onDone={(v) => save({ program: v.trim() })} />
@@ -627,7 +638,7 @@ function McuSettings({ cls }: { cls: string }) {
           <option value="nat">NAT to this computer</option>
         </select>
       </Row>
-      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: pyserial-miniterm --raw rfc2217://localhost:2217 for the REPL, mpremote connect rfc2217://localhost:2217 run or cp (none: a board's at 2217 or the next free one, in the log; a program's not served)">
+      <Row label="USB port" hint="the TCP port its USB serial is served at while a run goes, RFC 2217: pyserial-miniterm --raw rfc2217://localhost:2217 for the REPL, mpremote connect rfc2217://localhost:2217 run or cp (none: a board's and a debugger's at 2217 or the next free one, in the log; a program's not served). A debugger's debug channel at the next port">
         <Field label="USB port" value={cfg.port == null ? "" : String(cfg.port)} placeholder="2217, or the next free" onDone={(v) => save({ port: v.trim() === "" ? null : /^\d+$/.test(v.trim()) ? Number(v.trim()) : v.trim() })} />
       </Row>
       <Row label="Input pins" hint="its pins the model sets, GP0 to GP29: GP26 to GP28 ADC, the others digital">
