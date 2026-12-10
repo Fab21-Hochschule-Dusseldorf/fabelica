@@ -5821,6 +5821,8 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 
 `Fabelica.Electronics.GPIOPin`: Pin of an MCU block as its circuit sees it, its pad as its program sets it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high); its pull resistor to VDD or ground (Pin.PULL_UP, Pin.PULL_DOWN); while the program drives it (Pin.OUT, an open drain's 0) its push-pull stage, behind the output resistance of its drive strength (2, 4, 8, 12 mA: 100, 50, 25, 17 Ohm); its clamp diodes; on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). At an MCU block's input pin the pad is the chip's, no wire needed; elsewhere Pull says the pull, and it drives nothing. A circuit of Modelica.Electrical.Analog's parts at it: a button, a LED without a resistor, a line two pins share.
 
+See the examples [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull), [Two outputs on one line: open drain](../examples/microcontrollers.md#picoopendrain).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -5856,7 +5858,7 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 
 `Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: a GPIOPin by its earlier name, the same pad (its pull as the program sets it, its output while the program drives it).
 
-See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc).
 
 <a id="fabelica-electronics-bouncingswitch"></a>
 
@@ -6276,7 +6278,7 @@ Preview (`Fabelica.Previews.Relay`): The coil on from 1 to 3 s with a gap of 3 m
 
 ### Servo
 
-`Fabelica.Electronics.Servo`: Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position).
+`Fabelica.Electronics.Servo`: Hobby servo (pulses of 1 to 2 ms, some 50 a second) at a pin: each pulse's width, PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). At an MCU block's output pin it takes the width of each pulse the chip sends, to the nanosecond whatever the model's Interval and the pulses' period (a PWM's, pulses a program makes itself); without pulses for 30 ms it stays where it is. Elsewhere the width is the pin's mean voltage over the last Period, its PWM's period (a moving mean: right as long as the PWM's period is Period). Position: Angle in % of Range (to a valve's or a flap's Position).
 
 See example [Room temperature: a servo on the radiator's valve](../examples/microcontrollers.md#picoroomtemperature).
 
@@ -6306,7 +6308,8 @@ Preview (`Fabelica.Previews.Servo`): Its PWM's pulses (as the pin's mean over th
 
 | Variable | Type | Unit | Description |
 |---|---|---|---|
-| `Pulse` | Real | s | The pulse width, from the pin's mean over the last Period |
+| `ChipPulse` | Real |  | Width of the last pulse its chip sent, in s, where it ended within 30 ms, else 0 (a run gives it where Pin is an MCU block's output pin); -1 elsewhere: the pin's mean |
+| `Pulse` | Real | s | The pulse width: the chip's last, else from the pin's mean over the last Period |
 | `Target` | Real | deg | The angle its pulses ask for |
 
 <a id="fabelica-electronics-pwmdriver"></a>

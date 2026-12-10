@@ -54,7 +54,7 @@ Open one, and its program comes with it into fabelica's own examples folder (on 
 
 **What it shows.** A servo's PWM (1 to 2 ms in 20 ms) as a drive, an NTC's steep curve worked out by the Beta formula, an industrial 4-20 mA signal read by a microcontroller, and a feedforward of a disturbance.
 
-**Try it.** In **Real time** at a pace of 50 or so, step `TOutside` to −10 °C: the feedforward opens the valve before the room has cooled. Set `KFF` to 0 in `room/main.py` and save: the room now sags first.
+**Try it.** In **Real time** at a pace of 50 or so, step `TOutside` to −10 °C: the feedforward opens the valve before the room has cooled. Set `KFF` to 0 in `room/main.py` and save: the room now sags first. The servo takes each pulse's width, not the PWM's period: give `room/main.py` a PWM of 100 Hz with its pulse in nanoseconds (`freq=100`, `servo.duty_ns(int(pulse * 1e9))`), and the room runs as before.
 
 **What you should see.** From 15 °C the room reaches 20 °C after 41 minutes, overshoots to 21.0 °C at one hour, swings back to 19.4 °C and is at 20.2 °C after two hours, still settling, the valve half open.
 

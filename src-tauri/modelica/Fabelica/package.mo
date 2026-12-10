@@ -7730,7 +7730,7 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {124, 58, 237}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {-20, -30}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Coil then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-60, -30}, {-20, 30}}, color = {63, 63, 70}), Line(points = {{10, -20}, {10, -10}}, color = {63, 63, 70}), Line(points = {{50, -20}, {50, -10}}, color = {63, 63, 70}), Line(points = {{10, -10}, {50, -10}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(false, Closed)), Line(points = {{10, -10}, {46, 14}}, color = {63, 63, 70}, thickness = 0.5, visible = DynamicSelect(true, not Closed)), Text(extent = {{-10, 50}, {32.6, 26}}, textString = DynamicSelect("", String(P, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{35.4, 50}, {78, 26}}, textString = DynamicSelect("", "kW"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Relay;
 
-    model Servo "Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position)"
+    model Servo "Hobby servo (pulses of 1 to 2 ms, some 50 a second) at a pin: each pulse's width, PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). At an MCU block's output pin it takes the width of each pulse the chip sends, to the nanosecond whatever the model's Interval and the pulses' period (a PWM's, pulses a program makes itself); without pulses for 30 ms it stays where it is. Elsewhere the width is the pin's mean voltage over the last Period, its PWM's period (a moving mean: right as long as the PWM's period is Period). Position: Angle in % of Range (to a valve's or a flap's Position)"
       parameter Real Period(unit = "s") = 0.02 "Period of its PWM (50 Hz: 20 ms)";
       parameter Real PulseMin(unit = "s") = 0.001 "Pulse width for 0 degrees";
       parameter Real PulseMax(unit = "s") = 0.002 "Pulse width for Range degrees";
@@ -7741,7 +7741,8 @@ of the modeller. Increase nPorts to add an additional port.
       Interfaces.RealInput Pin(unit = "V", start = 0) "The microcontroller's pin, in V: its mean voltage over a model step (an MCU block's GPn)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.RealOutput Angle(unit = "deg", start = AngleStart) "Its angle in degrees" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
       Interfaces.RealOutput Position(unit = "%") "Its angle in % of Range (to a valve's or a flap's Position)" annotation(Placement(transformation(extent = {{100, -50}, {120, -30}})));
-      Real Pulse(unit = "s") "The pulse width, from the pin's mean over the last Period";
+      Real ChipPulse = -1 "Width of the last pulse its chip sent, in s, where it ended within 30 ms, else 0 (a run gives it where Pin is an MCU block's output pin); -1 elsewhere: the pin's mean";
+      Real Pulse(unit = "s") "The pulse width: the chip's last, else from the pin's mean over the last Period";
       Real Target(unit = "deg") "The angle its pulses ask for";
     protected
       Real integral(start = 0) "The pin's voltage, integrated (V.s)";
@@ -7751,11 +7752,11 @@ of the modeller. Increase nPorts to add an additional port.
       der(integral) = Pin;
       past.u = integral;
       assert(VDD > 0, "Servo: VDD is to be above 0");
-      // (the pin's mean over the last Period times Period, over VDD: the pulse width; before a
-      // first Period has passed, the mean is not yet one: it stays at AngleStart)
-      Pulse = noEvent(max(integral - past.y, 0))/VDD;
+      // (the chip's last pulse, fabelica#27; else the pin's mean over the last Period times Period,
+      // over VDD: before a first Period has passed, the mean is not yet one: it stays at AngleStart)
+      Pulse = if ChipPulse > -0.5 then ChipPulse else noEvent(max(integral - past.y, 0))/VDD;
       Target = Range*noEvent(min(max((Pulse - PulseMin)/(PulseMax - PulseMin), 0), 1));
-      der(Angle) = noEvent(if time < past.delayTime or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
+      der(Angle) = noEvent(if (ChipPulse < -0.5 and time < past.delayTime) or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
       Position = 100*Angle/Range;
       annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 40}, {80, 40}}, color = {37, 99, 235}), Line(points = {{100, -40}, {80, -40}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 20}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-10, 10}, {10, -10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{0, 0}, {40, 40}}, color = {63, 63, 70}, thickness = 0.8), Text(extent = {{-75, -34}, {-1.4, -58}}, textString = DynamicSelect("", String(Angle, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -34}, {75, -58}}, textString = DynamicSelect("", "°"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Servo;

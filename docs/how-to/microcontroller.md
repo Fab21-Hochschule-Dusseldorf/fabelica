@@ -46,7 +46,7 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 | `out` | the output pins: the block's outputs, in volts |
 
 - An **input** on an ADC pin (`GP26` to `GP29`) is converted, 0 to 3.3 V over 12 bits; on any other pin it is a logic level, high above 1.65 V. It holds over the model's step.
-- An **output** is its pin's mean voltage over the step: a PWM's duty cycle times 3.3 V, a pin switched high and low its share of the time high.
+- An **output** is its pin's mean voltage over the step: a PWM's duty cycle times 3.3 V, a pin switched high and low its share of the time high. A `Servo` at an output pin takes each pulse's width instead, to the nanosecond whatever the step: a PWM of any period, or pulses the program makes itself with `time.sleep_us`.
 
 The program reads and writes the pins as it would on the board:
 

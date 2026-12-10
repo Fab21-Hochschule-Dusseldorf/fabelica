@@ -5521,11 +5521,11 @@ SERVO_EQ = '''      assert(Period > 0 and PulseMax > PulseMin and Range > 0 and 
       der(integral) = Pin;
       past.u = integral;
       assert(VDD > 0, "Servo: VDD is to be above 0");
-      // (the pin's mean over the last Period times Period, over VDD: the pulse width; before a
-      // first Period has passed, the mean is not yet one: it stays at AngleStart)
-      Pulse = noEvent(max(integral - past.y, 0))/VDD;
+      // (the chip's last pulse, fabelica#27; else the pin's mean over the last Period times Period,
+      // over VDD: before a first Period has passed, the mean is not yet one: it stays at AngleStart)
+      Pulse = if ChipPulse > -0.5 then ChipPulse else noEvent(max(integral - past.y, 0))/VDD;
       Target = Range*noEvent(min(max((Pulse - PulseMin)/(PulseMax - PulseMin), 0), 1));
-      der(Angle) = noEvent(if time < past.delayTime or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
+      der(Angle) = noEvent(if (ChipPulse < -0.5 and time < past.delayTime) or Pulse < 0.9*PulseMin then 0 else max(-Speed, min(Speed, (Target - Angle)/0.01)));
       Position = 100*Angle/Range;
 '''
 parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'s, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop\'s shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin\'s mean voltage over a model step taken as the duty of a 3.3 V push-pull source"', [
@@ -5658,11 +5658,12 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
                   vis(line([(10, -10), (46, 14)], thick="0.5"), "visible = DynamicSelect(true, not Closed)"),
                   live("{{-10, 50}, {78, 26}}", 'String(P, format = ".2f") + " kW"')),
           protected='      Automation.Logic.OnDelay pullIn(T = PullInTime) "The contact\'s pull-in";\n      Automation.Logic.OffDelay release(T = ReleaseTime) "Its release";\n'),
-    block("Servo", "Hobby servo (50 Hz, pulses of 1 to 2 ms) at a PWM pin: the pulse width from the pin's mean voltage over the last Period, its PWM's period (a moving mean: right whatever the model's Interval, as long as the PWM's period is Period), PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). Without pulses (the pin low) it stays where it is (a few degrees on: as the pulses stop, the mean over the period falls through the widths below the last). Position: Angle in % of Range (to a valve's or a flap's Position)",
+    block("Servo", "Hobby servo (pulses of 1 to 2 ms, some 50 a second) at a pin: each pulse's width, PulseMin to PulseMax for 0 to Range degrees; Angle goes there at most Speed degrees a second (a micro servo: 60 degrees in 0.1 s). At an MCU block's output pin it takes the width of each pulse the chip sends, to the nanosecond whatever the model's Interval and the pulses' period (a PWM's, pulses a program makes itself); without pulses for 30 ms it stays where it is. Elsewhere the width is the pin's mean voltage over the last Period, its PWM's period (a moving mean: right as long as the PWM's period is Period). Position: Angle in % of Range (to a valve's or a flap's Position)",
           par("Real", "Period", "0.02", "s", "Period of its PWM (50 Hz: 20 ms)") + par("Real", "PulseMin", "0.001", "s", "Pulse width for 0 degrees") + par("Real", "PulseMax", "0.002", "s", "Pulse width for Range degrees")
           + par("Real", "Range", "180.0", "deg", "Its range of travel") + par("Real", "Speed", "600.0", "deg/s", "Its speed (60 degrees in 0.1 s: 600 deg/s)") + par("Real", "AngleStart", "0.0", "deg", "Its angle at the start") + VDD_PAR
           + PIN_IN + '      Interfaces.RealOutput Angle(unit = "deg", start = AngleStart) "Its angle in degrees" annotation(Placement(transformation(extent = %s)));\n' % pin_r(40) + rout("Position", pin_r(-40), "%", "Its angle in % of Range (to a valve's or a flap's Position)")
-          + '      Real Pulse(unit = "s") "The pulse width, from the pin\'s mean over the last Period";\n'
+          + '      Real ChipPulse = -1 "Width of the last pulse its chip sent, in s, where it ended within 30 ms, else 0 (a run gives it where Pin is an MCU block\'s output pin); -1 elsewhere: the pin\'s mean";\n'
+          + '      Real Pulse(unit = "s") "The pulse width: the chip\'s last, else from the pin\'s mean over the last Period";\n'
           + '      Real Target(unit = "deg") "The angle its pulses ask for";\n',
           SERVO_EQ,
           chip_ic(rect("{{-60, 20}, {20, -30}}", fill=STEEL), ell("{{-10, 10}, {10, -10}}"), line([(0, 0), (40, 40)], thick="0.8"),

@@ -2823,6 +2823,31 @@ fn a_block_records_its_pins_and_an_output_s_own_edges_interrupt() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A servo at an MCU block's output pin takes each pulse's width the chip sends, to the nanosecond
+/// whatever the model's step (fabelica#27): a PWM of 100 Hz with 1.5 ms is 90 degrees (the mean
+/// over 20 ms would say 3 ms), single pulses of 1 ms a program makes itself 0 degrees, and without
+/// pulses it stays. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_servo_takes_each_pulse_the_chip_sends() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_servo_takes_each_pulse_the_chip_sends: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-servo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("servo.py"), "from machine import Pin, PWM\nimport time\npwm = PWM(Pin(16), freq=100, duty_ns=1500000)\nwhile time.ticks_ms() < 350:\n    time.sleep_ms(1)\npwm.deinit()\np = Pin(16, Pin.OUT, value=0)\nwhile time.ticks_ms() < 650:\n    p.value(1)\n    time.sleep_us(1000)\n    p.value(0)\n    time.sleep_ms(24)\nprint('pulses ended')\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "servo.py", "out": ["GP16"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model ServoPulses\n  Py c {pl};\n  Fabelica.Electronics.Servo servo(AngleStart = 45) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(c.GP16, servo.Pin);\n  connect(servo.Angle, Y);\n  annotation(experiment(StopTime = 0.95, Interval = 1e-3));\nend ServoPulses;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|x| x == "c: pulses ended"), "{log:?}");
+    let (t, y) = trace("Y", id, None).unwrap().unwrap();
+    let at = |x: f64| y[t.iter().position(|v| *v >= x - 1e-9).unwrap()];
+    let (a, b, c) = (at(0.34), at(0.64), at(0.94));
+    assert!((a - 90.0).abs() < 2.0 && b.abs() < 3.0 && c.abs() < 3.0, "{a} {b} {c}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

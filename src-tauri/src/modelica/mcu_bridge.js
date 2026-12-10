@@ -3,13 +3,16 @@
 // pins: GPIO numbers, comma-separated, "-" for none. It answers "ready", then each line
 //   step <t_ns> <v_in...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
-// its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
-// pins' mean voltages over the step, then for each in pin its pad as the program has set it, four
-// numbers (fabelica#28, the part at the pin takes them): its pull resistor (0 none, 1 up, 2 down; 4
-// more where an A2 chip's erratum E9 holds the pin), the share of the step the chip drove it high,
-// the share it drove it low (an output, an open drain's low), and its drive strength (0 to 3: 2, 4,
-// 8, 12 mA). A pin nothing in the model is at reads its own pull, as on the board: floating, the
-// mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
+// its voltage converted; any other's a logic level, above VDD/2 high), and answers:
+// - each out pin's mean voltage over the step;
+// - for each in pin its pad as the program has set it, four numbers (fabelica#28, the part at the
+//   pin takes them): its pull resistor (0 none, 1 up, 2 down; 4 more where an A2 chip's erratum E9
+//   holds the pin), the share of the step the chip drove it high, the share it drove it low (an
+//   output, an open drain's low), and its drive strength (0 to 3: 2, 4, 8, 12 mA);
+// - for each out pin the width of its last pulse in s, where it ended within the last 30 ms, else 0
+//   (fabelica#27, a servo takes it).
+// A pin nothing in the model is at reads its own pull, as on the board: floating, the mains, 50 Hz.
+// UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
 // prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
@@ -509,15 +512,22 @@ for (const p of loose) {
   let pad = g.padValue;
   Object.defineProperty(g, 'padValue', { get: () => pad, set: (v) => ((pad = v), loosen(p)), configurable: true });
 }
-// each out pin: its level, since when, and its time high in the step so far (ns)
+// each out pin: its level, since when, and its time high in the step so far (ns); and its pulses
+// (fabelica#27): when it last rose, when its last pulse ended and how long it was, to the
+// nanosecond whatever the model's step (a servo takes each pulse's width)
 const level = outs.map((p) => (mcu.gpio[p].value === 1 ? 1 : 0));
 const since = outs.map(() => 0);
 const high = outs.map(() => 0);
+const rose = outs.map(() => null);
+const pulse = outs.map(() => ({ width: 0, ended: -Infinity }));
 outs.forEach((p, k) =>
   mcu.gpio[p].addListener((s) => {
     const now = mcu.clock.nanos;
     if (level[k]) high[k] += now - since[k];
+    const was = level[k];
     level[k] = s === 1 ? 1 : 0;
+    if (!was && level[k]) rose[k] = now;
+    if (was && !level[k] && rose[k] !== null) pulse[k] = { width: now - rose[k], ended: now };
     since[k] = now;
   })
 );
@@ -723,5 +733,6 @@ async function step(line) {
     const share = (t, st) => (span > 0 ? t / span : drive_in[k] === st ? 1 : 0);
     return [pullOf(g, level_in[k]) + (held_in[k] ? 4 : 0), share(high_in[k], 1), share(low_in[k], 0), g.driveStrength];
   });
-  process.stdout.write(v.concat(pads).join(' ') + '\n');
+  const pulses = outs.map((_, k) => (now - pulse[k].ended <= 30e6 ? pulse[k].width / 1e9 : 0));
+  process.stdout.write(v.concat(pads, pulses).join(' ') + '\n');
 }
