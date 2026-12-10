@@ -5406,20 +5406,29 @@ GPIO_IN_EQ = """      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOInput:
       // no pull of its own holds it, and the clamp diodes to VDD and ground; one equation whatever
       // the pull, so that Pull is no structural choice)
       p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9 + (1 - up)*(1 - down)*(Pin - Mains)*YHum
-        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10;
+        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10 - e9*Leak;
       p.i + n.i = 0;
 """
+# (an RP2350 A2's erratum E9, fabelica#28: with its input buffer on, a pin leaks up to 120 uA towards
+# 2.2 V once it was above about 1 V, which holds it there, at 2.16 V against its pull-down as measured
+# on a board; one that never was stays low; an outside pull-down of 8.2 kOhm or less takes it below
+# 1 V, where the chip reads 0. Whether it holds is the chip's bridge's to say, from the pin's voltage
+# at each step (ChipPull 4 more): the leak's two solutions as one equation, or a latch on a relation
+# of the pin's, left a solver's step from 3.3 V at the low one, or a floating pin's crossing unseen)
+E9_PROT = '      Real Leak(unit = "A") = noEvent(min(120e-6, max(0, 2.2 - Pin)/1e3)) "The A2 stepping\'s leakage (erratum E9)";\n'
 # (the pull of a pin at an MCU block's input, fabelica#28: what its program sets, Pin.PULL_UP, given by
 # a run to the part at that pin; and the mains a floating pin picks up, as a wire or a hand couples it in)
-CHIP_PULL = '      Real ChipPull = -1 "The pull resistor the chip\'s program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block\'s input pin); -1 elsewhere";\n'
+CHIP_PULL = '      Real ChipPull = -1 "The pull resistor the chip\'s program sets on its pin: 0 none, 1 up, 2 down, 4 more where an RP2350 A2\'s erratum E9 is on it (a run gives it where Pin is an MCU block\'s input pin); -1 elsewhere";\n'
 HUM_PARS = (par("Real", "CHum", "1e-12", "F", "Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none")
             + par("Real", "FMains", "50", "Hz", "Frequency of the mains (230 V)"))
 # (the mains through CHum as a resistance of its impedance at FMains: the amplitude right, the phase not)
 HUM_PROT = '      Real Mains(unit = "V") = 230*sqrt(2)*sin(2*Modelica.Constants.pi*FMains*time);\n      final parameter Real YHum(unit = "S") = 2*Modelica.Constants.pi*FMains*CHum;\n'
 def chip_pull(up, down):
-    """A pin's pull, up and down (1 or 0): the chip's where a run gives it, else `up` and `down`."""
-    return ('      Real up = if ChipPull < -0.5 then (%s) else if ChipPull > 0.5 and ChipPull < 1.5 then 1 else 0;\n' % up
-            + '      Real down = if ChipPull < -0.5 then (%s) else if ChipPull > 1.5 then 1 else 0;\n' % down)
+    """A pin's pull, up and down (1 or 0): the chip's where a run gives it, else `up` and `down`; e9 1
+    where the chip's erratum E9 is on the pin."""
+    return ('      Real e9 = if ChipPull > 3.5 then 1 else 0;\n'
+            + '      Real up = if ChipPull < -0.5 then (%s) else if abs(ChipPull - 4*e9 - 1) < 0.5 then 1 else 0;\n' % up
+            + '      Real down = if ChipPull < -0.5 then (%s) else if ChipPull - 4*e9 > 1.5 then 1 else 0;\n' % down)
 SENSOR3_EQ = """      assert(Ron > 0 and RSupply > 0 and GOff >= 0, "Sensor3Wire: Ron and RSupply above 0, GOff 0 or more");
       // (the output transistor's voltage and current: PNP from Plus to Out, NPN from Out to Minus)
       vT = pnp*(Plus.v - Out.v) + npn*(Out.v - Minus.v);
@@ -5520,12 +5529,13 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           GPIO_OUT_EQ,
           chip_ic(rect("{{-40, 30}, {0, -30}}"), line([(0, 0), (100, 0)]), resistor(20, 8, 60, -8), live("{{-75, -10}, {75, -32}}", 'String(V, format = ".2f") + " V"'), live("{{-75, -34}, {75, -56}}", 'String(I, format = ".1f") + " mA"')),
           protected="      Modelica.Electrical.Analog.Sources.SignalVoltage source;\n      Modelica.Electrical.Analog.Basic.Resistor r(R = R);\n"),
-    block("GPIOInput", "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage",
+    block("GPIOInput", "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN), and on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage",
           par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull)") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR + HUM_PARS + CHIP_PULL
+          + '      Boolean Held = ChipPull > 3.5 "Its pin held at about 2.2 V by an RP2350 A2\'s leakage (erratum E9): once it was high, with the block\'s stepping A2";\n'
           + epin("p", pin_l(0), "The pin, from its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True) + PIN_OUT,
           GPIO_IN_EQ,
           chip_ic(rect("{{0, 30}, {40, -30}}"), line([(-100, 0), (0, 0)]), live("{{-75, -10}, {75, -32}}", 'if Pin > VDD/2 then "high" else "low"'), volts("{{-75, -34}, {75, -56}}")),
-          protected=chip_pull("if Pull == PullResistor.Up then 1 else 0", "if Pull == PullResistor.Down then 1 else 0") + HUM_PROT),
+          protected=chip_pull("if Pull == PullResistor.Up then 1 else 0", "if Pull == PullResistor.Down then 1 else 0") + HUM_PROT + E9_PROT),
     block("BouncingSwitch", "Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq)",
           par("Integer", "Bounces", "3", "", "Bounces after each change (0: a clean contact)") + par("Real", "BounceTime", "2e-3", "s", "Time its bouncing lasts after a change, a push button's some 1 to 5 ms")
           + par("Real", "Ron", "0.05", "Ohm", "Its resistance closed") + par("Real", "Goff", "1e-9", "S", "Its conductance open")

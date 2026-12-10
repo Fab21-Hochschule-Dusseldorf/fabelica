@@ -127,10 +127,10 @@ So the diode protects the output, and the valve closes later.
 **The plant.** Four push buttons on a Pico 2, all pressed together from 0.4 to 0.6 s, again at 1.4 s and at 2.4 s:
 - **GP10** to ground, with the pin's own pull-up (`Pin.PULL_UP`): released 1, pressed 0.
 - **GP11** the same, but the program forgot `Pin.PULL_UP`. Released, the pin floats.
-- **GP12** to 3.3 V (`PushButton`, `PullUp = false`), with the pin's own pull-down (`Pin.PULL_DOWN`): released 0, pressed 1.
+- **GP12** to 3.3 V, with the pin's own pull-down (`Pin.PULL_DOWN`): released 0, pressed 1.
 - **GP13** to ground, with a 10 kΩ pull-up on the board and none in the program.
 
-The buttons at GP10, GP11 and GP13 are electrical parts (`BouncingSwitch` without bounces, `GPIOInput`), the one at GP12 a signal (`PushButton`). An interrupt on each pin counts its presses.
+Each button is an electrical part (`BouncingSwitch` without bounces) in front of its pin (`GPIOInput`). An interrupt on each pin counts its presses.
 
 **What it shows.** The parts at the pins take the pull resistor the program sets, as the chip's own resistors do. No wire is needed for it, and their `Pull` or `PullUp` does not count there.
 - A floating pin picks up the mains through about 1 pF and reads it. GP11 goes up and down 50 times a second, and its interrupt counts 40 presses a second that nobody made: all of them but while the button holds the pin at 0 V.
@@ -139,6 +139,8 @@ The buttons at GP10, GP11 and GP13 are electrical parts (`BouncingSwitch` withou
 
 **Try it.** Run it in **Simulate** and plot `gp11.Pin`: between the presses the mains, clipped by the pin's clamp diodes at −0.3 V and 3.6 V. In `pull/main.py`, give GP11 its `Pin.PULL_UP`: it counts one press a second like the others. Set gp11's `CHum` to 0: the floating pin stays at 0 V, as if its button were pressed all the time.
 
-**What you should see.** The Log says *GP10 1, GP11 40, GP12 1, GP13 1 presses counted*, then *GP10 2, GP11 80, GP12 2, GP13 2 presses counted*.
+Then select the Pico and set its **Stepping** to *A2*, the chip of the first Pico 2s, with the erratum E9 ([Pull resistors](../how-to/microcontroller.md#pull-resistors)). GP12 counts its first press and no more: released, the pin stays at 2.16 V against its pull-down (`gp12.Pin`, `gp12.Held`). GP11 stays at 2.2 V too, and counts only the presses: the leak hides the forgotten pull-up. Put 8.2 kΩ from GP12 to ground: it counts again.
+
+**What you should see.** The Log says *GP10 1, GP11 40, GP12 1, GP13 1 presses counted*, then *GP10 2, GP11 80, GP12 2, GP13 2 presses counted*. With the stepping A2: *GP10 2, GP11 2, GP12 1, GP13 2 presses counted* at the second line.
 
 [Download PicoPull.mo](PicoPull.mo){ download="PicoPull.mo" }, its [PullPico.mcu.json](PullPico.mcu.json){ download="PullPico.mcu.json" } and its program [pull/main.py](pull/main.py){ download="main.py" }: the program in a folder `pull` beside the other two.

@@ -535,7 +535,7 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
 const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
 
 /** An MCU block's settings (its class's `.mcu.json`): */
-type McuConfig = { board: string; firmware: string; program: string; network: string; port: number | string | null; in: string[]; out: string[]; error: string | null };
+type McuConfig = { board: string; stepping: string; firmware: string; program: string; network: string; port: number | string | null; in: string[]; out: string[]; error: string | null };
 const BOARDS = ["Pico 2", "Pico 2 W"];
 /** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
 let mcuWrites: Promise<unknown> = Promise.resolve();
@@ -602,6 +602,12 @@ function McuSettings({ cls }: { cls: string }) {
       <Row label="Board" hint="an RP2350 (its Arm cores); the Pico 2 W has the WiFi">
         <select aria-label="Board" value={cfg.board} className={INPUT} onChange={(e) => save({ board: e.target.value, ...(e.target.value !== BOARDS[1] && { network: "none" }) })}>
           {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+      </Row>
+      <Row label="Stepping" hint="the RP2350's: A4, made since 2025; A2, the first Pico 2s, with the erratum E9 (once high, an input pin with its pull-down stays at 2.2 V and reads 1)">
+        <select aria-label="Stepping" value={cfg.stepping} className={INPUT} onChange={(e) => save({ stepping: e.target.value })}>
+          <option value="A4">A4</option>
+          <option value="A2">A2 (erratum E9)</option>
         </select>
       </Row>
       <Row label="Firmware" hint="MicroPython: the official build for the board, downloaded on the first run; with debugger: GHI's build with its source-level debugger for VS Code (breakpoints, stepping), its debug channel at the USB port + 1; a file: a C build (.uf2, .hex) beside the diagram, or a MicroPython of your own">

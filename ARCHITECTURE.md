@@ -685,7 +685,11 @@ blocks' Ts the export's cycle and the PLC task's.
    input pin's pull resistor as its program sets it (the pads register, `Pin.PULL_UP`) comes back
    with each step and goes to the part at the pin, a GPIOInput's or a PushButton's `ChipPull`, by
    a modifier prepare.rs gives it (`chip_pulls`, fabelica#28); a pin nothing in the model is at
-   reads its pull in the bridge, at once, and floating the mains' 50 Hz, as does a part's pin. While both cores sleep (WFI/WFE, no PIO running)
+   reads its pull in the bridge, at once, and floating the mains' 50 Hz, as does a part's pin. The
+   block's `stepping` A2 has the erratum E9: the bridge latches an in pin held by its leak (above
+   1 V at a step's start, until below 0.8 V) and says so with its pull (4 more); GPIOInput then leaks
+   up to 120 uA towards 2.2 V. The latch is the bridge's, not the model's: a relation of a floating
+   pin's voltage raised no event in rumoca, and the leak's two solutions left the solver at the low one. While both cores sleep (WFI/WFE, no PIO running)
    the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),

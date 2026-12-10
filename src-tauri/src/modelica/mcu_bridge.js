@@ -5,8 +5,9 @@
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
 // pins' mean voltages over the step, then each in pin's pull resistor as the program has set it
-// (0 none, 1 up, 2 down: fabelica#28, the part at the pin takes it). A pin nothing in the model is
-// at reads its own pull, as on the board: floating, the mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
+// (0 none, 1 up, 2 down: fabelica#28, the part at the pin takes it; 4 more where an A2 chip's
+// erratum E9 holds the pin). A pin nothing in the model is at reads its own pull, as on the board:
+// floating, the mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
 // prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
@@ -415,6 +416,13 @@ const level_in = ins.map(() => undefined);
 // A pin's pull resistor as its pads register has it (fabelica#28): 0 none, 1 up, 2 down; both, the
 // bus keeper, holding the level the pin has: up while it is high.
 const pullOf = (g, high) => (g.pullupEnabled && g.pulldownEnabled ? (high ? 1 : 2) : g.pullupEnabled ? 1 : g.pulldownEnabled ? 2 : 0);
+// The A2 stepping's erratum E9 (FABELICA_MCU_STEPPING): a pin with its input buffer on leaks up to
+// 120 uA towards 2.2 V once it was above about 1 V, which holds it there against its pull-down (and
+// against any outside one above 8.2 kOhm). An in pin held so, from the voltage the model gives it at
+// a step's start until that is below 0.8 V, is told to its part with its pull (4 more), which leaks
+// then; a pin nothing is at stays high once it was, but where its pull-up holds it.
+const E9 = process.env.FABELICA_MCU_STEPPING === 'A2';
+const held_in = ins.map(() => false);
 // The pins nothing in the model is at: an input of the program's there reads its pull, as on the
 // board, at once when the program sets it; with none it floats and picks up the mains, 50 Hz,
 // said once. The board's own pins (GP23-GP25, GP29: the power supply's, VBUS, the LED, VSYS; the
@@ -432,7 +440,7 @@ const loosen = (p) => {
     floating.add(p);
     note(`GP${p} floats: an input with no pull resistor (Pin.PULL_UP, Pin.PULL_DOWN) and nothing at it in the model; it picks up the mains and reads 50 Hz`);
   }
-  const on = pull === 1 || (pull === 0 && Math.sin(2 * Math.PI * 50 * mcu.clock.nanos * 1e-9) > 0);
+  const on = pull === 1 || (pull === 0 && Math.sin(2 * Math.PI * 50 * mcu.clock.nanos * 1e-9) > 0) || (E9 && level_loose.get(p) === true);
   if (on !== level_loose.get(p)) level_loose.set(p, on), g.setInputValue(on);
 };
 for (const p of loose) {
@@ -612,6 +620,7 @@ async function step(line) {
     // the level, so a pin held high would raise IRQ_RISING every step, fabelica#25)
     const on = v > VDD / 2;
     if (on !== level_in[k]) (level_in[k] = on), mcu.gpio[p].setInputValue(on);
+    held_in[k] = E9 && mcu.gpio[p].inputEnable && (held_in[k] ? v >= 0.8 : v > 1);
   });
   loose.forEach(loosen);
   const from = mcu.clock.nanos;
@@ -646,5 +655,5 @@ async function step(line) {
     return span > 0 ? (VDD * h) / span : VDD * level[k];
   });
   flush();
-  process.stdout.write(v.concat(ins.map((p, k) => pullOf(mcu.gpio[p], level_in[k]))).join(' ') + '\n');
+  process.stdout.write(v.concat(ins.map((p, k) => pullOf(mcu.gpio[p], level_in[k]) + (held_in[k] ? 4 : 0))).join(' ') + '\n');
 }

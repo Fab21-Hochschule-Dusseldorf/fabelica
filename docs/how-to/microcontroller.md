@@ -36,6 +36,7 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 | Key | What it is |
 |---|---|
 | `board` | `"Pico 2"` or `"Pico 2 W"` (with WiFi): each an RP2350, run on its Arm cores. Without it: the Pico 2 |
+| `stepping` | the RP2350's: `"A4"`, made since 2025, or `"A2"`, the first Pico 2s', with the erratum E9 ([Pull resistors](#pull-resistors)). Without it: A4 |
 | `firmware` | `"MicroPython"`: the official MicroPython for the board, downloaded. Else the firmware file, a C build's `.uf2` (or Intel `.hex`), relative to the folder. Without it: MicroPython |
 | `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, the block is a board: MicroPython runs the `main.py` of its file system, or its REPL waits, and its flash is kept ([REPL, run and upload](#repl-run-and-upload)) |
 | `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi on a network to this computer ([below](#network)) |
@@ -87,6 +88,11 @@ The pull resistor a program sets on an input pin, `Pin(14, Pin.IN, Pin.PULL_UP)`
 - **A pin nothing in the model is at** reads its pull: 1 with `Pin.PULL_UP`, 0 with `Pin.PULL_DOWN`. With none it floats, and the run's **Log** says so: *GP12 floats: an input with no pull resistor …*.
 - **Until the program sets one**, a pin has the RP2350's after its reset: a pull-down.
 - **When it counts.** A pull the program sets reaches a part in the model at the next step of the model, a pin nothing is at at once.
+- **The erratum E9 of the RP2350 A2**, the first Pico 2s' chip (`"stepping": "A2"`):
+  - With its input buffer on, a pin leaks up to 120 µA towards 2.2 V once it was above about 1 V. Against the pin's own pull-down it stays there, at 2.16 V as measured on a board, and reads 1: a button to 3.3 V counts its first press and then no more.
+  - A floating pin stays at 2.2 V too.
+  - An outside pull-down of 8.2 kΩ or less takes the pin below the chip's threshold. So does a pull-up with the button to ground.
+  - The A4 stepping, made since 2025, has not the leak. A `GPIOInput` at the pin shows it, a `PushButton` not.
 
 These are in [the pull resistors](../examples/microcontrollers.md#picopull).
 
@@ -214,7 +220,7 @@ Between them goes any circuit of resistors, capacitors, coils and diodes, as in 
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
-- Of a pin's pad, the pull resistor as the program sets it; not its drive strength, nor the A2 stepping's erratum E9, a pull-down that holds a pin at 2.2 V ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)).
+- Of a pin's pad, the pull resistor as the program sets it and the A2 stepping's erratum E9; not its drive strength, nor a pin that is an input and an output in turn ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)).
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.

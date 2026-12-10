@@ -2051,7 +2051,7 @@ fn an_mcu_block_s_description_is_checked() {
     // (the Properties panel's: every key written out; a change written in their order, what is
     // wrong with it said; a file that is no JSON object not shown, so not written over)
     let ok = dir.join("Ok.mcu.json");
-    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "stepping": "A4", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "in": ["gp26"], "out": ["Gp4"], "error": null}));
     // (a USB port, fabelica#14: written, read, one that is none said)
     let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": 2300, "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
     assert_eq!((e, mcu_config(&ok).unwrap()["port"].clone()), (None, serde_json::json!(2300)));
@@ -2063,6 +2063,13 @@ fn an_mcu_block_s_description_is_checked() {
     assert_eq!(std::fs::read_to_string(&ok).unwrap(), "{\n  \"board\": \"Pico 2\",\n  \"firmware\": \"MicroPython\",\n  \"network\": \"nat\",\n  \"in\": [\"GP26\"],\n  \"out\": [\"GP4\"]\n}\n");
     assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "pico 2 w", "network": "nat", "in": ["GP26"]})).unwrap(), None);
     assert_eq!(mcu_config(&ok).unwrap()["board"], "Pico 2 W");
+    // (its RP2350's stepping, fabelica#28: A2 written, A4 the default not; one that is none said)
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "stepping": "A2", "in": ["GP26"]})).unwrap(), None);
+    assert_eq!((mcu_config(&ok).unwrap()["stepping"].clone(), std::fs::read_to_string(&ok).unwrap().contains("\"stepping\": \"A2\"")), (serde_json::json!("A2"), true));
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "stepping": "A4", "in": ["GP26"]})).unwrap(), None);
+    assert!(!std::fs::read_to_string(&ok).unwrap().contains("stepping"));
+    std::fs::write(dir.join("Step.mcu.json"), r#"{"firmware": "x.uf2", "stepping": "B0"}"#).unwrap();
+    assert!(read_mcu(&dir.join("Step.mcu.json")).and_then(|b| b.mcu?.error).is_some_and(|e| e.contains("stepping \"B0\" is none of the RP2350's (A4, A2)")));
     assert!(mcu_config(&dir.join("Broken.mcu.json")).is_err());
     std::fs::remove_dir_all(dir).ok();
 }
@@ -2682,6 +2689,36 @@ fn an_input_pin_takes_the_pull_its_program_sets() {
     let (t, v) = trace("gp.Pin", id, None).unwrap().unwrap();
     let (lo, hi) = v.iter().zip(&t).filter(|(_, t)| **t > 0.45).fold((f64::MAX, f64::MIN), |(a, b), (v, _)| (a.min(*v), b.max(*v)));
     assert!((-0.31..-0.2).contains(&lo) && (3.5..3.61).contains(&hi), "{lo} {hi}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An RP2350 A2's erratum E9 (fabelica#28): with the block's stepping A2, an input pin with its
+/// pull-down stays at about 2.2 V once its button to 3.3 V was pressed, and reads 1; an outside
+/// pull-down of 8.2 kOhm takes it below the chip's threshold; a pin nothing is at stays high after its
+/// pull-up. On an A4 none of it. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_a2_s_pin_is_held_by_its_leakage() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_a2_s_pin_is_held_by_its_leakage: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-e9-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("e9.py"), "from machine import Pin\nimport time\na = Pin(14, Pin.IN, Pin.PULL_DOWN)\nb = Pin(15, Pin.IN, Pin.PULL_DOWN)\nc = Pin(10, Pin.IN, Pin.PULL_UP)\ntime.sleep_ms(5)\nc.init(Pin.IN, Pin.PULL_DOWN)\nprint('GP10', c.value())\ntime.sleep_ms(300)\nprint('GP14', a.value(), 'GP15', b.value())\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    // (two buttons from 3.3 V, pressed from 0.1 to 0.15 s; GP15's with 8.2 kOhm to ground beside the pin's pull-down)
+    let src = format!("model E9\n  Py c {pl};\n  Modelica.Electrical.Analog.Sources.ConstantVoltage vdd(V = 3.3) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.BouncingSwitch sw14(Bounces = 0) {pl};\n  Fabelica.Electronics.BouncingSwitch sw15(Bounces = 0) {pl};\n  Fabelica.Electronics.GPIOInput gp14 {pl};\n  Fabelica.Electronics.GPIOInput gp15 {pl};\n  Modelica.Electrical.Analog.Basic.Resistor r(R = 8.2e3) {pl};\nequation\n  sw14.Closed = time > 0.1 and time < 0.15;\n  sw15.Closed = time > 0.1 and time < 0.15;\n  connect(vdd.n, gnd.p);\n  connect(vdd.p, sw14.p);\n  connect(vdd.p, sw15.p);\n  connect(sw14.n, gp14.p);\n  connect(sw15.n, gp15.p);\n  connect(gp14.n, gnd.p);\n  connect(gp15.n, gnd.p);\n  connect(r.p, gp15.p);\n  connect(r.n, gnd.p);\n  connect(gp14.Pin, c.GP14);\n  connect(gp15.Pin, c.GP15);\n  annotation(experiment(StopTime = 0.5, Interval = 1e-3));\nend E9;\n");
+    for (stepping, lines, held) in [("A2", ["c: GP10 1", "c: GP14 1 GP15 0"], true), ("A4", ["c: GP10 0", "c: GP14 0 GP15 0"], false)] {
+        std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "stepping": stepping, "program": "e9.py", "in": ["GP14", "GP15"]}).to_string()).unwrap();
+        let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+        for l in lines {
+            assert!(log.iter().any(|x| x == l), "{stepping}: {l:?} not in {log:?}");
+        }
+        // (held at 2.16 V against the pin's own 50 kOhm, as on a board; at 0.85 V with 8.2 kOhm beside it)
+        let last = |n: &str| *trace(n, id, None).unwrap().unwrap().1.last().unwrap();
+        let (v14, v15) = (last("gp14.Pin"), last("gp15.Pin"));
+        assert!(if held { (2.1..2.2).contains(&v14) && (0.8..0.9).contains(&v15) } else { v14.abs() < 1e-3 && v15.abs() < 1e-3 }, "{stepping}: {v14} {v15}");
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 

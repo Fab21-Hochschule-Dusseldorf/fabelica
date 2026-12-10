@@ -70,7 +70,15 @@ pub struct McuSpec {
     /// `"firmware": "MicroPython debugger"`: GHI Electronics' build of MicroPython with its
     /// source-level debugger ([`DEBUGGER`], downloaded), its debug channel the second USB serial
     pub debugger: bool,
+    /// its RP2350's stepping, one of [`STEPPINGS`]: "A2", the first Pico 2s', has the erratum E9 (an
+    /// input pin's leakage holds it at 2.2 V once it was high, against its pull-down: fabelica#28);
+    /// "A4", made since 2025, has not
+    pub stepping: String,
 }
+
+/// The RP2350's steppings an MCU block can be: A4 (made since 2025, the default) and A2 (the first
+/// Pico 2s, with the erratum E9).
+pub const STEPPINGS: [&str; 2] = ["A4", "A2"];
 
 impl McuSpec {
     /// Whether its chip serves its USB serial (where it may, [`McuStepper::start`]'s `keep`): a board's
@@ -143,11 +151,11 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             "in" | "out" => {}
             // (its name before the board said it, the one chip there is)
             "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
-            "board" | "firmware" | "program" | "main" | "network" if val.is_string() => {}
-            "board" | "firmware" | "program" | "main" | "network" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            "board" | "firmware" | "program" | "main" | "network" | "stepping" if val.is_string() => {}
+            "board" | "firmware" | "program" | "main" | "network" | "stepping" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
             "port" if val.as_u64().is_some_and(|p| (1024..=65535).contains(&p)) => {}
             "port" => errors.push(format!("{file}: \"port\" is to be a TCP port, 1024 to 65535, not {val}")),
-            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, firmware, program, network, port, in, out)")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, stepping, firmware, program, network, port, in, out)")),
         }
     }
     // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
@@ -205,6 +213,13 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
     if network.is_some() && debugger {
         errors.push(format!("{file}: the MicroPython debugger has no WiFi: network none"));
     }
+    let stepping = match text("stepping") {
+        None => STEPPINGS[0].to_string(),
+        Some(st) => STEPPINGS.iter().find(|x| x.eq_ignore_ascii_case(st)).map(|x| x.to_string()).unwrap_or_else(|| {
+            errors.push(format!("{file}: stepping \"{st}\" is none of the RP2350's ({})", STEPPINGS.join(", ")));
+            STEPPINGS[0].to_string()
+        }),
+    };
     let name = |p: &u32| format!("GP{p}");
     let flash = path.parent()?.join(format!("{class}.flash"));
     Some(SpiceBlock {
@@ -217,12 +232,14 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             port: v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024),
             flash,
             debugger,
+            stepping,
         }),
     })
 }
 
 /// A block's `.mcu.json` as the Properties panel shows it: every key, its defaults written out
-/// (board, firmware "MicroPython", program "", network "none", in, out), and what is wrong with it.
+/// (board, stepping "A4", firmware "MicroPython", program "", network "none", in, out), and what is
+/// wrong with it.
 pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
     // (a file that is no JSON object: said, not shown as defaults that a change would write over it;
     // its pins as written, those that are none too, kept by a change of another key)
@@ -234,6 +251,7 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
     let pins = |k: &str| raw.get(k).and_then(|a| a.as_array()).map_or(vec![], |a| a.iter().map(|p| p.as_str().map_or(p.to_string(), str::to_string)).collect::<Vec<_>>());
     Ok(serde_json::json!({
         "board": m.board,
+        "stepping": m.stepping,
         "firmware": if m.debugger { "MicroPython debugger".to_string() } else { m.firmware.as_deref().map_or("MicroPython".to_string(), rel) },
         "program": m.script.as_deref().map_or(String::new(), rel),
         "network": m.network.as_deref().unwrap_or("none"),
@@ -252,8 +270,9 @@ pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Res
         serde_json::Value::Array(a) => format!("[{}]", a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")),
         v => v.to_string(),
     };
-    let lines: Vec<String> = ["board", "firmware", "program", "network", "port", "in", "out"].iter()
-        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.trim().is_empty())).map(|v| format!("  \"{k}\": {}", show(v))))
+    // (the stepping only where it is not the default: a block written before it stays as it was)
+    let lines: Vec<String> = ["board", "stepping", "firmware", "program", "network", "port", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.trim().is_empty() && !(*k == "stepping" && s.eq_ignore_ascii_case(STEPPINGS[0])))).map(|v| format!("  \"{k}\": {}", show(v))))
         .collect();
     let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -905,6 +924,7 @@ impl McuStepper {
             // (served where it is a board or names its port, its class's first chip only: a program's
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
             .env("FABELICA_MCU_PORT", if !keep || !m.serves() { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
+            .env("FABELICA_MCU_STEPPING", &m.stepping)
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())

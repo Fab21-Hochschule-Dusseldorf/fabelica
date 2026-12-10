@@ -1,4 +1,4 @@
-model PicoPull "Pull resistors, the pin's own and one on the board: four push buttons on a Raspberry Pi Pico 2 (pull/main.py), an interrupt counting each one's presses. GP10 to ground with the pin's own pull-up; GP11 the same, its pull-up forgotten in the program, so that the released pin floats and picks up the mains; GP12 to 3.3 V with the pin's own pull-down; GP13 to ground with a 10 kOhm pull-up on the board. The parts at the pins take the pull the program sets, as the chip does"
+model PicoPull "Pull resistors, the pin's own and one on the board: four push buttons on a Raspberry Pi Pico 2 (pull/main.py), an interrupt counting each one's presses. GP10 to ground with the pin's own pull-up; GP11 the same, its pull-up forgotten in the program, so that the released pin floats and picks up the mains; GP12 to 3.3 V with the pin's own pull-down, which an RP2350 A2 (the block's stepping) holds at 2.2 V once pressed, its erratum E9; GP13 to ground with a 10 kOhm pull-up on the board. The parts at the pins take the pull the program sets, as the chip does"
   PullPico pico "The Pico 2: PullPico.mcu.json, its program pull/main.py" annotation(Placement(transformation(origin = {30, 0}, extent = {{-30, -30}, {30, 30}})));
   Modelica.Blocks.Sources.BooleanPulse press(width = 20, period = 1, startTime = 0.4) "Each button pressed from 0.4 to 0.6 s, from 1.4 to 1.6 s and from 2.4 to 2.6 s" annotation(Placement(transformation(origin = {-160, 0}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Electronics.BouncingSwitch sw10(Bounces = 0) "Push button to GND, the pin's own pull-up (Pin.PULL_UP)" annotation(Placement(transformation(origin = {-90, 60}, extent = {{-10, -10}, {10, 10}})));
@@ -7,7 +7,11 @@ model PicoPull "Pull resistors, the pin's own and one on the board: four push bu
   Fabelica.Electronics.BouncingSwitch sw11(Bounces = 0) "Push button to GND, the pin's pull-up forgotten: released, it floats" annotation(Placement(transformation(origin = {-90, 20}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Electronics.GPIOInput gp11 "GP11 as the circuit sees it, its pull as the program sets it" annotation(Placement(transformation(origin = {-50, 20}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Electrical.Analog.Basic.Ground g11 "The Pico's GND" annotation(Placement(transformation(origin = {-50, 3}, extent = {{-5, -5}, {5, 5}})));
-  Fabelica.Electronics.PushButton button12(PullUp = false) "Push button from GP12 to 3.3 V, the pin's own pull-down (Pin.PULL_DOWN)" annotation(Placement(transformation(origin = {-50, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Electronics.BouncingSwitch sw12(Bounces = 0) "Push button from GP12 to 3.3 V, the pin's own pull-down (Pin.PULL_DOWN)" annotation(Placement(transformation(origin = {-90, -20}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Electronics.GPIOInput gp12 "GP12 as the circuit sees it, its pull as the program sets it" annotation(Placement(transformation(origin = {-50, -20}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Electrical.Analog.Basic.Ground g12 "The Pico's GND" annotation(Placement(transformation(origin = {-50, -37}, extent = {{-5, -5}, {5, 5}})));
+  Modelica.Electrical.Analog.Sources.ConstantVoltage vdd12(V = 3.3) "The Pico's 3V3" annotation(Placement(transformation(origin = {-115, -30}, extent = {{-5, -5}, {5, 5}}, rotation = 270)));
+  Modelica.Electrical.Analog.Basic.Ground g12b "The Pico's GND" annotation(Placement(transformation(origin = {-115, -45}, extent = {{-5, -5}, {5, 5}})));
   Fabelica.Electronics.BouncingSwitch sw13(Bounces = 0) "Push button from GP13 to GND" annotation(Placement(transformation(origin = {-90, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Electronics.GPIOInput gp13 "GP13 as the circuit sees it: no pull of its own, the program sets none" annotation(Placement(transformation(origin = {-50, -60}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Electrical.Analog.Basic.Ground g13 "The Pico's GND" annotation(Placement(transformation(origin = {-50, -77}, extent = {{-5, -5}, {5, 5}})));
@@ -24,7 +28,11 @@ equation
   connect(sw11.n, gp11.p) annotation(Line(points = {{-79, 18}, {-70, 18}, {-70, 20}, {-61, 20}}));
   connect(sw11.p, g11.p) annotation(Line(points = {{-101, 18}, {-106, 18}, {-106, 8}, {-50, 8}}));
   connect(gp11.n, g11.p) annotation(Line(points = {{-50, 13}, {-50, 8}}));
-  connect(press.y, button12.Pressed) annotation(Line(points = {{-149, 0}, {-130, 0}, {-130, -20}, {-61, -20}}));
+  connect(press.y, sw12.Closed) annotation(Line(points = {{-149, 0}, {-130, 0}, {-130, -16}, {-101, -16}}));
+  connect(sw12.n, gp12.p) annotation(Line(points = {{-79, -22}, {-70, -22}, {-70, -20}, {-61, -20}}));
+  connect(sw12.p, vdd12.p) annotation(Line(points = {{-101, -22}, {-115, -22}, {-115, -25}}));
+  connect(vdd12.n, g12b.p) annotation(Line(points = {{-115, -35}, {-115, -40}}));
+  connect(gp12.n, g12.p) annotation(Line(points = {{-50, -27}, {-50, -32}}));
   connect(press.y, sw13.Closed) annotation(Line(points = {{-149, 0}, {-130, 0}, {-130, -56}, {-101, -56}}));
   connect(sw13.n, gp13.p) annotation(Line(points = {{-79, -62}, {-70, -62}, {-70, -60}, {-61, -60}}));
   connect(sw13.p, g13b.p) annotation(Line(points = {{-101, -62}, {-106, -62}, {-106, -72}}));
@@ -34,7 +42,7 @@ equation
   connect(vdd.n, gv.p) annotation(Line(points = {{-70, -106}, {-70, -112}}));
   connect(gp10.Pin, pico.GP10) annotation(Line(points = {{-39, 60}, {-15, 60}, {-15, 18}, {-3, 18}}));
   connect(gp11.Pin, pico.GP11) annotation(Line(points = {{-39, 20}, {-25, 20}, {-25, 6}, {-3, 6}}));
-  connect(button12.Pin, pico.GP12) annotation(Line(points = {{-39, -20}, {-25, -20}, {-25, -6}, {-3, -6}}));
+  connect(gp12.Pin, pico.GP12) annotation(Line(points = {{-39, -20}, {-25, -20}, {-25, -6}, {-3, -6}}));
   connect(gp13.Pin, pico.GP13) annotation(Line(points = {{-39, -60}, {-15, -60}, {-15, -18}, {-3, -18}}));
   annotation(experiment(StopTime = 2.5, Interval = 1e-3));
 end PicoPull;
