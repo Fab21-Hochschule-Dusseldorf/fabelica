@@ -83,7 +83,7 @@ A firmware that waits for its timer between its cycles, as the program above doe
 ## Pull resistors
 
 The pull resistor a program sets on an input pin, `Pin(14, Pin.IN, Pin.PULL_UP)`, is the pin's own, as on the board, and needs no wire:
-- **A part at the pin takes it.** A `PushButton` or a `GPIOInput` at an input pin takes the pull its program sets. Its own `PullUp` or `Pull` counts only where no chip sets one.
+- **A part at the pin takes it.** A `PushButton` or a `GPIOPin` (`GPIOInput`, its earlier name) at an input pin takes the pull its program sets. Its own `PullUp` or `Pull` counts only where no chip sets one.
 - **A pin with no pull and nothing driving it floats.** It picks up the mains through its coupling `CHum`, 1 pF, and reads 50 Hz: a released button whose pull-up the program forgot. An interrupt on it counts a hundred edges a second. With an **Interval** of 1 ms or less the 50 Hz show as they are; a longer step samples them less often.
 - **A pin nothing in the model is at** reads its pull: 1 with `Pin.PULL_UP`, 0 with `Pin.PULL_DOWN`. With none it floats, and the run's **Log** says so: *GP12 floats: an input with no pull resistor …*.
 - **Until the program sets one**, a pin has the RP2350's after its reset: a pull-down.
@@ -92,9 +92,17 @@ The pull resistor a program sets on an input pin, `Pin(14, Pin.IN, Pin.PULL_UP)`
   - With its input buffer on, a pin leaks up to 120 µA towards 2.2 V once it was above about 1 V. Against the pin's own pull-down it stays there, at 2.16 V as measured on a board, and reads 1: a button to 3.3 V counts its first press and then no more.
   - A floating pin stays at 2.2 V too.
   - An outside pull-down of 8.2 kΩ or less takes the pin below the chip's threshold. So does a pull-up with the button to ground.
-  - The A4 stepping, made since 2025, has not the leak. A `GPIOInput` at the pin shows it, a `PushButton` not.
+  - The A4 stepping, made since 2025, has not the leak. A `GPIOPin` at the pin shows it, a `PushButton` not.
 
 These are in [the pull resistors](../examples/microcontrollers.md#picopull).
+
+## Output stages
+
+A `GPIOPin` at an input pin is the whole pin as its circuit sees it: what the program reads there, and what it drives.
+- **An output.** While the program drives the pin (`Pin.OUT`), its push-pull stage drives the circuit behind the output resistance of its drive strength: 100, 50, 25 or 17 Ω at 2, 4, 8 or 12 mA. A LED without a series resistor takes what that resistance leaves it.
+- **An open drain.** `Pin.OPEN_DRAIN`: its 0 drives the pin low, its 1 not at all; a pull-up does, as on an I2C line. The program reads the line ([open drain](../examples/microcontrollers.md#picoopendrain)).
+- **The drive strength.** After its reset a pin has 4 mA, MicroPython's too. MicroPython for the RP2350 has no `drive=`: set it in the pin's pads register, bits 5 and 4, `mem32[0x40038004 + 4 * n]`. A C program has `gpio_set_drive_strength`.
+- **A step's mean.** The pin drives the share of the model's step it was an output, high or low: a PWM with a step longer than its period is its mean. What the program reads after it lets go of a pin is the circuit's voltage at the next step.
 
 ## Develop in VS Code
 
@@ -203,7 +211,7 @@ An output pin's value is its mean over the model's step, an input is read at the
 
 Put the circuit at the pins as electrical parts of the MSL's `Modelica.Electrical.Analog`. `Fabelica.Electronics` has the pins themselves:
 - `GPIOOutput` is an output pin's push-pull stage, its voltage behind its output resistance;
-- `GPIOInput` gives the voltage of its node to an input pin, its pull resistor as the program sets it;
+- `GPIOPin` is a pin as its circuit sees it: its node's voltage to the chip, its pull resistor and, while the program drives it, its output stage, as the program sets them ([Output stages](#output-stages));
 - `BouncingSwitch` is a contact that bounces.
 
 For 24 V, as at a PLC, `Fabelica.Electronics` also has:
@@ -220,7 +228,7 @@ Between them goes any circuit of resistors, capacitors, coils and diodes, as in 
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
-- Of a pin's pad, the pull resistor as the program sets it and the A2 stepping's erratum E9; not its drive strength, nor a pin that is an input and an output in turn ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)).
+- A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of its pad reaches the circuit at the model's next step.
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.

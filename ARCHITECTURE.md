@@ -689,7 +689,11 @@ blocks' Ts the export's cycle and the PLC task's.
    block's `stepping` A2 has the erratum E9: the bridge latches an in pin held by its leak (above
    1 V at a step's start, until below 0.8 V) and says so with its pull (4 more); GPIOInput then leaks
    up to 120 uA towards 2.2 V. The latch is the bridge's, not the model's: a relation of a floating
-   pin's voltage raised no event in rumoca, and the leak's two solutions left the solver at the low one. While both cores sleep (WFI/WFE, no PIO running)
+   pin's voltage raised no event in rumoca, and the leak's two solutions left the solver at the low one.
+   An in pin's pad also says the shares of the step the chip drove it high and low and its drive
+   strength (`mcu_block::PAD`, four numbers a pin); a GPIOPin (GPIOInput extends it) drives its
+   circuit with them behind 200 Ohm mA over the drive strength: open drain, a pin that is an output
+   and an input in turn. rp2350js resets the pads as the RP2350 does (0x116, 4 mA; the patch). While both cores sleep (WFI/WFE, no PIO running)
    the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),

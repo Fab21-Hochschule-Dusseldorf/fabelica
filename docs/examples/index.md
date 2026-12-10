@@ -126,3 +126,4 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 - [**PWM into an RC low pass: ripple and frequency**](microcontrollers.md#picopwmrc) (`PicoPwmRc`): an output pin as an electrical source, its PWM's edges, the ripple against the time constant.
 - [**Solenoid valves on 24 V: the freewheeling diode**](microcontrollers.md#picosolenoid) (`PicoSolenoid`): 24-V outputs and inputs, a PNP sensor, a coil switched off into a clamp or a diode.
 - [**Pull resistors: the pin's own, one on the board, one forgotten**](microcontrollers.md#picopull) (`PicoPull`): `Pin.PULL_UP` and `Pin.PULL_DOWN` as the program sets them, a floating pin picking up the mains.
+- [**Two outputs on one line: open drain**](microcontrollers.md#picoopendrain) (`PicoOpenDrain`): `Pin.OPEN_DRAIN`, a pull-up on the board, a wired AND as on an I2C line.

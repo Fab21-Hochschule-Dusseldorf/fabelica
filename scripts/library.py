@@ -5400,15 +5400,23 @@ GPIO_OUT_EQ = """      connect(Pin, source.v);
       connect(r.n, p);
       connect(source.n, n);
 """
-GPIO_IN_EQ = """      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOInput: RPull and FMains above 0, CHum 0 or more");
+GPIO_IN_EQ = """      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOPin: RPull and FMains above 0, CHum 0 or more");
       Pin = p.v - n.v;
       // (its pull resistor as the program sets it, the leakage of a pin, the mains it picks up while
-      // no pull of its own holds it, and the clamp diodes to VDD and ground; one equation whatever
-      // the pull, so that Pull is no structural choice)
-      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9 + (1 - up)*(1 - down)*(Pin - Mains)*YHum
-        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10 - e9*Leak;
+      // no pull and no output holds it, the clamp diodes to VDD and ground, and its output stage over
+      // the share of the step the chip drives it, high or low, behind the output resistance of its
+      // drive strength; one equation whatever the pad, so that none of it is a structural choice)
+      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9 + (1 - up)*(1 - down)*(1 - min(1, ChipHigh + ChipLow))*(Pin - Mains)*YHum
+        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10 - e9*Leak + ((ChipHigh + ChipLow)*Pin - ChipHigh*VDD)/ROut;
       p.i + n.i = 0;
 """
+# (an output's drive, fabelica#28: the share of the model's step the chip drives its pin high and low,
+# and its drive strength, as a run gives them where Pin is an MCU block's input pin)
+CHIP_DRIVE = ('      Real ChipHigh = 0 "Share of the model\'s step its chip drives the pin high (Pin.OUT and 1): 0 to 1 (a run gives it where Pin is an MCU block\'s input pin); 0 elsewhere";\n'
+              + '      Real ChipLow = 0 "Share of the step its chip drives it low (Pin.OUT and 0, an open drain\'s 0): 0 to 1 (a run gives it); 0 elsewhere";\n'
+              + '      Real ChipDrive = 1 "Its drive strength as its program sets it (drive = Pin.DRIVE_0 to Pin.DRIVE_3: 0 to 3, 2, 4, 8, 12 mA; a run gives it); 1 elsewhere, 4 mA, MicroPython\'s";\n')
+# (the RP2350's output resistance, about 50 Ohm at 4 mA, a quarter at four times the drive)
+DRIVE_PROT = '      Real ROut(unit = "Ohm") = 200/(if ChipDrive < 0.5 then 2 elseif ChipDrive < 1.5 then 4 elseif ChipDrive < 2.5 then 8 else 12) "Its output resistance at its drive strength";\n'
 # (an RP2350 A2's erratum E9, fabelica#28: with its input buffer on, a pin leaks up to 120 uA towards
 # 2.2 V once it was above about 1 V, which holds it there, at 2.16 V against its pull-down as measured
 # on a board; one that never was stays low; an outside pull-down of 8.2 kOhm or less takes it below
@@ -5529,13 +5537,16 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           GPIO_OUT_EQ,
           chip_ic(rect("{{-40, 30}, {0, -30}}"), line([(0, 0), (100, 0)]), resistor(20, 8, 60, -8), live("{{-75, -10}, {75, -32}}", 'String(V, format = ".2f") + " V"'), live("{{-75, -34}, {75, -56}}", 'String(I, format = ".1f") + " mA"')),
           protected="      Modelica.Electrical.Analog.Sources.SignalVoltage source;\n      Modelica.Electrical.Analog.Basic.Resistor r(R = R);\n"),
-    block("GPIOInput", "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN), and on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage",
-          par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull)") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR + HUM_PARS + CHIP_PULL
+    block("GPIOPin", "Pin of an MCU block as its circuit sees it, its pad as its program sets it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high); its pull resistor to VDD or ground (Pin.PULL_UP, Pin.PULL_DOWN); while the program drives it (Pin.OUT, an open drain's 0) its push-pull stage, behind the output resistance of its drive strength (2, 4, 8, 12 mA: 100, 50, 25, 17 Ohm); its clamp diodes; on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). At an MCU block's input pin the pad is the chip's, no wire needed; elsewhere Pull says the pull, and it drives nothing. A circuit of Modelica.Electrical.Analog's parts at it: a button, a LED without a resistor, a line two pins share",
+          par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull)") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR + HUM_PARS + CHIP_PULL + CHIP_DRIVE
           + '      Boolean Held = ChipPull > 3.5 "Its pin held at about 2.2 V by an RP2350 A2\'s leakage (erratum E9): once it was high, with the block\'s stepping A2";\n'
-          + epin("p", pin_l(0), "The pin, from its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True) + PIN_OUT,
+          + '      Real I(unit = "mA") = -1000*p.i "Current out of the pin into its circuit, mA";\n'
+          + epin("p", pin_l(0), "The pin, to and from its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True) + PIN_OUT,
           GPIO_IN_EQ,
-          chip_ic(rect("{{0, 30}, {40, -30}}"), line([(-100, 0), (0, 0)]), live("{{-75, -10}, {75, -32}}", 'if Pin > VDD/2 then "high" else "low"'), volts("{{-75, -34}, {75, -56}}")),
-          protected=chip_pull("if Pull == PullResistor.Up then 1 else 0", "if Pull == PullResistor.Down then 1 else 0") + HUM_PROT + E9_PROT),
+          chip_ic(rect("{{0, 30}, {40, -30}}"), line([(-100, 0), (0, 0)]), live("{{-75, -10}, {75, -32}}", 'if ChipHigh + ChipLow > 0.5 then (if ChipHigh > ChipLow then "drives 1" else "drives 0") elseif Pin > VDD/2 then "high" else "low"'), volts("{{-75, -34}, {75, -56}}")),
+          protected=chip_pull("if Pull == PullResistor.Up then 1 else 0", "if Pull == PullResistor.Down then 1 else 0") + HUM_PROT + E9_PROT + DRIVE_PROT),
+    block("GPIOInput", "Input pin as its circuit sees it: a GPIOPin by its earlier name, the same pad (its pull as the program sets it, its output while the program drives it)",
+          "      extends GPIOPin;\n", "", "annotation()"),
     block("BouncingSwitch", "Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq)",
           par("Integer", "Bounces", "3", "", "Bounces after each change (0: a clean contact)") + par("Real", "BounceTime", "2e-3", "s", "Time its bouncing lasts after a change, a push button's some 1 to 5 ms")
           + par("Real", "Ron", "0.05", "Ohm", "Its resistance closed") + par("Real", "Goff", "1e-9", "S", "Its conductance open")

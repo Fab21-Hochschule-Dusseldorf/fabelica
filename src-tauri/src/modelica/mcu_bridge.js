@@ -4,10 +4,12 @@
 //   step <t_ns> <v_in...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
-// pins' mean voltages over the step, then each in pin's pull resistor as the program has set it
-// (0 none, 1 up, 2 down: fabelica#28, the part at the pin takes it; 4 more where an A2 chip's
-// erratum E9 holds the pin). A pin nothing in the model is at reads its own pull, as on the board:
-// floating, the mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
+// pins' mean voltages over the step, then for each in pin its pad as the program has set it, four
+// numbers (fabelica#28, the part at the pin takes them): its pull resistor (0 none, 1 up, 2 down; 4
+// more where an A2 chip's erratum E9 holds the pin), the share of the step the chip drove it high,
+// the share it drove it low (an output, an open drain's low), and its drive strength (0 to 3: 2, 4,
+// 8, 12 mA). A pin nothing in the model is at reads its own pull, as on the board: floating, the
+// mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
 // prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
@@ -423,6 +425,19 @@ const pullOf = (g, high) => (g.pullupEnabled && g.pulldownEnabled ? (high ? 1 : 
 // then; a pin nothing is at stays high once it was, but where its pull-up holds it.
 const E9 = process.env.FABELICA_MCU_STEPPING === 'A2';
 const held_in = ins.map(() => false);
+// each in pin driven by the chip (GPIOPinState: 0 low, 1 high, else not driven), since when, and its
+// time driven high and low in the step so far (ns): a pin the program makes an output, or an open
+// drain, drives its circuit through its part
+const drive_in = ins.map((p) => mcu.gpio[p].value);
+const since_in = ins.map(() => 0);
+const high_in = ins.map(() => 0);
+const low_in = ins.map(() => 0);
+const driven = (k, now) => {
+  if (drive_in[k] === 1) high_in[k] += now - since_in[k];
+  else if (drive_in[k] === 0) low_in[k] += now - since_in[k];
+  since_in[k] = now;
+};
+ins.forEach((p, k) => mcu.gpio[p].addListener((st) => (driven(k, mcu.clock.nanos), (drive_in[k] = st))));
 // The pins nothing in the model is at: an input of the program's there reads its pull, as on the
 // board, at once when the program sets it; with none it floats and picks up the mains, 50 Hz,
 // said once. The board's own pins (GP23-GP25, GP29: the power supply's, VBUS, the LED, VSYS; the
@@ -628,6 +643,7 @@ async function step(line) {
     high[k] = 0;
     since[k] = from;
   });
+  ins.forEach((_, k) => ((high_in[k] = 0), (low_in[k] = 0), (since_in[k] = from)));
   const target = Number(w[1]);
   // (with a network, each millisecond of the chip's: its timeouts, and the event loop's turn,
   // so that the host's answers and a resend reach the chip while a long step goes on; fabelica
@@ -655,5 +671,12 @@ async function step(line) {
     return span > 0 ? (VDD * h) / span : VDD * level[k];
   });
   flush();
-  process.stdout.write(v.concat(ins.map((p, k) => pullOf(mcu.gpio[p], level_in[k]) + (held_in[k] ? 4 : 0))).join(' ') + '\n');
+  const pads = ins.flatMap((p, k) => {
+    driven(k, now);
+    const g = mcu.gpio[p];
+    // (a step of no time: as it is driven now)
+    const share = (t, st) => (span > 0 ? t / span : drive_in[k] === st ? 1 : 0);
+    return [pullOf(g, level_in[k]) + (held_in[k] ? 4 : 0), share(high_in[k], 1), share(low_in[k], 0), g.driveStrength];
+  });
+  process.stdout.write(v.concat(pads).join(' ') + '\n');
 }

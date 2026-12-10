@@ -130,7 +130,7 @@ So the diode protects the output, and the valve closes later.
 - **GP12** to 3.3 V, with the pin's own pull-down (`Pin.PULL_DOWN`): released 0, pressed 1.
 - **GP13** to ground, with a 10 kΩ pull-up on the board and none in the program.
 
-Each button is an electrical part (`BouncingSwitch` without bounces) in front of its pin (`GPIOInput`). An interrupt on each pin counts its presses.
+Each button is an electrical part (`BouncingSwitch` without bounces) in front of its pin (`GPIOPin`). An interrupt on each pin counts its presses.
 
 **What it shows.** The parts at the pins take the pull resistor the program sets, as the chip's own resistors do. No wire is needed for it, and their `Pull` or `PullUp` does not count there.
 - A floating pin picks up the mains through about 1 pF and reads it. GP11 goes up and down 50 times a second, and its interrupt counts 40 presses a second that nobody made: all of them but while the button holds the pin at 0 V.
@@ -144,3 +144,18 @@ Then select the Pico and set its **Stepping** to *A2*, the chip of the first Pic
 **What you should see.** The Log says *GP10 1, GP11 40, GP12 1, GP13 1 presses counted*, then *GP10 2, GP11 80, GP12 2, GP13 2 presses counted*. With the stepping A2: *GP10 2, GP11 2, GP12 1, GP13 2 presses counted* at the second line.
 
 [Download PicoPull.mo](PicoPull.mo){ download="PicoPull.mo" }, its [PullPico.mcu.json](PullPico.mcu.json){ download="PullPico.mcu.json" } and its program [pull/main.py](pull/main.py){ download="main.py" }: the program in a folder `pull` beside the other two.
+
+## Two outputs on one line: open drain {#picoopendrain}
+
+![The PicoOpenDrain diagram: GP14 and GP15 as electrical pins on one line, a 4.7 kOhm pull-up from the line to 3.3 V](../img/examples/PicoOpenDrain.png)
+
+**The plant.** GP14 and GP15 of a Pico 2, each an open drain (`Pin.OPEN_DRAIN`), on one line with a 4.7 kΩ pull-up to 3.3 V. Each pin is an electrical part (`GPIOPin`) that takes its pad from the program: an open drain's 0 drives the line low behind the pin's output resistance, its 1 does not drive it at all.
+
+**What it shows.** Either pin pulls the line to ground, neither drives it high; the pull-up does. So the line is 1 only while both let go: a wired AND. Each line of I2C works so, and so does a shared interrupt or reset line: no pin can fight another.
+
+**Try it.** Run it in **Simulate** and plot `Line`, `gp14.I` and `gp15.I`. A pin that pulls the line low takes the pull-up's 0.7 mA; with both, each takes half. Make GP14 a push-pull output in `opendrain/main.py` (`Pin.OUT`): its 1 now drives the line high, and while GP15 pulls it low the two pins fight, 33 mA through their output resistances.
+
+**What you should see.** The Log says *the line reads 1* while both pins are 1, and *the line reads 0* as soon as either is 0. The line is at 0.035 V with one pin low, 0.017 V with both.
+
+[Download PicoOpenDrain.mo](PicoOpenDrain.mo){ download="PicoOpenDrain.mo" }, its [OpenDrainPico.mcu.json](OpenDrainPico.mcu.json){ download="OpenDrainPico.mcu.json" } and its program [opendrain/main.py](opendrain/main.py){ download="main.py" }: the program in a folder `opendrain` beside the other two.
+

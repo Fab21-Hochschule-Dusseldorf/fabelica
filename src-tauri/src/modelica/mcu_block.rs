@@ -76,6 +76,14 @@ pub struct McuSpec {
     pub stepping: String,
 }
 
+/// What an MCU block's bridge says of each input pin's pad after a step (fabelica#28), in its order:
+/// the run's input `spice__<block>__<pin>__<suffix>`, its value until the chip says, and the variable
+/// of the part at the pin that takes it (a GPIOPin's, prepare.rs; a PushButton takes the pull only).
+/// The pull: 0 none, 1 up, 2 down, 4 more where the A2's erratum E9 holds the pin (the RP2350's
+/// after its reset: down); the shares of the step the chip drove the pin high and low; its drive
+/// strength, 0 to 3 (2, 4, 8, 12 mA; after its reset: 4 mA).
+pub const PAD: [(&str, f64, &str); 4] = [("pull", 2.0, "ChipPull"), ("high", 0.0, "ChipHigh"), ("low", 0.0, "ChipLow"), ("drive", 1.0, "ChipDrive")];
+
 /// The RP2350's steppings an MCU block can be: A4 (made since 2025, the default) and A2 (the first
 /// Pico 2s, with the erratum E9).
 pub const STEPPINGS: [&str; 2] = ["A4", "A2"];
@@ -1016,7 +1024,7 @@ impl McuStepper {
     }
 
     /// Runs the chip to `t_ns` after power-on with these inputs held; its outputs' mean voltages,
-    /// then the pull resistor each input pin has (0 none, 1 up, 2 down).
+    /// then each input pin's pad, [`PAD`]'s four numbers.
     pub(super) fn step(&mut self, t_ns: u64, ins: &[f64]) -> Result<Vec<f64>, String> {
         // (an infinite or NaN input as a voltage beyond the rails: the pin clamps it)
         let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e9, 1e9).to_string()).collect();

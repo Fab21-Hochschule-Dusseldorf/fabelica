@@ -557,10 +557,11 @@ pub(super) struct LinPlan {
     pub(super) plain: bool,
 }
 
-/// The parts at MCU blocks' input pins that take the pull resistor the chip's program sets on the
-/// pin (`Pin.PULL_UP`, fabelica#28): a GPIOInput or a PushButton (or a class extending one) whose
-/// Pin is connected to the pin, its `ChipPull` the run's input `spice__<block>__<pin>__pull`, which
-/// the chip's bridge gives each step. Its internal pull needs no wire, as on the board.
+/// The parts at MCU blocks' input pins that take the pad the chip's program sets on the pin
+/// (fabelica#28, [`mcu_block::PAD`]): a GPIOPin (a GPIOInput, or a class extending one) whose Pin is
+/// connected to the pin, its `ChipPull`, `ChipHigh`, `ChipLow` and `ChipDrive` the run's inputs
+/// `spice__<block>__<pin>__<pull|high|low|drive>`, which the chip's bridge gives each step; a
+/// PushButton its `ChipPull`. The pin's own pull and drive need no wire, as on the board.
 // ponytail: a part at two blocks' pins takes the first one's
 fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, lib: &MoLib, scope: &str) {
     let blocks: Vec<SpiceBlock> = spice_blocks(dir).into_iter().filter(|b| b.mcu.is_some()).collect();
@@ -571,23 +572,25 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
         Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst) => Some(sym.as_str()),
         _ => None,
     });
-    let takes = |part: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).is_some_and(|q| ["Fabelica.Electronics.GPIOInput", "Fabelica.Electronics.PushButton"].iter().any(|b| lib.is_a(&q, b, 0)));
-    let mut given: Vec<(String, String)> = vec![];
+    // (what of the pad a part takes: a GPIOPin all of it, a PushButton its pull)
+    let takes = |part: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).map_or(0, |q| if lib.is_a(&q, "Fabelica.Electronics.GPIOPin", 0) { mcu_block::PAD.len() } else if lib.is_a(&q, "Fabelica.Electronics.PushButton", 0) { 1 } else { 0 });
+    let mut given: Vec<(String, Vec<(String, String)>)> = vec![];
     for it in items {
         let Item::Conn { a, b, .. } = it else { continue };
         for (pin, other) in [(a, b), (b, a)] {
             let (Some((blk, p)), Some((part, "Pin"))) = (pin.split_once('.'), other.split_once('.')) else { continue };
             let input = class_of(blk).is_some_and(|c| blocks.iter().any(|x| x.class == c && x.ins.iter().any(|i| i == p)));
-            if input && !given.iter().any(|g| g.0 == part) && takes(part) {
-                given.push((part.to_string(), format!("spice__{blk}__{p}__pull")));
+            let n = takes(part);
+            if input && n > 0 && !given.iter().any(|g| g.0 == part) {
+                given.push((part.to_string(), mcu_block::PAD[..n].iter().map(|(x, _, var)| (var.to_string(), format!("spice__{blk}__{p}__{x}"))).collect()));
             }
         }
     }
     for it in kept.iter_mut() {
         let Item::Sym { attrs, .. } = it else { continue };
-        let Some(input) = attrs.get("InstName").and_then(|n| given.iter().find(|g| g.0 == *n)).map(|g| g.1.clone()) else { continue };
+        let Some(set) = attrs.get("InstName").and_then(|n| given.iter().find(|g| g.0 == *n)).map(|g| g.1.clone()) else { continue };
         let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
-        attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &[("ChipPull".into(), input)]));
+        attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &set));
     }
 }
 
@@ -758,10 +761,10 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
             decls.push(format!("input Real spice__{inst}__{p};"));
             eqs.push(format!("{inst}.{p}_spice = spice__{inst}__{p};"));
         }
-        // (an MCU block's input pins: the pull its program sets on each, the chip's bridge's,
-        // fabelica#28; at the start the RP2350's after its reset, down)
+        // (an MCU block's input pins: the pad its program sets on each, the chip's bridge's,
+        // fabelica#28; at the start the RP2350's after its reset)
         if b.mcu.is_some() {
-            decls.extend(b.ins.iter().map(|p| format!("input Real spice__{inst}__{p}__pull(start = 2);")));
+            decls.extend(b.ins.iter().flat_map(|p| mcu_block::PAD.iter().map(move |(x, v, _)| format!("input Real spice__{inst}__{p}__{x}(start = {v});"))));
         }
     }
     // (the parts whose class has a 3D look, anywhere in the model: their parameters as the compiled

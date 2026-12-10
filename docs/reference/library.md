@@ -40,7 +40,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
 | [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
-| [Electronics](#electronics) | GPIOOutput, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
+| [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
 
@@ -5815,19 +5815,17 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 | `V` | Real | V | The pin's voltage, loaded |
 | `I` | Real | mA | Current out of the pin, mA |
 
-<a id="fabelica-electronics-gpioinput"></a>
+<a id="fabelica-electronics-gpiopin"></a>
 
-### GPIOInput
+### GPIOPin
 
-`Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN), and on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage.
-
-See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
+`Fabelica.Electronics.GPIOPin`: Pin of an MCU block as its circuit sees it, its pad as its program sets it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high); its pull resistor to VDD or ground (Pin.PULL_UP, Pin.PULL_DOWN); while the program drives it (Pin.OUT, an open drain's 0) its push-pull stage, behind the output resistance of its drive strength (2, 4, 8, 12 mA: 100, 50, 25, 17 Ohm); its clamp diodes; on an RP2350 A2 its leakage (erratum E9: once high, a pin with its pull-down stays at 2.2 V). At an MCU block's input pin the pad is the chip's, no wire needed; elsewhere Pull says the pull, and it drives nothing. A circuit of Modelica.Electrical.Analog's parts at it: a button, a LED without a resistor, a line two pins share.
 
 **Connectors**
 
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
-| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | The pin, from its circuit |
+| `p` | `Modelica.Electrical.Analog.Interfaces.PositivePin` |  | The pin, to and from its circuit |
 | `n` | `Modelica.Electrical.Analog.Interfaces.NegativePin` |  | Ground, the Pico's GND |
 | `Pin` | Real output | V | Voltage into the microcontroller's pin, in V (an MCU block's GPn) |
 
@@ -5846,7 +5844,19 @@ See the examples [A bouncing push button: edges, interrupts, debouncing](../exam
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `ChipPull` | Real |  | The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down, 4 more where an RP2350 A2's erratum E9 is on it (a run gives it where Pin is an MCU block's input pin); -1 elsewhere |
+| `ChipHigh` | Real |  | Share of the model's step its chip drives the pin high (Pin.OUT and 1): 0 to 1 (a run gives it where Pin is an MCU block's input pin); 0 elsewhere |
+| `ChipLow` | Real |  | Share of the step its chip drives it low (Pin.OUT and 0, an open drain's 0): 0 to 1 (a run gives it); 0 elsewhere |
+| `ChipDrive` | Real |  | Its drive strength as its program sets it (drive = Pin.DRIVE_0 to Pin.DRIVE_3: 0 to 3, 2, 4, 8, 12 mA; a run gives it); 1 elsewhere, 4 mA, MicroPython's |
 | `Held` | Boolean |  | Its pin held at about 2.2 V by an RP2350 A2's leakage (erratum E9): once it was high, with the block's stepping A2 |
+| `I` | Real | mA | Current out of the pin into its circuit, mA |
+
+<a id="fabelica-electronics-gpioinput"></a>
+
+### GPIOInput
+
+`Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: a GPIOPin by its earlier name, the same pad (its pull as the program sets it, its output while the program drives it).
+
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
 
 <a id="fabelica-electronics-bouncingswitch"></a>
 

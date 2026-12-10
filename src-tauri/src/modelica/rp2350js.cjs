@@ -30932,6 +30932,8 @@ var require_rp2350 = __commonJS({
         this.reset();
         this.core[0].setOtherCore(this.core[1]);
         this.core[1].setOtherCore(this.core[0]);
+        for (const pin of this.gpio)
+          pin.padValue = 278;
         this.qspi[1].padValue = 86;
         this.qspi[1].setInputValue(true);
         this.watchdog.onWatchdogTrigger = () => {

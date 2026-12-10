@@ -4236,7 +4236,7 @@ index 8181992..60a37d5 100644
      this.rxFifoHead = s.i32(this.rxFifoHead);
      this.rxFifoCount = s.i32(this.rxFifoCount);
 diff --git a/src/rp2350.ts b/src/rp2350.ts
-index 155d638..716c00c 100644
+index 155d638..f743676 100644
 --- a/src/rp2350.ts
 +++ b/src/rp2350.ts
 @@ -26,6 +26,7 @@ import { RP2350IO } from './peripherals/io_rp2350';
@@ -4275,7 +4275,18 @@ index 155d638..716c00c 100644
      this.coreArch = options.coreArch ?? 'riscv';
      this.isArmCore = this.coreArch === 'arm';
      if (this.isArmCore) {
-@@ -421,6 +427,9 @@ export class RP2350 implements IRPChip {
+@@ -407,6 +413,10 @@ export class RP2350 implements IRPChip {
+     this.core[0].setOtherCore(this.core[1]);
+     this.core[1].setOtherCore(this.core[0]);
+ 
++    // The GPIO pads as the RP2350 resets them (PADS_BANK0 GPIOn 0x116: SCHMITT, PDE, DRIVE 4 mA,
++    // ISO; GPIOPin's own default is 12 mA): an output's drive strength is the chip's (fabelica#28).
++    for (const pin of this.gpio) pin.padValue = 0x116;
++
+     // Set QSPI CSn pull-up (BOOTSEL not pressed). On real hardware, the flash
+     // chip's CSn line has a pull-up resistor. Without this, the bootrom thinks
+     // BOOTSEL is pressed and enters USB bootloader instead of flash boot.
+@@ -421,6 +431,9 @@ export class RP2350 implements IRPChip {
      // scope, so vectored-boot info survives.
      this.watchdog.onWatchdogTrigger = () => {
        this.logger.warn('WATCHDOG', 'Watchdog fired — resetting chip');
@@ -4285,7 +4296,7 @@ index 155d638..716c00c 100644
        this.reset();
        this.watchdog.reset();
      };
-@@ -973,15 +982,18 @@ export class RP2350 implements IRPChip {
+@@ -973,15 +986,18 @@ export class RP2350 implements IRPChip {
      let smCount = 0;
      let pioCount = 0;
      for (const pio of this.pio) {
@@ -4311,7 +4322,7 @@ index 155d638..716c00c 100644
        }
      }
      this.pioActiveSmCount = smCount;
-@@ -1165,6 +1177,7 @@ export class RP2350 implements IRPChip {
+@@ -1165,6 +1181,7 @@ export class RP2350 implements IRPChip {
      this.sha256.transferState(s);
      this.powman.transferState(s);
      this.pllUsb.transferState(s);

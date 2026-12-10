@@ -2722,6 +2722,43 @@ fn an_a2_s_pin_is_held_by_its_leakage() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A pin the program drives drives its circuit through its GPIOPin (fabelica#28): low into 1 kOhm
+/// to 3.3 V behind the output resistance of its drive strength (2 mA: 100 Ohm, 12 mA: 17 Ohm), an
+/// open drain's 1 not at all, high into 1 kOhm to ground; as an input again, not. What the chip reads
+/// there is the node's voltage at the model's next step (5 ms on). Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_pin_the_program_drives_drives_its_circuit() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_pin_the_program_drives_drives_its_circuit: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-drive-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (each change at a time of the chip's, which is the model's; the drive strength in the pads
+    // register, MicroPython for the RP2350 having no Pin.DRIVE_n)
+    std::fs::write(dir.join("drive.py"), "from machine import Pin, mem32\nimport time\ndef at(ms):\n    while time.ticks_ms() < ms:\n        pass\ndef drive(n, d):\n    a = 0x40038004 + 4 * n\n    mem32[a] = (mem32[a] & ~0x30) | (d << 4)\na = Pin(14, Pin.IN)\nb = Pin(15, Pin.IN)\nat(100)\na.init(Pin.OUT, value=0)\nb.init(Pin.OUT, value=1)\ndrive(14, 0)\ndrive(15, 0)\nat(200)\ndrive(14, 3)\ndrive(15, 3)\nat(300)\na.init(Pin.OPEN_DRAIN, value=1)\nb.init(Pin.IN)\ntime.sleep_ms(5)\nprint('open drain reads', a.value())\nat(400)\na.value(0)\ntime.sleep_ms(5)\nprint('open drain 0 reads', a.value())\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "drive.py", "in": ["GP14", "GP15"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Drive\n  Py c {pl};\n  Modelica.Electrical.Analog.Sources.ConstantVoltage vdd(V = 3.3) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.GPIOPin gp14 {pl};\n  Fabelica.Electronics.GPIOPin gp15 {pl};\n  Modelica.Electrical.Analog.Basic.Resistor up(R = 1e3) {pl};\n  Modelica.Electrical.Analog.Basic.Resistor load(R = 1e3) {pl};\nequation\n  connect(vdd.n, gnd.p);\n  connect(vdd.p, up.p);\n  connect(up.n, gp14.p);\n  connect(gp15.p, load.p);\n  connect(load.n, gnd.p);\n  connect(gp14.n, gnd.p);\n  connect(gp15.n, gnd.p);\n  connect(gp14.Pin, c.GP14);\n  connect(gp15.Pin, c.GP15);\n  annotation(experiment(StopTime = 0.5, Interval = 1e-3));\nend Drive;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: open drain reads 1", "c: open drain 0 reads 0"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    let at = |n: &str, x: f64| {
+        let (t, v) = trace(n, id, None).unwrap().unwrap();
+        v[t.iter().position(|t| *t >= x - 1e-9).unwrap()]
+    };
+    let near = |got: f64, want: f64| (got - want).abs() < 0.02;
+    // (GP14: 3.3 V through the pull-up, then 3.3 V x 100/1100, x 16.7/1016.7, an open drain's 1, its 0)
+    let gp14 = [0.05, 0.15, 0.25, 0.35, 0.45].map(|x| at("gp14.Pin", x));
+    assert!(near(gp14[0], 3.3) && near(gp14[1], 0.3) && near(gp14[2], 0.0541) && near(gp14[3], 3.3) && gp14[4] < 0.3, "{gp14:?}");
+    // (GP15: nothing, then 3.3 V x 1000/1100 and x 1000/1016.7 into the load, then an input again)
+    let gp15 = [0.05, 0.15, 0.25, 0.35].map(|x| at("gp15.Pin", x));
+    assert!(near(gp15[0], 0.0) && near(gp15[1], 3.0) && near(gp15[2], 3.246) && near(gp15[3], 0.0), "{gp15:?}");
+    assert!((at("gp15.I", 0.15) - 3.0).abs() < 0.05, "{}", at("gp15.I", 0.15));
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).
