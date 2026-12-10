@@ -225,7 +225,7 @@ pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option
     };
     let go = |text: String| -> Result<Started, String> {
         let (end, ended) = std::sync::mpsc::channel();
-        let st = start_as(u64::MAX - slot, &load(&text), dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true)?;
+        let st = start_as(u64::MAX - slot, &load(&text), dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &[])?;
         match ended.recv().ok().flatten() {
             Some(e) => Err(e),
             None => Ok(st),
@@ -280,7 +280,7 @@ fn still_asked<T>(slot: u64, me: u64, r: T) -> Result<T, String> {
 pub fn doc_preview(items: &[Item], slot: u64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<Shaped>, Option<[f64; 3]>, String), String> {
     let (_turn, me) = preview_turn(slot)?;
     let (end, ended) = std::sync::mpsc::channel();
-    let st = start_as(u64::MAX - slot, items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true)?;
+    let st = start_as(u64::MAX - slot, items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &[])?;
     if let Some(e) = ended.recv().ok().flatten() {
         return Err(e);
     }
@@ -296,13 +296,13 @@ fn said_3d(note: &str, log: &[String]) -> String {
 /// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place.
 #[allow(clippy::too_many_arguments)]
 fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
-    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false)
+    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &[])
 }
 
 /// [`start_of`]; `preview`: a look's at its start, which takes no SPICE block (ngspice holds one
 /// circuit: a preview would take it from a run's co-simulation, unasked).
 #[allow(clippy::too_many_arguments)]
-fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool) -> Result<Started, String> {
+fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool, given: &[(String, String)]) -> Result<Started, String> {
     phase("read");
     let p = prepare(items, dir, libs, true)?;
     let ((all, model), source) = (p.compiled(), p.source());
@@ -371,6 +371,16 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         return Err(format!("experiment: {} steps (from {begin} s to StopTime {stop}, Interval {dt}) are too many", ((stop - begin) / dt) as u64));
     }
     let sigs = signals(items)?;
+    // (a command line's inputs, `--set NAME=EXPR`: each an input of the diagram's, worked out from
+    // its expression of time at the start and at each step's)
+    for (n, e) in given {
+        if !sigs.iter().any(|s| s.0.input && s.0.name == *n) {
+            let names: Vec<&str> = sigs.iter().filter(|s| s.0.input).map(|s| s.0.name.as_str()).collect();
+            return Err(format!("--set {n}: no input of the diagram's ({})", if names.is_empty() { "it has none".to_string() } else { format!("its inputs: {}", names.join(", ")) }));
+        }
+        at_time(e, t_start).map_err(|x| format!("--set {n}={e}: {x}"))?;
+    }
+    let given = given.to_vec();
     // (one start at a time: the run before is stopped and this one is the run under way at once;
     // two windows starting together leave no run that nothing reaches; done once this one's model
     // compiled: one that does not compile leaves the run before going)
@@ -461,6 +471,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let t0 = from.as_ref().map_or(t_start, |f| f.t);
         let was = |n: &str| from.as_ref().and_then(|f| f.values.iter().find(|v| v.0 == n)).map(|v| v.1);
         let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
+        for (n, e) in &given {
+            if let (Ok(v), Some(i)) = (at_time(e, t0), inputs.iter_mut().find(|i| i.0 == *n)) {
+                i.1 = v;
+            }
+        }
         // (the switches and values that force signals by hand: off, 0)
         inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
         // (a block's outputs: 0 until ngspice has stepped)
@@ -709,7 +724,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 }
                 continue;
             }
-            let set: Vec<(String, f64)> = std::mem::take(&mut *live.pending.lock().unwrap_or_else(|e| e.into_inner()));
+            let mut set: Vec<(String, f64)> = std::mem::take(&mut *live.pending.lock().unwrap_or_else(|e| e.into_inner()));
+            // (a command line's inputs at this step's start, where they changed)
+            set.extend(given.iter().filter_map(|(n, e)| at_time(e, s.time()).ok().filter(|v| inputs.iter().any(|i| i.0 == *n && i.1 != *v)).map(|v| (n.clone(), v))));
             for (n, v) in set {
                 if let Some(i) = inputs.iter_mut().find(|i| i.0 == n) {
                     i.1 = v;
@@ -1168,17 +1185,24 @@ pub fn run_to_end(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
 
 /// [`run_to_end`], what stopped the run before its end apart from its log (none: it ran to its end).
 pub fn run_to_end_said(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
+    run_to_end_given(items, dir, libs, &[])
+}
+
+/// [`run_to_end_said`] with inputs of the diagram's given by expressions of time, (name, expression)
+/// (`--mo-run … --set Button="time > 1 and time < 1.1"`, fabelica#25: a submission checked against
+/// its plant as a whole).
+pub fn run_to_end_given(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], given: &[(String, String)]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
     let (end, ended) = std::sync::mpsc::channel();
     // (what its MCU blocks said, after the start's log)
     let said = Arc::new(Mutex::new(vec![]));
     let to = said.clone();
     // (this thread's run: another thread's, the app's among them, goes on beside it)
-    let st = start_of(this_thread(), items, dir, libs, 0.0, false, None, move |t| {
+    let st = start_as(this_thread(), items, dir, libs, 0.0, false, None, move |t| {
         to.lock().unwrap_or_else(|e| e.into_inner()).extend(t.log);
         if t.done {
             void(end.send(t.error));
         }
-    }, Arc::new(|_| {}))?;
+    }, Arc::new(|_| {}), false, given)?;
     let error = ended.recv().ok().flatten();
     let mut log = st.log;
     log.append(&mut said.lock().unwrap_or_else(|e| e.into_inner()));
@@ -1213,6 +1237,33 @@ impl Calc<'_> {
             (Val::Num(x), Val::Series(y)) => Val::Series(y.into_iter().map(|y| f(x, y)).collect()),
             (Val::Series(x), Val::Series(y)) => Val::Series(x.into_iter().zip(y).map(|(x, y)| f(x, y)).collect()),
         }
+    }
+    /// Comparisons joined by `or`, `and` and `not`, as Modelica writes them: 1 where it holds, else 0
+    /// (a command line's input, `--set Button=time > 1 and time < 1.1`; a plot's expression).
+    pub(super) fn logic(&mut self) -> Result<Val, String> {
+        let mut v = self.conj()?;
+        while self.tx(self.i) == "or" {
+            self.i += 1;
+            let r = self.conj()?;
+            v = Self::both(v, r, |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 });
+        }
+        Ok(v)
+    }
+    fn conj(&mut self) -> Result<Val, String> {
+        let mut v = self.neg()?;
+        while self.tx(self.i) == "and" {
+            self.i += 1;
+            let r = self.neg()?;
+            v = Self::both(v, r, |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 });
+        }
+        Ok(v)
+    }
+    fn neg(&mut self) -> Result<Val, String> {
+        if self.tx(self.i) != "not" {
+            return self.compare();
+        }
+        self.i += 1;
+        Ok(Self::both(self.neg()?, Val::Num(0.0), |a, _| if a == 0.0 { 1.0 } else { 0.0 }))
     }
     /// A sum, or two compared (fabelica#25): 1 where the comparison holds, else 0.
     pub(super) fn compare(&mut self) -> Result<Val, String> {
@@ -1265,7 +1316,7 @@ impl Calc<'_> {
             }
             "(" => {
                 self.i += 1;
-                let v = self.compare()?;
+                let v = self.logic()?;
                 if self.tx(self.i) != ")" {
                     return Err("a ) is missing".into());
                 }
@@ -1276,6 +1327,10 @@ impl Calc<'_> {
                 Some(Kind::Num) => {
                     self.i += 1;
                     self.tx(self.i - 1).parse().map(Val::Num).map_err(|_| format!("{}: no number", self.tx(self.i - 1)))
+                }
+                Some(Kind::Ident) if matches!(self.tx(self.i), "true" | "false") => {
+                    self.i += 1;
+                    Ok(Val::Num(if self.tx(self.i - 1) == "true" { 1.0 } else { 0.0 }))
                 }
                 Some(Kind::Ident) => {
                     let from = self.i;
@@ -1313,6 +1368,21 @@ impl Calc<'_> {
     }
 }
 
+/// An expression of `time` at time `t` (a command line's input, `--set NAME=EXPR`): its value, 1 or
+/// 0 where it is a comparison.
+pub(super) fn at_time(e: &str, t: f64) -> Result<f64, String> {
+    let rec = Record { id: 0, time: vec![t], names: vec!["time".into()], cols: vec![vec![t]], inputs: vec![] };
+    let mut c = Calc { src: e, t: lex(e), i: 0, rec: &rec, from: 0 };
+    let v = c.logic()?;
+    if c.i < c.t.len() {
+        return Err(format!("{}: not expected here", c.tx(c.i)));
+    }
+    Ok(match v {
+        Val::Num(x) => x,
+        Val::Series(s) => s[0],
+    })
+}
+
 /// A variable of run `id`, or arithmetic of variables, over time (so far; `after`: what came after
 /// that time, by time, as an endless run drops its oldest samples), if that is the latest rumoca run.
 /// Run `id`'s inputs set during it (none: not the latest run).
@@ -1325,7 +1395,7 @@ pub fn trace(expr: &str, id: u64, after: Option<f64>) -> Option<Result<(Vec<f64>
     let rec = record(&run, id)?;
     let from = after.map_or(0, |a| rec.time.partition_point(|t| *t <= a));
     let mut c = Calc { src: expr, t: lex(expr), i: 0, rec, from };
-    let v = c.compare().and_then(|v| if c.i < c.t.len() { Err(format!("{}: not expected here", c.tx(c.i))) } else { Ok(v) });
+    let v = c.logic().and_then(|v| if c.i < c.t.len() { Err(format!("{}: not expected here", c.tx(c.i))) } else { Ok(v) });
     Some(v.map(|v| (rec.time[from..].to_vec(), match v {
         Val::Series(s) => s,
         Val::Num(x) => vec![x; rec.time.len() - from],

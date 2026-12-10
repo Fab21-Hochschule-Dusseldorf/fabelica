@@ -2862,8 +2862,9 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 }
 
 /// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
-/// [--lib DIR].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
-/// expressions' values at those times (its end by default; --signals: its own variables); `--mo-lin FILE [--lib DIR].. [--in
+/// [--lib DIR].. [--set NAME=EXPR].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// expressions' values at those times (its end by default; --signals: its own variables; --set:
+/// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`); `--mo-lin FILE [--lib DIR].. [--in
 /// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
 /// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen|mpy [--cycle S]
 /// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
@@ -2877,6 +2878,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
     let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
+    let mut given: Vec<(String, String)> = vec![];
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
     let mut target = modelica::mtp::MtpTarget::default();
     let (mut port, mut pace) = (4840u16, 1.0f64);
@@ -2897,6 +2899,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--every" => every = val().parse::<f64>().ok().filter(|d| *d > 0.0),
             "--samples" => samples = val().parse::<usize>().ok().filter(|n| *n > 0),
             "--in" => ins.push(val()),
+            "--set" => match val().split_once('=') {
+                Some((n, e)) if !n.trim().is_empty() && !e.trim().is_empty() => given.push((n.trim().to_string(), e.trim().to_string())),
+                _ => {
+                    eprintln!("--set: an input and its expression of time, NAME=EXPR (Button=\"time > 1 and time < 1.1\")");
+                    return 2;
+                }
+            },
             "--out" => outs.push(val()),
             "--to" => to = val(),
             "--cycle" => cycle = val().parse::<f64>().unwrap_or(f64::NAN),
@@ -3044,7 +3053,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
             return Ok(out);
         }
-        let (id, names, log, stopped) = modelica::run_to_end_said(&items, dir, &libs)?;
+        let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
         let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
         let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
         let times: Vec<f64> = match (samples, every) {

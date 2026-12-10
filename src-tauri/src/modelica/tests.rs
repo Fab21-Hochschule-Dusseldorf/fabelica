@@ -2759,6 +2759,26 @@ fn a_pin_the_program_drives_drives_its_circuit() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A command line's inputs (`--mo-run … --set NAME=EXPR`, fabelica#25): an input of the diagram's
+/// given by an expression of time, comparisons joined by and, or and not; a name that is no input
+/// of it, and an expression that is none, said before the run.
+#[test]
+fn a_command_line_gives_an_input_by_an_expression_of_time() {
+    let at = super::run::at_time;
+    assert_eq!([at("time > 1 and time < 2", 1.5), at("time > 1 and time < 2", 2.5), at("not (time > 1) or false", 0.5), at("true", 0.0), at("20 + 40*time", 0.5)], [Ok(1.0), Ok(0.0), Ok(1.0), Ok(1.0), Ok(40.0)]);
+    assert!(at("time >", 0.0).is_err() && at("time 2", 0.0).is_err());
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Given\n  Fabelica.Interfaces.BooleanInput On {pl};\n  Fabelica.Interfaces.RealInput U {pl};\n  Modelica.Blocks.Continuous.Integrator i {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  i.u = if On then U else 0;\n  connect(i.y, Y);\n  annotation(experiment(StopTime = 3, Interval = 1e-3));\nend Given;\n");
+    let given = |g: &[(&str, &str)]| g.iter().map(|(n, e)| (n.to_string(), e.to_string())).collect::<Vec<_>>();
+    let (id, _, _, stopped) = run_to_end_given(&load(&src), None, &[], &given(&[("On", "time > 1 and time < 2"), ("U", "2")])).unwrap_or_else(|e| panic!("{e}"));
+    let y = *trace("Y", id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(stopped.is_none() && (y - 2.0).abs() < 0.01, "{y} {stopped:?}");
+    let e = run_to_end_given(&load(&src), None, &[], &given(&[("Off", "1")])).err().unwrap_or_default();
+    assert_eq!(e, "--set Off: no input of the diagram's (its inputs: On, U)");
+    let e = run_to_end_given(&load(&src), None, &[], &given(&[("On", "time >")])).err().unwrap_or_default();
+    assert!(e.starts_with("--set On=time >: "), "{e}");
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).
