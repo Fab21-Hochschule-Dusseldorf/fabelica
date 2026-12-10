@@ -11,7 +11,7 @@ const OWN: [string, string[]][] = [
   ["Transistors", ["npn", "pnp", "nmos", "pmos", "njf", "pjf"]],
   ["Op-amps", ["opamp", "opamp2"]],
   ["Logic", ["and2", "nand2", "or2", "nor2", "xor2", "not", "dff"]],
-  ["Switches and lines", ["sw", "csw", "tline", "ltline", "jumper"]],
+  ["Switches and lines", ["sw", "csw", "tsw", "tline", "ltline", "jumper"]],
 ];
 /** The groups of the symbols, in order: nomospice's, the folder's, blocks, others. */
 export const PART_GROUPS = [...OWN.map(([g]) => g), "This folder", "Blocks", "Other symbols"];
