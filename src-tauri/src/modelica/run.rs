@@ -373,10 +373,14 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     let sigs = signals(items)?;
     // (a command line's inputs, `--set NAME=EXPR`: each an input of the diagram's, worked out from
-    // its expression of time at the start and at each step's)
+    // its expression of time at the start and at each step's; a placed connector at its boundary, or
+    // one its text declares without a placement, `Fabelica.Interfaces.RealInput W;`, fabelica#29)
+    // (as the diagram is written: not the run's own inputs, a forced signal's)
+    let declared = text_inputs(&write(items).unwrap_or_default());
     for (n, e) in given {
-        if !sigs.iter().any(|s| s.0.input && s.0.name == *n) {
-            let names: Vec<&str> = sigs.iter().filter(|s| s.0.input).map(|s| s.0.name.as_str()).collect();
+        if !sigs.iter().any(|s| s.0.input && s.0.name == *n) && !declared.contains(n) {
+            let mut names: Vec<&str> = sigs.iter().filter(|s| s.0.input).map(|s| s.0.name.as_str()).collect();
+            names.extend(declared.iter().map(|d| d.as_str()).filter(|d| !names.contains(d)).collect::<Vec<_>>());
             return Err(format!("--set {n}: no input of the diagram's ({})", if names.is_empty() { "it has none".to_string() } else { format!("its inputs: {}", names.join(", ")) }));
         }
         at_time(e, t_start).map_err(|x| format!("--set {n}={e}: {x}"))?;
@@ -473,8 +477,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let was = |n: &str| from.as_ref().and_then(|f| f.values.iter().find(|v| v.0 == n)).map(|v| v.1);
         let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
         for (n, e) in &given {
-            if let (Ok(v), Some(i)) = (at_time(e, t0), inputs.iter_mut().find(|i| i.0 == *n)) {
-                i.1 = v;
+            let v = at_time(e, t0).unwrap_or(0.0);
+            match inputs.iter_mut().find(|i| i.0 == *n) {
+                Some(i) => i.1 = v,
+                // (one its text declares without a placement: an input of the run too)
+                None => inputs.push((n.clone(), v)),
             }
         }
         // (the switches and values that force signals by hand: off, 0)
@@ -1369,6 +1376,41 @@ impl Calc<'_> {
             },
         }
     }
+}
+
+/// The inputs a model's text declares at its top level, placed or not (`Fabelica.Interfaces.RealInput
+/// W;`, `input Real u;`): the names a command line's `--set` may give (fabelica#29).
+// ponytail: the first class of the text, its declarations by their form, not resolved by the compiler
+pub(super) fn text_inputs(src: &str) -> Vec<String> {
+    let t = lex(src);
+    let tx = |k: usize| t.get(k).map_or("", |x| &src[x.s..x.e]);
+    let mut out = vec![];
+    let (mut depth, mut k) = (0i32, 0usize);
+    while k < t.len() {
+        match tx(k) {
+            "model" | "block" | "class" | "package" | "function" | "record" | "connector" if tx(k + 1) != "=" => depth += 1,
+            // (`end Name;`, not `end if;`, `end for;`, `end when;`, `end while;`)
+            "end" if tx(k + 2) == ";" && !matches!(tx(k + 1), "if" | "for" | "when" | "while") => depth -= 1,
+            _ => {}
+        }
+        // (at the first class's level: `…Input NAME` or `input TYPE NAME`)
+        if depth == 1 && t[k].k == Kind::Ident {
+            let w = tx(k);
+            let last = w.rsplit('.').next().unwrap_or(w);
+            let name = if matches!(last, "RealInput" | "BooleanInput" | "IntegerInput") {
+                Some(k + 1)
+            } else if w == "input" {
+                Some(k + 2)
+            } else {
+                None
+            };
+            if let Some(j) = name.filter(|j| t.get(*j).is_some_and(|x| x.k == Kind::Ident)) {
+                out.push(tx(j).to_string());
+            }
+        }
+        k += 1;
+    }
+    out
 }
 
 /// An expression of `time` at time `t` (a command line's input, `--set NAME=EXPR`): its value, 1 or

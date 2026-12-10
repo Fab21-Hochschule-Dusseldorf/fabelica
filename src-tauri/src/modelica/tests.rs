@@ -2785,6 +2785,12 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     assert_eq!(e, "--set Off: no input of the diagram's (its inputs: On, U)");
     let e = run_to_end_given(&load(&src), None, &[], &given(&[("On", "time >")])).err().unwrap_or_default();
     assert!(e.starts_with("--set On=time >: "), "{e}");
+    // (an input the model's text declares without a placement, as a model written as text has it, fabelica#29)
+    let text = "model Bare\n  Fabelica.Interfaces.RealInput W \"set point\";\n  input Real k;\n  Modelica.Blocks.Continuous.Integrator i;\n  Fabelica.Interfaces.RealOutput Y;\nequation\n  i.u = W * k;\n  connect(i.y, Y);\n  for j in 1:2 loop\n  end for;\n  annotation(experiment(StopTime = 2, Interval = 1e-3));\nend Bare;\n";
+    let (id, _, _, stopped) = run_to_end_given(&load(text), None, &[], &given(&[("W", "3 * (time < 1)"), ("k", "2")])).unwrap_or_else(|e| panic!("{e}"));
+    let y = *trace("Y", id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(stopped.is_none() && (y - 6.0).abs() < 0.01, "{y} {stopped:?}");
+    assert_eq!(super::run::text_inputs(text), ["W", "k"]);
 }
 
 /// A pin interrupt and a logic analyzer's record (fabelica#25): an interrupt on a pin the program
