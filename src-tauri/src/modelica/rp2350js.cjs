@@ -55,6 +55,7 @@ var require_gpio_pin = __commonJS({
         this.irqForceMask = 0;
         this.irqStatus = 0;
         this.listeners = [];
+        this.padLevel = false;
       }
       get rawInterrupt() {
         return !!(this.irqStatus & this.irqEnableMask | this.irqForceMask);
@@ -136,22 +137,33 @@ var require_gpio_pin = __commonJS({
           return GPIOPinState.Input;
         }
       }
-      setInputValue(value) {
-        this.rawInputValue = value;
+      updatePad() {
+        const sio = this.name === String(this.index) && this.functionSelect === exports2.FUNCTION_SIO;
+        const level = (sio && this.outputEnable ? this.outputValue : this.rawInputValue) && this.inputEnable;
         const prevIrqValue = this.irqValue;
-        if (value && this.inputEnable) {
-          this.irqStatus |= IRQ_EDGE_HIGH | IRQ_LEVEL_HIGH;
+        if (level) {
+          if (!this.padLevel)
+            this.irqStatus |= IRQ_EDGE_HIGH;
+          this.irqStatus |= IRQ_LEVEL_HIGH;
           this.irqStatus &= ~IRQ_LEVEL_LOW;
         } else {
-          this.irqStatus |= IRQ_EDGE_LOW | IRQ_LEVEL_LOW;
+          if (this.padLevel)
+            this.irqStatus |= IRQ_EDGE_LOW;
+          this.irqStatus |= IRQ_LEVEL_LOW;
           this.irqStatus &= ~IRQ_LEVEL_HIGH;
         }
+        this.padLevel = level;
         if (this.irqValue !== prevIrqValue) {
           this.rpchip.updateIOInterrupt();
         }
+      }
+      setInputValue(value) {
+        this.rawInputValue = value;
+        this.updatePad();
         this.rpchip.gpioInputValueHasBeenSet(this.index);
       }
       checkForUpdates() {
+        this.updatePad();
         const { lastValue, value } = this;
         if (value !== lastValue) {
           this.lastValue = value;
@@ -186,6 +198,7 @@ var require_gpio_pin = __commonJS({
         this.irqEnableMask = s.i32(this.irqEnableMask);
         this.irqForceMask = s.i32(this.irqForceMask);
         this.irqStatus = s.i32(this.irqStatus);
+        this.padLevel = s.bool(this.padLevel);
       }
     };
     exports2.GPIOPin = GPIOPin;

@@ -535,7 +535,7 @@ export function Manual({ conn, boolean }: { conn: string; boolean: boolean }) {
 const shown = (v: number | undefined, unit?: string) => (v == null ? "—" : unit === "\u200b" ? String(v) : siFixed(v, "", 4));
 
 /** An MCU block's settings (its class's `.mcu.json`): */
-type McuConfig = { board: string; stepping: string; firmware: string; program: string; network: string; port: number | string | null; in: string[]; out: string[]; error: string | null };
+type McuConfig = { board: string; stepping: string; firmware: string; program: string; network: string; port: number | string | null; vcd: boolean; in: string[]; out: string[]; error: string | null };
 const BOARDS = ["Pico 2", "Pico 2 W"];
 /** The settings' writes, one after the other: a later change is not overwritten by an earlier one. */
 let mcuWrites: Promise<unknown> = Promise.resolve();
@@ -603,6 +603,12 @@ function McuSettings({ cls }: { cls: string }) {
         <select aria-label="Board" value={cfg.board} className={INPUT} onChange={(e) => save({ board: e.target.value, ...(e.target.value !== BOARDS[1] && { network: "none" }) })}>
           {BOARDS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
+      </Row>
+      <Row label="Logic analyzer" hint="its pins' levels recorded to the nanosecond, written as <instance>.vcd beside the diagram when a run ends: open it in PulseView or GTKWave (latency, jitter, a protocol)">
+        <label className="flex items-center gap-1.5 text-2xs text-text">
+          <input type="checkbox" aria-label="Record its pins as VCD" checked={cfg.vcd} onChange={(e) => save({ vcd: e.target.checked })} />
+          Record its pins (VCD)
+        </label>
       </Row>
       <Row label="Stepping" hint="the RP2350's: A4, made since 2025; A2, the first Pico 2s, with the erratum E9 (once high, an input pin with its pull-down stays at 2.2 V and reads 1)">
         <select aria-label="Stepping" value={cfg.stepping} className={INPUT} onChange={(e) => save({ stepping: e.target.value })}>

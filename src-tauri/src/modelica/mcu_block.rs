@@ -74,6 +74,9 @@ pub struct McuSpec {
     /// input pin's leakage holds it at 2.2 V once it was high, against its pull-down: fabelica#28);
     /// "A4", made since 2025, has not
     pub stepping: String,
+    /// `"vcd": true`: its pins recorded as a logic analyzer does, each level change to 10 ns,
+    /// into `<instance>.vcd` beside it when a run ends (PulseView, GTKWave; fabelica#25)
+    pub vcd: bool,
 }
 
 /// What an MCU block's bridge says of each input pin's pad after a step (fabelica#28), in its order:
@@ -161,9 +164,11 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             "chip" if val.as_str().is_some_and(|c| c.eq_ignore_ascii_case("rp2350")) => {}
             "board" | "firmware" | "program" | "main" | "network" | "stepping" if val.is_string() => {}
             "board" | "firmware" | "program" | "main" | "network" | "stepping" => errors.push(format!("{file}: \"{k}\" is to be a text, not {val}")),
+            "vcd" if val.is_boolean() => {}
+            "vcd" => errors.push(format!("{file}: \"vcd\" is to be true or false, not {val}")),
             "port" if val.as_u64().is_some_and(|p| (1024..=65535).contains(&p)) => {}
             "port" => errors.push(format!("{file}: \"port\" is to be a TCP port, 1024 to 65535, not {val}")),
-            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, stepping, firmware, program, network, port, in, out)")),
+            _ => errors.push(format!("{file}: \"{k}\" is no key of it (board, stepping, firmware, program, network, port, vcd, in, out)")),
         }
     }
     // (a pin of the RP2350A's 30, by its board name: GP0-GP29, in any case; each once, an input
@@ -241,6 +246,7 @@ pub(super) fn read_mcu(path: &std::path::Path) -> Option<SpiceBlock> {
             flash,
             debugger,
             stepping,
+            vcd: v.get("vcd").and_then(|x| x.as_bool()).unwrap_or(false),
         }),
     })
 }
@@ -265,6 +271,7 @@ pub fn mcu_config(path: &std::path::Path) -> Result<serde_json::Value, String> {
         "network": m.network.as_deref().unwrap_or("none"),
         // (as written, one out of range too: kept by a change of another key, its error said)
         "port": raw.get("port").cloned().unwrap_or(serde_json::Value::Null),
+        "vcd": m.vcd,
         "in": pins("in"),
         "out": pins("out"),
         "error": m.error,
@@ -279,8 +286,9 @@ pub fn set_mcu_config(path: &std::path::Path, config: &serde_json::Value) -> Res
         v => v.to_string(),
     };
     // (the stepping only where it is not the default: a block written before it stays as it was)
-    let lines: Vec<String> = ["board", "stepping", "firmware", "program", "network", "port", "in", "out"].iter()
-        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.trim().is_empty() && !(*k == "stepping" && s.eq_ignore_ascii_case(STEPPINGS[0])))).map(|v| format!("  \"{k}\": {}", show(v))))
+    // (and the record of its pins only where it is asked for)
+    let lines: Vec<String> = ["board", "stepping", "firmware", "program", "network", "port", "vcd", "in", "out"].iter()
+        .filter_map(|k| config.get(k).filter(|v| !v.is_null() && *v != &serde_json::Value::Bool(false) && v.as_str().is_none_or(|s| !s.trim().is_empty() && !(*k == "stepping" && s.eq_ignore_ascii_case(STEPPINGS[0])))).map(|v| format!("  \"{k}\": {}", show(v))))
         .collect();
     let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -933,6 +941,7 @@ impl McuStepper {
             // chip no other program on this computer reaches unasked; `-` none, empty 2217 or the next free)
             .env("FABELICA_MCU_PORT", if !keep || !m.serves() { "-".to_string() } else { m.port.map_or(String::new(), |p| p.to_string()) })
             .env("FABELICA_MCU_STEPPING", &m.stepping)
+            .env("FABELICA_MCU_VCD", if m.vcd { m.dir.join(format!("{inst}.vcd")).into_os_string() } else { Default::default() })
             .env("FABELICA_MCU_AVOID", avoid.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","))
             .env("FABELICA_MCU_FLASH", if m.script.is_none() && keep { m.flash.as_os_str() } else { std::ffi::OsStr::new("") })
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())

@@ -418,6 +418,51 @@ const level_in = ins.map(() => undefined);
 // A pin's pull resistor as its pads register has it (fabelica#28): 0 none, 1 up, 2 down; both, the
 // bus keeper, holding the level the pin has: up while it is high.
 const pullOf = (g, high) => (g.pullupEnabled && g.pulldownEnabled ? (high ? 1 : 2) : g.pullupEnabled ? 1 : g.pulldownEnabled ? 2 : 0);
+// A logic analyzer's record of the pins (FABELICA_MCU_VCD, fabelica#25): each pin's level as its pad
+// has it, the chip's own while it drives the pin, else the outside's, and when it changed, to 10 ns of
+// the chip's clock (its cycle is 6.7 ns; a logic analyzer's program takes each 10 ns as a sample); written as a VCD file (PulseView, GTKWave) once the run ends: the
+// block's pins, and each other pin that changed. At most a million changes, then said.
+const VCD = process.env.FABELICA_MCU_VCD || null;
+const vcd = VCD && { first: [], last: [], edges: [], full: false };
+if (VCD) note(`its pins are recorded into ${require('path').basename(VCD)} as the run ends, as a logic analyzer does (PulseView, GTKWave)`);
+if (vcd) {
+  const lvl = (g) => ((g.outputEnable ? g.outputValue : g.rawInputValue) ? 1 : 0);
+  for (let p = 0; p < 30; p++) {
+    const g = mcu.gpio[p];
+    vcd.first[p] = vcd.last[p] = lvl(g);
+    const seen = () => {
+      const v = lvl(g);
+      if (v === vcd.last[p]) return;
+      vcd.last[p] = v;
+      if (vcd.edges.length < 3e6) vcd.edges.push(Math.round(mcu.clock.nanos / 10), p, v);
+      else vcd.full = true;
+    };
+    g.addListener(seen);
+    const set = g.setInputValue.bind(g);
+    g.setInputValue = (x) => (set(x), seen());
+  }
+}
+const writeVcd = () => {
+  if (!vcd) return;
+  const changed = new Set(ins.concat(outs));
+  for (let k = 1; k < vcd.edges.length; k += 3) changed.add(vcd.edges[k]);
+  const used = [...Array(30).keys()].filter((p) => changed.has(p));
+  const id = (p) => `g${p}`; // (no single character a value could be read as)
+  const out = ['$timescale 10 ns $end', '$scope module pico $end', ...used.map((p) => `$var wire 1 ${id(p)} GP${p} $end`), '$upscope $end', '$enddefinitions $end', '#0', '$dumpvars', ...used.map((p) => `${vcd.first[p]}${id(p)}`), '$end'];
+  let at = -1;
+  for (let k = 0; k < vcd.edges.length; k += 3) {
+    const [t, p, v] = [vcd.edges[k], vcd.edges[k + 1], vcd.edges[k + 2]];
+    if (!changed.has(p)) continue;
+    if (t !== at) out.push(`#${(at = t)}`);
+    out.push(`${v}${id(p)}`);
+  }
+  try {
+    require('fs').writeFileSync(VCD, out.join('\n') + '\n');
+  } catch (e) {
+    said.push(...Buffer.from(`its pins not recorded into ${VCD}: ${e.message}\n`));
+  }
+  if (vcd.full) said.push(...Buffer.from(`its pins recorded into ${VCD} up to a million changes, the rest left out\n`));
+};
 // The A2 stepping's erratum E9 (FABELICA_MCU_STEPPING): a pin with its input buffer on leaks up to
 // 120 uA towards 2.2 V once it was above about 1 V, which holds it there against its pull-down (and
 // against any outside one above 8.2 kOhm). An in pin held so, from the voltage the model gives it at
@@ -621,7 +666,7 @@ require('readline')
   // (one step after the other, each to its end, whenever the lines come; its input closed:
   // fabelica's run is over, and once its last step is done, what the chip said goes out and the
   // process ends, its network's sockets with it)
-  .on('close', () => steps.then(() => (saveFlash(true), flush(() => process.exit(0)))))
+  .on('close', () => steps.then(() => (saveFlash(true), writeVcd(), flush(() => process.exit(0)))))
   .on('line', (line) => (steps = steps.then(() => step(line))));
 let steps = Promise.resolve();
 async function step(line) {

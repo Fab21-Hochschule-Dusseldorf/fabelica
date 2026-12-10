@@ -1996,7 +1996,7 @@ index f185a6e..4427816 100644
 +  });
 +});
 diff --git a/src/gpio-pin.ts b/src/gpio-pin.ts
-index 8b1a038..8f57583 100644
+index 8b1a038..d716f21 100644
 --- a/src/gpio-pin.ts
 +++ b/src/gpio-pin.ts
 @@ -108,7 +108,14 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
@@ -2015,6 +2015,57 @@ index 8b1a038..8f57583 100644
    }
  
    get irqValue() {
+@@ -155,23 +162,38 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
+     }
+   }
+ 
+-  setInputValue(value: boolean) {
+-    this.rawInputValue = value;
++  // (fabelica: the level the pad's input buffer gives the interrupt logic, the outside's or, while
++  // software drives the pin, its own; an edge latches only where it changes. The chip sees an
++  // output's own edges too: a pin interrupt on a pin the program toggles fires, as on the board)
++  private padLevel = false;
++
++  updatePad() {
++    const sio = this.name === String(this.index) && this.functionSelect === FUNCTION_SIO;
++    const level = (sio && this.outputEnable ? this.outputValue : this.rawInputValue) && this.inputEnable;
+     const prevIrqValue = this.irqValue;
+-    if (value && this.inputEnable) {
+-      this.irqStatus |= IRQ_EDGE_HIGH | IRQ_LEVEL_HIGH;
++    if (level) {
++      if (!this.padLevel) this.irqStatus |= IRQ_EDGE_HIGH;
++      this.irqStatus |= IRQ_LEVEL_HIGH;
+       this.irqStatus &= ~IRQ_LEVEL_LOW;
+     } else {
+-      this.irqStatus |= IRQ_EDGE_LOW | IRQ_LEVEL_LOW;
++      if (this.padLevel) this.irqStatus |= IRQ_EDGE_LOW;
++      this.irqStatus |= IRQ_LEVEL_LOW;
+       this.irqStatus &= ~IRQ_LEVEL_HIGH;
+     }
++    this.padLevel = level;
+     if (this.irqValue !== prevIrqValue) {
+       this.rpchip.updateIOInterrupt();
+     }
++  }
++
++  setInputValue(value: boolean) {
++    this.rawInputValue = value;
++    this.updatePad();
+     this.rpchip.gpioInputValueHasBeenSet(this.index);
+   }
+ 
+   checkForUpdates() {
++    this.updatePad();
+     const { lastValue, value } = this;
+     if (value !== lastValue) {
+       this.lastValue = value;
+@@ -210,5 +232,6 @@ export class GPIOPin<ChipType extends IRPChip = IRPChip> {
+     this.irqEnableMask = s.i32(this.irqEnableMask);
+     this.irqForceMask = s.i32(this.irqForceMask);
+     this.irqStatus = s.i32(this.irqStatus);
++    this.padLevel = s.bool(this.padLevel);
+   }
+ }
 diff --git a/src/index.ts b/src/index.ts
 index 275a44f..01e0642 100644
 --- a/src/index.ts

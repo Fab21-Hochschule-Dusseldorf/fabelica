@@ -40,6 +40,7 @@ A MicroPython controller, `Pico.mcu.json`, beside its program `regler.py`:
 | `firmware` | `"MicroPython"`: the official MicroPython for the board, downloaded. Else the firmware file, a C build's `.uf2` (or Intel `.hex`), relative to the folder. Without it: MicroPython |
 | `program` | with MicroPython: the program it runs once it has started, as `mpremote run` does. Without it: none, the block is a board: MicroPython runs the `main.py` of its file system, or its REPL waits, and its flash is kept ([REPL, run and upload](#repl-run-and-upload)) |
 | `network` | `"none"`, or `"nat"`: the Pico 2 W's WiFi on a network to this computer ([below](#network)) |
+| `vcd` | `true`: its pins recorded as a logic analyzer does, into `<instance>.vcd` beside the diagram when a run ends ([A logic analyzer](#a-logic-analyzer-latency-and-jitter)) |
 | `port` | the TCP port its USB serial is served at while a run goes, RFC 2217 ([REPL, run and upload](#repl-run-and-upload)). Without it: a board's (no `program`) at 2217 or the next free one, a program's not at all |
 | `in` | the input pins, `GP0` to `GP29`: the block's inputs, in volts |
 | `out` | the output pins: the block's outputs, in volts |
@@ -224,10 +225,24 @@ These are in [the solenoid valves on 24 V](../examples/microcontrollers.md#picos
 
 Between them goes any circuit of resistors, capacitors, coils and diodes, as in [the bouncing push button](../examples/microcontrollers.md#picobounce).
 
+## A logic analyzer: latency and jitter
+
+Tick the block's **Logic analyzer** in its Properties (`"vcd": true`). Each run then writes `<instance>.vcd` beside the diagram as it ends:
+- **What it holds:** each of the block's pins and every other pin that changed, each change to 10 ns of the chip's clock.
+- **How to open it:** in PulseView (*File › Import Value Change Dump*) or GTKWave, the programs of a USB logic analyzer.
+- **What to measure there with the cursors:** from an input's edge to the edge the program makes of it is the interrupt's latency, and its spread over many edges is the jitter.
+
+What to expect:
+- **In the emulator,** MicroPython's hard interrupt routine answers some 15 µs after the edge, with a microsecond of jitter. A soft one takes 20 to 60 µs, longer while the garbage collector runs ([the example](../examples/microcontrollers.md#picolatency)).
+- **On a Pico 2** it is a little slower and varies more. Its flash cache and its USB interrupts add jitter the emulator has not. Measured by the chip itself, with the debugger's firmware: a hard routine 21 to 48 µs on the board, 18 to 19 µs in the emulator.
+- **The edge's own timing:** an input's edge comes at the model's step, so a step of 1 µs gives it to the microsecond.
+- **Interrupts on outputs:** a pin interrupt fires on an output's own edges too, as on the board.
+- **Timing in the program:** take `time.ticks_us()`. The core's SysTick reads -1 in the emulator.
+
 ## Limits
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
-- An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
+- An emulator, not the board: a program's timing is close to the board's, not cycle-exact. It has no flash cache and no SysTick: an interrupt's latency hardly varies there, and `time.ticks_us()` is the clock to measure with.
 - A pin's pad, its pull, its output stage and the A2 stepping's erratum E9, at a `GPIOPin` on an input pin; an output pin's part takes its mean voltage only ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)). A program's change of its pad reaches the circuit at the model's next step.
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).

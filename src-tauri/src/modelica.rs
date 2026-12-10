@@ -79,7 +79,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 60] = [
+pub const EXAMPLES: [(&str, &str); 61] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -135,6 +135,7 @@ pub const EXAMPLES: [(&str, &str); 60] = [
     ("PicoSolenoid", include_str!("../../examples/PicoSolenoid.mo")),
     ("PicoPull", include_str!("../../examples/PicoPull.mo")),
     ("PicoOpenDrain", include_str!("../../examples/PicoOpenDrain.mo")),
+    ("PicoLatency", include_str!("../../examples/PicoLatency.mo")),
     ("StirredTankPEA", include_str!("../../examples/StirredTankPEA.mo")),
     ("LevelLoopPEA", include_str!("../../examples/LevelLoopPEA.mo")),
     ("FillingStationPEA", include_str!("../../examples/FillingStationPEA.mo")),
@@ -147,7 +148,7 @@ pub const EXAMPLES: [(&str, &str); 60] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 22] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 24] = [
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
@@ -170,6 +171,8 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 22] = [
     ("PicoPull", "pull/main.py", include_str!("../../examples/pull/main.py")),
     ("PicoOpenDrain", "OpenDrainPico.mcu.json", include_str!("../../examples/OpenDrainPico.mcu.json")),
     ("PicoOpenDrain", "opendrain/main.py", include_str!("../../examples/opendrain/main.py")),
+    ("PicoLatency", "LatencyPico.mcu.json", include_str!("../../examples/LatencyPico.mcu.json")),
+    ("PicoLatency", "latency/main.py", include_str!("../../examples/latency/main.py")),
 ];
 
 /// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.

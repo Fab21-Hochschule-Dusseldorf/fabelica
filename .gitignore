@@ -15,3 +15,6 @@ __pycache__
 # (keys for the docs videos' speech and the like: never committed)
 *.key
 *.credential
+
+# (an MCU block's record of its pins, "vcd": true: written by a run of the example)
+examples/*.vcd

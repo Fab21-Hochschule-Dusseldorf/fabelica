@@ -127,3 +127,4 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 - [**Solenoid valves on 24 V: the freewheeling diode**](microcontrollers.md#picosolenoid) (`PicoSolenoid`): 24-V outputs and inputs, a PNP sensor, a coil switched off into a clamp or a diode.
 - [**Pull resistors: the pin's own, one on the board, one forgotten**](microcontrollers.md#picopull) (`PicoPull`): `Pin.PULL_UP` and `Pin.PULL_DOWN` as the program sets them, a floating pin picking up the mains.
 - [**Two outputs on one line: open drain**](microcontrollers.md#picoopendrain) (`PicoOpenDrain`): `Pin.OPEN_DRAIN`, a pull-up on the board, a wired AND as on an I2C line.
+- [**Latency and jitter of a pin interrupt: a logic analyzer**](microcontrollers.md#picolatency) (`PicoLatency`): a hard and a soft interrupt routine, the garbage collector, the pins recorded as a VCD for PulseView.

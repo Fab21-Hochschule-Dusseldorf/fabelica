@@ -81,6 +81,7 @@
     {"name": "PicoPwmRc", "title": "PWM into an RC low pass: ripple and frequency"},
     {"name": "PicoSolenoid", "title": "Solenoid valves on 24 V: the freewheeling diode"},
     {"name": "PicoPull", "title": "Pull resistors: the pin's own, one on the board, one forgotten"},
-    {"name": "PicoOpenDrain", "title": "Two outputs on one line: open drain"}
+    {"name": "PicoOpenDrain", "title": "Two outputs on one line: open drain"},
+    {"name": "PicoLatency", "title": "Latency and jitter of a pin interrupt: a logic analyzer"}
   ]}
 ]

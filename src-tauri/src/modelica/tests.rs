@@ -2051,7 +2051,7 @@ fn an_mcu_block_s_description_is_checked() {
     // (the Properties panel's: every key written out; a change written in their order, what is
     // wrong with it said; a file that is no JSON object not shown, so not written over)
     let ok = dir.join("Ok.mcu.json");
-    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "stepping": "A4", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "in": ["gp26"], "out": ["Gp4"], "error": null}));
+    assert_eq!(mcu_config(&ok).unwrap(), serde_json::json!({"board": "Pico 2", "stepping": "A4", "firmware": "x.uf2", "program": "", "network": "none", "port": null, "vcd": false, "in": ["gp26"], "out": ["Gp4"], "error": null}));
     // (a USB port, fabelica#14: written, read, one that is none said)
     let e = set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "firmware": "x.uf2", "program": "", "network": "none", "port": 2300, "in": ["GP26"], "out": ["GP4"], "error": null})).unwrap();
     assert_eq!((e, mcu_config(&ok).unwrap()["port"].clone()), (None, serde_json::json!(2300)));
@@ -2068,6 +2068,14 @@ fn an_mcu_block_s_description_is_checked() {
     assert_eq!((mcu_config(&ok).unwrap()["stepping"].clone(), std::fs::read_to_string(&ok).unwrap().contains("\"stepping\": \"A2\"")), (serde_json::json!("A2"), true));
     assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "stepping": "A4", "in": ["GP26"]})).unwrap(), None);
     assert!(!std::fs::read_to_string(&ok).unwrap().contains("stepping"));
+    // (the record of its pins, fabelica#25: written where asked for, not as false; one that is no
+    // true or false said)
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "vcd": true, "in": ["GP26"]})).unwrap(), None);
+    assert_eq!((mcu_config(&ok).unwrap()["vcd"].clone(), std::fs::read_to_string(&ok).unwrap().contains("\"vcd\": true")), (serde_json::json!(true), true));
+    assert_eq!(set_mcu_config(&ok, &serde_json::json!({"board": "Pico 2", "vcd": false, "in": ["GP26"]})).unwrap(), None);
+    assert!(!std::fs::read_to_string(&ok).unwrap().contains("vcd"));
+    std::fs::write(dir.join("Vcd.mcu.json"), r#"{"firmware": "x.uf2", "vcd": "yes"}"#).unwrap();
+    assert!(read_mcu(&dir.join("Vcd.mcu.json")).and_then(|b| b.mcu?.error).is_some_and(|e| e.contains("\"vcd\" is to be true or false")));
     std::fs::write(dir.join("Step.mcu.json"), r#"{"firmware": "x.uf2", "stepping": "B0"}"#).unwrap();
     assert!(read_mcu(&dir.join("Step.mcu.json")).and_then(|b| b.mcu?.error).is_some_and(|e| e.contains("stepping \"B0\" is none of the RP2350's (A4, A2)")));
     assert!(mcu_config(&dir.join("Broken.mcu.json")).is_err());
@@ -2777,6 +2785,42 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     assert_eq!(e, "--set Off: no input of the diagram's (its inputs: On, U)");
     let e = run_to_end_given(&load(&src), None, &[], &given(&[("On", "time >")])).err().unwrap_or_default();
     assert!(e.starts_with("--set On=time >: "), "{e}");
+}
+
+/// A pin interrupt and a logic analyzer's record (fabelica#25): an interrupt on a pin the program
+/// drives sees its own edges, as the board's input buffer does; a hard routine makes GP15 follow a
+/// signal at GP14 some microseconds on; with `"vcd": true` the block's pins go into `<instance>.vcd`
+/// as the run ends, each change to 10 ns. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn a_block_records_its_pins_and_an_output_s_own_edges_interrupt() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("a_block_records_its_pins_and_an_output_s_own_edges_interrupt: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-vcd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("follow.py"), "from machine import Pin\nimport time\nn = 0\ndef count(p):\n    global n\n    n += 1\nown = Pin(22, Pin.OUT, value=0)\nown.irq(trigger=Pin.IRQ_RISING | Pin.IRQ_FALLING, handler=count)\nfor k in range(5):\n    own.value(1)\n    time.sleep_ms(1)\n    own.value(0)\n    time.sleep_ms(1)\nprint('own edges', n)\nout = Pin(15, Pin.OUT, value=0)\ndef follow(p):\n    out.value(p.value())\nPin(14, Pin.IN).irq(trigger=Pin.IRQ_RISING | Pin.IRQ_FALLING, handler=follow, hard=True)\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "follow.py", "vcd": true, "in": ["GP14"], "out": ["GP15"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    let src = format!("model Follow\n  Py c {pl};\n  Modelica.Blocks.Sources.Pulse signal(amplitude = 3.3, period = 2e-3, width = 50, startTime = 0.06) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  connect(signal.y, c.GP14);\n  connect(c.GP15, Y);\n  annotation(experiment(StopTime = 0.08, Interval = 1e-5));\nend Follow;\n");
+    let (_, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|x| x == "c: own edges 10"), "{log:?}");
+    assert!(log.iter().any(|x| x.starts_with("c: its pins are recorded into c.vcd")), "{log:?}");
+    // (the record: GP14, GP15 and GP22, which changed; each rise of GP14 followed by one of GP15)
+    let vcd = std::fs::read_to_string(dir.join("c.vcd")).unwrap();
+    assert!(vcd.starts_with("$timescale 10 ns $end") && ["GP14", "GP15", "GP22"].iter().all(|p| vcd.contains(&format!(" {} {p} $end", p.replace("GP", "g")))), "{vcd}");
+    let (mut t, mut rises) = (0u64, [vec![], vec![]]);
+    for l in vcd.lines() {
+        match l.strip_prefix('#') {
+            Some(x) => t = x.parse().unwrap(),
+            None if l == "1g14" => rises[0].push(t),
+            None if l == "1g15" => rises[1].push(t),
+            None => {}
+        }
+    }
+    let lat: Vec<u64> = rises[0].iter().filter_map(|a| rises[1].iter().find(|b| *b >= a).map(|b| (b - a) / 100)).collect();
+    assert!(rises[0].len() >= 9 && lat.len() == rises[0].len() && lat.iter().all(|us| (5..40).contains(us)), "{rises:?} {lat:?}");
+    std::fs::remove_dir_all(dir).ok();
 }
 
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto

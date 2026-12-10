@@ -159,3 +159,24 @@ Then select the Pico and set its **Stepping** to *A2*, the chip of the first Pic
 
 [Download PicoOpenDrain.mo](PicoOpenDrain.mo){ download="PicoOpenDrain.mo" }, its [OpenDrainPico.mcu.json](OpenDrainPico.mcu.json){ download="OpenDrainPico.mcu.json" } and its program [opendrain/main.py](opendrain/main.py){ download="main.py" }: the program in a folder `opendrain` beside the other two.
 
+## Latency and jitter of a pin interrupt: a logic analyzer {#picolatency}
+
+![The PicoLatency diagram: a pulse generator into GP13 and GP14 of a Pico 2, GP15 and GP16 out to the diagram's boundary](../img/examples/PicoLatency.png)
+
+**The plant.** A pulse every 2 ms, 3.3 V for 1 ms, at GP13 and GP14 of a Pico 2. A pin has one interrupt routine, so the signal comes in twice:
+- A **hard** routine on GP14 makes GP15 follow it.
+- A **soft** routine on GP13 makes GP16 follow it.
+- Meanwhile the program's main loop makes garbage for the collector.
+
+The model steps every microsecond, and the block records its pins as a logic analyzer does: `"vcd": true` in `LatencyPico.mcu.json`, **Logic analyzer** in its Properties.
+
+**What it shows.** How long a program takes to answer an edge, and how much that varies:
+- **The hard routine** runs at once, between two instructions: GP15 follows some 15 µs after the signal, always about the same.
+- **The soft routine** waits until MicroPython is between two steps of its program, and for a collection of its garbage: GP16 follows 33 to 61 µs after the signal. That spread is the jitter.
+
+**Try it.** Run it in **Simulate** and plot `GP14`, `Hard` and `Soft`, zoomed in on an edge at 0.05 s. Then open `pico.vcd` beside the diagram in PulseView (*File › Import Value Change Dump*) and measure with its cursors from each edge of GP14 to the edge of GP15 and of GP16. Take the garbage out of the main loop (`time.sleep_ms(1)` in its place): the soft routine's jitter shrinks.
+
+**What you should see.** The Log says *following the signal*. In the record, GP15 follows each edge after 14.6 to 16.1 µs and GP16 after 33 to 61 µs, 40 µs in the middle. A Pico 2 is a little slower and varies more: its hard routine took 21 to 48 µs, measured on a board with the debugger's firmware (18 to 19 µs in the emulator with the same). The board's flash cache and its USB interrupts add jitter the emulator has not ([A logic analyzer](../how-to/microcontroller.md#a-logic-analyzer-latency-and-jitter)).
+
+[Download PicoLatency.mo](PicoLatency.mo){ download="PicoLatency.mo" }, its [LatencyPico.mcu.json](LatencyPico.mcu.json){ download="LatencyPico.mcu.json" } and its program [latency/main.py](latency/main.py){ download="main.py" }: the program in a folder `latency` beside the other two.
+
