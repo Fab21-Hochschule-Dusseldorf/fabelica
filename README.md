@@ -45,7 +45,9 @@ models come from. It ships no files of other simulation or automation products.
   its ADC and PWM pins on the plant's signals, a Pico 2 W's WiFi on a network to this computer.
   Node.js and MicroPython are downloaded on first use where the computer has none. The library's
   Electronics are what sits at its pins (PT1000, NTC, potentiometer, button, pressure sensor,
-  4-20 mA shunt; LED, relay, servo, MOSFET stage); four examples to start from. Its MicroPython
+  4-20 mA shunt; LED, relay, servo, MOSFET stage), its pins' pull resistors and output stages
+  as circuits (the RP2350 A2's erratum E9 too), a logic analyzer's record of its pins for latency
+  and jitter; ten examples to start from. Its MicroPython
   program can be debugged in VS Code, breakpoints and variables, with GHI Electronics' MicroPython
   Debugger in Fab21's fork, which reaches the emulated board over the network.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
@@ -120,9 +122,9 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
 - **A microcontroller is emulated, and in part.** An MCU block runs a Pico 2's firmware in an
   emulator of its RP2350, on its Arm cores only (not its RISC-V ones). Its timing is the emulator's,
   close to the board's but not cycle-exact; only signals cross, an output pin as its mean over the
-  model's step, so a PWM's edges in microseconds are not seen. A C firmware's output over USB is not
-  shown yet. The first run downloads Node.js (some 60 MB, where the computer has none) and
-  MicroPython, once: it needs the Internet then.
+  model's step (a servo takes each pulse's width; the logic analyzer has each edge to 10 ns). A C
+  firmware's output over USB is not shown yet. The first run downloads Node.js (some 60 MB, where
+  the computer has none) and MicroPython, once: it needs the Internet then.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
 - **Libraries from GitHub** are taken from public repositories only.
