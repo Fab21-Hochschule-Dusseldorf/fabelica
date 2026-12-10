@@ -2138,6 +2138,18 @@ async fn ident_fit(window: tauri::Window, items: Vec<Item>, dir: Option<String>,
     blocking(move || ident::fit(&items, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries), &data, &ask, fit, &|m| _ = tauri::Emitter::emit_to(&window, window.label(), "ident:say", m))).await?
 }
 
+/// The cases of test file `file` (the Tests tab, fabelica#29), the window's diagram `items` as it
+/// is for the case whose model is its file `path`, each check's curve with it.
+#[tauri::command]
+async fn mo_test(file: String, items: Vec<Item>, path: Option<String>, libraries: Option<Vec<String>>) -> Result<serde_json::Value, String> {
+    blocking(move || {
+        let text = modelica::write(&items)?;
+        let open = path.as_deref().map(|p| (std::path::Path::new(p), text.as_str()));
+        modelica::run_tests(std::path::Path::new(&file), &lib_dirs(libraries), open, true)
+    })
+    .await?
+}
+
 /// Fit `fit` stopped, at its next run (also before it began).
 #[tauri::command]
 fn ident_stop(fit: u64) {
@@ -2680,7 +2692,7 @@ fn build_menu(app: &tauri::AppHandle, kind: &str) -> tauri::Result<tauri::menu::
     v.extend([it("view-text", text, None)?, sep()?]);
     v.push(it("panel", if diagram { "Log && Problems" } else { "Log && Netlist" }, Some("CmdOrCtrl+L"))?);
     if diagram {
-        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-learn", "Learn", None)?, it("panel-apc", "APC", None)?]);
+        v.extend([it("panel-linear", "Linear Analysis", None)?, it("panel-ident", "Identification", None)?, it("panel-learn", "Learn", None)?, it("panel-apc", "APC", None)?, it("panel-tests", "Tests", None)?]);
     }
     v.extend([it("history", "Version History", None)?, sep()?, it("theme", "Light or Dark Theme", None)?]);
     if !symbol {
@@ -2862,15 +2874,18 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 }
 
 /// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
-/// [--lib DIR].. [--set NAME=EXPR].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
 /// expressions' values at those times (its end by default; --signals: its own variables; --set:
-/// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`); `--mo-lin FILE [--lib DIR].. [--in
+/// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`; --param:
+/// a parameter's value, also a part's, `t1.A=0.3`); `--mo-lin FILE [--lib DIR].. [--in
 /// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
 /// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen|mpy [--cycle S]
 /// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
 /// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
 /// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
 /// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
+/// `--mo-test TESTS.json [--lib DIR]..`: a test file's cases, each a model run with inputs and
+/// parameters checked against the values it should have (fabelica#29), passed or not, with points.
 /// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
 /// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
 /// the weights found into the file.
@@ -2878,7 +2893,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
     let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
-    let mut given: Vec<(String, String)> = vec![];
+    let mut given = modelica::Given::default();
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
     let mut target = modelica::mtp::MtpTarget::default();
     let (mut port, mut pace) = (4840u16, 1.0f64);
@@ -2900,9 +2915,16 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             "--samples" => samples = val().parse::<usize>().ok().filter(|n| *n > 0),
             "--in" => ins.push(val()),
             "--set" => match val().split_once('=') {
-                Some((n, e)) if !n.trim().is_empty() && !e.trim().is_empty() => given.push((n.trim().to_string(), e.trim().to_string())),
+                Some((n, e)) if !n.trim().is_empty() && !e.trim().is_empty() => given.inputs.push((n.trim().to_string(), e.trim().to_string())),
                 _ => {
                     eprintln!("--set: an input and its expression of time, NAME=EXPR (Button=\"time > 1 and time < 1.1\")");
+                    return 2;
+                }
+            },
+            "--param" => match val().split_once('=').map(|(n, v)| (n.trim().to_string(), v.trim().parse::<f64>())) {
+                Some((n, Ok(v))) if !n.is_empty() && v.is_finite() => given.params.push((n, v)),
+                _ => {
+                    eprintln!("--param: a parameter and its value, a number, NAME=VALUE (t1.A=0.3)");
                     return 2;
                 }
             },
@@ -2932,13 +2954,27 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         }
     }
     let Some(file) = file else {
-        eprintln!("{mode}: no .mo file given");
+        eprintln!("{mode}: no {} given", if mode == "--mo-test" { "test file" } else { ".mo file" });
         return 2;
     };
     // the MSL the app brings: a macOS bundle's Resources, else beside the program, else the source tree's
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
     if let Some(msl) = [exe.join("../Resources/msl"), exe.join("msl")].into_iter().find(|d| d.join("Complex.mo").is_file()) {
         modelica::set_msl_dir(msl);
+    }
+    // (a test file's cases, each a run: passed or not, with points; 1 where one failed, 2 where the
+    // file is no test file)
+    if mode == "--mo-test" {
+        return match modelica::run_tests(&file, &libs, None, false) {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                i32::from(v["failed"] != 0)
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
     }
     let text = match std::fs::read(&file) {
         Ok(bytes) => modelica::decode(&bytes), // (as the app reads it: an old library name too)
@@ -3315,7 +3351,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;
@@ -3388,7 +3424,7 @@ fn main() {
         }
         return;
     }
-    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve") {
+    if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test") {
         std::process::exit(mo_cli(&mode, &started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
@@ -3406,7 +3442,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_setup_vscode,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_setup_vscode,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed

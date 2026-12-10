@@ -2777,7 +2777,7 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     assert!(at("time >", 0.0).is_err() && at("time 2", 0.0).is_err());
     let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
     let src = format!("model Given\n  Fabelica.Interfaces.BooleanInput On {pl};\n  Fabelica.Interfaces.RealInput U {pl};\n  Modelica.Blocks.Continuous.Integrator i {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  i.u = if On then U else 0;\n  connect(i.y, Y);\n  annotation(experiment(StopTime = 3, Interval = 1e-3));\nend Given;\n");
-    let given = |g: &[(&str, &str)]| g.iter().map(|(n, e)| (n.to_string(), e.to_string())).collect::<Vec<_>>();
+    let given = |g: &[(&str, &str)]| super::run::Given { inputs: g.iter().map(|(n, e)| (n.to_string(), e.to_string())).collect(), ..Default::default() };
     let (id, _, _, stopped) = run_to_end_given(&load(&src), None, &[], &given(&[("On", "time > 1 and time < 2"), ("U", "2")])).unwrap_or_else(|e| panic!("{e}"));
     let y = *trace("Y", id, None).unwrap().unwrap().1.last().unwrap();
     assert!(stopped.is_none() && (y - 2.0).abs() < 0.01, "{y} {stopped:?}");
@@ -2791,6 +2791,66 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     let y = *trace("Y", id, None).unwrap().unwrap().1.last().unwrap();
     assert!(stopped.is_none() && (y - 6.0).abs() < 0.01, "{y} {stopped:?}");
     assert_eq!(super::run::text_inputs(text), ["W", "k"]);
+}
+
+/// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
+/// a part's, those bound to them following; a structural one and a name that is none refused.
+#[test]
+fn a_command_line_sets_a_parameter() {
+    let src = "model Params\n  parameter Real g = 2;\n  parameter Real h = 2*g;\n  parameter Integer n = 2;\n  Real x[n](each start = 0);\n  Modelica.Blocks.Continuous.Integrator i(k = 1);\n  Fabelica.Interfaces.RealOutput Y;\nequation\n  der(x) = fill(1, n);\n  i.u = h;\n  connect(i.y, Y);\n  annotation(experiment(StopTime = 1, Interval = 1e-3));\nend Params;\n";
+    let run = |p: &[(&str, f64)]| -> Result<f64, String> {
+        let g = super::run::Given { params: p.iter().map(|(n, v)| (n.to_string(), *v)).collect(), ..Default::default() };
+        let (id, _, _, stopped) = run_to_end_given(&load(src), None, &[], &g)?;
+        assert!(stopped.is_none(), "{stopped:?}");
+        Ok(*trace("Y", id, None).unwrap().unwrap().1.last().unwrap())
+    };
+    let near = |r: Result<f64, String>, want: f64| matches!(r, Ok(y) if (y - want).abs() < 1e-3);
+    assert!(near(run(&[]), 4.0));
+    assert!(near(run(&[("g", 3.0)]), 6.0), "{:?}", run(&[("g", 3.0)]));
+    assert!(near(run(&[("g", 3.0), ("i.k", 0.5)]), 3.0), "{:?}", run(&[("g", 3.0), ("i.k", 0.5)]));
+    let e = run(&[("n", 3.0)]).err().unwrap_or_default();
+    assert!(e.contains("`n`") && e.contains("structural"), "{e}");
+    let e = run(&[("nope", 1.0)]).err().unwrap_or_default();
+    assert!(e.contains("`nope`") && e.contains("not a tunable parameter"), "{e}");
+}
+
+/// A test file's cases (`--mo-test`, fabelica#29): each a run with its inputs and parameters,
+/// passed where its values are within their tolerances, with points; a wrong value, a model that
+/// does not compile and a run past its time limit fail their own case only.
+#[test]
+fn a_test_file_s_cases_pass_or_fail_each() {
+    let dir = std::env::temp_dir().join(format!("fabelica-mo-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (Y integrates h = 2*g while On)
+    std::fs::write(dir.join("Plant.mo"), "model Plant\n  parameter Real g = 1;\n  parameter Real h = 2*g;\n  Fabelica.Interfaces.BooleanInput On;\n  Modelica.Blocks.Continuous.Integrator i;\n  Fabelica.Interfaces.RealOutput Y;\nequation\n  i.u = if On then h else 0;\n  connect(i.y, Y);\n  annotation(experiment(StopTime = 3, Interval = 1e-3));\nend Plant;\n").unwrap();
+    std::fs::write(dir.join("Broken.mo"), "model Broken\n  Real x;\n  Real y;\nequation\n  der(x) = 1;\nend Broken;\n").unwrap();
+    std::fs::write(dir.join("Long.mo"), "model Long\n  Real x(start = 0);\nequation\n  der(x) = sin(1e4*time);\n  annotation(experiment(StopTime = 1000, Interval = 1e-2));\nend Long;\n").unwrap();
+    let tests = serde_json::json!({ "abs": 1e-3, "tests": [
+        { "name": "on for 1 s", "points": 2, "model": "Plant.mo", "set": { "On": "time > 1 and time < 2" }, "param": { "g": 3 },
+          "expect": [ { "at": 0.5, "expr": "Y", "value": 0 }, { "expr": "Y", "value": 6 }, { "at": 1.5, "expr": "Y * 2", "value": 6, "rel": 0.01 } ] },
+        { "name": "wrong", "model": "Plant.mo", "set": { "On": "true" }, "expect": [ { "expr": "Y", "value": 5 } ] },
+        { "name": "unbalanced", "model": "Broken.mo", "expect": [ { "expr": "x", "value": 1 } ] },
+        { "name": "too long", "model": "Long.mo", "timeout": 1, "expect": [ { "expr": "x", "value": 0 } ] },
+    ] });
+    std::fs::write(dir.join("tests.json"), tests.to_string()).unwrap();
+    let r = super::run_tests(&dir.join("tests.json"), &[], None, false).unwrap_or_else(|e| panic!("{e}"));
+    let case = |k: usize| &r["tests"][k];
+    assert!(case(0)["passed"] == true && case(0)["points"] == 2.0, "{:#}", case(0));
+    assert!(case(1)["passed"] == false && (case(1)["checks"][0]["actual"].as_f64().unwrap() - 6.0).abs() < 1e-3, "{:#}", case(1));
+    assert!(case(2)["passed"] == false && case(2)["error"].as_str().is_some_and(|e| e.contains("unbalanced") || e.contains("equations")), "{:#}", case(2));
+    assert!(case(3)["passed"] == false && case(3)["error"].as_str().is_some_and(|e| e.contains("time limit")), "{:#}", case(3));
+    assert_eq!((r["points"].as_f64(), r["of"].as_f64(), r["passed"].as_u64(), r["failed"].as_u64()), (Some(2.0), Some(5.0), Some(1), Some(3)));
+    // (no test file: said)
+    std::fs::write(dir.join("none.json"), "{}").unwrap();
+    assert!(super::run_tests(&dir.join("none.json"), &[], None, false).is_err());
+    // (the window's text for its own file, saved or not: Plant with g = 4 at its start, curves for a plot)
+    let edited = std::fs::read_to_string(dir.join("Plant.mo")).unwrap().replace("parameter Real g = 1;", "parameter Real g = 4;");
+    let one = serde_json::json!({ "tests": [ { "model": "Plant.mo", "set": { "On": "true" }, "expect": [ { "expr": "Y", "value": 24, "abs": 1e-3 } ] } ] });
+    std::fs::write(dir.join("one.json"), one.to_string()).unwrap();
+    let r = super::run_tests(&dir.join("one.json"), &[], Some((&dir.join("Plant.mo"), &edited)), true).unwrap_or_else(|e| panic!("{e}"));
+    let curve = &r["tests"][0]["checks"][0]["curve"];
+    assert!(r["passed"] == 1 && curve["t"].as_array().is_some_and(|t| (2..=601).contains(&t.len())) && curve["y"].as_array().and_then(|y| y.last()?.as_f64()).is_some_and(|y| (y - 24.0).abs() < 1e-3), "{r:#}");
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// A pin interrupt and a logic analyzer's record (fabelica#25): an interrupt on a pin the program

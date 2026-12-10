@@ -30,6 +30,7 @@ import { LinearPanel, useLinearOut } from "./LinearPanel";
 import { ApcPanel } from "./ApcPanel";
 import { IdentPanel } from "./IdentPanel";
 import { LearnPanel } from "./LearnPanel";
+import { TestsPanel } from "./TestsPanel";
 import { View3D } from "./View3D";
 import { Playback, runTime } from "./Playback";
 import { usePick } from "./lib/usePick";
@@ -502,7 +503,7 @@ const C: Record<string, () => unknown> = {
   fit: () => window.dispatchEvent(new Event("nomospice:fit")),
   "zoom-in": () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: 1 })), "zoom-out": () => window.dispatchEvent(new CustomEvent("nomospice:zoom", { detail: -1 })),
   panel: () => togglePanel(), history: () => useS.setState({ panel: "history" }),
-  "panel-linear": () => useS.setState({ panel: "linear" }), "panel-ident": () => useS.setState({ panel: "ident" }), "panel-learn": () => useS.setState({ panel: "learn" }), "panel-apc": () => useS.setState({ panel: "apc" }),
+  "panel-linear": () => useS.setState({ panel: "linear" }), "panel-ident": () => useS.setState({ panel: "ident" }), "panel-learn": () => useS.setState({ panel: "learn" }), "panel-apc": () => useS.setState({ panel: "apc" }), "panel-tests": () => useS.setState({ panel: "tests" }),
   // (a diagram's views are Design's: as its toolbar offers them)
   "view-diagram": () => viewsOffered() && setView("diagram"), "view-text": () => viewsOffered() && setView("text"),
   "view-icon": () => (isModelicaDoc(useS.getState().path) ? viewsOffered() && setView("icon") : !isSymbolDoc(useS.getState().path) && openSymbolOf()),
@@ -514,7 +515,7 @@ const C: Record<string, () => unknown> = {
 /** Commands a Modelica diagram has no use for: LTspice's parts, labels, texts and analyses. */
 const NOT_IN_DIAGRAMS = new Set(["ground", "label", "res", "cap", "ind", "diode", "voltage", "current", "comment", "directive", "sim-command", "live", "block-symbol"]);
 /** Commands of a Modelica diagram alone: its check, modes, couplings, analyses. */
-const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-learn", "panel-apc"]);
+const ONLY_IN_DIAGRAMS = new Set(["check", "mode-design", "mode-simulate", "mode-realtime", "coupling", "snapshot", "panel-linear", "panel-ident", "panel-learn", "panel-apc", "panel-tests"]);
 /** Commands a symbol has no use for (no parts, directives or analyses; drawn upright). */
 const NOT_IN_SYMBOLS = new Set(["component", "directive", "ground", "res", "cap", "ind", "diode", "voltage", "current", "rotate", "mirror", "run", "sim-command", "live", "add-trace", "export-plot", "export-raw", "block-symbol", "export-c", "export-st", "export-plcopen", "export-mpy"]);
 
@@ -1338,7 +1339,7 @@ function BottomPanel() {
   const problems = useProblems().length;
   // (the tabs whose work runs: a ring on their label)
   const working = useActivity((a) => a.tasks), busyTabs = Object.values(working).map((t) => t.panel);
-  const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string]] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
+  const tabs: [typeof panel, string][] = [["log", "Log"], ...(isModelicaDoc(useS.getState().path) ? [["problems", problems ? `Problems ${problems}` : "Problems"] as [typeof panel, string]] : []), ...(sim?.signals?.length ? [["signals", "Signals"] as [typeof panel, string]] : []), ...(sim?.run && isModelicaDoc(useS.getState().path) ? [["variables", "Variables"] as [typeof panel, string]] : []), ...(isModelicaDoc(useS.getState().path) ? [["linear", "Linear analysis"] as [typeof panel, string], ["ident", "Identification"] as [typeof panel, string], ["learn", "Learn"] as [typeof panel, string], ["apc", "APC"] as [typeof panel, string], ["tests", "Tests"] as [typeof panel, string]] : []), ["netlist", "Netlist"], ...(sim?.run?.op.length ? [["op", isOpPlot ? "Operating point" : phasors ? "Phasors" : "Results"] as [typeof panel, string]] : []), ["history", "History"]];
   // its share of the area (it scales with the window, like the plot's split): dragged at the top
   // edge, kept across sessions
   const [share, setShare] = useState(() => {
@@ -1354,7 +1355,7 @@ function BottomPanel() {
       () => f && localStorage.setItem("nomospice.panelShare", String(f)));
   };
   return (
-    <div ref={ref} data-panel style={{ height: `${(realtime && panel !== "linear" && panel !== "ident" && panel !== "learn" && panel !== "apc" ? Math.min(share, 0.2) : share) * 100}%`, minHeight: PANEL_MIN }} className="flex shrink-[1000] flex-col border-t border-border bg-surface-panel">
+    <div ref={ref} data-panel style={{ height: `${(realtime && panel !== "linear" && panel !== "ident" && panel !== "learn" && panel !== "apc" && panel !== "tests" ? Math.min(share, 0.2) : share) * 100}%`, minHeight: PANEL_MIN }} className="flex shrink-[1000] flex-col border-t border-border bg-surface-panel">
       <div onPointerDown={resize} onDoubleClick={() => (setShare(PANEL_SHARE), localStorage.removeItem("nomospice.panelShare"))} title="Drag to resize · double-click: default height"
         className="relative z-10 -mt-[3px] h-[5px] shrink-0 cursor-row-resize touch-none select-none hover:bg-selection/40" />
       <div className="flex h-[26px] shrink-0 items-center border-b border-border bg-surface-panel-head px-1">
@@ -1384,6 +1385,7 @@ function BottomPanel() {
         ) : <LinearPanel />)}
         {panel === "ident" && <IdentPanel />}
         {panel === "learn" && <LearnPanel />}
+        {panel === "tests" && <TestsPanel />}
         {panel === "apc" && <ApcPanel />}
         {panel === "netlist" && (
           <>

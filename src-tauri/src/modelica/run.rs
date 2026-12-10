@@ -225,7 +225,7 @@ pub fn look_preview(class: &str, scope: &str, mods: &str, slot: u64, dir: Option
     };
     let go = |text: String| -> Result<Started, String> {
         let (end, ended) = std::sync::mpsc::channel();
-        let st = start_as(u64::MAX - slot, &load(&text), dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &[])?;
+        let st = start_as(u64::MAX - slot, &load(&text), dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &Given::default())?;
         match ended.recv().ok().flatten() {
             Some(e) => Err(e),
             None => Ok(st),
@@ -280,7 +280,7 @@ fn still_asked<T>(slot: u64, me: u64, r: T) -> Result<T, String> {
 pub fn doc_preview(items: &[Item], slot: u64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<Shaped>, Option<[f64; 3]>, String), String> {
     let (_turn, me) = preview_turn(slot)?;
     let (end, ended) = std::sync::mpsc::channel();
-    let st = start_as(u64::MAX - slot, items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &[])?;
+    let st = start_as(u64::MAX - slot, items, dir, libs, 0.0, false, None, move |t| if t.done { void(end.send(t.error)) }, Arc::new(|_| {}), true, &Given::default())?;
     if let Some(e) = ended.recv().ok().flatten() {
         return Err(e);
     }
@@ -296,13 +296,13 @@ fn said_3d(note: &str, log: &[String]) -> String {
 /// [`start`], the run `owner`'s: it ends that owner's run before it and takes its results' place.
 #[allow(clippy::too_many_arguments)]
 fn start_of(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase) -> Result<Started, String> {
-    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &[])
+    start_as(owner, items, dir, libs, pace, endless, from, tick, phase, false, &Given::default())
 }
 
 /// [`start_of`]; `preview`: a look's at its start, which takes no SPICE block (ngspice holds one
 /// circuit: a preview would take it from a run's co-simulation, unasked).
 #[allow(clippy::too_many_arguments)]
-fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool, given: &[(String, String)]) -> Result<Started, String> {
+fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], pace: f64, endless: bool, from: Option<Snapshot>, tick: impl Fn(Tick) + Send + Sync + 'static, phase: Phase, preview: bool, given: &Given) -> Result<Started, String> {
     phase("read");
     let p = prepare(items, dir, libs, true)?;
     let ((all, model), source) = (p.compiled(), p.source());
@@ -377,7 +377,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // one its text declares without a placement, `Fabelica.Interfaces.RealInput W;`, fabelica#29)
     // (as the diagram is written: not the run's own inputs, a forced signal's)
     let declared = text_inputs(&write(items).unwrap_or_default());
-    for (n, e) in given {
+    for (n, e) in &given.inputs {
         if !sigs.iter().any(|s| s.0.input && s.0.name == *n) && !declared.contains(n) {
             let mut names: Vec<&str> = sigs.iter().filter(|s| s.0.input).map(|s| s.0.name.as_str()).collect();
             names.extend(declared.iter().map(|d| d.as_str()).filter(|d| !names.contains(d)).collect::<Vec<_>>());
@@ -385,7 +385,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         }
         at_time(e, t_start).map_err(|x| format!("--set {n}={e}: {x}"))?;
     }
-    let given = given.to_vec();
+    let given = given.clone();
     // (one start at a time: the run before is stopped and this one is the run under way at once;
     // two windows starting together leave no run that nothing reaches; done once this one's model
     // compiled: one that does not compile leaves the run before going)
@@ -476,7 +476,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let t0 = from.as_ref().map_or(t_start, |f| f.t);
         let was = |n: &str| from.as_ref().and_then(|f| f.values.iter().find(|v| v.0 == n)).map(|v| v.1);
         let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
-        for (n, e) in &given {
+        for (n, e) in &given.inputs {
             let v = at_time(e, t0).unwrap_or(0.0);
             match inputs.iter_mut().find(|i| i.0 == *n) {
                 Some(i) => i.1 = v,
@@ -524,7 +524,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // ponytail: rumoca does not list a model's states: it names what is none, one refusal
             // at a time (a session each: milliseconds); a list of states, once rumoca gives one
             let states: Vec<(String, f64)> = from.iter().flat_map(|f| f.values.iter()).filter(|(n, _)| !inputs.iter().any(|i| i.0 == *n)).cloned().collect();
-            let opts = rumoca_sim::SimOptions { t_start: t0, t_end: stop.max(t0 + dt), initial_inputs: inputs.iter().chain(&ext).cloned().collect(), solver_mode: solver, ..Default::default() };
+            let opts = rumoca_sim::SimOptions { t_start: t0, t_end: stop.max(t0 + dt), initial_inputs: inputs.iter().chain(&ext).cloned().collect(), solver_mode: solver, param_overrides: given.params.clone(), ..Default::default() };
             session_from(&c, opts, states)
         });
         // (ngspice's side: loaded now; a schematic that does not netlist ends the run before it starts)
@@ -734,7 +734,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
             let mut set: Vec<(String, f64)> = std::mem::take(&mut *live.pending.lock().unwrap_or_else(|e| e.into_inner()));
             // (a command line's inputs at this step's start, where they changed)
-            set.extend(given.iter().filter_map(|(n, e)| at_time(e, s.time()).ok().filter(|v| inputs.iter().any(|i| i.0 == *n && i.1 != *v)).map(|v| (n.clone(), v))));
+            set.extend(given.inputs.iter().filter_map(|(n, e)| at_time(e, s.time()).ok().filter(|v| inputs.iter().any(|i| i.0 == *n && i.1 != *v)).map(|v| (n.clone(), v))));
             for (n, v) in set {
                 if let Some(i) = inputs.iter_mut().find(|i| i.0 == n) {
                     i.1 = v;
@@ -1195,13 +1195,24 @@ pub fn run_to_end(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::pa
 
 /// [`run_to_end`], what stopped the run before its end apart from its log (none: it ran to its end).
 pub fn run_to_end_said(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
-    run_to_end_given(items, dir, libs, &[])
+    run_to_end_given(items, dir, libs, &Given::default())
 }
 
-/// [`run_to_end_said`] with inputs of the diagram's given by expressions of time, (name, expression)
-/// (`--mo-run … --set Button="time > 1 and time < 1.1"`, fabelica#25: a submission checked against
-/// its plant as a whole).
-pub fn run_to_end_given(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], given: &[(String, String)]) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
+/// What a command line gives a run: inputs of the diagram's by expressions of time, (name,
+/// expression) (`--set Button="time > 1 and time < 1.1"`, fabelica#25: a submission checked against
+/// its plant as a whole); parameters' values (`--param t1.A=0.3`, fabelica#29: an optimizer's
+/// candidate, a Monte Carlo draw), rumoca's overrides: a structural one (an array's size) refused.
+#[derive(Default, Clone)]
+pub struct Given {
+    pub inputs: Vec<(String, String)>,
+    pub params: Vec<(String, f64)>,
+    /// the run stopped after this many seconds of its own (a test's case, `--mo-test`), with
+    /// what it has so far; its compile not counted
+    pub limit: Option<f64>,
+}
+
+/// [`run_to_end_said`] with what a command line gives ([`Given`]).
+pub fn run_to_end_given(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], given: &Given) -> Result<(u64, Vec<String>, Vec<String>, Option<String>), String> {
     let (end, ended) = std::sync::mpsc::channel();
     // (what its MCU blocks said, after the start's log)
     let said = Arc::new(Mutex::new(vec![]));
@@ -1213,7 +1224,17 @@ pub fn run_to_end_given(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             void(end.send(t.error));
         }
     }, Arc::new(|_| {}), false, given)?;
-    let error = ended.recv().ok().flatten();
+    let error = match given.limit {
+        Some(s) => match ended.recv_timeout(std::time::Duration::from_secs_f64(s.max(0.0))) {
+            Ok(e) => e,
+            Err(_) => {
+                stop_run(st.id);
+                _ = ended.recv();
+                Some(format!("stopped after {} s: its time limit", num(s)))
+            }
+        },
+        None => ended.recv().ok().flatten(),
+    };
     let mut log = st.log;
     log.append(&mut said.lock().unwrap_or_else(|e| e.into_inner()));
     Ok((st.id, st.names, log, error))

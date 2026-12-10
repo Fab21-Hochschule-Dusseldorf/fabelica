@@ -324,7 +324,8 @@ export function Chart({ curves, logx, xLabel, yLabel, w = 640, h = 150, marks = 
         <polyline key={j} fill="none" stroke={color(c.k)} strokeWidth={1.5} strokeDasharray={c.dash ? "4 3" : undefined} strokeLinejoin="round"
           points={c.x.map((x, i) => (Number.isFinite(x) && Number.isFinite(c.y[i]) && (!logx || x > 0) ? `${px(x).toFixed(1)},${py(c.y[i]).toFixed(1)}` : "")).filter(Boolean).join(" ")} />
       ))}
-      {marks.map((m, j) => <g key={j}><circle cx={px(m.x)} cy={py(m.y)} r={3} fill="var(--surface-panel)" stroke="var(--text-strong)" /><text x={px(m.x) + 5} y={py(m.y) - 4} fontSize={9} className="fill-[var(--text-secondary)]">{m.label}</text></g>)}
+      {/* (a mark near the right edge: its label to its left, not cut off) */}
+      {marks.map((m, j) => { const left = px(m.x) > W - R - 90; return <g key={j}><circle cx={px(m.x)} cy={py(m.y)} r={3} fill="var(--surface-panel)" stroke="var(--text-strong)" /><text x={px(m.x) + (left ? -5 : 5)} y={py(m.y) - 4} textAnchor={left ? "end" : "start"} fontSize={9} className="fill-[var(--text-secondary)]">{m.label}</text></g>; })}
     </svg>
   );
 }

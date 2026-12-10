@@ -72,7 +72,7 @@ export interface State {
   stale: boolean;
   traces: Trace[];
   live: boolean;
-  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | null;
+  panel: "log" | "problems" | "netlist" | "op" | "history" | "signals" | "variables" | "linear" | "ident" | "learn" | "apc" | "tests" | null;
   /** A Modelica document's problems by who found them (problems.tsx): rumoca's check, fabelica's look */
   problems: { check: Problem[]; lint: Problem[] };
   /** The last model check (problems.tsx) */
@@ -613,7 +613,7 @@ export async function loadDoc(items: Item[], path: string | null, unwritten = fa
   await loadSymbols(items, dirOf(path), { fresh: true, force: true, mo: isModelicaDoc(path) }); // reopening reads edited symbols
   docGen++; // (and again: a run started while this loaded ran the old document)
   autoPlotted = new Set();
-  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "learn", "apc"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
+  set({ dialog: null, menu: null, tab: null, tabs: {}, shown: null, items, path, unwritten: unwritten ? path : null, parents: path && path === get().path ? get().parents : [], past: [], future: [], sel: [], dirty: false, sim: null, traces: [], stale: false, nets: null, netsItems: null, plot: NO_PLOT, problems: { check: [], lint: [] }, check: { k: "idle" }, reveal: null, panel: get().panel === "op" || (!isModelicaDoc(path) && ["signals", "variables", "problems", "linear", "ident", "learn", "apc", "tests"].includes(get().panel ?? "")) ? null : get().panel, diff: null, tool: { k: "select" }, fitToken: get().fitToken + 1, doc: get().doc + 1 });
   refreshNets();
   refreshGit();
 }

@@ -1,0 +1,102 @@
+//! A model's tests (`fabelica --mo-test tests.json`, fabelica#29): cases, each a model run with
+//! its inputs and parameters and the values it should have at given times, passed or not, with
+//! points. A case's model that does not compile or run fails that case, not the others.
+
+use super::*;
+use serde_json::{json, Value};
+
+/// The cases of the test file `file` (docs/reference/command-line.md: its form), one after the
+/// other, as JSON: each passed or not, with its checks' values and what stopped it; the points
+/// got of all. `open`: a model file as a window has it, its text unsaved (the Tests tab); `curves`:
+/// each check's expression over the run too, for a plot. Err: a file that is no test file (not
+/// JSON, no cases).
+pub fn run_tests(file: &std::path::Path, libs: &[std::path::PathBuf], open: Option<(&std::path::Path, &str)>, curves: bool) -> Result<Value, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let spec: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    let cases = spec.get("tests").and_then(Value::as_array).ok_or_else(|| format!("{}: no \"tests\", the list of its cases", file.display()))?;
+    let dir = file.parent().unwrap_or(std::path::Path::new("."));
+    // (a file's own defaults, else these: the tolerances, a case's time limit in s)
+    let (rel, abs, limit) = (number(&spec, "rel", 1e-3), number(&spec, "abs", 1e-6), number(&spec, "timeout", 60.0));
+    let (mut got, mut of, mut passed) = (0.0, 0.0, 0);
+    let mut out = vec![];
+    for (k, c) in cases.iter().enumerate() {
+        let name = c.get("name").and_then(Value::as_str).map_or_else(|| format!("case {}", k + 1), String::from);
+        let points = number(c, "points", 1.0);
+        let started = std::time::Instant::now();
+        let (checks, error) = match case(c, dir, libs, open, curves, number(c, "rel", rel), number(c, "abs", abs), number(c, "timeout", limit)) {
+            Ok(r) => r,
+            Err(e) => (vec![], Some(e)),
+        };
+        let ok = error.is_none() && !checks.is_empty() && checks.iter().all(|c| c["passed"] == true);
+        of += points;
+        if ok {
+            got += points;
+            passed += 1;
+        }
+        let mut o = json!({ "name": name, "points": if ok { points } else { 0.0 }, "of": points, "passed": ok, "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0, "checks": checks });
+        if let Some(e) = error {
+            o["error"] = e.into();
+        }
+        out.push(o);
+    }
+    Ok(json!({ "points": got, "of": of, "passed": passed, "failed": cases.len() - passed, "tests": out }))
+}
+
+fn number(v: &Value, key: &str, or: f64) -> f64 {
+    v.get(key).and_then(Value::as_f64).unwrap_or(or)
+}
+
+/// One case: its checks, and what stopped its run before its end (an error, its time limit). Err:
+/// a case that cannot run (no model, a model that does not compile, a name that is no input).
+#[allow(clippy::too_many_arguments)]
+fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Option<(&std::path::Path, &str)>, curves: bool, rel: f64, abs: f64, limit: f64) -> Result<(Vec<Value>, Option<String>), String> {
+    let model = c.get("model").and_then(Value::as_str).ok_or("no \"model\": the .mo file it runs, beside the test file")?;
+    let path = dir.join(model);
+    // (the window's model as it has it, saved or not; the others as saved)
+    let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().ok().is_some_and(|x| b.canonicalize().is_ok_and(|y| x == y));
+    let src = match open.filter(|(p, _)| same(p, &path)) {
+        Some((_, text)) => text.to_string(),
+        None => decode(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?),
+    };
+    // (inputs as --set: an expression of time, or a number; parameters as --param: a number)
+    let inputs = c.get("set").and_then(Value::as_object).map_or_else(Vec::new, |o| o.iter().map(|(n, v)| (n.clone(), v.as_str().map_or_else(|| v.to_string(), String::from))).collect());
+    let params = c.get("param").and_then(Value::as_object).map_or_else(|| Ok(vec![]), |o| o.iter().map(|(n, v)| v.as_f64().map(|x| (n.clone(), x)).ok_or_else(|| format!("param {n}: a number"))).collect::<Result<Vec<_>, String>>())?;
+    let expect = c.get("expect").and_then(Value::as_array).filter(|e| !e.is_empty()).ok_or("no \"expect\": the values it checks")?;
+    let given = Given { inputs, params, limit: Some(limit) };
+    let (id, _, _, stopped) = run_to_end_given(&load(&src), path.parent(), libs, &given)?;
+    let mut checks = vec![];
+    for e in expect {
+        let expr = e.get("expr").and_then(Value::as_str).ok_or("an expect without \"expr\"")?;
+        let want = e.get("value").and_then(Value::as_f64).ok_or_else(|| format!("{expr}: no \"value\", the number it should be"))?;
+        let (r, a) = (number(e, "rel", rel), number(e, "abs", abs));
+        // (at "at", else the run's end; past where the run stopped: none)
+        let at = e.get("at").and_then(Value::as_f64);
+        let traced = trace(expr, id, None);
+        let actual: Result<(f64, f64), String> = match &traced {
+            None => Err("no run".into()),
+            Some(Err(x)) => Err(x.clone()),
+            Some(Ok((x, y))) => {
+                let end = x.last().copied().unwrap_or(0.0);
+                let t = at.unwrap_or(end);
+                if t > end + 1e-9 {
+                    Err(format!("the run ended at {end} s"))
+                } else {
+                    Ok((t, y[x.partition_point(|s| *s < t - 1e-9).min(y.len().saturating_sub(1))]))
+                }
+            }
+        };
+        let ok = actual.as_ref().is_ok_and(|(_, v)| (v - want).abs() <= a + r * want.abs());
+        let mut o = json!({ "at": actual.as_ref().map_or(at, |(t, _)| Some(*t)), "expr": expr, "value": want, "actual": actual.as_ref().ok().map(|(_, v)| *v), "passed": ok });
+        if let Err(x) = actual {
+            o["error"] = x.into();
+        }
+        // (for a plot: at most some 600 of its points)
+        if let (true, Some(Ok((x, y)))) = (curves, &traced) {
+            let k = x.len().div_ceil(600).max(1);
+            let pick = |v: &Vec<f64>| v.iter().step_by(k).chain(v.last().filter(|_| (v.len() - 1) % k != 0)).copied().collect::<Vec<f64>>();
+            o["curve"] = json!({ "t": pick(x), "y": pick(y) });
+        }
+        checks.push(o);
+    }
+    Ok((checks, stopped))
+}
