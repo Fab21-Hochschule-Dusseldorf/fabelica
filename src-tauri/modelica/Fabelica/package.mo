@@ -7409,21 +7409,28 @@ of the modeller. Increase nPorts to add an additional port.
     end GPIOOutput;
 
     model GPIOInput "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage"
-      parameter PullResistor Pull = PullResistor.Up "Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None";
+      parameter PullResistor Pull = PullResistor.Up "Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull)";
       parameter Real RPull(unit = "Ohm") = 50e3 "The pull resistor: the RP2350's about 50 kOhm";
       parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
+      parameter Real CHum(unit = "F") = 1e-12 "Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none";
+      parameter Real FMains(unit = "Hz") = 50 "Frequency of the mains (230 V)";
+      Real ChipPull = -1 "The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block's input pin); -1 elsewhere";
       Modelica.Electrical.Analog.Interfaces.PositivePin p "The pin, from its circuit" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Modelica.Electrical.Analog.Interfaces.NegativePin n "Ground, the Pico's GND" annotation(Placement(transformation(extent = {{-10, -80}, {10, -60}})));
       Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
     protected
-      final parameter Real up = if Pull == PullResistor.Up then 1 else 0;
-      final parameter Real down = if Pull == PullResistor.Down then 1 else 0;
+      Real up = if ChipPull < -0.5 then (if Pull == PullResistor.Up then 1 else 0) else if ChipPull > 0.5 and ChipPull < 1.5 then 1 else 0;
+      Real down = if ChipPull < -0.5 then (if Pull == PullResistor.Down then 1 else 0) else if ChipPull > 1.5 then 1 else 0;
+      Real Mains(unit = "V") = 230*sqrt(2)*sin(2*Modelica.Constants.pi*FMains*time);
+      final parameter Real YHum(unit = "S") = 2*Modelica.Constants.pi*FMains*CHum;
     equation
-      assert(RPull > 0, "GPIOInput: RPull is to be above 0");
+      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOInput: RPull and FMains above 0, CHum 0 or more");
       Pin = p.v - n.v;
-      // (its pull resistor as the program sets it, and the leakage of a pin that floats; one equation
-      // whatever the pull, so that Pull is no structural choice)
-      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9;
+      // (its pull resistor as the program sets it, the leakage of a pin, the mains it picks up while
+      // no pull of its own holds it, and the clamp diodes to VDD and ground; one equation whatever
+      // the pull, so that Pull is no structural choice)
+      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9 + (1 - up)*(1 - down)*(Pin - Mains)*YHum
+        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10;
       p.i + n.i = 0;
       annotation(Icon(graphics = {Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{0, 30}, {40, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-100, 0}, {0, 0}}, color = {63, 63, 70}), Text(extent = {{-75, -10}, {75, -32}}, textString = DynamicSelect("", if Pin > VDD/2 then "high" else "low"), textColor = {71, 92, 167}), Text(extent = {{-75, -34}, {-1.3, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -34}, {75, -56}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end GPIOInput;
@@ -7622,13 +7629,25 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {37, 99, 235}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, {60, 10}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}, lineColor = {71, 92, 167}, fillColor = {71, 92, 167}, fillPattern = FillPattern.Solid), Text(extent = {{-75, 2}, {-1.6, -24}}, textString = DynamicSelect("", String(Position, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.6, 2}, {75, -24}}, textString = DynamicSelect("", "%"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-75, -30}, {-1.6, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.6, -30}, {75, -56}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end Potentiometer;
 
-    model PushButton "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch"
+    model PushButton "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). At an MCU block's input pin the pull is the one its program sets (Pin.PULL_UP, Pin.PULL_DOWN): with none, the released button leaves the pin floating, and it picks up the mains. Pressed from a diagram's Boolean input: in Real time a switch"
       parameter Real VDD(unit = "V") = 3.3 "Supply voltage of the microcontroller and its circuit (the Pico's 3V3)";
-      parameter Boolean PullUp = true "true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD";
+      parameter Boolean PullUp = true "true: the button to ground, pressed 0 V (active low), the pin pulled up; false: to VDD, pressed VDD, the pin pulled down. At an MCU block's input pin the program's pull counts (ChipPull)";
+      parameter Real CHum(unit = "F") = 1e-12 "Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none";
+      parameter Real FMains(unit = "Hz") = 50 "Frequency of the mains (230 V)";
+      Real ChipPull = -1 "The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block's input pin); -1 elsewhere";
       Interfaces.BooleanInput Pressed "The button is pressed" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.RealOutput Pin(unit = "V") "Voltage into the microcontroller's pin, in V (an MCU block's GPn)" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
+    protected
+      Real up = if ChipPull < -0.5 then (if PullUp then 1 else 0) else if ChipPull > 0.5 and ChipPull < 1.5 then 1 else 0;
+      Real down = if ChipPull < -0.5 then (if PullUp then 0 else 1) else if ChipPull > 1.5 then 1 else 0;
+      Real Mains(unit = "V") = 230*sqrt(2)*sin(2*Modelica.Constants.pi*FMains*time);
+      final parameter Real YHum(unit = "S") = 2*Modelica.Constants.pi*FMains*CHum;
     equation
-      Pin = if Pressed == PullUp then 0 else VDD;
+      assert(CHum >= 0 and FMains > 0, "PushButton: FMains above 0, CHum 0 or more");
+      // (released: the pin as its pull holds it; floating, the mains through CHum against its leakage,
+      // 1 GOhm, within its clamp diodes)
+      Pin = if Pressed then (if PullUp then 0 else VDD) else if up > 0.5 then VDD else if down > 0.5 then 0
+        else noEvent(max(-0.3, min(VDD + 0.3, Mains*YHum/(1e-9 + YHum))));
       annotation(Icon(graphics = {Line(points = {{-100, 0}, {-80, 0}}, color = {124, 58, 237}), Line(points = {{100, 0}, {80, 0}}, color = {37, 99, 235}), Rectangle(extent = {{-80, 60}, {80, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 40}, {30, 20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Pressed then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-50, 10}, {50, 10}}, color = {63, 63, 70}), Line(points = {{0, 20}, {0, 10}}, color = {63, 63, 70}), Text(extent = {{-75, -10}, {75, -32}}, textString = DynamicSelect("", if Pressed then "pressed" else "released"), textColor = {71, 92, 167}), Text(extent = {{-75, -34}, {-1.3, -56}}, textString = DynamicSelect("", String(Pin, format = ".2f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, -34}, {75, -56}}, textString = DynamicSelect("", "V"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
     end PushButton;
 

@@ -2655,6 +2655,36 @@ fn a_bouncing_button_s_edges_reach_an_interrupt() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The pull resistor a program sets on an input pin is the pin's (fabelica#28): a GPIOInput (its
+/// Pull None in the diagram) and a PushButton at MCU input pins take the program's, a released
+/// button's pin floats without one and picks up the mains, 50 Hz; a pin nothing in the model is at
+/// reads its pull at once, and one with none floats, said in the log. Needs FABELICA_MPY_FIRMWARE.
+#[test]
+fn an_input_pin_takes_the_pull_its_program_sets() {
+    let Some(fw) = std::env::var_os("FABELICA_MPY_FIRMWARE") else {
+        eprintln!("an_input_pin_takes_the_pull_its_program_sets: skipped (FABELICA_MPY_FIRMWARE)");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fabelica-mpy-pull-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pull.py"), "from machine import Pin\nimport time\ndef reads(p):\n    seen = set()\n    for k in range(40):\n        seen.add(p.value())\n        time.sleep_ms(1)\n    return sorted(seen)\nprint('GP10 up', Pin(10, Pin.IN, Pin.PULL_UP).value())\nprint('GP11 down', Pin(11, Pin.IN, Pin.PULL_DOWN).value())\nprint('GP12 none', reads(Pin(12, Pin.IN)))\nfor pull, name in ((None, 'none'), (Pin.PULL_UP, 'up'), (Pin.PULL_DOWN, 'down')):\n    a = Pin(14, Pin.IN, pull)\n    b = Pin(15, Pin.IN, pull)\n    time.sleep_ms(5)\n    print('switch', name, reads(a), 'button', name, reads(b))\nPin(14, Pin.IN)\nwhile True:\n    time.sleep_ms(10)\n").unwrap();
+    std::fs::write(dir.join("Py.mcu.json"), serde_json::json!({"firmware": fw.to_string_lossy(), "program": "pull.py", "in": ["GP14", "GP15"], "out": ["GP4"]}).to_string()).unwrap();
+    let pl = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+    // (a switch to ground behind a GPIOInput whose diagram says no pull, open throughout; a button to
+    // VDD, released)
+    let src = format!("model Pulls\n  Py c {pl};\n  Fabelica.Electronics.GPIOInput gp(Pull = Fabelica.Electronics.PullResistor.None) {pl};\n  Fabelica.Electronics.BouncingSwitch sw(Bounces = 0) {pl};\n  Modelica.Electrical.Analog.Basic.Ground gnd {pl};\n  Fabelica.Electronics.PushButton button(PullUp = false) {pl};\n  Fabelica.Interfaces.RealOutput Y {pl};\nequation\n  sw.Closed = false;\n  button.Pressed = false;\n  connect(gp.p, sw.p);\n  connect(sw.n, gnd.p);\n  connect(gp.n, gnd.p);\n  connect(gp.Pin, c.GP14);\n  connect(button.Pin, c.GP15);\n  connect(c.GP4, Y);\n  annotation(experiment(StopTime = 0.6, Interval = 1e-3));\nend Pulls;\n");
+    let (id, _, log) = simulate_in(&load(&src), Some(&dir)).unwrap_or_else(|e| panic!("{e}"));
+    for l in ["c: GP10 up 1", "c: GP11 down 0", "c: GP12 none [0, 1]", "c: switch none [0, 1] button none [0, 1]", "c: switch up [1] button up [1]", "c: switch down [0] button down [0]"] {
+        assert!(log.iter().any(|x| x == l), "{l:?} not in {log:?}");
+    }
+    assert!(log.iter().any(|x| x.starts_with("c: GP12 floats: an input with no pull resistor")), "{log:?}");
+    // (its pull taken off again at the end: floating, the pin swings with the mains between its clamp diodes)
+    let (t, v) = trace("gp.Pin", id, None).unwrap().unwrap();
+    let (lo, hi) = v.iter().zip(&t).filter(|(_, t)| **t > 0.45).fold((f64::MAX, f64::MIN), |(a, b), (v, _)| (a.min(*v), b.max(*v)));
+    assert!((-0.31..-0.2).contains(&lo) && (3.5..3.61).contains(&hi), "{lo} {hi}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A MicroPython program in a folder of its own with a module beside it: the module goes onto
 /// the chip's file system first, `import pid` finds it, and a traceback names both files as the
 /// diagram's folder has them (a link in the window's log).

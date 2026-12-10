@@ -557,6 +557,40 @@ pub(super) struct LinPlan {
     pub(super) plain: bool,
 }
 
+/// The parts at MCU blocks' input pins that take the pull resistor the chip's program sets on the
+/// pin (`Pin.PULL_UP`, fabelica#28): a GPIOInput or a PushButton (or a class extending one) whose
+/// Pin is connected to the pin, its `ChipPull` the run's input `spice__<block>__<pin>__pull`, which
+/// the chip's bridge gives each step. Its internal pull needs no wire, as on the board.
+// ponytail: a part at two blocks' pins takes the first one's
+fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, lib: &MoLib, scope: &str) {
+    let blocks: Vec<SpiceBlock> = spice_blocks(dir).into_iter().filter(|b| b.mcu.is_some()).collect();
+    if blocks.is_empty() {
+        return;
+    }
+    let class_of = |inst: &str| items.iter().find_map(|it| match it {
+        Item::Sym { sym, attrs, .. } if attrs.get("InstName").is_some_and(|n| n == inst) => Some(sym.as_str()),
+        _ => None,
+    });
+    let takes = |part: &str| class_of(part).and_then(|c| lib.resolve(scope, c)).is_some_and(|q| ["Fabelica.Electronics.GPIOInput", "Fabelica.Electronics.PushButton"].iter().any(|b| lib.is_a(&q, b, 0)));
+    let mut given: Vec<(String, String)> = vec![];
+    for it in items {
+        let Item::Conn { a, b, .. } = it else { continue };
+        for (pin, other) in [(a, b), (b, a)] {
+            let (Some((blk, p)), Some((part, "Pin"))) = (pin.split_once('.'), other.split_once('.')) else { continue };
+            let input = class_of(blk).is_some_and(|c| blocks.iter().any(|x| x.class == c && x.ins.iter().any(|i| i == p)));
+            if input && !given.iter().any(|g| g.0 == part) && takes(part) {
+                given.push((part.to_string(), format!("spice__{blk}__{p}__pull")));
+            }
+        }
+    }
+    for it in kept.iter_mut() {
+        let Item::Sym { attrs, .. } = it else { continue };
+        let Some(input) = attrs.get("InstName").and_then(|n| given.iter().find(|g| g.0 == *n)).map(|g| g.1.clone()) else { continue };
+        let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+        attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &[("ChipPull".into(), input)]));
+    }
+}
+
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {
     prepare_with(items, dir, libs, force, &LinPlan::default())
 }
@@ -578,6 +612,8 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     let mut kept: Vec<Item> = items.iter().enumerate().filter(|(k, _)| !forces.iter().any(|f| f.0 == *k) && !plan.points.iter().any(|p| p.0 == *k)).map(|(_, it)| it.clone()).collect();
     // (a recipe's values given to its procedures' parameters, as the POL gives them)
     super::recipe::give_values(&mut kept, &all, &scope0)?;
+    // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
+    chip_pulls(&mut kept, items, dir, &all, &scope0);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),
@@ -721,6 +757,11 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
         for p in &b.outs {
             decls.push(format!("input Real spice__{inst}__{p};"));
             eqs.push(format!("{inst}.{p}_spice = spice__{inst}__{p};"));
+        }
+        // (an MCU block's input pins: the pull its program sets on each, the chip's bridge's,
+        // fabelica#28; at the start the RP2350's after its reset, down)
+        if b.mcu.is_some() {
+            decls.extend(b.ins.iter().map(|p| format!("input Real spice__{inst}__{p}__pull(start = 2);")));
         }
     }
     // (the parts whose class has a 3D look, anywhere in the model: their parameters as the compiled

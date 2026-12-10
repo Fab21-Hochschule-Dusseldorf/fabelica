@@ -4,7 +4,9 @@
 //   step <t_ns> <v_in...>
 // runs the chip to t_ns after power-on, the inputs held over the step (an ADC pin's, GP26-GP29,
 // its voltage converted; any other's a logic level, above VDD/2 high), and answers the out
-// pins' mean voltages over the step. UART0 and the USB port go to stderr (fabelica: the run's log).
+// pins' mean voltages over the step, then each in pin's pull resistor as the program has set it
+// (0 none, 1 up, 2 down: fabelica#28, the part at the pin takes it). A pin nothing in the model is
+// at reads its own pull, as on the board: floating, the mains, 50 Hz. UART0 and the USB port go to stderr (fabelica: the run's log).
 // With a script (MicroPython firmware): a USB host on the chip's port waits for the REPL's
 // prompt, writes the modules to the chip's file system (as `mpremote cp` would) and runs the
 // script over the raw REPL, as `mpremote run` does; what it prints goes to stderr. With the network "nat", a Pico 2 W's WiFi chip (rp2350js's CYW43 model) is on the
@@ -167,12 +169,18 @@ if (FLASH) setInterval(() => saveFlash(false), 1000).unref();
 const SAID_MAX = 64 * 1024;
 let unsaid = 0;
 const say = (b) => (said.length < SAID_MAX ? said.push(b) : unsaid++);
+// (the bridge's own lines about the chip, a pin that floats: written where the chip's text is at a
+// line's end, not into a line its program prints, which its USB sends some time after)
+let notes = '';
+let atLineEnd = true;
+const note = (line) => (notes += line + '\n');
 const flush = (then) => {
   if (unsaid) said.push(...Buffer.from(`\n(${unsaid} bytes more the chip said in this step are not shown)\n`));
   unsaid = 0;
+  if (notes && (then || (said.length ? said[said.length - 1] === 10 : atLineEnd))) said.push(...Buffer.from(notes)), (notes = '');
   const b = Buffer.from(said);
   said = [];
-  if (b.length) process.stderr.write(b, then);
+  if (b.length) (atLineEnd = b[b.length - 1] === 10), process.stderr.write(b, then);
   else if (then) then();
 };
 mcu.uart[0].onByte = say;
@@ -404,6 +412,35 @@ const next = () => {
 };
 // each in pin's level as last told to the chip (none yet: told at the first step)
 const level_in = ins.map(() => undefined);
+// A pin's pull resistor as its pads register has it (fabelica#28): 0 none, 1 up, 2 down; both, the
+// bus keeper, holding the level the pin has: up while it is high.
+const pullOf = (g, high) => (g.pullupEnabled && g.pulldownEnabled ? (high ? 1 : 2) : g.pullupEnabled ? 1 : g.pulldownEnabled ? 2 : 0);
+// The pins nothing in the model is at: an input of the program's there reads its pull, as on the
+// board, at once when the program sets it; with none it floats and picks up the mains, 50 Hz,
+// said once. The board's own pins (GP23-GP25, GP29: the power supply's, VBUS, the LED, VSYS; the
+// Pico 2 W's WiFi chip) as the emulator has them.
+// ponytail: an input pin of the model's takes a pull the program sets one step on, through its part
+const SIO = 5;
+const loose = [...Array(30).keys()].filter((p) => !ins.includes(p) && !outs.includes(p) && ![23, 24, 25, 29].includes(p));
+const level_loose = new Map();
+const floating = new Set();
+const loosen = (p) => {
+  const g = mcu.gpio[p];
+  if (g.functionSelect !== SIO || g.outputEnable || !g.inputEnable) return;
+  const pull = pullOf(g, level_loose.get(p));
+  if (pull === 0 && !floating.has(p)) {
+    floating.add(p);
+    note(`GP${p} floats: an input with no pull resistor (Pin.PULL_UP, Pin.PULL_DOWN) and nothing at it in the model; it picks up the mains and reads 50 Hz`);
+  }
+  const on = pull === 1 || (pull === 0 && Math.sin(2 * Math.PI * 50 * mcu.clock.nanos * 1e-9) > 0);
+  if (on !== level_loose.get(p)) level_loose.set(p, on), g.setInputValue(on);
+};
+for (const p of loose) {
+  // (its pads register written: its pull at once, as the pin's would be within a microsecond)
+  const g = mcu.gpio[p];
+  let pad = g.padValue;
+  Object.defineProperty(g, 'padValue', { get: () => pad, set: (v) => ((pad = v), loosen(p)), configurable: true });
+}
 // each out pin: its level, since when, and its time high in the step so far (ns)
 const level = outs.map((p) => (mcu.gpio[p].value === 1 ? 1 : 0));
 const since = outs.map(() => 0);
@@ -576,6 +613,7 @@ async function step(line) {
     const on = v > VDD / 2;
     if (on !== level_in[k]) (level_in[k] = on), mcu.gpio[p].setInputValue(on);
   });
+  loose.forEach(loosen);
   const from = mcu.clock.nanos;
   outs.forEach((_, k) => {
     high[k] = 0;
@@ -608,5 +646,5 @@ async function step(line) {
     return span > 0 ? (VDD * h) / span : VDD * level[k];
   });
   flush();
-  process.stdout.write(v.join(' ') + '\n');
+  process.stdout.write(v.concat(ins.map((p, k) => pullOf(mcu.gpio[p], level_in[k]))).join(' ') + '\n');
 }

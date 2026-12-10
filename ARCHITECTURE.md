@@ -681,7 +681,11 @@ blocks' Ts the export's cycle and the PLC task's.
    sensors in their circuits (PT1000 and NTC in dividers, potentiometer, push button, a ratiometric
    pressure sensor, a 4-20 mA loop's shunt) and what an output drives (LED, relay module, hobby
    servo, MOSFET stage), an output pin's mean taken as the duty of a 3.3 V push-pull source; the
-   examples `Pico*` (theme Microcontrollers) run them, each program in a folder of its own. While both cores sleep (WFI/WFE, no PIO running)
+   examples `Pico*` (theme Microcontrollers) run them, each program in a folder of its own. An
+   input pin's pull resistor as its program sets it (the pads register, `Pin.PULL_UP`) comes back
+   with each step and goes to the part at the pin, a GPIOInput's or a PushButton's `ChipPull`, by
+   a modifier prepare.rs gives it (`chip_pulls`, fabelica#28); a pin nothing in the model is at
+   reads its pull in the bridge, at once, and floating the mains' 50 Hz, as does a part's pin. While both cores sleep (WFI/WFE, no PIO running)
    the bridge jumps to the clock's next alarm, at most to the step's end (the same edges, bit for
    bit): firmware that waits for its timer keeps real time (paced at 1, steps of 100 us: no
    overrun, `mcu_blocks_keep_real_time`; unpaced about 8 times real time in C, 3 in MicroPython),

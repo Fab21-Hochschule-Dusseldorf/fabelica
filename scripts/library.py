@@ -5400,13 +5400,26 @@ GPIO_OUT_EQ = """      connect(Pin, source.v);
       connect(r.n, p);
       connect(source.n, n);
 """
-GPIO_IN_EQ = """      assert(RPull > 0, "GPIOInput: RPull is to be above 0");
+GPIO_IN_EQ = """      assert(RPull > 0 and CHum >= 0 and FMains > 0, "GPIOInput: RPull and FMains above 0, CHum 0 or more");
       Pin = p.v - n.v;
-      // (its pull resistor as the program sets it, and the leakage of a pin that floats; one equation
-      // whatever the pull, so that Pull is no structural choice)
-      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9;
+      // (its pull resistor as the program sets it, the leakage of a pin, the mains it picks up while
+      // no pull of its own holds it, and the clamp diodes to VDD and ground; one equation whatever
+      // the pull, so that Pull is no structural choice)
+      p.i = up*(Pin - VDD)/RPull + down*Pin/RPull + Pin*1e-9 + (1 - up)*(1 - down)*(Pin - Mains)*YHum
+        + noEvent(max(Pin - VDD - 0.3, 0) + min(Pin + 0.3, 0))/10;
       p.i + n.i = 0;
 """
+# (the pull of a pin at an MCU block's input, fabelica#28: what its program sets, Pin.PULL_UP, given by
+# a run to the part at that pin; and the mains a floating pin picks up, as a wire or a hand couples it in)
+CHIP_PULL = '      Real ChipPull = -1 "The pull resistor the chip\'s program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block\'s input pin); -1 elsewhere";\n'
+HUM_PARS = (par("Real", "CHum", "1e-12", "F", "Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none")
+            + par("Real", "FMains", "50", "Hz", "Frequency of the mains (230 V)"))
+# (the mains through CHum as a resistance of its impedance at FMains: the amplitude right, the phase not)
+HUM_PROT = '      Real Mains(unit = "V") = 230*sqrt(2)*sin(2*Modelica.Constants.pi*FMains*time);\n      final parameter Real YHum(unit = "S") = 2*Modelica.Constants.pi*FMains*CHum;\n'
+def chip_pull(up, down):
+    """A pin's pull, up and down (1 or 0): the chip's where a run gives it, else `up` and `down`."""
+    return ('      Real up = if ChipPull < -0.5 then (%s) else if ChipPull > 0.5 and ChipPull < 1.5 then 1 else 0;\n' % up
+            + '      Real down = if ChipPull < -0.5 then (%s) else if ChipPull > 1.5 then 1 else 0;\n' % down)
 SENSOR3_EQ = """      assert(Ron > 0 and RSupply > 0 and GOff >= 0, "Sensor3Wire: Ron and RSupply above 0, GOff 0 or more");
       // (the output transistor's voltage and current: PNP from Plus to Out, NPN from Out to Minus)
       vT = pnp*(Plus.v - Out.v) + npn*(Out.v - Minus.v);
@@ -5508,11 +5521,11 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           chip_ic(rect("{{-40, 30}, {0, -30}}"), line([(0, 0), (100, 0)]), resistor(20, 8, 60, -8), live("{{-75, -10}, {75, -32}}", 'String(V, format = ".2f") + " V"'), live("{{-75, -34}, {75, -56}}", 'String(I, format = ".1f") + " mA"')),
           protected="      Modelica.Electrical.Analog.Sources.SignalVoltage source;\n      Modelica.Electrical.Analog.Basic.Resistor r(R = R);\n"),
     block("GPIOInput", "Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage",
-          par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR
+          par("PullResistor", "Pull", "PullResistor.Up", "", "Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull)") + par("Real", "RPull", "50e3", "Ohm", "The pull resistor: the RP2350's about 50 kOhm") + VDD_PAR + HUM_PARS + CHIP_PULL
           + epin("p", pin_l(0), "The pin, from its circuit") + epin("n", pin_b(0), "Ground, the Pico's GND", neg=True) + PIN_OUT,
           GPIO_IN_EQ,
           chip_ic(rect("{{0, 30}, {40, -30}}"), line([(-100, 0), (0, 0)]), live("{{-75, -10}, {75, -32}}", 'if Pin > VDD/2 then "high" else "low"'), volts("{{-75, -34}, {75, -56}}")),
-          protected='      final parameter Real up = if Pull == PullResistor.Up then 1 else 0;\n      final parameter Real down = if Pull == PullResistor.Down then 1 else 0;\n'),
+          protected=chip_pull("if Pull == PullResistor.Up then 1 else 0", "if Pull == PullResistor.Down then 1 else 0") + HUM_PROT),
     block("BouncingSwitch", "Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq)",
           par("Integer", "Bounces", "3", "", "Bounces after each change (0: a clean contact)") + par("Real", "BounceTime", "2e-3", "s", "Time its bouncing lasts after a change, a push button's some 1 to 5 ms")
           + par("Real", "Ron", "0.05", "Ohm", "Its resistance closed") + par("Real", "Goff", "1e-9", "S", "Its conductance open")
@@ -5578,12 +5591,17 @@ parts["Electronics"] = ('"What sits at a microcontroller\'s pins (an MCU block\'
           "      Pin = VDD*noEvent(min(max(Position, 0), 100))/100;\n",
           chip_ic(rect("{{-60, 30}, {60, 10}}"), rect("{{-60, 30}, DynamicSelect({-60, 10}, {-60 + 1.2*min(max(Position, 0), 100), 10})}", fill=VALUE, line=VALUE),
                   live("{{-75, 2}, {75, -24}}", 'String(Position, format = ".0f") + " %"'), volts("{{-75, -30}, {75, -56}}"))),
-    block("PushButton", "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch",
-          VDD_PAR + par("Boolean", "PullUp", "true", "", "true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD")
+    block("PushButton", "Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). At an MCU block's input pin the pull is the one its program sets (Pin.PULL_UP, Pin.PULL_DOWN): with none, the released button leaves the pin floating, and it picks up the mains. Pressed from a diagram's Boolean input: in Real time a switch",
+          VDD_PAR + par("Boolean", "PullUp", "true", "", "true: the button to ground, pressed 0 V (active low), the pin pulled up; false: to VDD, pressed VDD, the pin pulled down. At an MCU block's input pin the program's pull counts (ChipPull)") + HUM_PARS + CHIP_PULL
           + rin("Pressed", pin_l(0), "", "The button is pressed", boolean=True) + PIN_OUT,
-          "      Pin = if Pressed == PullUp then 0 else VDD;\n",
+          "      assert(CHum >= 0 and FMains > 0, \"PushButton: FMains above 0, CHum 0 or more\");\n"
+          "      // (released: the pin as its pull holds it; floating, the mains through CHum against its leakage,\n"
+          "      // 1 GOhm, within its clamp diodes)\n"
+          "      Pin = if Pressed then (if PullUp then 0 else VDD) else if up > 0.5 then VDD else if down > 0.5 then 0\n"
+          "        else noEvent(max(-0.3, min(VDD + 0.3, Mains*YHum/(1e-9 + YHum))));\n",
           chip_ic(rect("{{-30, 40}, {30, 20}}", fill=state("Pressed")), line([(-50, 10), (50, 10)]), line([(0, 20), (0, 10)]),
-                  live("{{-75, -10}, {75, -32}}", 'if Pressed then "pressed" else "released"'), volts("{{-75, -34}, {75, -56}}"))),
+                  live("{{-75, -10}, {75, -32}}", 'if Pressed then "pressed" else "released"'), volts("{{-75, -34}, {75, -56}}")),
+          protected=chip_pull("if PullUp then 1 else 0", "if PullUp then 0 else 1") + HUM_PROT),
     block("PressureSensor", "Pressure sensor with a ratiometric analog output at an ADC pin (as the XGZP and MPX types run at 3.3 V): Pin from 10 % of VDD at RangeLow to 90 % at RangeHigh, linear in the gauge pressure at its measuring point (over AmbientPressure, as a tank's), held within 5 and 95 %. At a tank's bottom it measures the level: 0.098 bar a metre of water",
           par("Real", "RangeLow", "0.0", "bar", "Gauge pressure at 10 % of VDD") + par("Real", "RangeHigh", "0.1", "bar", "Gauge pressure at 90 % of VDD (0.1 bar: 1 m of water)")
           + par("Real", "AmbientPressure", "1.0", "bar", "Ambient pressure, which the gauge pressure is over: as the tank's AmbientPressure") + VDD_PAR

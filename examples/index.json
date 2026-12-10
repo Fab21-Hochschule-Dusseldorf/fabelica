@@ -79,6 +79,7 @@
     {"name": "PicoRoomTemperature", "title": "Room temperature: a servo on the radiator's valve"},
     {"name": "PicoBounce", "title": "A bouncing push button: edges, interrupts, debouncing"},
     {"name": "PicoPwmRc", "title": "PWM into an RC low pass: ripple and frequency"},
-    {"name": "PicoSolenoid", "title": "Solenoid valves on 24 V: the freewheeling diode"}
+    {"name": "PicoSolenoid", "title": "Solenoid valves on 24 V: the freewheeling diode"},
+    {"name": "PicoPull", "title": "Pull resistors: the pin's own, one on the board, one forgotten"}
   ]}
 ]

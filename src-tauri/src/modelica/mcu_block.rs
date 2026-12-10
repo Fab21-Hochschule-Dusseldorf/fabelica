@@ -12,7 +12,9 @@
 //! names a traceback's files as the folder has them.
 //! An input is the voltage on its pin, held over the model's step: an ADC pin's (GP26-GP29)
 //! converted, any other's a logic level (above VDD/2 high). An output is its pin's mean voltage
-//! over the step: a PWM's duty times VDD.
+//! over the step: a PWM's duty times VDD. The pull resistor the program sets on an input pin
+//! (`Pin.PULL_UP`) goes to the part at it, a GPIOInput's or a PushButton's `ChipPull` (prepare.rs,
+//! fabelica#28); a pin nothing in the model is at reads its pull in the chip, as on the board.
 //!
 //! The chip is rp2350js (an RP2350 emulator in JavaScript, with fabelica's fixes, bundled by
 //! scripts/rp2350js.sh into rp2350js.cjs) in a node process of its own on a line protocol
@@ -993,7 +995,8 @@ impl McuStepper {
         }
     }
 
-    /// Runs the chip to `t_ns` after power-on with these inputs held; its outputs' mean voltages.
+    /// Runs the chip to `t_ns` after power-on with these inputs held; its outputs' mean voltages,
+    /// then the pull resistor each input pin has (0 none, 1 up, 2 down).
     pub(super) fn step(&mut self, t_ns: u64, ins: &[f64]) -> Result<Vec<f64>, String> {
         // (an infinite or NaN input as a voltage beyond the rails: the pin clamps it)
         let vs: Vec<String> = ins.iter().map(|v| v.clamp(-1e9, 1e9).to_string()).collect();

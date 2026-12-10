@@ -79,6 +79,17 @@ What the chip says goes to the run's **Log**, line by line with the block's name
 
 A firmware that waits for its timer between its cycles, as the program above does, runs many times faster than real time when unpaced and keeps real time in **Real time**. One that loops without waiting runs at about half real time.
 
+## Pull resistors
+
+The pull resistor a program sets on an input pin, `Pin(14, Pin.IN, Pin.PULL_UP)`, is the pin's own, as on the board, and needs no wire:
+- **A part at the pin takes it.** A `PushButton` or a `GPIOInput` at an input pin takes the pull its program sets. Its own `PullUp` or `Pull` counts only where no chip sets one.
+- **A pin with no pull and nothing driving it floats.** It picks up the mains through its coupling `CHum`, 1 pF, and reads 50 Hz: a released button whose pull-up the program forgot. An interrupt on it counts a hundred edges a second. With an **Interval** of 1 ms or less the 50 Hz show as they are; a longer step samples them less often.
+- **A pin nothing in the model is at** reads its pull: 1 with `Pin.PULL_UP`, 0 with `Pin.PULL_DOWN`. With none it floats, and the run's **Log** says so: *GP12 floats: an input with no pull resistor …*.
+- **Until the program sets one**, a pin has the RP2350's after its reset: a pull-down.
+- **When it counts.** A pull the program sets reaches a part in the model at the next step of the model, a pin nothing is at at once.
+
+These are in [the pull resistors](../examples/microcontrollers.md#picopull).
+
 ## Develop in VS Code
 
 The diagram's folder is the program's project: open it in VS Code and keep the diagram running in fabelica's **Real time** beside it.
@@ -203,6 +214,7 @@ Between them goes any circuit of resistors, capacitors, coils and diodes, as in 
 
 - Only the RP2350's Arm cores, and of the boards the Pico 2 and Pico 2 W.
 - An emulator, not the board: a program's timing is close to the board's, not cycle-exact.
+- Of a pin's pad, the pull resistor as the program sets it; not its drive strength, nor the A2 stepping's erratum E9, a pull-down that holds a pin at 2.2 V ([fabelica#28](https://github.com/Fab21-Hochschule-Dusseldorf/fabelica/issues/28)).
 - The first run needs the Internet, once, for Node.js (where the computer has none) and MicroPython ([What it needs](#what-it-needs)).
 - Only signals cross, as with a [SPICE block](spice-in-modelica.md): an output is a mean over the step, an input read at its start ([Edges in microseconds](#edges-in-microseconds)).
 - One terminal at a time on a block's USB serial, as on a serial port.

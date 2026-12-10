@@ -125,3 +125,4 @@ A Raspberry Pi Pico 2 running MicroPython in the diagram, its circuit of the lib
 - [**A bouncing push button: edges, interrupts, debouncing**](microcontrollers.md#picobounce) (`PicoBounce`): a contact's bounces as electrical parts, each an edge at an interrupt, a model step of 5 µs.
 - [**PWM into an RC low pass: ripple and frequency**](microcontrollers.md#picopwmrc) (`PicoPwmRc`): an output pin as an electrical source, its PWM's edges, the ripple against the time constant.
 - [**Solenoid valves on 24 V: the freewheeling diode**](microcontrollers.md#picosolenoid) (`PicoSolenoid`): 24-V outputs and inputs, a PNP sensor, a coil switched off into a clamp or a diode.
+- [**Pull resistors: the pin's own, one on the board, one forgotten**](microcontrollers.md#picopull) (`PicoPull`): `Pin.PULL_UP` and `Pin.PULL_DOWN` as the program sets them, a floating pin picking up the mains.

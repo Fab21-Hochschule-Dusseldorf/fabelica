@@ -354,7 +354,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let fw = b.mcu.as_ref().map_or(Ok(Default::default()), |m| mcu_block::firmware(&inst, m, &downloading))?;
         Ok((inst, b, fw))
     }).collect::<Result<_, String>>()?;
-    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).collect();
+    // (and the pull each input pin has, fabelica#28: the RP2350's after its reset, down, until the chip says)
+    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0)).chain(b.ins.iter().map(move |p| (format!("spice__{inst}__{p}__pull"), 2.0)))).collect();
     // (all blocks in one deck: ngspice holds one circuit)
     if preview && !placed.is_empty() {
         return Err("a model with SPICE blocks: its look at its start is shown by a run (Run)".into());
@@ -761,9 +762,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
                 match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                     Ok(outs) => {
-                        for (p, v) in b.outs.iter().zip(outs) {
-                            if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
-                                error = Some(format!("MCU block {inst}.{p}: {e}"));
+                        // (its out pins' voltages, then the pull of each in pin, McuStepper::step)
+                        let named = b.outs.iter().map(|p| format!("spice__{inst}__{p}")).chain(b.ins.iter().map(|p| format!("spice__{inst}__{p}__pull")));
+                        for (n, v) in named.zip(outs) {
+                            if let Err(e) = s.set_input(&n, v) {
+                                error = Some(format!("MCU block {inst}.{}: {e}", n.trim_start_matches(&format!("spice__{inst}__"))));
                             }
                         }
                     }

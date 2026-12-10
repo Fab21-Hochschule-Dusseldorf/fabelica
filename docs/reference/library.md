@@ -5821,7 +5821,7 @@ See example [PWM into an RC low pass: ripple and frequency](../examples/microcon
 
 `Fabelica.Electronics.GPIOInput`: Input pin as its circuit sees it: the voltage between p and n (n the circuit's ground) goes to Pin, an MCU block's input pin (GPn, in V; above VDD/2 the chip reads high), the pin's pull resistor to VDD or ground as its program sets it (Pin.PULL_UP, Pin.PULL_DOWN). A circuit of Modelica.Electrical.Analog's parts in front of it, a bouncing contact, a 24 V sensor's input stage.
 
-See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc).
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [PWM into an RC low pass: ripple and frequency](../examples/microcontrollers.md#picopwmrc), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
 
 **Connectors**
 
@@ -5835,9 +5835,17 @@ See the examples [A bouncing push button: edges, interrupts, debouncing](../exam
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `Pull` | PullResistor | `PullResistor.Up` |  | Its pull resistor as the program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None |
+| `Pull` | PullResistor | `PullResistor.Up` |  | Its pull resistor where no MCU block's program sets it: Up (Pin.PULL_UP), Down (Pin.PULL_DOWN) or None. At an MCU block's input pin the program's own counts (ChipPull) |
 | `RPull` | Real | `50e3` | Ohm | The pull resistor: the RP2350's about 50 kOhm |
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
+| `CHum` | Real | `1e-12` | F | Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none |
+| `FMains` | Real | `50` | Hz | Frequency of the mains (230 V) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ChipPull` | Real |  | The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block's input pin); -1 elsewhere |
 
 <a id="fabelica-electronics-bouncingswitch"></a>
 
@@ -5845,7 +5853,7 @@ See the examples [A bouncing push button: edges, interrupts, debouncing](../exam
 
 `Fabelica.Electronics.BouncingSwitch`: Switch or push button whose contact bounces, as a mechanical one does: after each change of Closed it opens and closes again Bounces times within BounceTime, ever faster as the bounces die away, then holds; between p and n, Ron closed, Goff open. At a GPIOInput an interrupt on its edges counts each bounce (debouncing, exercises with Pin.irq).
 
-See example [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce).
+See the examples [A bouncing push button: edges, interrupts, debouncing](../examples/microcontrollers.md#picobounce), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
 
 **Connectors**
 
@@ -6100,9 +6108,9 @@ Preview (`Fabelica.Previews.Potentiometer`): The knob turned from 0 to 100 % in 
 
 ### PushButton
 
-`Fabelica.Electronics.PushButton`: Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). Pressed from a diagram's Boolean input: in Real time a switch.
+`Fabelica.Electronics.PushButton`: Push button at a GPIO pin with its pull resistor: with PullUp (the RP2350's own, or a resistor to VDD) the button pulls the pin to ground, Pin VDD while released and 0 while pressed (active low, the usual way); without, a pull-down and the button to VDD (active high). At an MCU block's input pin the pull is the one its program sets (Pin.PULL_UP, Pin.PULL_DOWN): with none, the released button leaves the pin floating, and it picks up the mains. Pressed from a diagram's Boolean input: in Real time a switch.
 
-See example [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer).
+See the examples [Hello Pico: a LED, a knob, a button](../examples/microcontrollers.md#picoleddimmer), [Pull resistors: the pin's own, one on the board, one forgotten](../examples/microcontrollers.md#picopull).
 
 Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up the pin goes low, with a pull-down high.
 
@@ -6118,7 +6126,15 @@ Preview (`Fabelica.Previews.PushButton`): Pressed from 1 to 3 s: with a pull-up 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `VDD` | Real | `3.3` | V | Supply voltage of the microcontroller and its circuit (the Pico's 3V3) |
-| `PullUp` | Boolean | `true` |  | true: pulled up, pressed 0 V (active low); false: pulled down, pressed VDD |
+| `PullUp` | Boolean | `true` |  | true: the button to ground, pressed 0 V (active low), the pin pulled up; false: to VDD, pressed VDD, the pin pulled down. At an MCU block's input pin the program's pull counts (ChipPull) |
+| `CHum` | Real | `1e-12` | F | Its coupling to the mains (a wire's, a hand's): a pin no pull resistor holds picks up the mains through it, and reads its frequency; 0: none |
+| `FMains` | Real | `50` | Hz | Frequency of the mains (230 V) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `ChipPull` | Real |  | The pull resistor the chip's program sets on its pin: 0 none, 1 up, 2 down (a run gives it where Pin is an MCU block's input pin); -1 elsewhere |
 
 <a id="fabelica-electronics-pressuresensor"></a>
 
