@@ -873,7 +873,7 @@ In the group `Fabelica.Process`: The plant's process parts: the net's medium and
 
 ### StorageTank
 
-`Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
+`Fabelica.Process.Vessels.StorageTank`: Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in, at the gas pressure: two such at one node with a valve's outlet share its flow whatever the height of their lines, so give each line a port of its own), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills.
 
 See the examples [Tank with pump and heater](../examples/tanks-and-levels.md#tankwithplc), [Transfer between two tanks](../examples/tanks-and-levels.md#tanktransfer), [Level control loop](../examples/tanks-and-levels.md#levelcontrol), [Level control with feedforward](../examples/tanks-and-levels.md#levelcontrolfeedforward), [Model predictive level control](../examples/tanks-and-levels.md#levelmpc), [Linear model predictive level control](../examples/tanks-and-levels.md#levellinearmpc), 30 more of the [examples](../examples/index.md).
 

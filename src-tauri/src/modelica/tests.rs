@@ -8834,3 +8834,23 @@ fn a_project_of_nomosim_s_days_is_converted() {
     assert!(convert_nomosim_project(&dir).is_empty(), "a second time: nothing");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_node_where_a_drain_meets_two_tank_ports_above_their_bottoms_is_said() {
+    // (fabelica#30: LevelFlowRig's drain through V2 and T2's overflow at one node with T1's return:
+    // above their levels both ports take in, the drain went in part back up into T2)
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
+    let rig = EXAMPLES.iter().find(|e| e.0 == "LevelFlowRig").unwrap().1;
+    assert!(super::check::shared_upper_ports(rig, Some(dir), &[]).is_empty());
+    let old = rig.replace("NumberOfPorts = 3, PortHeights = {0, 0.066, 0.066}", "NumberOfPorts = 2, PortHeights = {0, 0.066}").replace("connect(t2.N[2], t1.N[3])", "connect(t2.N[2], t1.N[2])");
+    let said = super::check::shared_upper_ports(&old, Some(dir), &[]);
+    assert!(said.len() == 1 && said[0].message.contains("`t1.N[2]`") && said[0].message.contains("`t2.N[2]`"), "{said:?}");
+    // (by the default heights too: N[1] at the bottom, the others above)
+    let bare = old.replace(", PortHeights = {0, 0.066}", "");
+    assert_eq!(super::check::shared_upper_ports(&bare, Some(dir), &[]).len(), 1);
+    // (no example has such a node)
+    for (name, text) in EXAMPLES {
+        let said = super::check::shared_upper_ports(text, Some(dir), &[]);
+        assert!(said.is_empty(), "{name}: {said:?}");
+    }
+}

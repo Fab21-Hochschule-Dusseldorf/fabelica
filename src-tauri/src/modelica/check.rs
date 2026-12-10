@@ -211,6 +211,66 @@ pub fn quick_check(text: &str, dir: Option<&std::path::Path>, libs: &[std::path:
         .collect()
 }
 
+/// Nodes where a storage tank's port above its bottom meets another's and a third connector
+/// (fabelica#30): above its level such a port takes in at its tank's gas pressure, so what comes
+/// into the node from the third, a valve's outlet, goes into either, whatever the heights of their
+/// lines. Two such ports alone, an overflow from one tank into another, are left alone.
+// ponytail: by the ports' heights as written (above the bottom), not their levels in a run
+pub(super) fn shared_upper_ports(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<Problem> {
+    const TANK: &str = "Fabelica.Process.Vessels.StorageTank";
+    let items = load(text);
+    let lib = MoLib::for_dir(dir, libs);
+    let scope = scope_of(text);
+    // (each tank's ports above its bottom: by its PortHeights, else as its default, all but N[1])
+    let mut upper: std::collections::HashMap<String, Option<Vec<f64>>> = Default::default();
+    for it in &items {
+        let Item::Sym { sym, attrs, .. } = it else { continue };
+        if !lib.resolve(&scope, sym).is_some_and(|q| q == TANK || lib.extends_class(&q, TANK, 0)) {
+            continue;
+        }
+        let mods = super::linearize::modifier_values(attrs.get("Modifiers").map_or("", |m| m.as_str()));
+        let heights = mods.iter().find(|(k, _)| k == "PortHeights").and_then(|(_, v)| v.trim().strip_prefix('{')?.strip_suffix('}')?.split(',').map(|x| x.trim().parse().ok()).collect());
+        upper.insert(attrs.get("InstName").cloned().unwrap_or_default(), heights);
+    }
+    let port = |end: &str| -> Option<String> {
+        let (inst, rest) = end.trim().split_once('.')?;
+        let i: usize = rest.strip_prefix("N[")?.strip_suffix(']')?.trim().parse().ok()?;
+        let above = match upper.get(inst)? {
+            Some(h) => h.get(i.wrapping_sub(1)).is_none_or(|&x| x > 0.0),
+            None => i > 1,
+        };
+        above.then(|| inst.to_string())
+    };
+    // (the nodes: the connections' ends joined)
+    let mut node: Vec<Vec<String>> = vec![];
+    for it in &items {
+        let Item::Conn { a, b, .. } = it else { continue };
+        let (a, b) = (a.trim().to_string(), b.trim().to_string());
+        let ia = node.iter().position(|n| n.contains(&a));
+        let ib = node.iter().position(|n| n.contains(&b));
+        match (ia, ib) {
+            (Some(x), Some(y)) if x != y => {
+                let m = node.remove(x.max(y));
+                node[x.min(y)].extend(m);
+            }
+            (Some(_), Some(_)) => {}
+            (Some(x), None) => node[x].push(b),
+            (None, Some(y)) => node[y].push(a),
+            (None, None) => node.push(vec![a, b]),
+        }
+    }
+    node.iter()
+        .filter_map(|n| {
+            let tanks: Vec<&String> = n.iter().filter(|e| port(e).is_some()).collect();
+            (tanks.len() >= 2 && n.len() >= 3).then(|| {
+                let names = tanks.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ");
+                let (a, b) = super::sequence::decl_of(text, &port(tanks[tanks.len() - 1]).unwrap_or_default());
+                Problem { severity: "warning", ..Problem::at(text, a, b, format!("{names} meet at one node with a third connector: above its level a tank's port takes in at its gas pressure, so what comes into the node goes into either tank, whatever the height of its line. Give each line a port and a node of its own (NumberOfPorts, PortHeights)")) }
+            })
+        })
+        .collect()
+}
+
 /// A model checked: what it is (its name, equations, unknowns, states), and its warnings.
 #[derive(Serialize, Debug)]
 pub struct Checked {
@@ -247,7 +307,7 @@ fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
             // unknown each, not the model's own)
             let asks: usize = c.flat.variables.values().filter(|v| v.name.to_string().starts_with("shape3d__")).map(|v| v.dims.iter().product::<i64>().max(0) as usize).sum();
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
-            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).collect() })
+            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).chain(shared_upper_ports(text, dir, libs)).collect() })
         }
         // (refused, with the variables a run's 3D view reads its parts' parameters by: checked without
         // them, as the run then runs: no error of what the model does not say)

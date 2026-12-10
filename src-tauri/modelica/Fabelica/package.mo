@@ -1815,7 +1815,7 @@ of the modeller. Increase nPorts to add an additional port.
     package Vessels "Tanks and drums, and what a tank carries: jackets and an agitator"
       type TankPosition = enumeration(Vertically "Standing", Horizontally "Lying") "A tank's position";
 
-      model StorageTank "Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills"
+      model StorageTank "Storage tank, standing or lying (Position), open or closed over a gas cushion (Closed): ports N[i] at their heights (above the level a port only takes in, at the gas pressure: two such at one node with a valve's outlet share its flow whatever the height of their lines, so give each line a port of its own), measuring points M[i]; heat Q in kW; empty: no outflow, open and full: it spills"
         replaceable package Medium = Modelica.Media.Water.ConstantPropertyLiquidWater constrainedby Modelica.Media.Interfaces.PartialMedium "Medium (set by the net's NetMedium)";
         parameter Real Volume(unit = "m3") = 1.0 "Volume V";
         parameter Real ShellLength(unit = "m") = 1.0 "Height (standing) or length (lying)";

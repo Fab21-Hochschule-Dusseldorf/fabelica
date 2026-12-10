@@ -1,7 +1,7 @@
 model LevelFlowRig "A laboratory rig for flow and level control, rebuilt from its manual and from measurements on it: a gear pump takes oil from the store TANK 1 through valve V1 and the flow sensor into the measuring tank TANK 2, which overflows at 150 mm and drains through valve V2, both back to the store. The pump's voltage VIN (-10..10 V) is the input; the outputs are the sensors' voltages, XFLOW (1 V for 2 ml/s) and XLEVEL (1 V for 20 mm). The motor has a dead zone with hysteresis (it starts beyond 3.7 V and runs on down to 3.05 V) and the running pump's flow follows a measured curve; behind them a dead time and a lag. Marked to estimate (≈): the drive's gain, the dead time and the lag, fitted to a step test of the flow measured on such a rig (LevelFlowRig-flow-steps.csv); V2's Kvs and the measuring tank's volume (its cross-section) are for a test of the level to tell"
   inner Modelica.Fluid.System system "Gravity, ambient: for Modelica.Fluid" annotation(Placement(transformation(origin = {-150, -100}, extent = {{-4, -4}, {4, 4}})));
   Fabelica.Process.Net.NetMedium oil(redeclare package Medium = Fabelica.Media.ThermalOil) "The net's medium: an oil" annotation(Placement(transformation(origin = {-110, -100}, extent = {{-6, -6}, {6, 6}})));
-  Fabelica.Process.Vessels.StorageTank t1(Volume = 0.00035, ShellLength = 0.07, NumberOfPorts = 2, PortHeights = {0, 0.066}, LevelStart = 85.7, PortDiameter = 8, redeclare package Medium = Fabelica.Media.ThermalOil) "TANK 1, the store: some 350 ml, filled with 300 ml" annotation(Placement(transformation(origin = {-60, -50}, extent = {{20, -20}, {-20, 20}})));
+  Fabelica.Process.Vessels.StorageTank t1(Volume = 0.00035, ShellLength = 0.07, NumberOfPorts = 3, PortHeights = {0, 0.066, 0.066}, LevelStart = 85.7, PortDiameter = 8, redeclare package Medium = Fabelica.Media.ThermalOil) "TANK 1, the store: some 350 ml, filled with 300 ml" annotation(Placement(transformation(origin = {-60, -50}, extent = {{20, -20}, {-20, 20}})));
   Fabelica.Process.Valves.Valve v1(Kvs = 1, redeclare package Medium = Fabelica.Media.ThermalOil) "V1: the feed line's valve, open" annotation(Placement(transformation(origin = {-5, -68}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Pumps.DisplacementPump p1(NominalMassFlow = 0.01044, StallPressure = 5, redeclare package Medium = Fabelica.Media.ThermalOil) "The gear pump with its motor: 12 ml/s at full speed, either way" annotation(Placement(transformation(origin = {68, -68}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Process.Measurements.MeasuringPoint f1(redeclare package Medium = Fabelica.Media.ThermalOil) "The flow sensor's place" annotation(Placement(transformation(origin = {105, -68}, extent = {{-10, -10}, {10, 10}})));
@@ -35,7 +35,7 @@ equation
   connect(f1.B, t2.N[1]) annotation(Line(points = {{115, -68}, {197, -68}}));
   connect(t2.N[1], v2.A) annotation(Line(points = {{197, -68}, {185, -68}, {185, 6}, {150, 6}}));
   connect(v2.B, t1.N[2]) annotation(Line(points = {{130, 6}, {-30, 6}, {-30, -34}, {-42, -34}}));
-  connect(t2.N[2], t1.N[2]) annotation(Line(points = {{197, -35.25}, {191, -35.25}, {191, -12}, {-24, -12}, {-24, -34}, {-42, -34}}));
+  connect(t2.N[2], t1.N[3]) annotation(Line(points = {{197, -35.25}, {191, -35.25}, {191, -12}, {-24, -12}, {-24, -34}, {-42, -34}}));
   connect(v1_open.y, v1.Position) annotation(Line(points = {{-19.5, -45}, {-5, -45}, {-5, -60}}));
   connect(V2_POS, v2.Position) annotation(Line(points = {{140, 30}, {140, 14}}));
   connect(VIN, drive.u);

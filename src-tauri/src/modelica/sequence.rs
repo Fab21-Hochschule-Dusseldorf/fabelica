@@ -56,7 +56,7 @@ fn end_of(c: &str) -> Option<(&str, &str, usize)> {
 
 /// Where `inst` is declared in `text` (its name after its type), else its first mention; by tokens,
 /// not a word of a description ("the emergency stop at 400 s").
-fn decl_of(text: &str, inst: &str) -> (usize, usize) {
+pub(super) fn decl_of(text: &str, inst: &str) -> (usize, usize) {
     let t = lex(text);
     let tx = |k: usize| &text[t[k].s..t[k].e];
     let typed = |k: usize| tx(k - 1) == "]" || (t[k - 1].k == Kind::Ident && (!KEYWORDS.contains(&tx(k - 1)) || matches!(tx(k - 1), "Real" | "Integer" | "Boolean" | "String")));
