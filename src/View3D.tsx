@@ -196,7 +196,9 @@ export async function docPreview(slot: number, live: () => boolean = () => true)
 
 export function View3D({ preview: given, compact, detached }: { preview?: Preview3D; compact?: boolean; /** in a window of its own */ detached?: boolean } = {}) {
   // (no run of the document's, the document a model saved: its own look at its start, made anew as it is saved)
-  const path = useS((s) => s.path), items = useS((s) => s.items), storeRun = useS((s) => (s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null));
+  // (in Design always that look, its parts moved by hand there; a run's only in Simulate and Real time, as its
+  // playback: else after a run its end shows, no part to move, until another document)
+  const path = useS((s) => s.path), items = useS((s) => s.items), storeRun = useS((s) => (s.moMode !== "design" && s.mo && s.mo.id === s.sim?.run?.id ? s.mo.id : null));
   const [docLook, setDocLook] = useState<{ p?: Preview3D; busy?: boolean; err?: string }>({});
   const lastLook = useRef(docLook.p);
   lastLook.current = docLook.p;
