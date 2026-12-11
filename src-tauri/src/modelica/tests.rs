@@ -3023,6 +3023,9 @@ fn a_station_processes_and_a_cylinder_sorts() {
     assert!(low.iter().any(|l| l.starts_with("material flow: pusher's housing reaches into belt")), "{low:?}");
     let (_, log_in, f_in) = run(&text.replace("toPusher(r = {1.4, 0.37, 0.375}", "toPusher(r = {1.4, 0.2, 0.33}"), 1);
     assert!(n(&f_in, "/sinks/endBin/taken") == 0.0 && n(&f_in, "/sinks/sideBin/taken") == 0.0 && !log_in.iter().any(|l| l.contains("reaches into")), "{f_in}");
+    // (the station's tool 30 mm above the belt: the 50 mm cubes hit it, none reaches a bin)
+    let (_, _, low_tool) = run(&text.replace("Spread = 0.5, Width = 200)", "Spread = 0.5, Width = 200, Clearance = 30)"), 1);
+    assert!(n(&low_tool, "/sinks/endBin/taken") == 0.0 && n(&low_tool, "/sinks/sideBin/taken") == 0.0 && n(&low_tool, "/stations/station/finished") == 0.0, "{low_tool}");
     // (failures every 5 s of operation on average, 3 s to repair: down about a quarter of the time)
     let fail = text.replace("Spread = 0.5, Width = 200)", "Spread = 0.5, Width = 200, MTBF = 5, MTTR = 3)").replace("StopTime = 60", "StopTime = 120");
     let (fid, _, d) = run(&fail, 3);

@@ -759,9 +759,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (a workpiece of a class, a bottle: its look's parts (its glass, its content), made once for the
     // run, drawn at its bottom's middle, its content as full as it is; until they are made, or
     // where it has no look, a box or cylinder of its size)
-    type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.Material };
+    type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; mat2: THREE.MeshStandardMaterial };
     type WpLook = { size: number[]; shape: number; parts: WpPart[]; plain?: THREE.BufferGeometry };
-    type WpClass = { shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
+    type WpClass = { name: string; shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
     const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
     made.push(plain);
     let looksOf: number | null = null, lastWps: Wp[] = [];
@@ -777,17 +777,36 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           const val = new Map(c.values), defines = scadDefines(c.look.scad, (n) => val.get(n), c.look.units ?? []), scad = c.look.scad;
           for (const p of c.look.parts) {
             const op = Number(p.opacity), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, ...(op > 0 && op < 1 ? { transparent: true, opacity: op, depthWrite: false } : {}) });
-            made.push(mat);
-            const part: WpPart = { name: p.name, mat };
+            // (a kind 2's tinted blue, its colours times a light blue, as the cubes' kind 2 is blue)
+            const mat2 = mat.clone();
+            mat2.color.setHex(0x7fb0ff);
+            made.push(mat, mat2);
+            const part: WpPart = { name: p.name, mat, mat2 };
             look.parts.push(part);
+            // (one OpenSCAD could not make: said, its stand-in kept)
+            const failed = (why: string) => say(`${c.name}: its look's part ${p.name}: ${why}`);
             void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`]).then((r) => {
-              if (!on || !r.off) return;
-              const { pos, col } = parseOff(r.off), g = new THREE.BufferGeometry();
+              if (!on) return;
+              if (!r.off) return void failed(r.error ?? "not made");
+              let off: ReturnType<typeof parseOff>;
+              try {
+                off = parseOff(r.off);
+              } catch (x) {
+                return void failed(x instanceof Error ? x.message : String(x));
+              }
+              const { pos, col } = off, g = new THREE.BufferGeometry();
               g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
               if (col) {
                 const c = new THREE.Color();
                 for (let i = 0; i < col.length; i += 3) col.set(c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(), i);
                 g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+              } else {
+                // (no colours in its file: a plain grey, as a part's, not black)
+                for (const [m, hex] of [[mat, 0xb0b4ba], [mat2, 0x7fa0d8]] as const) {
+                  m.vertexColors = false;
+                  m.color.setHex(hex);
+                  m.needsUpdate = true;
+                }
               }
               g.computeVertexNormals();
               // (OpenSCAD's mm to m)
@@ -803,7 +822,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         workpieces(lastWps);
       }, () => {});
     };
-    const groupOf = (id: number, cls: number) => {
+    const groupOf = (id: number, cls: number, kind: number) => {
       let grp = groups.get(id);
       if (!grp) {
         grp = new THREE.Group();
@@ -817,7 +836,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if (grp.children.map((c) => c.name).join() !== want.join()) {
         grp.clear();
         if (ready.length) for (const p of ready) {
-          const m = new THREE.Mesh(p.g, p.mat);
+          const m = new THREE.Mesh(p.g, kind === 2 ? p.mat2 : p.mat);
           m.name = p.name;
           m.matrixAutoUpdate = false;
           grp.add(m);
@@ -844,7 +863,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         here.add(id);
         const at = new THREE.Vector3(p[0], p[1], p[2]), turn = new THREE.Quaternion(q[1], q[2], q[3], q[0]);
         if (cls > 0) {
-          const grp = groupOf(id, cls), h = classes.get(cls)?.size[2] ?? 0;
+          const grp = groupOf(id, cls, kind), h = classes.get(cls)?.size[2] ?? 0;
           // (its bottom's middle: its middle less half its height along its own z)
           grp.matrix.compose(at, turn, new THREE.Vector3(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -h / 2));
           grp.matrixWorldNeedsUpdate = true;

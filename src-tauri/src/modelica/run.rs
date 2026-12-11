@@ -726,6 +726,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // inherited: said, not left to read 0 without a word)
             // ponytail: a Conveyor left out is not said (no Flow… variable to find it by); its class
             // in ShapeAsks' parts would tell
+            // ponytail: by the Flow… variables' names: a part of the user's own with a variable of that
+            // name is taken for one left out; its class passed from prepare.rs would tell
             let left: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(".FlowCount").or_else(|| n.strip_suffix(".FlowBlocked"))).filter(|i| !flows.iter().any(|f| f.inst == *i)).collect();
             if !left.is_empty() {
                 warned.push(match library {
@@ -1059,6 +1061,7 @@ pub fn end_preview(slot: u64) {
 fn end_runs_of(owner: u64) {
     stop_runs_of(owner);
     RUN.lock().unwrap_or_else(|e| e.into_inner()).retain(|(o, _)| *o != owner);
+    super::flow::forget(owner);
 }
 
 /// How far a time may be off a recorded one and still be it: a rounding's, relative (a run of

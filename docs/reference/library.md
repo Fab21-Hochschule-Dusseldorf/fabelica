@@ -5584,7 +5584,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
 **Connectors**
 
@@ -5615,6 +5615,8 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 `Fabelica.Handling.Bottle`: Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml. A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
 
+See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
+
 **Parameters**
 
 | Parameter | Type | Default | Unit | Description |
@@ -5631,7 +5633,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 `Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
 **Connectors**
 
@@ -5665,7 +5667,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 
 `Fabelica.Handling.WorkpieceSink`: Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
 **Connectors**
 
@@ -5694,7 +5696,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 
 `Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
 **Connectors**
 
@@ -5747,6 +5749,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 | `MTTR` | Real | `30` | s | Mean time to repair |
 | `Length` | Real | `120` | mm | Its place along the belt (its look) |
 | `Width` | Real | `200` | mm | Its frame across the belt (its look) |
+| `Clearance` | Real | `200` | mm | Free height under its tool, above the belt: a workpiece taller than it hits the tool |
 
 **Variables**
 
@@ -5761,6 +5764,8 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 ### Filler
 
 `Fabelica.Handling.Filler`: Filling station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (as a Station's: those behind it wait) while the model fills it, Fill ml/s flowing into it (a valve's, a dosing piston's flow, of the model's own process); a rising edge of Release lets it go. Holding while it holds one, Content: what that one holds (ml), Kind: its kind, Count: how many it let go. What is more than the workpiece's Volume spills (the run's statistics say how much). frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
 **Connectors**
 

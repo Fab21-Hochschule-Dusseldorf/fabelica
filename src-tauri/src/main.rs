@@ -3035,6 +3035,12 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         eprintln!("{mode}: no {} given", if mode == "--mo-test" { "test file" } else { ".mo file" });
         return 2;
     };
+    // (replications print each run's material flow statistics and their summary: a run's values,
+    // asked beside them, would be dropped without a word)
+    if replications > 1 && (!rest.is_empty() || !at.is_empty() || every.is_some() || samples.is_some() || flags.iter().any(|f| f == "--signals" || f == "--digest")) {
+        eprintln!("--replications: prints each run's material flow statistics and their summary, no values: not with expressions, --at, --every, --samples, --signals, --digest");
+        return 2;
+    }
     // the MSL the app brings: a macOS bundle's Resources, else beside the program, else the source tree's
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
     if let Some(msl) = [exe.join("../Resources/msl"), exe.join("msl")].into_iter().find(|d| d.join("Complex.mo").is_file()) {

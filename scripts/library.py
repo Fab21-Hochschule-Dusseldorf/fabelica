@@ -5322,6 +5322,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "Spread", "0.2", "s", "Uniform times: within ProcessTime +- Spread")
           + par("Real", "MTBF", "0", "s", "Mean operating time between failures; 0: it never fails") + par("Real", "MTTR", "30", "s", "Mean time to repair")
           + par("Real", "Length", "120", "mm", "Its place along the belt (its look)") + par("Real", "Width", "200", "mm", "Its frame across the belt (its look)")
+          + par("Real", "Clearance", "200", "mm", "Free height under its tool, above the belt: a workpiece taller than it hits the tool")
           + rout("Busy", pin_r(30), "", "1: processing", boolean=True) + rout("Down", pin_r(0), "", "1: failed, being repaired", boolean=True)
           + rout("Count", pin_r(-30), "", "How many it finished")
           + frame("frame_a", -60, "The place's middle on the belt's top; x along the belt, z up")

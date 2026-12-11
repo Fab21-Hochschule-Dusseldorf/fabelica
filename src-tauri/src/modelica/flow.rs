@@ -391,6 +391,12 @@ fn keep_record(owner: u64, run: u64, classes: &[WorkpieceClass]) {
     }
 }
 
+/// `owner` is gone (its thread ended): its record and looks let go, as run.rs lets go its RUN.
+pub(super) fn forget(owner: u64) {
+    RECORDS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != owner);
+    LOOKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != owner);
+}
+
 /// Run `run`'s workpieces at time `at` (its last step at or before it; none: the latest), for the
 /// 3D view; none of a run without a material flow.
 pub fn workpieces(run: u64, at: Option<f64>) -> Vec<Workpiece> {
@@ -501,13 +507,15 @@ impl FlowSide {
                     let mut rng = stream(seed, &p.inst);
                     let to_failure = if mtbf > 0.0 { draw(&mut rng, 1, mtbf, 0.0) } else { f64::INFINITY };
                     // (its portal as its look: two posts beside the place, 20 mm square, from 60 mm below
-                    // the belt's top to 160 above it, a crossbar over them, its tool 80 mm above the belt)
-                    let (l, w, s, h) = (mm(&p.inst, "Length", 120.0) as f32 / 1000.0, mm(&p.inst, "Width", 200.0) as f32 / 1000.0, 0.02, 0.16);
+                    // the belt's top to 80 above its tool, a crossbar over them, its tool Clearance above
+                    // the belt: a workpiece taller hits it)
+                    let (l, w, s, c) = (mm(&p.inst, "Length", 120.0) as f32 / 1000.0, mm(&p.inst, "Width", 200.0) as f32 / 1000.0, 0.02, mm(&p.inst, "Clearance", 200.0) as f32 / 1000.0);
+                    let h = c + 0.08;
                     for y in [-w / 2.0 - s, w / 2.0] {
                         side.obstacle(&inst, "portal", &f, [-s / 2.0, y, -0.06], [s / 2.0, y + s, h]);
                     }
                     side.obstacle(&inst, "portal", &f, [-s / 2.0, -w / 2.0 - s, h], [s / 2.0, w / 2.0 + s, h + s]);
-                    side.obstacle(&inst, "tool", &f, [-l / 2.0, -w / 4.0, 0.08], [l / 2.0, w / 4.0, h]);
+                    side.obstacle(&inst, "tool", &f, [-l / 2.0, -w / 4.0, c], [l / 2.0, w / 4.0, h]);
                     side.stations.push(Station { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, kind, mean, spread: mm(&p.inst, "Spread", 0.2), rng, mtbf, mttr: mm(&p.inst, "MTTR", 30.0).max(0.0), at: f, holding: None, left: 0.0, leaving: None, taken: Default::default(), count: 0, down_until: None, to_failure, busy_seen: false, down_seen: false, busy: 0.0, blocked: 0.0, starved: 0.0, down: 0.0 });
                 }
                 FlowKind::Filler => {

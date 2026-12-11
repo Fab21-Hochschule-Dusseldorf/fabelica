@@ -663,7 +663,7 @@ Stage 1 (this branch):
   Release at the step's start, setting the counts and barriers as inputs for the step. A preview
   builds none.
 - Stage 2 (done): the workpieces in the 3D view. FlowSide records each step's workpieces (id,
-  middle, quaternion, edge) per run (`flow::RECORDS`, the last four runs); `mo_workpieces(run, at)`
+  middle, quaternion, edge) per run (`flow::RECORDS`, each owner's last flow run, let go with its owner's thread); `mo_workpieces(run, at)`
   gives those of a time; View3D asks for them with each pose and keeps a cube mesh per id, drawn
   apart from the parts' poses (they move while every part stands).
 - Stage 3 (done): statistics. A source's arrivals Fixed, Exponential (a Poisson process) or

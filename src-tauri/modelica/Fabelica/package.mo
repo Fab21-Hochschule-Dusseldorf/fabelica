@@ -7309,6 +7309,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real MTTR(unit = "s") = 30 "Mean time to repair";
       parameter Real Length(unit = "mm") = 120 "Its place along the belt (its look)";
       parameter Real Width(unit = "mm") = 200 "Its frame across the belt (its look)";
+      parameter Real Clearance(unit = "mm") = 200 "Free height under its tool, above the belt: a workpiece taller than it hits the tool";
       Interfaces.BooleanOutput Busy "1: processing" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput Down "1: failed, being repaired" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Interfaces.RealOutput Count "How many it finished" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
