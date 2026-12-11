@@ -231,7 +231,7 @@ macro_rules! builtin {
 const BUILTIN_SYMBOLS: &[(&str, &str)] = builtin!(
     "res", "cap", "polcap", "ind", "voltage", "current", "diode", "schottky", "zener", "led", "npn", "pnp",
     "nmos", "pmos", "njf", "pjf", "opamp", "e", "g", "jumper", "sw", "csw", "bv", "bi",
-    "tline", "ltline", "opamp2", "and2", "nand2", "or2", "nor2", "xor2", "not", "dff"
+    "tline", "ltline", "opamp2", "and2", "nand2", "or2", "nor2", "xor2", "not", "dff", "tclose", "topen"
 );
 
 pub fn parse_asy(name: &str, src: &str) -> SymbolDef {
@@ -1054,9 +1054,11 @@ const BUILTIN_MODELS: &[(&str, &str)] = &[
     ("pmos", ".model PMOS PMOS"),
     ("njf", ".model NJF NJF"),
     ("pjf", ".model PJF PJF"),
-    // switches: closed above 0.5 V / 1 mA (SPICE's own default threshold 0 leaves 0 V ambiguous)
-    ("sw", ".model SW SW(Ron=1 Roff=1Meg Vt=0.5)"),
-    ("csw", ".model CSW CSW(Ron=1 Roff=1Meg It=1m)"),
+    // switches: closed above 0.5 V / 1 mA (SPICE's own default threshold 0 leaves 0 V ambiguous);
+    // as good as ideal: Ron 1 µΩ (ngspice's default is 1 Ω; 0 is a division by zero, and below 1 µΩ
+    // Roff/Ron passes the 1e12 its manual allows: charge sharing between two capacitors errs)
+    ("sw", ".model SW SW(Ron=1u Roff=1Meg Vt=0.5)"),
+    ("csw", ".model CSW CSW(Ron=1u Roff=1Meg It=1m)"),
     // generic defaults, own estimates from public datasheet values (V_F at 1/10 mA, h_FE, f_T,
     // C_j, t_rr): no vendor or LTspice library card. Installed libraries take precedence.
     ("1n4148", ".model 1N4148 D(IS=2n N=1.8 RS=0.5 CJO=2p VJ=0.7 M=0.33 TT=3n BV=100 IBV=1u)"),
@@ -2654,6 +2656,92 @@ fn lt_instance_params(prefix: char, inst: &str, extra: &str, warnings: &mut Vec<
     (kept.join(" "), para)
 }
 
+/// A switch's model parameters written on the part (`Ron=10m` in Value2: ngspice reads them only in
+/// a .model): the rest of the line, and those of `keys` (lowercase; the later one of a key wins).
+fn switch_params(rest: &str, keys: &[&str]) -> (String, Vec<(String, String)>) {
+    let (mut kept, mut params): (Vec<&str>, Vec<(String, String)>) = (vec![], vec![]);
+    for t in spice_tokens(rest) {
+        match t.split_once('=').map(|(k, v)| (k.trim().to_lowercase(), v.trim())) {
+            Some((k, v)) if keys.contains(&k.as_str()) && !v.is_empty() => {
+                params.retain(|(k2, _)| *k2 != k);
+                params.push((k, v.to_string()));
+            }
+            _ => kept.push(t),
+        }
+    }
+    (kept.join(" "), params)
+}
+
+/// The `.model` card of that name among a deck's lines, its `+` lines joined (the first one: ngspice
+/// keeps the first definition): (its type, its parameters as `k=v`).
+fn model_card(lines: &[String], name: &str) -> Option<(String, Vec<String>)> {
+    let at = lines.iter().position(|l| {
+        let t: Vec<&str> = l.split(|c: char| c.is_whitespace() || c == '(').filter(|s| !s.is_empty()).take(2).collect();
+        t.len() == 2 && t[0].eq_ignore_ascii_case(".model") && t[1].eq_ignore_ascii_case(name)
+    })?;
+    let mut text = uncommented(&lines[at]).to_string();
+    for l in lines[at + 1..].iter().map(|l| l.trim_start()).filter(|l| !l.starts_with('*')) {
+        let Some(more) = l.strip_prefix('+') else { break };
+        text.push(' ');
+        text.push_str(uncommented(more));
+    }
+    // (`.model SW SW(Ron=1 Vt=0.5)`, `.model SW SW Ron = 1`: the type, then its k=v)
+    let mut text = text.replace(['(', ')'], " ");
+    while text.contains(" =") || text.contains("= ") {
+        text = text.replace(" =", "=").replace("= ", "=");
+    }
+    let mut t = spice_tokens(&text).into_iter().skip(2);
+    let kind = t.next()?.to_string();
+    Some((kind, t.filter(|p| p.contains('=')).map(str::to_string).collect()))
+}
+
+/// `params` (`k=v`) with `given` (lowercase keys) set: those of the same key replaced, the rest added.
+fn with_params(params: &[String], given: &[(String, String)]) -> String {
+    let key = |p: &str| p.split_once('=').map_or(String::new(), |(k, _)| k.to_lowercase());
+    let kept = params.iter().filter(|p| !given.iter().any(|(k, _)| *k == key(p))).cloned();
+    // (as the form writes them: Ron, Roff, Vt …)
+    let name = |k: &str| k[..1].to_uppercase() + &k[1..];
+    kept.chain(given.iter().map(|(k, v)| format!("{}={v}", name(k)))).collect::<Vec<_>>().join(" ")
+}
+
+/// How long a time-controlled switch's control takes to change (see [`toggle_pwl`]): it switches
+/// halfway, at the time given (to a picosecond).
+const TOGGLE_RAMP: f64 = 1e-12;
+
+/// The control of a time-controlled switch (tclose, topen): a PWL of 0 V (open) and 1 V (closed),
+/// `closed` at first, toggling at each of `times` (numbers or `{expressions}`; 0: from the start).
+/// Err: what is wrong with them.
+fn toggle_pwl(times: &[&str], closed: bool) -> Result<String, String> {
+    let level = |closed: bool| if closed { "1" } else { "0" };
+    let mut state = closed;
+    let mut pts: Vec<(String, &str)> = vec![("0".into(), level(state))];
+    let mut last: Option<f64> = Some(0.0); // the last time as a number (an expression: unknown)
+    for (k, t) in times.iter().enumerate() {
+        let (at, end) = if let Some(e) = t.strip_prefix('{').and_then(|e| e.strip_suffix('}')) {
+            last = None;
+            (t.to_string(), format!("{{({e})+{TOGGLE_RAMP:e}}}"))
+        } else {
+            let Some(v) = spice_num(t).filter(|v| v.is_finite() && t.starts_with(|c: char| c.is_ascii_digit() || c == '.')) else {
+                return Err(format!("`{t}` is no time (a number, e.g. 1m, or a {{parameter}})"));
+            };
+            if v == 0.0 && k == 0 {
+                state = !state; // (switched from the start: so it is at first)
+                pts[0].1 = level(state);
+                continue;
+            }
+            if last.is_some_and(|l| v <= l) {
+                return Err(format!("the times must increase ({t} after {})", times[..k].join(" ")));
+            }
+            last = Some(v + TOGGLE_RAMP);
+            (t.to_string(), format!("{:?}", v + TOGGLE_RAMP))
+        };
+        pts.push((at, level(state)));
+        state = !state;
+        pts.push((end, level(state)));
+    }
+    Ok(pts.iter().map(|(t, v)| format!("{t} {v}")).collect::<Vec<_>>().join(" "))
+}
+
 /// Series parts go between the first pin and the device (whose first node is rewired), parallel
 /// parts across both pins: `pin1 -Rser- -Lser- [device] pin2`, `Rpar`/`Cpar` from pin1 to pin2.
 fn parasitic_lines(inst: &str, nodes: &mut [String], para: &[(String, String)]) -> Vec<String> {
@@ -3078,8 +3166,13 @@ fn build_netlist(items: &[Item], lib: &mut Library, sense: bool, h: &mut Hier) -
         };
         let mut nodes = nl.nets[i].clone();
         let npins = nodes.len(); // the symbol's (an M gets a bulk node below)
+        // a time-controlled switch (tclose open at first, topen closed): Value the times it toggles
+        // at, a switch of its own model driven by a PWL source of its own (see below)
+        let timed = prefix == 'S' && npins == 2 && matches!(sym_key(sym).as_str(), "tclose" | "topen");
         // W (current-controlled switch): `Vcontrol model [on|off]`, the model comes last
-        let model = if prefix == 'W' {
+        let model = if timed {
+            String::new()
+        } else if prefix == 'W' {
             let t: Vec<&str> = value.split_whitespace().filter(|t| !t.eq_ignore_ascii_case("on") && !t.eq_ignore_ascii_case("off")).collect();
             if t.len() < 2 {
                 nl.warnings.push(format!("{inst}: a current-controlled switch needs its controlling source in Value, e.g. `V1 {}`", t.first().unwrap_or(&"CSW")));
@@ -3108,10 +3201,10 @@ fn build_netlist(items: &[Item], lib: &mut Library, sense: bool, h: &mut Hier) -
             nl.own_models[i] = !defined(&model);
             nl.own_names[i] = model.clone(); // (lowercase already)
         }
-        if "DQMXJS".contains(prefix) && model.is_empty() {
+        if "DQMXJS".contains(prefix) && model.is_empty() && !timed {
             nl.warnings.push(format!("{inst}: no model or subcircuit named (its Value is empty)"));
         } else if "DQMXJSWO".contains(prefix) && !model.is_empty() && block.is_none() && !defined(&model) && !used_models.contains(&model) {
-            used_models.push(model);
+            used_models.push(model.clone());
         }
         let extra: Vec<String> = ["Value2", "SpiceLine", "SpiceLine2"].iter()
             .filter_map(|k| attrs.get(*k).cloned().or_else(|| (*k == "SpiceLine" && defaults).then(|| {
@@ -3228,6 +3321,68 @@ fn build_netlist(items: &[Item], lib: &mut Library, sense: bool, h: &mut Hier) -
             }
             nodes[1] = mid(1);
         }
+        // a switch's own Ron, Roff … (ngspice reads them only in a .model): a model of its own, the
+        // named one's (the schematic's .model, else nomospice's) with these
+        let (rest, given) = match prefix {
+            'S' if timed => switch_params(&rest, &["ron", "roff"]),
+            'S' => switch_params(&rest, &["ron", "roff", "vt", "vh"]),
+            'W' => switch_params(&rest, &["ron", "roff", "it", "ih"]),
+            _ => (rest, vec![]),
+        };
+        let own_card = |base: &str| {
+            let mut name = format!("{}_{inst}", base.to_uppercase());
+            while defined(&name.to_lowercase()) {
+                name.push('_');
+            }
+            name
+        };
+        let rest = if timed {
+            let closed = sym_key(sym) == "topen";
+            let times = spice_tokens(&rest);
+            if times.is_empty() {
+                nl.warnings.push(format!("{inst}: no switching times in Value (e.g. 1m 5m): it stays {}", if closed { "closed" } else { "open" }));
+            }
+            let pwl = toggle_pwl(&times, closed).unwrap_or_else(|e| {
+                nl.warnings.push(format!("{inst}: {e}; it stays {}", if closed { "closed" } else { "open" }));
+                toggle_pwl(&[], closed).unwrap_or_default()
+            });
+            // (names of its own, never clashing with the user's, as the sensors')
+            let mut ctl = format!("{inst}_ctl");
+            while !used.insert(ctl.to_lowercase()) {
+                ctl.push('_');
+            }
+            let mut src = format!("V{inst}_ctl");
+            while !taken.insert(src.to_uppercase()) {
+                src.push('_');
+            }
+            let name = own_card("tsw");
+            lines.push(format!("{src} {ctl} 0 PWL({pwl})"));
+            // (controlled by 0 or 1 V; as good as ideal, as nomospice's SW, unless given)
+            lines.push(format!(".model {name} SW({})", with_params(&["Ron=1u", "Roff=1Meg", "Vt=0.5"].map(String::from), &given)));
+            nodes.extend([ctl, "0".to_string()]);
+            name
+        } else if !given.is_empty() && !model.is_empty() {
+            let ours = || BUILTIN_MODELS.iter().find(|(n, _)| *n == model).and_then(|(_, t)| model_card(&[t.to_string()], &model));
+            match model_card(&directives, &model).or_else(ours) {
+                Some((kind, params)) => {
+                    let name = own_card(&model);
+                    lines.push(format!(".model {name} {kind}({})", with_params(&params, &given)));
+                    // (the model's word: a W's last, after its controlling source)
+                    let mut t: Vec<String> = spice_tokens(&rest).into_iter().map(str::to_string).collect();
+                    if let Some(w) = t.iter_mut().rev().find(|w| w.eq_ignore_ascii_case(&model)) {
+                        *w = name;
+                    }
+                    t.join(" ")
+                }
+                None => {
+                    let keys: Vec<String> = given.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                    nl.warnings.push(format!("{inst}: {} left out: they need the model's other parameters, and `{model}` is no .model of this schematic", keys.join(" ")));
+                    rest
+                }
+            }
+        } else {
+            rest
+        };
         let mut line = format!("{inst} {} {rest}", nodes.join(" ")).trim_end().to_string();
         // look for `AC` only after instance + node names (a net may well be called "ac")
         let has_ac = spice_tokens(&line).iter().skip(1 + nodes.len()).any(|t| t.eq_ignore_ascii_case("ac"));
@@ -3306,7 +3461,15 @@ fn build_netlist(items: &[Item], lib: &mut Library, sense: bool, h: &mut Hier) -
                 // (`lib_name`: a library file's definition's name; None: one of nomospice's built-in
                 // models, which the index lists too)
                 let out: Vec<String> = defs.into_iter().map(|(d, lib_name)| {
-                    let Some(name) = lib_name else { return d };
+                    let Some(name) = lib_name else {
+                        // (a switch's built-in model: its parameters said, as no .model of the
+                        // circuit's gives them, #1)
+                        if matches!(m.as_str(), "sw" | "csw") {
+                            let n = m.to_uppercase();
+                            nl.warnings.push(format!("`{n}`: no .model of that name in the circuit, so nomospice's own: `{d}` (a .model {n} … of the circuit's takes its place)"));
+                        }
+                        return d;
+                    };
                     let shown = if h.shared { format!("* {name}: from a model library, its text left out") } else { d };
                     h.library.push(name);
                     shown
@@ -3676,7 +3839,7 @@ mod tests {
     #[test]
     fn switches_simulate_and_netlist() {
         let _s = SIM.lock();
-        // S1 between vdd and out, controlled by a step at 1 ms; the built-in model (Vt=0.5, Ron=1)
+        // S1 between vdd and out, controlled by a step at 1 ms; the built-in model (Vt=0.5, Ron=1u)
         let src = "Version 4\nSHEET 1 880 680\nFLAG 0 16 vdd\nFLAG 0 96 out\nFLAG -48 80 ctl\nFLAG -48 32 0\n\
             FLAG 200 16 vdd\nFLAG 200 96 0\nFLAG 300 16 ctl\nFLAG 300 96 0\nFLAG 416 16 out\nFLAG 416 96 0\n\
             SYMBOL sw 0 0 R0\nSYMATTR InstName S1\nSYMBOL voltage 200 0 R0\nSYMATTR InstName V1\nSYMATTR Value 1\n\
@@ -3694,6 +3857,86 @@ mod tests {
         assert!(nl.text.contains("W1 vdd out V1 CSW") && nl.text.contains(".model CSW CSW("), "{}", nl.text);
         let bare = netlist(&parse_asc(&w.replace("SYMATTR Value V1 CSW", "")), &mut Library::builtin());
         assert!(bare.warnings.iter().any(|m| m.contains("controlling source")), "{:?}", bare.warnings);
+        // as good as ideal: 1 V across R1 = 1k, not 1k/(1k+1) (ngspice's own Ron of 1 Ω)
+        assert!((at(1.5e-3) - 1.0).abs() < 1e-6, "on {}", at(1.5e-3));
+        // a part's own Ron: a model of its own, the built-in one's with it (Value2, as the form writes it)
+        let own = src.replace("SYMATTR InstName S1", "SYMATTR InstName S1\nSYMATTR Value2 Ron=1k");
+        let nl = netlist_for_sim(&parse_asc(&own), &mut Library::builtin());
+        assert!(nl.text.contains("S1 vdd out ctl 0 SW_S1\n") && nl.text.contains(".model SW_S1 SW(Roff=1Meg Vt=0.5 Ron=1k)"), "{}", nl.text);
+        let run = crate::ngspice::run(&prepare(&nl.text, None, &mut vec![])).unwrap();
+        let out = crate::ngspice::trace("v(out)", &run.scale, run.id).unwrap();
+        let on = out.re[out.x.iter().position(|&x| x >= 1.5e-3).unwrap()];
+        assert!((on - 0.5).abs() < 2e-3, "Ron=1k: {on}"); // (a divider of two 1k)
+        // ... of the schematic's own .model, its + lines too; a W's model after its source
+        let mine = own.replace("!.tran 2m", "!.tran 2m\\n.model SW SW(Ron=5 Vt=0.2\\n+ Vh=0.1)");
+        let nl = netlist(&parse_asc(&mine), &mut Library::builtin());
+        assert!(nl.text.contains(".model SW_S1 SW(Vt=0.2 Vh=0.1 Ron=1k)"), "{}", nl.text);
+        let wown = w.replace("SYMATTR Value V1 CSW", "SYMATTR Value V1 CSW\nSYMATTR Value2 Ron=2 It=5m");
+        let nl = netlist(&parse_asc(&wown), &mut Library::builtin());
+        assert!(nl.text.contains("W1 vdd out V1 CSW_W1\n") && nl.text.contains(".model CSW_W1 CSW(Roff=1Meg Ron=2 It=5m)"), "{}", nl.text);
+        // a model of a library or an include: its other parameters unknown, said and left out
+        let lib = own.replace("SYMATTR InstName S1", "SYMATTR InstName S1\nSYMATTR Value MYSW");
+        let nl = netlist(&parse_asc(&lib), &mut Library::builtin());
+        assert!(nl.text.contains("S1 vdd out ctl 0 MYSW\n") && nl.warnings.iter().any(|m| m.starts_with("S1: ron=1k left out")), "{}\n{:?}", nl.text, nl.warnings);
+    }
+
+    #[test]
+    fn toggle_times() {
+        assert_eq!(toggle_pwl(&["1m"], false).unwrap(), "0 0 1m 0 0.001000000001 1");
+        assert_eq!(toggle_pwl(&["1m", "3m"], true).unwrap(), "0 1 1m 1 0.001000000001 0 3m 0 0.003000000001 1");
+        // 0: switched from the start; an expression: as written, a ps later
+        assert_eq!(toggle_pwl(&["0", "{T}"], false).unwrap(), "0 1 {T} 1 {(T)+1e-12} 0");
+        assert_eq!(toggle_pwl(&[], true).unwrap(), "0 1");
+        assert!(toggle_pwl(&["2m", "1m"], false).unwrap_err().contains("must increase"));
+        assert!(toggle_pwl(&["1m", "1m"], false).is_err() && toggle_pwl(&["soon"], false).is_err() && toggle_pwl(&["-1m"], false).is_err());
+    }
+
+    #[test]
+    fn timed_switches_simulate() {
+        let _s = SIM.lock();
+        // tclose S1 from vdd to out (R1 1k to ground): closed from 1 ms to 3 ms; topen: the other way round
+        let src = "Version 4\nSHEET 1 880 680\nFLAG 0 16 vdd\nFLAG 0 96 out\n\
+            FLAG 200 16 vdd\nFLAG 200 96 0\nFLAG 416 16 out\nFLAG 416 96 0\n\
+            SYMBOL tclose 0 0 R0\nSYMATTR InstName S1\nSYMATTR Value 1m 3m\nSYMBOL voltage 200 0 R0\nSYMATTR InstName V1\nSYMATTR Value 1\n\
+            SYMBOL res 400 0 R0\nSYMATTR InstName R1\nSYMATTR Value 1k\nTEXT 0 200 Left 2 !.tran 4m\n";
+        let nl = netlist_for_sim(&parse_asc(src), &mut Library::builtin());
+        assert!(nl.warnings.is_empty(), "{:?}", nl.warnings);
+        assert!(nl.text.contains("S1 vdd out S1_ctl 0 TSW_S1\n") && nl.text.contains("VS1_ctl S1_ctl 0 PWL(0 0 1m 0 0.001000000001 1 3m 1 0.003000000001 0)")
+            && nl.text.contains(".model TSW_S1 SW(Ron=1u Roff=1Meg Vt=0.5)"), "{}", nl.text);
+        let at = |src: &str, t: f64| {
+            let run = crate::ngspice::run(&prepare(&netlist_for_sim(&parse_asc(src), &mut Library::builtin()).text, None, &mut vec![])).unwrap();
+            let out = crate::ngspice::trace("v(out)", &run.scale, run.id).unwrap();
+            out.re[out.x.iter().position(|&x| x >= t).unwrap()]
+        };
+        assert!(at(src, 0.5e-3).abs() < 2e-3 && (at(src, 2e-3) - 1.0).abs() < 1e-6 && at(src, 3.5e-3).abs() < 2e-3);
+        let open = src.replace("SYMBOL tclose", "SYMBOL topen");
+        assert!((at(&open, 0.5e-3) - 1.0).abs() < 1e-6 && at(&open, 2e-3).abs() < 2e-3 && (at(&open, 3.5e-3) - 1.0).abs() < 1e-6);
+        // its own Ron; a name of the user's taken (S1_ctl a label): the control's goes on
+        let own = src.replace("SYMATTR Value 1m 3m", "SYMATTR Value 1m 3m\nSYMATTR Value2 Ron=1k").replace("FLAG 0 96 out", "FLAG 0 96 out\nFLAG 600 16 S1_ctl");
+        let nl = netlist_for_sim(&parse_asc(&own), &mut Library::builtin());
+        assert!(nl.text.contains("S1 vdd out S1_ctl_ 0 TSW_S1\n") && nl.text.contains(".model TSW_S1 SW(Roff=1Meg Vt=0.5 Ron=1k)"), "{}", nl.text);
+        assert!((at(&own, 2e-3) - 0.5).abs() < 2e-3);
+        // times it cannot read: said, it stays as it starts
+        let bad = netlist(&parse_asc(&src.replace("SYMATTR Value 1m 3m", "SYMATTR Value 3m 1m")), &mut Library::builtin());
+        assert!(bad.warnings.iter().any(|m| m.contains("must increase")) && bad.text.contains("PWL(0 0)"), "{:?}", bad.warnings);
+    }
+
+    #[test]
+    fn the_built_in_switch_model_is_said() {
+        // a voltage-controlled switch without a .model: the built-in SW, said in the warnings with
+        // its parameters (#1: R1 2 Ω, 10 V: 5 A, not 3.33 A with SPICE's Ron of 1 Ω)
+        let _s = SIM.lock();
+        let src = "Version 4\nSHEET 1 880 680\nFLAG 0 16 a\nFLAG 0 96 0\nFLAG -48 80 in\nFLAG -48 32 0\nFLAG 200 16 in\nFLAG 200 96 0\nFLAG 416 16 in\nFLAG 416 96 a\n\
+            SYMBOL sw 0 0 R0\nSYMATTR InstName S1\nSYMBOL voltage 200 0 R0\nSYMATTR InstName V1\nSYMATTR Value 10\n\
+            SYMBOL res 400 0 R0\nSYMATTR InstName R1\nSYMATTR Value 2\nTEXT 0 200 Left 2 !.op\n";
+        let nl = netlist_for_sim(&parse_asc(src), &mut Library::builtin());
+        assert!(nl.warnings.iter().any(|w| w.contains("`SW`") && w.contains("Ron=1u")), "{:?}", nl.warnings);
+        let run = crate::ngspice::run(&prepare(&nl.text, None, &mut vec![])).unwrap();
+        let i = run.op.iter().find(|o| o.0 == "v1#branch").map(|o| o.1.abs()).unwrap_or_else(|| panic!("{:?}", run.op));
+        assert!((i - 5.0).abs() < 1e-4, "{i}");
+        // (the circuit's own .model: nothing said)
+        let own = src.replace("!.op", "!.op\nTEXT 0 240 Left 2 !.model SW SW(Ron=1 Roff=1Meg Vt=0.5)");
+        assert!(netlist_for_sim(&parse_asc(&own), &mut Library::builtin()).warnings.is_empty());
     }
 
     #[test]

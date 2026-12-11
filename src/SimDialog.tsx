@@ -105,7 +105,7 @@ export function SimDialog({ index, kind0, of }: { index?: number; kind0?: Analys
           <NumField label="Time step" value={v("step")} set={set("step")} unit="s" hint="optional, default stop/1000" />
           <NumField label="Start saving at" value={v("start")} set={set("start")} unit="s" placeholder="0" />
           <NumField label="Max time step" value={v("max")} set={set("max")} unit="s" hint="optional: limits the solver's step" />
-          <Field label="">
+          <Field label="" hint={v("uic") ? "starts from 0 V and 0 A (or the .ic values), as a circuit switched on" : "starts from the DC operating point: the steady state before t = 0"}>
             <span className="flex items-center gap-2">
               <input type="checkbox" checked={!!v("uic")} onChange={(e) => set("uic")(e.target.checked ? "1" : "")} />
               Skip the operating point, start from .ic values (uic)

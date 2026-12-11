@@ -8,7 +8,7 @@ Written with the simulation command form (the toolbar's sliders). One analysis p
 
 | Directive | Form tab | Notes |
 |---|---|---|
-| `.tran` | Transient | stop time, time step, start of saving, maximum step, `uic` |
+| `.tran` | Transient | stop time, time step, start of saving, maximum step, `uic` (no operating point: it starts from 0 or the `.ic` values, as a circuit switched on) |
 | `.ac` | AC | decade, octave or linear sweep; one frequency gives a phasor table |
 | `.dc` | DC sweep | a source, a parameter or `temp`; nested sweeps make curve families |
 | `.noise` | Noise | output and input source; spectra and totals |

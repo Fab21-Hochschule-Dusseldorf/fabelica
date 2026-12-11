@@ -873,3 +873,18 @@ export function balanced(s: string) {
  *  brace and quote closed (`{2*` while typing would swallow the rest of the line). */
 export const paramValue = (v: string): string | null =>
   !balanced(v) ? "not closed yet" : tokens(v).length > 1 ? "one value, no blanks (or in {…})" : /^[A-Za-z_]\w*\s*=/.test(v.trim()) ? "a value, not another parameter's k=" : null;
+
+/** Why a time-controlled switch's times (its Value's items) cannot be simulated as they are (as
+ *  schematic.rs's toggle_pwl reads them), or null. A {parameter} is known in the simulation only. */
+export function switchTimesWarning(times: string[]): string | null {
+  let last = -Infinity;
+  for (const [k, t] of times.entries()) {
+    if (/^\{.*\}$/.test(t)) { last = -Infinity; continue; }
+    const v = /^[\d.]/.test(t) ? spiceNum(t) : null;
+    if (v === null) return `${t} is no time (a number, e.g. 1m, or a {parameter})`;
+    if (v === 0 && k === 0) continue; // (switched from the start)
+    if (v <= last) return `the times must increase (${t} after ${times[k - 1]})`;
+    last = v;
+  }
+  return null;
+}

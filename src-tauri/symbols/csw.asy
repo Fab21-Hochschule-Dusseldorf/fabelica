@@ -13,7 +13,7 @@ WINDOW 0 24 0 Left 2
 WINDOW 3 24 88 Left 2
 SYMATTR Value CSW
 SYMATTR Prefix W
-SYMATTR Description Current-controlled switch: Value = controlling source + model, e.g. V1 CSW (closed above 1 mA)
+SYMATTR Description Current-controlled switch: Value = controlling source + model, e.g. V1 CSW (closed above 1 mA, Ron 1u)
 PIN 0 0 NONE 0
 PINATTR PinName +
 PINATTR SpiceOrder 1

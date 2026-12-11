@@ -10,6 +10,7 @@ import { shapeEl, SymTexts } from "./Schematic";
 import { Button } from "./ui/button";
 import { closeDialog as close, Field, FIELD, Modal, numHelp, NumField, Rows, Select, TextField } from "./ui/dialog";
 import { SourceEditor } from "./SourceEditor";
+import { SwitchTimes, TIMED } from "./SwitchEditor";
 import { SimDialog } from "./SimDialog";
 import { DirectiveDialog } from "./DirectiveDialog";
 import { analysisEditable, analysisEditableAt, analysisLine, analysisLineIndex, analysisOptions, balanced, exprUnit, FFT_DEFAULT, FFT_WINDOWS, getParam, paramValue, setParam, spiceNum, tokens, xUnitOf, type FftWindow, si } from "./spice";
@@ -26,13 +27,23 @@ const SHOWN = ["InstName", "Value", "Value2", "SpiceLine"];
 const MORE = ["Prefix", "SpiceLine2", "SpiceModel", "Description"];
 
 /** A semiconductor's common instance parameters, kept where LTspice keeps them, in Value2
- *  (`l=0.18u w=1u`): [key, label, unit, hint]. The rest stays as typed in Value2. */
-const AREA_M: [string, string, string, string][] = [["area", "Area factor", "", "relative to the model's"], ["m", "Multiplier", "", "devices in parallel"]];
-const INSTANCE: Record<string, [string, string, string, string][]> = {
+ *  (`l=0.18u w=1u`): [key, label, unit, hint, placeholder]. The rest stays as typed in Value2.
+ *  A switch's Ron and Roff too: SPICE reads them only in a .model, the netlister writes one of the
+ *  part's own (its model's, with these). */
+type Param = [string, string, string, string, string?];
+const AREA_M: Param[] = [["area", "Area factor", "", "relative to the model's"], ["m", "Multiplier", "", "devices in parallel"]];
+const SWITCH: Param[] = [["Ron", "On resistance", "Ω", "closed; the built-in models' is 1µ (0 cannot be simulated)", "the model's"], ["Roff", "Off resistance", "Ω", "open; the built-in models' is 1Meg", "the model's"]];
+const INSTANCE: Record<string, Param[]> = {
   M: [["l", "Length L", "m", "channel length, e.g. 180n (not for power MOSFETs: VDMOS)"], ["w", "Width W", "m", "channel width, e.g. 1u"], ["m", "Multiplier", "", "devices in parallel"]],
   Q: AREA_M,
   D: AREA_M,
+  S: [...SWITCH, ["Vt", "Threshold voltage", "V", "closed while V(NC+,NC-) > Vt; the built-in model's is 0.5", "the model's"], ["Vh", "Hysteresis voltage", "V", "closes above Vt+Vh, opens below Vt−Vh", "the model's"]],
+  W: [...SWITCH, ["It", "Threshold current", "A", "closed while the controlling source's current > It; the built-in model's is 1m", "the model's"], ["Ih", "Hysteresis current", "A", "closes above It+Ih, opens below It−Ih", "the model's"]],
 };
+/** The fields of a time-controlled switch: its threshold is its own control's. */
+const TIMED_PARAMS = ["Ron", "Roff"];
+/** A time-controlled switch's Ron and Roff without one of its own (its model is nomospice's). */
+const TIMED_DEFAULT: Record<string, string> = { Ron: "1µ", Roff: "1Meg" };
 
 /** Edits a part or a net label; `onDone` receives the result (commit in place, or start placing it).
  *  Comments and directives use DirectiveDialog. */
@@ -71,24 +82,28 @@ function ItemForm({ item, title, onDone }: { item: Item; title: string; onDone: 
   const [drafts, setDrafts] = useState<Record<string, string | undefined>>({});
   const prefix = it.t === "sym" ? prefixOf({ ...it, attrs: { ...it.attrs, Prefix: prefixRow } }, def) : "";
   const source = prefix === "V" || prefix === "I";
+  // a time-controlled switch (tclose, topen): its Value the times it switches at
+  const timed = prefix === "S" && def ? TIMED[symKey(def.name)] : undefined;
   // R, C, L: show how SPICE reads a single value (1M is a milliohm, 10F ten femtofarad)
   const unit = ({ R: "Ω", C: "F", L: "H" } as Record<string, string>)[prefix];
   // a plain value only: not `10µ Rser=0.1`, not LTspice's behavioural `R=V(a)*1k`
   const valueHelp = unit && !/[\s=(]/.test(attr("Value").trim()) ? numHelp(attr("Value"), unit, (v) => setAttr("Value", v)) : null;
   return (
-    <Modal title={title} onSubmit={done} wide={source ? "xl" : false}>
+    <Modal title={title} onSubmit={done} wide={source ? "xl" : timed !== undefined}>
       {it.t === "sym" && (
         <>
           <div className="text-2xs text-text-tertiary">{def?.desc ?? it.sym} · {it.sym}</div>
           <TextField label="Instance name" value={attr("InstName")} set={(v) => setAttr("InstName", v)} />
           {source ? <SourceEditor attrs={it.attrs} setAttrs={(attrs) => setIt({ ...it, attrs })} current={prefix === "I"} spiceLine={def?.spice_line} /> : (
             <>
-              <TextField label="Value" value={attr("Value")} set={(v) => setAttr("Value", v)} autofocus unit={unit}
-                {...(valueHelp ?? {})} hint={unit ? "e.g. 4.7k, 100n, 1Meg; LTspice extras like Rser=0.1 may follow" : def?.sheet ? "parameters for its schematic, e.g. R=10k (a .param R there is the default)" : undefined} />
+              {timed !== undefined ? <SwitchTimes value={attr("Value")} set={(v) => setAttr("Value", v)} closed={timed} /> : (
+                <TextField label="Value" value={attr("Value")} set={(v) => setAttr("Value", v)} autofocus unit={unit}
+                  {...(valueHelp ?? {})} hint={unit ? "e.g. 4.7k, 100n, 1Meg; LTspice extras like Rser=0.1 may follow" : prefix === "S" || prefix === "W" ? `the model${prefix === "W" ? ", after the controlling source (V1 CSW)" : ""}: SW, CSW (built in) or a .model of yours` : def?.sheet ? "parameters for its schematic, e.g. R=10k (a .param R there is the default)" : undefined} />
+              )}
               {/* (D, Q, M: their common instance parameters as fields; Value2 holds them, as SPICE reads them) */}
               {/* (Value2 itself with an open brace or quote: its items cannot be told apart, edited there) */}
               {INSTANCE[prefix] && !balanced(attr("Value2")) && <div className="text-2xs text-status-warning">⚠ Value2 has an unclosed brace or quote: edit it there.</div>}
-              {balanced(attr("Value2")) && INSTANCE[prefix]?.map(([k, label, u, hint]) => {
+              {balanced(attr("Value2")) && INSTANCE[prefix]?.filter(([k]) => timed === undefined || TIMED_PARAMS.includes(k)).map(([k, label, u, hint, placeholder]) => {
                 // (a value being typed, `{2*` or `'a`: shown as typed, written once it is one closed
                 // item, so the open brace does not swallow the rest of Value2; till then said)
                 const v = drafts[k] ?? getParam(attr("Value2"), k);
@@ -109,9 +124,10 @@ function ItemForm({ item, title, onDone }: { item: Item; title: string; onDone: 
                 else if (before) note = getParam(attr("Value2"), k) ? `${before}; this one wins` : `${before}, in effect`;
                 // (not yet written: said first, over a number's own warning)
                 const help = numHelp(v, u, set);
-                return <TextField key={k} label={label} value={v} set={set} unit={u} placeholder={k === "m" || k === "area" ? "1" : "100µ (ngspice's default)"} info={help.info} warn={pending ?? (help.warn || undefined)} hint={note} />;
+                const shown = timed !== undefined ? TIMED_DEFAULT[k] : placeholder ?? (k === "m" || k === "area" ? "1" : "100µ (ngspice's default)");
+                return <TextField key={k} label={label} value={v} set={set} unit={u} placeholder={shown} info={help.info} warn={pending ?? (help.warn || undefined)} hint={note} />;
               })}
-              <TextField label="Value2" value={attr("Value2")} set={(v) => (setDrafts({}), setAttr("Value2", v))} hint={INSTANCE[prefix] ? "the instance parameters as SPICE reads them (others too: off, temp=…)" : undefined} />
+              <TextField label="Value2" value={attr("Value2")} set={(v) => (setDrafts({}), setAttr("Value2", v))} hint={timed !== undefined ? "Ron=…, Roff=…" : prefix === "S" || prefix === "W" ? "Ron=…, Roff=…, Vt=… (W: It=…): a model of the part's own, its model's with these" : INSTANCE[prefix] ? "the instance parameters as SPICE reads them (others too: off, temp=…)" : undefined} />
               {/* the symbol's default shows as the value: emptying it visibly removes it (an empty attribute) */}
               <TextField label="SpiceLine" value={it.attrs.SpiceLine ?? def?.spice_line ?? ""} set={(v) => setAttr("SpiceLine", v)} hint={def?.spice_line ? `symbol default: ${def.spice_line}` : undefined} />
             </>

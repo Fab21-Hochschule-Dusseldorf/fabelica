@@ -7,7 +7,7 @@ import {
   tokens, formatAnalysis, formatIc, formatInclude, formatMeas, formatModel, formatParams, formatSource, numInfo, parseAnalysis,
   parseIc, parseInclude, parseMeas, parseModel, parseParams, parseSource, sample, si, spiceNum, directiveKind, analysisRoundTrips, analysisEditable, analysisOptions, analysisLineIndex, at, integrate, stripAnalyses, portablePaths, sourceRoundTrips,
   exprUnit, FFT_WINDOWS, type FftWindow, unitTimes, fftSize, fftFreqs, spectrum, getParam, setParam, balanced, paramValue,
-  continuation,
+  continuation, switchTimesWarning,
 } from "../src/spice.ts";
 
 // numbers and the classic pitfalls
@@ -383,6 +383,20 @@ assert.equal(setParam("l= off", "l", "1u"), "l=1u off", "a flag is no value");
 assert.ok(paramValue("1u w=3u") && paramValue("{2*") && paramValue("w=3u") && !paramValue("{a * b}") && !paramValue("{a==b?1:2}") && !paramValue(""));
 assert.equal(getParam("l= Lmin w=1u", "l"), "Lmin", "a name after l=");
 assert.equal(setParam("l= Lmin w=1u", "l", "2u"), "l=2u w=1u");
+// a switch's Ron in Value2, as the form writes it (the netlister makes a model of it)
+assert.equal(setParam("", "Ron", "10m"), "Ron=10m");
+assert.equal(setParam("ron=1 Roff=1Meg", "Ron", "2"), "Ron=2 Roff=1Meg");
+assert.equal(getParam("Ron=10m Roff=1G", "Roff"), "1G");
+
+// a time-controlled switch's times, as the netlister reads them
+assert.equal(switchTimesWarning(["1m", "5m", "{T}", "1m"]), null, "after a {parameter}: known in the simulation");
+assert.equal(switchTimesWarning(["0", "2m"]), null, "0 first: switched from the start");
+assert.equal(switchTimesWarning([]), null);
+assert.match(switchTimesWarning(["5m", "1m"])!, /must increase/);
+assert.match(switchTimesWarning(["1m", "1m"])!, /must increase/);
+assert.match(switchTimesWarning(["1m", "0"])!, /must increase/);
+assert.match(switchTimesWarning(["soon"])!, /no time/);
+assert.match(switchTimesWarning(["-1m"])!, /no time/);
 
 // a schematic's own drawings: drawn as shapes, moved by all their points, picked by their outline
 {

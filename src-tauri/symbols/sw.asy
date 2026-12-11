@@ -16,7 +16,7 @@ WINDOW 0 24 16 Left 2
 WINDOW 3 24 96 Left 2
 SYMATTR Value SW
 SYMATTR Prefix S
-SYMATTR Description Voltage-controlled switch: closed while V(NC+,NC-) > Vt (built-in model SW: 0.5 V)
+SYMATTR Description Voltage-controlled switch: closed while V(NC+,NC-) > Vt (built-in model SW: 0.5 V, Ron 1u)
 PIN 0 16 NONE 0
 PINATTR PinName A
 PINATTR SpiceOrder 1
