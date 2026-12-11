@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import type { Item, LibEntry, LibSource, SymbolDef } from "./types";
-import { addTrace, analysisItem, commit, createSubsystem, currentTab, dirOf, exportCode, exportMtp, fileName, forDoc, isModelicaDoc, isSymbolDoc, loadSymbols, placePart, placeSymbol, setCoupling, type Coupling, setPlot, setYAxis, useS } from "./store";
+import { addTrace, analysisItem, commit, placeMo, createSubsystem, currentTab, dirOf, exportCode, exportMtp, fileName, forDoc, isModelicaDoc, isSymbolDoc, loadSymbols, placePart, placeSymbol, setCoupling, type Coupling, setPlot, setYAxis, useS } from "./store";
 import { defOf, editMo, funcsIn, NET_DIRECTIVE, pinLine, portOf, POWER_ANY, powersIn, prefixOf, signalKind, signalOf, splitMods, symBox, symKey, twoPortIn, vexpr } from "./geom";
 import { MODEL_GROUPS, modelGroup, PART_GROUPS, partGroup, pinSide, remember, sourceGroups, type SourceGroup } from "./catalog";
 import { shapeEl, SymTexts } from "./Schematic";
@@ -18,6 +18,7 @@ import { cn, keys as shortcut } from "@/lib/utils";
 import thirdParty from "./third-party.json";
 import { checkForUpdate } from "./updater";
 import { MoLibrariesDialog } from "./MoLibraries";
+import { useMoClasses } from "./moClasses";
 import { MoCatalog } from "./MoCatalog";
 
 
@@ -1031,6 +1032,28 @@ function SubsystemDialog({ insts, superstate = false }: { insts: string[]; super
   );
 }
 
+/** A new MCU block: its name (the first Pico, Pico2 … free in the folder offered), its files
+ *  written beside the diagram (mcu_new), then placed. The diagram saved first: they need its folder. */
+function NewMcuDialog() {
+  const dir = useS((s) => dirOf(s.path)), classes = useMoClasses("");
+  const [typed, setName] = useState<string | null>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const taken = new Set(classes.map((c) => c[0].toLowerCase()));
+  const name = typed ?? ["Pico", ...Array.from({ length: 98 }, (_, i) => `Pico${i + 2}`)].find((n) => !taken.has(n.toLowerCase())) ?? "Pico";
+  const bad = !dir ? "Save the diagram first: an MCU block is a file beside it" : /^[A-Za-z]\w*$/.test(name) ? null : "letters, digits and _, a letter first";
+  const submit = () => {
+    if (bad || busy) return;
+    setBusy(true);
+    invoke("mcu_new", { dir, class: name }).then(() => placeMo(name), (e) => (setErr(String(e)), setBusy(false)));
+  };
+  return (
+    <Modal title="New MCU Block" onSubmit={submit}>
+      <p className="text-2xs text-text-secondary">A Raspberry Pi Pico 2, emulated, running MicroPython: {name || "…"}.mcu.json beside this diagram, its program {(name || "…").toLowerCase()}/main.py. Its pins, program and firmware are then in Properties &gt; Microcontroller; every block of it runs what they say.</p>
+      <TextField label="Name" value={name} set={setName} autofocus />
+      {(bad || err) && <p className="text-2xs text-status-warning">⚠ {bad ?? err}</p>}
+    </Modal>
+  );
+}
+
 /** Export code: the cycle time it runs at (a PLC task's, a microcontroller's timer), then its folder. */
 function ExportCodeDialog({ target }: { target: "c" | "st" | "plcopen" | "mpy" }) {
   const [cycle, setCycle] = useState(() => { try { return localStorage.getItem("fabelica:export-cycle") ?? "0.1"; } catch { return "0.1"; } });
@@ -1363,6 +1386,7 @@ export const Dialogs = memo(function Dialogs() {
     case "coupling": return <CouplingDialog />;
     case "mo-libraries": return <MoLibrariesDialog />;
     case "subsystem": return <SubsystemDialog insts={dialog.insts} superstate={dialog.superstate} />;
+    case "new-mcu": return <NewMcuDialog />;
     case "export-code": return <ExportCodeDialog target={dialog.target} />;
     case "export-mtp": return <ExportMtpDialog />;
   }

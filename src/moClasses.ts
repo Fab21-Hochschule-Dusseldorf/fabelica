@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { dirOf, useS } from "./store";
+import { dirOf, NEW_MCU, useS } from "./store";
 import type { MoClass } from "./catalog";
 
 /** The classes the open diagram can place (not itself), those whose name or description has `q`:
@@ -24,7 +24,9 @@ export function useMoClasses(q: string): MoClass[] {
   }, [path, libraries, saved]);
   return useMemo(() => {
     const t = q.trim().toLowerCase(), self = (path ?? "").split(/[\\/]/).pop()!.replace(/\.mo$/i, ""); // (the diagram itself: not placed in itself)
-    return all.filter((c) => c[0] !== self && (!t || c[0].toLowerCase().includes(t) || c[1].toLowerCase().includes(t)));
+    // (and the entry that makes a new MCU block: a Pico 2, its program beside the diagram)
+    return [...all, [NEW_MCU, "A Raspberry Pi Pico 2 running a MicroPython program, emulated: a new MCU block, its name asked, <Name>.mcu.json and its program written beside this diagram", "mcu"] as MoClass]
+      .filter((c) => c[0] !== self && (!t || c[0].toLowerCase().includes(t) || c[1].toLowerCase().includes(t)));
   }, [all, q, path]);
 }
 

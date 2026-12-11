@@ -2800,6 +2800,46 @@ async fn mcu_setup_vscode(dir: String, class: String) -> Result<String, String> 
     tauri::async_runtime::spawn_blocking(move || modelica::setup_vscode(&path)).await.map_err(|e| e.to_string())?
 }
 
+/// A new MCU block in `dir`, the library's "Pico 2 (new MCU block)": `<class>.mcu.json`, a Pico 2
+/// with MicroPython and no pins yet, its program `<class in lower case>/main.py` a template (in a
+/// folder of its own: the `.py` files beside a program go onto its chip). A name the folder has
+/// (a block, a model, a SPICE block, that program) is refused: nothing there is overwritten.
+#[tauri::command]
+fn mcu_new(app: tauri::AppHandle, dir: String, class: String) -> Result<(), String> {
+    let path = mcu_make(&dir, &class)?;
+    symbols_changed(&app, &path.to_string_lossy());
+    Ok(())
+}
+
+/// [`mcu_new`]'s files written: the block's `.mcu.json`, its path.
+fn mcu_make(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
+    let path = mcu_file(dir, class)?;
+    let program = format!("{}/main.py", class.to_lowercase());
+    let at = std::path::Path::new(dir);
+    if let Some(f) = [format!("{class}.mcu.json"), format!("{class}.mo"), format!("{class}.asc"), program.clone()].into_iter().find(|f| at.join(f).exists()) {
+        return Err(format!("{f} is in this folder already: another name"));
+    }
+    let main = at.join(&program);
+    std::fs::create_dir_all(main.parent().unwrap_or(at)).and_then(|_| std::fs::write(&main, MCU_PROGRAM.replace("{class}", &class))).map_err(|e| format!("{program}: {e}"))?;
+    let config = serde_json::json!({ "board": "Pico 2", "firmware": "MicroPython", "program": program, "in": [], "out": [] });
+    std::fs::write(&path, serde_json::to_string_pretty(&config).unwrap_or_default() + "\n").map_err(|e| format!("{class}.mcu.json: {e}"))?;
+    Ok(path)
+}
+
+/// A new MCU block's program, its class for `{class}`.
+const MCU_PROGRAM: &str = "# The program of the MCU block {class} ({class}.mcu.json), run on its emulated Pico 2.
+# Its pins are the block's connectors: add them in Properties > Microcontroller (in, out).
+# An input pin's voltage is read with ADC (GP26-GP28) or Pin, an output pin set with Pin or PWM:
+#   sensor = ADC(26)               # in: GP26, 0-3.3 V as 0-65535
+#   heater = Pin(16, Pin.OUT)      # out: GP16, 0 or 3.3 V
+#   pump = PWM(Pin(17), freq=1000) # out: GP17, its mean voltage
+from machine import ADC, PWM, Pin
+import time
+
+while True:
+    time.sleep_ms(10)
+";
+
 /// `<class>.mcu.json` in `dir`, the class a name Modelica takes (not a path elsewhere).
 fn mcu_file(dir: &str, class: &str) -> Result<std::path::PathBuf, String> {
     if !class.chars().next().is_some_and(|c| c.is_alphabetic()) || !class.chars().all(|c| c.is_alphanumeric() || c == '_') {
@@ -3467,7 +3507,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![symbols, examples, example, example_dir, learn_train, learn_stop, path_exists, open_asc, save_asc, block_symbol, export_svg, export_bytes, export_raw, netlist, simulate, root_locus, cancel_locus, folder_symbols, trace, run_id, halt, cli_args, recovery_save, recovery_take, recovery_count, recovery_resolve, recovery_clear,
             new_window, plot_window, linear_window, window_count, doc_path, doc_window, quit_answer, quit_waiting, unsaved_windows, scene, scene_shot, scene_log, scene_done, opcua_browse, opcua_browse_end, profinet_browse, mo_experiment, mo_set_experiment, mo_set_solver, mo_rename, mo_text, mo_parse, mo_check, mo_check_model, mo_quick_check, mo_lint, mo_picture, mo_format, mo_names, mo_members, mo_origin, mo_copy_fabelica_lib, mo_force, mo_graphic, mo_icon, mo_set_icon, mo_subsystem, mo_export_code, mo_export_mtp, mo_export_batchml, mo_classes, mo_examples, mo_snapshot, project_read, project_update, mo_values, mo_pick, mo_convert_nomosim, mo_step, mo_range, mo_shape_file, mo_class_file, layout_boxes, simulate_mo, mo_set, mo_pace, mo_pause, mo_stop,
-            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_setup_vscode,
+            library_sources, library_set_sources, library_search, library_groups, library_list, library_text, model_curve, mo_preview, mo_linearize, mo_linear_mpc, mo_state_feedback, mo_make_look, mo_read_looks, open_look, mo_look_preview, mo_doc_preview, view3d_window, ident_csv, ident_run_data, ident_save_csv, ident_signals, ident_fit, ident_stop, mo_test, apc_read, apc_write, apc_start, apc_stop, apc_log, library_unpack_microcap, open_manual, example_page, open_source, mcu_config, mcu_set_config, mcu_new, mcu_setup_vscode,
             git_status, git_log, git_show, git_commit, git_init, menu_kind, mo_libraries, mo_library_versions, mo_library_install, mo_library_uninstall, mo_user_libraries, mo_project_libraries, mo_set_uses])
         .setup(|app| {
             // the MSL the app brings (bundled beside it; a dev build's is the source tree's), parsed
@@ -3636,6 +3676,29 @@ mod project_tests {
         let p = super::project_merge(p, "snapshots".into(), json!([]), Some("A.mo".into()));
         assert_eq!(p["snapshots"], json!({"B.mo": [2]}));
         assert_eq!(super::project_merge(p, "libraries".into(), json!(["/l"]), None)["libraries"], json!(["/l"]));
+    }
+
+    /// The library's new MCU block: its .mcu.json a block of a Pico 2 with MicroPython and no pins,
+    /// its program in a folder of its own; a name the folder has, refused, nothing overwritten.
+    #[test]
+    fn a_new_mcu_block_is_made_beside_the_diagram() {
+        let dir = std::env::temp_dir().join(format!("fabelica-mcu-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Plant.mo"), "model Plant\nend Plant;\n").unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let path = super::mcu_make(&d, "Pico").unwrap();
+        let cfg = crate::modelica::mcu_config(&path).unwrap();
+        assert!(cfg["program"] == "pico/main.py" && cfg["board"] == "Pico 2" && cfg["in"] == serde_json::json!([]), "{cfg}");
+        assert!(std::fs::read_to_string(dir.join("pico/main.py")).unwrap().contains("MCU block Pico (Pico.mcu.json)"));
+        std::fs::write(dir.join("pico/main.py"), "# mine").unwrap();
+        for (name, why) in [("Pico", "Pico.mcu.json"), ("Plant", "Plant.mo"), ("2x", "no MCU block's name")] {
+            let e = super::mcu_make(&d, name).unwrap_err();
+            assert!(e.contains(why), "{name}: {e}");
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("pico/main.py")).unwrap(), "# mine");
+        assert!(super::mcu_make(&d, "Pico2").is_ok() && dir.join("pico2/main.py").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Save As into another folder: an MCU block's .mcu.json goes along, with its program in a folder

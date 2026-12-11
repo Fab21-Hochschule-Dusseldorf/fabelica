@@ -51,7 +51,9 @@ export type Dialog =
   | { k: "export-code"; target: "c" | "st" | "plcopen" | "mpy" }
   | { k: "export-mtp" }
   /** the Modelica libraries of the project and the user, their versions (MoLibraries.tsx) */
-  | { k: "mo-libraries" };
+  | { k: "mo-libraries" }
+  /** a new MCU block: its name asked, its files written beside the diagram, then placed */
+  | { k: "new-mcu" };
 
 export interface State {
   items: Item[];
@@ -638,8 +640,13 @@ export function placeSymbol(name: string, value?: string) {
   set({ tool: { k: "place", item: { t: "sym", sym: name, x: 0, y: 0, rot: "R0", attrs } }, sel: [] });
 }
 
+/** The library's entry for a new MCU block (Fabelica.Electronics): no class, a dialog that makes
+ *  one, `<Name>.mcu.json` and its program beside the diagram, and places it. */
+export const NEW_MCU = "Fabelica.Electronics.Pico 2 (new MCU block)";
+
 /** Start placing a Modelica class (its symbol fetched first); named when placed. */
 export async function placeMo(name: string) {
+  if (name === NEW_MCU) return void set({ dialog: { k: "new-mcu" } });
   const item: Item = { t: "sym", sym: name, x: 0, y: 0, rot: "R0", attrs: {} };
   await loadSymbols([item]);
   usedMo(name);
