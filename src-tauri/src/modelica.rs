@@ -25,6 +25,7 @@ mod prepare;
 mod check;
 mod run;
 mod cases;
+mod cosim;
 mod class_file;
 mod linearize;
 mod export;

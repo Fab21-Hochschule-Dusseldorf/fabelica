@@ -3,6 +3,7 @@
 //! pace, pause), and its results read by id: values, snapshots, and traces with their arithmetic.
 
 use super::*;
+use super::cosim::{McuSide, Side, SpiceSide};
 
 
 /// A run's recorded results: its id (ngspice's counter), the time axis, each variable's values.
@@ -72,6 +73,27 @@ pub(super) enum Busy {
 }
 static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
 
+impl Live {
+    /// A side's part of the step under way (none: over), on the step's own timer.
+    pub(super) fn tag(&self, who: Option<Busy>) {
+        if let Some(b) = self.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            b.2 = who;
+        }
+    }
+    /// Watched from now, at model time `t`: a chip's start or step, the solver's part after them.
+    pub(super) fn watch(&self, t: f64, who: Option<Busy>) {
+        *self.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t, who));
+    }
+    /// Not watched: nothing under way.
+    pub(super) fn unwatch(&self) {
+        *self.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    /// A side loads (before the first step), watched as a step is.
+    pub(super) fn loading(&self, on: bool) {
+        self.loading.store(on, Ordering::SeqCst);
+    }
+}
+
 /// A run counts as over when this goes: at the end of its thread whatever ended it, a panic in its
 /// last report too; a run the watchdog gave up, at the end of the watchdog's report. A stop waits for that (`stop_one`), and the next start for the stop.
 struct Over {
@@ -94,8 +116,6 @@ impl Drop for Over {
 /// it cannot solve there, steps without end) would otherwise hang it silently. A stop asked for
 /// gives up on such a step after a second.
 pub(super) const STALL: f64 = 30.0;
-/// The most lines of what MCU blocks' chips say that a run's log takes (mcu_block.rs).
-const MCU_LINES: usize = 5000;
 /// The run's first step has longer: the model's code is made ready in it and its first events are
 /// settled, seconds for a large plant, and many times that on a machine that is busy or slow. Given
 /// up after 30 s it was "stuck" where it was only waited for (a plant of 455 variables, beside
@@ -610,22 +630,22 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 LIVE.lock().unwrap_or_else(|e| e.into_inner()).push((owner, live.clone()));
             }
             match &cosim {
-                Some((deck, ..)) => {
+                Some((deck, placed)) => {
                     // (under way, and ngspice loads its deck: watched as its first step is, so that
                     // a loading that does not come back ends the run, said, and holds no other
                     // start that waits for this one to stop)
                     phase("spice");
-                    live.loading.store(true, Ordering::SeqCst);
-                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
+                    live.loading(true);
+                    live.watch(t0, None);
                     let st = crate::ngspice::Stepper::start(deck);
-                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                    live.loading.store(false, Ordering::SeqCst);
-                    st.map(|st| (s, Some(st))).map_err(|e| format!("SPICE block: {e}"))
+                    live.unwatch();
+                    live.loading(false);
+                    st.map(|stepper| (s, Some(SpiceSide { stepper, placed: placed.clone(), t0 }))).map_err(|e| format!("SPICE block: {e}"))
                 }
                 None => Ok((s, None)),
             }
         });
-        let (mut s, mut stepper) = match session {
+        let (mut s, spice) = match session {
             Ok(s) => s,
             Err(e) => {
                 live.done.store(true, Ordering::SeqCst);
@@ -638,44 +658,25 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             live.done.store(true, Ordering::SeqCst);
             return;
         }
-        // (the MCU blocks' chips, each in its emulator's process, from power-on; what they need
-        // that the computer has not, Node.js, MicroPython, downloaded first, once)
-        // (watched as a loading: an emulator that does not answer is given up, and ended)
-        let mut held = vec![]; // (dropped after the chips: the run's end)
-        // (the ports the blocks name: one that names none takes none of them)
-        let named: Vec<u16> = mcus.iter().filter_map(|(_, b, _)| b.mcu.as_ref()?.port).collect();
-        let mut chips = vec![];
+        // (the sides stepped beside the model: its SPICE blocks' co-simulation, its MCU blocks' chips)
+        let mut sides: Vec<Box<dyn Side>> = vec![];
+        if let Some(spice) = spice {
+            sides.push(Box::new(spice));
+        }
+        // (the MCU blocks' chips, each in its emulator's process, from power-on: McuSide::start)
         if let Some(node) = &node {
             phase("mcu");
-            live.loading.store(true, Ordering::SeqCst);
-            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
-            // (a class's port and flash its first chip's, held till the run ends, not a preview's:
-            // McuStepper::start)
-            let started = mcus.iter().try_for_each(|(inst, b, fw)| {
-                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, Some(Busy::Chip(inst.clone()))));
-                let m = b.mcu.as_ref().ok_or("no MCU block")?;
-                let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| held.push(k)).is_some();
-                let chip = McuStepper::start(inst, m, fw, node, id, t0, keep, &named)?;
-                // (a board's or a port's chip without them: said, another of its class holds them)
-                if !preview && !keep && m.script.is_none() {
-                    chip.tell("another chip of its class holds its flash and its USB port: this one starts with an empty file system and serves none".into());
-                } else if !preview && !keep && m.port.is_some() {
-                    chip.tell("another chip of its class serves its USB port: this one serves none".into());
-                }
-                chips.push((inst, b, chip));
-                Ok::<(), String>(())
-            });
-            *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            live.loading.store(false, Ordering::SeqCst);
+            let started = McuSide::start(&mcus, node, id, t0, preview, &live);
             if live.abandoned.load(Ordering::SeqCst) {
                 return; // (given up meanwhile: said already)
             }
-            if let Err(e) = started {
+            match started {
+                Ok(side) => sides.push(Box::new(side)),
                 // (its chips ended, their classes' ports and flashes free before it counts as over)
-                chips.clear();
-                held.clear();
-                live.done.store(true, Ordering::SeqCst);
-                return void(ready.send(Err(e)));
+                Err(e) => {
+                    live.done.store(true, Ordering::SeqCst);
+                    return void(ready.send(Err(e)));
+                }
             }
         }
         // (the inputs too, where the solver does not list them: a snapshot holds them)
@@ -732,8 +733,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             run.push((owner, rec));
         }
         let mut log = vec![format!("rumoca: {name}, {} variables, steps of {} s{}", names.len(), num(dt), if endless { " until stopped".into() } else { format!(" to {} s", num(stop)) })];
-        for (inst, _, chip) in &chips {
-            log.push(format!("MCU block {inst}: {} on rp2350js{}", chip.firmware.display(), if t0 > t_start { ", from power-on at the snapshot's time" } else { "" }));
+        for side in &sides {
+            log.extend(side.started(t0 > t_start));
         }
         // (each once: a session made again after a refused start value warns again)
         for w in warned.drain(..).chain(rumoca_sim::take_warnings()) {
@@ -754,26 +755,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         };
         let (mut k, mut overruns, mut error) = (0u64, 0u64, None);
         let (mut due, mut told) = (std::time::Instant::now(), std::time::Instant::now());
-        // (what each chip runs, as last seen: its files' times and sizes, looked at twice a second)
-        let stamp = |files: Vec<std::path::PathBuf>| -> Vec<(std::path::PathBuf, Option<(std::time::SystemTime, u64)>)> {
-            files.into_iter().map(|f| { let m = std::fs::metadata(&f).ok().and_then(|m| Some((m.modified().ok()?, m.len()))); (f, m) }).collect()
-        };
-        let mut stamps: Vec<_> = chips.iter().map(|(_, b, _)| stamp(b.mcu.as_ref().map(mcu_block::watched).unwrap_or_default())).collect();
-        let mut looked = std::time::Instant::now();
         let mut shown_paused: Vec<(String, f64)> = vec![];
-        // (what the MCU blocks' chips said, for the next report; the first MCU_LINES lines of the
-        // run: a program printing every millisecond would else fill the log, and the window, in seconds)
-        let (mut said, mut said_n) = (vec![], 0usize);
-        let hear = |said: &mut Vec<String>, said_n: &mut usize, inst: &str, lines: Vec<String>| {
-            for l in lines {
-                *said_n += 1;
-                if *said_n <= MCU_LINES {
-                    said.push(format!("{inst}: {l}"));
-                } else if *said_n == MCU_LINES + 1 {
-                    said.push(format!("(what the MCU blocks say after {MCU_LINES} lines is not shown)"));
-                }
-            }
-        };
+        // (what the run says for its log between its reports: its sides', its own)
+        let mut said: Vec<String> = vec![];
         // (the last step ends at StopTime: shorter where Interval does not divide the run)
         let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
         // (the solver's counts, this thread's: from here, the run's own)
@@ -784,7 +768,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let mut extra: Vec<f64> = given.times.iter().copied().filter(|x| *x > t0 && *x < stop).collect();
         extra.sort_by(f64::total_cmp);
         extra.dedup();
-        if !extra.is_empty() && (cosim.is_some() || !chips.is_empty()) {
+        if !extra.is_empty() && !sides.is_empty() {
             said.push(format!("the times asked between the steps: a diagram with SPICE or MCU blocks steps by its Interval ({} s), its values there the next step's", num(dt)));
             extra.clear();
         }
@@ -832,63 +816,18 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
             // (watched while it computes: a step that does not come back ends the run)
             *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
-            // the SPICE block over this step, from the model's values at its start; its results
-            // are the model's inputs for the step
-            if let (Some(st), Some((_, placed))) = (stepper.as_mut(), &cosim) {
-                let set: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.ins.iter().map(move |p| (inst, p)))
-                    .map(|(inst, p)| (format!("vcosim_{inst}__{p}").to_lowercase(), s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0))).collect();
-                // (ngspice's part of the step under way: the model's values above were rumoca's)
-                if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    b.2 = Some(Busy::Spice(st.id()));
+            // (the sides over this step, from the model's values at its start; their results the
+            // model's inputs for it)
+            for side in sides.iter_mut() {
+                let stepped = side.step(&mut s, to, &live);
+                said.extend(side.said());
+                if let Err(e) = stepped {
+                    error = Some(e);
+                    break;
                 }
-                match st.step(to - t0, &set) {
-                    Ok(()) => {
-                        for (inst, b) in placed {
-                            for p in &b.outs {
-                                // (not there, another circuit loaded meanwhile: said, not taken as 0)
-                                match st.get(&format!("v({inst}__{p})").to_lowercase()) {
-                                    Some(v) => if let Err(e) = s.set_input(&signal(inst, p), v) {
-                                        error = Some(format!("SPICE block {inst}.{p}: {e}"));
-                                    },
-                                    None => error = Some(format!("SPICE block {inst}.{p}: no value from ngspice (it ran something else meanwhile?)")),
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => error = Some(format!("SPICE blocks stopped at {} s: {e}", num(s.time()))),
-                }
-                // (ngspice's part of the step done: the model's under way)
-                if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    b.2 = None;
-                }
-            }
-            // the MCU blocks over this step, as the SPICE blocks: their pins' inputs the model's
-            // values at its start, their outputs (mean pin voltages) the model's inputs for it
-            for (inst, b, chip) in chips.iter_mut() {
-                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), Some(Busy::Chip(inst.to_string()))));
-                let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0)).collect();
-                match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
-                    Ok(outs) => {
-                        // (its out pins' voltages, then each in pin's pad, then each out pin's pulse, McuStepper::step)
-                        let at = signal(inst, "");
-                        for (n, v) in mcu_block::reply_signals(inst, b).into_iter().zip(outs) {
-                            if let Err(e) = s.set_input(&n, v) {
-                                error = Some(format!("MCU block {inst}.{}: {e}", n.trim_start_matches(&at)));
-                            }
-                        }
-                    }
-                    Err(e) => error = Some(format!("MCU block {inst} stopped at {} s: {e}", num(s.time()))),
-                }
-                hear(&mut said, &mut said_n, inst, chip.said());
-            }
-            if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                b.2 = None;
             }
             if error.is_some() {
                 break;
-            }
-            if !chips.is_empty() {
-                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
             }
             if let Err(e) = s.advance_to(to) {
                 error = Some(format!("stopped at {} s: {e}", num(s.time())));
@@ -921,55 +860,18 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     None => break, // (another run's results took its place)
                 }
             }
-            // (an MCU block's program, a module beside it or its firmware saved meanwhile, from an
-            // editor: its chip restarted from power-on with them, the model going on; one still
-            // being written, next time; one that does not start, said, the chip before going on)
-            if !chips.is_empty() && looked.elapsed().as_millis() >= 500 {
-                looked = std::time::Instant::now();
-                for (k, (inst, b, chip)) in chips.iter_mut().enumerate() {
-                    let (Some(m), Some(node)) = (&b.mcu, &node) else { continue };
-                    let now = stamp(mcu_block::watched(m));
-                    let fresh = now.iter().filter_map(|(_, t)| t.as_ref()).any(|(t, _)| t.elapsed().is_ok_and(|a| a.as_millis() < 300));
-                    if now == stamps[k] || fresh {
-                        continue;
-                    }
-                    let what: Vec<String> = now.iter().filter(|f| !stamps[k].contains(f)).map(|(f, _)| f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
-                    stamps[k] = now;
-                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), Some(Busy::Chip(inst.to_string()))));
-                    // (a program's new chip started while the one before runs: one that does not start
-                    // leaves it going; the new one's port, still the old one's a moment, the bridge
-                    // waits for. A board's chip ends first, its flash saved, which the new one takes
-                    // (a firmware of the same bytes keeps its file system); one that then does not
-                    // start ends the run)
-                    let board = m.script.is_none();
-                    let mut ended_old = false; // (the board's chip ended: its checks passed)
-                    let restarted = mcu_block::check(inst, m).and_then(|()| mcu_block::firmware(inst, m, &|| ())).and_then(|fw| {
-                        if board {
-                            hear(&mut said, &mut said_n, inst, chip.finish());
-                            ended_old = true;
-                        }
-                        McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep, &named)
-                    });
-                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                    match restarted {
-                        Ok(new) => {
-                            let mut old = std::mem::replace(chip, new);
-                            if !board {
-                                hear(&mut said, &mut said_n, inst, old.finish());
-                            }
-                            said.push(format!("{inst}: {} changed: its chip restarted at {} s", what.join(", "), num(s.time())));
-                        }
-                        // (a board's chip, ended before: the run ends, said why)
-                        Err(e) if ended_old => error = Some(format!("MCU block {inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
-                        Err(e) => said.push(format!("{inst}: {} changed, its chip not restarted: {e}", what.join(", "))),
-                    }
-                    if error.is_some() {
-                        break; // (the run ends: the others not restarted for nothing)
-                    }
-                }
-                if error.is_some() {
+            // (what the sides do between steps: an MCU block's chip restarted from a program saved
+            // meanwhile, McuSide::between)
+            for side in sides.iter_mut() {
+                let done = side.between(s.time(), &live);
+                said.extend(side.said());
+                if let Err(e) = done {
+                    error = Some(e);
                     break;
                 }
+            }
+            if error.is_some() {
+                break;
             }
             let pace = *live.pace.lock().unwrap_or_else(|e| e.into_inner());
             if pace <= 0.0 {
@@ -999,13 +901,12 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         if live.abandoned.load(Ordering::SeqCst) {
             return; // (given up by the watchdog: said already)
         }
-        // (its chips' last lines, all they said; then their classes' ports and flashes free before it
-        // counts as over: a run started at once, waiting for that, takes them)
-        for (inst, _, chip) in chips.iter_mut() {
-            hear(&mut said, &mut said_n, inst, chip.finish());
+        // (the sides' last lines, all they said; what they hold let go before it counts as over: a
+        // run started at once, waiting for that, takes them)
+        for side in sides.iter_mut() {
+            said.extend(side.finish());
         }
-        chips.clear();
-        held.clear();
+        sides.clear();
         // (what its solver did, fabelica#29: in its log and kept by its id, --mo-run's `stats`)
         let stats = RunStats::now();
         said.push(stats.said());
