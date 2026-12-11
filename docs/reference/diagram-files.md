@@ -48,7 +48,8 @@ The model's `annotation(experiment(…))` is what Simulate runs. The Properties 
 | `StartTime` | the run's start | 0 |
 | `StopTime` | where a run in Simulate stops (Real time runs until stopped) | 1 |
 | `Interval` | the step: the run's cycle, the values recorded, a SPICE block's exchange | (StopTime − StartTime) / 500 |
-| `__fabelica_solver` | `"bdf"`: implicit (BDF), for stiff models; `"auto"`: rumoca chooses | the explicit solver (`"rk"`, written as no argument) |
+| `__fabelica_solver` | `"bdf"`: implicit (BDF), for stiff models; `"auto"`: rumoca chooses; `"euler"`, `"implicit-euler"`: Euler's methods with a fixed step | the explicit solver (`"rk"`, written as no argument) |
+| `__fabelica_step` | the fixed step of `"euler"` and `"implicit-euler"`, in s | the Interval |
 | any other (`Tolerance` …) | kept as written, not used | |
 
 ```modelica

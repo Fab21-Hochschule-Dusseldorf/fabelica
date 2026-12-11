@@ -549,19 +549,29 @@ pub(super) fn model_annotation(src: &str, name: &str) -> Option<V> {
 
 /// The solver a model's runs take (`experiment(__fabelica_solver = "bdf")`): "rk" (explicit, the
 /// fastest; no stiff model), "bdf" (implicit, for stiff models: a fast controller, a heating
-/// loop), "auto".
+/// loop), "auto"; "euler" and "implicit-euler", each with a fixed step (fabelica#29: what a lecture
+/// on numerics shows, the explicit one unstable past 2/|λ|, the implicit one not).
 pub fn solver_of(src: &str) -> String {
     match experiment_of(src).as_ref().and_then(|e| e.get("__fabelica_solver")) {
-        Some(V::Str(s)) if s == "bdf" || s == "auto" => s.clone(),
+        Some(V::Str(s)) if matches!(s.as_str(), "bdf" | "auto" | "euler" | "implicit-euler") => s.clone(),
         _ => "rk".into(),
     }
 }
 
-pub(crate) fn solver_mode(src: &str) -> rumoca_sim::SimSolverMode {
+/// The solver of a model's runs and its options: Euler's fixed step `__fabelica_step`, else the
+/// Interval. The implicit one is rumoca's linearly implicit Euler, its Jacobian new at each step:
+/// `(I - hJ) dx = h f(x)`, for a linear model implicit Euler itself.
+pub(crate) fn solver_options(src: &str) -> (rumoca_sim::SimSolverMode, Option<rumoca_sim::BackendOptions>) {
+    let step = || experiment_of(src).as_ref().and_then(|e| e.get("__fabelica_step")).and_then(V::num).filter(|h| *h > 0.0).unwrap_or(experiment3(src).2);
     match solver_of(src).as_str() {
-        "bdf" => rumoca_sim::SimSolverMode::Bdf,
-        "auto" => rumoca_sim::SimSolverMode::Auto,
-        _ => rumoca_sim::SimSolverMode::RkLike,
+        "bdf" => (rumoca_sim::SimSolverMode::Bdf, None),
+        "auto" => (rumoca_sim::SimSolverMode::Auto, None),
+        "euler" => (rumoca_sim::SimSolverMode::FixedStep, Some(rumoca_sim::fixed_step_backend_options(step(), 1))),
+        "implicit-euler" => (
+            rumoca_sim::SimSolverMode::VelImplicit,
+            Some(rumoca_sim::BackendOptions::new(rumoca_sim::NumericalBackend::VelImplicit, rumoca_solver_velimplicit::VelImplicitConfig { step: step(), jacobian_reuse: 1, sparse_lu: true })),
+        ),
+        _ => (rumoca_sim::SimSolverMode::RkLike, None),
     }
 }
 

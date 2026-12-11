@@ -47,6 +47,8 @@ rumoca-phase-parse = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.1
 rumoca-compile = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-ir-ast = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
+# (implicit Euler: the linearly implicit solver's configuration, fabelica#29)
+rumoca-solver-velimplicit = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-tool-fmt = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 # (a MicroPython module's test harness: its expected values from the GALEC algorithm code, by rumoca's interpreter)
 rumoca-phase-galec = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }

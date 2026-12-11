@@ -2793,6 +2793,23 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     assert_eq!(super::run::text_inputs(text), ["W", "k"]);
 }
 
+/// Euler's methods with a fixed step (fabelica#29): on der(x) = -100 x, x(1 - 100 h)^n explicit,
+/// growing past h = 0.02; x/(1 + 100 h)^n implicit; `__fabelica_step` a step apart from the Interval.
+#[test]
+fn euler_steps_by_its_fixed_step() {
+    let m = |solver: &str, h: f64, step: &str| format!("model Stiff\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -100*x;\n  annotation(experiment(StopTime = 0.09, Interval = {h}, __fabelica_solver = \"{solver}\"{step}));\nend Stiff;\n");
+    let end = |src: String| {
+        let (id, _, _, stopped) = run_to_end_given(&load(&src), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        *trace("x", id, None).unwrap().unwrap().1.last().unwrap()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9 * b.abs().max(1.0);
+    assert!(near(end(m("euler", 0.03, "")), -8.0));
+    assert!(near(end(m("implicit-euler", 0.03, "")), 1.0 / 64.0));
+    assert!(near(end(m("euler", 0.03, ", __fabelica_step = 0.005")), 0.5f64.powi(18)));
+    assert_eq!(solver_of(&m("implicit-euler", 0.03, "")), "implicit-euler");
+}
+
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
 /// a part's, those bound to them following; a structural one and a name that is none refused.
 #[test]

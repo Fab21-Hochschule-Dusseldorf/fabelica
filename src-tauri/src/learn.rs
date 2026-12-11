@@ -365,7 +365,7 @@ fn scenarios(task: &Task, count: usize, seed: u64) -> Vec<Scenario> {
 struct Model {
     c: rumoca::CompilationResult,
     others: Vec<(String, f64)>,
-    solver: rumoca_sim::SimSolverMode,
+    solver: (rumoca_sim::SimSolverMode, Option<rumoca_sim::BackendOptions>),
     /// the weights' inputs in the training's order
     names: Vec<String>,
     /// the variables read at each sample: the cost's, the limits', the success's
@@ -384,7 +384,7 @@ impl Model {
 
     fn session(&self, sc: &Scenario, theta: &[f64]) -> Result<rumoca_sim::SimulationSession, String> {
         let inputs = self.inputs(theta);
-        let opts = rumoca_sim::SimOptions { t_start: self.t0, t_end: self.t0 + self.task.episode, initial_inputs: inputs, param_overrides: sc.parameters.clone(), solver_mode: self.solver, max_wall_seconds: Some(120.0), ..Default::default() };
+        let opts = rumoca_sim::SimOptions { t_start: self.t0, t_end: self.t0 + self.task.episode, initial_inputs: inputs, param_overrides: sc.parameters.clone(), solver_mode: self.solver.0, backend_options: self.solver.1.clone(), max_wall_seconds: Some(120.0), ..Default::default() };
         modelica::session_from(&self.c, opts, sc.starts.clone())
     }
 
@@ -666,7 +666,7 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         }
     }
     let theta0 = block.theta.clone().unwrap_or_else(|| vec![0.0; block.len()]);
-    let mut model = Model { c, others, solver: modelica::solver_mode(&text), names: vec![], reads, step, t0, task: task.clone() };
+    let mut model = Model { c, others, solver: modelica::solver_options(&text), names: vec![], reads, step, t0, task: task.clone() };
     // (the weights' inputs by the names the model gives them: `learn__W1[1,2]`, row-major)
     for (w, dims) in modelica::weight_shapes(block.nin, block.h1, block.h2) {
         let mut idx = vec![1usize; dims.len()];
@@ -687,7 +687,7 @@ fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::Pat
         return Err(format!("a start value drawn without its state's name (from {} to {})", r.min, r.max));
     }
     if !task.starts.is_empty() {
-        let opts = rumoca_sim::SimOptions { t_start: model.t0, t_end: model.t0 + task.episode, initial_inputs: model.inputs(&theta0), solver_mode: model.solver, ..Default::default() };
+        let opts = rumoca_sim::SimOptions { t_start: model.t0, t_end: model.t0 + task.episode, initial_inputs: model.inputs(&theta0), solver_mode: model.solver.0, backend_options: model.solver.1.clone(), ..Default::default() };
         let probe = rumoca_sim::eval_dae_at(&model.c.dae, &opts, &[], model.t0).map_err(|e| format!("the model's states: {e}"))?;
         if let Some(r) = task.starts.iter().find(|r| !probe.state_names.contains(&r.name)) {
             return Err(format!("{}: no state of the model, its start value cannot be drawn (a state is a variable the model integrates; a parameter that sets one's start counts as none)", r.name));
@@ -920,8 +920,8 @@ mod tests {
         let t0 = Instant::now();
         let (c, _, others) = crate::modelica::compile_driven(&items, Some(dir), &[], &[]).unwrap();
         eprintln!("compile: {:?}", t0.elapsed());
-        let solver = crate::modelica::solver_mode(&text);
-        let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: 30.0, initial_inputs: others.clone(), solver_mode: solver, ..Default::default() };
+        let (solver, backend_options) = crate::modelica::solver_options(&text);
+        let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: 30.0, initial_inputs: others.clone(), solver_mode: solver, backend_options, ..Default::default() };
         let t1 = Instant::now();
         let mut s = crate::modelica::session_from(&c, opts, vec![]).unwrap();
         eprintln!("a session: {:?}", t1.elapsed());

@@ -22,9 +22,10 @@ Below them, **Solver** chooses how rumoca integrates the model:
 
 - **explicit (fast)**: the default, the fastest, for most plants;
 - **implicit BDF (stiff models)**: for a model that crawls or stops with the explicit one, such as one with a fast controller or a heating loop;
-- **automatic**: rumoca chooses.
+- **automatic**: rumoca chooses;
+- **Euler, explicit (fixed step)** and **Euler, implicit (fixed step)**: the textbook methods, for teaching numerics. Each steps by the Interval, or by a step of its own, `__fabelica_step = 0.001` in the experiment annotation. On `der(x) = -100*x` with steps of 0.03 s the explicit one grows by −2 each step (stable only below 2/100 = 0.02 s), the implicit one shrinks by 1/4. The implicit one is linearly implicit, its Jacobian new at each step: on a linear model it is implicit Euler itself.
 
-The choice is written into the experiment annotation as `__fabelica_solver = "bdf"` (or `"auto"`); the explicit solver writes nothing. Other Modelica tools ignore it. Not every plant runs with every solver: if a run stops with one, try another.
+The choice is written into the experiment annotation as `__fabelica_solver = "bdf"` (or `"auto"`, `"euler"`, `"implicit-euler"`); the explicit solver writes nothing. Other Modelica tools ignore it. Not every plant runs with every solver: if a run stops with one, try another.
 
 ## Run in Simulate
 

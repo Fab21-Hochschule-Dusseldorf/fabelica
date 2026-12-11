@@ -781,7 +781,7 @@ pub fn set_experiment(src: &str, stop: f64, interval: Option<f64>) -> Result<Str
 
 /// The model's solver set (see [`solver_of`]; "rk", the default, written as none).
 pub fn set_solver(src: &str, solver: &str) -> Result<String, String> {
-    experiment_with(src, &[("__fabelica_solver", (solver == "bdf" || solver == "auto").then(|| format!("\"{solver}\"")))], true)
+    experiment_with(src, &[("__fabelica_solver", matches!(solver, "bdf" | "auto" | "euler" | "implicit-euler").then(|| format!("\"{solver}\"")))], true)
 }
 
 /// The model's `uses` annotation set to `uses` (library, version), as Modelica tools read it:

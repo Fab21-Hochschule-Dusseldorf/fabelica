@@ -216,7 +216,7 @@ struct Model<'a> {
     ask: &'a Ask,
     t: Vec<f64>,
     u: Vec<Vec<f64>>,
-    solver: rumoca_sim::SimSolverMode,
+    solver: (rumoca_sim::SimSolverMode, Option<rumoca_sim::BackendOptions>),
     runs: std::sync::atomic::AtomicUsize,
     /// the fit's number, by which it is stopped
     of: u64,
@@ -256,7 +256,7 @@ impl Model<'_> {
         self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let overrides: Vec<(String, f64)> = self.ask.unknowns.iter().map(|u| u.name.clone()).zip(x.iter().copied()).collect();
         let n = self.t.len();
-        let opts = rumoca_sim::SimOptions { t_start: self.t[0], t_end: self.t[n - 1], initial_inputs: self.inputs(0), param_overrides: overrides, solver_mode: self.solver, ..Default::default() };
+        let opts = rumoca_sim::SimOptions { t_start: self.t[0], t_end: self.t[n - 1], initial_inputs: self.inputs(0), param_overrides: overrides, solver_mode: self.solver.0, backend_options: self.solver.1.clone(), ..Default::default() };
         let states = if self.ask.at_rest {
             let req = rumoca_sim::TrimRequest { t: self.t[0], states: vec![], lenient_states: true, inputs: self.inputs(0), fixed_states: vec![] };
             rumoca_sim::trim_dae(&self.c.dae, &opts, &req).map_err(|e| format!("its steady state at the first sample: {e}"))?.states
@@ -379,7 +379,7 @@ pub fn fit(items: &[Item], dir: Option<&Path>, libs: &[std::path::PathBuf], data
         return Err("the fit was stopped".into());
     }
     let (c, names, others) = modelica::compile_driven(items, dir, libs, &driven)?;
-    let solver = modelica::solver_mode(&modelica::write(items)?);
+    let solver = modelica::solver_options(&modelica::write(items)?);
     let m = Model { c, names, others, ask, t: t.clone(), u, solver, runs: 0.into(), of };
     // (each output weighed by its spread: outputs of other units count alike)
     let spread: Vec<f64> = measured.iter().map(|y| {
@@ -617,10 +617,10 @@ mod tests {
         eprintln!("compile {:.2} s", t0.elapsed().as_secs_f64());
         let t: Vec<f64> = (0..241).map(|k| k as f64 * 0.25).collect();
         let u: Vec<f64> = t.iter().map(|t| if *t >= 5.0 { 1.0 } else { 0.0 }).collect();
-        let mut m = Model { c, names, others, ask: &ask, t: t.clone(), u: vec![u], solver: rumoca_sim::SimSolverMode::RkLike, runs: 0.into(), of: 4 };
+        let mut m = Model { c, names, others, ask: &ask, t: t.clone(), u: vec![u], solver: (rumoca_sim::SimSolverMode::RkLike, None), runs: 0.into(), of: 4 };
         for k in 0..3 {
             let t1 = std::time::Instant::now();
-            let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: 60.0, initial_inputs: m.inputs(0), param_overrides: vec![("p.k".into(), 2.0 + k as f64)], solver_mode: m.solver, ..Default::default() };
+            let opts = rumoca_sim::SimOptions { t_start: 0.0, t_end: 60.0, initial_inputs: m.inputs(0), param_overrides: vec![("p.k".into(), 2.0 + k as f64)], solver_mode: m.solver.0, ..Default::default() };
             let mut s = crate::modelica::session_from(&m.c, opts, vec![]).unwrap();
             let made = t1.elapsed().as_secs_f64();
             for j in 1..t.len() { s.set_inputs(&[("U", m.u[0][j - 1])]).unwrap(); s.advance_to(t[j]).unwrap(); }
@@ -677,7 +677,7 @@ mod tests {
         let twin = modelica::load(&diagram(2.0, 6.0, 1.5));
         let ask_twin = Ask { unknowns: vec![], inputs: vec![("U".into(), "U".into())], outputs: vec![("Y".into(), "Y".into())], at_rest: true };
         let (c, names, others) = modelica::compile_driven(&twin, None, &[], &["U".to_string()]).unwrap();
-        let tm = Model { c, names, others, ask: &ask_twin, t: t.clone(), u: vec![u.clone()], solver: rumoca_sim::SimSolverMode::RkLike, runs: 0.into(), of: 3 };
+        let tm = Model { c, names, others, ask: &ask_twin, t: t.clone(), u: vec![u.clone()], solver: (rumoca_sim::SimSolverMode::RkLike, None), runs: 0.into(), of: 3 };
         let y = tm.simulate(&[]).unwrap().remove(0);
         // (its window's fit stopped: no run more)
         stop(3);

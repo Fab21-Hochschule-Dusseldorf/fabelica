@@ -315,7 +315,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
         e => e,
     };
-    let solver = solver_mode(&src);
+    let (solver, solver_opts) = solver_options(&src);
     if !endless && from.is_none() && t_start >= stop {
         return Err(format!("experiment: StartTime {} is not before StopTime {}", num(t_start), num(stop)));
     }
@@ -524,7 +524,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // ponytail: rumoca does not list a model's states: it names what is none, one refusal
             // at a time (a session each: milliseconds); a list of states, once rumoca gives one
             let states: Vec<(String, f64)> = from.iter().flat_map(|f| f.values.iter()).filter(|(n, _)| !inputs.iter().any(|i| i.0 == *n)).cloned().collect();
-            let opts = rumoca_sim::SimOptions { t_start: t0, t_end: stop.max(t0 + dt), initial_inputs: inputs.iter().chain(&ext).cloned().collect(), solver_mode: solver, param_overrides: given.params.clone(), ..Default::default() };
+            let opts = rumoca_sim::SimOptions { t_start: t0, t_end: stop.max(t0 + dt), initial_inputs: inputs.iter().chain(&ext).cloned().collect(), solver_mode: solver, backend_options: solver_opts.clone(), param_overrides: given.params.clone(), ..Default::default() };
             session_from(&c, opts, states)
         });
         // (ngspice's side: loaded now; a schematic that does not netlist ends the run before it starts)

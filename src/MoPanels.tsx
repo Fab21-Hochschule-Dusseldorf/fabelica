@@ -717,7 +717,7 @@ export function MoInspector() {
       <Row label="StopTime" hint="simulated seconds a run in Simulate goes"><Field label="StopTime" value={String(exp[0])} onDone={(v) => set(Number(v.replace(",", ".")), null)} /></Row>
       <Row label="Interval" hint="seconds per step: what a run records and its pace in Real time, a SPICE block's step (the OPC UA client polls every 100 ms)"><Field label="Interval" value={String(exp[1])} onDone={(v) => set(exp[0], Number(v.replace(",", ".")))} /></Row>
       <ModelLook />
-      <Row label="Solver" hint="explicit: the fastest, for most plants; implicit (BDF): a stiff model, one that crawls or stops otherwise (a fast controller, a heating loop)">
+      <Row label="Solver" hint="explicit: the fastest, for most plants; implicit (BDF): a stiff model, one that crawls or stops otherwise (a fast controller, a heating loop); Euler: the textbook methods with a fixed step, the Interval">
         <select aria-label="Solver" value={exp[2]} className={INPUT} onChange={(e) => {
           const at = useS.getState().items;
           void invoke<Item[]>("mo_set_solver", { items: at, solver: e.target.value }).then((next) => (useS.getState().items === at ? (setNote(""), commit(next, [])) : setNote("the diagram changed meanwhile: set it again")), (er) => setNote(String(er)));
@@ -725,6 +725,8 @@ export function MoInspector() {
           <option value="rk">explicit (fast)</option>
           <option value="bdf">implicit BDF (stiff models)</option>
           <option value="auto">automatic</option>
+          <option value="euler">Euler, explicit (fixed step)</option>
+          <option value="implicit-euler">Euler, implicit (fixed step)</option>
         </select>
       </Row>
     </>), page ? <ManualLink page={page}>This example in the manual</ManualLink> : undefined);
