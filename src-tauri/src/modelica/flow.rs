@@ -144,9 +144,39 @@ struct Source {
     released: bool,
     /// the releases asked so far (its period's, its Release's edges), at most one more than it let go
     due: u64,
-    /// its periods so far
-    ticks: u64,
+    /// when its next one is asked (a period's: Arrivals fixed or at random)
+    next: f64,
+    /// Arrivals: 0 fixed, 1 exponential, 2 uniform within Period +- Spread
+    kind: u8,
+    spread: f64,
+    rng: Rng,
     count: u64,
+    /// after the warm-up: how long one asked waited for its place (blocked)
+    blocked: f64,
+}
+
+/// A seeded random generator (SplitMix64, as learn.rs's): the same seed, the same arrivals.
+struct Rng(u64);
+impl Rng {
+    fn uniform(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+impl Source {
+    /// The time to its next one: its Period, or drawn (exponential with the mean Period, uniform
+    /// within Period +- Spread).
+    fn interval(&mut self) -> f64 {
+        match self.kind {
+            1 => -(1.0 - self.rng.uniform()).ln() * self.period,
+            2 => (self.period + self.spread * (2.0 * self.rng.uniform() - 1.0)).max(H),
+            _ => self.period,
+        }
+    }
 }
 
 struct Counter {
@@ -155,6 +185,8 @@ struct Counter {
     count: u64,
     /// a barrier: blocked at any of the step's substeps (a pass shorter than the Interval seen too)
     seen: bool,
+    /// a barrier: after the warm-up, how long a workpiece was in its beam
+    occupied: f64,
 }
 
 /// The material flow of a run: Rapier's world, stepped in fixed steps of [`H`] since the run's
@@ -183,6 +215,14 @@ pub(super) struct FlowSide {
     /// the last workpiece's id, and each one's edge (m)
     next_id: u32,
     sizes: std::collections::HashMap<u32, f32>,
+    /// the statistics (fabelica#29, MuS V8): from this time on (the run's start and its warm-up);
+    /// each workpiece's release; the lead times (release to sink) of those a sink took since; how
+    /// long since, and the workpieces in it over that time (their mean the work in progress)
+    from: f64,
+    released_at: std::collections::HashMap<u32, f64>,
+    leads: Vec<f64>,
+    span: f64,
+    in_system: f64,
 }
 
 /// A workpiece at a time: its id, its middle (m), its rotation (a quaternion: w, x, y, z), its edge
@@ -220,7 +260,10 @@ impl FlowSide {
     /// (`at`, all read at once: rumoca's `get` works out every value for each name), their sizes
     /// from `shapes` (their 3D looks' parameters, mm), gravity along the World's `n` (none read: z
     /// up). None where it has no source.
-    pub(super) fn start(parts: &[FlowPart], at: &dyn Fn(&str) -> Option<f64>, shapes: &[Shaped], n: Option<[f64; 3]>, t0: f64, run: u64) -> Result<Option<FlowSide>, String> {
+    /// `seed`: the random arrivals' (none: 1, each source its own stream of it); `warmup`: the time
+    /// from the start its statistics leave out.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start(parts: &[FlowPart], at: &dyn Fn(&str) -> Option<f64>, shapes: &[Shaped], n: Option<[f64; 3]>, t0: f64, run: u64, seed: Option<u64>, warmup: f64) -> Result<Option<FlowSide>, String> {
         if !parts.iter().any(|p| p.kind == FlowKind::Source) {
             return Ok(None);
         }
@@ -235,7 +278,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default() };
+        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0 };
         keep_record(run);
         for p in parts {
             let f = Frame::of(at, &p.inst)?;
@@ -254,19 +297,32 @@ impl FlowSide {
                     let mass = mm(&inst, "Mass", 0.2) as f32;
                     // (Release false before the start, as Modelica's edge() and a PLC's R_TRIG have it:
                     // one true at the start, a pulse's from 0, lets one go)
-                    side.sources.push(Source { inst, at: f, size, mass, period: mm(&p.inst, "Period", 2.0), released: false, due: 0, ticks: 0, count: 0 });
+                    // (its arrivals: the enumeration's literal, as the run has its looks' values)
+                    let kind = match shapes.iter().find(|x| x.inst == p.inst).and_then(|x| x.values.iter().find(|v| v.0 == "Arrivals")).and_then(|v| v.1.as_str().map(String::from)).as_deref() {
+                        Some("Exponential") => 1,
+                        Some("Uniform") => 2,
+                        _ => 0,
+                    };
+                    // (its own stream of the run's seed: its name mixed in, FNV-1a)
+                    let mix = p.inst.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+                    let mut src = Source { inst, at: f, size, mass, period: mm(&p.inst, "Period", 2.0), released: false, due: 0, next: t0, kind, spread: mm(&p.inst, "Spread", 0.5), rng: Rng(seed.unwrap_or(1) ^ mix), count: 0, blocked: 0.0 };
+                    // (at random: its first after an interval of its own; fixed: one at the start)
+                    if kind != 0 {
+                        src.next = t0 + src.interval();
+                    }
+                    side.sources.push(src);
                 }
                 FlowKind::Sink => {
                     // (its box: Length along x, Width across, Height up, frame_a at its bottom's middle)
                     let (l, w, h) = (mm(&inst, "Length", 300.0) as f32 / 1000.0, mm(&inst, "Width", 300.0) as f32 / 1000.0, mm(&inst, "Height", 200.0) as f32 / 1000.0);
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(l / 2.0, w / 2.0, h / 2.0).translation(f.point(0.0, 0.0, h / 2.0)).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).build(), None);
-                    side.sinks.push(Counter { inst, collider, count: 0, seen: false });
+                    side.sinks.push(Counter { inst, collider, count: 0, seen: false, occupied: 0.0 });
                 }
                 FlowKind::Barrier => {
                     // (its beam: along y, Width long, thin, at frame_a)
                     let w = mm(&inst, "Width", 200.0) as f32 / 1000.0;
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(0.0025, w / 2.0, 0.0025).translation(f.at).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).build(), None);
-                    side.barriers.push(Counter { inst, collider, count: 0, seen: false });
+                    side.barriers.push(Counter { inst, collider, count: 0, seen: false, occupied: 0.0 });
                 }
             }
         }
@@ -298,6 +354,81 @@ impl FlowSide {
     }
 }
 
+impl FlowSide {
+    /// Its statistics (MuS V8): over the time from its warm-up's end, the workpieces a sink took
+    /// per hour; their lead times, release to sink; the work in progress, the mean of the
+    /// workpieces under way; each source's share of the time one waited for its place (blocked),
+    /// each barrier's of the time it was blocked.
+    fn stats(&self) -> serde_json::Value {
+        let span = self.span.max(1e-12);
+        let n = self.leads.len();
+        let mean = (n > 0).then(|| self.leads.iter().sum::<f64>() / n as f64);
+        let sd = (n > 1).then(|| (self.leads.iter().map(|x| (x - mean.unwrap_or(0.0)).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt());
+        serde_json::json!({
+            "from": self.from,
+            "span": self.span,
+            "let_go": self.sources.iter().map(|x| x.count).sum::<u64>(),
+            "taken": n,
+            "fell_off": self.lost,
+            "on_their_way": self.workpieces,
+            "throughput_per_hour": n as f64 / span * 3600.0,
+            "lead_time": { "n": n, "mean": mean, "sd": sd, "min": self.leads.iter().copied().reduce(f64::min), "max": self.leads.iter().copied().reduce(f64::max) },
+            "work_in_progress": self.in_system / span,
+            "sources": self.sources.iter().map(|x| (x.inst.clone(), serde_json::json!({ "blocked": x.blocked / span }))).collect::<serde_json::Map<_, _>>(),
+            "barriers": self.barriers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
+        })
+    }
+}
+
+/// The last runs' material flow statistics, by run.
+static STATS: Mutex<Vec<(u64, serde_json::Value)>> = Mutex::new(Vec::new());
+
+fn keep_stats(run: u64, stats: serde_json::Value) {
+    let mut s = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    s.retain(|x| x.0 != run);
+    if s.len() >= 32 {
+        s.remove(0);
+    }
+    s.push((run, stats));
+}
+
+/// Replications' statistics summed up (`--mo-run --replications R`): each number of theirs (a
+/// path, `lead_time.mean`, `sources.source.blocked`) as its mean, standard deviation and the half
+/// width of its 95 % confidence interval, Student's t with R - 1 degrees of freedom.
+pub fn replications_summary(runs: &[serde_json::Value]) -> serde_json::Value {
+    fn numbers(v: &serde_json::Value, at: &str, out: &mut Vec<(String, f64)>) {
+        match v {
+            serde_json::Value::Object(m) => m.iter().for_each(|(k, x)| numbers(x, &if at.is_empty() { k.clone() } else { format!("{at}.{k}") }, out)),
+            serde_json::Value::Number(n) => out.extend(n.as_f64().map(|x| (at.to_string(), x))),
+            _ => {}
+        }
+    }
+    // (t's 97.5 % quantile by degrees of freedom, 1 to 30; past them the normal's)
+    const T: [f64; 30] = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042];
+    let each: Vec<Vec<(String, f64)>> = runs.iter().map(|r| {
+        let mut out = vec![];
+        numbers(r, "", &mut out);
+        out
+    }).collect();
+    let mut sum = serde_json::Map::new();
+    for (path, _) in each.first().map(|e| e.as_slice()).unwrap_or(&[]) {
+        let xs: Vec<f64> = each.iter().filter_map(|e| e.iter().find(|x| x.0 == *path).map(|x| x.1)).collect();
+        let n = xs.len();
+        let mean = xs.iter().sum::<f64>() / n.max(1) as f64;
+        let sd = if n > 1 { (xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt() } else { 0.0 };
+        let t = if n > 1 { T.get(n - 2).copied().unwrap_or(1.96) } else { f64::NAN };
+        let half = t * sd / (n as f64).sqrt();
+        sum.insert(path.clone(), serde_json::json!({ "mean": mean, "sd": sd, "ci95": if half.is_finite() { serde_json::json!(half) } else { serde_json::Value::Null }, "n": n }));
+    }
+    serde_json::Value::Object(sum)
+}
+
+/// Run `run`'s material flow statistics (`--mo-run`'s `flow`), once it has ended; none of a run
+/// without one.
+pub fn flow_stats(run: u64) -> Option<serde_json::Value> {
+    STATS.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|x| x.0 == run).map(|x| x.1.clone())
+}
+
 impl Side for FlowSide {
     fn step(&mut self, s: &mut rumoca_sim::SimulationSession, to: f64, _live: &Live) -> Result<(), String> {
         // (the belts' speeds and the sources' releases as the model has them at the step's start; all
@@ -322,8 +453,8 @@ impl Side for FlowSide {
                 // (a source with a period: one asked at the start and each Period on)
                 // (while its place is taken one waits, as in a magazine: the periods in between
                 // let none more go, not a backlog that leaves at once when the belt runs again)
-                if src.period > 0.0 && (src.ticks as f64) * src.period <= t - self.t0 + 1e-9 {
-                    src.ticks += 1;
+                while src.period > 0.0 && src.next <= t + 1e-9 {
+                    src.next += src.interval();
                     src.due = (src.due + 1).min(src.count + 1);
                 }
                 // (one asked lets go where its place is free, as a magazine: one still lying there,
@@ -331,6 +462,7 @@ impl Side for FlowSide {
                 if src.count < src.due && Self::free(&self.world, src) {
                     self.next_id += 1;
                     self.sizes.insert(self.next_id, src.size);
+                    self.released_at.insert(self.next_id, t);
                     Self::release(&mut self.world, src, self.next_id);
                     src.count += 1;
                     self.workpieces += 1;
@@ -347,9 +479,33 @@ impl Side for FlowSide {
                 } else if let Some(sink) = self.sinks.iter_mut().find(|x| x.collider == a || x.collider == b).filter(|_| e.started()) {
                     let other = if sink.collider == a { b } else { a };
                     if let Some(body) = self.world.colliders.get(other).and_then(|c| c.parent()) {
+                        // (its lead time, from its release to here: counted once the warm-up is over)
+                        let now = self.t0 + self.n as f64 * H;
+                        let id = self.world.bodies.get(body).map(|b| b.user_data as u32);
+                        if let Some(at) = id.and_then(|id| self.released_at.remove(&id)) {
+                            if now >= self.from - 1e-9 {
+                                self.leads.push(now - at);
+                            }
+                        }
                         self.world.remove_body(body);
                         sink.count += 1;
                         self.workpieces = self.workpieces.saturating_sub(1);
+                    }
+                }
+            }
+            // (the statistics over this substep, once the warm-up is over: the work in progress,
+            // how long the sources waited for their places, how long a beam was blocked)
+            if self.t0 + self.n as f64 * H > self.from + 1e-9 {
+                self.span += H;
+                self.in_system += self.workpieces as f64 * H;
+                for src in &mut self.sources {
+                    if src.count < src.due {
+                        src.blocked += H;
+                    }
+                }
+                for bar in &mut self.barriers {
+                    if bar.count > 0 {
+                        bar.occupied += H;
                     }
                 }
             }
@@ -357,6 +513,9 @@ impl Side for FlowSide {
         // (fallen off a belt or past a bin, below all its parts: taken out)
         let fallen: Vec<RigidBodyHandle> = self.world.bodies.iter().filter(|(_, b)| b.translation().dot(self.down) > self.floor).map(|(h, _)| h).collect();
         for h in fallen {
+            if let Some(id) = self.world.bodies.get(h).map(|b| b.user_data as u32) {
+                self.released_at.remove(&id);
+            }
             self.world.remove_body(h);
             self.workpieces = self.workpieces.saturating_sub(1);
             self.lost += 1;
@@ -396,6 +555,11 @@ impl Side for FlowSide {
     fn finish(&mut self) -> Vec<String> {
         let lost = if self.lost > 0 { format!(", {} fell off", self.lost) } else { String::new() };
         let let_go = self.sources.iter().map(|x| x.count).sum::<u64>();
-        vec![format!("material flow: {let_go} workpiece{} let go, {} on their way at the end{lost}", if let_go == 1 { "" } else { "s" }, self.workpieces)]
+        let stats = self.stats();
+        let mut said = vec![format!("material flow: {let_go} workpiece{} let go, {} on their way at the end{lost}", if let_go == 1 { "" } else { "s" }, self.workpieces)];
+        said.push(format!("material flow from {} s on: throughput {} per hour, lead time {}, work in progress {} on average", num(self.from), num((stats["throughput_per_hour"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0),
+            stats["lead_time"]["mean"].as_f64().map_or("none".to_string(), |m| format!("{} s on average ({} workpieces)", num((m * 1000.0).round() / 1000.0), self.leads.len())), num((stats["work_in_progress"].as_f64().unwrap_or(0.0) * 100.0).round() / 100.0)));
+        keep_stats(self.run, stats);
+        said
     }
 }

@@ -5573,6 +5573,10 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink and a light barrier (the workpieces rigid bodies, run beside the model). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
+| Type | Values | Description |
+|---|---|---|
+| `ArrivalKind` | `Fixed` (Every Period), `Exponential` (Exponential, its mean Period (a Poisson process)), `Uniform` (Uniform within Period +- Spread) | How a WorkpieceSource's workpieces come |
+
 <a id="fabelica-handling-conveyor"></a>
 
 ### Conveyor
@@ -5608,7 +5612,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 ### WorkpieceSource
 
-`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
+`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
 See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
 
@@ -5626,7 +5630,9 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 |---|---|---|---|---|
 | `Size` | Real | `50` | mm | The cube's edge |
 | `Mass` | Real | `0.2` | kg | Its mass |
-| `Period` | Real | `2` | s | Every so many seconds from the start; 0: at Release only |
+| `Period` | Real | `2` | s | Every so many seconds from the start (the mean where Arrivals is random); 0: at Release only |
+| `Arrivals` | ArrivalKind | `ArrivalKind.Fixed` |  | Fixed, or at random: exponential, uniform |
+| `Spread` | Real | `0.5` | s | Uniform arrivals: within Period +- Spread |
 
 **Variables**
 

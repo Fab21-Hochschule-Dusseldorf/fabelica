@@ -730,7 +730,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             if !left.is_empty() {
                 warned.push(format!("material flow: {} left out, their outputs 0: it takes the parts the diagram places itself only, not one in an array, inside a placed model or inherited (extends), and only where a WorkpieceSource is among them", left.join(", ")));
             }
-            match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id) {
+            match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, given.seed, given.warmup) {
                 Ok(Some(side)) => sides.push(Box::new(side)),
                 Ok(None) => {}
                 Err(e) => {
@@ -1232,6 +1232,10 @@ pub struct Given {
     pub times: Vec<f64>,
     /// (the inputs written into the model as equations of time, [given_in_text]: not set by the run)
     pub written: Vec<String>,
+    /// the material flow's random arrivals' seed (`--seed`, fabelica#29; none: 1)
+    pub seed: Option<u64>,
+    /// the time from the start its statistics leave out (`--warmup`)
+    pub warmup: f64,
 }
 
 /// [`run_to_end_said`] with what a command line gives ([`Given`]).

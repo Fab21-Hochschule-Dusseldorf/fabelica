@@ -2881,7 +2881,7 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 }
 
 /// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
-/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--seed N] [--warmup T] [--replications R] [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
 /// expressions' values at those times (its end by default; --signals: its own variables; --set:
 /// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`; --param:
 /// a parameter's value, also a part's, `t1.A=0.3`); `--mo-lin FILE [--lib DIR].. [--in
@@ -2902,6 +2902,7 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
     let (mut at, mut every, mut ins, mut outs) = (vec![], None, vec![], vec![]);
     let mut given = modelica::Given::default();
+    let mut replications = 1usize;
     let (mut to, mut cycle, mut into, mut samples) = (String::new(), 0.1, None, None);
     let mut target = modelica::mtp::MtpTarget::default();
     let (mut port, mut pace) = (4840u16, 1.0f64);
@@ -2929,6 +2930,17 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                     return 2;
                 }
             },
+            // (the material flow's: its random arrivals' seed, the time its statistics leave out, runs
+            // with seeds one after another summed up, fabelica#29)
+            "--seed" => match val().trim().parse::<u64>() {
+                Ok(n) => given.seed = Some(n),
+                Err(_) => {
+                    eprintln!("--seed: a whole number");
+                    return 2;
+                }
+            },
+            "--warmup" => given.warmup = val().trim().parse::<f64>().unwrap_or(0.0).max(0.0),
+            "--replications" => replications = val().trim().parse::<usize>().unwrap_or(1).max(1),
             "--param" => match val().split_once('=').map(|(n, v)| (n.trim().to_string(), v.trim().parse::<f64>())) {
                 Some((n, Ok(v))) if !n.is_empty() && v.is_finite() => given.params.push((n, v)),
                 _ => {
@@ -3117,6 +3129,24 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= stop + 1e-9).collect(),
             _ => at.clone(),
         };
+        // (replications: the run R times, its seed one more each time, their material flow's
+        // statistics each and summed up: mean, sd, 95 % confidence interval)
+        if replications > 1 {
+            let first = given.seed.unwrap_or(1);
+            let mut runs = vec![];
+            for k in 0..replications as u64 {
+                let mut g = given.clone();
+                g.seed = Some(first + k);
+                let (id, _, _, stopped) = modelica::run_to_end_given(&items, dir, &libs, &g)?;
+                let mut r = serde_json::json!({ "seed": first + k, "flow": modelica::flow_stats(id) });
+                if let Some(e) = stopped {
+                    r["error"] = e.into();
+                }
+                runs.push(r);
+            }
+            let flows: Vec<serde_json::Value> = runs.iter().filter_map(|r| r["flow"].as_object().map(|_| r["flow"].clone())).collect();
+            return Ok(serde_json::json!({ "replications": replications, "runs": runs, "summary": modelica::replications_summary(&flows) }));
+        }
         let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
         let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
         let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
@@ -3170,6 +3200,10 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         }
         if !digest.is_empty() {
             out["digest"] = digest.into();
+        }
+        // (its material flow's statistics, where it has one)
+        if let Some(f) = modelica::flow_stats(id) {
+            out["flow"] = f;
         }
         // (what its solver did: steps, rejected ones, Jacobians, the shortest step, events)
         if let Some(s) = modelica::run_stats(id) {
@@ -3383,7 +3417,7 @@ fn main() {
             if matches!(GetStdHandle(-11i32 as u32), 0 | -1) { AttachConsole(u32::MAX); } // STD_OUTPUT_HANDLE, ATTACH_PARENT_PROCESS
         }
         use std::io::Write as _;
-        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
+        const USAGE: &str = "\nusage: fabelica [file] [--run]  open a schematic or diagram (and run it)\n       fabelica --mcp           MCP server on standard input and output\n       fabelica --mo-run MODEL.mo [--lib DIR]... [--set NAME=EXPR]... [--param NAME=VALUE]... [--seed N] [--warmup T] [--replications R] [--at T,T...|--every DT|--samples N] [EXPR...|--signals] [--digest]\n       fabelica --mo-test TESTS.json [--lib DIR]...   a test file's cases, each passed or not, with points\n       fabelica --mo-check MODEL.mo [--lib DIR]...    its check as the window's: counts and problems\n       fabelica --mo-lin MODEL.mo [--lib DIR]... [--in NAME]... [--out NAME]... [--trim] [--from-run] [--full]\n       fabelica --mo-export MODEL.mo --to c|st|plcopen|mpy [--cycle S] [--into DIR] [--cc ARM-GCC] [--lib DIR]...\n       fabelica --mo-export MODEL.mo --to mtp [--endpoint URL] [--namespace URI] [--ids '{instance}.{attribute}'] [--into DIR]\n       fabelica --mo-export MODEL.mo --to batchml [--into DIR]   its recipe (ServiceSteps) as BatchML\n       fabelica --mo-serve MODEL.mo [--port 4840] [--pace 1] [--lib DIR]...\n       fabelica --mo-text MODEL.mo [--lib DIR]... [--unforced]\n       fabelica --mo-learn MODEL.mo [--lib DIR]... [--write]\n       fabelica --lib-install OWNER/REPO[@VERSION]   a Modelica library of GitHub's, for --lib github:OWNER/REPO@VERSION\n       fabelica --apc PLANT.apc\n       fabelica -V | --version\n       fabelica -h | --help\n(the manual: Reference > Command line and MCP)";
         // (a reader gone already: nothing to say, no panic)
         let _ = writeln!(std::io::stdout(), "fabelica {}{}", env!("CARGO_PKG_VERSION"), if matches!(a.as_str(), "--help" | "-h") { USAGE } else { "" });
         return;

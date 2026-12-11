@@ -666,7 +666,14 @@ Stage 1 (this branch):
   middle, quaternion, edge) per run (`flow::RECORDS`, the last four runs); `mo_workpieces(run, at)`
   gives those of a time; View3D asks for them with each pose and keeps a cube mesh per id, drawn
   apart from the parts' poses (they move while every part stands).
-- Then: statistics (stage 3), a line with stations (stage 4).
+- Stage 3 (done): statistics. A source's arrivals Fixed, Exponential (a Poisson process) or
+  Uniform (Period ± Spread), each from its own SplitMix64 stream (the run's seed `--seed` xor the
+  instance name's hash), its due arrivals waiting while its place is taken (counted as `blocked`).
+  From `--warmup` on, the side sums up per substep (time in system, blocked, barrier occupied)
+  and per workpiece (release time → lead time at its sink); `flow::stats` gives them, `--mo-run`
+  prints them as `flow`, the log as a line; `--replications R` runs seeds S … S+R−1 and sums up
+  each number with a 95 % confidence interval (`replications_summary`, Student's t).
+- Then: a line with stations (stage 4).
 
 ## Phases
 

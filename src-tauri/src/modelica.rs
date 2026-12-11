@@ -52,7 +52,7 @@ pub use prepare::*;
 pub use check::*;
 pub use run::*;
 pub use cases::run_tests;
-pub use flow::{Workpiece, workpieces};
+pub use flow::{Workpiece, flow_stats, replications_summary, workpieces};
 pub use class_file::*;
 pub use linearize::*;
 pub use export::*;

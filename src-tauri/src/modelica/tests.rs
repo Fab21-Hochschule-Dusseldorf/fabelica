@@ -2927,6 +2927,12 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
     let (tc, collected) = series("Collected");
     let first = tc[collected.iter().position(|c| *c > 0.5).unwrap()];
     assert!((first - 7.3).abs() < 0.05 && *collected.last().unwrap() == 12.0 && *series("Released").1.last().unwrap() == 15.0, "{first} {:?}", collected.last());
+    // (its statistics: 12 in the bin after 7.26 s each, 1440 an hour over 30 s, the barrier
+    // covered 0.27 s of every 2 s from 4.4 s on)
+    let f = super::flow_stats(id).unwrap();
+    let near = |p: &str, want: f64, tol: f64| (f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN) - want).abs() < tol;
+    assert!(near("/taken", 12.0, 0.1) && near("/let_go", 15.0, 0.1) && near("/lead_time/mean", 7.26, 0.02) && near("/throughput_per_hour", 1440.0, 1.0)
+        && near("/work_in_progress", 3.3, 0.1) && near("/sources/source/blocked", 0.0, 1e-9) && near("/barriers/barrier/occupied", 0.12, 0.01), "{f}");
     // (the belt stopped: the first cube stays under the source, which holds the next ones back)
     let stopped_belt = text.replace("BooleanConstant run(k = true)", "BooleanConstant run(k = false)");
     let (sid, _, _, stopped) = run_to_end_given(&load(&stopped_belt), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
@@ -2944,6 +2950,29 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
     let (pid, ..) = doc_preview(&load(text), 7_000_002, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(trace("Released", pid, None).unwrap().unwrap().1.iter().all(|v| *v == 0.0));
     end_preview(7_000_002);
+}
+
+/// Random arrivals (fabelica#29, stage 3): the same seed the same run, another seed another; a
+/// warm-up left out of the statistics; replications' summary with its confidence interval.
+#[test]
+fn random_arrivals_follow_their_seed() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1.replace("Period = 2)", "Period = 2, Arrivals = Fabelica.Handling.ArrivalKind.Exponential)");
+    let run = |seed: u64, warmup: f64| {
+        let g = super::run::Given { seed: Some(seed), warmup, ..Default::default() };
+        let (id, _, _, stopped) = run_to_end_given(&load(&text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        super::flow_stats(id).unwrap()
+    };
+    let (a, b, c) = (run(1, 0.0), run(1, 0.0), run(2, 5.0));
+    assert!(a == b && a["let_go"] != c["let_go"] && c["from"] == 5.0 && (c["span"].as_f64().unwrap() - 25.0).abs() < 0.01, "{a} {c}");
+    let sum = super::replications_summary(&[a.clone(), b, c.clone()]);
+    let taken = [a["taken"].as_f64().unwrap(), c["taken"].as_f64().unwrap()];
+    // (two equal and one other: mean, sd, t(2) = 4.303 times sd / sqrt 3)
+    let mean = (2.0 * taken[0] + taken[1]) / 3.0;
+    let sd = ((2.0 * (taken[0] - mean).powi(2) + (taken[1] - mean).powi(2)) / 2.0).sqrt();
+    let t = &sum["taken"];
+    assert!(t["n"] == 3 && (t["mean"].as_f64().unwrap() - mean).abs() < 1e-9 && (t["ci95"].as_f64().unwrap() - 4.303 * sd / 3f64.sqrt()).abs() < 1e-9, "{sum}");
+    assert!(sum["sources.source.blocked"]["n"] == 3 && super::replications_summary(&[a])["taken"]["ci95"].is_null());
 }
 
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
