@@ -762,8 +762,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; mat2: THREE.MeshStandardMaterial };
     type WpLook = { size: number[]; shape: number; parts: WpPart[]; plain?: THREE.BufferGeometry };
     type WpClass = { name: string; shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
-    const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
-    made.push(plain);
+    const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 }), plain2 = new THREE.MeshStandardMaterial({ color: 0x7fa0d8, roughness: 0.5 });
+    made.push(plain, plain2);
     let looksOf: number | null = null, lastWps: Wp[] = [];
     const loadLooks = (run: number) => {
       if (looksOf === run) return;
@@ -844,7 +844,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           // (one for all of the class's workpieces, made once)
           const [l, w, h] = look.size;
           if (!look.plain) made.push((look.plain = look.shape === 1 ? new THREE.CylinderGeometry(l / 2, l / 2, h, 24).rotateX(Math.PI / 2).translate(0, 0, h / 2) : new THREE.BoxGeometry(l, w, h).translate(0, 0, h / 2)));
-          const m = new THREE.Mesh(look.plain, plain);
+          const m = new THREE.Mesh(look.plain, kind === 2 ? plain2 : plain);
           m.name = "plain";
           m.matrixAutoUpdate = false;
           grp.add(m);

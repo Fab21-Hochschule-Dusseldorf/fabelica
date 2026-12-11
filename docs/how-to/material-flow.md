@@ -68,6 +68,8 @@ The model and the material flow meet once per step of the run, its **Interval** 
 - A **Release** pulse shorter than the Interval can fall between two step starts and be missed: make it last a step or more (an EdgeDetector's Width), or set the source's Period instead.
 - A **cylinder's plate** follows the rod a step later: from where the rod was at the step before to where it is at this step's start.
 
+- Rapier's own step, 1/240 s, bounds what it sees: a workpiece that moves more than its own length and a beam's 5 mm in one of them, a short one on a fast belt (10 mm at 3 m/s), may pass a barrier unseen or a station without being taken.
+
 A smaller Interval makes the coupling finer and the run slower.
 
 ## Read the statistics

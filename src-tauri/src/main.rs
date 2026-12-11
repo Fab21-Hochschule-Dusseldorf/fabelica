@@ -2140,14 +2140,15 @@ async fn ident_fit(window: tauri::Window, items: Vec<Item>, dir: Option<String>,
 
 /// Run `run`'s material flow's workpieces at time `at` (none: its latest), for the 3D view: each
 /// one's id, middle (m), rotation (w, x, y, z), edge (m), kind, class and how full (fabelica#29).
+/// (async, as mo_pick: asked with each pose, not on the main thread while a run holds the record)
 #[tauri::command]
-fn mo_workpieces(run: u64, at: Option<f64>) -> Vec<modelica::Workpiece> {
+async fn mo_workpieces(run: u64, at: Option<f64>) -> Vec<modelica::Workpiece> {
     modelica::workpieces(run, at)
 }
 
 /// Run `run`'s classes of workpieces, their looks for the 3D view (a workpiece's class n the n-th).
 #[tauri::command]
-fn mo_workpiece_looks(run: u64) -> Vec<modelica::WorkpieceClass> {
+async fn mo_workpiece_looks(run: u64) -> Vec<modelica::WorkpieceClass> {
     modelica::workpiece_looks(run)
 }
 
@@ -3203,8 +3204,13 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 let seed = first.wrapping_add(k);
                 g.seed = Some(seed);
                 let (id, _, _, stopped) = modelica::run_to_end_given(&items, dir, &libs, &g)?;
-                // (a run without a material flow has nothing to sum up: refused, not R runs of nothing)
-                let flow = modelica::flow_stats(id).ok_or("--replications: the diagram has no material flow (a WorkpieceSource at its top level): no statistics to sum up")?;
+                // (a run without a material flow has nothing to sum up: refused, not R runs of nothing;
+                // one that stopped before its side ended, none of its own: its error said, the others kept)
+                let flow = match (modelica::flow_stats(id), &stopped) {
+                    (Some(f), _) => f,
+                    (None, Some(_)) => serde_json::Value::Null,
+                    (None, None) => return Err("--replications: the diagram has no material flow (a WorkpieceSource at its top level): no statistics to sum up".into()),
+                };
                 let mut r = serde_json::json!({ "seed": seed, "flow": flow });
                 if let Some(e) = stopped {
                     r["error"] = e.into();
