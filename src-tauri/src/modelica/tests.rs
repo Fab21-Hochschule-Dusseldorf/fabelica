@@ -2793,6 +2793,22 @@ fn a_command_line_gives_an_input_by_an_expression_of_time() {
     assert_eq!(super::run::text_inputs(text), ["W", "k"]);
 }
 
+/// A run's solver counts (fabelica#29): on a stiff model the explicit solver takes many steps,
+/// some thrown away, and no Jacobian; BDF few steps and Jacobians; said in the log, kept by the
+/// run's id.
+#[test]
+fn a_run_says_what_its_solver_did() {
+    let m = |solver: &str| format!("model Stiff2\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\nequation\n  der(x) = -1e4*(x - cos(time));\n  der(y) = x - y;\n  annotation(experiment(StopTime = 2, Interval = 0.01, __fabelica_solver = \"{solver}\"));\nend Stiff2;\n");
+    let run = |solver: &str| {
+        let (id, _, log, stopped) = run_to_end_given(&load(&m(solver)), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("solver: ")), "{stopped:?} {log:?}");
+        run_stats(id).unwrap()
+    };
+    let (rk, bdf) = (run("rk"), run("bdf"));
+    assert!(rk.steps > 10 * bdf.steps && rk.rejected > 0 && rk.jacobians == 0 && bdf.jacobians > 0, "{rk:?} {bdf:?}");
+    assert!(rk.min_step.is_some_and(|h| h > 0.0 && h < 1e-3), "{rk:?}");
+}
+
 /// Euler's methods with a fixed step (fabelica#29): on der(x) = -100 x, x(1 - 100 h)^n explicit,
 /// growing past h = 0.02; x/(1 + 100 h)^n implicit; `__fabelica_step` a step apart from the Interval.
 #[test]
@@ -2857,6 +2873,17 @@ fn a_test_file_s_cases_pass_or_fail_each() {
     assert!(case(2)["passed"] == false && case(2)["error"].as_str().is_some_and(|e| e.contains("unbalanced") || e.contains("equations")), "{:#}", case(2));
     assert!(case(3)["passed"] == false && case(3)["error"].as_str().is_some_and(|e| e.contains("time limit")), "{:#}", case(3));
     assert_eq!((r["points"].as_f64(), r["of"].as_f64(), r["passed"].as_u64(), r["failed"].as_u64()), (Some(2.0), Some(5.0), Some(1), Some(3)));
+    // (a check without a run: its counts and problems; an unbalanced model has no counts, said)
+    let checked = serde_json::json!({ "tests": [
+        { "name": "two states", "model": "Plant.mo", "check": { "states": 1, "errors": 0, "absent": ["can come to a stop"] } },
+        { "name": "balanced", "model": "Broken.mo", "check": { "states": 1 } },
+    ] });
+    std::fs::write(dir.join("check.json"), checked.to_string()).unwrap();
+    let r = super::run_tests(&dir.join("check.json"), &[], None, false).unwrap_or_else(|e| panic!("{e}"));
+    assert!(r["tests"][0]["passed"] == true && r["tests"][0]["checks"].as_array().map(Vec::len) == Some(3), "{r:#}");
+    assert!(r["tests"][1]["passed"] == false && r["tests"][1]["checks"][0]["error"].as_str().is_some(), "{r:#}");
+    let j = super::check_json(&std::fs::read_to_string(dir.join("Broken.mo")).unwrap(), Some(&dir), &[]);
+    assert!(j["errors"].as_u64().unwrap_or(0) >= 1 && j["states"].is_null(), "{j:#}");
     // (no test file: said)
     std::fs::write(dir.join("none.json"), "{}").unwrap();
     assert!(super::run_tests(&dir.join("none.json"), &[], None, false).is_err());

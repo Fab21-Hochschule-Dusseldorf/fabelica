@@ -147,6 +147,46 @@ pub struct Tick {
     pub log: Vec<String>,
 }
 
+/// What a run's solver did (fabelica#29): the steps it took, the trials it threw away, the
+/// Jacobians it formed (an implicit method's), its shortest step, the events it located. What a
+/// stiff model costs an explicit method and an implicit one.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct RunStats {
+    pub steps: u64,
+    pub rejected: u64,
+    pub jacobians: u64,
+    pub min_step: Option<f64>,
+    pub events: u64,
+}
+
+impl RunStats {
+    /// This thread's counts since rumoca's reset.
+    fn now() -> Self {
+        let (c, x) = (rumoca_sim::step_counts(), rumoca_sim::solver_stats());
+        RunStats { steps: c.solver_steps, rejected: x.rejected_steps, jacobians: x.jacobian_evaluations, min_step: x.min_step, events: c.root_hits }
+    }
+
+    fn said(&self) -> String {
+        format!("solver: {} steps, {} rejected, {} Jacobians, the shortest {}, {} events", self.steps, self.rejected, self.jacobians, self.min_step.map_or("none".to_string(), |h| format!("{h:.3e} s")), self.events)
+    }
+}
+
+/// The last runs' solver counts, by their ids.
+static STATS: Mutex<Vec<(u64, RunStats)>> = Mutex::new(Vec::new());
+
+fn keep_stats(id: u64, stats: RunStats) {
+    let mut s = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    if s.len() >= 32 {
+        s.remove(0);
+    }
+    s.push((id, stats));
+}
+
+/// What run `id`'s solver did, once it has ended.
+pub fn run_stats(id: u64) -> Option<RunStats> {
+    STATS.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|s| s.0 == id).map(|s| s.1.clone())
+}
+
 /// A model's state at a time: every variable's value (its inputs' too). A run starts from one.
 #[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Snapshot {
@@ -717,6 +757,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         };
         // (the last step ends at StopTime: shorter where Interval does not divide the run)
         let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
+        // (the solver's counts, this thread's: from here, the run's own)
+        rumoca_sim::reset_step_counts();
         while !live.stop.load(Ordering::SeqCst) && !live.abandoned.load(Ordering::SeqCst) && (endless || (k as f64) < steps) {
             if live.paused.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -928,6 +970,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         }
         chips.clear();
         held.clear();
+        // (what its solver did, fabelica#29: in its log and kept by its id, --mo-run's `stats`)
+        let stats = RunStats::now();
+        said.push(stats.said());
+        keep_stats(id, stats);
         // (its last report before it counts as over: a stop waits for it, and for what it ends, its coupling)
         report(&s, &inputs, true, error, overruns, &mut said);
         live.done.store(true, Ordering::SeqCst);

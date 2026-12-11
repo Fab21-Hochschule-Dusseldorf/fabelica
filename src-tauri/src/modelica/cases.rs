@@ -61,10 +61,40 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
     // (inputs as --set: an expression of time, or a number; parameters as --param: a number)
     let inputs = c.get("set").and_then(Value::as_object).map_or_else(Vec::new, |o| o.iter().map(|(n, v)| (n.clone(), v.as_str().map_or_else(|| v.to_string(), String::from))).collect());
     let params = c.get("param").and_then(Value::as_object).map_or_else(|| Ok(vec![]), |o| o.iter().map(|(n, v)| v.as_f64().map(|x| (n.clone(), x)).ok_or_else(|| format!("param {n}: a number"))).collect::<Result<Vec<_>, String>>())?;
-    let expect = c.get("expect").and_then(Value::as_array).filter(|e| !e.is_empty()).ok_or("no \"expect\": the values it checks")?;
+    let expect = c.get("expect").and_then(Value::as_array).filter(|e| !e.is_empty());
+    let ck = c.get("check").and_then(Value::as_object);
+    if expect.is_none() && ck.is_none() {
+        return Err("no \"expect\" nor \"check\": what it checks".into());
+    }
+    let mut checks = vec![];
+    // (its model's check, without a run: counts as they should be, problems absent or present)
+    if let Some(ck) = ck {
+        let got = check_json(&src, path.parent(), libs);
+        for (key, want) in ck {
+            match (key.as_str(), want) {
+                ("absent" | "present", Value::Array(texts)) => {
+                    for t in texts.iter().filter_map(Value::as_str) {
+                        let n = got["problems"].as_array().map_or(0, |ps| ps.iter().filter(|p| p["message"].as_str().is_some_and(|m| m.contains(t))).count());
+                        let (ok, value) = if key == "absent" { (n == 0, 0) } else { (n > 0, 1) };
+                        checks.push(json!({ "expr": format!("check: {key} \"{t}\""), "value": value, "actual": n, "passed": ok }));
+                    }
+                }
+                (_, Value::Number(w)) => {
+                    let actual = got[key.as_str()].as_f64();
+                    let ok = actual.is_some_and(|a| Some(a) == w.as_f64());
+                    let mut o = json!({ "expr": format!("check: {key}"), "value": w, "actual": actual, "passed": ok });
+                    if actual.is_none() {
+                        o["error"] = got["problems"].as_array().and_then(|p| p.first()).and_then(|p| p["message"].as_str()).unwrap_or("no such count").into();
+                    }
+                    checks.push(o);
+                }
+                _ => return Err(format!("check {key}: a number (equations, unknowns, states, errors, warnings) or a list of texts (absent, present)")),
+            }
+        }
+    }
+    let Some(expect) = expect else { return Ok((checks, None)) };
     let given = Given { inputs, params, limit: Some(limit) };
     let (id, _, _, stopped) = run_to_end_given(&load(&src), path.parent(), libs, &given)?;
-    let mut checks = vec![];
     for e in expect {
         let expr = e.get("expr").and_then(Value::as_str).ok_or("an expect without \"expr\"")?;
         let want = e.get("value").and_then(Value::as_f64).ok_or_else(|| format!("{expr}: no \"value\", the number it should be"))?;

@@ -271,11 +271,55 @@ pub(super) fn shared_upper_ports(text: &str, dir: Option<&std::path::Path>, libs
         .collect()
 }
 
+/// A model's check as JSON (`--mo-check`, a test file's `check`, fabelica#29): its equations,
+/// unknowns and states (none where it does not compile), each problem with its line and column
+/// (1-based; none: at no place of the text), and how many errors and warnings.
+pub fn check_json(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> serde_json::Value {
+    let (counts, problems) = match check_model(text, dir, libs) {
+        Ok(c) => (Some((c.summary, c.equations, c.unknowns, c.states)), c.problems),
+        Err(p) => (None, p),
+    };
+    // (an editor's UTF-16 offset to a line and a column)
+    let at = |u16: usize| {
+        let (mut n, mut line, mut col) = (0usize, 1usize, 1usize);
+        for ch in text.chars() {
+            if n >= u16 {
+                break;
+            }
+            n += ch.len_utf16();
+            if ch == '\n' {
+                (line, col) = (line + 1, 1);
+            } else {
+                col += 1;
+            }
+        }
+        (line, col)
+    };
+    let list: Vec<serde_json::Value> = problems.iter().map(|p| {
+        let place = p.from.map(at);
+        serde_json::json!({ "severity": p.severity, "code": p.code, "message": p.message, "line": place.map(|x| x.0), "column": place.map(|x| x.1), "inst": p.inst, "notes": p.notes })
+    }).collect();
+    let errors = problems.iter().filter(|p| p.severity == "error").count();
+    serde_json::json!({
+        "summary": counts.as_ref().map(|c| c.0.clone()),
+        "equations": counts.as_ref().map(|c| c.1),
+        "unknowns": counts.as_ref().map(|c| c.2),
+        "states": counts.as_ref().map(|c| c.3),
+        "errors": errors,
+        "warnings": problems.len() - errors,
+        "problems": list,
+    })
+}
+
 /// A model checked: what it is (its name, equations, unknowns, states), and its warnings.
 #[derive(Serialize, Debug)]
 pub struct Checked {
     pub summary: String,
     pub problems: Vec<Problem>,
+    /// its equations, unknowns and states, as the summary says them (a test of a submission's)
+    pub equations: usize,
+    pub unknowns: usize,
+    pub states: usize,
 }
 
 pub fn check_model(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Checked, Vec<Problem>> {
@@ -307,7 +351,8 @@ fn check_as(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBu
             // unknown each, not the model's own)
             let asks: usize = c.flat.variables.values().filter(|v| v.name.to_string().starts_with("shape3d__")).map(|v| v.dims.iter().product::<i64>().max(0) as usize).sum();
             let warnings = c.warnings.iter().map(|w| Problem { severity: "warning", code: w.code.clone(), notes: w.notes.clone(), ..placed(w.labels.first(), &w.message) });
-            Ok(Checked { summary: format!("{}: {} equations, {} unknowns, {} of them states", p.name, b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).chain(shared_upper_ports(text, dir, libs)).collect() })
+            let (equations, unknowns, states) = (b.equations().saturating_sub(asks), b.unknowns().saturating_sub(asks), b.state_unknowns);
+            Ok(Checked { summary: format!("{}: {equations} equations, {unknowns} unknowns, {states} of them states", p.name), problems: warnings.chain(calls_left_out(text)).chain(super::sequence::problems(text, dir, libs)).chain(shared_upper_ports(text, dir, libs)).collect(), equations, unknowns, states })
         }
         // (refused, with the variables a run's 3D view reads its parts' parameters by: checked without
         // them, as the run then runs: no error of what the model does not say)
