@@ -7217,7 +7217,7 @@ of the modeller. Increase nPorts to add an additional port.
     end MTP;
   end Automation;
 
-  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier and a processing station (the workpieces rigid bodies, run beside the model; a cylinder's rod pushes them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
+  package Handling "A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, workpiece classes (a bottle) (the workpieces rigid bodies, run beside the model; a cylinder's rod pushes them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"
     model Conveyor "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it"
       parameter Real Length(unit = "mm") = 1000 "Length";
       parameter Real Width(unit = "mm") = 100 "Belt width";
@@ -7237,13 +7237,26 @@ of the modeller. Increase nPorts to add an additional port.
 
     type Distribution = enumeration(Fixed "Always the mean", Exponential "Exponential with the mean (arrivals: a Poisson process)", Uniform "Uniform within the mean +- Spread") "How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them)";
 
-    model WorkpieceSource "Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up"
+    type WorkpieceShape = enumeration(Box "A box: Length along x, Width across, Height up", Cylinder "A cylinder standing: Diameter, Height") "What a workpiece class is to the material flow's physics: its look may be any";
+
+    model Bottle "Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml. A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up"
+      parameter WorkpieceShape Shape = WorkpieceShape.Cylinder "Its shape to the physics: a cylinder standing";
+      parameter Real Diameter(unit = "mm") = 60 "Diameter";
+      parameter Real Height(unit = "mm") = 150 "Height";
+      parameter Real Mass(unit = "kg") = 0.15 "Its mass, empty";
+      parameter Real Volume(unit = "ml") = 250 "What it holds";
+    equation
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 40}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 0}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-6, 52}, {6, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Bottle.scad", parts = {Part(name = "glass", frame = "", opacity = 0.35), Part(name = "content", frame = "")}, up = {0, 0, 1})));
+    end Bottle;
+
+    model WorkpieceSource "Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up"
       parameter Real Size(unit = "mm") = 50 "The cube's edge";
       parameter Real Mass(unit = "kg") = 0.2 "Its mass";
       parameter Real Period(unit = "s") = 2 "Every so many seconds from the start (the mean where Arrivals is random); 0: at Release only";
       parameter Distribution Arrivals = Distribution.Fixed "Fixed, or at random: exponential, uniform";
       parameter Real Spread(unit = "s") = 0.5 "Uniform arrivals: within Period +- Spread";
       parameter Real Share2 = 0 "The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue";
+      parameter String Workpiece = "" "The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder's): its shape, size, mass and look; empty: a cube of Size and Mass";
       Interfaces.BooleanInput Release "1: lets one go (its rising edge), where Period is 0" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.RealOutput Count "How many it let go" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where it lets go: the workpiece's bottom, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
@@ -7270,16 +7283,19 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-40, 30}, {-30, -20}}, color = {63, 63, 70}), Line(points = {{-30, -20}, {30, -20}}, color = {63, 63, 70}), Line(points = {{30, -20}, {40, 30}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WorkpieceSink.scad", up = {0, 0, 1})));
     end WorkpieceSink;
 
-    model LightBarrier "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID). See WorkpieceSource"
+    model LightBarrier "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource"
       parameter Real Width(unit = "mm") = 200 "The beam's length, from emitter to receiver";
       Interfaces.BooleanOutput Blocked "1: a workpiece in the beam" annotation(Placement(transformation(extent = {{100, 10}, {120, 30}})));
       Interfaces.IntegerOutput Kind "The kind of the workpiece in the beam, 1 or 2 (WorkpieceSource.Share2); 0: none" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+      Interfaces.RealOutput Content(unit = "ml") "What the workpiece in the beam holds (a Filler's), in ml; 0: none" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The beam's middle; the beam along y, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real FlowBlocked = 0 "1 while a workpiece is in the beam (the run sets it)";
       Real FlowKind = 0 "The kind of the workpiece in the beam (the run sets it)";
+      Real FlowContent = 0 "What the workpiece in the beam holds, ml (the run sets it)";
     equation
       Blocked = FlowBlocked > 0.5;
       Kind = if FlowKind > 1.5 then 2 elseif FlowKind > 0.5 then 1 else 0;
+      Content = FlowContent;
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {-50, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{50, 30}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-50, 0}, {50, 0}}, color = {220, 38, 38}), Ellipse(extent = {{52, 8}, {68, -8}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Blocked then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LightBarrier.scad", up = {0, 0, 1})));
@@ -7308,6 +7324,30 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 40}, {60, -20}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Busy then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Station.scad", up = {0, 0, 1})));
     end Station;
+
+    model Filler "Filling station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (as a Station's: those behind it wait) while the model fills it, Fill ml/s flowing into it (a valve's, a dosing piston's flow, of the model's own process); a rising edge of Release lets it go. Holding while it holds one, Content: what that one holds (ml), Kind: its kind, Count: how many it let go. What is more than the workpiece's Volume spills (the run's statistics say how much). frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource"
+      parameter Real Length(unit = "mm") = 120 "Its place along the belt (its look)";
+      parameter Real Width(unit = "mm") = 200 "Its frame across the belt (its look)";
+      Interfaces.RealInput Fill(unit = "ml/s") "What flows into the workpiece it holds, ml/s" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
+      Interfaces.BooleanInput Release "1: lets the workpiece go (its rising edge)" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
+      Interfaces.BooleanOutput Holding "1: it holds a workpiece" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
+      Interfaces.RealOutput Content(unit = "ml") "What the workpiece it holds holds, ml" annotation(Placement(transformation(extent = {{100, 0}, {120, 20}})));
+      Interfaces.IntegerOutput Kind "The kind of the workpiece it holds, 1 or 2; 0: none" annotation(Placement(transformation(extent = {{100, -30}, {120, -10}})));
+      Interfaces.RealOutput Count "How many it let go" annotation(Placement(transformation(extent = {{100, -60}, {120, -40}})));
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The place's middle on the belt's top; x along the belt, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      Real FlowHolding = 0 "1 while it holds one (the run sets it)";
+      Real FlowContent = 0 "What that one holds, ml (the run sets it)";
+      Real FlowKind = 0 "Its kind (the run sets it)";
+      Real FlowCount = 0 "How many it let go (the run sets it)";
+    equation
+      Holding = FlowHolding > 0.5;
+      Content = FlowContent;
+      Kind = if FlowKind > 1.5 then 2 elseif FlowKind > 0.5 then 1 else 0;
+      Count = FlowCount;
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-20, 50}, {20, 10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Holding then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{0, 10}, {0, -10}}, color = {63, 63, 70}), Line(points = {{-80, -20}, {80, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {-1.4, -50}}, textString = DynamicSelect("", String(Content, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.4, -26}, {80, -50}}, textString = DynamicSelect("", "ml"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Filler.scad", up = {0, 0, 1})));
+    end Filler;
 
     model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
       parameter Real Stroke(unit = "mm") = 100 "Stroke";

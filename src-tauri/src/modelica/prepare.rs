@@ -617,7 +617,14 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<Fl
         let Item::Sym { sym, attrs, .. } = it else { return None };
         let q = lib.resolve(scope, sym)?;
         let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
-        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind })
+        // (a source's class of workpieces, its modifier `Workpiece = "…"`: a String, which the run's
+        // values have not)
+        let named = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
+            let (n, v) = m[a..b].split_once('=')?;
+            (n.trim() == "Workpiece").then(|| v.trim().trim_matches('"').to_string())
+        }));
+        let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
+        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece })
     }).collect();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];
@@ -632,6 +639,30 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<Fl
         }
     }
     parts
+}
+
+/// The class of workpieces `name` (Fabelica.Handling.Bottle, one of the folder's): its shape (a
+/// cylinder where it says so or has a Diameter), its size and mass from its parameters' defaults
+/// (numbers as written; mm, kg, ml), its look.
+fn workpiece_class(lib: &MoLib, scope: &str, name: &str) -> Result<super::flow::WorkpieceClass, String> {
+    let q = lib.resolve(scope, name).ok_or_else(|| format!("its Workpiece, {name}: no such class"))?;
+    let d = lib.symbol_in("", &q).ok_or_else(|| format!("its Workpiece, {name}: no such class"))?;
+    let num = |n: &str| d.params.iter().find(|p| p.0 == n).and_then(|p| p.1.trim().parse::<f64>().ok());
+    let shape = match d.params.iter().find(|p| p.0 == "Shape").map(|p| p.1.trim().rsplit('.').next().unwrap_or("").to_string()).as_deref() {
+        Some("Cylinder") => 1,
+        Some("Box") => 0,
+        _ => u8::from(num("Diameter").is_some()),
+    };
+    let mm = |n: &str, or: f64| (num(n).unwrap_or(or) / 1000.0) as f32;
+    let size = match shape {
+        1 => [mm("Diameter", 50.0), mm("Diameter", 50.0), mm("Height", 100.0)],
+        _ => [mm("Length", 50.0), mm("Width", 50.0), mm("Height", 50.0)],
+    };
+    if size.iter().any(|x| !(*x > 0.0)) {
+        return Err(format!("its Workpiece, {name}: its size is to be above 0 (Diameter or Length, Width, and Height, in mm)"));
+    }
+    let values = d.params.iter().filter_map(|p| Some((p.0.clone(), serde_json::json!(p.1.trim().parse::<f64>().ok()?)))).collect();
+    Ok(super::flow::WorkpieceClass { name: q, shape, size, mass: num("Mass").unwrap_or(0.2) as f32, volume: num("Volume").unwrap_or(0.0), look: d.shape3d.clone(), values })
 }
 
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {

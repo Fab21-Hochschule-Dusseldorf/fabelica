@@ -64,7 +64,8 @@
     {"name": "PickAndPlace", "title": "Pick and place by a step chain"},
     {"name": "IndexingStation", "title": "An indexing station: a rotary table on a linear axis"},
     {"name": "WorkpieceLine", "title": "A workpiece line: source, belt, light barrier, bin"},
-    {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"}
+    {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"},
+    {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"}
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},

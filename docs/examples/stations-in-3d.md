@@ -53,3 +53,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** With the seed 1 in 60 s the source lets 21 go; the side bin takes 6, all of kind 2, the end bin 12, all of kind 1; 3 are on their way at the end. The station finishes 19 and is busy 61 % of the time, starved 39 %, never blocked: nothing holds up what it lets go. The run's log ends with a line for the station.
 
 [Download SortingLine.mo](SortingLine.mo){ download="SortingLine.mo" }
+
+## Bottles filled on a belt: a workpiece class and a filler {#bottlefilling}
+
+![The BottleFilling diagram: the world, the source, the belt, the filler, the check barrier and the bin, each placed by its frame; above them the belt's run signal and the filling logic, three expressions: the target, the valve's flow and when a bottle is full; on the right the outputs Filled and Checked.](../img/examples/BottleFilling.png)
+
+**The plant.** Bottles instead of cubes: the WorkpieceSource's `Workpiece = "Fabelica.Handling.Bottle"` names a class of workpieces, which is not placed itself. Its parameters say its shape to the physics (a cylinder standing, 60 mm across, 150 mm high), its mass and what it holds (250 ml); its look is a glass with its content. A bottle every 5 s, 30 % of kind 2, rides a belt at 150 mm/s to a Filler at 0.7 m, which holds it while the model fills it: `fill`, the valve, gives 50 ml/s while the bottle holds less than its target, 250 ml, a kind 2 half of it; `full` lets it go once it is there. A LightBarrier at 1.4 m tells what each bottle holds (`Content`), the bin behind the belt's end takes them.
+
+**Try it.** Run it with the 3D view open: each bottle stops under the filling head, fills up, rides on; the kind 2 ones are half full. Plot `Checked` and `filler.Content`. Make the valve slower (`fill`'s 50 to 25): the filler becomes the bottleneck, the bottles queue in front of it and the source waits. Let `full` hold a bottle longer than its target: what is more than 250 ml spills (the statistics' `spilled_ml`). A class of one's own: copy `Fabelica.Handling.Bottle` into the diagram's folder, change its parameters and its look (an OpenSCAD file of parts `glass` and `content`), and name it in `Workpiece`.
+
+**What you should see.** In 60 s the source lets 12 go, the filler fills 11, the bin takes 9; `Checked` is 250 ml for kind 1 and 125 ml for kind 2. The filler holds a bottle 84 % of the time. No bottle tips over: a bottle is a cylinder standing on the belt, carried by friction as a cube is.
+
+[Download BottleFilling.mo](BottleFilling.mo){ download="BottleFilling.mo" }

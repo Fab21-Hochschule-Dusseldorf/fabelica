@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
+| [Handling](#handling) | Conveyor, Bottle, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -2668,7 +2668,7 @@ Preview (`Fabelica.Previews.LimitSwitch`): U up to 100 and back down: Above on a
 
 `Fabelica.Automation.Logic.Latch`: Latch: Set sets Q, Reset resets it, neither leaves it as it is. Both at once: with ResetPriority Reset wins (a run latch: stop before start), else Set (a trip latch whose Set is the trip). Q starts at InitialState.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling station: what the POL gives its logic](../examples/pea.md#fillingstationpea).
 
 Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with ResetPriority Reset wins, without it Set.
 
@@ -2693,7 +2693,7 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 
 `Fabelica.Automation.Logic.OnDelay`: On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 Preview (`Fabelica.Previews.OnDelay`): A pulse shorter than T (2 s) passes nothing; a longer one passes, its rise 2 s late.
 
@@ -2761,7 +2761,7 @@ Preview (`Fabelica.Previews.Voter2oo3`): Three channels one after the other: Y f
 
 `Fabelica.Automation.Logic.EdgeDetector`: Edge detector: a pulse of Width at Rising as U rises, at Falling as it falls (a pulse drive's start and stop from a step's or a switch's level); a U of 1 at the start is a rise there (as in a PLC's first cycle), a U of 0 no fall.
 
-See the examples [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence).
+See the examples [Two-out-of-three heater trip](../examples/sequences-and-interlocks.md#heatertrip2oo3), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its fall.
 
@@ -5571,11 +5571,12 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier and a processing station (the workpieces rigid bodies, run beside the model; a cylinder's rod pushes them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, workpiece classes (a bottle) (the workpieces rigid bodies, run beside the model; a cylinder's rod pushes them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 | Type | Values | Description |
 |---|---|---|
 | `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
+| `WorkpieceShape` | `Box` (A box: Length along x, Width across, Height up), `Cylinder` (A cylinder standing: Diameter, Height) | What a workpiece class is to the material flow's physics: its look may be any |
 
 <a id="fabelica-handling-conveyor"></a>
 
@@ -5583,7 +5584,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 
@@ -5608,13 +5609,29 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 |---|---|---|---|
 | `Travel` | Real | mm | How far its belt has moved |
 
+<a id="fabelica-handling-bottle"></a>
+
+### Bottle
+
+`Fabelica.Handling.Bottle`: Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml. A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Shape` | WorkpieceShape | `WorkpieceShape.Cylinder` |  | Its shape to the physics: a cylinder standing |
+| `Diameter` | Real | `60` | mm | Diameter |
+| `Height` | Real | `150` | mm | Height |
+| `Mass` | Real | `0.15` | kg | Its mass, empty |
+| `Volume` | Real | `250` | ml | What it holds |
+
 <a id="fabelica-handling-workpiecesource"></a>
 
 ### WorkpieceSource
 
-`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
+`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
-See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 
@@ -5634,6 +5651,7 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 | `Arrivals` | Distribution | `Distribution.Fixed` |  | Fixed, or at random: exponential, uniform |
 | `Spread` | Real | `0.5` | s | Uniform arrivals: within Period +- Spread |
 | `Share2` | Real | `0` |  | The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue |
+| `Workpiece` | String | `""` |  | The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder's): its shape, size, mass and look; empty: a cube of Size and Mass |
 
 **Variables**
 
@@ -5647,7 +5665,7 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 
 `Fabelica.Handling.WorkpieceSink`: Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource.
 
-See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 
@@ -5674,9 +5692,9 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 
 ### LightBarrier
 
-`Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID). See WorkpieceSource.
+`Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource.
 
-See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 
@@ -5684,6 +5702,7 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 |---|---|---|---|
 | `Blocked` | Boolean output |  | 1: a workpiece in the beam |
 | `Kind` | Integer output |  | The kind of the workpiece in the beam, 1 or 2 (WorkpieceSource.Share2); 0: none |
+| `Content` | Real output | ml | What the workpiece in the beam holds (a Filler's), in ml; 0: none |
 | `frame_a` | MultiBody frame (a) |  | The beam's middle; the beam along y, z up |
 
 **Parameters**
@@ -5698,12 +5717,15 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 |---|---|---|---|
 | `FlowBlocked` | Real |  | 1 while a workpiece is in the beam (the run sets it) |
 | `FlowKind` | Real |  | The kind of the workpiece in the beam (the run sets it) |
+| `FlowContent` | Real |  | What the workpiece in the beam holds, ml (the run sets it) |
 
 <a id="fabelica-handling-station"></a>
 
 ### Station
 
 `Fabelica.Handling.Station`: Processing station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (clamped: those behind it wait on the running belt, a queue) for its processing time, ProcessTime as Times draws it (fixed, exponential with that mean, uniform within ProcessTime +- Spread), then let go; one it let go is not taken again. Failures: after an operating time drawn exponential with the mean MTBF (0: none) it is down for one drawn with the mean MTTR, its processing paused. Busy while it processes, Down while it is down, Count: how many it finished. A run's statistics give its shares of the time busy, blocked (the workpiece it let go held up by those ahead), starved (nothing to do) and down. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+See example [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 
@@ -5734,13 +5756,47 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 | `FlowDown` | Real |  | 1 while it is down (the run sets it) |
 | `FlowCount` | Real |  | How many it finished (the run sets it) |
 
+<a id="fabelica-handling-filler"></a>
+
+### Filler
+
+`Fabelica.Handling.Filler`: Filling station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (as a Station's: those behind it wait) while the model fills it, Fill ml/s flowing into it (a valve's, a dosing piston's flow, of the model's own process); a rising edge of Release lets it go. Holding while it holds one, Content: what that one holds (ml), Kind: its kind, Count: how many it let go. What is more than the workpiece's Volume spills (the run's statistics say how much). frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Fill` | Real input | ml/s | What flows into the workpiece it holds, ml/s |
+| `Release` | Boolean input |  | 1: lets the workpiece go (its rising edge) |
+| `Holding` | Boolean output |  | 1: it holds a workpiece |
+| `Content` | Real output | ml | What the workpiece it holds holds, ml |
+| `Kind` | Integer output |  | The kind of the workpiece it holds, 1 or 2; 0: none |
+| `Count` | Real output |  | How many it let go |
+| `frame_a` | MultiBody frame (a) |  | The place's middle on the belt's top; x along the belt, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `120` | mm | Its place along the belt (its look) |
+| `Width` | Real | `200` | mm | Its frame across the belt (its look) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowHolding` | Real |  | 1 while it holds one (the run sets it) |
+| `FlowContent` | Real |  | What that one holds, ml (the run sets it) |
+| `FlowKind` | Real |  | Its kind (the run sets it) |
+| `FlowCount` | Real |  | How many it let go (the run sets it) |
+
 <a id="fabelica-handling-cylinder"></a>
 
 ### Cylinder
 
 `Fabelica.Handling.Cylinder`: Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
-See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
 **Connectors**
 

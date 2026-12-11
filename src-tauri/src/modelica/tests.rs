@@ -3027,6 +3027,37 @@ fn a_station_processes_and_a_cylinder_sorts() {
     assert!(trace("station.Down", fid, None).unwrap().unwrap().1.contains(&1.0));
 }
 
+/// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
+/// cylinder standing, ride the belt without tipping; the filler holds each while the model's valve
+/// fills it to its target (kind 2 half), a rising edge of Release lets it go; the barrier tells what
+/// it holds; one held past its Volume spills; a class that is none is said.
+#[test]
+fn bottles_are_filled_by_a_filler() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "BottleFilling").unwrap().1;
+    let run = |text: &str| {
+        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        (id, log, super::flow_stats(id).unwrap())
+    };
+    let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let (id, log, f) = run(text);
+    assert!(log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source, 1 filler")), "{log:?}");
+    assert!(n(&f, "/sinks/bin/taken") >= 8.0 && n(&f, "/fell_off") == 0.0 && n(&f, "/fillers/filler/spilled_ml") < 1e-6 && n(&f, "/fillers/filler/let_go") >= 10.0, "{f}");
+    // (what the check saw: 250 ml, a kind 2's 125)
+    let seen: std::collections::BTreeSet<i64> = trace("Checked", id, None).unwrap().unwrap().1.iter().filter(|x| **x > 0.0).map(|x| x.round() as i64).collect();
+    assert!(seen.iter().all(|x| (*x - 250).abs() <= 1 || (*x - 125).abs() <= 1) && seen.len() >= 2, "{seen:?}");
+    // (each bottle drawn as its class, standing: its middle half its height above the belt, as full as it is)
+    let w = super::workpieces(id, Some(8.0));
+    assert!(!w.is_empty() && w.iter().all(|x| x.5 == 1 && (x.1[2] - 0.375).abs() < 0.01) && w.iter().any(|x| x.6 > 0.5 && x.6 < 1.0), "{w:?}");
+    assert!(super::workpiece_looks(id).first().is_some_and(|c| c.name == "Fabelica.Handling.Bottle" && c.shape == 1 && (c.volume - 250.0).abs() < 1e-9 && c.look.is_some()));
+    // (a valve that does not close, the first bottle held until 12 s, full at about 9 s: what is more
+    // than its 250 ml spills, some 150 ml)
+    let (_, _, sp) = run(&text.replace("filler.Holding and filler.Content < target.y then 50", "filler.Holding then 50").replace("filler.Content >= target.y - 0.5", "filler.Content >= target.y - 0.5 and time > 12"));
+    assert!(n(&sp, "/fillers/filler/spilled_ml") > 100.0, "{sp}");
+    let e = run_to_end_given(&load(&text.replace("Fabelica.Handling.Bottle", "Nope")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
+    assert!(e.contains("source: its Workpiece, Nope: no such class"), "{e}");
+}
+
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
 /// a part's, those bound to them following; a structural one and a name that is none refused.
 #[test]
@@ -8170,9 +8201,10 @@ fn every_part_is_in_an_example() {
     let examples: String = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mo")).map(|p| std::fs::read_to_string(p).unwrap()).collect();
     let parts: Vec<String> = MoLib::for_dir(None, &[]).classes().into_iter().filter(|c| (c.2 == "model" || c.2 == "block") && c.0.starts_with("Fabelica.") && c.0.matches('.').count() >= 2 && !c.0.starts_with("Fabelica.Interfaces.")).map(|c| c.0).collect();
     assert!(parts.len() >= 54 && parts.iter().any(|p| p == "Fabelica.Process.Separators.Column") && parts.iter().any(|p| p == "Fabelica.Automation.Control.PIDController") && !parts.iter().any(|p| p.contains(".Previews.") || p.contains(".Internal.") || p.contains(".Media.")), "{parts:?}");
-    // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a sampled twin
+    // (its declaration: the name and a blank, so Valve is not found in ValveDrive's; a workpiece class
+    // by its name in quotes, a source's `Workpiece = "Fabelica.Handling.Bottle"`; a sampled twin
     // not: its continuous twin is, and the_sampled_blocks_follow_their_continuous_twins drives them)
-    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} "))).collect();
+    let missing: Vec<&String> = parts.iter().filter(|p| !p.contains(".Sampled.") && !examples.contains(&format!("{p} ")) && !examples.contains(&format!("\"{p}\""))).collect();
     assert!(missing.is_empty(), "in no example: {missing:?}");
 }
 

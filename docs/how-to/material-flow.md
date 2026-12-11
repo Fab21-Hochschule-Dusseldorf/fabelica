@@ -10,12 +10,26 @@ All in the library's **Fabelica › Handling**:
 |---|---|---|
 | WorkpieceSource | lets a cube of Size and Mass go every Period s, at random (Arrivals) or at each rising edge of Release; of kind 1 or 2 (Share2) | Count |
 | Conveyor | carries what lies on its belt at Speed while Run | |
-| LightBarrier | sees what is in its beam | Blocked, Kind |
+| LightBarrier | sees what is in its beam | Blocked, Kind, Content |
 | Station | holds the workpiece that reaches its place for ProcessTime (Times), lets it go; fails (MTBF, MTTR) | Busy, Down, Count |
+| Filler | holds the workpiece that reaches its place while the model fills it (Fill, ml/s), lets it go at a rising edge of Release | Holding, Content, Kind, Count |
 | Cylinder | its rod's end, with a pusher plate (Plate), pushes what is in its way; runs out while Extend | IsExtended, IsRetracted |
 | WorkpieceSink | takes away what comes into its box, as a bin | Count |
 
-A diagram has a material flow where it places a WorkpieceSource. Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
+A diagram has a material flow where it places a WorkpieceSource.
+
+## Workpieces of a class
+
+A source lets cubes go of its own Size and Mass, or workpieces of a class its `Workpiece` names: `Workpiece = "Fabelica.Handling.Bottle"`, or a class of the diagram's folder. The class is not placed; its parameters say what the physics takes:
+
+| Parameter | What it is |
+|---|---|
+| `Shape` | `WorkpieceShape.Cylinder` (standing) or `WorkpieceShape.Box`; without it, a cylinder where it has a `Diameter` |
+| `Diameter`, `Height` (a cylinder) or `Length`, `Width`, `Height` (a box) | its size in mm |
+| `Mass` | its mass in kg (empty) |
+| `Volume` | what it holds in ml (a Filler fills it up to that, the rest spills) |
+
+Its look is its `shape3d`, an OpenSCAD file whose origin is the workpiece's bottom's middle, z up, of the parts `glass` (drawn as its `opacity` says) and `content` (drawn as full as the workpiece is). Copy `Fabelica.Handling.Bottle` and its `Bottle.scad` into the diagram's folder to make one of your own: the values written in the class are what the run takes (numbers, not expressions). Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
 
 ## Place the parts
 

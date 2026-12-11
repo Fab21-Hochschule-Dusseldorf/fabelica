@@ -104,6 +104,7 @@ Handling parts in a station, watched in the 3D view.
 - [**An indexing station: a rotary table on a linear axis**](stations-in-3d.md#indexingstation) (`IndexingStation`): a servo axis carries a rotary table out and back, the table turns between, run by a step chain.
 - [**A workpiece line: source, belt, light barrier, bin**](stations-in-3d.md#workpieceline) (`WorkpieceLine`): material flow, workpieces as rigid bodies (Rapier) carried by a belt past a light barrier into a bin.
 - [**A sorting line: a station, two kinds, a pusher**](stations-in-3d.md#sortingline) (`SortingLine`): material flow with a processing station (its queue, its utilization), workpieces of two kinds at random, and a cylinder that pushes one kind off the belt.
+- [**Bottles filled on a belt: a workpiece class and a filler**](stations-in-3d.md#bottlefilling) (`BottleFilling`): material flow with bottles, a class of workpieces with its own look, filled by a filler while the model's valve runs, half of them half full.
 
 ## Process equipment assemblies
 

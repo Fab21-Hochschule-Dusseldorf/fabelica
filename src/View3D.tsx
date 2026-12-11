@@ -756,19 +756,108 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     const cubes = new Map<number, THREE.Mesh>(), cubeLook = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }), cubeLook2 = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 });
     made.push(cubeLook, cubeLook2);
     let cubesWere = "";
-    const workpieces = (all: [number, number[], number[], number, number][]) => {
+    // (a workpiece of a class, a bottle: its look's parts (its glass, its content), made once for the
+    // run, drawn at its bottom's middle, its content as full as it is; until they are made, or
+    // where it has no look, a box or cylinder of its size)
+    type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.Material };
+    type WpLook = { size: number[]; shape: number; parts: WpPart[] };
+    type WpClass = { shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
+    const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
+    made.push(plain);
+    let looksOf: number | null = null, lastWps: Wp[] = [];
+    const loadLooks = (run: number) => {
+      if (looksOf === run) return;
+      looksOf = run;
+      void invoke<WpClass[]>("mo_workpiece_looks", { run }).then((cs) => {
+        if (!on) return;
+        cs.forEach((c, k) => {
+          const look: WpLook = { size: c.size, shape: c.shape, parts: [] };
+          classes.set(k + 1, look);
+          if (!c.look || c.look.error) return;
+          const val = new Map(c.values), defines = scadDefines(c.look.scad, (n) => val.get(n), c.look.units ?? []), scad = c.look.scad;
+          for (const p of c.look.parts) {
+            const op = Number(p.opacity), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, ...(op > 0 && op < 1 ? { transparent: true, opacity: op, depthWrite: false } : {}) });
+            made.push(mat);
+            const part: WpPart = { name: p.name, mat };
+            look.parts.push(part);
+            void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`]).then((r) => {
+              if (!on || !r.off) return;
+              const { pos, col } = parseOff(r.off), g = new THREE.BufferGeometry();
+              g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+              if (col) {
+                const c = new THREE.Color();
+                for (let i = 0; i < col.length; i += 3) col.set(c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(), i);
+                g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+              }
+              g.computeVertexNormals();
+              // (OpenSCAD's mm to m)
+              g.scale(0.001, 0.001, 0.001);
+              made.push(g);
+              part.g = g;
+              cubesWere = "";
+              workpieces(lastWps);
+            });
+          }
+        });
+        cubesWere = "";
+        workpieces(lastWps);
+      }, () => {});
+    };
+    const groupOf = (id: number, cls: number) => {
+      let grp = groups.get(id);
+      if (!grp) {
+        grp = new THREE.Group();
+        grp.matrixAutoUpdate = false;
+        scene.add(grp);
+        groups.set(id, grp);
+      }
+      const look = classes.get(cls), ready = look?.parts.filter((p) => p.g) ?? [];
+      // (its look's parts as they come; a box or cylinder of its size until then)
+      const want = ready.length ? ready.map((p) => p.name) : ["plain"];
+      if (grp.children.map((c) => c.name).join() !== want.join()) {
+        grp.clear();
+        if (ready.length) for (const p of ready) {
+          const m = new THREE.Mesh(p.g, p.mat);
+          m.name = p.name;
+          m.matrixAutoUpdate = false;
+          grp.add(m);
+        } else if (look) {
+          const [l, w, h] = look.size, g = look.shape === 1 ? new THREE.CylinderGeometry(l / 2, l / 2, h, 24).rotateX(Math.PI / 2).translate(0, 0, h / 2) : new THREE.BoxGeometry(l, w, h).translate(0, 0, h / 2);
+          made.push(g);
+          const m = new THREE.Mesh(g, plain);
+          m.name = "plain";
+          m.matrixAutoUpdate = false;
+          grp.add(m);
+        }
+      }
+      return grp;
+    };
+    type Wp = [number, number[], number[], number, number, number, number];
+    const workpieces = (all: Wp[]) => {
+      lastWps = all;
       const now = JSON.stringify(all);
       if (now === cubesWere) return;
       cubesWere = now;
       const here = new Set<number>();
-      for (const [id, p, q, size, kind] of all) {
+      for (const [id, p, q, size, kind, cls, full] of all) {
+        here.add(id);
+        const at = new THREE.Vector3(p[0], p[1], p[2]), turn = new THREE.Quaternion(q[1], q[2], q[3], q[0]);
+        if (cls > 0) {
+          const grp = groupOf(id, cls), h = classes.get(cls)?.size[2] ?? 0;
+          // (its bottom's middle: its middle less half its height along its own z)
+          grp.matrix.compose(at, turn, new THREE.Vector3(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -h / 2));
+          grp.matrixWorldNeedsUpdate = true;
+          for (const c of grp.children) c.matrix.makeScale(1, 1, c.name === "content" ? Math.max(full, 1e-4) : 1), (c.visible = c.name !== "content" || full > 0);
+          grp.visible = true;
+          continue;
+        }
         let m = cubes.get(id);
         if (!m) cubes.set(id, (m = mesh(unit, kind === 2 ? cubeLook2 : cubeLook)));
-        m.matrix.compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion(q[1], q[2], q[3], q[0]), new THREE.Vector3(size, size, size));
+        m.matrix.compose(at, turn, new THREE.Vector3(size, size, size));
         m.visible = true;
-        here.add(id);
       }
       for (const [id, m] of cubes) if (!here.has(id)) m.visible = false;
+      for (const [id, g] of groups) if (!here.has(id)) g.visible = false;
       dirty = true;
     };
     // (`at`: a time of its own, an export's, not the cursor's, which a playback moves meanwhile)
@@ -778,9 +867,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
       askedAt = tick.current;
       askedWhen = when;
-      return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<[number, number[], number[], number, number][]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [])]).then(([v, wps]) => {
+      return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<Wp[]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [] as Wp[])]).then(([v, wps]) => {
         asking = false;
         if (!on) return;
+        if (!preview && id != null && wps.some((w) => w[5] > 0)) loadLooks(id);
         workpieces(preview ? [] : wps);
         // (a look kept from before whose run is let go now: none kept, not an empty view under its note)
         if (v.length && v.every((x) => x == null) && stale.current && preview && preview === lastLook.current) return void setDocLook((d) => (d.p === preview ? { err: d.err } : d));
