@@ -2826,6 +2826,60 @@ fn euler_steps_by_its_fixed_step() {
     assert_eq!(solver_of(&m("implicit-euler", 0.03, "")), "implicit-euler");
 }
 
+/// A command line's times and inputs between the steps (fabelica#31): `--set` is an equation of
+/// the model's (its switch an event, a tick sees it whatever the Interval; functions of time), an
+/// inherited input set by the run; the times asked are steps of the run's own.
+#[test]
+fn a_command_line_s_times_and_inputs_hold_between_steps() {
+    use super::run::{Given, at_time, expr_to_modelica, given_in_text};
+    assert_eq!(at_time("0.5*sin(time) + max(time, 2)", 1.0), Ok(0.5 * 1f64.sin() + 2.0));
+    assert!(at_time("sin(time, 1)", 0.0).is_err());
+    assert_eq!(expr_to_modelica("10*(time > 2.05)", false).unwrap(), "10 * (if (time > 2.05) then 1 else 0)");
+    assert_eq!(expr_to_modelica("time > 1 and time < 2", true).unwrap(), "time > 1 and time < 2");
+    assert_eq!(expr_to_modelica("1", true).unwrap(), "(1 <> 0)");
+    assert!(expr_to_modelica("x + 1", false).is_err());
+    assert_eq!(super::run::switch_times("10*(time > 2.05) + (1 <= time) * (time >= 3)"), [2.05, 1.0, 3.0]);
+    // (a declaration as a connector and as `input`, the equations before the class's annotation,
+    // not before a connect's)
+    let text = "model M\n  Fabelica.Interfaces.RealInput W annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));\n  input Boolean b;\n  Real y;\nequation\n  y = if b then W else 0;\n  annotation(experiment(StopTime = 1));\nend M;\n";
+    let (out, written) = given_in_text(text, "M", &[("W".into(), "2*time".into()), ("b".into(), "time > 0.5".into()), ("nope".into(), "1".into())]).unwrap();
+    assert_eq!(written, ["W", "b"]);
+    assert!(out.contains("Modelica.Blocks.Interfaces.RealOutput W annotation") && out.contains("  Boolean b;") && out.contains("  W = 2 * time;\n  b = time > 0.5;\n  annotation(experiment"), "{out}");
+    let conn = "model N\n  Fabelica.Interfaces.RealInput W;\n  Fabelica.Interfaces.RealOutput Y;\nequation\n  connect(W, Y) annotation(Line(points = {{0, 0}, {1, 1}}));\nend N;\n";
+    let (out, _) = given_in_text(conn, "N", &[("W".into(), "1".into())]).unwrap();
+    assert!(out.contains("annotation(Line(points = {{0, 0}, {1, 1}}));\nequation\n") && out.ends_with("  W = 1;\n  end N;\n"), "{out}");
+    // (a sampled PI: the set point's step at 2.05 s seen first at the tick of 2.1 s, whatever the Interval)
+    let pi = |iv: f64| format!("block P\n  Fabelica.Interfaces.RealInput W;\n  Fabelica.Interfaces.RealOutput U;\n  discrete Real I(start = 0, fixed = true);\n  discrete Real e(start = 0, fixed = true);\nequation\n  when sample(0, 0.1) then\n    e = W;\n    I = pre(I) + 0.005*e;\n  end when;\n  U = 0.1*e + I;\n  annotation(experiment(StopTime = 3, Interval = {iv}));\nend P;\n");
+    let given = |times: Vec<f64>| Given { inputs: vec![("W".into(), "10*(time > 2.05)".into())], times, ..Default::default() };
+    let at = |src: String, g: Given, t: f64| {
+        let (id, _, _, stopped) = run_to_end_given(&load(&src), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        let (x, y) = trace("U", id, None).unwrap().unwrap();
+        let k = x.iter().position(|s| (s - t).abs() < 1e-9).unwrap_or_else(|| panic!("no sample at {t}: {x:?}"));
+        y[k]
+    };
+    for iv in [0.01, 0.1, 0.2] {
+        assert!((at(pi(iv), given(vec![]), 2.2) - 1.1).abs() < 1e-9, "Interval {iv}");
+    }
+    // (a time asked between the steps: a step of its own, the solver's value there)
+    let tank = |iv: f64| format!("model T\n  Real h(start = 1, fixed = true);\n  Fabelica.Interfaces.RealOutput H;\nequation\n  der(h) = -0.5*h;\n  H = h;\n  annotation(experiment(StopTime = 5, Interval = {iv}));\nend T;\n");
+    let h = |src: String, times: Vec<f64>, t: f64| {
+        let (id, _, _, _) = run_to_end_given(&load(&src), None, &[], &Given { times, ..Default::default() }).unwrap();
+        let (x, y) = trace("H", id, None).unwrap().unwrap();
+        y[x.iter().position(|s| (s - t).abs() < 1e-9).unwrap()]
+    };
+    assert!((h(tank(1.0), vec![2.4], 2.4) - (-1.2f64).exp()).abs() < 1e-5);
+    // (an inherited input: set by the run, a function of time)
+    let dir = std::env::temp_dir().join(format!("fabelica-inherited-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Base.mo"), "partial model Base\n  Fabelica.Interfaces.RealInput Q;\n  Real h(start = 0, fixed = true);\nequation\n  der(h) = Q;\nend Base;\n").unwrap();
+    let child = "model Child\n  extends Base;\n  annotation(experiment(StopTime = 1, Interval = 0.001));\nend Child;\n";
+    let (id, _, _, stopped) = run_to_end_given(&load(child), Some(&dir), &[], &Given { inputs: vec![("Q".into(), "2".into())], ..Default::default() }).unwrap_or_else(|e| panic!("{e}"));
+    let y = *trace("h", id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(stopped.is_none() && (y - 2.0).abs() < 1e-6, "{y}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
 /// a part's, those bound to them following; a structural one and a name that is none refused.
 #[test]

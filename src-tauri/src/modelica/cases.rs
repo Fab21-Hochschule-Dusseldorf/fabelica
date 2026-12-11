@@ -93,7 +93,7 @@ fn case(c: &Value, dir: &std::path::Path, libs: &[std::path::PathBuf], open: Opt
         }
     }
     let Some(expect) = expect else { return Ok((checks, None)) };
-    let given = Given { inputs, params, limit: Some(limit) };
+    let given = Given { inputs, params, limit: Some(limit), ..Default::default() };
     let (id, _, _, stopped) = run_to_end_given(&load(&src), path.parent(), libs, &given)?;
     for e in expect {
         let expr = e.get("expr").and_then(Value::as_str).ok_or("an expect without \"expr\"")?;

@@ -346,6 +346,13 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     phase("read");
     let p = prepare(items, dir, libs, true)?;
     let ((all, model), source) = (p.compiled(), p.source());
+    // (a command line's inputs as equations of the model's, where its text declares them, fabelica#31)
+    let mut given = given.clone();
+    let (all, written) = if given.inputs.is_empty() || p.library { (all, vec![]) } else { given_in_text(&all, &model, &given.inputs)? };
+    given.written = written.clone();
+    // (one the run sets, an inherited input: where it switches, `time > 2.05`, a step of its own)
+    let switches: Vec<f64> = given.inputs.iter().filter(|(n, _)| !written.contains(n)).flat_map(|(_, e)| switch_times(e)).collect();
+    given.times.extend(switches);
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
@@ -415,8 +422,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (a command line's inputs, `--set NAME=EXPR`: each an input of the diagram's, worked out from
     // its expression of time at the start and at each step's; a placed connector at its boundary, or
     // one its text declares without a placement, `Fabelica.Interfaces.RealInput W;`, fabelica#29)
-    // (as the diagram is written: not the run's own inputs, a forced signal's)
-    let declared = text_inputs(&write(items).unwrap_or_default());
+    // (as the diagram is written: not the run's own inputs, a forced signal's; its bases' too, an
+    // `extends` of a class with inputs, fabelica#31)
+    let text = write(items).unwrap_or_default();
+    let mut declared = text_inputs(&text);
+    declared.extend(inherited_inputs(&text, dir, libs).into_iter().filter(|n| !declared.contains(n)).collect::<Vec<_>>());
     for (n, e) in &given.inputs {
         if !sigs.iter().any(|s| s.0.input && s.0.name == *n) && !declared.contains(n) {
             let mut names: Vec<&str> = sigs.iter().filter(|s| s.0.input).map(|s| s.0.name.as_str()).collect();
@@ -515,8 +525,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let live = me;
         let t0 = from.as_ref().map_or(t_start, |f| f.t);
         let was = |n: &str| from.as_ref().and_then(|f| f.values.iter().find(|v| v.0 == n)).map(|v| v.1);
-        let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
-        for (n, e) in &given.inputs {
+        let mut inputs: Vec<(String, f64)> = sigs.iter().filter(|s| s.0.input && !given.written.contains(&s.0.name)).map(|s| (s.0.name.clone(), was(&s.0.name).unwrap_or(s.1))).collect();
+        for (n, e) in given.inputs.iter().filter(|(n, _)| !given.written.contains(n)) {
             let v = at_time(e, t0).unwrap_or(0.0);
             match inputs.iter_mut().find(|i| i.0 == *n) {
                 Some(i) => i.1 = v,
@@ -542,7 +552,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // compiled without; an error of the model's own is said as that compile says it)
         // ponytail: any error tried again without them (rumoca's says nothing of `shape3d__` there):
         // a broken model of looks compiles twice; a refused text remembered if that is slow
-        let plain = compiled.as_ref().err().and(plain).and_then(|(items, dir)| prepare_with(&items, dir.as_deref(), &libs, true, &LinPlan { plain: true, ..Default::default() }).ok()).map(|p| (p.compiled(), p.source()));
+        let plain = compiled.as_ref().err().and(plain).and_then(|(items, dir)| prepare_with(&items, dir.as_deref(), &libs, true, &LinPlan { plain: true, ..Default::default() }).ok()).map(|p| {
+            let (all, model) = p.compiled();
+            let all = if written.is_empty() { all } else { given_in_text(&all, &model, &given.inputs).map_or(all.clone(), |w| w.0) };
+            ((all, model), p.source())
+        });
         if let (Err(e), Some(((all, model), source))) = (&compiled, &plain) {
             let why = said(&format!("{e:#}")).lines().next().unwrap_or_default().to_string();
             compiled = compile_kept(&roots, libs.iter().chain(&root), own.as_deref(), model, all, source, false);
@@ -759,6 +773,17 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let steps = ((stop - t0) / dt - 1e-9).ceil().max(0.0);
         // (the solver's counts, this thread's: from here, the run's own)
         rumoca_sim::reset_step_counts();
+        // (a command line's own times, --at, --every: steps of their own between the Interval's,
+        // so that its values there are the solver's, fabelica#31; not with SPICE or MCU blocks,
+        // which step by the Interval)
+        let mut extra: Vec<f64> = given.times.iter().copied().filter(|x| *x > t0 && *x < stop).collect();
+        extra.sort_by(f64::total_cmp);
+        extra.dedup();
+        if !extra.is_empty() && (cosim.is_some() || !chips.is_empty()) {
+            said.push(format!("the times asked between the steps: a diagram with SPICE or MCU blocks steps by its Interval ({} s), its values there the next step's", num(dt)));
+            extra.clear();
+        }
+        let mut ei = 0usize;
         while !live.stop.load(Ordering::SeqCst) && !live.abandoned.load(Ordering::SeqCst) && (endless || (k as f64) < steps) {
             if live.paused.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -776,7 +801,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
             let mut set: Vec<(String, f64)> = std::mem::take(&mut *live.pending.lock().unwrap_or_else(|e| e.into_inner()));
             // (a command line's inputs at this step's start, where they changed)
-            set.extend(given.inputs.iter().filter_map(|(n, e)| at_time(e, s.time()).ok().filter(|v| inputs.iter().any(|i| i.0 == *n && i.1 != *v)).map(|v| (n.clone(), v))));
+            set.extend(given.inputs.iter().filter(|(n, _)| !given.written.contains(n)).filter_map(|(n, e)| at_time(e, s.time() + 1e-9 * s.time().abs().max(1.0)).ok().filter(|v| inputs.iter().any(|i| i.0 == *n && i.1 != *v)).map(|v| (n.clone(), v))));
             for (n, v) in set {
                 if let Some(i) = inputs.iter_mut().find(|i| i.0 == n) {
                     i.1 = v;
@@ -785,8 +810,18 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                 }
             }
-            k += 1;
-            let to = if endless { t0 + k as f64 * dt } else { (t0 + k as f64 * dt).min(stop) };
+            let grid = if endless { t0 + (k + 1) as f64 * dt } else { (t0 + (k + 1) as f64 * dt).min(stop) };
+            let near = |x: f64| 1e-9 * x.abs().max(1.0);
+            while extra.get(ei).is_some_and(|x| *x <= s.time() + near(s.time())) {
+                ei += 1;
+            }
+            let to = match extra.get(ei) {
+                Some(&x) if x < grid - near(grid) => x,
+                _ => {
+                    k += 1;
+                    grid
+                }
+            };
             if endless {
                 s.ensure_end_time(to + dt);
             }
@@ -1255,6 +1290,11 @@ pub struct Given {
     /// the run stopped after this many seconds of its own (a test's case, `--mo-test`), with
     /// what it has so far; its compile not counted
     pub limit: Option<f64>,
+    /// times the run stops at besides its steps (a command line's `--at`, `--every`, fabelica#31):
+    /// its values there its solver's, not the step's before
+    pub times: Vec<f64>,
+    /// (the inputs written into the model as equations of time, [given_in_text]: not set by the run)
+    pub written: Vec<String>,
 }
 
 /// [`run_to_end_said`] with what a command line gives ([`Given`]).
@@ -1409,6 +1449,28 @@ impl Calc<'_> {
                     self.i += 1;
                     Ok(Val::Num(if self.tx(self.i - 1) == "true" { 1.0 } else { 0.0 }))
                 }
+                // (a function of Modelica's, fabelica#31: `0.001*sin(time)`)
+                Some(Kind::Ident) if self.tx(self.i + 1) == "(" && FUNCTIONS.iter().any(|f| f.0 == self.tx(self.i)) => {
+                    let (name, args) = (self.tx(self.i).to_string(), FUNCTIONS.iter().find(|f| f.0 == self.tx(self.i)).map_or(1, |f| f.1));
+                    self.i += 2;
+                    let mut vals = vec![self.logic()?];
+                    while self.tx(self.i) == "," {
+                        self.i += 1;
+                        vals.push(self.logic()?);
+                    }
+                    if self.tx(self.i) != ")" {
+                        return Err(format!("{name}: a ) is missing"));
+                    }
+                    self.i += 1;
+                    if vals.len() != args {
+                        return Err(format!("{name} takes {args} argument{}", if args == 1 { "" } else { "s" }));
+                    }
+                    let b = vals.pop().unwrap_or(Val::Num(0.0));
+                    Ok(match vals.pop() {
+                        Some(a) => Self::both(a, b, |x, y| function2(&name, x, y)),
+                        None => Self::both(b, Val::Num(0.0), |x, _| function1(&name, x)),
+                    })
+                }
                 Some(Kind::Ident) => {
                     let from = self.i;
                     self.i += 1;
@@ -1443,6 +1505,306 @@ impl Calc<'_> {
             },
         }
     }
+}
+
+/// The functions an expression may call (a command line's, a plot's), with their arguments' count:
+/// Modelica's names, so that a `--set` written into the model means the same (fabelica#31).
+const FUNCTIONS: &[(&str, usize)] = &[
+    ("sin", 1), ("cos", 1), ("tan", 1), ("asin", 1), ("acos", 1), ("atan", 1), ("sinh", 1), ("cosh", 1), ("tanh", 1),
+    ("exp", 1), ("log", 1), ("log10", 1), ("sqrt", 1), ("abs", 1), ("sign", 1), ("floor", 1), ("ceil", 1),
+    ("atan2", 2), ("min", 2), ("max", 2), ("mod", 2), ("rem", 2),
+];
+
+fn function1(name: &str, x: f64) -> f64 {
+    match name {
+        "sin" => x.sin(),
+        "cos" => x.cos(),
+        "tan" => x.tan(),
+        "asin" => x.asin(),
+        "acos" => x.acos(),
+        "atan" => x.atan(),
+        "sinh" => x.sinh(),
+        "cosh" => x.cosh(),
+        "tanh" => x.tanh(),
+        "exp" => x.exp(),
+        "log" => x.ln(),
+        "log10" => x.log10(),
+        "sqrt" => x.sqrt(),
+        "abs" => x.abs(),
+        "sign" => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 },
+        "floor" => x.floor(),
+        "ceil" => x.ceil(),
+        _ => f64::NAN,
+    }
+}
+
+fn function2(name: &str, x: f64, y: f64) -> f64 {
+    match name {
+        "atan2" => x.atan2(y),
+        "min" => x.min(y),
+        "max" => x.max(y),
+        // (Modelica's: mod(x, y) = x - floor(x/y)*y, rem(x, y) = x - div(x, y)*y)
+        "mod" => x - (x / y).floor() * y,
+        "rem" => x - (x / y).trunc() * y,
+        _ => f64::NAN,
+    }
+}
+
+/// A command line's expression (`--set NAME=EXPR`, the grammar [Calc] reads) as Modelica text of
+/// time, Real, or Boolean where `boolean` (fabelica#31: an input's equation in the model, its
+/// switches rumoca's events). A comparison in arithmetic becomes `(if … then 1 else 0)`, a number
+/// in a condition `x <> 0`, as Calc counts them.
+pub(super) fn expr_to_modelica(e: &str, boolean: bool) -> Result<String, String> {
+    struct Mo<'a> {
+        src: &'a str,
+        t: Vec<Tok>,
+        i: usize,
+    }
+    // (text, whether it is a Boolean)
+    type M = (String, bool);
+    fn real(m: M) -> String {
+        if m.1 { format!("(if {} then 1 else 0)", m.0) } else { m.0 }
+    }
+    fn cond(m: M) -> String {
+        if m.1 { m.0 } else { format!("({} <> 0)", m.0) }
+    }
+    impl Mo<'_> {
+        fn tx(&self, k: usize) -> &str {
+            self.t.get(k).map_or("", |t| &self.src[t.s..t.e])
+        }
+        fn logic(&mut self) -> Result<M, String> {
+            let mut v = self.conj()?;
+            while self.tx(self.i) == "or" {
+                self.i += 1;
+                let r = self.conj()?;
+                v = (format!("{} or {}", cond(v), cond(r)), true);
+            }
+            Ok(v)
+        }
+        fn conj(&mut self) -> Result<M, String> {
+            let mut v = self.neg()?;
+            while self.tx(self.i) == "and" {
+                self.i += 1;
+                let r = self.neg()?;
+                v = (format!("{} and {}", cond(v), cond(r)), true);
+            }
+            Ok(v)
+        }
+        fn neg(&mut self) -> Result<M, String> {
+            if self.tx(self.i) != "not" {
+                return self.compare();
+            }
+            self.i += 1;
+            let v = self.neg()?;
+            Ok((format!("not {}", cond(v)), true))
+        }
+        fn compare(&mut self) -> Result<M, String> {
+            let v = self.sum()?;
+            let two = self.t.get(self.i + 1).is_some_and(|n| self.t.get(self.i).is_some_and(|t| t.e == n.s));
+            let op = if two { format!("{}{}", self.tx(self.i), self.tx(self.i + 1)) } else { String::new() };
+            let (op, n) = match (op.as_str(), self.tx(self.i)) {
+                (o @ ("<=" | ">=" | "==" | "<>"), _) => (o.to_string(), 2),
+                (_, o @ ("<" | ">")) => (o.to_string(), 1),
+                _ => return Ok(v),
+            };
+            self.i += n;
+            let r = self.sum()?;
+            Ok((format!("{} {op} {}", real(v), real(r)), true))
+        }
+        fn sum(&mut self) -> Result<M, String> {
+            let mut v = self.product()?;
+            while matches!(self.tx(self.i), "+" | "-") {
+                let op = self.tx(self.i).to_string();
+                self.i += 1;
+                let r = self.product()?;
+                v = (format!("{} {op} {}", real(v), real(r)), false);
+            }
+            Ok(v)
+        }
+        fn product(&mut self) -> Result<M, String> {
+            let mut v = self.unary()?;
+            while matches!(self.tx(self.i), "*" | "/") {
+                let op = self.tx(self.i).to_string();
+                self.i += 1;
+                let r = self.unary()?;
+                v = (format!("{} {op} {}", real(v), real(r)), false);
+            }
+            Ok(v)
+        }
+        fn unary(&mut self) -> Result<M, String> {
+            let w = self.tx(self.i).to_string();
+            match w.as_str() {
+                "-" => {
+                    self.i += 1;
+                    let v = self.unary()?;
+                    Ok((format!("-{}", real(v)), false))
+                }
+                "+" => {
+                    self.i += 1;
+                    self.unary()
+                }
+                "(" => {
+                    self.i += 1;
+                    let v = self.logic()?;
+                    if self.tx(self.i) != ")" {
+                        return Err("a ) is missing".into());
+                    }
+                    self.i += 1;
+                    Ok((format!("({})", v.0), v.1))
+                }
+                w => match self.t.get(self.i).map(|t| t.k) {
+                    Some(Kind::Num) => {
+                        self.i += 1;
+                        Ok((w.to_string(), false))
+                    }
+                    Some(Kind::Ident) if matches!(w, "true" | "false") => {
+                        self.i += 1;
+                        Ok((w.to_string(), true))
+                    }
+                    Some(Kind::Ident) if w == "time" => {
+                        self.i += 1;
+                        Ok(("time".into(), false))
+                    }
+                    Some(Kind::Ident) if self.tx(self.i + 1) == "(" && FUNCTIONS.iter().any(|f| f.0 == w) => {
+                        let name = w.to_string();
+                        self.i += 2;
+                        let mut args = vec![real(self.logic()?)];
+                        while self.tx(self.i) == "," {
+                            self.i += 1;
+                            args.push(real(self.logic()?));
+                        }
+                        if self.tx(self.i) != ")" {
+                            return Err(format!("{name}: a ) is missing"));
+                        }
+                        self.i += 1;
+                        Ok((format!("{name}({})", args.join(", ")), false))
+                    }
+                    _ => Err(format!("{}: only time, numbers and functions of them", if w.is_empty() { "the end" } else { w })),
+                },
+            }
+        }
+    }
+    let mut m = Mo { src: e, t: lex(e), i: 0 };
+    let v = m.logic()?;
+    if m.i < m.t.len() {
+        return Err(format!("{}: not expected here", m.tx(m.i)));
+    }
+    Ok(if boolean { cond(v) } else { real(v) })
+}
+
+/// A command line's inputs (`--set NAME=EXPR`) as equations of the model's own (fabelica#31): in
+/// the class `model` of the run's text `all`, each one's declaration `…RealInput NAME` (Boolean,
+/// Integer) becomes the output connector of its kind, `input TYPE NAME` loses its `input`, and
+/// `NAME = EXPR;` goes into an equation section before the class's annotation. So the expression
+/// holds at every time, its switches rumoca's events, and a function of time is the model's own.
+/// The names written so; one its text does not declare (an inherited input) stays an input the
+/// run sets. Err: an expression that is no Modelica.
+pub(super) fn given_in_text(all: &str, model: &str, given: &[(String, String)]) -> Result<(String, Vec<String>), String> {
+    let short = model.rsplit('.').next().unwrap_or(model);
+    let t = lex(all);
+    let tx = |k: usize| t.get(k).map_or("", |x| &all[x.s..x.e]);
+    let Some(start) = (0..t.len()).find(|&k| matches!(tx(k), "model" | "block" | "class") && tx(k + 1) == short && tx(k + 2) != "=") else { return Ok((all.to_string(), vec![])) };
+    // (the class's own level: its declarations, its annotation, its end)
+    let (mut depth, mut paren, mut k) = (1i32, 0i32, start + 2);
+    let (mut decls, mut annotation, mut end) = (vec![], None, None);
+    while k < t.len() {
+        match tx(k) {
+            "(" | "{" | "[" => paren += 1,
+            ")" | "}" | "]" => paren -= 1,
+            "model" | "block" | "class" | "package" | "function" | "record" | "connector" | "type" if paren == 0 && tx(k + 1) != "=" && tx(k - 1) != "end" => depth += 1,
+            "end" if paren == 0 && tx(k + 2) == ";" && !matches!(tx(k + 1), "if" | "for" | "when" | "while") => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(k);
+                    break;
+                }
+            }
+            "annotation" if depth == 1 && paren == 0 => annotation = Some(k),
+            _ => {}
+        }
+        if depth == 1 && paren == 0 && t[k].k == Kind::Ident {
+            decls.push(k);
+        }
+        k += 1;
+    }
+    let Some(end) = end else { return Ok((all.to_string(), vec![])) };
+    // (the class's annotation: the last one at its level, right before its end)
+    // (an element of its own: after a `;` or a section's word, not a part's or a connect's)
+    let annotation = annotation.filter(|&a| (tx(a - 1) == ";" || matches!(tx(a - 1), "equation" | "algorithm" | "public" | "protected")) && (a..end).rev().find(|&j| tx(j) == ";").is_some_and(|j| j + 1 == end));
+    let mut edits: Vec<(usize, usize, String)> = vec![];
+    let (mut written, mut equations) = (vec![], String::new());
+    for (n, e) in given {
+        // (`…Input NAME` or `input TYPE NAME`, at the class's level)
+        let found = decls.iter().find_map(|&j| {
+            let w = tx(j);
+            let last = w.rsplit('.').next().unwrap_or(w);
+            match last {
+                "RealInput" | "BooleanInput" | "IntegerInput" if tx(j + 1) == n => Some((j, last.trim_end_matches("Input").to_string(), true)),
+                "input" if tx(j + 2) == n => Some((j, tx(j + 1).to_string(), false)),
+                _ => None,
+            }
+        });
+        let Some((j, kind, connector)) = found else { continue };
+        let expr = expr_to_modelica(e, kind == "Boolean").map_err(|x| format!("--set {n}={e}: {x}"))?;
+        let expr = if kind == "Integer" { format!("integer(floor({expr} + 0.5))") } else { expr };
+        if connector {
+            // (the whole dotted name, `Fabelica.Interfaces.RealInput`: the lexer's tokens apart)
+            let mut first = j;
+            while first >= 2 && tx(first - 1) == "." && t[first - 2].k == Kind::Ident {
+                first -= 2;
+            }
+            edits.push((t[first].s, t[j].e, format!("Modelica.Blocks.Interfaces.{kind}Output")));
+        } else {
+            edits.push((t[j].s, t[j + 1].s, String::new()));
+        }
+        equations.push_str(&format!("  {n} = {expr};\n"));
+        written.push(n.clone());
+    }
+    if written.is_empty() {
+        return Ok((all.to_string(), written));
+    }
+    let at = t[annotation.unwrap_or(end)].s;
+    edits.push((at, at, format!("equation\n  // (a command line's inputs, --set)\n{equations}  ")));
+    let mut out = all.to_string();
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    for (a, b, text) in edits {
+        out.replace_range(a..b, &text);
+    }
+    Ok((out, written))
+}
+
+/// Where an expression of time switches: the numbers it compares `time` with (`time > 2.05`,
+/// `1 <= time`), for the steps of a run that sets an input by it.
+pub(super) fn switch_times(e: &str) -> Vec<f64> {
+    let t = lex(e);
+    let tx = |k: usize| t.get(k).map_or("", |x| &e[x.s..x.e]);
+    let cmp = |k: usize| matches!(tx(k), "<" | ">" | "=");
+    let mut out = vec![];
+    for k in 0..t.len() {
+        if tx(k) != "time" {
+            continue;
+        }
+        // (`time > c`, `time >= c`; `c < time`, `c <= time`)
+        let after = (k + 1..k + 4).find(|&j| !cmp(j)).filter(|&j| j > k + 1);
+        let before = (k.saturating_sub(3)..k).rev().find(|&j| !cmp(j)).filter(|&j| j + 1 < k);
+        for j in after.into_iter().chain(before) {
+            if let Some(v) = t.get(j).filter(|x| x.k == Kind::Num).and_then(|_| tx(j).parse::<f64>().ok()) {
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
+/// The inputs a model's text has from the classes it extends (fabelica#31): a component of a base
+/// class that is an input (`input Real u`, a `…Input` connector).
+fn inherited_inputs(text: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<String> {
+    let Some(name) = model_name(text) else { return vec![] };
+    let scope = scope_of(text);
+    let mut lib = MoLib::for_dir(dir, libs);
+    lib.defs.extend(MoLib::new(&[("(the diagram)".to_string(), text.to_string())]).defs);
+    let within = scope.rsplit_once('.').map_or("", |w| w.0);
+    lib.members(within, &name).into_iter().filter(|m| m.3 == "input" || m.1.rsplit('.').next().is_some_and(|t| t.ends_with("Input"))).map(|m| m.0).collect()
 }
 
 /// The inputs a model's text declares at its top level, placed or not (`Fabelica.Interfaces.RealInput

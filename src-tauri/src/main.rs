@@ -3098,6 +3098,18 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             }
             return Ok(out);
         }
+        // (the times asked, steps of the run's own, fabelica#31: a value there the solver's, not
+        // the next step's; one outside the run said, not its end's value)
+        let (start, stop, _) = modelica::experiment3(&text);
+        if let Some(bad) = at.iter().find(|t| **t < start - 1e-9 || **t > stop + 1e-9) {
+            return Err(format!("--at {bad}: outside the run, which goes from {start} to {stop} s (its experiment's StartTime and StopTime)"));
+        }
+        let mut given = given.clone();
+        given.times = match (samples, every) {
+            (Some(n), _) => (0..n).map(|k| start + (k as f64 + 0.5) * (stop - start) / n as f64).collect(),
+            (_, Some(d)) => (0..).map(|k| k as f64 * d).take_while(|t| *t <= stop + 1e-9).collect(),
+            _ => at.clone(),
+        };
         let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
         let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
         let (begin, end) = (time.first().copied().unwrap_or(0.0), time.last().copied().unwrap_or(0.0));
