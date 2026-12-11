@@ -2880,6 +2880,22 @@ fn a_command_line_s_times_and_inputs_hold_between_steps() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A coupled derivative block whatever the order of its states (fabelica#31, point 5; rumoca's
+/// fork ddf30a1c2): an overhead crane after Lagrange, der(v) and der(w) in both equations of
+/// motion, declared `x, v, phi, w` (refused before) and `x, phi, v, w`, alike.
+#[test]
+fn a_crane_runs_whatever_order_its_states_are_declared_in() {
+    let crane = |order: &str| {
+        let decl: String = order.split(' ').map(|n| format!("  Real {n}(start = {}, fixed = true);\n", if n == "phi" { "0.1" } else { "0" })).collect();
+        let src = format!("model Kran\n  parameter Real mK = 1000, mL = 2000, l = 5, d = 500, g = 9.81;\n{decl}equation\n  der(x) = v;\n  der(phi) = w;\n  (mK + mL)*der(v) + mL*l*(cos(phi)*der(w) - sin(phi)*w^2) = -d*v;\n  l*der(w) + cos(phi)*der(v) + g*sin(phi) = 0;\n  annotation(experiment(StopTime = 1, Interval = 0.01));\nend Kran;\n");
+        let (id, _, _, stopped) = run_to_end_given(&load(&src), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{order}: {e}"));
+        assert!(stopped.is_none(), "{order}: {stopped:?}");
+        *trace("phi", id, None).unwrap().unwrap().1.last().unwrap()
+    };
+    let (a, b) = (crane("x v phi w"), crane("x phi v w"));
+    assert!((a + 0.05997).abs() < 1e-4 && (a - b).abs() < 1e-9, "{a} {b}");
+}
+
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
 /// a part's, those bound to them following; a structural one and a name that is none refused.
 #[test]
