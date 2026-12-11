@@ -623,7 +623,9 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<Fl
         let named = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
             let (n, v) = m[a..b].split_once('=')?;
             (n.split_whitespace().last() == Some("Workpiece")).then(|| v.trim().trim_matches('"').to_string())
-        }));
+        }))
+        // (none there: its class's own, a source of the folder's that extends WorkpieceSource(Workpiece = "…"))
+        .or_else(|| (kind == FlowKind::Source).then(|| lib.symbol_in(scope, sym)).flatten().and_then(|d| d.params.iter().find(|p| p.0 == "Workpiece").map(|p| p.1.trim().trim_matches('"').to_string())));
         let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
         Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece })
     }).collect();

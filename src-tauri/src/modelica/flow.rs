@@ -342,6 +342,8 @@ pub(super) struct FlowSide {
     lost: u64,
     /// the run's id: its workpieces' record's
     run: u64,
+    /// the record's first time once its oldest steps were let go (a long run's: 200 000 steps at most)
+    record_from: Option<f64>,
     /// the last workpiece's id, and each one's edge (m)
     next_id: u32,
     sizes: std::collections::HashMap<u32, f32>,
@@ -433,7 +435,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], fillers: vec![], classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { record_from: None, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], fillers: vec![], classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -980,6 +982,7 @@ impl Side for FlowSide {
         if let Some((_, _, rec)) = RECORDS.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().find(|x| x.1 == self.run) {
             if rec.len() >= 200_000 {
                 rec.drain(..20_000);
+                self.record_from = rec.first().map(|x| x.0);
             }
             rec.push((to, now));
         }
@@ -999,8 +1002,11 @@ impl Side for FlowSide {
             // (what it holds: the one in it, else the one that passed in the step)
             let content = bar.inside.last().copied().or(bar.seen.then_some(bar.last_id)).and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
             set(s, flow_signal(&bar.inst, "content"), content)?;
-            // (the one that passed is this step's: a Cylinder's plate in the beam next step is no kind)
-            (bar.seen, bar.last, bar.last_id) = (false, 0, 0);
+            // (what is in the beam at the step's end is in it as the next step starts: that step blocked
+            // too, its kind and content that one's, though it leaves at the step's first substep, as a
+            // station's busy carries over; a Cylinder's plate alone no kind)
+            let now = bar.inside.last().copied();
+            (bar.seen, bar.last, bar.last_id) = (bar.count > 0, now.map_or(0, |id| self.kinds.get(&id).copied().unwrap_or(1)), now.unwrap_or(0));
         }
         // (a filler holding over the step where it held one at any of its substeps; what that one holds)
         for fl in &mut self.fillers {
@@ -1046,6 +1052,14 @@ impl Side for FlowSide {
         let let_go = self.sources.iter().map(|x| x.count).sum::<u64>();
         let stats = self.stats();
         let mut said = vec![format!("material flow: {let_go} workpiece{} let go, {} on their way at the end{lost}", if let_go == 1 { "" } else { "s" }, self.workpieces)];
+        // (a long run's record: the 3D view shows its workpieces from then on, the plots all of it)
+        if let Some(t) = self.record_from {
+            said.push(format!("material flow: the 3D view's record of the workpieces keeps 200 000 steps, from {} s on", num((t * 10.0).round() / 10.0)));
+        }
+        // (a run that ended before its warm-up did: its statistics all 0, said, not taken for a plant that did nothing)
+        if self.base.is_none() {
+            said.push(format!("material flow: the run ended before its warm-up did ({} s): no statistics", num(self.from)));
+        }
         said.push(format!("material flow from {} s on: throughput {} per hour, lead time {}, work in progress {} on average", num(self.from), num((stats["throughput_per_hour"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0),
             stats["lead_time"]["mean"].as_f64().map_or("none".to_string(), |m| format!("{} s on average ({} workpieces)", num((m * 1000.0).round() / 1000.0), self.leads.len())), num((stats["work_in_progress"].as_f64().unwrap_or(0.0) * 100.0).round() / 100.0)));
         // (each station's shares of the time)

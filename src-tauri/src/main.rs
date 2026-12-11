@@ -3203,7 +3203,9 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                 let seed = first.wrapping_add(k);
                 g.seed = Some(seed);
                 let (id, _, _, stopped) = modelica::run_to_end_given(&items, dir, &libs, &g)?;
-                let mut r = serde_json::json!({ "seed": seed, "flow": modelica::flow_stats(id) });
+                // (a run without a material flow has nothing to sum up: refused, not R runs of nothing)
+                let flow = modelica::flow_stats(id).ok_or("--replications: the diagram has no material flow (a WorkpieceSource at its top level): no statistics to sum up")?;
+                let mut r = serde_json::json!({ "seed": seed, "flow": flow });
                 if let Some(e) = stopped {
                     r["error"] = e.into();
                 }

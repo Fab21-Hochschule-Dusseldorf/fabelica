@@ -2953,6 +2953,17 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
     let arr = text.replace("LightBarrier barrier(Width = 250)", "LightBarrier barrier[1](each Width = 250)").replace("barrier.", "barrier[1].").replace("StopTime = 30", "StopTime = 1");
     let (_, _, alog, _) = run_to_end_given(&load(&arr), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(alog.iter().any(|l| l.starts_with("material flow: barrier[1] left out")), "{alog:?}");
+    // (an Interval of 0.1 s: blocked over each step the cube was in the beam at all, the one it
+    // leaves in too, 4.43 s to 4.70 s: the steps ending at 4.5, 4.6 and 4.7 s)
+    let coarse = text.replace("StopTime = 30, Interval = 0.01", "StopTime = 6, Interval = 0.1");
+    let (cid, ..) = run_to_end_given(&load(&coarse), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let (ct, cb) = trace("Blocked", cid, None).unwrap().unwrap();
+    let steps: Vec<f64> = ct.iter().zip(&cb).filter(|(t, b)| **t > 4.0 && **t < 5.0 && **b > 0.5).map(|(t, _)| *t).collect();
+    assert!(steps.len() == 3, "{steps:?}");
+    // (a warm-up past the run's end: said, its statistics none)
+    let g = super::run::Given { warmup: 10.0, ..Default::default() };
+    let (_, _, wlog, _) = run_to_end_given(&load(&coarse), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+    assert!(wlog.iter().any(|l| l.starts_with("material flow: the run ended before its warm-up did")), "{wlog:?}");
     let (pid, ..) = doc_preview(&load(text), 7_000_002, None, &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(trace("Released", pid, None).unwrap().unwrap().1.iter().all(|v| *v == 0.0));
     end_preview(7_000_002);
@@ -3070,6 +3081,15 @@ fn bottles_are_filled_by_a_filler() {
     assert!(n(&sp, "/fillers/filler/spilled_ml") > 100.0, "{sp}");
     let e = run_to_end_given(&load(&text.replace("Fabelica.Handling.Bottle", "Nope")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
     assert!(e.contains("source: its Workpiece, Nope: no such class"), "{e}");
+    // (a source of the folder's whose class names the Workpiece, `extends WorkpieceSource(Workpiece = …)`: bottles too)
+    let dir = std::env::temp_dir().join(format!("fabelica-bottle-source-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("BottleSource.mo"), "model BottleSource\n  extends Fabelica.Handling.WorkpieceSource(Workpiece = \"Fabelica.Handling.Bottle\");\nend BottleSource;\n").unwrap();
+    let own = text.replace("Fabelica.Handling.WorkpieceSource source(Workpiece = \"Fabelica.Handling.Bottle\", ", "BottleSource source(").replace("StopTime = 60", "StopTime = 1");
+    assert!(own.contains("BottleSource source(Period") && !own.contains("Workpiece ="));
+    let (oid, ..) = run_to_end_given(&load(&own), Some(&dir), &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    _ = std::fs::remove_dir_all(&dir);
+    assert!(super::workpiece_looks(oid).first().is_some_and(|c| c.name == "Fabelica.Handling.Bottle"), "{:?}", super::workpiece_looks(oid).iter().map(|c| &c.name).collect::<Vec<_>>());
 }
 
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and
