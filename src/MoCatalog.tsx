@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SymbolDef } from "./types";
-import { dirOf, loadSymbols, placeMo, recentMo, useS } from "./store";
+import { dirOf, loadSymbols, NEW_MCU, placeMo, recentMo, useS } from "./store";
 import { symKey } from "./geom";
 import { MULTIBODY_PACKAGE, rankClasses, type MoClass } from "./catalog";
 import { ClassIcon } from "./Schematic";
@@ -135,13 +135,20 @@ function ClassDetails({ c }: { c: MoClass }) {
   const name = c[0], def = useS((s) => s.lib[symKey(name)]);
   const [hi, setHi] = useState<string | null>(null), [allParams, setAllParams] = useState(false);
   useEffect(() => {
-    if (def) return;
+    if (def || name === NEW_MCU) return;
     const t = setTimeout(() => void loadSymbols([{ t: "sym", sym: name, x: 0, y: 0, rot: "R0", attrs: {} }]).catch(() => {}), 80);
     return () => clearTimeout(t);
   }, [name, def]);
   const inst = own(name)[0]?.toLowerCase() + own(name).slice(1) + "1";
   const from = name.startsWith("Modelica.") ? "Modelica Standard Library" : name.includes(".") ? name.split(".")[0] : "this folder";
   const params = def?.params ?? [];
+  // (the entry for a new MCU block: no class yet, what it makes)
+  if (name === NEW_MCU) return (
+    <>
+      <div className="font-mono text-sm break-all text-text-strong">{name}</div>
+      <p className="mt-1 text-xs leading-relaxed text-text-secondary">{c[1]}. Its pins, program and firmware are then in Properties &gt; Microcontroller.</p>
+    </>
+  );
   return (
     <>
       <div className="font-mono text-sm break-all text-text-strong">{name}</div>

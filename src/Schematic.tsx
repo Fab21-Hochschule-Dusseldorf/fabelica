@@ -12,7 +12,7 @@ import {
   modifiers, signalOf, textLines, union, xform, type Box, type Lib, type Pt,
   unwiredPins, symKey, pinsOn,
 } from "./geom";
-import { canProbe, commit, currentNets, dirOf as folderOf, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
+import { canProbe, commit, NEW_MCU, placeMo, currentNets, dirOf as folderOf, isModelicaDoc, isSymbolDoc, loadSymbols, moSet, nextInst, openClass, openFaceplate, openInstance, powerMode, powerName, probe, probeMode, recentMo, shownGoing, shownPrefix, shownRun, simulate, usedMo, useS, useStatus } from "./store";
 import { useProblems } from "./problems";
 import { pinSide, rankClasses, type MoClass } from "./catalog";
 import { useMoClasses } from "./moClasses";
@@ -1494,6 +1494,7 @@ export const Schematic = memo(function Schematic() {
 
   /** Class (or symbol) `name` placed at `at` (the quick search's, a drop's), selected. */
   const insertAt = async (name: string, at: Pt) => {
+    if (name === NEW_MCU) return placeMo(name); // (its dialog first: placed once it is made)
     const value = moDoc ? undefined : useS.getState().lib[symKey(name)]?.value;
     const item: Item = { t: "sym", sym: name, x: 0, y: 0, rot: "R0", attrs: value != null ? { Value: value } : {} };
     await loadSymbols([item]);

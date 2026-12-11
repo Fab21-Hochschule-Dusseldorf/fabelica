@@ -16,6 +16,10 @@ Without the Internet, name a firmware file and have Node.js 18 or later on the c
 
 ## Describe the block
 
+The quickest way to a block: in **Design**, the Library panel's **Fabelica › Electronics › Pico 2 (new MCU block)** (or type *pico* in the Component Library or the quick search). It asks for the block's name, `Pico` (`Pico2` where the folder has one), writes `<Name>.mcu.json` beside the diagram, a Pico 2 with MicroPython and no pins yet, and its program `<name>/main.py` from a template, and places the block. A name the folder has already, a block's, a model's, a SPICE block's or that program's, is refused: nothing is overwritten. Save a new diagram first: the files need its folder.
+
+![The New MCU Block dialog over a diagram: the Library panel's Electronics package with the entry Pico 2 (new MCU block), the dialog naming Pico.mcu.json and its program pico/main.py, the name Pico offered.](../img/new-mcu-block/1-dialog.png)
+
 The block is a file `<Name>.mcu.json` in the diagram's folder. Its file name is the block's class name, so it must be one Modelica takes: letters, digits and `_`, beginning with a letter. Each of its keys is also in the **Properties** panel when a block of it is selected in **Design**, under *Microcontroller*: a change there is written to the file at once, and the block's connectors follow its pins. It is undone and redone like an edit of the diagram. When the file is changed in an editor, the panel shows the change once fabelica's window comes to the front again. Every block of the class runs what it says.
 
 A **Save As** into another folder offers to copy the block along: its `.mcu.json`, its program (in its subfolder, if it has one), the modules beside the program, and a firmware file it names in the folder.
@@ -72,7 +76,7 @@ A C firmware needs no `program`: `"firmware": "ctrl.uf2"`, the `.uf2` the pico-s
 
 ## Place and connect the block
 
-1. In the diagram, in **Design**, open the Library panel's **This folder**, or type the block's name in the Component Library, and place it. Its symbol is a box marked with its board, *Pico 2*: the input pins on the left, the output pins on the right.
+1. In the diagram, in **Design**, make a new block (**Pico 2 (new MCU block)**, above), or place one the folder has: the Library panel's **This folder**, or its name typed in the Component Library. Its symbol is a box marked with its board, *Pico 2*: the input pins on the left, the output pins on the right.
 2. Connect them with signal connections, like any analog input and output: a PWM output into the plant's actuator, a sensor's voltage into an ADC pin.
 3. Set the diagram's **Interval** to a few PWM periods or more (20 kHz: 0.1 ms), so that a step's mean is a steady value.
 4. Run, in **Simulate** or **Real time**. The chip starts from power-on with the run; MicroPython takes some 20 ms to start the program, some 100 ms with modules beside it.
