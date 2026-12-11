@@ -638,6 +638,33 @@ blocks' Ts the export's cycle and the PLC task's.
   reference, explanation. The Signals tab groups a PEA's MTP attributes by block, folded at first; a run's
   first plot leaves them out (4.5, 2026-12-01).
 
+## Material flow (branch `rapier`, fabelica#29 P2)
+
+Workpieces as rigid bodies of [Rapier](https://rapier.rs) (rapier3d 0.36, glam vectors,
+`PhysicsWorld`), stepped beside rumoca as a third `Side` (cosim.rs). Decided by the user
+2026-12-11 over an own discrete-event engine. A spike (scratchpad) showed: a belt as a contact's
+tangent velocity carries a box at exactly its speed; a sensor collider's collision events time a
+light barrier to a step of 1/240 s; two runs alike bit for bit; 3 to 9 µs a step.
+
+Stage 1 (this branch):
+
+- **Parts, package `Handling`**, as its others: a MultiBody `frame_a` (z up, mm), a 3D look,
+  kinematic in Modelica. `Conveyor` exists (Run, Speed, Length, Width, Height; frame_a at the
+  belt's start on the floor): Rapier takes each as a belt, its speed `Run`·`Speed` along frame_a's
+  x. New: `WorkpieceSource` (a cube of Size and Mass let go at frame_a every Period s, or at each
+  rising edge of `Release`; `Count`), `WorkpieceSink` (a catch box at frame_a, takes away what
+  falls in; `Count`), `LightBarrier` (a beam across at frame_a; `Blocked`).
+- **Signals**: a part's outputs come from hidden variables (`FlowCount`, `FlowBlocked`) that
+  prepare.rs binds to the run's inputs `flow__<inst>__<x>` by modifiers, as `chip_pulls` does an
+  MCU pin's pads; prepare.rs also lists the flow parts (inst, kind) for the run.
+- **FlowSide**: made at the run's start where a source is, from the frames' `r_0` and `R.T` (read
+  from the session) and the parts' parameters (their 3D look's values, `Shaped`); stepped in fixed
+  substeps of 1/240 s since t0 up to each step's end, reading the belts' Run and the sources'
+  Release at the step's start, setting the counts and barriers as inputs for the step. A preview
+  builds none.
+- Then: the workpieces in the 3D view (a record of their poses), statistics (stage 3), a line with
+  stations (stage 4).
+
 ## Phases
 
 1. ✅ Fork; rumoca steps a fluid network with stream connectors.
