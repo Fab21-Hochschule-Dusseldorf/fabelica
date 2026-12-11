@@ -42,6 +42,7 @@ Open the 3D view (the cube in the toolbar) before the first run: every part stan
 
 - The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
 - The parts' places **at the run's start**: belts, sources, barriers, stations and bins stay where they were then. Only a cylinder's rod end follows the model as it runs.
+- The parts' **housings, portals and posts**: a cylinder's housing, a station's portal and tool, a barrier's posts are fixed boxes the workpieces meet, as their looks are: a part in the workpieces' way stops them or throws them off. One that reaches into a belt is said at the run's start (`material flow: pusher's housing reaches into belt`). A bin's walls and a source's magazine are not: a bin takes what comes into its box.
 - A run **from a snapshot** starts with empty belts, the counts at 0.
 
 ## The step: what the model sees, and when
@@ -76,7 +77,9 @@ A station's shares of the time add up to 1: `busy` (processing), `blocked` (what
 | The workpieces fall through the belt or drop from high above | the source's frame: just above the belt's top (Height, in mm, against `r`, in m) |
 | A barrier is never Blocked | its height: within the workpieces', above the belt's top; its beam across the belt, not along it (a FixedRotation turns it) |
 | A station lets the workpieces pass | its frame on the belt's top and on the belt's line; its Width covers the belt |
-| A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier just upstream, or a delay) |
+| A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier upstream and a delay, its way over the belt's speed, as SortingLine's OnDelay) |
+| Workpieces stop at a part or are thrown off by it | its housing, portal or posts in their way: a barrier's post where a pusher pushes, a station narrower than the belt, a cylinder too low |
 | A pushed workpiece is not counted | the bin where it falls: beside the belt under its edge, wide enough for how far the plate throws it |
+| The log says *reaches into belt* | a part's housing, portal or post in the belt: move it up or out to the side |
 | The log says *left out* | a part inside a subsystem, an array or `extends`: place it in the diagram itself |
 | The log says *its frame_a is not known* | the part is not connected to the World through a FixedTranslation or FixedRotation |

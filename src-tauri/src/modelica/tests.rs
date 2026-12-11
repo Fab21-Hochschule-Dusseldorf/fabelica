@@ -3010,10 +3010,16 @@ fn a_station_processes_and_a_cylinder_sorts() {
     let (_, _, j) = run(&jam, 1);
     assert!(n(&j, "/stations/station/blocked") > 0.2 && n(&j, "/stations/slow/busy") > 0.6, "{j}");
     // (a barrier at the station's place: blocked while it holds its workpiece, kinematic there)
-    let at = text.replace("toBarrier(r = {1.4, 0, 0.31}", "toBarrier(r = {0.6, 0, 0.325}");
+    let at = text.replace("toBarrier(r = {1.3, 0, 0.31}", "toBarrier(r = {0.6, 0, 0.325}");
     let (aid, ..) = run(&at, 1);
     let (busy, blocked) = (trace("station.Busy", aid, None).unwrap().unwrap().1, trace("barrier.Blocked", aid, None).unwrap().unwrap().1);
     assert!(busy.iter().zip(&blocked).all(|(b, x)| *b < 0.5 || *x > 0.5) && busy.iter().any(|b| *b > 0.5));
+    // (the cylinder lowered into the belt: said at the start; its housing across the belt at the
+    // cubes' height: they stop there, a fixed obstacle, none reaches a bin)
+    let (_, low, _) = run(&text.replace("toPusher(r = {1.4, 0.37, 0.375}", "toPusher(r = {1.4, 0.2, 0.3}"), 1);
+    assert!(low.iter().any(|l| l.starts_with("material flow: pusher's housing reaches into belt")), "{low:?}");
+    let (_, log_in, f_in) = run(&text.replace("toPusher(r = {1.4, 0.37, 0.375}", "toPusher(r = {1.4, 0.2, 0.33}"), 1);
+    assert!(n(&f_in, "/sinks/endBin/taken") == 0.0 && n(&f_in, "/sinks/sideBin/taken") == 0.0 && !log_in.iter().any(|l| l.contains("reaches into")), "{f_in}");
     // (failures every 5 s of operation on average, 3 s to repair: down about a quarter of the time)
     let fail = text.replace("Spread = 0.5, Width = 200)", "Spread = 0.5, Width = 200, MTBF = 5, MTTR = 3)").replace("StopTime = 60", "StopTime = 120");
     let (fid, _, d) = run(&fail, 3);

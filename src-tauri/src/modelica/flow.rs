@@ -276,6 +276,10 @@ pub(super) struct FlowSide {
     barriers: Vec<Counter>,
     stations: Vec<Station>,
     pushers: Vec<Pusher>,
+    /// the parts' housings, portals, posts as the workpieces meet them: (part, what, its box)
+    obstacles: Vec<(String, &'static str, ColliderHandle)>,
+    /// what its start says of the layout: a housing that reaches into a belt
+    notes: Vec<String>,
     events: ChannelEventCollector,
     collisions: std::sync::mpsc::Receiver<CollisionEvent>,
     /// Rapier's steps since the run's start, at t0
@@ -361,7 +365,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -407,12 +411,25 @@ impl FlowSide {
                     // (it sees a held workpiece too, kinematic at a station, and a Cylinder's plate:
                     // Rapier leaves a kinematic body and a fixed sensor out unless asked)
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(0.0025, w / 2.0, 0.0025).translation(f.at).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
+                    // (its emitter's and receiver's posts, 20 mm square, at the beam's ends, as its look)
+                    let s = 0.02;
+                    for y in [-w / 2.0 - s, w / 2.0] {
+                        side.obstacle(&inst, "post", &f, [-s / 2.0, y, -s], [s / 2.0, y + s, s]);
+                    }
                     side.barriers.push(Counter { inst, collider, count: 0, inside: vec![], last: 0, kind2: 0, seen: false, occupied: 0.0 });
                 }
                 FlowKind::Station => {
                     let (kind, mean, mtbf) = (distribution(&p.inst, "Times"), mm(&p.inst, "ProcessTime", 1.0).max(0.0), mm(&p.inst, "MTBF", 0.0).max(0.0));
                     let mut rng = stream(seed, &p.inst);
                     let to_failure = if mtbf > 0.0 { draw(&mut rng, 1, mtbf, 0.0) } else { f64::INFINITY };
+                    // (its portal as its look: two posts beside the place, 20 mm square, from 60 mm below
+                    // the belt's top to 160 above it, a crossbar over them, its tool 80 mm above the belt)
+                    let (l, w, s, h) = (mm(&p.inst, "Length", 120.0) as f32 / 1000.0, mm(&p.inst, "Width", 200.0) as f32 / 1000.0, 0.02, 0.16);
+                    for y in [-w / 2.0 - s, w / 2.0] {
+                        side.obstacle(&inst, "portal", &f, [-s / 2.0, y, -0.06], [s / 2.0, y + s, h]);
+                    }
+                    side.obstacle(&inst, "portal", &f, [-s / 2.0, -w / 2.0 - s, h], [s / 2.0, w / 2.0 + s, h + s]);
+                    side.obstacle(&inst, "tool", &f, [-l / 2.0, -w / 4.0, 0.08], [l / 2.0, w / 4.0, h]);
                     side.stations.push(Station { inst, across: mm(&p.inst, "Width", 200.0) as f32 / 2000.0, kind, mean, spread: mm(&p.inst, "Spread", 0.2), rng, mtbf, mttr: mm(&p.inst, "MTTR", 30.0).max(0.0), at: f, holding: None, left: 0.0, leaving: None, taken: Default::default(), count: 0, down_until: None, to_failure, busy_seen: false, down_seen: false, busy: 0.0, blocked: 0.0, starved: 0.0, down: 0.0 });
                 }
                 FlowKind::Pusher => {
@@ -420,6 +437,10 @@ impl FlowSide {
                     // diameter without one), 10 mm thick, beyond the end along its axis)
                     let tip = Frame::end(at, &p.inst)?;
                     let edge = mm(&p.inst, "Plate", 0.0).max(mm(&p.inst, "RodDiameter", 12.0)) as f32 / 1000.0;
+                    // (its housing as its look: along x from frame_a, Housing long, Bore + 14 mm square)
+                    let (stroke, bore) = (mm(&p.inst, "Stroke", 100.0), mm(&p.inst, "Bore", 32.0));
+                    let (len, w) = (mm(&p.inst, "Housing", stroke + 0.5 * bore + 44.0) as f32 / 1000.0, (bore + 14.0) as f32 / 1000.0);
+                    side.obstacle(&inst, "housing", &f, [0.0, -w / 2.0, -w / 2.0], [len, w / 2.0, w / 2.0]);
                     let half = 0.005;
                     let body = side.world.bodies.insert(RigidBodyBuilder::kinematic_position_based().translation(tip + f.x * half).rotation(f.rotation()).user_data(0).build());
                     side.world.colliders.insert_with_parent(ColliderBuilder::cuboid(half, edge / 2.0, edge / 2.0).friction(0.3).build(), body, &mut side.world.bodies);
@@ -427,7 +448,27 @@ impl FlowSide {
                 }
             }
         }
+        // (a housing, a portal, a post that reaches into a belt: said; the workpieces meet it there)
+        for (inst, what, c) in &side.obstacles {
+            for b in &side.belts {
+                let (Some(x), Some(y)) = (side.world.colliders.get(*c), side.world.colliders.get(b.collider)) else { continue };
+                if rapier3d::parry::query::intersection_test(x.position(), x.shape(), y.position(), y.shape()).is_ok_and(|r| r.intersecting) {
+                    let note = format!("material flow: {inst}'s {what} reaches into {}: move it out of the belt (its frame, in the 3D view)", b.inst);
+                    if !side.notes.contains(&note) {
+                        side.notes.push(note);
+                    }
+                }
+            }
+        }
         Ok(Some(side))
+    }
+
+    /// A part's fixed box, `lo` to `hi` in its frame's axes (m): what a workpiece meets of it.
+    fn obstacle(&mut self, inst: &str, what: &'static str, f: &Frame, lo: [f32; 3], hi: [f32; 3]) {
+        let half = Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0;
+        let mid = f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0);
+        let c = self.world.insert_collider(ColliderBuilder::cuboid(half.x, half.y, half.z).translation(mid).rotation(f.rotation()).friction(0.5).build(), None);
+        self.obstacles.push((inst.to_string(), what, c));
     }
 
     /// Whether a source's place is free: no workpiece within a cube's edge across of where its
@@ -790,7 +831,9 @@ impl Side for FlowSide {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
         let more = [(self.stations.len(), "station"), (self.pushers.len(), "cylinder")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
-        vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })]
+        let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
+        said.extend(self.notes.iter().cloned());
+        said
     }
 
     fn finish(&mut self) -> Vec<String> {

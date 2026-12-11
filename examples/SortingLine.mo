@@ -6,8 +6,8 @@ model SortingLine "A line with a station and a pusher: workpieces of two kinds a
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBelt(r = {0, 0, 0}, animation = false) "The belt's start at the origin" annotation(Placement(transformation(origin = {-100, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Station station(ProcessTime = 2, Times = Fabelica.Handling.Distribution.Uniform, Spread = 0.5, Width = 200) "Processes each for 1.5 to 2.5 s" annotation(Placement(transformation(origin = {-60, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toStation(r = {0.6, 0, 0.3}, animation = false) "At 0.6 m, on the belt's top" annotation(Placement(transformation(origin = {-60, -60}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Handling.LightBarrier barrier(Width = 200) "Tells the kinds apart, in front of the pusher" annotation(Placement(transformation(origin = {-20, -20}, extent = {{-12, -12}, {12, 12}})));
-  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBarrier(r = {1.4, 0, 0.31}, animation = false) "Across the belt at 1.4 m, 10 mm above it: under the pusher's plate" annotation(Placement(transformation(origin = {-20, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.LightBarrier barrier(Width = 200) "Tells the kinds apart, 100 mm before the pusher: its posts out of the pusher's way" annotation(Placement(transformation(origin = {-20, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBarrier(r = {1.3, 0, 0.31}, animation = false) "Across the belt at 1.3 m, 10 mm above it" annotation(Placement(transformation(origin = {-20, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Cylinder pusher(Stroke = 200, Bore = 32, Plate = 120, TExtend = 0.4, TRetract = 0.4) "Pushes a kind 2 off the belt, its plate across it" annotation(Placement(transformation(origin = {20, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toPusher(r = {1.4, 0.37, 0.375}, n = {0, 0, 1}, angle = -90, animation = false) "Beside the belt at 1.4 m, its axis across it (-y): its plate 10 mm off the belt's edge" annotation(Placement(transformation(origin = {20, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSink sideBin(Length = 300, Width = 300, Height = 200) "Kind 2: the bin beside the belt" annotation(Placement(transformation(origin = {60, -20}, extent = {{-12, -12}, {12, 12}})));
@@ -16,8 +16,9 @@ model SortingLine "A line with a station and a pusher: workpieces of two kinds a
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toEndBin(r = {2.15, 0, 0}, animation = false) "Behind the belt's end, on the floor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Sources.BooleanConstant run(k = true) "The belt runs" annotation(Placement(transformation(origin = {-100, 40}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Math.IntegerToBoolean isKind2(threshold = 2) "The barrier sees a kind 2" annotation(Placement(transformation(origin = {-20, 40}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.Logic.EdgeDetector seen(Width = 0.05) "Its rising edge: once a workpiece" annotation(Placement(transformation(origin = {20, 40}, extent = {{-10, -10}, {10, 10}})));
-  Fabelica.Automation.Logic.Latch push "Out from the edge until the end switch says out, then back" annotation(Placement(transformation(origin = {60, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Logic.EdgeDetector seen(Width = 0.6) "Its rising edge: a pulse longer than the wait" annotation(Placement(transformation(origin = {20, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Logic.OnDelay wait(T = 0.48) "The cube's way from the barrier to the plate's middle, less the plate's way to the cube: 0.125 m at 0.2 m/s, less 0.14 s" annotation(Placement(transformation(origin = {60, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Automation.Logic.Latch push "Out once the wait is over, until the end switch says out, then back" annotation(Placement(transformation(origin = {100, 40}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Interfaces.RealOutput Sorted "Kind 2 in the side bin" annotation(Placement(transformation(origin = {150, 40}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Interfaces.RealOutput Passed "Kind 1 in the end bin" annotation(Placement(transformation(origin = {150, 10}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Interfaces.BooleanOutput Busy "The station processes" annotation(Placement(transformation(origin = {150, -20}, extent = {{-10, -10}, {10, 10}})));
@@ -39,7 +40,8 @@ equation
   connect(run.y, belt.Run);
   connect(barrier.Kind, isKind2.u);
   connect(isKind2.y, seen.U);
-  connect(seen.Rising, push.Set);
+  connect(seen.Rising, wait.U);
+  connect(wait.Y, push.Set);
   connect(pusher.IsExtended, push.Reset);
   connect(push.Q, pusher.Extend);
   connect(sideBin.Count, Sorted);
