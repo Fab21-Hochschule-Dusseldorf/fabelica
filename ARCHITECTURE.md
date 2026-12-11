@@ -26,6 +26,7 @@ before it:
 | `modelica/prepare.rs` | signals, lint, open inputs, forcing, and the text the compiler gets (`Prepared`) |
 | `modelica/check.rs` | the quick and the full check, in kept rumoca sessions |
 | `modelica/run.rs` | the run: its state, start, watchdog, control, results and traces |
+| `modelica/cosim.rs` | the simulators a run steps beside rumoca, each a `Side` (`SpiceSide`: ngspice's deck of the SPICE blocks; `McuSide`: the MCU blocks' chips): started after the session, stepped before rumoca each step from the model's values at its start, their outputs the model's inputs over it; `between` steps (a chip restarted from a saved program), `finish`. The watchdog is told who is busy (`Busy`). A preview starts none: their outputs keep their start values. A new co-simulator (material flow) is another `Side`; its names and declarations come from `prepare.rs`, so that a check and a run compile the same text |
 | `modelica/class_file.rs` | a class's own file, class copies |
 | `modelica/linearize.rs`, `export.rs`, `preview.rs` | linearization, the code export, previews |
 | `modelica/tests.rs` | its tests, and the Fabelica library's and the examples' |

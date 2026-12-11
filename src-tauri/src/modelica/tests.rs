@@ -1846,6 +1846,12 @@ fn a_spice_block_co_simulates() {
     let (t2, y2) = trace("Y2", id, None).unwrap().unwrap();
     let at2 = |x: f64| y2[t2.iter().position(|v| *v >= x - 1e-9).unwrap()];
     assert!(at2(0.2).abs() < 1e-9 && (at2(0.3) - 0.632).abs() < 0.07 && (at2(0.5) - 0.950).abs() < 0.02, "{} {} {}", at2(0.2), at2(0.3), at2(0.5));
+    // (a preview, a millisecond for a look at the start, as an MCU block's: no side beside the
+    // model, the blocks' outputs at their start values, not refused)
+    let (pid, ..) = doc_preview(&load(&src), 7_000_001, Some(&dir), &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, yp) = trace("Y", pid, None).unwrap().unwrap();
+    assert!(!yp.is_empty() && yp.iter().all(|v| v.abs() < 1e-12), "{yp:?}");
+    end_preview(7_000_001);
     std::fs::remove_dir_all(dir).ok();
 }
 

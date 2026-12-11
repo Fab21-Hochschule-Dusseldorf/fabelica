@@ -419,6 +419,14 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     }
     // (the MCU blocks: their chips' emulators step them, not ngspice; their outputs 0 until then)
     let (mcus, placed): (Vec<_>, Vec<_>) = placed.into_iter().partition(|(_, b)| b.mcu.is_some());
+    // (their outputs until they step: a SPICE block's 0, an MCU block's pins' 0 and each pin's pad
+    // the RP2350's after its reset, fabelica#28)
+    let block_outs: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).collect::<Vec<_>>())
+        .chain(mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>())).collect();
+    // (a preview, a millisecond for a look at the start: no side beside the model, neither
+    // ngspice nor a chip, nothing fetched for one; their outputs at those values, as a run's
+    // before its first step)
+    let (mcus, placed) = if preview { (vec![], vec![]) } else { (mcus, placed) };
     // (what their chips need checked, and fetched where the computer has it not, before a run
     // before is stopped: a slip in a .mcu.json does not end the run under way)
     // (what needs no download first: a slip is said before anything is fetched)
@@ -429,12 +437,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let fw = b.mcu.as_ref().map_or(Ok(Default::default()), |m| mcu_block::firmware(&inst, m, &downloading))?;
         Ok((inst, b, fw))
     }).collect::<Result<_, String>>()?;
-    // (and each input pin's pad, fabelica#28: the RP2350's after its reset until the chip says)
-    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>()).collect();
     // (all blocks in one deck: ngspice holds one circuit)
-    if preview && !placed.is_empty() {
-        return Err("a model with SPICE blocks: its look at its start is shown by a run (Run)".into());
-    }
     let cosim = if placed.is_empty() { None } else { Some((cosim_deck(&placed, dt, if endless { f64::MAX } else { stop + dt })?, placed)) };
     if let Some(f) = from.as_ref().filter(|f| !endless && f.t >= stop) {
         return Err(format!("the snapshot at {} s is at or past the StopTime ({} s): a later StopTime, or the run from the start", num(f.t), num(stop)));
@@ -564,7 +567,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the switches and values that force signals by hand: off, 0)
         inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
         // (a block's outputs: 0 until ngspice has stepped)
-        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (signal(inst, p), 0.0))).chain(mcu_outs).collect();
+        let ext = block_outs;
         // (the session is made here: it stays on this thread)
         let roots = roots_with_library(&root, &libs);
         // (what rumoca warned of, compiling and building the simulation: said in the run's log)
