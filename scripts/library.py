@@ -5267,7 +5267,7 @@ def moving(ext0, ext1, fill=WHITE):
 # (a servo's way to its target: at its speed, slowing over its last Speed*TSettle; its target held within its travel)
 def servo(x, target, lo, hi):
     return "der(%s) = max(-Speed, min(Speed, (min(%s, max(%s, %s)) - %s)/max(TSettle, 0.001)));\n" % (x, hi, lo, target, x)
-parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
+parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink and a light barrier (the workpieces rigid bodies, run beside the model). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
     block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed")
@@ -5279,6 +5279,31 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
                         poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor")),
+    # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
+    # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
+    # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
+    block("WorkpieceSource", "Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up",
+          par("Real", "Size", "50", "mm", "The cube's edge") + par("Real", "Mass", "0.2", "kg", "Its mass") + par("Real", "Period", "2", "s", "Every so many seconds from the start; 0: at Release only")
+          + rin("Release", pin_l(0), "", "1: lets one go (its rising edge), where Period is 0", boolean=True)
+          + rout("Count", pin_r(0), "", "How many it let go")
+          + frame("frame_a", -60, "Where it lets go: the workpiece's bottom, z up")
+          + '      Real FlowCount = 0 "How many it let go (the run sets it)";\n',
+          "      Count = FlowCount;\n      // (a look, as Visualizers.FixedShape: no force, no torque)\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-30, 40}, {30, -20}}"), line([(-30, -20), (30, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSource")),
+    block("WorkpieceSink", "Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource",
+          par("Real", "Length", "300", "mm", "Its box along x") + par("Real", "Width", "300", "mm", "Its box across") + par("Real", "Height", "200", "mm", "Its box up from frame_a")
+          + rout("Count", pin_r(0), "", "How many it took away")
+          + frame("frame_a", -60, "The middle of its bottom, z up")
+          + '      Real FlowCount = 0 "How many it took away (the run sets it)";\n',
+          "      Count = FlowCount;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(line([(-40, 30), (-30, -20)]), line([(-30, -20), (30, -20)]), line([(30, -20), (40, 30)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSink")),
+    block("LightBarrier", "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too. See WorkpieceSource",
+          par("Real", "Width", "200", "mm", "The beam's length, from emitter to receiver")
+          + rout("Blocked", pin_r(0), "", "1: a workpiece in the beam", boolean=True)
+          + frame("frame_a", -60, "The beam's middle; the beam along y, z up")
+          + '      Real FlowBlocked = 0 "1 while a workpiece is in the beam (the run sets it)";\n',
+          "      Blocked = FlowBlocked > 0.5;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-70, 30}, {-50, -30}}"), rect("{{50, 30}, {70, -30}}"), line([(-50, 0), (50, 0)], color="{220, 38, 38}"), ell("{{52, 8}, {68, -8}}", fill=state("Blocked"))), "LightBarrier")),
     block("Cylinder", "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. " + KINEMATIC,
           par("Real", "Stroke", "100", "mm", "Stroke") + par("Real", "Bore", "32", "mm", "Bore: the piston's diameter") + par("Real", "RodDiameter", "12", "mm", "Rod diameter")
           + par("Real", "TExtend", "0.5", "s", "Time to run out") + par("Real", "TRetract", "0.5", "s", "Time to run in")

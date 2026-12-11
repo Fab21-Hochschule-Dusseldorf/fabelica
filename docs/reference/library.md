@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
+| [Handling](#handling) | Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5571,7 +5571,7 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table. Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink and a light barrier (the workpieces rigid bodies, run beside the model). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 <a id="fabelica-handling-conveyor"></a>
 
@@ -5579,7 +5579,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
 
 **Connectors**
 
@@ -5603,6 +5603,92 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Travel` | Real | mm | How far its belt has moved |
+
+<a id="fabelica-handling-workpiecesource"></a>
+
+### WorkpieceSource
+
+`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
+
+See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Release` | Boolean input |  | 1: lets one go (its rising edge), where Period is 0 |
+| `Count` | Real output |  | How many it let go |
+| `frame_a` | MultiBody frame (a) |  | Where it lets go: the workpiece's bottom, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Size` | Real | `50` | mm | The cube's edge |
+| `Mass` | Real | `0.2` | kg | Its mass |
+| `Period` | Real | `2` | s | Every so many seconds from the start; 0: at Release only |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowCount` | Real |  | How many it let go (the run sets it) |
+
+<a id="fabelica-handling-workpiecesink"></a>
+
+### WorkpieceSink
+
+`Fabelica.Handling.WorkpieceSink`: Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource.
+
+See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Count` | Real output |  | How many it took away |
+| `frame_a` | MultiBody frame (a) |  | The middle of its bottom, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `300` | mm | Its box along x |
+| `Width` | Real | `300` | mm | Its box across |
+| `Height` | Real | `200` | mm | Its box up from frame_a |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowCount` | Real |  | How many it took away (the run sets it) |
+
+<a id="fabelica-handling-lightbarrier"></a>
+
+### LightBarrier
+
+`Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too. See WorkpieceSource.
+
+See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Blocked` | Boolean output |  | 1: a workpiece in the beam |
+| `frame_a` | MultiBody frame (a) |  | The beam's middle; the beam along y, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Width` | Real | `200` | mm | The beam's length, from emitter to receiver |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowBlocked` | Real |  | 1 while a workpiece is in the beam (the run sets it) |
 
 <a id="fabelica-handling-cylinder"></a>
 

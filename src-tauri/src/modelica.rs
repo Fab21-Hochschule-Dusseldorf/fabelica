@@ -26,6 +26,7 @@ mod check;
 mod run;
 mod cases;
 mod cosim;
+mod flow;
 mod class_file;
 mod linearize;
 mod export;
@@ -51,6 +52,7 @@ pub use prepare::*;
 pub use check::*;
 pub use run::*;
 pub use cases::run_tests;
+pub use flow::{Workpiece, workpieces};
 pub use class_file::*;
 pub use linearize::*;
 pub use export::*;
@@ -65,7 +67,7 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 7] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 10] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cylinder.scad")),
@@ -73,6 +75,9 @@ pub const FABELICA_RESOURCES: [(&str, &str); 7] = [
     ("Resources/Handling/Gripper.scad", include_str!("../modelica/Fabelica/Resources/Handling/Gripper.scad")),
     ("Resources/Handling/LinearAxis.scad", include_str!("../modelica/Fabelica/Resources/Handling/LinearAxis.scad")),
     ("Resources/Handling/RotaryTable.scad", include_str!("../modelica/Fabelica/Resources/Handling/RotaryTable.scad")),
+    ("Resources/Handling/WorkpieceSource.scad", include_str!("../modelica/Fabelica/Resources/Handling/WorkpieceSource.scad")),
+    ("Resources/Handling/WorkpieceSink.scad", include_str!("../modelica/Fabelica/Resources/Handling/WorkpieceSink.scad")),
+    ("Resources/Handling/LightBarrier.scad", include_str!("../modelica/Fabelica/Resources/Handling/LightBarrier.scad")),
 ];
 
 /// The bundled library's files, package.mo first, by their paths in its folder.
@@ -82,7 +87,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 61] = [
+pub const EXAMPLES: [(&str, &str); 62] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -144,6 +149,7 @@ pub const EXAMPLES: [(&str, &str); 61] = [
     ("FillingStationPEA", include_str!("../../examples/FillingStationPEA.mo")),
     ("TransferPEA", include_str!("../../examples/TransferPEA.mo")),
     ("IOLinkTank", include_str!("../../examples/IOLinkTank.mo")),
+    ("WorkpieceLine", include_str!("../../examples/WorkpieceLine.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

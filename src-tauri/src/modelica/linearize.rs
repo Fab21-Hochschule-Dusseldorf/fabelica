@@ -87,6 +87,10 @@ pub fn compile_learning(items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let kind = if b.mcu.is_some() { "an MCU block" } else { "a SPICE block" };
         return Err(format!("{inst} is {kind}: a diagram with SPICE or MCU blocks cannot be trained yet (their circuits and chips run beside a run, not in a training's runs)"));
     }
+    // (nor a material flow: its workpieces, Rapier's, run beside a run too; its counts and barriers would stay 0)
+    if let Some(f) = p.flows.first() {
+        return Err(format!("{} is a part of a material flow: a diagram with one cannot be trained yet (its workpieces run beside a run, not in a training's runs)", f.inst));
+    }
     let (src, model, roots) = p.compiled_with(p.prefix, libs);
     let c = rumoca::Compiler::new().model(&model).source_roots(&roots).compile_str(&src, &p.source()).map_err(|e| [format!("{e:#}")].into_iter().chain(p.broken).collect::<Vec<_>>().join("\n"))?;
     let others = signals(&items)?.into_iter().filter(|s| s.0.input).map(|s| (s.0.name, s.1)).collect();

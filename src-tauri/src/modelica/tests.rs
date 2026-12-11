@@ -498,6 +498,10 @@ fn quick_checks() {
     let t = "model M\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -nowhere;\nend M;\n";
     let q = quick_check(t, None, &[]);
     assert!(q.iter().any(|p| p.severity == "error" && p.from.is_some_and(|f| t[f..].starts_with("nowhere"))), "{q:?}");
+    // (a material flow's parts not bound in a quick check's text: its places after them stay right)
+    let flow = EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1.replace("connect(bin.Count, Collected);", "connect(bin.Count, Collected);\n  assert(nowhere > 0, \"x\");");
+    let q = quick_check(&flow, None, &[]);
+    assert!(q.iter().any(|p| p.severity == "error" && p.from.is_some_and(|f| flow[f..].starts_with("nowhere"))), "{q:?}");
     for (name, src) in EXAMPLES {
         let q = quick_check(src, Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"))), &[]);
         assert!(q.iter().all(|p| p.severity != "error"), "{name}: {q:?}");
@@ -2900,6 +2904,46 @@ fn a_crane_runs_whatever_order_its_states_are_declared_in() {
     };
     let (a, b) = (crane("x v phi w"), crane("x phi v w"));
     assert!((a + 0.05997).abs() < 1e-4 && (a - b).abs() < 1e-9, "{a} {b}");
+}
+
+/// Material flow (fabelica#29, Rapier beside the model): WorkpieceLine's source lets a cube go every
+/// 2 s onto a belt at 200 mm/s; its barrier at 1 m blocks 4.41 s after each for 0.27 s (to the
+/// output's 0.05 s), the bin takes the first at 7.26 s; 15 let go and 12 taken in 30 s. A preview
+/// runs none: the counts stay 0.
+#[test]
+fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source")), "{stopped:?} {log:?}");
+    let series = |n: &str| trace(n, id, None).unwrap().unwrap();
+    let (t, blocked) = series("Blocked");
+    let on: Vec<f64> = (1..t.len()).filter(|&k| blocked[k] > 0.5 && blocked[k - 1] < 0.5).map(|k| t[k]).collect();
+    let off: Vec<f64> = (1..t.len()).filter(|&k| blocked[k] < 0.5 && blocked[k - 1] > 0.5).map(|k| t[k]).collect();
+    assert!(on.len() == 13 && (on[0] - 4.43).abs() < 0.05 && (on[1] - on[0] - 2.0).abs() < 0.02 && (off[0] - on[0] - 0.27).abs() < 0.03, "{on:?} {off:?}");
+    // (the 3D view's workpieces: at 1 s one cube on the belt, 0.2 m on from where it fell, on its top)
+    let w = super::workpieces(id, Some(1.0));
+    assert!(w.len() == 1 && (w[0].1[0] - 0.29).abs() < 0.02 && (w[0].1[2] - 0.325).abs() < 0.003 && (w[0].3 - 0.05).abs() < 1e-6, "{w:?}");
+    assert!(super::workpieces(id, None).len() == 3 && super::workpieces(id + 1_000_000, None).is_empty());
+    let (tc, collected) = series("Collected");
+    let first = tc[collected.iter().position(|c| *c > 0.5).unwrap()];
+    assert!((first - 7.3).abs() < 0.05 && *collected.last().unwrap() == 12.0 && *series("Released").1.last().unwrap() == 15.0, "{first} {:?}", collected.last());
+    // (the belt stopped: the first cube stays under the source, which holds the next ones back)
+    let stopped_belt = text.replace("BooleanConstant run(k = true)", "BooleanConstant run(k = false)");
+    let (sid, _, _, stopped) = run_to_end_given(&load(&stopped_belt), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let released = trace("Released", sid, None).unwrap().unwrap().1;
+    assert!(stopped.is_none() && *released.last().unwrap() == 1.0, "{:?}", released.last());
+    // (Period 0 and Release true from the start: a rising edge at the start, as Modelica's edge())
+    let held = text.replace("Period = 2)", "Period = 0, Release = true)");
+    let (hid, ..) = run_to_end_given(&load(&held), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let released = trace("Released", hid, None).unwrap().unwrap().1;
+    assert!(*released.last().unwrap() == 1.0, "{:?}", released.last());
+    // (a barrier in an array, which the material flow does not take: said, not left at 0 unsaid)
+    let arr = text.replace("LightBarrier barrier(Width = 250)", "LightBarrier barrier[1](each Width = 250)").replace("barrier.", "barrier[1].").replace("StopTime = 30", "StopTime = 1");
+    let (_, _, alog, _) = run_to_end_given(&load(&arr), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(alog.iter().any(|l| l.starts_with("material flow: barrier[1] left out")), "{alog:?}");
+    let (pid, ..) = doc_preview(&load(text), 7_000_002, None, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(trace("Released", pid, None).unwrap().unwrap().1.iter().all(|v| *v == 0.0));
+    end_preview(7_000_002);
 }
 
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and

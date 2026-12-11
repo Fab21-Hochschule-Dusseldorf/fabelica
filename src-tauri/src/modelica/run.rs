@@ -384,7 +384,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, flows, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -422,7 +422,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (their outputs until they step: a SPICE block's 0, an MCU block's pins' 0 and each pin's pad
     // the RP2350's after its reset, fabelica#28)
     let block_outs: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).collect::<Vec<_>>())
-        .chain(mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>())).collect();
+        .chain(mcus.iter().flat_map(|(inst, b)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>()))
+        // (and the material flow's counts and barriers: 0 until it has stepped)
+        .chain(flows.iter().flat_map(|part| super::flow::flow_outputs(part).into_iter().map(|(_, input)| (input, 0.0)))).collect();
     // (a preview, a millisecond for a look at the start: no side beside the model, neither
     // ngspice nor a chip, nothing fetched for one; their outputs at those values, as a run's
     // before its first step)
@@ -598,6 +600,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     false => format!("3D view: its parts drawn of their files' own values, not their parameters: the compiled model refused the variables that read them ({why})"),
                 });
                 shaped.parts.iter_mut().for_each(|p| p.2.clear());
+                // (the material flow reads its parts' sizes and speeds there too: their defaults instead)
+                if !flows.is_empty() {
+                    warned.push(format!("material flow: its parts' parameters not read, their defaults taken: the compiled model refused the variables that read them ({why})"));
+                }
             }
         }
         let session = compiled.map_err(|e| [said(&format!("{e:#}"))].into_iter().chain(broken).collect::<Vec<_>>().join("\n")).and_then(|c| {
@@ -690,7 +696,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (a forceable part's switches too, `tank.force__level`)
         // (nor a dead time's cut for a linearization, `dead.lin__w`)
         // (nor what reads the parameters of its parts of a 3D look, `shape3d__3`: read once, below)
-        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")));
+        // (nor the material flow's inputs, `flow__bin__count`: the parts' own outputs say them)
+        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__"));
         // (its parts of a 3D look and their parameters' values, as the compiled model has them at the start)
         // (all at once, as `sample` reads them: rumoca's `get` works out every value for each name)
         let at_start = s.state().map(|st| st.values).unwrap_or_default();
@@ -712,6 +719,28 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             skipped: skipped.clone(),
         }).collect();
         let up = shaped.world.as_ref().map(|w| [1, 2, 3].map(|i| get(&format!("{w}[{i}]")))).and_then(|n| Some([n[0]?, n[1]?, n[2]?]));
+        // (its material flow, Rapier's world of its flow parts: their frames as the session has them
+        // at the start, their sizes as their looks, fabelica#29; a preview's none, as its other sides)
+        if !preview {
+            // (a source, sink or barrier it does not take, in an array, inside a placed model or
+            // inherited: said, not left to read 0 without a word)
+            // ponytail: a Conveyor left out is not said (no Flow… variable to find it by); its class
+            // in ShapeAsks' parts would tell
+            let left: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(".FlowCount").or_else(|| n.strip_suffix(".FlowBlocked"))).filter(|i| !flows.iter().any(|f| f.inst == *i)).collect();
+            if !left.is_empty() {
+                warned.push(format!("material flow: {} left out, their outputs 0: it takes the parts the diagram places itself only, not one in an array, inside a placed model or inherited (extends), and only where a WorkpieceSource is among them", left.join(", ")));
+            }
+            match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id) {
+                Ok(Some(side)) => sides.push(Box::new(side)),
+                Ok(None) => {}
+                Err(e) => {
+                    // (the sides started before ended: an MCU block's chips, their ports and flashes free)
+                    sides.iter_mut().for_each(|x| _ = x.finish());
+                    live.done.store(true, Ordering::SeqCst);
+                    return void(ready.send(Err(format!("material flow: {e}"))));
+                }
+            }
+        }
         let sample = |s: &rumoca_sim::SimulationSession, rec: &mut Record, inputs: &[(String, f64)]| {
             rec.time.push(s.time());
             // (all values at once: rumoca's `get` works them all out for each name it is asked, TankWithPlc's
@@ -772,7 +801,10 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         extra.sort_by(f64::total_cmp);
         extra.dedup();
         if !extra.is_empty() && !sides.is_empty() {
-            said.push(format!("the times asked between the steps: a diagram with SPICE or MCU blocks steps by its Interval ({} s), its values there the next step's", num(dt)));
+            // (said where one is between the Interval's steps: one on a step is that step's own)
+            if extra.iter().any(|x| ((x - t0) / dt - ((x - t0) / dt).round()).abs() > 1e-6) {
+                said.push(format!("the times asked between the steps: a diagram with SPICE or MCU blocks or a material flow steps by its Interval ({} s), its values there the next step's", num(dt)));
+            }
             extra.clear();
         }
         let mut ei = 0usize;

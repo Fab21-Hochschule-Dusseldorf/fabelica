@@ -29,3 +29,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** A round takes 4.9 s: out 1.32 s (300 mm at 250 mm/s and its approach), a quarter turn 1.14 s (90° at 90°/s), back and turn back the same, and it starts over at once. The plate's top is 180 mm above the floor, 340 mm along x when the axis is out.
 
 [Download IndexingStation.mo](IndexingStation.mo){ download="IndexingStation.mo" }
+
+## A workpiece line: source, belt, light barrier, bin {#workpieceline}
+
+![The WorkpieceLine diagram: the world and four FixedTranslations placing the belt, the source above it, the light barrier across it and the bin behind its end; a BooleanConstant runs the belt; on the right the outputs Blocked, Released and Collected.](../img/examples/WorkpieceLine.png)
+
+**The plant.** Material flow: a WorkpieceSource lets a cube of 50 mm and 0.2 kg go onto a belt every 2 s, 100 mm from its start; the belt, 1.5 m long, carries it at 200 mm/s past a LightBarrier at 1 m into a WorkpieceSink, a bin behind its end. The workpieces are rigid bodies of Rapier, run beside the model: the belt carries them by its contact, the barrier sees each one, the bin takes it away. Each part sits where its frame is (world and FixedTranslation, z up, in m); its sizes are its parameters in mm. The model's outputs: `Blocked`, the barrier's; `Released` and `Collected`, the source's and the bin's counts.
+
+**Try it.** Run it with the 3D view open: the cubes drop out of the source's magazine, ride the belt past the barrier's posts and fall into the bin; the bar under the diagram plays the run back, the cubes with it. Plot `Blocked`, `Released` and `Collected`. Set belt.Speed to 400: the barrier sees each cube after 2.2 s and for half as long. Set source.Period to 0 and connect a pulse to source.Release: a cube at each rising edge.
+
+**What you should see.** The barrier blocks 4.41 s after each release for 0.27 s (the cube's 50 mm and the beam's 5 mm at 200 mm/s); the first cube falls into the bin at 7.26 s. In 30 s the source lets 15 go and the bin takes 12: three are still on the belt. The run's log names the material flow (`material flow: Rapier, 1 belt, 1 source, steps of 4.2 ms`) and at its end how many are on their way.
+
+[Download WorkpieceLine.mo](WorkpieceLine.mo){ download="WorkpieceLine.mo" }

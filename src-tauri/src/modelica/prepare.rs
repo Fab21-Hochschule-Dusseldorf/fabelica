@@ -3,6 +3,7 @@
 //! (Prepared), with the source roots it compiles with.
 
 use super::*;
+use super::flow::{FlowKind, FlowPart, FLOW_CLASSES, flow_outputs};
 
 /// A signal connector's class by its name, as the MSL's and the library's are named: RealInput,
 /// BooleanOutput, IntegerOutput, RealVectorInput … (a model named `GPIOInput` is none, fabelica#25).
@@ -84,6 +85,9 @@ pub(super) struct Prepared {
     pub(super) forces: Vec<(String, bool)>,
     /// a run's parts of a 3D look: what their parameters are read as (none: no such part)
     pub(super) shaped: ShapeAsks,
+    /// its material flow's parts (Rapier, beside the model: [`flow_parts`]); none without a source;
+    /// bound to the run's inputs where `force` (a run's text) only
+    pub(super) flows: Vec<FlowPart>,
 }
 
 impl Prepared {
@@ -602,6 +606,34 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
     }
 }
 
+/// The diagram's material flow parts (fabelica#29, [`super::flow`]): its top-level parts of a
+/// Handling class Rapier takes (Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier), where it
+/// has a source (else none: a Conveyor alone is no material flow). `bind` (a run's text): each
+/// one's `Flow…` variable bound to the run's input `flow__<inst>__<x>` by a modifier, as
+/// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
+// ponytail: top-level parts only, as SPICE and MCU blocks
+fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<FlowPart> {
+    let parts: Vec<FlowPart> = kept.iter().filter_map(|it| {
+        let Item::Sym { sym, attrs, .. } = it else { return None };
+        let q = lib.resolve(scope, sym)?;
+        let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
+        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind })
+    }).collect();
+    if !parts.iter().any(|p| p.kind == FlowKind::Source) {
+        return vec![];
+    }
+    for it in kept.iter_mut().filter(|_| bind) {
+        let Item::Sym { attrs, .. } = it else { continue };
+        let Some(part) = attrs.get("InstName").and_then(|n| parts.iter().find(|p| p.inst == *n)) else { continue };
+        let set: Vec<(String, String)> = flow_outputs(part).into_iter().map(|(var, input)| (var.to_string(), input)).collect();
+        if !set.is_empty() {
+            let mods = attrs.get("Modifiers").cloned().unwrap_or_default();
+            attrs.insert("Modifiers".into(), linearize::with_modifiers(&mods, &set));
+        }
+    }
+    parts
+}
+
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {
     prepare_with(items, dir, libs, force, &LinPlan::default())
 }
@@ -625,6 +657,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     super::recipe::give_values(&mut kept, &all, &scope0)?;
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
+    let flows = flow_parts(&mut kept, &all, &scope0, force);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),
@@ -664,6 +697,9 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     if library {
         name = scope;
     }
+    // (its material flow neither: the class compiled has not the run's inputs `flow__…`, which a
+    // session refuses; its counts and barriers stay 0)
+    let flows = if library { vec![] } else { flows };
     // the diagram's SPICE blocks: for each, model variables of its own at the top level, which
     // the co-simulation reads (the block's inputs) and sets (its outputs)
     let known = spice_blocks(dir);
@@ -760,6 +796,11 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
         decls.push(format!("input Real {u}(start = 0);"));
         eqs.push(if *kind == "loop" { format!("{to} = {u};") } else { format!("{to} = {from} + {u};") });
     }
+    // (the material flow's counts and barriers: the run's inputs, set each step by its FlowSide;
+    // a run's text only, as their bindings)
+    for part in flows.iter().filter(|_| force) {
+        decls.extend(flow_outputs(part).into_iter().map(|(_, input)| format!("input Real {input}(start = 0);")));
+    }
     for (inst, b) in &placed {
         for p in &b.ins {
             decls.push(format!("output Real {};", signal(inst, p)));
@@ -801,7 +842,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     // (said after a compile that fails: a loaded library made for another Standard Library is the
     // likely reason for a list of names not found)
     broken.extend(library_misfits(libs));
-    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped })
+    Ok(Prepared { name, src, stubs, used, placed, root, broken, added, library, file, prefix, forces, shaped, flows })
 }
 
 /// The Modelica text a run of the diagram compiles and the model's name in it (the command line's
