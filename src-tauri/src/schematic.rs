@@ -231,7 +231,7 @@ macro_rules! builtin {
 const BUILTIN_SYMBOLS: &[(&str, &str)] = builtin!(
     "res", "cap", "polcap", "ind", "voltage", "current", "diode", "schottky", "zener", "led", "npn", "pnp",
     "nmos", "pmos", "njf", "pjf", "opamp", "e", "g", "jumper", "sw", "csw", "bv", "bi",
-    "tline", "ltline", "opamp2", "and2", "nand2", "or2", "nor2", "xor2", "not", "dff", "tsw"
+    "tline", "ltline", "opamp2", "and2", "nand2", "or2", "nor2", "xor2", "not", "dff"
 );
 
 pub fn parse_asy(name: &str, src: &str) -> SymbolDef {
@@ -1054,14 +1054,9 @@ const BUILTIN_MODELS: &[(&str, &str)] = &[
     ("pmos", ".model PMOS PMOS"),
     ("njf", ".model NJF NJF"),
     ("pjf", ".model PJF PJF"),
-    // switches: closed above 0.5 V / 1 mA (SPICE's own default threshold 0 leaves 0 V ambiguous),
-    // close to ideal: Ron 1 mΩ (SPICE's own 1 Ω is a resistor in a circuit of a few Ω, nomospice#1)
-    ("sw", ".model SW SW(Ron=1m Roff=1Meg Vt=0.5)"),
-    ("csw", ".model CSW CSW(Ron=1m Roff=1Meg It=1m)"),
-    // a switch by time (nomospice#2): closed from Tclose, open from Topen; before the earlier of the
-    // two it is in the other state (Tclose=0: closed from the start). Its control a PWL, so that the
-    // run has a time point at each change; each change within 1 ns (or 1e-9 of its time) before it.
-    ("tsw", ".subckt tsw a b params: Tclose=1m Topen=1e9 Ron=1m Roff=1Meg\n.param t1={min(Tclose,Topen)} t2={max(Tclose,Topen)} s0={Topen<Tclose ? 1 : 0}\n.param d1={max(1n,abs(t1)*1e-9)} d2={max(1n,abs(t2)*1e-9)}\nV1 c 0 PWL(-1 {s0} {t1-d1} {s0} {t1} {1-s0} {t2-d2} {1-s0} {t2} {s0})\nS1 a b c 0 tswm\n.model tswm SW(Ron={Ron} Roff={Roff} Vt=0.5 Vh=0)\n.ends tsw"),
+    // switches: closed above 0.5 V / 1 mA (SPICE's own default threshold 0 leaves 0 V ambiguous)
+    ("sw", ".model SW SW(Ron=1 Roff=1Meg Vt=0.5)"),
+    ("csw", ".model CSW CSW(Ron=1 Roff=1Meg It=1m)"),
     // generic defaults, own estimates from public datasheet values (V_F at 1/10 mA, h_FE, f_T,
     // C_j, t_rr): no vendor or LTspice library card. Installed libraries take precedence.
     ("1n4148", ".model 1N4148 D(IS=2n N=1.8 RS=0.5 CJO=2p VJ=0.7 M=0.33 TT=3n BV=100 IBV=1u)"),
@@ -3311,15 +3306,7 @@ fn build_netlist(items: &[Item], lib: &mut Library, sense: bool, h: &mut Hier) -
                 // (`lib_name`: a library file's definition's name; None: one of nomospice's built-in
                 // models, which the index lists too)
                 let out: Vec<String> = defs.into_iter().map(|(d, lib_name)| {
-                    let Some(name) = lib_name else {
-                        // (a switch's built-in model: its parameters said, as no .model of the
-                        // circuit's gives them, nomospice#1)
-                        if matches!(m.as_str(), "sw" | "csw") {
-                            let n = m.to_uppercase();
-                            nl.warnings.push(format!("`{n}`: no .model of that name in the circuit, so nomospice's own: `{d}` (a .model {n} … of the circuit's takes its place)"));
-                        }
-                        return d;
-                    };
+                    let Some(name) = lib_name else { return d };
                     let shown = if h.shared { format!("* {name}: from a model library, its text left out") } else { d };
                     h.library.push(name);
                     shown
@@ -3707,38 +3694,6 @@ mod tests {
         assert!(nl.text.contains("W1 vdd out V1 CSW") && nl.text.contains(".model CSW CSW("), "{}", nl.text);
         let bare = netlist(&parse_asc(&w.replace("SYMATTR Value V1 CSW", "")), &mut Library::builtin());
         assert!(bare.warnings.iter().any(|m| m.contains("controlling source")), "{:?}", bare.warnings);
-    }
-
-    #[test]
-    fn a_switch_by_time_and_the_default_switch_said() {
-        let _s = SIM.lock();
-        // X1 (tsw) between vdd (1 V) and out, R1 1k at out
-        let src = |line: &str| format!("Version 4\nSHEET 1 880 680\nFLAG 0 16 vdd\nFLAG 0 96 out\nFLAG 200 16 vdd\nFLAG 200 96 0\nFLAG 416 16 out\nFLAG 416 96 0\n\
-            SYMBOL tsw 0 0 R0\nSYMATTR InstName X1\nSYMATTR SpiceLine {line}\nSYMBOL voltage 200 0 R0\nSYMATTR InstName V1\nSYMATTR Value 1\n\
-            SYMBOL res 400 0 R0\nSYMATTR InstName R1\nSYMATTR Value 1k\nTEXT 0 200 Left 2 !.tran 5m\n");
-        for (line, want) in [("Tclose=1m Topen=3m", [0.0, 0.0, 1.0, 0.0]), ("Tclose=0 Topen=1m", [1.0, 1.0, 0.0, 0.0]), ("Tclose=2m", [0.0, 0.0, 0.0, 1.0])] {
-            let nl = netlist_for_sim(&parse_asc(&src(line)), &mut Library::builtin());
-            assert!(nl.warnings.is_empty() && nl.text.contains(".subckt tsw"), "{:?}\n{}", nl.warnings, nl.text);
-            let run = crate::ngspice::run(&prepare(&nl.text, None, &mut vec![])).unwrap();
-            let out = crate::ngspice::trace("v(out)", &run.scale, run.id).unwrap();
-            let at = |t: f64| out.re[out.x.iter().position(|&x| x >= t).unwrap()];
-            let got = [at(0.0), at(0.5e-3), at(1.5e-3), at(4e-3)];
-            assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3), "{line}: {got:?}");
-            // (a time point at each change: 1 ms is in the run's times)
-            assert!(line.contains("Tclose=2m") || out.x.iter().any(|&x| (x - 1e-3).abs() < 1e-12), "{line}");
-        }
-        // a voltage-controlled switch without a .model: the built-in SW, close to ideal, said in the
-        // warnings (nomospice#1: R1 2 Ω, 10 V: 5 A, not 3.33 A with SPICE's Ron of 1 Ω)
-        let src = "Version 4\nSHEET 1 880 680\nFLAG 0 16 a\nFLAG 0 96 0\nFLAG -48 80 in\nFLAG -48 32 0\nFLAG 200 16 in\nFLAG 200 96 0\nFLAG 416 16 in\nFLAG 416 96 a\n\
-            SYMBOL sw 0 0 R0\nSYMATTR InstName S1\nSYMBOL voltage 200 0 R0\nSYMATTR InstName V1\nSYMATTR Value 10\n\
-            SYMBOL res 400 0 R0\nSYMATTR InstName R1\nSYMATTR Value 2\nTEXT 0 200 Left 2 !.op\n";
-        let nl = netlist_for_sim(&parse_asc(src), &mut Library::builtin());
-        assert!(nl.warnings.iter().any(|w| w.contains("`SW`") && w.contains("Ron=1m")), "{:?}", nl.warnings);
-        let run = crate::ngspice::run(&prepare(&nl.text, None, &mut vec![])).unwrap();
-        let i = run.op.iter().find(|o| o.0 == "v1#branch").map(|o| o.1.abs()).unwrap_or_else(|| panic!("{:?}", run.op));
-        assert!((i - 5.0).abs() < 0.01, "{i}");
-        let own = src.replace("!.op", "!.op\nTEXT 0 240 Left 2 !.model SW SW(Ron=1 Roff=1Meg Vt=0.5)");
-        assert!(netlist_for_sim(&parse_asc(&own), &mut Library::builtin()).warnings.is_empty());
     }
 
     #[test]
