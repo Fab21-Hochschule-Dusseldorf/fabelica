@@ -3052,6 +3052,9 @@ fn bottles_are_filled_by_a_filler() {
     // (what the check saw: 250 ml, a kind 2's 125)
     let seen: std::collections::BTreeSet<i64> = trace("Checked", id, None).unwrap().unwrap().1.iter().filter(|x| **x > 0.0).map(|x| x.round() as i64).collect();
     assert!(seen.iter().all(|x| (*x - 250).abs() <= 1 || (*x - 125).abs() <= 1) && seen.len() >= 2, "{seen:?}");
+    // (let go: Holding 0 in the step its count goes up, not a step more of nothing held)
+    let (count, holding) = (trace("filler.Count", id, None).unwrap().unwrap().1, trace("filler.Holding", id, None).unwrap().unwrap().1);
+    assert!((1..count.len()).filter(|&k| count[k] > count[k - 1]).all(|k| holding[k] < 0.5), "{holding:?}");
     // (each bottle drawn as its class, standing: its middle half its height above the belt, as full as it is)
     let w = super::workpieces(id, Some(8.0));
     assert!(!w.is_empty() && w.iter().all(|x| x.5 == 1 && (x.1[2] - 0.375).abs() < 0.01) && w.iter().any(|x| x.6 > 0.5 && x.6 < 1.0), "{w:?}");

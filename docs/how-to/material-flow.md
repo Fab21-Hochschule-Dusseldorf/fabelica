@@ -55,7 +55,7 @@ Open the 3D view (the cube in the toolbar) before the first run: every part stan
 ## What the material flow takes
 
 - The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
-- The parts' places **at the run's start**: belts, sources, barriers, stations and bins stay where they were then. Only a cylinder's rod end follows the model as it runs.
+- The parts' places **at the run's start**: belts, sources, barriers, stations, fillers and bins stay where they were then, a cylinder's housing too. Only a cylinder's rod end follows the model as it runs (a cylinder on a moving carriage: its plate goes along, its housing stays where the carriage was at the start).
 - The parts' **housings, portals and posts**: a cylinder's housing, a station's portal and tool (its `Clearance` above the belt), a filler's column and filling head (160 mm above the belt), a barrier's posts are fixed boxes the workpieces meet, as their looks are: a part in the workpieces' way stops them or throws them off. One that reaches into a belt is said at the run's start (`material flow: pusher's housing reaches into belt`). A bin's walls and a source's magazine are not: a bin takes what comes into its box.
 - A run **from a snapshot** starts with empty belts, the counts at 0.
 

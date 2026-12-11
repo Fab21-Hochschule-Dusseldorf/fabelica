@@ -738,7 +738,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             }
             match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, owner, given.seed, given.warmup) {
                 Ok(Some(side)) => sides.push(Box::new(side)),
-                Ok(None) => {}
+                // (none: the run before's workpieces let go, as RUN lets its values go; not kept for days)
+                Ok(None) => super::flow::forget(owner),
                 Err(e) => {
                     // (the sides started before ended: an MCU block's chips, their ports and flashes free)
                     sides.iter_mut().for_each(|x| _ = x.finish());

@@ -472,6 +472,10 @@ impl FlowSide {
                             (c.size[0].max(c.size[1]), c.size[2], c.mass)
                         }
                     };
+                    // (a body of no mass is one Rapier does not move: it would stay at the source, which lets none more go)
+                    if !(size > 0.0 && mass > 0.0) {
+                        return Err(format!("{inst}: its workpieces' size and mass are to be above 0 (Size and Mass, or its Workpiece class's Mass)"));
+                    }
                     // (Release false before the start, as Modelica's edge() and a PLC's R_TRIG have it:
                     // one true at the start, a pulse's from 0, lets one go)
                     let kind = distribution(&p.inst, "Arrivals");
@@ -543,6 +547,12 @@ impl FlowSide {
             }
         }
         keep_record(owner, run, &side.classes);
+        // (a class a filler fills that holds nothing, its Volume none or no number: said, all it gets spills)
+        if !side.fillers.is_empty() {
+            for c in side.classes.iter().filter(|c| !(c.volume > 0.0)) {
+                side.notes.push(format!("material flow: {} has no Volume (a number, ml): all a filler gives it spills", c.name));
+            }
+        }
         // (a housing, a portal, a post that reaches into a belt: said; the workpieces meet it there)
         for (inst, what, c) in &side.obstacles {
             for b in &side.belts {
@@ -809,6 +819,8 @@ impl Side for FlowSide {
                         b.set_body_type(RigidBodyType::Dynamic, true);
                     }
                     fl.count += 1;
+                    // (let go at the step's start: Holding 0 over it, unless it takes the next one)
+                    fl.held_seen = false;
                 }
             }
             fl.release = now;
@@ -828,8 +840,9 @@ impl Side for FlowSide {
         let mut out: Vec<u32> = vec![];
         while more(self.n) {
             let t = self.t0 + self.n as f64 * H;
-            // (the warm-up over: the counts so far, what the statistics' counts start from)
-            if self.base.is_none() && t >= self.from - 1e-9 {
+            // (the warm-up over: the counts so far, what the statistics' counts start from; at the
+            // start of the first substep the statistics count, the one that ends past it)
+            if self.base.is_none() && t + H > self.from + 1e-9 {
                 self.base = Some((self.sources.iter().map(|x| x.count).sum(), self.lost, self.sinks.iter().map(|x| (x.count, x.kind2)).collect(), self.stations.iter().map(|x| x.count).collect()));
                 self.fillers.iter_mut().for_each(|x| x.from = (x.count, x.spilled));
             }
@@ -891,7 +904,7 @@ impl Side for FlowSide {
                         let now = self.t0 + self.n as f64 * H;
                         let id = self.world.bodies.get(body).map(|b| b.user_data as u32);
                         if let Some(at) = id.and_then(|id| self.released_at.remove(&id)) {
-                            if now >= self.from - 1e-9 {
+                            if now > self.from + 1e-9 {
                                 self.leads.push(now - at);
                             }
                         }

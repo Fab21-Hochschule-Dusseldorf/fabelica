@@ -607,7 +607,8 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
 }
 
 /// The diagram's material flow parts (fabelica#29, [`super::flow`]): its top-level parts of a
-/// Handling class Rapier takes (Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier), where it
+/// Handling class Rapier takes ([`FLOW_CLASSES`]: Conveyor, WorkpieceSource, WorkpieceSink,
+/// LightBarrier, Station, Cylinder, Filler), where it
 /// has a source (else none: a Conveyor alone is no material flow). `bind` (a run's text): each
 /// one's `Flow…` variable bound to the run's input `flow__<inst>__<x>` by a modifier, as
 /// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
@@ -618,10 +619,10 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<Fl
         let q = lib.resolve(scope, sym)?;
         let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
         // (a source's class of workpieces, its modifier `Workpiece = "…"`: a String, which the run's
-        // values have not)
+        // values have not; `final Workpiece = "…"` too)
         let named = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
             let (n, v) = m[a..b].split_once('=')?;
-            (n.trim() == "Workpiece").then(|| v.trim().trim_matches('"').to_string())
+            (n.split_whitespace().last() == Some("Workpiece")).then(|| v.trim().trim_matches('"').to_string())
         }));
         let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
         Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece })
