@@ -93,6 +93,22 @@ pub const PAD: [(&str, f64, &str); 4] = [("pull", 2.0, "ChipPull"), ("high", 0.0
 /// part at the pin that takes it (a Servo's, prepare.rs).
 pub const OUT_PAD: [(&str, f64, &str); 1] = [("pulse", 0.0, "ChipPulse")];
 
+/// An MCU block's pads and pulses as the run's inputs, with their values until the chip says: each
+/// input pin's [`PAD`], then each output pin's [`OUT_PAD`], `spice__<inst>__<pin>__<suffix>`. The
+/// order the bridge answers in after its out pins' voltages (see [`reply_signals`]).
+pub(super) fn pad_signals(inst: &str, b: &SpiceBlock) -> Vec<(String, f64)> {
+    let of = |pins: &[String], pad: &'static [(&'static str, f64, &'static str)]| -> Vec<(String, f64)> {
+        pins.iter().flat_map(|p| pad.iter().map(move |(x, v, _)| (format!("{}__{x}", signal(inst, p)), *v))).collect()
+    };
+    [of(&b.ins, &PAD), of(&b.outs, &OUT_PAD)].concat()
+}
+
+/// The run's inputs a bridge's answer to a step sets, in its order: its out pins' voltages, then
+/// [`pad_signals`].
+pub(super) fn reply_signals(inst: &str, b: &SpiceBlock) -> Vec<String> {
+    b.outs.iter().map(|p| signal(inst, p)).chain(pad_signals(inst, b).into_iter().map(|x| x.0)).collect()
+}
+
 /// The RP2350's steppings an MCU block can be: A4 (made since 2025, the default) and A2 (the first
 /// Pico 2s, with the erratum E9).
 pub const STEPPINGS: [&str; 2] = ["A4", "A2"];

@@ -588,9 +588,9 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
             let block = class_of(blk).and_then(|c| blocks.iter().find(|x| x.class == c));
             let n = takes(part);
             if block.is_some_and(|x| x.ins.iter().any(|i| i == p)) && n > 0 {
-                given.push((part.to_string(), mcu_block::PAD[..n].iter().map(|(x, _, var)| (var.to_string(), format!("spice__{blk}__{p}__{x}"))).collect()));
+                given.push((part.to_string(), mcu_block::PAD[..n].iter().map(|(x, _, var)| (var.to_string(), format!("{}__{x}", signal(blk, p)))).collect()));
             } else if block.is_some_and(|x| x.outs.iter().any(|o| o == p)) && servo(part) {
-                given.push((part.to_string(), mcu_block::OUT_PAD.iter().map(|(x, _, var)| (var.to_string(), format!("spice__{blk}__{p}__{x}"))).collect()));
+                given.push((part.to_string(), mcu_block::OUT_PAD.iter().map(|(x, _, var)| (var.to_string(), format!("{}__{x}", signal(blk, p)))).collect()));
             }
         }
     }
@@ -762,18 +762,17 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     }
     for (inst, b) in &placed {
         for p in &b.ins {
-            decls.push(format!("output Real spice__{inst}__{p};"));
-            eqs.push(format!("spice__{inst}__{p} = {inst}.{};", port_name(p)));
+            decls.push(format!("output Real {};", signal(inst, p)));
+            eqs.push(format!("{} = {inst}.{};", signal(inst, p), port_name(p)));
         }
         for p in &b.outs {
-            decls.push(format!("input Real spice__{inst}__{p};"));
-            eqs.push(format!("{inst}.{p}_spice = spice__{inst}__{p};"));
+            decls.push(format!("input Real {};", signal(inst, p)));
+            eqs.push(format!("{inst}.{p}_spice = {};", signal(inst, p)));
         }
         // (an MCU block's input pins: the pad its program sets on each, the chip's bridge's,
         // fabelica#28; at the start the RP2350's after its reset)
         if b.mcu.is_some() {
-            decls.extend(b.ins.iter().flat_map(|p| mcu_block::PAD.iter().map(move |(x, v, _)| format!("input Real spice__{inst}__{p}__{x}(start = {v});"))));
-            decls.extend(b.outs.iter().flat_map(|p| mcu_block::OUT_PAD.iter().map(move |(x, v, _)| format!("input Real spice__{inst}__{p}__{x}(start = {v});"))));
+            decls.extend(mcu_block::pad_signals(inst, b).into_iter().map(|(n, v)| format!("input Real {n}(start = {v});")));
         }
     }
     // (the parts whose class has a 3D look, anywhere in the model: their parameters as the compiled

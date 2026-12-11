@@ -402,9 +402,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         Ok((inst, b, fw))
     }).collect::<Result<_, String>>()?;
     // (and each input pin's pad, fabelica#28: the RP2350's after its reset until the chip says)
-    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))
-        .chain(b.ins.iter().flat_map(move |p| mcu_block::PAD.iter().map(move |(x, v, _)| (format!("spice__{inst}__{p}__{x}"), *v))))
-        .chain(b.outs.iter().flat_map(move |p| mcu_block::OUT_PAD.iter().map(move |(x, v, _)| (format!("spice__{inst}__{p}__{x}"), *v))))).collect();
+    let mcu_outs: Vec<(String, f64)> = mcus.iter().flat_map(|(inst, b, _)| b.outs.iter().map(|p| (signal(inst, p), 0.0)).chain(mcu_block::pad_signals(inst, b)).collect::<Vec<_>>()).collect();
     // (all blocks in one deck: ngspice holds one circuit)
     if preview && !placed.is_empty() {
         return Err("a model with SPICE blocks: its look at its start is shown by a run (Run)".into());
@@ -537,7 +535,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (the switches and values that force signals by hand: off, 0)
         inputs.extend(forced.iter().flat_map(|(to, _)| { let (f, v) = force_inputs(to); [(f, 0.0), (v, 0.0)] }));
         // (a block's outputs: 0 until ngspice has stepped)
-        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (format!("spice__{inst}__{p}"), 0.0))).chain(mcu_outs).collect();
+        let ext: Vec<(String, f64)> = cosim.iter().flat_map(|(_, placed)| placed.iter()).flat_map(|(inst, b)| b.outs.iter().map(move |p| (signal(inst, p), 0.0))).chain(mcu_outs).collect();
         // (the session is made here: it stays on this thread)
         let roots = roots_with_library(&root, &libs);
         // (what rumoca warned of, compiling and building the simulation: said in the run's log)
@@ -831,7 +829,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // are the model's inputs for the step
             if let (Some(st), Some((_, placed))) = (stepper.as_mut(), &cosim) {
                 let set: Vec<(String, f64)> = placed.iter().flat_map(|(inst, b)| b.ins.iter().map(move |p| (inst, p)))
-                    .map(|(inst, p)| (format!("vcosim_{inst}__{p}").to_lowercase(), s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0))).collect();
+                    .map(|(inst, p)| (format!("vcosim_{inst}__{p}").to_lowercase(), s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0))).collect();
                 // (ngspice's part of the step under way: the model's values above were rumoca's)
                 if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     b.2 = Some(st.id());
@@ -842,7 +840,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                             for p in &b.outs {
                                 // (not there, another circuit loaded meanwhile: said, not taken as 0)
                                 match st.get(&format!("v({inst}__{p})").to_lowercase()) {
-                                    Some(v) => if let Err(e) = s.set_input(&format!("spice__{inst}__{p}"), v) {
+                                    Some(v) => if let Err(e) = s.set_input(&signal(inst, p), v) {
                                         error = Some(format!("SPICE block {inst}.{p}: {e}"));
                                     },
                                     None => error = Some(format!("SPICE block {inst}.{p}: no value from ngspice (it ran something else meanwhile?)")),
@@ -862,15 +860,12 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             for (inst, b, chip) in chips.iter_mut() {
                 *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
                 *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
-                let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&format!("spice__{inst}__{p}")).ok().flatten().unwrap_or(0.0)).collect();
+                let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0)).collect();
                 match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                     Ok(outs) => {
                         // (its out pins' voltages, then each in pin's pad, then each out pin's pulse, McuStepper::step)
-                        let at = format!("spice__{inst}__");
-                        let named = b.outs.iter().map(|p| format!("{at}{p}"))
-                            .chain(b.ins.iter().flat_map(|p| mcu_block::PAD.iter().map(|(x, _, _)| format!("{at}{p}__{x}")).collect::<Vec<_>>()))
-                            .chain(b.outs.iter().flat_map(|p| mcu_block::OUT_PAD.iter().map(|(x, _, _)| format!("{at}{p}__{x}")).collect::<Vec<_>>()));
-                        for (n, v) in named.zip(outs) {
+                        let at = signal(inst, "");
+                        for (n, v) in mcu_block::reply_signals(inst, b).into_iter().zip(outs) {
                             if let Err(e) = s.set_input(&n, v) {
                                 error = Some(format!("MCU block {inst}.{}: {e}", n.trim_start_matches(&at)));
                             }

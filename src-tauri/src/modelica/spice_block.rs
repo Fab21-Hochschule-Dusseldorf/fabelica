@@ -17,6 +17,12 @@ pub struct SpiceBlock {
 }
 
 
+/// The run's variable of block `inst`'s port `p` (a SPICE block's, an MCU block's pin):
+/// `spice__<inst>__<p>`, an input of the run where the block gives it, an output where it takes it.
+pub(super) fn signal(inst: &str, p: &str) -> String {
+    format!("spice__{inst}__{p}")
+}
+
 /// A port label as a connector's name: a word of Modelica's own (`in`, LTspice's usual input)
 /// with a `_` (`in_`).
 pub(super) fn port_name(p: &str) -> String {
