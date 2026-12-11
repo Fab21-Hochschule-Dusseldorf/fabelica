@@ -751,16 +751,16 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       frame();
     };
     // (the material flow's workpieces, fabelica#29: cubes as the run's record has them at the time
-    // asked, one mesh each by its id, made as it first comes and hidden once it is gone; they come
+    // asked, one mesh each by its id, made as it first comes and taken out once it is gone; they come
     // and go and move while every part stands, so drawn apart from the parts' poses; kind 2 blue)
     const cubes = new Map<number, THREE.Mesh>(), cubeLook = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }), cubeLook2 = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 });
-    made.push(cubeLook, cubeLook2);
+    made.push(cubeLook, cubeLook2, unit);
     let cubesWere = "";
     // (a workpiece of a class, a bottle: its look's parts (its glass, its content), made once for the
     // run, drawn at its bottom's middle, its content as full as it is; until they are made, or
     // where it has no look, a box or cylinder of its size)
     type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.Material };
-    type WpLook = { size: number[]; shape: number; parts: WpPart[] };
+    type WpLook = { size: number[]; shape: number; parts: WpPart[]; plain?: THREE.BufferGeometry };
     type WpClass = { shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
     const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 });
     made.push(plain);
@@ -822,9 +822,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           m.matrixAutoUpdate = false;
           grp.add(m);
         } else if (look) {
-          const [l, w, h] = look.size, g = look.shape === 1 ? new THREE.CylinderGeometry(l / 2, l / 2, h, 24).rotateX(Math.PI / 2).translate(0, 0, h / 2) : new THREE.BoxGeometry(l, w, h).translate(0, 0, h / 2);
-          made.push(g);
-          const m = new THREE.Mesh(g, plain);
+          // (one for all of the class's workpieces, made once)
+          const [l, w, h] = look.size;
+          if (!look.plain) made.push((look.plain = look.shape === 1 ? new THREE.CylinderGeometry(l / 2, l / 2, h, 24).rotateX(Math.PI / 2).translate(0, 0, h / 2) : new THREE.BoxGeometry(l, w, h).translate(0, 0, h / 2)));
+          const m = new THREE.Mesh(look.plain, plain);
           m.name = "plain";
           m.matrixAutoUpdate = false;
           grp.add(m);
@@ -852,12 +853,21 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           continue;
         }
         let m = cubes.get(id);
-        if (!m) cubes.set(id, (m = mesh(unit, kind === 2 ? cubeLook2 : cubeLook)));
+        // (its geometry and material the ones all cubes share, kept for the scene's end: not each a
+        // copy of them in `made` as a cube comes again)
+        if (!m) {
+          m = new THREE.Mesh(unit, kind === 2 ? cubeLook2 : cubeLook);
+          m.matrixAutoUpdate = false;
+          scene.add(m);
+          cubes.set(id, m);
+        }
         m.matrix.compose(at, turn, new THREE.Vector3(size, size, size));
         m.visible = true;
       }
-      for (const [id, m] of cubes) if (!here.has(id)) m.visible = false;
-      for (const [id, g] of groups) if (!here.has(id)) g.visible = false;
+      // (one gone: out of the scene, not kept hidden, a long run's thousands; made again where a
+      // time asked has it)
+      for (const [id, m] of cubes) if (!here.has(id)) scene.remove(m), cubes.delete(id);
+      for (const [id, g] of groups) if (!here.has(id)) scene.remove(g), groups.delete(id);
       dirty = true;
     };
     // (`at`: a time of its own, an export's, not the cursor's, which a playback moves meanwhile)

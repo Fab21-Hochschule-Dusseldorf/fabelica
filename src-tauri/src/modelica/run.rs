@@ -384,7 +384,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (the text without the variables for its parts of a 3D look, where it has them: made and compiled
     // instead when the compiler refuses those, the run without its parts' values, said)
     let plain = p.shaped.may_be_refused().then(|| (items.to_vec(), dir.map(|d| d.to_path_buf())));
-    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, flows, .. } = p;
+    let Prepared { name, src, stubs, used, placed, root, broken, forces, shaped, flows, library, .. } = p;
     // (a preview: from its start, a step of a millisecond; its text as the check's, its compile that one)
     let (t_start, stop, dt) = match experiment3(&src) {
         (t0, ..) if preview => (t0, t0 + 0.001, 0.001),
@@ -728,9 +728,13 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // in ShapeAsks' parts would tell
             let left: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(".FlowCount").or_else(|| n.strip_suffix(".FlowBlocked"))).filter(|i| !flows.iter().any(|f| f.inst == *i)).collect();
             if !left.is_empty() {
-                warned.push(format!("material flow: {} left out, their outputs 0: it takes the parts the diagram places itself only, not one in an array, inside a placed model or inherited (extends), and only where a WorkpieceSource is among them", left.join(", ")));
+                warned.push(match library {
+                    // (a library class's copy runs as the library has it, without the run's inputs)
+                    true => format!("material flow: none in a copy of a library's class, which runs as the library has it: {} read 0", left.join(", ")),
+                    false => format!("material flow: {} left out, their outputs 0: it takes the parts the diagram places itself only, not one in an array, inside a placed model or inherited (extends), and only where a WorkpieceSource is among them", left.join(", ")),
+                });
             }
-            match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, given.seed, given.warmup) {
+            match super::flow::FlowSide::start(&flows, &get, &shapes, up, t0, id, owner, given.seed, given.warmup) {
                 Ok(Some(side)) => sides.push(Box::new(side)),
                 Ok(None) => {}
                 Err(e) => {

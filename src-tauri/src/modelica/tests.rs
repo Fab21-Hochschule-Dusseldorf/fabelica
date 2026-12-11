@@ -2979,6 +2979,9 @@ fn random_arrivals_follow_their_seed() {
     let t = &sum["taken"];
     assert!(t["n"] == 3 && (t["mean"].as_f64().unwrap() - mean).abs() < 1e-9 && (t["ci95"].as_f64().unwrap() - 4.303 * sd / 3f64.sqrt()).abs() < 1e-9, "{sum}");
     assert!(sum["sources.source.blocked"]["n"] == 3 && super::replications_summary(&[a])["taken"]["ci95"].is_null());
+    // (a number the first run has not, a lead time of none that reached a sink: the others' summed up)
+    let some = super::replications_summary(&[serde_json::json!({ "m": null }), serde_json::json!({ "m": 2.0 }), serde_json::json!({ "m": 4.0 })]);
+    assert!(some["m"]["n"] == 2 && some["m"]["mean"] == 3.0, "{some}");
 }
 
 /// A line with a station and a pusher (fabelica#29, stage 4): the station holds each workpiece
@@ -3050,6 +3053,11 @@ fn bottles_are_filled_by_a_filler() {
     let w = super::workpieces(id, Some(8.0));
     assert!(!w.is_empty() && w.iter().all(|x| x.5 == 1 && (x.1[2] - 0.375).abs() < 0.01) && w.iter().any(|x| x.6 > 0.5 && x.6 < 1.0), "{w:?}");
     assert!(super::workpiece_looks(id).first().is_some_and(|c| c.name == "Fabelica.Handling.Bottle" && c.shape == 1 && (c.volume - 250.0).abs() < 1e-9 && c.look.is_some()));
+    // (a warm-up of 30 s: the filler's counts of the time after it, as every count of the statistics)
+    let g = super::run::Given { warmup: 30.0, ..Default::default() };
+    let (wid, ..) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+    let w30 = super::flow_stats(wid).unwrap();
+    assert!(n(&w30, "/fillers/filler/let_go") >= 1.0 && n(&w30, "/fillers/filler/let_go") < n(&f, "/fillers/filler/let_go") - 3.0, "{w30}");
     // (a valve that does not close, the first bottle held until 12 s, full at about 9 s: what is more
     // than its 250 ml spills, some 150 ml)
     let (_, _, sp) = run(&text.replace("filler.Holding and filler.Content < target.y then 50", "filler.Holding then 50").replace("filler.Content >= target.y - 0.5", "filler.Content >= target.y - 0.5 and time > 12"));

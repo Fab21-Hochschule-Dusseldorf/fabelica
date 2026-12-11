@@ -2985,8 +2985,20 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
                     return 2;
                 }
             },
-            "--warmup" => given.warmup = val().trim().parse::<f64>().unwrap_or(0.0).max(0.0),
-            "--replications" => replications = val().trim().parse::<usize>().unwrap_or(1).max(1),
+            "--warmup" => match val().trim().parse::<f64>() {
+                Ok(t) if t >= 0.0 && t.is_finite() => given.warmup = t,
+                _ => {
+                    eprintln!("--warmup: a time in seconds, 0 or more");
+                    return 2;
+                }
+            },
+            "--replications" => match val().trim().parse::<usize>() {
+                Ok(r) if r >= 1 => replications = r,
+                _ => {
+                    eprintln!("--replications: a whole number, 1 or more");
+                    return 2;
+                }
+            },
             "--param" => match val().split_once('=').map(|(n, v)| (n.trim().to_string(), v.trim().parse::<f64>())) {
                 Some((n, Ok(v))) if !n.is_empty() && v.is_finite() => given.params.push((n, v)),
                 _ => {
@@ -3182,16 +3194,24 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
             let mut runs = vec![];
             for k in 0..replications as u64 {
                 let mut g = given.clone();
-                g.seed = Some(first + k);
+                let seed = first.wrapping_add(k);
+                g.seed = Some(seed);
                 let (id, _, _, stopped) = modelica::run_to_end_given(&items, dir, &libs, &g)?;
-                let mut r = serde_json::json!({ "seed": first + k, "flow": modelica::flow_stats(id) });
+                let mut r = serde_json::json!({ "seed": seed, "flow": modelica::flow_stats(id) });
                 if let Some(e) = stopped {
                     r["error"] = e.into();
                 }
                 runs.push(r);
             }
-            let flows: Vec<serde_json::Value> = runs.iter().filter_map(|r| r["flow"].as_object().map(|_| r["flow"].clone())).collect();
-            return Ok(serde_json::json!({ "replications": replications, "runs": runs, "summary": modelica::replications_summary(&flows) }));
+            // (summed up of the runs that got to their end; one that stopped before is said, and the
+            // exit code says so, as a single run's)
+            let flows: Vec<serde_json::Value> = runs.iter().filter(|r| r["error"].is_null()).filter_map(|r| r["flow"].as_object().map(|_| r["flow"].clone())).collect();
+            let failed: Vec<String> = runs.iter().filter_map(|r| r["error"].as_str().map(|e| format!("seed {}: {e}", r["seed"]))).collect();
+            let mut out = serde_json::json!({ "replications": replications, "runs": runs, "summary": modelica::replications_summary(&flows) });
+            if !failed.is_empty() {
+                out["error"] = failed.join("\n").into();
+            }
+            return Ok(out);
         }
         let (id, names, log, stopped) = modelica::run_to_end_given(&items, dir, &libs, &given)?;
         let (time, _) = modelica::trace("0", id, None).ok_or("no run")??; // (a constant: its times)
