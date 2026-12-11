@@ -750,18 +750,18 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     };
     // (the material flow's workpieces, fabelica#29: cubes as the run's record has them at the time
     // asked, one mesh each by its id, made as it first comes and hidden once it is gone; they come
-    // and go and move while every part stands, so drawn apart from the parts' poses)
-    const cubes = new Map<number, THREE.Mesh>(), cubeLook = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 });
-    made.push(cubeLook);
+    // and go and move while every part stands, so drawn apart from the parts' poses; kind 2 blue)
+    const cubes = new Map<number, THREE.Mesh>(), cubeLook = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }), cubeLook2 = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 });
+    made.push(cubeLook, cubeLook2);
     let cubesWere = "";
-    const workpieces = (all: [number, number[], number[], number][]) => {
+    const workpieces = (all: [number, number[], number[], number, number][]) => {
       const now = JSON.stringify(all);
       if (now === cubesWere) return;
       cubesWere = now;
       const here = new Set<number>();
-      for (const [id, p, q, size] of all) {
+      for (const [id, p, q, size, kind] of all) {
         let m = cubes.get(id);
-        if (!m) cubes.set(id, (m = mesh(unit, cubeLook)));
+        if (!m) cubes.set(id, (m = mesh(unit, kind === 2 ? cubeLook2 : cubeLook)));
         m.matrix.compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion(q[1], q[2], q[3], q[0]), new THREE.Vector3(size, size, size));
         m.visible = true;
         here.add(id);
@@ -776,7 +776,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const end = ended.current || paused.current, these = shown.slice(), when = at === undefined ? atRef.current : at;
       askedAt = tick.current;
       askedWhen = when;
-      return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<[number, number[], number[], number][]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [])]).then(([v, wps]) => {
+      return Promise.all([pick(these.flatMap((s) => s.names), when), invoke<[number, number[], number[], number, number][]>("mo_workpieces", { run: id, at: when ?? null }).catch(() => [])]).then(([v, wps]) => {
         asking = false;
         if (!on) return;
         workpieces(preview ? [] : wps);

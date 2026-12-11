@@ -41,3 +41,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** The barrier blocks 4.41 s after each release for 0.27 s (the cube's 50 mm and the beam's 5 mm at 200 mm/s); the first cube falls into the bin at 7.26 s. In 30 s the source lets 15 go and the bin takes 12: three are still on the belt. The run's log names the material flow (`material flow: Rapier, 1 belt, 1 source, steps of 4.2 ms`) and at its end how many are on their way, then its statistics: a throughput of 1440 an hour, a lead time of 7.258 s, 3.3 workpieces in the plant on average.
 
 [Download WorkpieceLine.mo](WorkpieceLine.mo){ download="WorkpieceLine.mo" }
+
+## A sorting line: a station, two kinds, a pusher {#sortingline}
+
+![The SortingLine diagram: the world, the source, the belt, the station, the light barrier, the cylinder beside the belt on a FixedRotation and the two bins, each placed by its frame; above them the belt's run signal and the sorting logic, IntegerToBoolean, EdgeDetector and Latch, which drives the cylinder; on the right the outputs Sorted, Passed and Busy.](../img/examples/SortingLine.png)
+
+**The plant.** A line of material flow with a station and a pusher. A WorkpieceSource lets a cube go every 3 s on average (Arrivals exponential), 40 % of them of kind 2 (Share2), onto a belt of 2 m at 200 mm/s. At 0.6 m a Station holds each cube for 1.5 to 2.5 s (Times uniform) and lets it go; those that come meanwhile wait behind it on the running belt. At 1.4 m a LightBarrier tells the kinds apart (`Kind`); a pneumatic Cylinder beside the belt, its axis across it and a pusher plate of 120 mm at its rod (Plate), pushes each kind 2 off the belt into a bin beside it. Kind 1 rides on into the bin behind the belt's end. The cylinder is the model's: an EdgeDetector on `Kind ≥ 2` sets a Latch, its output runs the cylinder out, its end switch `IsExtended` resets it; the material flow moves the plate where the model has the rod's end, and the plate pushes the cube.
+
+**Try it.** Run it with the 3D view open: kind 2 is blue. Plot `Busy`, `Sorted` and `Passed`. Set station.ProcessTime to 3.5: the station becomes the bottleneck, a queue grows on the belt in front of it, and the source holds back when it reaches its place. Set station.MTBF to 10 and station.MTTR to 5: the station fails now and then (`station.Down`). From the command line, with statistics over ten seeds: `fabelica --mo-run SortingLine.mo --warmup 10 --replications 10` gives each station's shares of the time busy, blocked, starved and down, the throughput and the lead time, each with its 95 % confidence interval.
+
+**What you should see.** With the seed 1 in 60 s the source lets 21 go; the side bin takes 6, all of kind 2, the end bin 12, all of kind 1; 3 are on their way at the end. The station finishes 19 and is busy 61 % of the time, starved 39 %, never blocked: nothing holds up what it lets go. The run's log ends with a line for the station.
+
+[Download SortingLine.mo](SortingLine.mo){ download="SortingLine.mo" }

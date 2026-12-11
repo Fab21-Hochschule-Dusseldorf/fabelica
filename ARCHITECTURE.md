@@ -673,7 +673,17 @@ Stage 1 (this branch):
   and per workpiece (release time → lead time at its sink); `flow::stats` gives them, `--mo-run`
   prints them as `flow`, the log as a line; `--replications R` runs seeds S … S+R−1 and sums up
   each number with a 95 % confidence interval (`replications_summary`, Student's t).
-- Then: a line with stations (stage 4).
+- Stage 4 (done): a line with stations. `Distribution` (Fixed, Exponential, Uniform) for a
+  source's arrivals and a station's times. A `Station` takes the workpiece whose middle reaches its
+  place by making it kinematic where it is (the ones behind queue on the running belt: the buffer),
+  processes it for a drawn time (paused while down: failures after an exponential operating time,
+  MTBF, repaired in one with mean MTTR) and makes it dynamic again; blocked only while what it let
+  go does not move (held up ahead), starved otherwise. A `Cylinder` of a flow diagram is a
+  kinematic body at its rod's end (`Plate`), moved where the model has frame_b, one step later:
+  the model's logic pushes the workpieces (a diverter). Workpieces have a kind (1, 2: `Share2`),
+  a barrier's `Kind` says it, the 3D view colours it, sinks count kind 2. Example SortingLine.
+- Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
+  a plant's model into the line.
 
 ## Phases
 

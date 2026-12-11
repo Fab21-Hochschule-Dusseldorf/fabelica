@@ -2956,7 +2956,7 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
 /// warm-up left out of the statistics; replications' summary with its confidence interval.
 #[test]
 fn random_arrivals_follow_their_seed() {
-    let text = EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1.replace("Period = 2)", "Period = 2, Arrivals = Fabelica.Handling.ArrivalKind.Exponential)");
+    let text = EXAMPLES.iter().find(|e| e.0 == "WorkpieceLine").unwrap().1.replace("Period = 2)", "Period = 2, Arrivals = Fabelica.Handling.Distribution.Exponential)");
     let run = |seed: u64, warmup: f64| {
         let g = super::run::Given { seed: Some(seed), warmup, ..Default::default() };
         let (id, _, _, stopped) = run_to_end_given(&load(&text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
@@ -2973,6 +2973,46 @@ fn random_arrivals_follow_their_seed() {
     let t = &sum["taken"];
     assert!(t["n"] == 3 && (t["mean"].as_f64().unwrap() - mean).abs() < 1e-9 && (t["ci95"].as_f64().unwrap() - 4.303 * sd / 3f64.sqrt()).abs() < 1e-9, "{sum}");
     assert!(sum["sources.source.blocked"]["n"] == 3 && super::replications_summary(&[a])["taken"]["ci95"].is_null());
+}
+
+/// A line with a station and a pusher (fabelica#29, stage 4): the station holds each workpiece
+/// for its time and lets it go, those behind it wait; the barrier tells the kinds apart and the
+/// model's cylinder pushes kind 2 off the belt into the side bin; a slow station behind it holds
+/// up what it lets go (blocked); failures take their share of the time (down).
+#[test]
+fn a_station_processes_and_a_cylinder_sorts() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "SortingLine").unwrap().1;
+    let run = |text: &str, seed: u64| {
+        let g = super::run::Given { seed: Some(seed), ..Default::default() };
+        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        assert!(stopped.is_none(), "{stopped:?}");
+        (id, log, super::flow_stats(id).unwrap())
+    };
+    let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let (id, log, f) = run(text, 1);
+    assert!(log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source, 1 station, 1 cylinder")) && log.iter().any(|l| l.starts_with("material flow, station station: ")), "{log:?}");
+    // (every kind 2 sorted out, none of kind 1)
+    assert!(n(&f, "/sinks/sideBin/taken") >= 3.0 && n(&f, "/sinks/sideBin/kind2") == n(&f, "/sinks/sideBin/taken") && n(&f, "/sinks/endBin/kind2") == 0.0 && n(&f, "/sinks/endBin/taken") >= 6.0, "{f}");
+    // (busy 1.5 to 2.5 s for each it finished, never blocked, starved the rest)
+    let (busy, done) = (n(&f, "/stations/station/busy") * 60.0, n(&f, "/stations/station/finished"));
+    assert!(busy > 1.5 * done && busy < 2.5 * (done + 1.0) && n(&f, "/stations/station/blocked") == 0.0 && (n(&f, "/stations/station/busy") + n(&f, "/stations/station/starved") - 1.0).abs() < 1e-6, "{f}");
+    let kinds = trace("barrier.Kind", id, None).unwrap().unwrap().1;
+    assert!([0.0, 1.0, 2.0].iter().all(|k| kinds.contains(k)), "{:?}", kinds.iter().fold(0.0f64, |a, b| a.max(*b)));
+    // (a slow station 150 mm behind it: what it lets go is held up)
+    let jam = text.replace("  Fabelica.Handling.LightBarrier barrier", "  Fabelica.Handling.Station slow(ProcessTime = 8) annotation(Placement(transformation(origin = {-30, 0}, extent = {{-12, -12}, {12, 12}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSlow(r = {0.75, 0, 0.3}, animation = false) annotation(Placement(transformation(origin = {-30, 10}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Handling.LightBarrier barrier")
+        .replace("  connect(run.y, belt.Run);", "  connect(world.frame_b, toSlow.frame_a);\n  connect(toSlow.frame_b, slow.frame_a);\n  connect(run.y, belt.Run);");
+    let (_, _, j) = run(&jam, 1);
+    assert!(n(&j, "/stations/station/blocked") > 0.2 && n(&j, "/stations/slow/busy") > 0.6, "{j}");
+    // (a barrier at the station's place: blocked while it holds its workpiece, kinematic there)
+    let at = text.replace("toBarrier(r = {1.4, 0, 0.31}", "toBarrier(r = {0.6, 0, 0.325}");
+    let (aid, ..) = run(&at, 1);
+    let (busy, blocked) = (trace("station.Busy", aid, None).unwrap().unwrap().1, trace("barrier.Blocked", aid, None).unwrap().unwrap().1);
+    assert!(busy.iter().zip(&blocked).all(|(b, x)| *b < 0.5 || *x > 0.5) && busy.iter().any(|b| *b > 0.5));
+    // (failures every 5 s of operation on average, 3 s to repair: down about a quarter of the time)
+    let fail = text.replace("Spread = 0.5, Width = 200)", "Spread = 0.5, Width = 200, MTBF = 5, MTTR = 3)").replace("StopTime = 60", "StopTime = 120");
+    let (fid, _, d) = run(&fail, 3);
+    assert!(n(&d, "/stations/station/down") > 0.1 && n(&d, "/stations/station/down") < 0.45, "{d}");
+    assert!(trace("station.Down", fid, None).unwrap().unwrap().1.contains(&1.0));
 }
 
 /// A command line's parameters (`--mo-run … --param NAME=VALUE`, fabelica#29): the model's own and

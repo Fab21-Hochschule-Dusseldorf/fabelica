@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
+| [Handling](#handling) | Conveyor, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5571,11 +5571,11 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink and a light barrier (the workpieces rigid bodies, run beside the model). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier and a processing station (the workpieces rigid bodies, run beside the model; a cylinder's rod pushes them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 | Type | Values | Description |
 |---|---|---|
-| `ArrivalKind` | `Fixed` (Every Period), `Exponential` (Exponential, its mean Period (a Poisson process)), `Uniform` (Uniform within Period +- Spread) | How a WorkpieceSource's workpieces come |
+| `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
 
 <a id="fabelica-handling-conveyor"></a>
 
@@ -5612,7 +5612,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 ### WorkpieceSource
 
-`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
+`Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
 See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
 
@@ -5631,8 +5631,9 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 | `Size` | Real | `50` | mm | The cube's edge |
 | `Mass` | Real | `0.2` | kg | Its mass |
 | `Period` | Real | `2` | s | Every so many seconds from the start (the mean where Arrivals is random); 0: at Release only |
-| `Arrivals` | ArrivalKind | `ArrivalKind.Fixed` |  | Fixed, or at random: exponential, uniform |
+| `Arrivals` | Distribution | `Distribution.Fixed` |  | Fixed, or at random: exponential, uniform |
 | `Spread` | Real | `0.5` | s | Uniform arrivals: within Period +- Spread |
+| `Share2` | Real | `0` |  | The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue |
 
 **Variables**
 
@@ -5673,7 +5674,7 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 
 ### LightBarrier
 
-`Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too. See WorkpieceSource.
+`Fabelica.Handling.LightBarrier`: Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID). See WorkpieceSource.
 
 See example [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline).
 
@@ -5682,6 +5683,7 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
 | `Blocked` | Boolean output |  | 1: a workpiece in the beam |
+| `Kind` | Integer output |  | The kind of the workpiece in the beam, 1 or 2 (WorkpieceSource.Share2); 0: none |
 | `frame_a` | MultiBody frame (a) |  | The beam's middle; the beam along y, z up |
 
 **Parameters**
@@ -5695,6 +5697,42 @@ See example [A workpiece line: source, belt, light barrier, bin](../examples/sta
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `FlowBlocked` | Real |  | 1 while a workpiece is in the beam (the run sets it) |
+| `FlowKind` | Real |  | The kind of the workpiece in the beam (the run sets it) |
+
+<a id="fabelica-handling-station"></a>
+
+### Station
+
+`Fabelica.Handling.Station`: Processing station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (clamped: those behind it wait on the running belt, a queue) for its processing time, ProcessTime as Times draws it (fixed, exponential with that mean, uniform within ProcessTime +- Spread), then let go; one it let go is not taken again. Failures: after an operating time drawn exponential with the mean MTBF (0: none) it is down for one drawn with the mean MTTR, its processing paused. Busy while it processes, Down while it is down, Count: how many it finished. A run's statistics give its shares of the time busy, blocked (the workpiece it let go held up by those ahead), starved (nothing to do) and down. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource.
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `Busy` | Boolean output |  | 1: processing |
+| `Down` | Boolean output |  | 1: failed, being repaired |
+| `Count` | Real output |  | How many it finished |
+| `frame_a` | MultiBody frame (a) |  | The place's middle on the belt's top; x along the belt, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `ProcessTime` | Real | `1` | s | Its processing time (the mean where Times is random) |
+| `Times` | Distribution | `Distribution.Fixed` |  | Fixed, or at random: exponential, uniform |
+| `Spread` | Real | `0.2` | s | Uniform times: within ProcessTime +- Spread |
+| `MTBF` | Real | `0` | s | Mean operating time between failures; 0: it never fails |
+| `MTTR` | Real | `30` | s | Mean time to repair |
+| `Length` | Real | `120` | mm | Its place along the belt (its look) |
+| `Width` | Real | `200` | mm | Its frame across the belt (its look) |
+
+**Variables**
+
+| Variable | Type | Unit | Description |
+|---|---|---|---|
+| `FlowBusy` | Real |  | 1 while it processes (the run sets it) |
+| `FlowDown` | Real |  | 1 while it is down (the run sets it) |
+| `FlowCount` | Real |  | How many it finished (the run sets it) |
 
 <a id="fabelica-handling-cylinder"></a>
 
@@ -5721,6 +5759,7 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 | `Stroke` | Real | `100` | mm | Stroke |
 | `Bore` | Real | `32` | mm | Bore: the piston's diameter |
 | `RodDiameter` | Real | `12` | mm | Rod diameter |
+| `Plate` | Real | `0` | mm | A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter) |
 | `TExtend` | Real | `0.5` | s | Time to run out |
 | `TRetract` | Real | `0.5` | s | Time to run in |
 
