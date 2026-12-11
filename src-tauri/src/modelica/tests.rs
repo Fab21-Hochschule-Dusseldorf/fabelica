@@ -2933,6 +2933,12 @@ fn workpieces_ride_a_belt_past_a_barrier_into_a_bin() {
     let near = |p: &str, want: f64, tol: f64| (f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN) - want).abs() < tol;
     assert!(near("/taken", 12.0, 0.1) && near("/let_go", 15.0, 0.1) && near("/lead_time/mean", 7.26, 0.02) && near("/throughput_per_hour", 1440.0, 1.0)
         && near("/work_in_progress", 3.3, 0.1) && near("/sources/source/blocked", 0.0, 1e-9) && near("/barriers/barrier/occupied", 0.12, 0.01), "{f}");
+    // (a warm-up of 5 s: every count of the statistics from then on, the 12 let go from 6 s on, the
+    // 12 the bin took from 7.3 s on, all of their lead times)
+    let g = super::run::Given { warmup: 5.0, ..Default::default() };
+    let (wid, ..) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+    let w5 = super::flow_stats(wid).unwrap();
+    assert!(w5["let_go"] == 12 && w5["taken"] == 12 && w5["sinks"]["bin"]["taken"] == 12 && w5["fell_off"] == 0 && w5["from"] == 5.0, "{w5}");
     // (the belt stopped: the first cube stays under the source, which holds the next ones back)
     let stopped_belt = text.replace("BooleanConstant run(k = true)", "BooleanConstant run(k = false)");
     let (sid, _, _, stopped) = run_to_end_given(&load(&stopped_belt), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));

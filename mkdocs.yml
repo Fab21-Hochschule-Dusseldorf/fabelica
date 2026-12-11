@@ -122,6 +122,7 @@ nav:
           - Use Modelica libraries: how-to/modelica-libraries.md
           - Draw a diagram's icon: how-to/draw-an-icon.md
           - Build a machine in 3D: how-to/machines-in-3d.md
+          - Build a material flow: how-to/material-flow.md
       - Circuit simulation:
           - Open schematics, symbols and netlists: how-to/open-files.md
           - Use model libraries: how-to/model-libraries.md

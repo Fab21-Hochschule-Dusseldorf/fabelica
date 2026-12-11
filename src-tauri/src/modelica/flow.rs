@@ -303,6 +303,9 @@ pub(super) struct FlowSide {
     leads: Vec<f64>,
     span: f64,
     in_system: f64,
+    /// the counts as the warm-up ended (let go, fallen off, each sink's taken and kind 2, each
+    /// station's finished): the statistics' counts are those since; none yet, none
+    base: Option<(u64, u64, Vec<(u64, u64)>, Vec<u64>)>,
 }
 
 /// A workpiece at a time: its id, its middle (m), its rotation (a quaternion: w, x, y, z), its edge
@@ -358,7 +361,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0 };
+        let mut side = FlowSide { world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -518,29 +521,33 @@ impl FlowSide {
         }
     }
 
-    /// Its statistics (MuS V8): over the time from its warm-up's end, the workpieces a sink took
-    /// per hour; their lead times, release to sink; the work in progress, the mean of the
-    /// workpieces under way; each source's share of the time one waited for its place (blocked),
-    /// each barrier's of the time it was blocked.
+    /// Its statistics (MuS V8), all of the time from its warm-up's end on (`on_their_way` alone
+    /// a count at the end): the workpieces let go, taken, fallen off; those a sink took per hour;
+    /// their lead times, release to sink; the work in progress, the mean of the workpieces under
+    /// way; each source's share of the time one waited for its place (blocked), each barrier's of
+    /// the time it was blocked; each sink's and station's counts and a station's shares.
     fn stats(&self) -> serde_json::Value {
         let span = self.span.max(1e-12);
         let n = self.leads.len();
+        // (a count since the warm-up ended; a run that ended before it, none)
+        let base = self.base.as_ref();
+        let since = |now: u64, then: Option<u64>| then.map_or(0, |b| now.saturating_sub(b));
         let mean = (n > 0).then(|| self.leads.iter().sum::<f64>() / n as f64);
         let sd = (n > 1).then(|| (self.leads.iter().map(|x| (x - mean.unwrap_or(0.0)).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt());
         serde_json::json!({
             "from": self.from,
             "span": self.span,
-            "let_go": self.sources.iter().map(|x| x.count).sum::<u64>(),
+            "let_go": since(self.sources.iter().map(|x| x.count).sum::<u64>(), base.map(|b| b.0)),
             "taken": n,
-            "fell_off": self.lost,
+            "fell_off": since(self.lost, base.map(|b| b.1)),
             "on_their_way": self.workpieces,
             "throughput_per_hour": n as f64 / span * 3600.0,
             "lead_time": { "n": n, "mean": mean, "sd": sd, "min": self.leads.iter().copied().reduce(f64::min), "max": self.leads.iter().copied().reduce(f64::max) },
             "work_in_progress": self.in_system / span,
             "sources": self.sources.iter().map(|x| (x.inst.clone(), serde_json::json!({ "blocked": x.blocked / span }))).collect::<serde_json::Map<_, _>>(),
             "barriers": self.barriers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
-            "sinks": self.sinks.iter().map(|x| (x.inst.clone(), serde_json::json!({ "taken": x.count, "kind2": x.kind2 }))).collect::<serde_json::Map<_, _>>(),
-            "stations": self.stations.iter().map(|x| (x.inst.clone(), serde_json::json!({ "finished": x.count, "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
+            "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.2[k].0)), "kind2": since(x.kind2, base.map(|b| b.2[k].1)) }))).collect::<serde_json::Map<_, _>>(),
+            "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.3[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
         })
     }
 }
@@ -622,6 +629,10 @@ impl Side for FlowSide {
         // (its steps since the run's start up to the step's end, each H long)
         while (self.n + 1) as f64 * H <= to - self.t0 + 1e-9 {
             let t = self.t0 + self.n as f64 * H;
+            // (the warm-up over: the counts so far, what the statistics' counts start from)
+            if self.base.is_none() && t >= self.from - 1e-9 {
+                self.base = Some((self.sources.iter().map(|x| x.count).sum(), self.lost, self.sinks.iter().map(|x| (x.count, x.kind2)).collect(), self.stations.iter().map(|x| x.count).collect()));
+            }
             let k = (self.n + 1 - first) as f32 / steps;
             for (p, end) in self.pushers.iter().zip(&ends) {
                 if let (Some(end), Some(b)) = (end, self.world.bodies.get_mut(p.body)) {

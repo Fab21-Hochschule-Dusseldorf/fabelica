@@ -1,0 +1,82 @@
+# Build a material flow
+
+A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Two examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin) and [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher).
+
+## The parts
+
+All in the library's **Fabelica › Handling**:
+
+| Part | What it does in the material flow | Tells the model |
+|---|---|---|
+| WorkpieceSource | lets a cube of Size and Mass go every Period s, at random (Arrivals) or at each rising edge of Release; of kind 1 or 2 (Share2) | Count |
+| Conveyor | carries what lies on its belt at Speed while Run | |
+| LightBarrier | sees what is in its beam | Blocked, Kind |
+| Station | holds the workpiece that reaches its place for ProcessTime (Times), lets it go; fails (MTBF, MTTR) | Busy, Down, Count |
+| Cylinder | its rod's end, with a pusher plate (Plate), pushes what is in its way; runs out while Extend | IsExtended, IsRetracted |
+| WorkpieceSink | takes away what comes into its box, as a bin | Count |
+
+A diagram has a material flow where it places a WorkpieceSource. Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
+
+## Place the parts
+
+Each part is placed by its MultiBody frame, `frame_a`, as a machine's parts are ([Build a machine in 3D](machines-in-3d.md)):
+
+1. Place a **World** with `n = {0, 0, -1}`: gravity down along z, z up, as the Handling parts have it.
+2. Connect each part's `frame_a` to the world through a **FixedTranslation**; its `r` is where the frame is, **in metres**, x along the belt. A part that is turned (a cylinder across the belt) gets a **FixedRotation** instead: `r` as before, its axis `n` and its `angle` in degrees (`n = {0, 0, 1}, angle = -90`: the part's x along the world's −y).
+3. Set the parts' sizes, **in millimetres**: a conveyor's Length, Width and Height, a source's Size, a bin's Length, Width and Height.
+
+Where each frame goes:
+
+| Part | Its frame_a | For a belt whose top is 300 mm up |
+|---|---|---|
+| Conveyor | at its belt's start, on the floor; its belt along x | `r = {0, 0, 0}`, Height = 300 |
+| WorkpieceSource | where a workpiece's bottom is let go, a little above the belt | `r = {0.1, 0, 0.305}` |
+| LightBarrier | the beam's middle, the beam across the belt (its y), at a height the workpieces pass | `r = {1, 0, 0.325}` for a cube of 50 mm |
+| Station | its place's middle on the belt's top, x along the belt | `r = {0.6, 0, 0.3}` |
+| Cylinder | its housing's back; its rod runs out along its x | beside the belt, turned across it; its plate's middle at a workpiece's height |
+| WorkpieceSink | the middle of its box's bottom | behind the belt's end, half the bin's length past it: `r = {1.65, 0, 0}` behind a belt of 1500 mm |
+
+Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
+
+## What the material flow takes
+
+- The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
+- The parts' places **at the run's start**: belts, sources, barriers, stations and bins stay where they were then. Only a cylinder's rod end follows the model as it runs.
+- A run **from a snapshot** starts with empty belts, the counts at 0.
+
+## The step: what the model sees, and when
+
+The model and the material flow meet once per step of the run, its **Interval** (the experiment's; 0.01 s in the examples). Within a step Rapier takes steps of its own, 1/240 s each.
+
+- At a step's start the material flow reads the model: each belt's Run, each source's Release, each cylinder's rod end.
+- At a step's end it sets the model's inputs: the counts, each barrier's Blocked and Kind, each station's Busy and Down. Blocked and Busy are 1 for the whole step where they were at any of its Rapier steps: a cube that passes a beam faster than the Interval is seen.
+- A **Release** pulse shorter than the Interval can fall between two step starts and be missed: make it last a step or more (an EdgeDetector's Width), or set the source's Period instead.
+- A **cylinder's plate** follows the rod a step later: from where the rod was at the step before to where it is at this step's start.
+
+A smaller Interval makes the coupling finer and the run slower.
+
+## Read the statistics
+
+`--mo-run` prints a diagram's material flow statistics as `flow` ([Command line](../reference/command-line.md)):
+
+```sh
+fabelica --mo-run SortingLine.mo --warmup 10 --replications 10
+```
+
+- `--warmup T` leaves the first T seconds out: every number of `flow` is of the time from `from` (the start plus T) to the run's end, `span` seconds long; `on_their_way` alone is a count at the end.
+- `--seed N` draws the random arrivals, kinds, processing times and failures: the same seed, the same run.
+- `--replications R` runs R seeds and gives each number's mean and its 95 % confidence interval.
+
+A station's shares of the time add up to 1: `busy` (processing), `blocked` (what it let go is held up by those ahead), `starved` (nothing to process) and `down` (failed).
+
+## When it does not do what you expect
+
+| You see | Look at |
+|---|---|
+| The workpieces fall through the belt or drop from high above | the source's frame: just above the belt's top (Height, in mm, against `r`, in m) |
+| A barrier is never Blocked | its height: within the workpieces', above the belt's top; its beam across the belt, not along it (a FixedRotation turns it) |
+| A station lets the workpieces pass | its frame on the belt's top and on the belt's line; its Width covers the belt |
+| A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier just upstream, or a delay) |
+| A pushed workpiece is not counted | the bin where it falls: beside the belt under its edge, wide enough for how far the plate throws it |
+| The log says *left out* | a part inside a subsystem, an array or `extends`: place it in the diagram itself |
+| The log says *its frame_a is not known* | the part is not connected to the World through a FixedTranslation or FixedRotation |
