@@ -53,14 +53,22 @@ pub struct Live {
     /// inputs to set before the next step
     pending: Mutex<Vec<(String, f64)>>,
     /// while a step computes: when it began on the wall clock, the simulated time it began at, and
-    /// its SPICE blocks' co-simulation while their step is under way
-    stepping: Mutex<Option<(std::time::Instant, f64, Option<u64>)>>,
+    /// the side stepped beside the model while its part of the step is under way (starts too)
+    stepping: Mutex<Option<(std::time::Instant, f64, Option<Busy>)>>,
     /// given up: a step that did not come back (its thread is left to it, and says nothing more)
     abandoned: AtomicBool,
     /// its SPICE blocks are being loaded, before its first step: watched as a step is
     loading: AtomicBool,
-    /// the MCU block whose chip starts or steps, while it does (watched as a step is)
-    mcu: Mutex<Option<String>>,
+}
+
+/// What the watchdog is told of the side stepped beside the model while it starts or steps:
+/// its messages and its remedies are each one's (ngspice's step given up, a chip's process ended).
+#[derive(Clone, Debug)]
+pub(super) enum Busy {
+    /// the SPICE blocks' co-simulation, ngspice's run of that id
+    Spice(u64),
+    /// the MCU block whose chip starts or steps
+    Chip(String),
 }
 static LIVE: Mutex<Vec<(u64, Arc<Live>)>> = Mutex::new(Vec::new());
 
@@ -441,7 +449,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
     // (ids of their own, apart from ngspice's: a run here leaves ngspice's latest results valid)
     static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
     let id = IDS.fetch_add(1, Ordering::SeqCst);
-    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false), mcu: Mutex::new(None) });
+    let live = Arc::new(Live { id, stop: AtomicBool::new(false), paused: AtomicBool::new(false), done: AtomicBool::new(false), pace: Mutex::new(pace.max(0.0)), pending: Mutex::new(vec![]), stepping: Mutex::new(None), abandoned: AtomicBool::new(false), loading: AtomicBool::new(false) });
     let (ready, started) = std::sync::mpsc::channel::<Result<(Vec<String>, Vec<String>, Vec<Shaped>, Option<[f64; 3]>), String>>();
     let signals: Vec<Signal> = sigs.iter().map(|s| s.0.clone()).collect();
     let me = live.clone();
@@ -454,10 +462,11 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         std::thread::spawn(move || {
             while !live.done.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
-                // (the chip first: one whose step ends now is seen as none, not its time as the solver's)
-                let mcu = live.mcu.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let busy = *live.stepping.lock().unwrap_or_else(|e| e.into_inner());
-                let Some((since, t, spice)) = busy else { continue };
+                // (when, where and who at once: a chip whose step ends now is not seen as the solver)
+                let busy = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let Some((since, t, who)) = busy else { continue };
+                let mcu = match &who { Some(Busy::Chip(inst)) => Some(inst.clone()), _ => None };
+                let spice = match who { Some(Busy::Spice(id)) => Some(id), _ => None };
                 let waited = since.elapsed().as_secs_f64();
                 let stopped = live.stop.load(Ordering::SeqCst);
                 let loading = live.loading.load(Ordering::SeqCst);
@@ -643,8 +652,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // (a class's port and flash its first chip's, held till the run ends, not a preview's:
             // McuStepper::start)
             let started = mcus.iter().try_for_each(|(inst, b, fw)| {
-                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, None));
-                *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.clone());
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), t0, Some(Busy::Chip(inst.clone()))));
                 let m = b.mcu.as_ref().ok_or("no MCU block")?;
                 let keep = !preview && mcu_block::Kept::take(&m.flash, id).map(|k| held.push(k)).is_some();
                 let chip = McuStepper::start(inst, m, fw, node, id, t0, keep, &named)?;
@@ -657,7 +665,6 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 chips.push((inst, b, chip));
                 Ok::<(), String>(())
             });
-            *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
             *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
             live.loading.store(false, Ordering::SeqCst);
             if live.abandoned.load(Ordering::SeqCst) {
@@ -832,7 +839,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     .map(|(inst, p)| (format!("vcosim_{inst}__{p}").to_lowercase(), s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0))).collect();
                 // (ngspice's part of the step under way: the model's values above were rumoca's)
                 if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    b.2 = Some(st.id());
+                    b.2 = Some(Busy::Spice(st.id()));
                 }
                 match st.step(to - t0, &set) {
                     Ok(()) => {
@@ -858,8 +865,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // the MCU blocks over this step, as the SPICE blocks: their pins' inputs the model's
             // values at its start, their outputs (mean pin voltages) the model's inputs for it
             for (inst, b, chip) in chips.iter_mut() {
-                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
-                *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
+                *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), Some(Busy::Chip(inst.to_string()))));
                 let ins: Vec<f64> = b.ins.iter().map(|p| s.get(&signal(inst, p)).ok().flatten().unwrap_or(0.0)).collect();
                 match chip.step(((to - chip.born) * 1e9).round() as u64, &ins) {
                     Ok(outs) => {
@@ -875,7 +881,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 }
                 hear(&mut said, &mut said_n, inst, chip.said());
             }
-            *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if let Some(b) = live.stepping.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                b.2 = None;
+            }
             if error.is_some() {
                 break;
             }
@@ -927,8 +935,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                     }
                     let what: Vec<String> = now.iter().filter(|f| !stamps[k].contains(f)).map(|(f, _)| f.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
                     stamps[k] = now;
-                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), None));
-                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = Some(inst.to_string());
+                    *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), s.time(), Some(Busy::Chip(inst.to_string()))));
                     // (a program's new chip started while the one before runs: one that does not start
                     // leaves it going; the new one's port, still the old one's a moment, the bridge
                     // waits for. A board's chip ends first, its flash saved, which the new one takes
@@ -943,7 +950,6 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                         }
                         McuStepper::start(inst, m, &fw, node, id, s.time(), chip.keep, &named)
                     });
-                    *live.mcu.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *live.stepping.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     match restarted {
                         Ok(new) => {
