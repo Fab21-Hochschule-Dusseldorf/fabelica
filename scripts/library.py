@@ -1281,14 +1281,17 @@ parts["Logic"] = ('"Interlocks and sequences: limit switch, latch, on and off de
           True, '''      when U then
         rose = time;
       end when;
-      Y = U and time >= rose + T;
+      // (pre(U): not at U's rise itself, where the rise before may still stand for rose: a pulse
+      // shorter than T would pass)
+      Y = U and pre(U) and time >= rose + T;
       Remaining = if U and not Y then max(0, rose + T - time) else 0;
 ''', '      discrete Real rose(unit = "s", start = 0, fixed = true) "When U last rose (1 from the start: the start)";\n'),
     delay("OffDelay", "Off delay: Y follows U's rise at once, its fall once U has stayed 0 for T (a fan or a stirrer running on); a gap shorter than T passes nothing. Remaining: the time left until Y follows",
           False, '''      when not U then
         fell = time;
       end when;
-      Y = U or time < fell + T;
+      // (pre(U): still 1 at U's fall itself, where the fall before may still stand for fell)
+      Y = U or pre(U) or time < fell + T;
       Remaining = if Y and not U then max(0, fell + T - time) else 0;
 ''', '      discrete Real fell(unit = "s", start = -1e10, fixed = true) "When U last fell (0 from the start: long before it)";\n'),
     block("Voter2oo3", "Two-out-of-three voter: Y while at least two of the channels U1, U2, U3 are 1 (one channel alone, failed or spurious, neither trips nor stops a trip); Discrepancy while they do not all agree",

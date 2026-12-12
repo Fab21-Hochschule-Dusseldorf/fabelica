@@ -3416,7 +3416,9 @@ of the modeller. Increase nPorts to add an additional port.
         when U then
           rose = time;
         end when;
-        Y = U and time >= rose + T;
+        // (pre(U): not at U's rise itself, where the rise before may still stand for rose: a pulse
+        // shorter than T would pass)
+        Y = U and pre(U) and time >= rose + T;
         Remaining = if U and not Y then max(0, rose + T - time) else 0;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {10, 40}, {10, 10}, {40, 10}}, color = {160, 160, 164}, thickness = 0.5), Line(points = {{-85, -45}, {-40, -45}, {-40, -15}, {10, -15}, {10, -45}, {40, -45}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{42, 48}, {68.2, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3)), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right, visible = DynamicSelect(true, true)), Text(extent = {{71.8, 48}, {98, 18}}, textString = DynamicSelect("", "s"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Y then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end OnDelay;
@@ -3432,7 +3434,8 @@ of the modeller. Increase nPorts to add an additional port.
         when not U then
           fell = time;
         end when;
-        Y = U or time < fell + T;
+        // (pre(U): still 1 at U's fall itself, where the fall before may still stand for fell)
+        Y = U or pre(U) or time < fell + T;
         Remaining = if Y and not U then max(0, fell + T - time) else 0;
         annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-85, 10}, {-70, 10}, {-70, 40}, {-10, 40}, {-10, 10}, {40, 10}}, color = {160, 160, 164}, thickness = 0.5), Line(points = {{-85, -45}, {-70, -45}, {-70, -15}, {20, -15}, {20, -45}, {40, -45}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{42, 48}, {68.2, 18}}, textString = DynamicSelect("", String(T, significantDigits = 3)), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right, visible = DynamicSelect(true, true)), Text(extent = {{71.8, 48}, {98, 18}}, textString = DynamicSelect("", "s"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left, visible = DynamicSelect(true, true)), Rectangle(extent = {{62, 10}, {88, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Y then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}));
       end OffDelay;

@@ -3445,8 +3445,16 @@ fn the_sampled_blocks_follow_their_continuous_twins() {
         both("#PIDController.Manual = false"), both("#PIDController.Hold = time > 8 and time < 9"),
         both("#LeadLag.U = if time < 1 then 0 else 1"), both("#DeadTime.U = sin(time)"), both("#SetpointRamp.U = if time < 2 then 0 elseif time < 6 then 30 else -10"),
         both("#OnDelay.U = time > 1 and time < 4.5 or time > 5 and time < 6"), both("#OffDelay.U = time > 1 and time < 4.5 or time > 5 and time < 6"), "", "");
+    // (what reacts to their edges: the on delay's rises and the off delay's falls counted; the second
+    // pulse, shorter than T, at neither of its edges a pulse of its own, though the first one's edge
+    // is long past)
+    let src = src.replace("equation\n", "  Modelica.Blocks.MathInteger.TriggeredAdd onRises;\n  Modelica.Blocks.MathInteger.TriggeredAdd offFalls;\nequation\n  onRises.u = 1;\n  onRises.trigger = c_OnDelay.Y;\n  offFalls.u = 1;\n  offFalls.trigger = not c_OffDelay.Y;\n");
     let (id, _, log) = run_to_end(&load(&src), None, &[]).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str, t: f64| { let (x, y) = trace(n, id, None).unwrap().unwrap_or_else(|e| panic!("{n}: {e}: {log:?}")); y[x.iter().position(|v| *v >= t - 1e-9).unwrap()] };
+    // (the off delay's: its 0 at the start counted, as a when's condition true there; then its one
+    // fall at 8 s, none at U's falls at 4.5 s and 6 s. An on delay's pulse at U's rise shows where U
+    // comes from the material flow: FillingTurntable's table turned two pockets on it)
+    assert_eq!((at("onRises.y", 12.0), at("offFalls.y", 12.0)), (1.0, 2.0), "one rise of the on delay, one fall of the off delay");
     let near = |name: &str, tol: f64, times: &[f64]| for &t in times {
         let (c, s) = (at(&format!("c_{name}"), t), at(&format!("s_{name}"), t));
         assert!((c - s).abs() <= tol, "{name} at {t} s: {c} continuous, {s} sampled");
@@ -9247,7 +9255,7 @@ fn a_star_wheel_carries_bottles_from_belt_to_belt() {
     let f = super::flow_stats(id).unwrap();
     let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
     assert!(n("/fell_off") == 0.0 && n("/sinks/bin/taken") >= 12.0, "{f}");
-    assert!(*trace("table.Turned", id, None).unwrap().unwrap().1.last().unwrap() > 700.0);
+    assert!(*trace("table.Turned", id, None).unwrap().unwrap().1.last().unwrap() > 680.0);
     // (all standing, on the belts or the plate, in their pockets at the pitch circle's 150 mm)
     for t in [12.0, 25.0, 38.0] {
         let w = super::workpieces(id, Some(t));
@@ -9361,9 +9369,11 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
     // (a Friction it cannot read, an expression: said, 0.3 taken; a sensor in an array, which the
     // flow does not take: said, not left at 0 unsaid)
-    let odd = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0.1*1, File").replace("equation\n", "  Fabelica.Handling.Proximity near[1];\nequation\n  connect(world.frame_b, near[1].frame_a);\n");
-    let (_, _, olog, _) = run_to_end_given(&load(&odd), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let odd = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0.1*1, File").replace("equation\n", "  Fabelica.Handling.Proximity near[1];\n  Fabelica.Handling.LightBarrier gate(Width = 500) annotation(Placement(transformation(origin = {300, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toGate(r = {-0.15, 0, 0.15}, animation = false) annotation(Placement(transformation(origin = {330, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(world.frame_b, near[1].frame_a);\n  connect(world.frame_b, toGate.frame_a);\n  connect(toGate.frame_b, gate.frame_a);\n");
+    let (oid, _, olog, _) = run_to_end_given(&load(&odd), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(olog.iter().any(|l| l.starts_with("material flow: plate's Friction 0.1*1 is no number")) && olog.iter().any(|l| l.starts_with("material flow: near[1] left out")), "{olog:?}");
+    // (a light barrier whose beam passes through the plate, a machine part: not blocked by it)
+    assert!(trace("gate.Blocked", oid, None).unwrap().unwrap().1.iter().all(|b| *b < 0.5));
     // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
     let text_stl = "\u{feff}solid t\n facet normal 0 0 1\n  outer loop\n   vertex\t0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid t\n";
     assert_eq!(super::flow::stl_triangles(text_stl.as_bytes()).map(|t| t.len()), Ok(1));
@@ -9387,3 +9397,5 @@ fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
     let w = super::workpieces(id, None);
     assert!(w.len() == 1 && (w[0].1[0] - 0.34).abs() < 0.03 && (w[0].1[2] - 0.085).abs() < 0.003, "{w:?}");
 }
+
+
