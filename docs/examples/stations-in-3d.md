@@ -77,3 +77,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** In 40 s the source lets 27 go, the bin takes 14, none falls; the table turns 24 pockets, 720 deg. Every bottle stands upright all the way.
 
 [Download StarWheelTransfer.mo](StarWheelTransfer.mo){ download="StarWheelTransfer.mo" }
+
+## A filling turntable: fill, inspect, tag, reject {#fillingturntable}
+
+![The FillingTurntable diagram: the world and the parts each placed by its frame: the source, the infeed belt with its rails, the proximity sensor over the infeed pocket, the rotary table with its star wheel and guide, the filler, the camera and the RFID head at 330 deg, the outfeed belt with the second RFID head and the reject cylinder over it, the two bins; above them the filling valve, the indexing logic, the verdict written to the tag and the reject logic; on the right the outputs Good and Rejected.](../img/examples/FillingTurntable.png)
+
+**The plant.** The star wheel of [StarWheelTransfer](#starwheeltransfer) as a small filling station, as the model factory's bottling station B1 has it. A Proximity sensor 250 mm over the infeed pocket sees a bottle's top within its 150 mm (the wheel and the plate below are out of its range). A Filler at the front pocket with `Hold = false` fills the bottle standing in its pocket: `valve` gives 100 ml/s while the table stands, up to 250 ml. The table turns a pocket on once it is in position, a bottle is in the infeed pocket and the one at the filler is full, for 0.3 s. At 330 deg a Camera checks each bottle's kind and fill level, and an RFID head beside it writes the verdict to the bottle's tag (`verdict`: 1 good, 2 bad, a bottle of kind 2 or one not full). On the outfeed a second RFID head reads the tag; a bad one is pushed across the belt by a Cylinder into `rejected`, the good ones ride on into `good`. A quarter of the bottles are bad (`Share2`).
+
+**Try it.** Run it with the 3D view open: the blue bottles are the bad ones; watch them filled like the others, then pushed off. Plot `seated.Distance` (100 mm while a bottle is in the pocket, 150 mm, its Range, while none is), `inspect.Content` and `reader.Data`. Make the valve slower (`valve`'s 100 to 50): the filler becomes the bottleneck, the table waits for it, and 6 bottles get through in 60 s instead of 12. Set `Share2` to 0.5: 6 are pushed off, all of them bad. Make the sensor inductive (`seated`'s `Principle = SensingPrinciple.Inductive`): it sees no glass, and the table never turns.
+
+**What you should see.** In 60 s the source lets 24 go; 10 good bottles reach the end and the 2 bad ones that got that far are pushed off, none falls, none spills. Every bottle the camera sees at the standing table holds 250 ml.
+
+[Download FillingTurntable.mo](FillingTurntable.mo){ download="FillingTurntable.mo" }

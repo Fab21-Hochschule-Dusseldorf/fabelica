@@ -67,7 +67,7 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 15] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 18] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cylinder.scad")),
@@ -83,6 +83,9 @@ pub const FABELICA_RESOURCES: [(&str, &str); 15] = [
     ("Resources/Handling/Filler.scad", include_str!("../modelica/Fabelica/Resources/Handling/Filler.scad")),
     ("Resources/Handling/StarWheel.scad", include_str!("../modelica/Fabelica/Resources/Handling/StarWheel.scad")),
     ("Resources/Handling/Guide.scad", include_str!("../modelica/Fabelica/Resources/Handling/Guide.scad")),
+    ("Resources/Handling/Proximity.scad", include_str!("../modelica/Fabelica/Resources/Handling/Proximity.scad")),
+    ("Resources/Handling/Camera.scad", include_str!("../modelica/Fabelica/Resources/Handling/Camera.scad")),
+    ("Resources/Handling/Rfid.scad", include_str!("../modelica/Fabelica/Resources/Handling/Rfid.scad")),
 ];
 
 /// The bundled library's files, package.mo first, by their paths in its folder.
@@ -92,7 +95,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 65] = [
+pub const EXAMPLES: [(&str, &str); 66] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -158,6 +161,7 @@ pub const EXAMPLES: [(&str, &str); 65] = [
     ("SortingLine", include_str!("../../examples/SortingLine.mo")),
     ("BottleFilling", include_str!("../../examples/BottleFilling.mo")),
     ("StarWheelTransfer", include_str!("../../examples/StarWheelTransfer.mo")),
+    ("FillingTurntable", include_str!("../../examples/FillingTurntable.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it

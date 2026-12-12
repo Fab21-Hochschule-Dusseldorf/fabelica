@@ -9250,6 +9250,35 @@ fn a_star_wheel_carries_bottles_from_belt_to_belt() {
 }
 
 #[test]
+fn a_filling_turntable_fills_checks_tags_and_rejects() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "FillingTurntable").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none(), "{stopped:?} {log:?}");
+    // (the bad ones, kind 2, pushed off into `rejected`, none of them at the end; none falls, none spills)
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    assert!(n("/fell_off") == 0.0 && n("/sinks/good/taken") >= 8.0 && n("/sinks/good/kind2") == 0.0 && n("/sinks/rejected/taken") >= 2.0 && n("/sinks/rejected/kind2") == n("/sinks/rejected/taken") && n("/fillers/filler/spilled_ml") == 0.0, "{f}");
+    let series = |v: &str| trace(v, id, None).unwrap().unwrap().1;
+    // (the proximity sensor 250 mm over the plate sees a bottle's top, 150 mm up, at 100 mm, but for its
+    // edge as it comes and goes; nothing: its Range)
+    let (present, distance) = (series("seated.Present"), series("seated.Distance"));
+    let on: Vec<f64> = present.iter().zip(&distance).filter(|(p, _)| **p > 0.5).map(|(_, d)| *d).collect();
+    assert!(on.len() > 1000 && on.iter().filter(|d| (**d - 100.0).abs() < 1.0).count() as f64 > 0.95 * on.len() as f64, "{on:?}");
+    assert!(present.iter().zip(&distance).all(|(p, d)| *p > 0.5 || *d == 150.0));
+    // (each bottle the camera saw at the stopped table full; the tags written 1 or 2, read back on the outfeed)
+    let (content, still, seen) = (series("inspect.Content"), series("table.InPosition"), series("inspect.Present"));
+    assert!((0..content.len()).filter(|&k| seen[k] > 0.5 && still[k] > 0.5).all(|k| (content[k] - 250.0).abs() < 1.0), "{content:?}");
+    let read = series("reader.Data");
+    assert!(read.iter().any(|d| *d == 1.0) && read.iter().any(|d| *d == 2.0) && read.iter().all(|d| [0.0, 1.0, 2.0].contains(d)), "{read:?}");
+    assert!(series("reader.Uid").iter().any(|u| *u > 0.0));
+    // (an inductive sensor instead: it sees no glass, the table never turns)
+    let ind = text.replace("Proximity seated(Range = 150)", "Proximity seated(Range = 150, Principle = Fabelica.Handling.SensingPrinciple.Inductive)").replace("StopTime = 60", "StopTime = 8");
+    assert!(ind.contains("Inductive"));
+    let (iid, ..) = run_to_end_given(&load(&ind), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(trace("seated.Present", iid, None).unwrap().unwrap().1.iter().all(|p| *p < 0.5) && trace("table.Turned", iid, None).unwrap().unwrap().1.iter().all(|t| *t < 1e-6));
+}
+
+#[test]
 fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
     // (a cube let go onto the carriage, which runs 300 mm along x: the cube with it, on its top; a
     // swivel's arm turning beside it, a machine part too)

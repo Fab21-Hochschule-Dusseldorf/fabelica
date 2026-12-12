@@ -31,6 +31,10 @@ pub(super) enum FlowKind {
     Swivel,
     StarWheel,
     Guide,
+    /// sensors: a diffuse one along its x (a ray); a camera's field and an RFID head's, as a barrier's beam
+    Proximity,
+    Camera,
+    Rfid,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -52,13 +56,15 @@ pub struct WorkpieceClass {
     pub size: [f32; 3],
     pub mass: f32,
     pub friction: f32,
+    /// 0 plastic, 1 glass, 2 metal (an inductive sensor's)
+    pub material: u8,
     pub volume: f64,
     pub look: Option<Shape3d>,
     pub values: Vec<(String, serde_json::Value)>,
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 12] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 15] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -71,6 +77,9 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 12] = [
     ("Fabelica.Handling.Swivel", FlowKind::Swivel),
     ("Fabelica.Handling.StarWheel", FlowKind::StarWheel),
     ("Fabelica.Handling.Guide", FlowKind::Guide),
+    ("Fabelica.Handling.Proximity", FlowKind::Proximity),
+    ("Fabelica.Handling.Camera", FlowKind::Camera),
+    ("Fabelica.Handling.Rfid", FlowKind::Rfid),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -86,6 +95,9 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Barrier => vec![("FlowBlocked", flow_signal(&part.inst, "blocked")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
         FlowKind::Filler => vec![("FlowHolding", flow_signal(&part.inst, "holding")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count"))],
+        FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
+        FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
+        FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
         FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide => vec![],
     }
 }
@@ -299,6 +311,8 @@ struct Filler {
     inst: String,
     at: Frame,
     across: f32,
+    /// it holds the one it fills (Hold); else it fills the one standing under it, held by another
+    hold: bool,
     holding: Option<(RigidBodyHandle, u32)>,
     taken: std::collections::HashSet<u32>,
     /// the model's Fill (ml/s) and Release as the step started
@@ -326,6 +340,8 @@ struct Mover {
 
 struct Counter {
     inst: String,
+    /// a Sink, a Barrier, a Camera or an Rfid head (a field as a barrier's beam)
+    what: FlowKind,
     collider: ColliderHandle,
     count: u64,
     /// a barrier: the workpieces in its beam (ids), the kind it saw last in the step; a sink: how many of kind 2
@@ -337,6 +353,20 @@ struct Counter {
     seen: bool,
     /// a barrier: after the warm-up, how long a workpiece was in its beam
     occupied: f64,
+    /// an RFID head: its Write as the step before started
+    write: bool,
+}
+
+/// A diffuse proximity sensor: a ray along its frame's x, `range` long (m); what it hit at the last
+/// substep (how far), and whether at any of the step's.
+struct Proximity {
+    inst: String,
+    at: Frame,
+    range: f32,
+    /// inductive: metal workpieces only
+    metal: bool,
+    hit: Option<f32>,
+    seen: bool,
 }
 
 /// The material flow of a run: Rapier's world, stepped in fixed steps of [`H`] since the run's
@@ -351,6 +381,9 @@ pub(super) struct FlowSide {
     stations: Vec<Station>,
     movers: Vec<Mover>,
     fillers: Vec<Filler>,
+    proximity: Vec<Proximity>,
+    /// each workpiece's tag, what an RFID head wrote to it
+    tags: std::collections::HashMap<u32, f64>,
     /// its sources' classes of workpieces; each workpiece's class (0: a cube) and what it holds (ml)
     classes: Vec<WorkpieceClass>,
     class_of: std::collections::HashMap<u32, u16>,
@@ -468,7 +501,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -530,7 +563,7 @@ impl FlowSide {
                     // (its box: Length along x, Width across, Height up, frame_a at its bottom's middle)
                     let (l, w, h) = (mm(&inst, "Length", 300.0) as f32 / 1000.0, mm(&inst, "Width", 300.0) as f32 / 1000.0, mm(&inst, "Height", 200.0) as f32 / 1000.0);
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(l / 2.0, w / 2.0, h / 2.0).translation(f.point(0.0, 0.0, h / 2.0)).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).build(), None);
-                    side.sinks.push(Counter { inst, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0 });
+                    side.sinks.push(Counter { inst, what: FlowKind::Sink, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
                 }
                 FlowKind::Barrier => {
                     // (its beam: along y, Width long, thin, at frame_a)
@@ -543,7 +576,26 @@ impl FlowSide {
                     for y in [-w / 2.0 - s, w / 2.0] {
                         side.obstacle(&inst, "post", &f, [-s / 2.0, y, -s], [s / 2.0, y + s, s]);
                     }
-                    side.barriers.push(Counter { inst, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0 });
+                    side.barriers.push(Counter { inst, what: FlowKind::Barrier, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                }
+                FlowKind::Camera | FlowKind::Rfid => {
+                    // (a camera's field: Length along x, Width across, Height up from frame_a; an RFID
+                    // head's: Range along x from its face, Range across and up; sensors that see a held
+                    // workpiece too, as a barrier does)
+                    let (lo, hi) = if p.kind == FlowKind::Camera {
+                        let (l, w, h) = (mm(&inst, "Length", 80.0) as f32 / 1000.0, mm(&inst, "Width", 80.0) as f32 / 1000.0, mm(&inst, "Height", 200.0) as f32 / 1000.0);
+                        ([-l / 2.0, -w / 2.0, 0.0], [l / 2.0, w / 2.0, h])
+                    } else {
+                        let r = mm(&inst, "Range", 40.0) as f32 / 1000.0;
+                        ([0.0, -r / 2.0, -r / 2.0], [r, r / 2.0, r / 2.0])
+                    };
+                    let (half, mid) = (Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0, f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0));
+                    let collider = side.world.insert_collider(ColliderBuilder::cuboid(half.x.max(1e-4), half.y.max(1e-4), half.z.max(1e-4)).translation(mid).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
+                    side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                }
+                FlowKind::Proximity => {
+                    let principle = shapes.iter().find(|x| x.inst == p.inst).and_then(|x| x.values.iter().find(|v| v.0 == "Principle")).and_then(|v| v.1.as_str().map(str::to_string));
+                    side.proximity.push(Proximity { inst, at: f, range: mm(&p.inst, "Range", 100.0).max(0.0) as f32 / 1000.0, metal: principle.as_deref() == Some("Inductive"), hit: None, seen: false });
                 }
                 FlowKind::Station => {
                     let (kind, mean, mtbf) = (distribution(&p.inst, "Times"), mm(&p.inst, "ProcessTime", 1.0).max(0.0), mm(&p.inst, "MTBF", 0.0).max(0.0));
@@ -567,7 +619,7 @@ impl FlowSide {
                     side.obstacle(&inst, "column", &f, [-s / 2.0, w / 2.0, -0.06], [s / 2.0, w / 2.0 + s, h]);
                     side.obstacle(&inst, "arm", &f, [-s / 2.0, -0.02, h - s], [s / 2.0, w / 2.0 + s, h]);
                     side.obstacle(&inst, "filling head", &f, [-0.02, -0.02, 0.16], [0.02, 0.02, h - s]);
-                    side.fillers.push(Filler { inst, at: f, across: w / 2.0, holding: None, taken: Default::default(), fill: 0.0, release: false, count: 0, spilled: 0.0, held_seen: false, from: (0, 0.0) });
+                    side.fillers.push(Filler { inst, at: f, across: w / 2.0, hold: mm(&p.inst, "Hold", 1.0) > 0.5, holding: None, taken: Default::default(), fill: 0.0, release: false, count: 0, spilled: 0.0, held_seen: false, from: (0, 0.0) });
                 }
                 FlowKind::Pusher => {
                     // (its rod's end, frame_b; its plate square, Plate (the rod's diameter without one),
@@ -791,6 +843,17 @@ impl FlowSide {
     /// A station's or filler's grip at `at`: the first workpiece not taken yet whose middle reaches
     /// its place (at or past its middle the way it moves, within half its length; across within
     /// `across`, at the belt's top), made kinematic where it is: those behind it wait on the belt.
+    /// The workpiece whose middle is at a place `at` now: within half its length along x, within
+    /// `across`, at its top; held or not.
+    fn under(world: &PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
+        let (o, x, z) = (at.at, at.x, at.z);
+        world.bodies.iter().find(|(_, b)| {
+            let (id, d) = (b.user_data as u32, b.translation() - o);
+            let along = d.dot(x);
+            id != 0 && along.abs() < sizes.get(&id).copied().unwrap_or(0.05) / 2.0 && (d - x * along - z * d.dot(z)).length() < across && d.dot(z) > -0.01 && d.dot(z) < 0.3
+        }).map(|(h, b)| (h, b.user_data as u32))
+    }
+
     fn take(world: &mut PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
         let (o, x, z) = (at.at, at.x, at.z);
         let (h, id) = world.bodies.iter().find(|(_, b)| {
@@ -815,7 +878,15 @@ impl FlowSide {
     /// it go.
     fn fillers_step(&mut self) {
         for fl in &mut self.fillers {
-            if fl.holding.is_none() {
+            if !fl.hold {
+                // (one that fills what stands under it: the workpiece there now, held by another; the
+                // one before counted as let go once it is no longer under it)
+                let now = Self::under(&self.world, &self.sizes, &fl.at, fl.across);
+                if fl.holding.is_some_and(|(_, id)| now.is_none_or(|n| n.1 != id)) {
+                    fl.count += 1;
+                }
+                fl.holding = now;
+            } else if fl.holding.is_none() {
                 fl.holding = Self::take(&mut self.world, &self.sizes, &mut fl.taken, &fl.at, fl.across);
             }
             if let Some((_, id)) = fl.holding {
@@ -854,7 +925,7 @@ impl FlowSide {
             "lead_time": { "n": n, "mean": mean, "sd": sd, "min": self.leads.iter().copied().reduce(f64::min), "max": self.leads.iter().copied().reduce(f64::max) },
             "work_in_progress": self.in_system / span,
             "sources": self.sources.iter().map(|x| (x.inst.clone(), serde_json::json!({ "blocked": x.blocked / span }))).collect::<serde_json::Map<_, _>>(),
-            "barriers": self.barriers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
+            "barriers": self.barriers.iter().filter(|x| x.what == FlowKind::Barrier).map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
             "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.2[k].0)), "kind2": since(x.kind2, base.map(|b| b.2[k].1)) }))).collect::<serde_json::Map<_, _>>(),
             "fillers": self.fillers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "let_go": since(x.count, base.map(|_| x.from.0)), "spilled_ml": base.map_or(0.0, |_| x.spilled - x.from.1) }))).collect::<serde_json::Map<_, _>>(),
             "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.3[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
@@ -946,7 +1017,7 @@ impl Side for FlowSide {
         for fl in self.fillers.iter_mut() {
             fl.fill = all.get(&format!("{}.Fill", fl.inst)).copied().or_else(|| s.get(&format!("{}.Fill", fl.inst)).ok().flatten()).unwrap_or(0.0);
             let now = on(format!("{}.Release", fl.inst));
-            if now && !fl.release {
+            if fl.hold && now && !fl.release {
                 if let Some((h, _)) = fl.holding.take() {
                     if let Some(b) = self.world.bodies.get_mut(h) {
                         b.set_body_type(RigidBodyType::Dynamic, true);
@@ -957,6 +1028,17 @@ impl Side for FlowSide {
                 }
             }
             fl.release = now;
+        }
+        // (an RFID head's Write rising: its Value to the tag in its field as the step starts)
+        for bar in self.barriers.iter_mut().filter(|b| b.what == FlowKind::Rfid) {
+            let now = on(format!("{}.Write", bar.inst));
+            if now && !bar.write {
+                if let Some(id) = bar.inside.last() {
+                    let v = all.get(&format!("{}.Value", bar.inst)).copied().or_else(|| s.get(&format!("{}.Value", bar.inst)).ok().flatten()).unwrap_or(0.0);
+                    self.tags.insert(*id, v);
+                }
+            }
+            bar.write = now;
         }
         // (the machines' moving parts where the model has their frames now: reached over this step's substeps)
         let val = |n: &str| all.get(n).copied().or_else(|| s.get(n).ok().flatten());
@@ -1015,6 +1097,16 @@ impl Side for FlowSide {
             }
             self.world.step_with_events(&self.hooks, &self.events);
             self.n += 1;
+            // (each proximity sensor's ray as the substep left the world: the first solid thing within
+            // its range, an inductive one's a metal workpiece only)
+            for px in &mut self.proximity {
+                let (world, classes, class_of, metal) = (&self.world, &self.classes, &self.class_of, px.metal);
+                let metal_workpiece = |_: ColliderHandle, c: &Collider| {
+                    !metal || c.parent().and_then(|h| world.bodies.get(h)).map(|b| b.user_data as u32).filter(|id| *id != 0).and_then(|id| class_of.get(&id)).is_some_and(|k| *k > 0 && classes[*k as usize - 1].material == 2)
+                };
+                px.hit = world.cast_ray(&Ray::new(px.at.at, px.at.x), px.range, true, QueryFilter::default().exclude_sensors().predicate(&metal_workpiece)).map(|h| h.1);
+                px.seen |= px.hit.is_some();
+            }
             let mut gone: Vec<u32> = vec![];
             // (the bodies a sink took: removed once all the substep's events are read, so that a beam's
             // event after the sink's still finds the body, and a second sink's does not count it again)
@@ -1146,17 +1238,37 @@ impl Side for FlowSide {
         // (a barrier blocked over the step where a workpiece was in its beam at any of its substeps;
         // its kind: the one in it, else the one that passed in the step)
         for bar in &mut self.barriers {
-            set(s, flow_signal(&bar.inst, "blocked"), if bar.count > 0 || bar.seen { 1.0 } else { 0.0 })?;
-            let kind = bar.inside.last().map(|id| self.kinds.get(id).copied().unwrap_or(1)).or(bar.seen.then_some(bar.last)).unwrap_or(0);
-            set(s, flow_signal(&bar.inst, "kind"), kind as f64)?;
-            // (what it holds: the one in it, else the one that passed in the step)
-            let content = bar.inside.last().copied().or(bar.seen.then_some(bar.last_id)).and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
-            set(s, flow_signal(&bar.inst, "content"), content)?;
+            // (a camera's and an RFID head's: a workpiece in the field, or one that passed in the step;
+            // a machine part in it, a star wheel's tooth, not)
+            let id = bar.inside.last().copied().or((bar.seen && bar.last_id != 0).then_some(bar.last_id));
+            if bar.what == FlowKind::Rfid {
+                set(s, flow_signal(&bar.inst, "present"), if id.is_some() { 1.0 } else { 0.0 })?;
+                set(s, flow_signal(&bar.inst, "uid"), id.unwrap_or(0) as f64)?;
+                set(s, flow_signal(&bar.inst, "data"), id.and_then(|id| self.tags.get(&id)).copied().unwrap_or(0.0))?;
+            } else {
+                if bar.what == FlowKind::Camera {
+                    set(s, flow_signal(&bar.inst, "present"), if id.is_some() { 1.0 } else { 0.0 })?;
+                } else {
+                    set(s, flow_signal(&bar.inst, "blocked"), if bar.count > 0 || bar.seen { 1.0 } else { 0.0 })?;
+                }
+                let kind = bar.inside.last().map(|id| self.kinds.get(id).copied().unwrap_or(1)).or(bar.seen.then_some(bar.last)).unwrap_or(0);
+                set(s, flow_signal(&bar.inst, "kind"), kind as f64)?;
+                // (what it holds: the one in it, else the one that passed in the step)
+                let content = bar.inside.last().copied().or(bar.seen.then_some(bar.last_id)).and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
+                set(s, flow_signal(&bar.inst, "content"), content)?;
+            }
             // (what is in the beam at the step's end is in it as the next step starts: that step blocked
             // too, its kind and content that one's, though it leaves at the step's first substep, as a
             // station's busy carries over; a Cylinder's plate alone no kind)
             let now = bar.inside.last().copied();
             (bar.seen, bar.last, bar.last_id) = (bar.count > 0, now.map_or(0, |id| self.kinds.get(&id).copied().unwrap_or(1)), now.unwrap_or(0));
+        }
+        // (a proximity sensor present over the step where it saw something at any of its substeps; its
+        // distance at the step's end, mm)
+        for px in &mut self.proximity {
+            set(s, flow_signal(&px.inst, "present"), if px.seen { 1.0 } else { 0.0 })?;
+            set(s, flow_signal(&px.inst, "distance"), (px.hit.unwrap_or(px.range) * 1000.0) as f64)?;
+            px.seen = px.hit.is_some();
         }
         // (a filler holding over the step where it held one at any of its substeps; what that one holds)
         for fl in &mut self.fillers {
@@ -1182,6 +1294,7 @@ impl Side for FlowSide {
             self.kinds.remove(&id);
             self.class_of.remove(&id);
             self.contents.remove(&id);
+            self.tags.remove(&id);
             self.stations.iter_mut().for_each(|st| _ = st.taken.remove(&id));
             self.fillers.iter_mut().for_each(|fl| _ = fl.taken.remove(&id));
         }

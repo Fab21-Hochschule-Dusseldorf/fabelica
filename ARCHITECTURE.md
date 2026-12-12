@@ -690,6 +690,13 @@ Stage 1 (this branch):
   a `Guide` (a box, or ring pieces of 5° at most) on any frame. A workpiece class has a
   `Friction`; workpieces take the lower of theirs and what they meet's (`Min`), so a bottle's 0.3
   on a belt's 0.8 does not tip it (μ > r/h tips). Example StarWheelTransfer.
+- B1 stage 2 (#34, done): sensors and workpiece data. A `Proximity` sensor casts a ray along its
+  x each substep (Rapier's query pipeline, sensors left out; an inductive one's predicate takes a
+  metal workpiece only, the class's `Material`); a `Camera` and an `Rfid` head are fields as a
+  barrier's beam (`Counter.what`), present only for a workpiece, not a machine part in the field;
+  tags are a map by workpiece id, written at a step's start on Write's rising edge. A `Filler`
+  with `Hold = false` fills the workpiece under it without taking it (`under`), for a star wheel's
+  pocket. Example FillingTurntable.
 - Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
   a plant's model into the line.
 
