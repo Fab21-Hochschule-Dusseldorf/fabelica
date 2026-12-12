@@ -32,6 +32,7 @@ Recipes for particular tasks. They assume you know the basics from the [tutorial
 - [Draw a diagram's icon](draw-an-icon.md)
 - [Build a machine in 3D](machines-in-3d.md)
 - [Build a material flow](material-flow.md)
+- [Bring a CAD part into the material flow](cad-in-the-material-flow.md)
 
 **Circuit simulation**
 

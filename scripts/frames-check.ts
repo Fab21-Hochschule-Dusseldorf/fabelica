@@ -5,7 +5,7 @@ import { parseOff } from "../src/scad.ts";
 import { evalMo, parseMo } from "../src/moexpr.ts";
 import { fixedFrame, mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
 import type { Item } from "../src/types.ts";
-import { frameTimes, nodeNames } from "../src/export3d.ts";
+import { frameTimes, nodeNames, stlGeometry } from "../src/export3d.ts";
 
 const pose = (b: string, to = false) => [`${b}.r_0[1]`, ...[1, 2, 3].map((k) => `${b}.frame_a.r_0[${k}]`), ...[1, 2, 3].flatMap((i) => [1, 2, 3].map((j) => `${b}.frame_a.R.T[${i},${j}]`)), ...(to ? [1, 2, 3].map((k) => `${b}.frame_b.r_0[${k}]`) : [])];
 // (RobotR3's names as a run has them: a BodyShape and its inner Body, a joint, a body without frame_b)
@@ -321,5 +321,26 @@ console.log("frames-check: place3d ok");
   assert.equal(str("String(y, significantDigits = 0)", 840), "840");
   assert.equal(str("String(y, significantDigits = 0)", 2.5), "2.5");
   assert.equal(str("String(y, significantDigits = 3)", 3.14159), "3.14");
+}
+{
+  // a binary STL with colours: its header's COLOR= (yellow) where a face's bit 15 is set, else the face's
+  // own 15 bits; sRGB made linear. Normals of 0 0 0 in the file, the view's own computed
+  const stl = (color: boolean) => {
+    const b = new DataView(new ArrayBuffer(84 + 2 * 50));
+    if (color) [..."COLOR="].forEach((ch, i) => b.setUint8(i, ch.charCodeAt(0))), [255, 255, 0, 255].forEach((v, i) => b.setUint8(6 + i, v));
+    b.setUint32(80, 2, true);
+    [15 | (31 << 10), 0x8000].forEach((attr, f) => {
+      [[0, 0, 0], [1, 0, 0], [0, 1, 0]].forEach((v, k) => v.forEach((x, j) => b.setFloat32(84 + f * 50 + 12 + 12 * k + 4 * j, x, true)));
+      b.setUint16(84 + f * 50 + 48, attr, true);
+    });
+    return b.buffer;
+  };
+  // (linear once, not twice: the loader makes it so, a second pass would darken it)
+  const lin = (x: number) => ((x + 0.055) / 1.055) ** 2.4, g = stlGeometry(stl(true)), col = g.getAttribute("color");
+  const rgb = (i: number, want: number[], what: string) => assert.ok([col.getX(i), col.getY(i), col.getZ(i)].every((v, k) => Math.abs(v - want[k]) < 1e-6), what);
+  rgb(0, [lin(15 / 31), 0, 1], "a face's own colour, linear");
+  rgb(3, [1, 1, 0], "the header's colour where the face's bit 15 is set");
+  assert.ok(Math.abs(g.getAttribute("normal").getZ(0) - 1) < 1e-6, "normals computed, not the file's 0 0 0");
+  assert.equal(stlGeometry(stl(false)).getAttribute("color"), undefined, "no COLOR= in the header: no colours");
 }
 console.log("frames-check: export3d ok");

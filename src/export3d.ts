@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { ALL_FORMATS, BufferSource, BufferTarget, CanvasSource, canEncodeVideo, Input, Mp4OutputFormat, Output, QUALITY_HIGH } from "mediabunny";
 
 /** What the 3D view lends an export: its scene posed at a run's time, drawn at a size, its meshes
@@ -176,4 +177,14 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
   const far = poses.flat().reduce((m, f) => Math.max(m, Math.hypot(f[0], f[1], f[2])), 0), ok = dp < 1e-6 * (1 + far) && da < 1e-5 && ds < 1e-6 && !shownWrong;
   const parts = new Set(nodes.map((n) => n.part)).size;
   return { ok, said: `read back and played: its ${parts} parts (${nodes.length} nodes) at its ${times.length} frames as drawn, to ${(dp * 1e3).toPrecision(2)} mm and ${((da * 180) / Math.PI).toPrecision(2)}°${ds >= 1e-6 ? `; its sizes off by ${ds.toPrecision(2)} of theirs` : ""}${shownWrong ? `; ${shownWrong} times a node shown that was not drawn then` : ""}` };
+}
+
+/** An STL file's faces for the view. Its own normals not taken: many files have none, 0 0 0, which draws
+ *  them black. Its colours by face, where a binary one has them (its header's COLOR=, each face's 15 bits,
+ *  as VisCAM and SolidView write them): sRGB, which the loader makes linear for the view. */
+export function stlGeometry(bytes: ArrayBuffer): THREE.BufferGeometry {
+  const g = new STLLoader().parse(bytes);
+  g.deleteAttribute("normal");
+  g.computeVertexNormals();
+  return g;
 }

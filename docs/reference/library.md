@@ -6116,7 +6116,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 ### Fixture
 
-`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
+`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
 
 See example [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
@@ -6132,6 +6132,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 |---|---|---|---|---|
 | `File` | String | `""` |  | The STL file: modelica://Package/Resources/x.stl, file:///…; in metres |
 | `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{170, 170, 175}` |  | Its colour, where its file has none of its own (a binary STL may have one by face) |
 
 **Variables**
 

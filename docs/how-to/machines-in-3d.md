@@ -57,6 +57,8 @@ Set a FixedShape's or a BodyShape's `shapeType` to a file:
 
 STL (binary or text), OBJ and DXF (its 3DFACEs) are read. As Modelica says, the file's coordinates are in metres and in the part's frame: export it from your CAD program in metres, its origin where the part's frame is. With `extra = 1` the file is sized instead: its x by `length`, its y by `width`, its z by `height`.
 
+The part's `color` colours the whole file. A binary STL may have a colour for each face instead, as a CAD program exports a model's colours: its header's `COLOR=` and each face's 15 bits of red, green and blue (VisCAM's and SolidView's way); it is drawn in those, the part's `color` not laid over them. That workpieces meet a CAD shape, a star wheel, a guide, a chute, is [Bring a CAD part into the material flow](cad-in-the-material-flow.md).
+
 The Modelica Standard Library's own resource files (its engine's DXF parts) are not part of fabelica: copy such a file beside your model and name it by your package or by `file:///`.
 
 ## Set it up in 3D

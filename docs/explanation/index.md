@@ -10,6 +10,7 @@ Background: why fabelica works the way it does.
 - [Advanced process control](advanced-process-control.md): an MPC of the plant's full model beside the PLC, the PLC's own linear MPC, and how they work together.
 - [MTP: a PEA, real or virtual](mtp.md): a diagram as a process equipment assembly, its logic on a PLC or fabelica itself the PEA, one table of the guideline's attributes behind both.
 - [rumoca and fabelica's fork](rumoca.md): the Modelica compiler fabelica uses, why it is a fork, what the fork fixed, and how it relates to upstream.
+- [Material flow beside Modelica](material-flow.md): why the workpieces are bodies of a physics engine beside the model, how the two are coupled, and what follows from it.
 - [Checked against OpenModelica](openmodelica.md): the examples' results beside those of an independent Modelica tool: what agrees, what differs and why, and how to run the comparison.
 
 ## Circuits

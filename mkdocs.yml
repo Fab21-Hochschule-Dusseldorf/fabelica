@@ -123,6 +123,7 @@ nav:
           - Draw a diagram's icon: how-to/draw-an-icon.md
           - Build a machine in 3D: how-to/machines-in-3d.md
           - Build a material flow: how-to/material-flow.md
+          - Bring a CAD part into the material flow: how-to/cad-in-the-material-flow.md
       - Circuit simulation:
           - Open schematics, symbols and netlists: how-to/open-files.md
           - Use model libraries: how-to/model-libraries.md
@@ -158,6 +159,7 @@ nav:
       - Advanced process control: explanation/advanced-process-control.md
       - "MTP: a PEA, real or virtual": explanation/mtp.md
       - rumoca, the Modelica engine: explanation/rumoca.md
+      - Material flow beside Modelica: explanation/material-flow.md
       - Checked against OpenModelica: explanation/openmodelica.md
       - How a circuit simulation runs: explanation/how-it-works.md
       - Hierarchy: explanation/hierarchy.md

@@ -2,6 +2,8 @@
 
 A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin), [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher), [BottleFilling](../examples/stations-in-3d.md#bottlefilling) (a class of workpieces, a filler) [StarWheelTransfer](../examples/stations-in-3d.md#starwheeltransfer) (a star wheel on a rotary indexing table, guides) [FillingTurntable](../examples/stations-in-3d.md#fillingturntable) (filled in the pockets, sensors, a camera, RFID, a reject) and [CappingTurntable](../examples/stations-in-3d.md#cappingturntable) (a gripper sets caps on the bottles).
 
+Why the workpieces are bodies of a physics engine beside the model, and what follows from it, is [Material flow beside Modelica](../explanation/material-flow.md). Shapes of your own CAD model, a star wheel, a guide, a chute: [Bring a CAD part into the material flow](cad-in-the-material-flow.md).
+
 ## The parts
 
 All in the library's **Fabelica › Handling**:

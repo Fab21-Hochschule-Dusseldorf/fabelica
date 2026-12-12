@@ -4,11 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { message, save } from "@tauri-apps/plugin-dialog";
-import { checkGlb, checkMp4, exportGlb, exportMp4, type Scene3D } from "./export3d";
+import { checkGlb, checkMp4, exportGlb, exportMp4, type Scene3D, stlGeometry } from "./export3d";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { addTrace, commit, dirOf, docDir, loadSymbols, movePart, openClass, openFaceplate, useS } from "./store";
 import { fixedFrame, mountOf, movingWith, startFault } from "./place3d";
@@ -152,8 +151,7 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
     setTimeout(pruneShapeFiles, 61_000);
   }
   const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
-  // (an STL's own normals not taken: many files have none, 0 0 0, which draws them black)
-  if (ext === "stl") return ((g) => (g.deleteAttribute("normal"), g.computeVertexNormals(), g))(new STLLoader().parse(bytes));
+  if (ext === "stl") return stlGeometry(bytes);
   const text = new TextDecoder().decode(bytes);
   // (an OBJ's meshes as one; a DXF's faces)
   const pos = ext === "dxf" ? dxfFaces(text) : ((arrays) => arrays.reduce((out, a, k) => (out.set(a, arrays.slice(0, k).reduce((n, b) => n + b.length, 0)), out), new Float32Array(arrays.reduce((n, a) => n + a.length, 0))))(
@@ -468,7 +466,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string };
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -503,6 +501,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         if (!on) return void g.dispose();
         made.push(g);
         s.mesh.geometry = g;
+        // (a file of its own colours: drawn in them, white under them)
+        if (g.getAttribute("color")) Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { vertexColors: true }), (s.painted = true), (s.mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
         s.ready = true;
         dirty = true;
       }, (e) => {
@@ -954,7 +954,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
               // (a spring's coil `aspect` widths long: its length exact, round within its step)
               it.mesh.matrix.fromArray(mslMatrix(file ? [...p.slice(0, 21), 1, 1, 1, ...p.slice(24)] : spring ? [...p.slice(0, 21), p[21] / aspect, p[22], p[22], ...p.slice(24)] : p));
               const m = it.mesh.material as THREE.MeshStandardMaterial, c = new THREE.Color().setRGB(p[24] / 255, p[25] / 255, p[26] / 255, THREE.SRGBColorSpace);
-              if (!m.color.equals(c)) m.color.copy(c);
+              if (!it.painted && !m.color.equals(c)) m.color.copy(c);
               const g = it.mesh.geometry;
               if (!g.boundingBox) g.computeBoundingBox();
               seen.union(new THREE.Box3().copy(g.boundingBox!).applyMatrix4(it.mesh.matrix));

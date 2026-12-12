@@ -1,0 +1,44 @@
+# Bring a CAD part into the material flow
+
+Use this when the workpieces of a [material flow](material-flow.md) meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A **Fixture** (Fabelica › Handling) takes an STL file and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.
+
+The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: the pushed cubes slide down `chute.stl` into their bin.
+
+## Export the shapes
+
+1. Export each part the workpieces touch as an **STL file in metres**. Its origin and axes are where the Fixture's frame will be: a star wheel's origin on its axis, at its underside, z up. Parts that stand still can as well keep the station's coordinates and be mounted at its origin.
+2. Make each part a **closed mesh, its faces wound one way** (outward). fabelica takes a mesh's faces as one-sided and turns a file wound inward as a whole, by its volume; of several parts in one file, each must be wound outward itself.
+3. **Colours** are optional: a binary STL may carry a colour for each face (VisCAM's and SolidView's way: the header's `COLOR=` and four bytes, each face's 15 bits of red, green and blue). Without them the Fixture's `Color` is its colour.
+4. Leave out what the workpieces should not meet: sensors' bodies, brackets, cables. Put them, the frame, the panels and all else into a second file, the **look alone**.
+
+## Place them in the diagram
+
+1. Put the files where the diagram finds them:
+    - beside the diagram, named as they are: `File = "chute.stl"`;
+    - in a package's `Resources` folder: `File = "modelica://MyStation/Resources/wheel.stl"`, the package `MyStation.mo` beside the diagram;
+    - anywhere, by its path: `File = "file:///Users/me/cad/wheel.stl"`.
+2. Place a **Fixture** for each part the workpieces meet and set its parameters:
+    - `File`, as a String written out, not an expression;
+    - `Friction`: 0.3 for steel, 0.1 for a guide of smooth plastic. Workpieces take the lower of theirs and the Fixture's;
+    - `Color`, where the file has none of its own.
+3. Mount its `frame_a`:
+    - a part that stands: to the World through a FixedTranslation, `r` where its file's origin is to be;
+    - a part that moves: on the frame of what moves it, a star wheel on a RotaryTable's `frame_b`, a FixedTranslation between for its height.
+4. Show the look alone with a **FixedShape** (MultiBody 3D › Visualizers) on the World: `shapeType = "modelica://MyStation/Resources/station.stl"`.
+5. Open the 3D view (the cube in the toolbar): each file stands where its frame puts it, in its own colours or in its `Color`.
+
+## Check it in a run
+
+Run with the 3D view open and follow a workpiece through the parts you added. The run's statistics count what fell off (`fell_off`, [Read the statistics](material-flow.md#read-the-statistics)); a workpiece that tips shows lying in the 3D view.
+
+| You see | Look at |
+|---|---|
+| Workpieces sink into the shape or fall through it | the mesh: closed, its faces wound one way; walls of a millimetre or less are too thin for a fast workpiece |
+| A workpiece stops at a corner of a curved guide | the channel's width against the workpiece's: a millimetre of play is too little, the workpiece wedges; a curve made of few facets holds it at a corner |
+| Workpieces tip as a moving part pushes them | the gap under the moving part: at least 2 mm above what the workpieces stand on, or their edges catch under it; how fast it moves; a guide that holds them high while the part pushes them low |
+| Workpieces catch on something that is not in their way at the real station | a body in the file that the CAD places a little off, a sensor's, a bracket's: move it into the look alone |
+| Workpieces slip out of a star wheel's pockets | the guides' `Friction`: too smooth and nothing holds them back as the wheel starts and stops |
+| The 3D view draws a pale box | the file cannot be read: its name, its folder, its format |
+| The run stops: *its File is to name an STL file* | `File` is empty or an expression: write the name out |
+
+The parts' frames, sizes and limits are as in [Build a material flow](material-flow.md); the files' formats are listed in [Files and folders](../reference/files.md#file-types).
