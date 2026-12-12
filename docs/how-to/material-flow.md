@@ -18,7 +18,7 @@ All in the library's **Fabelica › Handling**:
 | RotaryTable | its plate carries what stands on it, where the model turns it | InPosition, Angle |
 | StarWheel | a disc with pockets round its rim: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round | |
 | Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
-| Fixture | a shape of one's own, an STL file (`File`): its look and what the workpieces meet, as it is (a chute, a CAD star wheel with its pockets, a dead plate); fixed or on a moving frame | |
+| Fixture | a shape of one's own, an STL file (`File`): its look and what the workpieces meet, as it is (a chute, a CAD star wheel with its pockets, a dead plate); fixed or on a moving frame; its `Friction` (0.1 for guides of smooth plastic) | |
 | Proximity | a diffuse sensor along its x up to Range: optical, ultrasonic and capacitive see anything solid, inductive metal workpieces only (`Principle`) | Present, Distance |
 | Camera | checks the workpiece in its field, a box over the place | Present, Kind, Content, Closed |
 | Gripper | a rising edge of Close takes the workpiece between its fingers, which goes where the gripper goes; Close falling lets it go; let go on another workpiece's top, over its axis, it joins it (a cap on a bottle) | IsClosed, IsOpen |

@@ -6131,6 +6131,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `File` | String | `""` |  | The STL file: modelica://Package/Resources/x.stl, file:///…; in metres |
+| `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
 
 **Variables**
 

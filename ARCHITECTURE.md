@@ -707,7 +707,7 @@ Stage 1 (this branch):
   beside the diagram, modelica://, file:///) read in prepare.rs (`class_file::shape_file`), a
   one-sided triangle mesh (`ORIENTED | FIX_INTERNAL_EDGES`: a two-sided thin plate let a cube sink
   to its middle; a mesh of negative volume turned) on a mover on its frame_a; its look a
-  FixedShape of the same file, which View3D takes by the part's `File`. SortingLine's chute.
+  FixedShape of the same file, which View3D takes by the part's `File`; its `Friction`. SortingLine's chute.
 - Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
   a plant's model into the line.
 

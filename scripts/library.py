@@ -5478,6 +5478,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           look(block_ic(ell("{{-50, 50}, {50, -50}}", fill=C), *[ell("{{%s, %s}, {%s, %s}}" % (fmt(50 * math.cos(a) - 12), fmt(50 * math.sin(a) + 12), fmt(50 * math.cos(a) + 12), fmt(50 * math.sin(a) - 12))) for a in [k * math.pi / 4 for k in range(8)]]), "StarWheel")),
     block("Fixture", "A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass",
           '      parameter String File = "" "The STL file: modelica://Package/Resources/x.stl, file:///…; in metres";\n'
+          + par("Real", "Friction", "0.3", "", "Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts")
           + frame("frame_a", -60, "Its file's origin and axes")
           + '      Modelica.Mechanics.MultiBody.Visualizers.FixedShape look(shapeType = File, length = 0.1, width = 0.1, height = 0.1, color = {170, 170, 175}) "Its look: its file, as it is";\n',
           "      connect(frame_a, look.frame_a);\n",

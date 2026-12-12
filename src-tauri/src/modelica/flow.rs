@@ -670,7 +670,7 @@ impl FlowSide {
                     let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
                     let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
-                    side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], 0.3, false)?;
+                    side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], mm(&p.inst, "Friction", 0.3).max(0.0) as f32, false)?;
                 }
                 FlowKind::Gripper => {
                     // (its open jaws' half span, and a little: what it takes across)

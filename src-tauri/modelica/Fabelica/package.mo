@@ -7593,6 +7593,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     model Fixture "A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass"
       parameter String File = "" "The STL file: modelica://Package/Resources/x.stl, file:///…; in metres";
+      parameter Real Friction = 0.3 "Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its file's origin and axes" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Modelica.Mechanics.MultiBody.Visualizers.FixedShape look(shapeType = File, length = 0.1, width = 0.1, height = 0.1, color = {170, 170, 175}) "Its look: its file, as it is";
     equation
