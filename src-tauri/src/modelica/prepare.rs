@@ -665,7 +665,7 @@ fn workpiece_class(lib: &MoLib, scope: &str, name: &str) -> Result<super::flow::
         return Err(format!("its Workpiece, {name}: its size is to be above 0 (Diameter or Length, Width, and Height, in mm)"));
     }
     let values = d.params.iter().filter_map(|p| Some((p.0.clone(), serde_json::json!(p.1.trim().parse::<f64>().ok()?)))).collect();
-    Ok(super::flow::WorkpieceClass { name: q, shape, size, mass: num("Mass").unwrap_or(0.2) as f32, volume: num("Volume").unwrap_or(0.0), look: d.shape3d.clone(), values })
+    Ok(super::flow::WorkpieceClass { name: q, shape, size, mass: num("Mass").unwrap_or(0.2) as f32, friction: num("Friction").unwrap_or(0.8).max(0.0) as f32, volume: num("Volume").unwrap_or(0.0), look: d.shape3d.clone(), values })
 }
 
 pub(super) fn prepare(items: &[Item], dir: Option<&std::path::Path>, libs: &[std::path::PathBuf], force: bool) -> Result<Prepared, String> {

@@ -65,3 +65,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** In 60 s the source lets 12 go, the filler fills 11, the bin takes 9; `Checked` is 250 ml for kind 1 and 125 ml for kind 2. The filler holds a bottle 84 % of the time. No bottle tips over: a bottle is a cylinder standing on the belt, carried by friction as a cube is.
 
 [Download BottleFilling.mo](BottleFilling.mo){ download="BottleFilling.mo" }
+
+## Bottles through a star wheel on a rotary indexing table {#starwheeltransfer}
+
+![The StarWheelTransfer diagram: the world and the parts each placed by its frame: the source, the infeed belt with its two rails, the light barrier, the rotary table with the star wheel on its plate, the curved guide, the outfeed belt and the bin; above them the indexing logic, an expression, an on delay, a triggered add and its conversion to the table's target; on the right the output Transferred.](../img/examples/StarWheelTransfer.png)
+
+**The plant.** A star wheel, as on a filling machine's turntable: the infeed belt pushes each bottle into a pocket of a StarWheel with 12 pockets, which sits on a RotaryTable's plate. Once the table is in position and the light barrier `waiting` sees the next bottle wait behind the one in the pocket, for 0.6 s, `turned` adds a pocket, 30 deg, to the table's target. A curved Guide round the wheel, low where the wheel and the belts take the bottles, keeps them in their pockets from the infeed round to the outfeed, which runs in under the last pocket and pulls each bottle out as its pocket comes round. Two straight guides keep the bottles on the infeed. The bottles stand on the plate and ride with it; its steel is smooth, what carries them is the pocket.
+
+**Try it.** Run it with the 3D view open and watch a bottle go in at the left, round the front and out at the right. Raise the guide to 80 to 120 mm (`rim`'s Bottom and Top): the outfeed pulls the bottles' feet out while the guide holds them high, and 8 of them tip over. Give the bottles a cube's grip: copy `Fabelica.Handling.Bottle` into the folder with `Friction = 0.8` and name it in `source`'s Workpiece; the outfeed now grips harder than a bottle stands (0.8 against its radius over its centre of mass's height, 0.4), and one now and then tips over. Shorten `settled`'s delay to 0.1 s: the table waits less for each bottle, 16 get through instead of 14.
+
+**What you should see.** In 40 s the source lets 27 go, the bin takes 14, none falls; the table turns 24 pockets, 720 deg. Every bottle stands upright all the way.
+
+[Download StarWheelTransfer.mo](StarWheelTransfer.mo){ download="StarWheelTransfer.mo" }

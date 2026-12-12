@@ -725,6 +725,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (as it was moved by hand in this document's scene before: so again)
     const docNow = useS.getState().doc;
     if (kept.current?.doc === docNow && kept.current.zUp === zUp) camera.position.fromArray(kept.current.pos), controls.target.fromArray(kept.current.target), (byHand = true);
+    // (a scene's: the camera put where it looks from and at, as a hand would; dev builds)
+    if (import.meta.env.DEV) Object.assign(window, { scene3dCamera: (pos: number[], target: number[]) => void (camera.position.fromArray(pos), controls.target.fromArray(target), controls.update(), (byHand = true), (dirty = true)) });
     // (the floor under all that has been seen, as big as it is across, in 20 squares; the camera on all of
     // it, from the view chosen or its scene's own, until it is moved by hand)
     const frame = () => {

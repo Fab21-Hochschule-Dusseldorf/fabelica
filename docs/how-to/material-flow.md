@@ -1,6 +1,6 @@
 # Build a material flow
 
-A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Two examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin) and [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher).
+A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin), [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher), [BottleFilling](../examples/stations-in-3d.md#bottlefilling) (a class of workpieces, a filler) and [StarWheelTransfer](../examples/stations-in-3d.md#starwheeltransfer) (a star wheel on a rotary indexing table, guides).
 
 ## The parts
 
@@ -15,6 +15,10 @@ All in the library's **Fabelica › Handling**:
 | Filler | holds the workpiece that reaches its place while the model fills it (Fill, ml/s), lets it go at a rising edge of Release | Holding, Content, Kind, Count |
 | Cylinder | its rod's end, with a pusher plate (Plate), pushes what is in its way; runs out while Extend | IsExtended, IsRetracted |
 | WorkpieceSink | takes away what comes into its box, as a bin | Count |
+| RotaryTable | its plate carries what stands on it, where the model turns it | InPosition, Angle |
+| StarWheel | a disc with pockets round its rim: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round | |
+| Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
+| LinearAxis, Swivel | their carriage and arm push and carry what is in their way, where the model has them | InPosition, Position; IsTurned, IsHome |
 
 A diagram has a material flow where it places a WorkpieceSource.
 
@@ -28,6 +32,7 @@ A source lets cubes go of its own Size and Mass, or workpieces of a class its `W
 | `Diameter`, `Height` (a cylinder) or `Length`, `Width`, `Height` (a box) | its size in mm |
 | `Mass` | its mass in kg (empty) |
 | `Volume` | what it holds in ml (a Filler fills it up to that, the rest spills); none: it holds all it gets, as a cube does |
+| `Friction` | its friction, 0.3 for the Bottle (glass on steel, on a plastic belt); none: 0.8, a cube's. On what it meets the lower of the two counts. A tall workpiece on a belt that grips it harder than its radius over its centre of mass's height (0.4 for the Bottle) tips as the belt takes it |
 
 Its look is its `shape3d`, an OpenSCAD file whose origin is the workpiece's bottom's middle, z up, of the parts `glass` (drawn as its `opacity` says) and `content` (drawn as full as the workpiece is). Copy `Fabelica.Handling.Bottle` and its `Bottle.scad` into the diagram's folder to make one of your own: the values written in the class are what the run takes (numbers, not expressions). Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
 
@@ -49,13 +54,16 @@ Where each frame goes:
 | Station | its place's middle on the belt's top, x along the belt | `r = {0.6, 0, 0.3}` |
 | Cylinder | its housing's back; its rod runs out along its x | beside the belt, turned across it; its plate's middle at a workpiece's height |
 | WorkpieceSink | the middle of its box's bottom | behind the belt's end, half the bin's length past it: `r = {1.65, 0, 0}` behind a belt of 1500 mm |
+| RotaryTable | its foot; its plate's top Height above it | `r = {0, 0, 0.18}`, Height = 120: the plate level with the belt |
+| StarWheel | its middle, at its underside, z its axis; its first pocket on its x | on the table's `frame_b`, through a FixedTranslation `r = {0, 0, 0.01}`: just above the plate |
+| Guide | straight: its start, the rail along its x; curved: its middle, the arc from its x on | a curved one round a wheel of Diameter 300: Radius = 183 (the rim, half a bottle of 60 mm, 3 mm), its frame on the wheel's axis at the plate's top |
 
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
 
 ## What the material flow takes
 
 - The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
-- The parts' places **at the run's start**: belts, sources, barriers, stations, fillers and bins stay where they were then, a cylinder's housing too. Only a cylinder's rod end follows the model as it runs (a cylinder on a moving carriage: its plate goes along, its housing stays where the carriage was at the start).
+- The parts' places **at the run's start**: belts, sources, barriers, stations, fillers and bins stay where they were then, a cylinder's housing too. The machines' moving parts follow the model as it runs: a cylinder's rod end with its plate, a rotary table's plate, a linear axis's carriage, a swivel's arm, and a star wheel or guide on any of them (a cylinder on a moving carriage: its plate goes along, its housing stays where the carriage was at the start).
 - The parts' **housings, portals and posts**: a cylinder's housing, a station's portal and tool (its `Clearance` above the belt), a filler's column and filling head (160 mm above the belt), a barrier's posts are fixed boxes the workpieces meet, as their looks are: a part in the workpieces' way stops them or throws them off. One that reaches into a belt is said at the run's start (`material flow: pusher's housing reaches into belt`). A bin's walls and a source's magazine are not: a bin takes what comes into its box.
 - A run **from a snapshot** starts with empty belts, the counts at 0.
 
@@ -95,6 +103,7 @@ A station's shares of the time add up to 1: `busy` (processing), `blocked` (what
 | A station lets the workpieces pass | its frame on the belt's top and on the belt's line; its Width covers the belt |
 | A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier upstream and a delay, its way over the belt's speed, as SortingLine's OnDelay) |
 | Workpieces stop at a part or are thrown off by it | its housing, portal or posts in their way: a barrier's post where a pusher pushes, a station narrower than the belt or its tool lower than the workpieces (`Clearance`), a cylinder too low |
+| Workpieces tip over where a belt takes them from a plate or out of a pocket | a guide that holds them high while the belt pulls them low: put the guide at the height the belt and the wheel take them, and end it where the belt has them; the workpiece's `Friction` |
 | A pushed workpiece is not counted | the bin where it falls: beside the belt under its edge, wide enough for how far the plate throws it |
 | The log says *reaches into belt* | a part's housing, portal or post in the belt: move it up or out to the side |
 | The log says *left out* | a part inside a subsystem, an array or `extends`: place it in the diagram itself |

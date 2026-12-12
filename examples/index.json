@@ -65,7 +65,8 @@
     {"name": "IndexingStation", "title": "An indexing station: a rotary table on a linear axis"},
     {"name": "WorkpieceLine", "title": "A workpiece line: source, belt, light barrier, bin"},
     {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"},
-    {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"}
+    {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"},
+    {"name": "StarWheelTransfer", "title": "Bottles through a star wheel on a rotary indexing table"}
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},

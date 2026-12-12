@@ -682,6 +682,14 @@ Stage 1 (this branch):
   kinematic body at its rod's end (`Plate`), moved where the model has frame_b, one step later:
   the model's logic pushes the workpieces (a diverter). Workpieces have a kind (1, 2: `Share2`),
   a barrier's `Kind` says it, the 3D view colours it, sinks count kind 2. Example SortingLine.
+- B1 stage 1 (#34, done): the machines' moving parts as kinematic bodies (`Mover`, on one of
+  their part's frames, read each step as r_0 and R.T, interpolated over the substeps by
+  `Pose::lerp`, the new quaternion's sign set to the last one's, else Rapier takes q to −q for
+  a whole turn back): a Cylinder's plate, a RotaryTable's plate, a LinearAxis's carriage, a
+  Swivel's arm; a `StarWheel` (convex wedges from its axis to its rim, the pockets cut out) and
+  a `Guide` (a box, or ring pieces of 5° at most) on any frame. A workpiece class has a
+  `Friction`; workpieces take the lower of theirs and what they meet's (`Min`), so a bottle's 0.3
+  on a belt's 0.8 does not tip it (μ > r/h tips). Example StarWheelTransfer.
 - Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
   a plant's model into the line.
 

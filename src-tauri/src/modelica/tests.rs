@@ -9229,3 +9229,35 @@ fn a_node_where_a_drain_meets_two_tank_ports_above_their_bottoms_is_said() {
         assert!(said.is_empty(), "{name}: {said:?}");
     }
 }
+
+#[test]
+fn a_star_wheel_carries_bottles_from_belt_to_belt() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "StarWheelTransfer").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 2 belts, 1 source, 5 machine parts")), "{stopped:?} {log:?}");
+    // (each bottle into a pocket, round on the plate, out onto the outfeed and into the bin: none
+    // falls; the table turned on past 180 deg, its quaternion's sign flipping, nothing thrown)
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    assert!(n("/fell_off") == 0.0 && n("/sinks/bin/taken") >= 12.0, "{f}");
+    assert!(*trace("table.Turned", id, None).unwrap().unwrap().1.last().unwrap() > 700.0);
+    // (all standing, on the belts or the plate, in their pockets at the pitch circle's 150 mm)
+    for t in [12.0, 25.0, 38.0] {
+        let w = super::workpieces(id, Some(t));
+        assert!(w.len() >= 8 && w.iter().all(|x| (x.1[2] - 0.375).abs() < 0.008 && 1.0 - 2.0 * (x.2[1] * x.2[1] + x.2[2] * x.2[2]) > 0.99), "{t}: {w:?}");
+        assert!(w.iter().filter(|x| ((x.1[0] * x.1[0] + x.1[1] * x.1[1]).sqrt() - 0.15).abs() < 0.01 && x.1[1] < -0.01).count() >= 4, "{t}: {w:?}");
+    }
+}
+
+#[test]
+fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
+    // (a cube let go onto the carriage, which runs 300 mm along x: the cube with it, on its top; a
+    // swivel's arm turning beside it, a machine part too)
+    let text = "model AxisRide\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) annotation(Placement(transformation(origin = {30, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Handling.WorkpieceSource source(Period = 100) annotation(Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.04, 0, 0.065}, animation = false) annotation(Placement(transformation(origin = {90, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Handling.LinearAxis axis(Stroke = 400, Speed = 200, Height = 60) annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));\n  Fabelica.Handling.Swivel swivel(Reach = 200, Height = 400, Angle = 90) annotation(Placement(transformation(origin = {150, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSwivel(r = {0, 0.5, 0}, animation = false) annotation(Placement(transformation(origin = {180, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Blocks.Sources.RealExpression target(y = if time > 1 then 300 else 0) annotation(Placement(transformation(origin = {210, 0}, extent = {{-10, -10}, {10, 10}})));\n  Modelica.Blocks.Sources.BooleanExpression turn(y = time > 1) annotation(Placement(transformation(origin = {240, 0}, extent = {{-10, -10}, {10, 10}})));\nequation\n  connect(world.frame_b, toSource.frame_a);\n  connect(toSource.frame_b, source.frame_a);\n  connect(world.frame_b, axis.frame_a);\n  connect(world.frame_b, toSwivel.frame_a);\n  connect(toSwivel.frame_b, swivel.frame_a);\n  connect(target.y, axis.Target);\n  connect(turn.y, swivel.Turn);\n  annotation(experiment(StopTime = 4, Interval = 0.01));\nend AxisRide;\n";
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 0 belts, 1 source, 2 machine parts")), "{stopped:?} {log:?}");
+    let w = super::workpieces(id, Some(0.9));
+    assert!(w.len() == 1 && (w[0].1[0] - 0.04).abs() < 0.005 && (w[0].1[2] - 0.085).abs() < 0.003, "{w:?}");
+    let w = super::workpieces(id, None);
+    assert!(w.len() == 1 && (w[0].1[0] - 0.34).abs() < 0.03 && (w[0].1[2] - 0.085).abs() < 0.003, "{w:?}");
+}

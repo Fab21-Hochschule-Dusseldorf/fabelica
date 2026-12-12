@@ -105,6 +105,7 @@ Handling parts in a station, watched in the 3D view.
 - [**A workpiece line: source, belt, light barrier, bin**](stations-in-3d.md#workpieceline) (`WorkpieceLine`): material flow, workpieces as rigid bodies (Rapier) carried by a belt past a light barrier into a bin.
 - [**A sorting line: a station, two kinds, a pusher**](stations-in-3d.md#sortingline) (`SortingLine`): material flow with a processing station (its queue, its utilization), workpieces of two kinds at random, and a cylinder that pushes one kind off the belt.
 - [**Bottles filled on a belt: a workpiece class and a filler**](stations-in-3d.md#bottlefilling) (`BottleFilling`): material flow with bottles, a class of workpieces with its own look, filled by a filler while the model's valve runs, half of them half full.
+- [**Bottles through a star wheel on a rotary indexing table**](stations-in-3d.md#starwheeltransfer) (`StarWheelTransfer`): bottles pushed into the pockets of a star wheel on an indexing table, carried round by it along a guide and pulled out by the outfeed belt; the table turns a pocket on once the next bottle waits.
 
 ## Process equipment assemblies
 

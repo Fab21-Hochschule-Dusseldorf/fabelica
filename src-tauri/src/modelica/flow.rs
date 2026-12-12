@@ -2,11 +2,12 @@
 //! a [`Side`]. The diagram's Handling parts say where they come and go and what sees them: a
 //! WorkpieceSource lets cubes go, Conveyors carry them (a contact's tangent velocity, the belt's
 //! speed along its frame's x), a LightBarrier sees them, a Station holds each for its processing,
-//! a Cylinder's rod end pushes them (a kinematic body where the model has it), a WorkpieceSink
-//! takes them away. Their
-//! places are their MultiBody frames' at the run's start, their sizes their parameters (as their 3D
-//! looks have them, `Shaped`); the counts and the barriers' states the model's inputs
-//! `flow__<inst>__<count|blocked>`, which prepare.rs binds to the parts' `Flow…` variables.
+//! a Cylinder's rod end pushes them, a RotaryTable's plate and a StarWheel on it carry them, Guides
+//! lead them (the machines' moving parts: kinematic bodies where the model has them), a
+//! WorkpieceSink takes them away. The others' places are their MultiBody frames' at the run's
+//! start, their sizes their parameters (as their 3D looks have them, `Shaped`); the counts and the
+//! barriers' states the model's inputs `flow__<inst>__<count|blocked>`, which prepare.rs binds to
+//! the parts' `Flow…` variables.
 
 use super::cosim::Side;
 use super::*;
@@ -23,6 +24,13 @@ pub(super) enum FlowKind {
     /// a Cylinder: its rod's end (and Plate) a kinematic body where the model has it
     Pusher,
     Filler,
+    /// the machines' moving parts, each a kinematic body where the model has its frame: a
+    /// RotaryTable's plate, a LinearAxis's carriage, a Swivel's arm; a StarWheel, a Guide on theirs
+    RotaryTable,
+    LinearAxis,
+    Swivel,
+    StarWheel,
+    Guide,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -35,21 +43,22 @@ pub(super) struct FlowPart {
 }
 
 /// A class of workpieces a source lets go: its shape to the physics (0 a box, 1 a cylinder
-/// standing), its size along x, across and up (m), its mass (kg), what it holds (ml), its look
-/// (the 3D view draws it with its parameters' values; its bottom's middle at the look's origin).
+/// standing), its size along x, across and up (m), its mass (kg), its friction, what it holds (ml),
+/// its look (the 3D view draws it with its parameters' values; its bottom's middle at the look's origin).
 #[derive(Clone, Debug, Serialize)]
 pub struct WorkpieceClass {
     pub name: String,
     pub shape: u8,
     pub size: [f32; 3],
     pub mass: f32,
+    pub friction: f32,
     pub volume: f64,
     pub look: Option<Shape3d>,
     pub values: Vec<(String, serde_json::Value)>,
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 7] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 12] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -57,6 +66,11 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 7] = [
     ("Fabelica.Handling.Station", FlowKind::Station),
     ("Fabelica.Handling.Cylinder", FlowKind::Pusher),
     ("Fabelica.Handling.Filler", FlowKind::Filler),
+    ("Fabelica.Handling.RotaryTable", FlowKind::RotaryTable),
+    ("Fabelica.Handling.LinearAxis", FlowKind::LinearAxis),
+    ("Fabelica.Handling.Swivel", FlowKind::Swivel),
+    ("Fabelica.Handling.StarWheel", FlowKind::StarWheel),
+    ("Fabelica.Handling.Guide", FlowKind::Guide),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -72,8 +86,21 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Barrier => vec![("FlowBlocked", flow_signal(&part.inst, "blocked")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
         FlowKind::Filler => vec![("FlowHolding", flow_signal(&part.inst, "holding")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count"))],
-        FlowKind::Conveyor | FlowKind::Pusher => vec![],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide => vec![],
     }
+}
+
+/// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
+fn piece(lo: [f32; 3], hi: [f32; 3]) -> (Pose, SharedShape) {
+    let half = Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0;
+    (Pose::from_translation(Vector::new(lo[0], lo[1], lo[2]) + half), SharedShape::cuboid(half.x, half.y, half.z))
+}
+
+/// A piece of a ring about z, from `z0` to `z1` up (m): at angle `a.0` (rad) from radius `a.1` to
+/// `a.2`, at `b.0` from `b.1` to `b.2`; convex. None where it is too thin to be a body.
+fn sector(a: (f32, f32, f32), b: (f32, f32, f32), z0: f32, z1: f32) -> Option<(Pose, SharedShape)> {
+    let points: Vec<Vector> = [a, b].iter().flat_map(|(t, r0, r1)| [*r0, *r1].into_iter().flat_map(move |r| [z0, z1].into_iter().map(move |z| Vector::new(r * t.cos(), r * t.sin(), z)))).collect();
+    SharedShape::convex_hull(&points).map(|s| (Pose::IDENTITY, s))
 }
 
 /// Rapier's fixed step: 240 a second (a box at a belt's 0.5 m/s moves 2 mm a step).
@@ -91,16 +118,19 @@ impl Frame {
     /// Part `inst`'s frame_a, from the run's values at its start (`at`): `r_0` and the rows of `R.T`
     /// (frame_a's axes).
     fn of(at: &dyn Fn(&str) -> Option<f64>, inst: &str) -> Result<Frame, String> {
-        let get = |n: String| at(&n).ok_or_else(|| format!("{inst}: its frame_a is not known at the start ({n}); is it mounted (world, FixedTranslation)?"));
-        let r = |i: usize| get(format!("{inst}.frame_a.r_0[{i}]"));
-        let t = |i: usize, j: usize| get(format!("{inst}.frame_a.R.T[{i},{j}]"));
+        Self::named(at, inst, "frame_a")
+    }
+    /// Part `inst`'s frame `frame` (frame_b, plate.frame_a…), from the run's values (`at`).
+    fn named(at: &dyn Fn(&str) -> Option<f64>, inst: &str, frame: &str) -> Result<Frame, String> {
+        let get = |n: String| at(&n).ok_or_else(|| format!("{inst}: its {frame} is not known ({n}); is it mounted (world, FixedTranslation)?"));
+        let r = |i: usize| get(format!("{inst}.{frame}.r_0[{i}]"));
+        let t = |i: usize, j: usize| get(format!("{inst}.{frame}.R.T[{i},{j}]"));
         let row = |i: usize| -> Result<Vector, String> { Ok(Vector::new(t(i, 1)? as f32, t(i, 2)? as f32, t(i, 3)? as f32)) };
         Ok(Frame { at: Vector::new(r(1)? as f32, r(2)? as f32, r(3)? as f32), x: row(1)?, y: row(2)?, z: row(3)? })
     }
-    /// Part `inst`'s frame_b's origin (a Cylinder's rod end), from the run's values (`at`).
-    fn end(at: &dyn Fn(&str) -> Option<f64>, inst: &str) -> Result<Vector, String> {
-        let r = |i: usize| at(&format!("{inst}.frame_b.r_0[{i}]")).ok_or_else(|| format!("{inst}: its frame_b is not known ({inst}.frame_b.r_0[{i}])"));
-        Ok(Vector::new(r(1)? as f32, r(2)? as f32, r(3)? as f32))
+    /// Where it is and how it is turned, as Rapier's bodies have it.
+    fn pose(&self) -> Pose {
+        Pose::from_parts(self.at, Rotation::from_mat3(&rapier3d::parry::math::Matrix::from_cols(self.x, self.y, self.z)).normalize())
     }
     /// A point given in the frame's axes (m), in the world.
     fn point(&self, x: f32, y: f32, z: f32) -> Vector {
@@ -282,15 +312,16 @@ struct Filler {
     from: (u64, f64),
 }
 
-/// A Cylinder of the diagram: its rod's end (with its Plate) a kinematic body, moved where the
-/// model has frame_b, a step later (from the step before's to the step's start, over the substeps).
-struct Pusher {
+/// A machine's moving part (a Cylinder's rod end with its Plate, a RotaryTable's plate, a StarWheel):
+/// a kinematic body on one of its part's frames, moved where the model has that frame, a step later
+/// (from the step before's pose to the step's start's, over the substeps).
+struct Mover {
     inst: String,
+    frame: &'static str,
+    /// a Cylinder's (the start's log counts them apart)
+    cylinder: bool,
     body: RigidBodyHandle,
-    /// its axis (frame_a's x) and half its plate's thickness (m)
-    axis: Vector,
-    half: f32,
-    last: Vector,
+    last: Pose,
 }
 
 struct Counter {
@@ -318,7 +349,7 @@ pub(super) struct FlowSide {
     sinks: Vec<Counter>,
     barriers: Vec<Counter>,
     stations: Vec<Station>,
-    pushers: Vec<Pusher>,
+    movers: Vec<Mover>,
     fillers: Vec<Filler>,
     /// its sources' classes of workpieces; each workpiece's class (0: a cube) and what it holds (ml)
     classes: Vec<WorkpieceClass>,
@@ -437,7 +468,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], pushers: vec![], fillers: vec![], classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -539,18 +570,73 @@ impl FlowSide {
                     side.fillers.push(Filler { inst, at: f, across: w / 2.0, holding: None, taken: Default::default(), fill: 0.0, release: false, count: 0, spilled: 0.0, held_seen: false, from: (0, 0.0) });
                 }
                 FlowKind::Pusher => {
-                    // (its rod's end, frame_b, where the run starts; its plate square, Plate (the rod's
-                    // diameter without one), 10 mm thick, beyond the end along its axis)
-                    let tip = Frame::end(at, &p.inst)?;
+                    // (its rod's end, frame_b; its plate square, Plate (the rod's diameter without one),
+                    // 10 mm thick, beyond the end along its axis)
                     let edge = mm(&p.inst, "Plate", 0.0).max(mm(&p.inst, "RodDiameter", 12.0)) as f32 / 1000.0;
                     // (its housing as its look: along x from frame_a, Housing long, Bore + 14 mm square)
                     let (stroke, bore) = (mm(&p.inst, "Stroke", 100.0), mm(&p.inst, "Bore", 32.0));
                     let (len, w) = (mm(&p.inst, "Housing", stroke + 0.5 * bore + 44.0) as f32 / 1000.0, (bore + 14.0) as f32 / 1000.0);
                     side.obstacle(&inst, "housing", &f, [0.0, -w / 2.0, -w / 2.0], [len, w / 2.0, w / 2.0]);
-                    let half = 0.005;
-                    let body = side.world.bodies.insert(RigidBodyBuilder::kinematic_position_based().translation(tip + f.x * half).rotation(f.rotation()).user_data(0).build());
-                    side.world.colliders.insert_with_parent(ColliderBuilder::cuboid(half, edge / 2.0, edge / 2.0).friction(0.3).build(), body, &mut side.world.bodies);
-                    side.pushers.push(Pusher { inst, body, axis: f.x, half, last: tip });
+                    side.mover(at, &inst, "frame_b", vec![piece([0.0, -edge / 2.0, -edge / 2.0], [0.01, edge / 2.0, edge / 2.0])], 0.3, true)?;
+                }
+                FlowKind::RotaryTable => {
+                    // (its plate, Diameter, 20 mm thick below frame_b, its top: the workpieces ride on it;
+                    // smooth, as steel: what holds them is a nest, a StarWheel's pocket, and a belt that
+                    // reaches over its rim pulls them off)
+                    let r = mm(&p.inst, "Diameter", 300.0) as f32 / 2000.0;
+                    side.mover(at, &inst, "frame_b", vec![(Pose::from_parts(Vector::new(0.0, 0.0, -0.01), Rotation::from_rotation_x(std::f32::consts::FRAC_PI_2)), SharedShape::cylinder(0.01, r))], 0.1, false)?;
+                }
+                FlowKind::LinearAxis => {
+                    // (its rail as its look: Stroke and a carriage long, 80 mm wide, up to 20 mm below the
+                    // carriage's top; the carriage 80 mm square, 20 high, its top's middle frame_b)
+                    let (s, h) = (mm(&p.inst, "Stroke", 500.0) as f32 / 1000.0, mm(&p.inst, "Height", 60.0) as f32 / 1000.0);
+                    side.obstacle(&inst, "rail", &f, [0.0, -0.04, 0.0], [s + 0.08, 0.04, (h - 0.025).max(0.005)]);
+                    side.mover(at, &inst, "frame_b", vec![piece([-0.04, -0.036, -0.02], [0.04, 0.036, 0.0])], 0.5, false)?;
+                }
+                FlowKind::Swivel => {
+                    // (its column and drive as its look; its arm, 50 mm wide, 20 thick, Reach long, on
+                    // arm.frame_a, turning with it)
+                    let (reach, h) = (mm(&p.inst, "Reach", 200.0) as f32 / 1000.0, mm(&p.inst, "Height", 400.0) as f32 / 1000.0);
+                    side.obstacle(&inst, "column", &f, [-0.03, -0.03, 0.0], [0.03, 0.03, (h - 0.07).max(0.005)]);
+                    side.obstacle(&inst, "drive", &f, [-0.05, -0.04, (h - 0.07).max(0.0)], [0.05, 0.04, (h - 0.01).max(0.005)]);
+                    side.mover(at, &inst, "arm.frame_a", vec![piece([-0.025, -0.025, 0.0], [reach + 0.02, 0.025, 0.02])], 0.5, false)?;
+                }
+                FlowKind::StarWheel => {
+                    // (a disc Thickness thick up from frame_a, Pockets round its rim, each a circle of
+                    // PocketDiameter whose middle lies on the rim, the first on frame_a's x: as wedges
+                    // from the axis to its edge, 16 a pocket, each convex)
+                    // ponytail: a ray through a pocket near its side meets the disc again beyond it (the
+                    // teeth's tips, up to a few mm): left out, the tips a bit blunter than its look's
+                    let (r, n) = (mm(&p.inst, "Diameter", 300.0) as f32 / 2000.0, mm(&p.inst, "Pockets", 12.0).round().max(1.0) as usize);
+                    let (rho, t) = (mm(&p.inst, "PocketDiameter", 64.0) as f32 / 2000.0, mm(&p.inst, "Thickness", 20.0) as f32 / 1000.0);
+                    let pitch = std::f32::consts::TAU / n as f32;
+                    let edge = |a: f32| {
+                        let off = a - (a / pitch).round() * pitch;
+                        let disc = rho * rho - (r * off.sin()).powi(2);
+                        if disc >= 0.0 && off.cos() > 0.0 { (r * off.cos() - disc.sqrt()).clamp(0.003, r) } else { r }
+                    };
+                    let k = n * 16;
+                    let wedges = (0..k).filter_map(|i| {
+                        let (a, b) = (i as f32 * std::f32::consts::TAU / k as f32, (i + 1) as f32 * std::f32::consts::TAU / k as f32);
+                        sector((a, 0.002, edge(a)), (b, 0.002, edge(b)), 0.0, t)
+                    }).collect();
+                    side.mover(at, &inst, "frame_a", wedges, 0.3, false)?;
+                }
+                FlowKind::Guide => {
+                    // (straight: Length along x from frame_a, Thickness across its middle; curved: Angle
+                    // about frame_a's z from its x, its inner side at Radius, in pieces of 5 degrees at most;
+                    // from Bottom to Top above frame_a)
+                    let g = |n: &str, or: f64| mm(&p.inst, n, or) as f32 / 1000.0;
+                    let (radius, th, lo, hi) = (g("Radius", 0.0), g("Thickness", 8.0).max(0.001), g("Bottom", 20.0), g("Top", 60.0));
+                    let hi = hi.max(lo + 0.001);
+                    let pieces = if radius > 0.0 {
+                        let angle = (mm(&p.inst, "Angle", 90.0) as f32).to_radians();
+                        let k = (angle.abs() / 5f32.to_radians()).ceil().max(1.0) as usize;
+                        (0..k).filter_map(|i| sector((angle * i as f32 / k as f32, radius, radius + th), (angle * (i + 1) as f32 / k as f32, radius, radius + th), lo, hi)).collect()
+                    } else {
+                        vec![piece([0.0, -th / 2.0, lo], [g("Length", 300.0).max(0.001), th / 2.0, hi])]
+                    };
+                    side.mover(at, &inst, "frame_a", pieces, 0.2, false)?;
                 }
             }
         }
@@ -574,6 +660,21 @@ impl FlowSide {
             }
         }
         Ok(Some(side))
+    }
+
+    /// A machine's moving part: a kinematic body on part `inst`'s frame `frame` where the run starts
+    /// (`at`), its shape `pieces` in that frame's axes; the model moves it (`step`).
+    #[allow(clippy::too_many_arguments)]
+    fn mover(&mut self, at: &dyn Fn(&str) -> Option<f64>, inst: &str, frame: &'static str, pieces: Vec<(Pose, SharedShape)>, friction: f32, cylinder: bool) -> Result<(), String> {
+        let pose = Frame::named(at, inst, frame)?.pose();
+        let body = self.world.bodies.insert(RigidBodyBuilder::kinematic_position_based().pose(pose).user_data(0).build());
+        let shape = match pieces.as_slice() {
+            [(at, one)] => ColliderBuilder::new(one.clone()).position(*at),
+            _ => ColliderBuilder::compound(pieces),
+        };
+        self.world.colliders.insert_with_parent(shape.friction(friction).build(), body, &mut self.world.bodies);
+        self.movers.push(Mover { inst: inst.to_string(), frame, cylinder, body, last: pose });
+        Ok(())
     }
 
     /// A part's fixed box, `lo` to `hi` in its frame's axes (m): what a workpiece meets of it.
@@ -616,7 +717,13 @@ impl FlowSide {
             }
             _ => ColliderBuilder::cuboid(size[0] / 2.0, size[1] / 2.0, size[2] / 2.0).density(src.mass / (size[0] * size[1] * size[2]).max(1e-12)),
         };
-        world.insert(body, collider.friction(0.8).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS).build());
+        // (its friction on what it meets the lower of the two, as the slipperier surface has it: a bottle's
+        // 0.3 on a belt's 0.8 slides as on its own, and does not tip, r/h, where the belt takes it)
+        let friction = match src.class {
+            0 => 0.8,
+            k => classes[k as usize - 1].friction,
+        };
+        world.insert(body, collider.friction(friction).friction_combine_rule(CoefficientCombineRule::Min).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS).build());
     }
 }
 
@@ -851,12 +958,17 @@ impl Side for FlowSide {
             }
             fl.release = now;
         }
-        // (the Cylinders' rod ends where the model has them now: reached over this step's substeps)
-        let val = |n: String| all.get(&n).copied().or_else(|| s.get(&n).ok().flatten());
-        let ends: Vec<Option<Vector>> = self.pushers.iter().map(|p| {
-            let r = |i: usize| val(format!("{}.frame_b.r_0[{i}]", p.inst)).map(|v| v as f32);
-            Some(Vector::new(r(1)?, r(2)?, r(3)?))
-        }).collect();
+        // (the machines' moving parts where the model has their frames now: reached over this step's substeps)
+        let val = |n: &str| all.get(n).copied().or_else(|| s.get(n).ok().flatten());
+        let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| {
+            // (q and -q are the same turn: the one on the last's side, else Rapier takes the step
+            // from one to the other for nearly a whole turn back, and throws all it meets)
+            let mut p = f.pose();
+            if p.rotation.dot(m.last.rotation) < 0.0 {
+                p.rotation = -p.rotation;
+            }
+            p
+        })).collect();
         // (its steps since the run's start up to the step's end, each H long; counted as the loop
         // counts them: a plate's way not overshot, `k` not past 1)
         let (first, end) = (self.n, to - self.t0 + 1e-9);
@@ -873,9 +985,9 @@ impl Side for FlowSide {
                 self.fillers.iter_mut().for_each(|x| x.from = (x.count, x.spilled));
             }
             let k = (self.n + 1 - first) as f32 / steps;
-            for (p, end) in self.pushers.iter().zip(&ends) {
-                if let (Some(end), Some(b)) = (end, self.world.bodies.get_mut(p.body)) {
-                    b.set_next_kinematic_translation(p.last + (*end - p.last) * k + p.axis * p.half);
+            for (m, end) in self.movers.iter().zip(&ends) {
+                if let (Some(end), Some(b)) = (end, self.world.bodies.get_mut(m.body)) {
+                    b.set_next_kinematic_position(m.last.lerp(end, k));
                 }
             }
             self.stations_step(t);
@@ -987,8 +1099,8 @@ impl Side for FlowSide {
                 }
             }
         }
-        for (p, end) in self.pushers.iter_mut().zip(ends) {
-            p.last = end.unwrap_or(p.last);
+        for (m, end) in self.movers.iter_mut().zip(ends) {
+            m.last = end.unwrap_or(m.last);
         }
         // (fallen off a belt or past a bin, below all its parts: taken out)
         let fallen: Vec<RigidBodyHandle> = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.translation().dot(self.down) > self.floor).map(|(h, _)| h).collect();
@@ -1079,7 +1191,7 @@ impl Side for FlowSide {
     fn started(&self, from_snapshot: bool) -> Vec<String> {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.pushers.len(), "cylinder")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
+        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).count(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
         let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
         said.extend(self.notes.iter().cloned());
         said
