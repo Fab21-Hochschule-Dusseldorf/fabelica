@@ -261,7 +261,9 @@ export function evalMo(n: Node, get: (name: string) => MoVal | undefined): MoVal
           if (typeof a[0] === "string") return a[0];
           const format = n.named.format ? ev(n.named.format) : undefined, sig = n.named.significantDigits ? num(ev(n.named.significantDigits)) : 6;
           const fixed = typeof format === "string" ? /\.(\d+)f/.exec(format) : null;
-          const r = fixed ? x[0].toFixed(Number(fixed[1])) : String(+x[0].toPrecision(sig));
+          // (significantDigits 0, as the MSL's Integer blocks write theirs: an integer as it is; digits
+          // only where JavaScript takes them, 1 to 100, else it throws)
+          const r = fixed ? x[0].toFixed(Math.min(100, Number(fixed[1]))) : sig >= 1 ? String(+x[0].toPrecision(Math.min(100, Math.round(sig)))) : Number.isInteger(x[0]) ? String(x[0]) : String(+x[0].toPrecision(6));
           return /^-0(\.0*)?$/.test(r) ? r.slice(1) : r; // (no "-0 %" for a drive run down a hair below 0)
         }
       }

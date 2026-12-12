@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { autoView, bodies, dxfFaces, lookScad, withStart, mslKind, mslMatrix, mslShapeNames, mslShapes, declWith, elementsOf, fitDistance, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, withMass, withMod } from "../src/frames.ts";
 import { parseOff } from "../src/scad.ts";
-import { parseMo } from "../src/moexpr.ts";
+import { evalMo, parseMo } from "../src/moexpr.ts";
 import { fixedFrame, mountOf, movingWith, placedAt, startFault, TRANSLATION, vecOf } from "../src/place3d.ts";
 import type { Item } from "../src/types.ts";
 import { frameTimes, nodeNames } from "../src/export3d.ts";
@@ -309,4 +309,13 @@ assert.equal(declWith('  Bottle bottle(label = "a)") "x (y)";', "bottle", (m) =>
 }
 console.log("frames-check: ok");
 console.log("frames-check: place3d ok");
+
+// (a symbol's String(y, significantDigits = 0), as the MSL's Integer blocks write their value: the
+// integer as it is, not toPrecision(0), which throws; a Real's digits as asked)
+{
+  const str = (e: string, y: number) => evalMo(parseMo(e)!, (n) => (n === "y" ? y : undefined));
+  assert.equal(str("String(y, significantDigits = 0)", 840), "840");
+  assert.equal(str("String(y, significantDigits = 0)", 2.5), "2.5");
+  assert.equal(str("String(y, significantDigits = 3)", 3.14159), "3.14");
+}
 console.log("frames-check: export3d ok");
