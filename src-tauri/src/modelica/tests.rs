@@ -9319,7 +9319,9 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     std::fs::create_dir_all(&dir).unwrap();
     let (lo, hi) = ([-0.2f32, -0.2, 0.0], [0.2f32, 0.2, 0.02]);
     let corner = |i: usize| [if i & 1 != 0 { hi[0] } else { lo[0] }, if i & 2 != 0 { hi[1] } else { lo[1] }, if i & 4 != 0 { hi[2] } else { lo[2] }];
-    let mut stl = vec![0u8; 80];
+    // (binary, its header beginning with "solid" as some exporters write it: binary by its size)
+    let mut stl = b"solid plate".to_vec();
+    stl.resize(80, 0);
     stl.extend(12u32.to_le_bytes());
     for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
         for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
@@ -9353,7 +9355,8 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let (sid, ..) = run_to_end_given(&load(&slick), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(sid, None);
     assert!(w.len() == 1 && w[0].1[1].atan2(w[0].1[0]).to_degrees().abs() < 10.0, "{w:?}");
-    let (iid, ..) = run_to_end_given(&load(&text(&format!("file://{}", dir.join("inward.stl").display()))), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    // (a path of its own, no scheme, the diagram not saved: as it is)
+    let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));
     assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
     // (no file, a file that is none: said)

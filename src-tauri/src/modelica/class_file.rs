@@ -214,7 +214,8 @@ pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
         Some(p) => std::path::PathBuf::from(unescape(if cfg!(windows) && p.len() > 3 && p.as_bytes()[1].is_ascii_alphabetic() && p.as_bytes()[2] == b':' { &p[1..] } else { p })),
         // (the MSL's own resources, its engine's DXF files, are not part of fabelica's copy of it)
         None if uri.starts_with("modelica://Modelica/") || uri.starts_with("modelica://Modelica.") => return Err(format!("{uri}: the Modelica Standard Library's resource files are not part of fabelica; copy the file beside your model and name it modelica://YourPackage/… or file:///…")),
-        // (a name with no scheme, `chute.stl`: beside the diagram, in its folder)
+        // (a name with no scheme, `chute.stl`: beside the diagram, in its folder; a path of its own as it is)
+        None if std::path::Path::new(uri).is_absolute() => std::path::PathBuf::from(uri),
         None if !uri.contains("://") => dir.map(|d| d.join(uri)).ok_or_else(|| format!("{uri}: a file beside the diagram, which is not saved yet; save it, or name the file modelica://Package/… or file:///…"))?,
         None => MoLib::for_dir(dir, libs).uri_path(uri).ok_or_else(|| format!("{uri}: no package of that name read from a folder (modelica://Package/path)"))?,
     };

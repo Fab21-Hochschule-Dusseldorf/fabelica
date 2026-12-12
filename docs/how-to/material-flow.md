@@ -66,7 +66,7 @@ Where each frame goes:
 | StarWheel | its middle, at its underside, z its axis; its first pocket on its x | on the table's `frame_b`, through a FixedTranslation `r = {0, 0, 0.01}`: just above the plate |
 | Proximity, Rfid | its face, its x towards the workpieces | over a pocket, facing down: a FixedRotation `n = {0, 1, 0}, angle = 90` turns its x down |
 | Camera | its field's middle at its bottom, on the belt's or the plate's top | on the place it checks: `r = {0.13, -0.075, 0.3}` over a pocket |
-| Fixture | its file's origin and axes, the file in metres; `File` a name beside the diagram (`chute.stl`), `modelica://Package/Resources/x.stl` or `file:///…` | where the file's origin is to be: `r = {1.3, -0.08, 0.29}` for SortingLine's chute |
+| Fixture | its file's origin and axes, the file in metres; `File` a name beside the diagram (`chute.stl`), `modelica://Package/Resources/x.stl`, a path or `file:///…` | where the file's origin is to be: `r = {1.3, -0.08, 0.29}` for SortingLine's chute |
 | Guide | straight: its start, the rail along its x; curved: its middle, the arc from its x on | a curved one round a wheel of Diameter 300: Radius = 183 (the rim, half a bottle of 60 mm, 3 mm), its frame on the wheel's axis at the plate's top |
 
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.

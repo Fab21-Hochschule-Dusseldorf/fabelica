@@ -55,7 +55,9 @@ pub(super) struct FlowPart {
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
 pub(super) fn stl_triangles(bytes: &[u8]) -> Result<Vec<[Vector; 3]>, String> {
-    let ascii = bytes.starts_with(b"solid") && std::str::from_utf8(&bytes[..bytes.len().min(1024)]).is_ok_and(|t| t.contains("facet") || bytes.len() < 1024);
+    // (binary where its size is its count's: 84 bytes and 50 a triangle; a binary header may begin with "solid" too)
+    let binary = bytes.get(80..84).is_some_and(|b| 84 + 50 * u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize == bytes.len());
+    let ascii = !binary && bytes.starts_with(b"solid");
     let tris: Vec<[Vector; 3]> = if ascii {
         let text = String::from_utf8_lossy(bytes);
         let v: Vec<Vector> = text.lines().filter_map(|l| l.trim().strip_prefix("vertex ")).map(|l| {
@@ -728,15 +730,15 @@ impl FlowSide {
                     // (its rail as its look: Stroke and a carriage long, 80 mm wide, up to 20 mm below the
                     // carriage's top; the carriage 80 mm square, 20 high, its top's middle frame_b)
                     let (s, h) = (mm(&p.inst, "Stroke", 500.0) as f32 / 1000.0, mm(&p.inst, "Height", 60.0) as f32 / 1000.0);
-                    side.obstacle(&inst, "rail", &f, [0.0, -0.04, 0.0], [s + 0.08, 0.04, (h - 0.025).max(0.005)]);
+                    // (the rail on frame_a, moved with it: an axis on another's carriage, a hoist on an arm)
+                    side.mover(at, &inst, "frame_a", vec![piece([0.0, -0.04, 0.0], [s + 0.08, 0.04, (h - 0.025).max(0.005)])], 0.5, false)?;
                     side.mover(at, &inst, "frame_b", vec![piece([-0.04, -0.036, -0.02], [0.04, 0.036, 0.0])], 0.5, false)?;
                 }
                 FlowKind::Swivel => {
                     // (its column and drive as its look; its arm, 50 mm wide, 20 thick, Reach long, on
                     // arm.frame_a, turning with it)
                     let (reach, h) = (mm(&p.inst, "Reach", 200.0) as f32 / 1000.0, mm(&p.inst, "Height", 400.0) as f32 / 1000.0);
-                    side.obstacle(&inst, "column", &f, [-0.03, -0.03, 0.0], [0.03, 0.03, (h - 0.07).max(0.005)]);
-                    side.obstacle(&inst, "drive", &f, [-0.05, -0.04, (h - 0.07).max(0.0)], [0.05, 0.04, (h - 0.01).max(0.005)]);
+                    side.mover(at, &inst, "frame_a", vec![piece([-0.03, -0.03, 0.0], [0.03, 0.03, (h - 0.07).max(0.005)]), piece([-0.05, -0.04, (h - 0.07).max(0.0)], [0.05, 0.04, (h - 0.01).max(0.005)])], 0.5, false)?;
                     side.mover(at, &inst, "arm.frame_a", vec![piece([-0.025, -0.025, 0.0], [reach + 0.02, 0.025, 0.02])], 0.5, false)?;
                 }
                 FlowKind::StarWheel => {
@@ -837,6 +839,10 @@ impl FlowSide {
     /// (`at`), its shape `pieces` in that frame's axes; the model moves it (`step`).
     #[allow(clippy::too_many_arguments)]
     fn mover(&mut self, at: &dyn Fn(&str) -> Option<f64>, inst: &str, frame: &'static str, pieces: Vec<(Pose, SharedShape)>, friction: f32, cylinder: bool) -> Result<(), String> {
+        if pieces.is_empty() {
+            // (none comes of the parameters, a flat hull is one: parry's compound of none would panic)
+            return Err(format!("{inst}: no shape to its parameters"));
+        }
         let pose = Frame::named(at, inst, frame)?.pose();
         let body = self.world.bodies.insert(RigidBodyBuilder::kinematic_position_based().pose(pose).user_data(0).build());
         let shape = match pieces.as_slice() {
@@ -959,20 +965,21 @@ impl FlowSide {
         }
     }
 
+    /// The workpiece whose middle is at a place `at` now: within half its length along x, within
+    /// `across`, at its top; held or not; not one in `skip` (a cap set on a bottle, one a gripper
+    /// carries over it); the lowest.
+    fn under(world: &PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, skip: &std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
+        let (o, x, z) = (at.at, at.x, at.z);
+        world.bodies.iter().filter(|(_, b)| {
+            let (id, d) = (b.user_data as u32, b.translation() - o);
+            let along = d.dot(x);
+            id != 0 && !skip.contains(&id) && along.abs() < sizes.get(&id).copied().unwrap_or(0.05) / 2.0 && (d - x * along - z * d.dot(z)).length() < across && d.dot(z) > -0.01 && d.dot(z) < 0.3
+        }).min_by(|a, b| (a.1.translation() - o).dot(z).total_cmp(&(b.1.translation() - o).dot(z))).map(|(h, b)| (h, b.user_data as u32))
+    }
+
     /// A station's or filler's grip at `at`: the first workpiece not taken yet whose middle reaches
     /// its place (at or past its middle the way it moves, within half its length; across within
     /// `across`, at the belt's top), made kinematic where it is: those behind it wait on the belt.
-    /// The workpiece whose middle is at a place `at` now: within half its length along x, within
-    /// `across`, at its top; held or not.
-    fn under(world: &PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
-        let (o, x, z) = (at.at, at.x, at.z);
-        world.bodies.iter().find(|(_, b)| {
-            let (id, d) = (b.user_data as u32, b.translation() - o);
-            let along = d.dot(x);
-            id != 0 && along.abs() < sizes.get(&id).copied().unwrap_or(0.05) / 2.0 && (d - x * along - z * d.dot(z)).length() < across && d.dot(z) > -0.01 && d.dot(z) < 0.3
-        }).map(|(h, b)| (h, b.user_data as u32))
-    }
-
     fn take(world: &mut PhysicsWorld, sizes: &std::collections::HashMap<u32, f32>, taken: &mut std::collections::HashSet<u32>, at: &Frame, across: f32) -> Option<(RigidBodyHandle, u32)> {
         let (o, x, z) = (at.at, at.x, at.z);
         let (h, id) = world.bodies.iter().find(|(_, b)| {
@@ -996,11 +1003,12 @@ impl FlowSide {
     /// gets the model's Fill, what is more than its Volume spilled; a rising edge of Release lets
     /// it go.
     fn fillers_step(&mut self) {
+        let skip: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).chain(self.grippers.iter().filter_map(|g| g.holding.map(|x| x.1))).collect();
         for fl in &mut self.fillers {
             if !fl.hold {
                 // (one that fills what stands under it: the workpiece there now, held by another; the
                 // one before counted as let go once it is no longer under it)
-                let now = Self::under(&self.world, &self.sizes, &fl.at, fl.across);
+                let now = Self::under(&self.world, &self.sizes, &skip, &fl.at, fl.across);
                 if fl.holding.is_some_and(|(_, id)| now.is_none_or(|n| n.1 != id)) {
                     fl.count += 1;
                 }
@@ -1167,12 +1175,14 @@ impl Side for FlowSide {
         // (a gripper's Close rising: it takes the workpiece whose middle is between its fingers, where it
         // is as the step starts, and holds it where it is in its frame; falling: lets it go, onto another)
         let mut let_go: Vec<(RigidBodyHandle, u32)> = vec![];
+        // (not a cap set on a bottle: its joint stays, the bottle would hang from it)
+        let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
         for g in &mut self.grippers {
             let close = on(format!("{}.Close", g.inst));
             if close && !g.close && g.holding.is_none() {
                 let (last, reach) = (g.last, g.reach);
                 let mid = Vector::new(0.0675, 0.0, 0.0);
-                g.holding = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.is_dynamic()).map(|(h, b)| (h, b.user_data as u32, last.inverse_transform_point(b.translation()))).filter(|(_, _, l)| l.x > 0.04 && l.x < 0.1 && l.y.abs() < reach && l.z.abs() < 0.02)
+                g.holding = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.is_dynamic() && !set_on.contains(&(b.user_data as u32))).map(|(h, b)| (h, b.user_data as u32, last.inverse_transform_point(b.translation()))).filter(|(_, _, l)| l.x > 0.04 && l.x < 0.1 && l.y.abs() < reach && l.z.abs() < 0.02)
                     .min_by(|a, b| (a.2 - mid).length().total_cmp(&(b.2 - mid).length())).map(|(h, id, _)| (h, id, last.inv_mul(self.world.bodies[h].position())));
                 if let Some(b) = g.holding.and_then(|x| self.world.bodies.get_mut(x.0)) {
                     b.set_body_type(RigidBodyType::KinematicPositionBased, true);
@@ -1293,10 +1303,12 @@ impl Side for FlowSide {
                     }
                 } else if let Some(sink) = self.sinks.iter_mut().find(|x| x.collider == a || x.collider == b).filter(|_| e.started()) {
                     // (a workpiece, not a Cylinder's rod end)
-                    if let Some(body) = body_of(other(sink.collider)).filter(|h| !away.contains(h) && self.world.bodies.get(*h).is_some_and(|b| b.user_data != 0)) {
+                    // (an assembly counted once, as its lowest: a cap's event first takes its bottle along)
+                    let lowest = body_of(other(sink.collider)).and_then(|h| self.world.bodies.get(h)).map(|b| root(&self.joined, b.user_data as u32)).filter(|id| *id != 0);
+                    if let Some(body) = lowest.and_then(|id| self.world.bodies.iter().find(|(_, b)| b.user_data as u32 == id)).map(|(h, _)| h).filter(|h| !away.contains(h)) {
                         // (its lead time, from its release to here: counted once the warm-up is over)
                         let now = self.t0 + self.n as f64 * H;
-                        let id = self.world.bodies.get(body).map(|b| b.user_data as u32);
+                        let id = lowest;
                         if let Some(at) = id.and_then(|id| self.released_at.remove(&id)) {
                             if now > self.from + 1e-9 {
                                 self.leads.push(now - at);
@@ -1309,13 +1321,17 @@ impl Side for FlowSide {
                         away.push(body);
                         sink.count += 1;
                         self.workpieces = self.workpieces.saturating_sub(1);
-                        // (what is set on it goes with it, counted as one)
-                        for (uh, uid) in id.and_then(|id| self.joined.remove(&id)).unwrap_or_default() {
-                            if self.world.bodies.contains(uh) && !away.contains(&uh) {
-                                self.released_at.remove(&uid);
-                                gone.push(uid);
-                                away.push(uh);
-                                self.workpieces = self.workpieces.saturating_sub(1);
+                        // (what is set on it goes with it, and what is set on that, counted as one)
+                        let mut lower: Vec<u32> = id.into_iter().collect();
+                        while let Some(l) = lower.pop() {
+                            for (uh, uid) in self.joined.remove(&l).unwrap_or_default() {
+                                if self.world.bodies.contains(uh) && !away.contains(&uh) {
+                                    self.released_at.remove(&uid);
+                                    gone.push(uid);
+                                    away.push(uh);
+                                    lower.push(uid);
+                                    self.workpieces = self.workpieces.saturating_sub(1);
+                                }
                             }
                         }
                     }
@@ -1481,7 +1497,7 @@ impl Side for FlowSide {
     fn started(&self, from_snapshot: bool) -> Vec<String> {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).count() + self.grippers.len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
+        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).map(|m| &m.inst).chain(self.grippers.iter().map(|g| &g.inst)).collect::<std::collections::HashSet<_>>().len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
         let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
         said.extend(self.notes.iter().cloned());
         said

@@ -16,7 +16,7 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 1. Put the files where the diagram finds them:
     - beside the diagram, named as they are: `File = "chute.stl"`;
     - in a package's `Resources` folder: `File = "modelica://MyStation/Resources/wheel.stl"`, the package `MyStation.mo` beside the diagram;
-    - anywhere, by its path: `File = "file:///Users/me/cad/wheel.stl"`.
+    - anywhere, by its path: `File = "/Users/me/cad/wheel.stl"` or `File = "file:///Users/me/cad/wheel.stl"`.
 2. Place a **Fixture** for each part the workpieces meet and set its parameters:
     - `File`, as a String written out, not an expression;
     - `Friction`: 0.3 for steel, 0.1 for a guide of smooth plastic. Workpieces take the lower of theirs and the Fixture's;
