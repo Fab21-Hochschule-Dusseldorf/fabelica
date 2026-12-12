@@ -47,7 +47,7 @@ models come from. It ships no files of other simulation or automation products.
   Electronics are what sits at its pins (PT1000, NTC, potentiometer, button, pressure sensor,
   4-20 mA shunt; LED, relay, servo, MOSFET stage), its pins' pull resistors and output stages
   as circuits (the RP2350 A2's erratum E9 too), a logic analyzer's record of its pins for latency
-  and jitter; ten examples to start from. Its MicroPython
+  and jitter; ten examples to start from, a new block from the library's *Pico 2* entry. Its MicroPython
   program can be debugged in VS Code, breakpoints and variables, with GHI Electronics' MicroPython
   Debugger in Fab21's fork, which reaches the emulated board over the network.
 - **Model predictive control**: an MPC of the plant's own model, a linear MPC made from a
@@ -59,6 +59,12 @@ models come from. It ships no files of other simulation or automation products.
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
   them, in looks of OpenSCAD (bundled) or from CAD files. A part is picked, moved and sized in the
   view, its start checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
+- **Material flow**: workpieces as rigid bodies (Rapier) beside the model, cubes or classes of
+  their own (a bottle with its look and its content): sources with random arrivals, belts, light
+  barriers that tell kinds and contents apart, stations with processing times and failures, fillers
+  the model fills, cylinders that push them off, bins. The model sees and steers them as a PLC
+  would; a run's statistics give throughput, lead time, work in progress, each station's busy,
+  blocked, starved and down shares, from a warm-up on and over replications with 95 % intervals.
 - **Process equipment assemblies (MTP)**: a diagram with the library's MTP blocks (services, procedures,
   parameters, indicators after VDI/VDE/NAMUR 2658) is a PEA; its MTP is exported for a process
   orchestration layer. Its logic runs on a PLC (Structured Text or PLCopen XML with the PEA's frame), or
@@ -94,8 +100,9 @@ models come from. It ships no files of other simulation or automation products.
 
 One document per window, a menu bar that shows the items of what the window holds, version history
 with git, crash recovery for unsaved work, light and dark theme, automatic updates, and an MCP
-server for AI assistants (`fabelica --mcp`). The command line runs, linearizes and exports a diagram
-without a window.
+server for AI assistants (`fabelica --mcp`). The command line runs, checks, tests, linearizes and
+exports a diagram without a window: parameters and inputs given, a test file's cases with points
+(also in the Tests tab), the solver's statistics, explicit and implicit Euler for teaching.
 
 ## What it does not do yet
 
@@ -127,6 +134,9 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
   the computer has none) and MicroPython, once: it needs the Internet then.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
+- **Material flow is young.** Workpieces are boxes or standing cylinders to the physics (any look);
+  the parts stand where they were at a run's start, only a cylinder's rod moves the workpieces;
+  no gripping or assembly yet, no bulk material.
 - **Libraries from GitHub** are taken from public repositories only.
 - **Exported code** is not verified or certified, and not made for safety functions.
 - **MTP** covers services, their parameters and indicators, not yet the active elements (valves, drives,
@@ -182,6 +192,9 @@ NOTES_FILE=notes.md scripts/publish-release.sh        # a release of the workflo
 ```sh
 fabelica plant.mo --run                        # open a diagram and run it
 fabelica --mo-run plant.mo tank.Level          # run it without a window, print values as JSON
+fabelica --mo-run plant.mo --param t1.A=0.3 Y  # with a parameter of its own for this run
+fabelica --mo-test tests.json --lib submission # a test file's cases against a submission, with points
+fabelica --mo-run line.mo --warmup 10 --replications 10   # material flow statistics, 95 % intervals
 fabelica --mo-lin plant.mo --in U --out Y      # linearize it
 fabelica --mo-export plant.mo --to st          # export its controllers as Structured Text
 fabelica --lib-install owner/repository        # install a Modelica library from GitHub
