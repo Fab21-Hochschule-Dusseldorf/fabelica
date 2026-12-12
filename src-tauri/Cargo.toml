@@ -48,7 +48,7 @@ rumoca-compile = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4"
 rumoca-ir-ast = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 # (material flow: workpieces as rigid bodies beside the model, fabelica#29; modelica/flow.rs)
-rapier3d = "0.36"
+rapier3d = { version = "0.36", features = ["parallel"] }
 # (implicit Euler: the linearly implicit solver's configuration, fabelica#29)
 rumoca-solver-velimplicit = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-tool-fmt = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
