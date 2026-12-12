@@ -5991,7 +5991,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 ### Gripper
 
-`Fabelica.Handling.Gripper`: Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's). In a material flow its jaws do not push: Close's rising edge takes the workpiece whose middle is between its fingers (40 to 100 mm beyond frame_a along x, within its open jaws across, 20 mm up and down), which then goes where the gripper goes; Close falling lets it go. Let go on another workpiece's top, its middle over that one's axis, it joins it (a cap on a bottle): the two ride as one.
+`Fabelica.Handling.Gripper`: Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's). In a material flow its jaws do not push: Close's rising edge takes the workpiece whose middle is between its fingers (40 to 100 mm beyond frame_a along x, within its open jaws across, up and down within half its height or width, 20 mm at least), which then goes where the gripper goes; Close falling lets it go. Let go on another workpiece's top, its middle over that one's axis, it joins it (a cap on a bottle): the two ride as one.
 
 See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 

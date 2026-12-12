@@ -155,6 +155,31 @@ fn root(joined: &std::collections::HashMap<u32, Vec<(RigidBodyHandle, u32)>>, id
     at
 }
 
+/// The parts of the assembly `id` is the lowest of: itself, those set on it, and so on up.
+fn parts(joined: &std::collections::HashMap<u32, Vec<(RigidBodyHandle, u32)>>, id: u32) -> Vec<u32> {
+    let mut all = vec![id];
+    let mut k = 0;
+    while k < all.len() {
+        all.extend(joined.get(&all[k]).into_iter().flatten().map(|x| x.1));
+        k += 1;
+    }
+    all
+}
+
+/// Whether triangles `tris` are a body, its volume the same from wherever it is taken (within half of
+/// it: a CAD export's seams and small holes), not a surface; and their volume (times 6, negative: wound
+/// inward).
+pub(super) fn body(tris: &[[Vector; 3]]) -> (bool, f64) {
+    let (lo, hi) = tris.iter().flatten().fold((Vector::splat(f32::MAX), Vector::splat(f32::MIN)), |(l, h), v| (l.min(*v), h.max(*v)));
+    let off = Vector::splat((hi - lo).length() + 1e-3);
+    let from = |o: Vector| tris.iter().map(|t| {
+        let [a, b, c] = t.map(|v| (v - o).as_dvec3());
+        a.dot(b.cross(c))
+    }).sum::<f64>();
+    let (v1, v2) = (from(lo - off), from(hi + off));
+    ((v1 - v2).abs() < 0.5 * v1.abs().max(v2.abs()), v1)
+}
+
 /// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
 fn piece(lo: [f32; 3], hi: [f32; 3]) -> (Pose, SharedShape) {
     let half = Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0;
@@ -677,11 +702,14 @@ impl FlowSide {
                         None => return Err(format!("{inst}: its File is to name an STL file (modelica://Package/…, file:///…)")),
                     };
                     let vertices: Vec<Vector> = tris.iter().flatten().copied().collect();
-                    // (its faces outward, as a one-sided mesh takes them, its contacts on their front only (a
-                    // thin plate's top and bottom both reach a workpiece): a mesh of negative volume turned)
-                    let volume: f32 = tris.iter().map(|t| t[0].dot(t[1].cross(t[2]))).sum();
-                    let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
-                    let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
+                    // (a body, its volume the same from wherever it is taken (a CAD export's seams and small
+                    // holes but a little different): its faces outward, as a one-sided mesh takes them, its
+                    // contacts on their front only (a thin plate's top and bottom both reach a workpiece), a
+                    // mesh of negative volume turned. A surface, a sheet, faces turned either way: no inside,
+                    // its volume another from each point; its contacts on both its sides)
+                    let (closed, volume) = body(tris);
+                    let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if closed && volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
+                    let flags = if closed { TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES } else { TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED } | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
                     if let Some(Err(e)) = &p.friction {
                         side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
@@ -847,9 +875,9 @@ impl FlowSide {
         self.joined.entry(lid).or_default().push((upper, uid));
         self.workpieces = self.workpieces.saturating_sub(1);
         self.set_on += 1;
-        // (a tag written to it before, now the assembly's, where the lower one has none: read by the lowest)
+        // (a tag written to it before, now the assembly's, where the lowest has none: read by the lowest)
         if let Some(v) = self.tags.remove(&uid) {
-            self.tags.entry(lid).or_insert(v);
+            self.tags.entry(root(&self.joined, lid)).or_insert(v);
         }
     }
 
@@ -1200,6 +1228,8 @@ impl Side for FlowSide {
         }
         // (the machines' moving parts where the model has their frames now: reached over this step's substeps)
         let val = |n: &str| all.get(n).copied().or_else(|| s.get(n).ok().flatten());
+        // (q and -q are the same turn: the one on the last's side, else Rapier takes the step from one
+        // to the other for nearly a whole turn back, and throws all it meets)
         let aligned = |p: Pose, last: &Pose| if p.rotation.dot(last.rotation) < 0.0 { Pose::from_parts(p.translation, -p.rotation) } else { p };
         let grip_ends: Vec<Option<Pose>> = self.grippers.iter().map(|g| Frame::named(&val, &g.inst, "frame_a").ok().map(|f| aligned(f.pose(), &g.last))).collect();
         // (a gripper's Close rising: it takes the workpiece whose middle is between its fingers, where it
@@ -1207,12 +1237,16 @@ impl Side for FlowSide {
         let mut let_go: Vec<(RigidBodyHandle, u32)> = vec![];
         // (not a cap set on a bottle: its joint stays, the bottle would hang from it)
         let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
+        // (up and down, across its jaws' way: within half the workpiece's height or width, 20 mm at least,
+        // a tall bottle gripped from the side above its middle too)
+        let (classes, class_of, sizes) = (&self.classes, &self.class_of, &self.sizes);
+        let half = |id: u32| (class_of.get(&id).filter(|k| **k > 0).map_or(0.0, |k| classes[*k as usize - 1].size[2]).max(sizes.get(&id).copied().unwrap_or(0.05)) / 2.0).max(0.02);
         for g in &mut self.grippers {
             let close = on(format!("{}.Close", g.inst));
             if close && !g.close && g.holding.is_none() {
                 let (last, reach) = (g.last, g.reach);
                 let mid = Vector::new(0.0675, 0.0, 0.0);
-                g.holding = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.is_dynamic() && !set_on.contains(&(b.user_data as u32))).map(|(h, b)| (h, b.user_data as u32, last.inverse_transform_point(b.translation()))).filter(|(_, _, l)| l.x > 0.04 && l.x < 0.1 && l.y.abs() < reach && l.z.abs() < 0.02)
+                g.holding = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.is_dynamic() && !set_on.contains(&(b.user_data as u32))).map(|(h, b)| (h, b.user_data as u32, last.inverse_transform_point(b.translation()))).filter(|(_, id, l)| l.x > 0.04 && l.x < 0.1 && l.y.abs() < reach && l.z.abs() < half(*id))
                     .min_by(|a, b| (a.2 - mid).length().total_cmp(&(b.2 - mid).length())).map(|(h, id, _)| (h, id, last.inv_mul(self.world.bodies[h].position())));
                 if let Some(b) = g.holding.and_then(|x| self.world.bodies.get_mut(x.0)) {
                     b.set_body_type(RigidBodyType::KinematicPositionBased, true);
@@ -1230,15 +1264,7 @@ impl Side for FlowSide {
         for (h, id) in let_go {
             self.join(h, id);
         }
-        let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| {
-            // (q and -q are the same turn: the one on the last's side, else Rapier takes the step
-            // from one to the other for nearly a whole turn back, and throws all it meets)
-            let mut p = f.pose();
-            if p.rotation.dot(m.last.rotation) < 0.0 {
-                p.rotation = -p.rotation;
-            }
-            p
-        })).collect();
+        let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| aligned(f.pose(), &m.last))).collect();
         // (its steps since the run's start up to the step's end, each H long; counted as the loop
         // counts them: a plate's way not overshot, `k` not past 1)
         let (first, end) = (self.n, to - self.t0 + 1e-9);
@@ -1350,7 +1376,7 @@ impl Side for FlowSide {
                             }
                         }
                         // (kind 2 where it or what is set on it is, as a camera sees it)
-                        if id.is_some_and(|id| self.kinds.get(&id) == Some(&2) || self.joined.get(&id).is_some_and(|v| v.iter().any(|x| self.kinds.get(&x.1) == Some(&2)))) {
+                        if id.is_some_and(|id| parts(&self.joined, id).iter().any(|p| self.kinds.get(p) == Some(&2))) {
                             sink.kind2 += 1;
                         }
                         gone.extend(id);
@@ -1481,10 +1507,9 @@ impl Side for FlowSide {
                 } else {
                     set(s, flow_signal(&bar.inst, "blocked"), if bar.count > 0 || bar.seen { 1.0 } else { 0.0 })?;
                 }
-                let kind = id.map_or(0, |id| self.kinds.get(&id).copied().unwrap_or(1));
-                // (a camera's: the kind of what is set on it too, 2 where one of them is; closed where a part is)
+                // (an assembly's kind 2 where any of its parts is; a camera's closed where a part is set on it)
+                let kind = id.map_or(0, |id| parts(&self.joined, id).iter().map(|p| self.kinds.get(p).copied().unwrap_or(1)).max().unwrap_or(1));
                 let on_it = id.and_then(|id| self.joined.get(&id));
-                let kind = if bar.what == FlowKind::Camera && on_it.is_some_and(|v| v.iter().any(|x| self.kinds.get(&x.1) == Some(&2))) { 2 } else { kind };
                 set(s, flow_signal(&bar.inst, "kind"), kind as f64)?;
                 if bar.what == FlowKind::Camera {
                     set(s, flow_signal(&bar.inst, "closed"), if on_it.is_some_and(|v| !v.is_empty()) { 1.0 } else { 0.0 })?;

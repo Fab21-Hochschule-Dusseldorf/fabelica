@@ -9381,6 +9381,15 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
     let text_stl = "\u{feff}solid t\n facet normal 0 0 1\n  outer loop\n   vertex\t0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid t\n";
     assert_eq!(super::flow::stl_triangles(text_stl.as_bytes()).map(|t| t.len()), Ok(1));
+    // (a body, wound outward or inward, its faces one-sided; a sheet, a surface, two-sided)
+    let v = |x: f32, y: f32, z: f32| rapier3d::prelude::Vector::new(x, y, z);
+    let c = [v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(1.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 1.0), v(1.0, 1.0, 1.0), v(0.0, 1.0, 1.0)];
+    let cube: Vec<[rapier3d::prelude::Vector; 3]> = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].iter().map(|t| t.map(|i| c[i])).collect();
+    let inward: Vec<_> = cube.iter().map(|t| [t[0], t[2], t[1]]).collect();
+    let (out, vo) = super::flow::body(&cube);
+    let (inn, vi) = super::flow::body(&inward);
+    assert!(out && vo > 0.0 && inn && vi < 0.0, "{vo} {vi}");
+    assert!(!super::flow::body(&cube[..2]).0 && !super::flow::body(&cube[4..10]).0);
     // (no file, a file that is none: said)
     let e = run_to_end_given(&load(&text("")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
     assert!(e.contains("plate: its File is to name an STL file"), "{e}");
