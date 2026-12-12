@@ -9359,6 +9359,14 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));
     assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    // (a Friction it cannot read, an expression: said, 0.3 taken; a sensor in an array, which the
+    // flow does not take: said, not left at 0 unsaid)
+    let odd = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0.1*1, File").replace("equation\n", "  Fabelica.Handling.Proximity near[1];\nequation\n  connect(world.frame_b, near[1].frame_a);\n");
+    let (_, _, olog, _) = run_to_end_given(&load(&odd), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(olog.iter().any(|l| l.starts_with("material flow: plate's Friction 0.1*1 is no number")) && olog.iter().any(|l| l.starts_with("material flow: near[1] left out")), "{olog:?}");
+    // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
+    let text_stl = "\u{feff}solid t\n facet normal 0 0 1\n  outer loop\n   vertex\t0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid t\n";
+    assert_eq!(super::flow::stl_triangles(text_stl.as_bytes()).map(|t| t.len()), Ok(1));
     // (no file, a file that is none: said)
     let e = run_to_end_given(&load(&text("")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
     assert!(e.contains("plate: its File is to name an STL file"), "{e}");

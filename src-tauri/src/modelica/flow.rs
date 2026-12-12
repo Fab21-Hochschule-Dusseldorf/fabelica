@@ -50,18 +50,19 @@ pub(super) struct FlowPart {
     pub(super) workpiece: Option<Result<WorkpieceClass, String>>,
     /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not; its Friction
     pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
-    pub(super) friction: Option<f32>,
+    pub(super) friction: Option<Result<f32, String>>,
 }
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
 pub(super) fn stl_triangles(bytes: &[u8]) -> Result<Vec<[Vector; 3]>, String> {
     // (binary where its size is its count's: 84 bytes and 50 a triangle; a binary header may begin with "solid" too)
     let binary = bytes.get(80..84).is_some_and(|b| 84 + 50 * u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize == bytes.len());
-    let ascii = !binary && bytes.starts_with(b"solid");
+    // (a text one as three's loader takes it: a byte order mark, blanks before "solid")
+    let ascii = !binary && bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes).trim_ascii_start().starts_with(b"solid");
     let tris: Vec<[Vector; 3]> = if ascii {
         let text = String::from_utf8_lossy(bytes);
-        let v: Vec<Vector> = text.lines().filter_map(|l| l.trim().strip_prefix("vertex ")).map(|l| {
-            let n: Vec<f32> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        let v: Vec<Vector> = text.lines().map(|l| l.split_whitespace()).filter_map(|mut w| (w.next() == Some("vertex")).then_some(w)).map(|w| {
+            let n: Vec<f32> = w.filter_map(|x| x.parse().ok()).collect();
             Vector::new(n.first().copied().unwrap_or(0.0), n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(0.0))
         }).collect();
         v.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
@@ -673,7 +674,10 @@ impl FlowSide {
                     let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
                     let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
-                    let friction = p.friction.unwrap_or(0.3).max(0.0);
+                    if let Some(Err(e)) = &p.friction {
+                        side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
+                    }
+                    let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
                     side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], friction, false)?;
                 }
                 FlowKind::Gripper => {
@@ -716,7 +720,9 @@ impl FlowSide {
                     // (its housing as its look: along x from frame_a, Housing long, Bore + 14 mm square)
                     let (stroke, bore) = (mm(&p.inst, "Stroke", 100.0), mm(&p.inst, "Bore", 32.0));
                     let (len, w) = (mm(&p.inst, "Housing", stroke + 0.5 * bore + 44.0) as f32 / 1000.0, (bore + 14.0) as f32 / 1000.0);
-                    side.obstacle(&inst, "housing", &f, [0.0, -w / 2.0, -w / 2.0], [len, w / 2.0, w / 2.0]);
+                    // (on frame_a, moved with it: a cylinder on an arm, on a carriage)
+                    let c = side.mover(at, &inst, "frame_a", vec![piece([0.0, -w / 2.0, -w / 2.0], [len, w / 2.0, w / 2.0])], 0.5, true)?;
+                    side.obstacles.push((inst.clone(), "housing", c));
                     side.mover(at, &inst, "frame_b", vec![piece([0.0, -edge / 2.0, -edge / 2.0], [0.01, edge / 2.0, edge / 2.0])], 0.3, true)?;
                 }
                 FlowKind::RotaryTable => {
@@ -731,14 +737,16 @@ impl FlowSide {
                     // carriage's top; the carriage 80 mm square, 20 high, its top's middle frame_b)
                     let (s, h) = (mm(&p.inst, "Stroke", 500.0) as f32 / 1000.0, mm(&p.inst, "Height", 60.0) as f32 / 1000.0);
                     // (the rail on frame_a, moved with it: an axis on another's carriage, a hoist on an arm)
-                    side.mover(at, &inst, "frame_a", vec![piece([0.0, -0.04, 0.0], [s + 0.08, 0.04, (h - 0.025).max(0.005)])], 0.5, false)?;
+                    let c = side.mover(at, &inst, "frame_a", vec![piece([0.0, -0.04, 0.0], [s + 0.08, 0.04, (h - 0.025).max(0.005)])], 0.5, false)?;
+                    side.obstacles.push((inst.clone(), "rail", c));
                     side.mover(at, &inst, "frame_b", vec![piece([-0.04, -0.036, -0.02], [0.04, 0.036, 0.0])], 0.5, false)?;
                 }
                 FlowKind::Swivel => {
                     // (its column and drive as its look; its arm, 50 mm wide, 20 thick, Reach long, on
                     // arm.frame_a, turning with it)
                     let (reach, h) = (mm(&p.inst, "Reach", 200.0) as f32 / 1000.0, mm(&p.inst, "Height", 400.0) as f32 / 1000.0);
-                    side.mover(at, &inst, "frame_a", vec![piece([-0.03, -0.03, 0.0], [0.03, 0.03, (h - 0.07).max(0.005)]), piece([-0.05, -0.04, (h - 0.07).max(0.0)], [0.05, 0.04, (h - 0.01).max(0.005)])], 0.5, false)?;
+                    let c = side.mover(at, &inst, "frame_a", vec![piece([-0.03, -0.03, 0.0], [0.03, 0.03, (h - 0.07).max(0.005)]), piece([-0.05, -0.04, (h - 0.07).max(0.0)], [0.05, 0.04, (h - 0.01).max(0.005)])], 0.5, false)?;
+                    side.obstacles.push((inst.clone(), "column", c));
                     side.mover(at, &inst, "arm.frame_a", vec![piece([-0.025, -0.025, 0.0], [reach + 0.02, 0.025, 0.02])], 0.5, false)?;
                 }
                 FlowKind::StarWheel => {
@@ -833,12 +841,16 @@ impl FlowSide {
         }
         self.world.impulse_joints.insert(lower, upper, FixedJointBuilder::new().local_anchor1(Vector::new(0.0, 0.0, off)).contacts_enabled(false), true);
         self.joined.entry(lid).or_default().push((upper, uid));
+        // (a tag written to it before, now the assembly's, where the lower one has none: read by the lowest)
+        if let Some(v) = self.tags.remove(&uid) {
+            self.tags.entry(lid).or_insert(v);
+        }
     }
 
     /// A machine's moving part: a kinematic body on part `inst`'s frame `frame` where the run starts
     /// (`at`), its shape `pieces` in that frame's axes; the model moves it (`step`).
     #[allow(clippy::too_many_arguments)]
-    fn mover(&mut self, at: &dyn Fn(&str) -> Option<f64>, inst: &str, frame: &'static str, pieces: Vec<(Pose, SharedShape)>, friction: f32, cylinder: bool) -> Result<(), String> {
+    fn mover(&mut self, at: &dyn Fn(&str) -> Option<f64>, inst: &str, frame: &'static str, pieces: Vec<(Pose, SharedShape)>, friction: f32, cylinder: bool) -> Result<ColliderHandle, String> {
         if pieces.is_empty() {
             // (none comes of the parameters, a flat hull is one: parry's compound of none would panic)
             return Err(format!("{inst}: no shape to its parameters"));
@@ -849,9 +861,9 @@ impl FlowSide {
             [(at, one)] => ColliderBuilder::new(one.clone()).position(*at),
             _ => ColliderBuilder::compound(pieces),
         };
-        self.world.colliders.insert_with_parent(shape.friction(friction).build(), body, &mut self.world.bodies);
+        let c = self.world.colliders.insert_with_parent(shape.friction(friction).build(), body, &mut self.world.bodies);
         self.movers.push(Mover { inst: inst.to_string(), frame, cylinder, body, last: pose });
-        Ok(())
+        Ok(c)
     }
 
     /// A part's fixed box, `lo` to `hi` in its frame's axes (m): what a workpiece meets of it.
@@ -1314,7 +1326,8 @@ impl Side for FlowSide {
                                 self.leads.push(now - at);
                             }
                         }
-                        if id.and_then(|id| self.kinds.get(&id)) == Some(&2) {
+                        // (kind 2 where it or what is set on it is, as a camera sees it)
+                        if id.is_some_and(|id| self.kinds.get(&id) == Some(&2) || self.joined.get(&id).is_some_and(|v| v.iter().any(|x| self.kinds.get(&x.1) == Some(&2)))) {
                             sink.kind2 += 1;
                         }
                         gone.extend(id);
@@ -1385,10 +1398,14 @@ impl Side for FlowSide {
                 self.released_at.remove(&id);
                 self.leave_beams(&[id]);
                 out.push(id);
+                // (an assembly falls as one: counted once, by its lowest)
+                if !self.joined.values().flatten().any(|x| x.1 == id) {
+                    self.lost += 1;
+                }
+                self.joined.remove(&id);
             }
             self.world.remove_body(h);
             self.workpieces = self.workpieces.saturating_sub(1);
-            self.lost += 1;
         }
         // (where each one is at the step's end, for the 3D view; the oldest tenth let go of a long
         // run's, a real-time one's that goes on for days)
@@ -1497,7 +1514,7 @@ impl Side for FlowSide {
     fn started(&self, from_snapshot: bool) -> Vec<String> {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).map(|m| &m.inst).chain(self.grippers.iter().map(|g| &g.inst)).collect::<std::collections::HashSet<_>>().len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
+        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).map(|m| &m.inst).collect::<std::collections::HashSet<_>>().len(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).map(|m| &m.inst).chain(self.grippers.iter().map(|g| &g.inst)).collect::<std::collections::HashSet<_>>().len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
         let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
         said.extend(self.notes.iter().cloned());
         said

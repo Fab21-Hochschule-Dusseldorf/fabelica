@@ -5823,7 +5823,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 ### Proximity
 
-`Fabelica.Handling.Proximity`: Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance at the step's end. frame_a at its face, x its axis.
+`Fabelica.Handling.Proximity`: Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance at the step's end. frame_a at its face, x its axis, on a frame that does not move: its beam stays where the run starts it.
 
 See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -5853,7 +5853,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 
 ### Camera
 
-`Fabelica.Handling.Camera`: Inspection camera for material flow: it checks the workpiece in its field, a box Length along frame_a's x, Width across, Height up from frame_a (frame_a at the place's middle on the belt's top or a table's, as a Station's). Present while one is in it, Kind its kind (1, 2: WorkpieceSource.Share2, a bad one; 2 too where a part set on it is), Content what it holds (ml, a Filler's): its fill level, Closed whether a part, a cap, is set on it. As a barrier's, over a run's step where one was in it at any time of the step. Its look the camera above the field.
+`Fabelica.Handling.Camera`: Inspection camera for material flow: it checks the workpiece in its field, a box Length along frame_a's x, Width across, Height up from frame_a (frame_a at the place's middle on the belt's top or a table's, as a Station's). Present while one is in it, Kind its kind (1, 2: WorkpieceSource.Share2, a bad one; 2 too where a part set on it is), Content what it holds (ml, a Filler's): its fill level, Closed whether a part, a cap, is set on it. As a barrier's, over a run's step where one was in it at any time of the step. Its look the camera above the field. frame_a on a frame that does not move: its field stays where the run starts it.
 
 See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -5888,7 +5888,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 
 ### Rfid
 
-`Fabelica.Handling.Rfid`: RFID read/write head for material flow: every workpiece carries a tag. It reads the one in its field, a box Range long along frame_a's x from frame_a, its face, Range across and up: Present while one is in it, Uid that workpiece's number (its own, from 1), Data what was last written to its tag (0: nothing yet). A rising edge of Write writes Value to the tag in its field. As a barrier's, over a run's step where one was in it at any time of the step; Write is read at each of the run's steps. frame_a at its face, x towards the workpieces.
+`Fabelica.Handling.Rfid`: RFID read/write head for material flow: every workpiece carries a tag. It reads the one in its field, a box Range long along frame_a's x from frame_a, its face, Range across and up: Present while one is in it, Uid that workpiece's number (its own, from 1), Data what was last written to its tag (0: nothing yet). A rising edge of Write writes Value to the tag in its field. As a barrier's, over a run's step where one was in it at any time of the step; Write is read at each of the run's steps. frame_a at its face, x towards the workpieces, on a frame that does not move: its field stays where the run starts it.
 
 See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 

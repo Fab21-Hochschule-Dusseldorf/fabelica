@@ -633,9 +633,10 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
             let (n, v) = m[a..b].split_once('=')?;
             (n.split_whitespace().last() == Some(name)).then(|| v.trim().trim_matches('"').to_string())
         })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().trim_matches('"').to_string())));
-        // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m)
-        let mesh = (kind == FlowKind::Fixture).then(|| param("File").filter(|f| !f.is_empty()).map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))).flatten();
-        let friction = (kind == FlowKind::Fixture).then(|| param("Friction").and_then(|v| v.parse::<f32>().ok())).flatten();
+        // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m;
+        // read for a run, not for a check)
+        let mesh = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))).flatten();
+        let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
         Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh, friction })
     }).collect();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
