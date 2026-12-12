@@ -10,6 +10,8 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 2. Make each part a **closed mesh, its faces wound one way** (outward). fabelica takes a mesh's faces as one-sided and turns a file wound inward as a whole, by its volume; of several parts in one file, each must be wound outward itself.
 3. **Colours** are optional: a binary STL may carry a colour for each face (VisCAM's and SolidView's way: the header's `COLOR=` and four bytes, each face's 15 bits of red, green and blue). Without them the Fixture's `Color` is its colour.
 4. Leave out what the workpieces should not meet: sensors' bodies, brackets, cables. Put them, the frame, the panels and all else into a second file, the **look alone**.
+5. Export it **level**, z up. A model turned by a fraction of a degree puts steps of a millimetre between a belt and a plate, and a turning part tilts against its axis.
+6. Leave **thin sheets** out of the file where the workpieces touch their edge, a guide ring of 2 mm, a rail's narrow face, and place a **Guide** (Fabelica › Handling) of the same radius, height and arc instead: a mesh's thin edge pushes a workpiece by its faces' ways, up and down, and tips it. Make what the workpieces stand on **one flat face**: not one with patched holes, not one with a second face laid over it.
 
 ## Place them in the diagram
 
@@ -34,6 +36,9 @@ Run with the 3D view open and follow a workpiece through the parts you added. Th
 | You see | Look at |
 |---|---|
 | Workpieces sink into the shape or fall through it | the mesh: closed, its faces wound one way; walls of a millimetre or less are too thin for a fast workpiece |
+| Workpieces lean in under a guide that holds them high | the guide as a thin sheet in the mesh: a Guide for it instead ([step 6](#export-the-shapes)) |
+| Workpieces are shoved aside where they cross a spot of the floor | a patched hole or a face laid over another there: make the floor one flat face |
+| Workpieces step or tip where a belt meets a plate of the file | their heights: the export level, the belts' `Height` the plate's top |
 | A workpiece stops at a corner of a curved guide | the channel's width against the workpiece's: a millimetre of play is too little, the workpiece wedges; a curve made of few facets holds it at a corner |
 | Workpieces tip as a moving part pushes them | the gap under the moving part: at least 2 mm above what the workpieces stand on, or their edges catch under it; how fast it moves; a guide that holds them high while the part pushes them low |
 | Workpieces catch on something that is not in their way at the real station | a body in the file that the CAD places a little off, a sensor's, a bracket's: move it into the look alone |

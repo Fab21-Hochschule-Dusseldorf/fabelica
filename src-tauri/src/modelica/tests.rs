@@ -9304,6 +9304,10 @@ fn a_gripper_sets_caps_on_the_bottles() {
     let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
     assert!(n("/fell_off") == 0.0 && n("/sinks/good/taken") >= 8.0 && n("/sinks/good/kind2") == 0.0 && n("/sinks/rejected/taken") >= 1.0 && n("/sinks/rejected/kind2") == n("/sinks/rejected/taken"), "{f}");
     assert!(n("/taken") == n("/sinks/good/taken") + n("/sinks/rejected/taken"), "{f}");
+    // (a cap set on its bottle one with it from then on: all let go are taken, set on others or on their way)
+    assert!(n("/set_on") >= n("/taken") && n("/let_go") == n("/taken") + n("/set_on") + n("/fell_off") + n("/on_their_way"), "{f}");
+    // (the caps have no Volume, but no filler fills one: nothing said of it)
+    assert!(!log.iter().any(|l| l.contains("no Volume")), "{log:?}");
     let series = |v: &str| trace(v, id, None).unwrap().unwrap().1;
     // (the camera sees each bottle at the standing table filled and closed, not its cap)
     let (closed, content, seen, still) = (series("inspect.Closed"), series("inspect.Content"), series("inspect.Present"), series("table.InPosition"));

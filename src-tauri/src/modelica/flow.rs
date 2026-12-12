@@ -146,7 +146,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
 /// none: what a sensor sees of an assembly.
 fn root(joined: &std::collections::HashMap<u32, Vec<(RigidBodyHandle, u32)>>, id: u32) -> u32 {
     let mut at = id;
-    for _ in 0..8 {
+    for _ in 0..=joined.len() {
         match joined.iter().find(|(_, v)| v.iter().any(|x| x.1 == at)) {
             Some((lower, _)) => at = *lower,
             None => break,
@@ -456,6 +456,8 @@ pub(super) struct FlowSide {
     classes: Vec<WorkpieceClass>,
     class_of: std::collections::HashMap<u32, u16>,
     contents: std::collections::HashMap<u32, f64>,
+    /// the classes (from 1) of no Volume a filler filled one of: said at the end
+    unmeasured: std::collections::BTreeSet<u16>,
     /// the parts' housings, portals, posts as the workpieces meet them: (part, what, its box)
     obstacles: Vec<(String, &'static str, ColliderHandle)>,
     /// the Cylinders' rod ends: the machine parts a barrier's beam sees (a guide, a wheel, a housing
@@ -475,6 +477,8 @@ pub(super) struct FlowSide {
     down: Vector,
     floor: f32,
     lost: u64,
+    /// the workpieces set on others (a cap on its bottle): from then on one with it, not counted again
+    set_on: u64,
     /// the run's id: its workpieces' record's
     run: u64,
     /// the record's first time once its oldest steps were let go (a long run's: 200 000 steps at most)
@@ -494,9 +498,9 @@ pub(super) struct FlowSide {
     leads: Vec<f64>,
     span: f64,
     in_system: f64,
-    /// the counts as the warm-up ended (let go, fallen off, each sink's taken and kind 2, each
-    /// station's finished): the statistics' counts are those since; none yet, none
-    base: Option<(u64, u64, Vec<(u64, u64)>, Vec<u64>)>,
+    /// the counts as the warm-up ended (let go, fallen off, set on others, each sink's taken and
+    /// kind 2, each station's finished): the statistics' counts are those since; none yet, none
+    base: Option<(u64, u64, u64, Vec<(u64, u64)>, Vec<u64>)>,
 }
 
 /// A workpiece at a time: its id, its middle (m), its rotation (a quaternion: w, x, y, z), its edge
@@ -572,7 +576,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -795,12 +799,6 @@ impl FlowSide {
             }
         }
         keep_record(owner, run, &side.classes);
-        // (a class a filler fills of no Volume, none or no number: said, it holds all it gets)
-        if !side.fillers.is_empty() {
-            for c in side.classes.iter().filter(|c| !(c.volume > 0.0)) {
-                side.notes.push(format!("material flow: {} has no Volume (a number, ml): it holds all a filler gives it, as a cube does", c.name));
-            }
-        }
         // (a housing, a portal, a post that reaches into a belt: said; the workpieces meet it there)
         for (inst, what, c) in &side.obstacles {
             for b in &side.belts {
@@ -847,6 +845,8 @@ impl FlowSide {
         }
         self.world.impulse_joints.insert(lower, upper, FixedJointBuilder::new().local_anchor1(Vector::new(0.0, 0.0, off)).contacts_enabled(false), true);
         self.joined.entry(lid).or_default().push((upper, uid));
+        self.workpieces = self.workpieces.saturating_sub(1);
+        self.set_on += 1;
         // (a tag written to it before, now the assembly's, where the lower one has none: read by the lowest)
         if let Some(v) = self.tags.remove(&uid) {
             self.tags.entry(lid).or_insert(v);
@@ -1027,10 +1027,13 @@ impl FlowSide {
         for fl in &mut self.fillers {
             if !fl.hold {
                 // (one that fills what stands under it: the workpiece there now, held by another; the
-                // one before counted as let go once it is no longer under it)
+                // one before counted as let go once it is no longer under it, once: back under it a
+                // substep later, a flicker of its contact, not a second one)
                 let now = Self::under(&self.world, &self.sizes, &skip, &fl.at, fl.across);
-                if fl.holding.is_some_and(|(_, id)| now.is_none_or(|n| n.1 != id)) {
-                    fl.count += 1;
+                if let Some((_, id)) = fl.holding.filter(|(_, id)| now.is_none_or(|n| n.1 != *id)) {
+                    if fl.taken.insert(id) {
+                        fl.count += 1;
+                    }
                 }
                 fl.holding = now;
             } else if fl.holding.is_none() {
@@ -1038,7 +1041,13 @@ impl FlowSide {
             }
             if let Some((_, id)) = fl.holding {
                 // (one of no Volume, a cube or a class without one, holds all it gets: none spills)
-                let cap = self.class_of.get(&id).filter(|k| **k > 0).map(|k| self.classes[*k as usize - 1].volume).filter(|v| *v > 0.0).unwrap_or(f64::INFINITY);
+                let class = self.class_of.get(&id).copied().unwrap_or(0);
+                let cap = (class > 0).then(|| self.classes[class as usize - 1].volume).filter(|v| *v > 0.0).unwrap_or(f64::INFINITY);
+                // (one of a class of no Volume, none or no number, filled: said at the end, not a cap
+                // that never comes under a filler)
+                if class > 0 && cap.is_infinite() && fl.fill > 0.0 {
+                    self.unmeasured.insert(class);
+                }
                 let c = self.contents.entry(id).or_insert(0.0);
                 let now = *c + fl.fill.max(0.0) * H;
                 fl.spilled += (now - cap).max(0.0);
@@ -1067,15 +1076,16 @@ impl FlowSide {
             "let_go": since(self.sources.iter().map(|x| x.count).sum::<u64>(), base.map(|b| b.0)),
             "taken": n,
             "fell_off": since(self.lost, base.map(|b| b.1)),
+            "set_on": since(self.set_on, base.map(|b| b.2)),
             "on_their_way": self.workpieces,
             "throughput_per_hour": n as f64 / span * 3600.0,
             "lead_time": { "n": n, "mean": mean, "sd": sd, "min": self.leads.iter().copied().reduce(f64::min), "max": self.leads.iter().copied().reduce(f64::max) },
             "work_in_progress": self.in_system / span,
             "sources": self.sources.iter().map(|x| (x.inst.clone(), serde_json::json!({ "blocked": x.blocked / span }))).collect::<serde_json::Map<_, _>>(),
             "barriers": self.barriers.iter().filter(|x| x.what == FlowKind::Barrier).map(|x| (x.inst.clone(), serde_json::json!({ "occupied": x.occupied / span }))).collect::<serde_json::Map<_, _>>(),
-            "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.2[k].0)), "kind2": since(x.kind2, base.map(|b| b.2[k].1)) }))).collect::<serde_json::Map<_, _>>(),
+            "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.3[k].0)), "kind2": since(x.kind2, base.map(|b| b.3[k].1)) }))).collect::<serde_json::Map<_, _>>(),
             "fillers": self.fillers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "let_go": since(x.count, base.map(|_| x.from.0)), "spilled_ml": base.map_or(0.0, |_| x.spilled - x.from.1) }))).collect::<serde_json::Map<_, _>>(),
-            "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.3[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
+            "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.4[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
         })
     }
 }
@@ -1241,7 +1251,7 @@ impl Side for FlowSide {
             // (the warm-up over: the counts so far, what the statistics' counts start from; at the
             // start of the first substep the statistics count, the one that ends past it)
             if self.base.is_none() && t + H > self.from + 1e-9 {
-                self.base = Some((self.sources.iter().map(|x| x.count).sum(), self.lost, self.sinks.iter().map(|x| (x.count, x.kind2)).collect(), self.stations.iter().map(|x| x.count).collect()));
+                self.base = Some((self.sources.iter().map(|x| x.count).sum(), self.lost, self.set_on, self.sinks.iter().map(|x| (x.count, x.kind2)).collect(), self.stations.iter().map(|x| x.count).collect()));
                 self.fillers.iter_mut().for_each(|x| x.from = (x.count, x.spilled));
             }
             let k = (self.n + 1 - first) as f32 / steps;
@@ -1356,7 +1366,6 @@ impl Side for FlowSide {
                                     gone.push(uid);
                                     away.push(uh);
                                     lower.push(uid);
-                                    self.workpieces = self.workpieces.saturating_sub(1);
                                 }
                             }
                         }
@@ -1411,6 +1420,7 @@ impl Side for FlowSide {
         fallen.dedup();
         for lowest in fallen {
             self.lost += 1;
+            self.workpieces = self.workpieces.saturating_sub(1);
             let mut all = vec![lowest];
             let mut k = 0;
             while k < all.len() {
@@ -1423,7 +1433,6 @@ impl Side for FlowSide {
                 self.leave_beams(&[id]);
                 out.push(id);
                 self.world.remove_body(h);
-                self.workpieces = self.workpieces.saturating_sub(1);
             }
         }
         // (where each one is at the step's end, for the 3D view; the oldest tenth let go of a long
@@ -1542,10 +1551,11 @@ impl Side for FlowSide {
     }
 
     fn finish(&mut self) -> Vec<String> {
-        let lost = if self.lost > 0 { format!(", {} fell off", self.lost) } else { String::new() };
+        let lost = if self.lost > 0 { format!(", {} fell off", self.lost) } else { String::new() } + &if self.set_on > 0 { format!(", {} set on others", self.set_on) } else { String::new() };
         let let_go = self.sources.iter().map(|x| x.count).sum::<u64>();
         let stats = self.stats();
         let mut said = vec![format!("material flow: {let_go} workpiece{} let go, {} on their way at the end{lost}", if let_go == 1 { "" } else { "s" }, self.workpieces)];
+        said.extend(self.unmeasured.iter().map(|k| format!("material flow: {} has no Volume (a number, ml): it held all a filler gave it, as a cube does", self.classes[*k as usize - 1].name)));
         // (a long run's record: the 3D view shows its workpieces from then on, the plots all of it)
         if let Some(t) = self.record_from {
             said.push(format!("material flow: the 3D view's record of the workpieces keeps 200 000 steps or 2 million workpieces' places, from {} s on", num((t * 10.0).round() / 10.0)));

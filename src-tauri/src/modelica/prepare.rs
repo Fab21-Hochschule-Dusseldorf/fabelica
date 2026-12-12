@@ -634,7 +634,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
             (n.split_whitespace().last() == Some(name)).then(|| v.trim().trim_matches('"').to_string())
         })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().trim_matches('"').to_string())));
         // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m;
-        // read for a run, not for a check)
+        // read where the parts' signals are bound, a run's and a check's, not a linearization's)
         let mesh = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))).flatten();
         let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
         Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh, friction })
