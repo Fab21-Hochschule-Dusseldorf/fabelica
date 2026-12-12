@@ -427,9 +427,8 @@ struct Counter {
     what: FlowKind,
     collider: ColliderHandle,
     count: u64,
-    /// a barrier: the workpieces in its beam (ids), the kind it saw last in the step; a sink: how many of kind 2
+    /// a barrier: the workpieces in its beam (ids), the one it saw last in the step; a sink: how many of kind 2
     inside: Vec<u32>,
-    last: u8,
     last_id: u32,
     kind2: u64,
     /// a barrier: blocked at any of the step's substeps (a pass shorter than the Interval seen too)
@@ -668,7 +667,7 @@ impl FlowSide {
                     // (its box: Length along x, Width across, Height up, frame_a at its bottom's middle)
                     let (l, w, h) = (mm(&inst, "Length", 300.0) as f32 / 1000.0, mm(&inst, "Width", 300.0) as f32 / 1000.0, mm(&inst, "Height", 200.0) as f32 / 1000.0);
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(l / 2.0, w / 2.0, h / 2.0).translation(f.point(0.0, 0.0, h / 2.0)).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).build(), None);
-                    side.sinks.push(Counter { inst, what: FlowKind::Sink, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.sinks.push(Counter { inst, what: FlowKind::Sink, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
                 }
                 FlowKind::Barrier => {
                     // (its beam: along y, Width long, thin, at frame_a)
@@ -681,7 +680,7 @@ impl FlowSide {
                     for y in [-w / 2.0 - s, w / 2.0] {
                         side.obstacle(&inst, "post", &f, [-s / 2.0, y, -s], [s / 2.0, y + s, s]);
                     }
-                    side.barriers.push(Counter { inst, what: FlowKind::Barrier, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.barriers.push(Counter { inst, what: FlowKind::Barrier, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
                 }
                 FlowKind::Camera | FlowKind::Rfid => {
                     // (a camera's field: Length along x, Width across, Height up from frame_a; an RFID
@@ -696,7 +695,7 @@ impl FlowSide {
                     };
                     let (half, mid) = (Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0, f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0));
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(half.x.max(1e-4), half.y.max(1e-4), half.z.max(1e-4)).translation(mid).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
-                    side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                    side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
                 }
                 FlowKind::Fixture => {
                     // (its mesh as a triangle mesh, oriented, its edges' contacts smoothed; one that will not
@@ -1065,7 +1064,11 @@ impl FlowSide {
     fn fillers_step(&mut self) {
         let skip: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).chain(self.grippers.iter().filter_map(|g| g.holding.map(|x| x.1))).collect();
         for fl in &mut self.fillers {
-            if fl.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
+            // (the one it held taken away, by a sink with its assembly or a fall: let go, once)
+            if let Some((_, id)) = fl.holding.filter(|(h, _)| !self.world.bodies.contains(*h)) {
+                if !fl.hold && fl.taken.insert(id) {
+                    fl.count += 1;
+                }
                 fl.holding = None;
             }
             if !fl.hold {
@@ -1375,7 +1378,6 @@ impl Side for FlowSide {
                     match id_of(other(bar.collider)).filter(|id| *id != 0) {
                         Some(id) if e.started() => {
                             bar.inside.push(id);
-                            bar.last = self.kinds.get(&id).copied().unwrap_or(1);
                             bar.last_id = id;
                         }
                         Some(id) => bar.inside.retain(|x| *x != id),
@@ -1541,7 +1543,7 @@ impl Side for FlowSide {
             // too, its kind and content that one's, though it leaves at the step's first substep, as a
             // station's busy carries over; a Cylinder's plate alone no kind)
             let now = bar.inside.last().copied();
-            (bar.seen, bar.last, bar.last_id) = (bar.count > 0, now.map_or(0, |id| self.kinds.get(&id).copied().unwrap_or(1)), now.unwrap_or(0));
+            (bar.seen, bar.last_id) = (bar.count > 0, now.unwrap_or(0));
         }
         // (a proximity sensor present over the step where it saw something at any of its substeps; its
         // distance at the step's end, mm)

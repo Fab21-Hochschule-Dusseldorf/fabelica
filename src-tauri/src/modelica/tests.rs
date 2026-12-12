@@ -9418,6 +9418,10 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     assert!(e.contains("plate: its File is to name an STL file"), "{e}");
     let e = run_to_end_given(&load(&text(&format!("file://{}", dir.join("none.stl").display()))), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
     assert!(e.contains("plate: its File, ") && e.contains("none.stl"), "{e}");
+    // (a parameter's name for File: said, not looked up as a file of that name)
+    let named = text("x").replace("Fixture plate(File = \"x\")", "Fixture plate(File = plateFile)").replace("equation\n", "  parameter String plateFile = \"plate.stl\";\nequation\n");
+    let e = run_to_end_given(&load(&named), Some(&dir), &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
+    assert!(e.contains("a String in quotes") && e.contains("plateFile"), "{e}");
     _ = std::fs::remove_dir_all(&dir);
 }
 
