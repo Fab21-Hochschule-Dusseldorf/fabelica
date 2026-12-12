@@ -9348,6 +9348,11 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let w = super::workpieces(id, None);
     let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
     assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    // (a plate of no friction: the cube stays where it was let go as the plate turns under it)
+    let slick = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0, File");
+    let (sid, ..) = run_to_end_given(&load(&slick), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let w = super::workpieces(sid, None);
+    assert!(w.len() == 1 && w[0].1[1].atan2(w[0].1[0]).to_degrees().abs() < 10.0, "{w:?}");
     let (iid, ..) = run_to_end_given(&load(&text(&format!("file://{}", dir.join("inward.stl").display()))), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));
     assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");

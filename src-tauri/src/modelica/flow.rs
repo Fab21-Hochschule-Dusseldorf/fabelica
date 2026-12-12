@@ -48,8 +48,9 @@ pub(super) struct FlowPart {
     pub(super) kind: FlowKind,
     /// a source's class of workpieces (`Workpiece = "Fabelica.Handling.Bottle"`), or why not
     pub(super) workpiece: Option<Result<WorkpieceClass, String>>,
-    /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not
+    /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not; its Friction
     pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
+    pub(super) friction: Option<f32>,
 }
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
@@ -670,7 +671,8 @@ impl FlowSide {
                     let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
                     let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
-                    side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], mm(&p.inst, "Friction", 0.3).max(0.0) as f32, false)?;
+                    let friction = p.friction.unwrap_or(0.3).max(0.0);
+                    side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], friction, false)?;
                 }
                 FlowKind::Gripper => {
                     // (its open jaws' half span, and a little: what it takes across)

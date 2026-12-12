@@ -627,15 +627,16 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
         // (none there: its class's own, a source of the folder's that extends WorkpieceSource(Workpiece = "…"))
         .or_else(|| (kind == FlowKind::Source).then(|| lib.symbol_in(scope, sym)).flatten().and_then(|d| d.params.iter().find(|p| p.0 == "Workpiece").map(|p| p.1.trim().trim_matches('"').to_string())));
         let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
+        // (a parameter of the part as written in its modifiers, else its class's default: a String or a
+        // number, which a Fixture's look does not give the run)
+        let param = |name: &str| attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
+            let (n, v) = m[a..b].split_once('=')?;
+            (n.split_whitespace().last() == Some(name)).then(|| v.trim().trim_matches('"').to_string())
+        })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().trim_matches('"').to_string())));
         // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m)
-        let mesh = (kind == FlowKind::Fixture).then(|| {
-            let file = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
-                let (n, v) = m[a..b].split_once('=')?;
-                (n.split_whitespace().last() == Some("File")).then(|| v.trim().trim_matches('"').to_string())
-            })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == "File").map(|p| p.1.trim().trim_matches('"').to_string()))).filter(|f| !f.is_empty());
-            file.map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))
-        }).flatten();
-        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh })
+        let mesh = (kind == FlowKind::Fixture).then(|| param("File").filter(|f| !f.is_empty()).map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))).flatten();
+        let friction = (kind == FlowKind::Fixture).then(|| param("Friction").and_then(|v| v.parse::<f32>().ok())).flatten();
+        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh, friction })
     }).collect();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];
