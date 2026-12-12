@@ -9380,6 +9380,20 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let (sid, ..) = run_to_end_given(&load(&slick), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(sid, None);
     assert!(w.len() == 1 && w[0].1[1].atan2(w[0].1[0]).to_degrees().abs() < 10.0, "{w:?}");
+    // (Collision Hulls: the plate, one part, its hull, a box: the cube carried the same; the log says it)
+    let hull = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Collision = Fabelica.Handling.FixtureCollision.Hulls, File");
+    let (hid, _, hlog, _) = run_to_end_given(&load(&hull), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let w = super::workpieces(hid, None);
+    let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
+    assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    assert!(hlog.iter().any(|l| l == "material flow: plate: its 12 triangles as 1 convex hulls"), "{hlog:?}");
+    // (two parts, one flat: a hull each, the flat one's flat)
+    let v = |x: f32, y: f32, z: f32| rapier3d::prelude::Vector::new(x, y, z);
+    let c = [v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(1.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 1.0), v(1.0, 1.0, 1.0), v(0.0, 1.0, 1.0)];
+    let mut two: Vec<[rapier3d::prelude::Vector; 3]> = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].iter().map(|t| t.map(|i| c[i])).collect();
+    two.push([v(3.0, 0.0, 0.0), v(4.0, 0.0, 0.0), v(4.0, 1.0, 0.0)]);
+    let (pieces, n, flat) = super::flow::hulls(&two, rapier3d::prelude::SharedShape::ball(1.0));
+    assert!(pieces.len() == 2 && n == 2 && flat == 0, "{n} {flat}");
     // (a path of its own, no scheme, the diagram not saved: as it is)
     let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));

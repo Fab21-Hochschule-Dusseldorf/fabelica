@@ -22,12 +22,25 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 2. Place a **Fixture** for each part the workpieces meet and set its parameters:
     - `File`, as a String written out, not an expression;
     - `Friction`: 0.3 for steel, 0.1 for a guide of smooth plastic. Workpieces take the lower of theirs and the Fixture's;
+    - `Collision`: `Mesh`, its triangles as they are, or `Hulls`, each part's convex hull ([Keep it fast enough](#keep-it-fast-enough-for-real-time));
     - `Color`, where the file has none of its own.
 3. Mount its `frame_a`:
     - a part that stands: to the World through a FixedTranslation, `r` where its file's origin is to be;
     - a part that moves: on the frame of what moves it, a star wheel on a RotaryTable's `frame_b`, a FixedTranslation between for its height.
 4. Show the look alone with a **FixedShape** (MultiBody 3D › Visualizers) on the World: `shapeType = "modelica://MyStation/Resources/station.stl"`.
 5. Open the 3D view (the cube in the toolbar): each file stands where its frame puts it, in its own colours or in its `Color`.
+
+## Keep it fast enough for real time
+
+A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run; split as below, 72 s. To drive a real PLC the run must keep ahead of real time.
+
+1. Split what the workpieces meet into two files, in the CAD program or a script:
+    - the parts that are **convex towards the workpieces**: a rail, a post, a plate, a block. Their slots and screws on the far side do not matter;
+    - the parts **hollow towards them**: a channel in one piece, a curve, a corner plate, a star wheel's pockets. A flat one can join the first file cut into convex pieces: its outline, at each height where it changes, split into convex polygons, each a prism of its own whose corners touch no other's. A star wheel of 9 500 triangles became 199 such prisms.
+2. Give the first file a Fixture with `Collision = Hulls`. Each of its parts, triangles joined at their corners, becomes its convex hull: one body to the physics, exact on its convex sides. The run's log says how many: `material flow: guides: its 68310 triangles as 163 convex hulls`.
+3. Give the second a Fixture with `Collision = Mesh`, the default, and as few triangles as the shape allows.
+4. Test the split before you trust it: no part's hull may reach into a workpiece's way, a disc of its radius about its path from the belt's top to its own top. Test every millimetre of height: a plate of 5 mm lies between two coarser ones.
+5. Time the run without a window, against its `StopTime`: `time fabelica --mo-run station.mo`.
 
 ## Check it in a run
 
@@ -43,6 +56,8 @@ Run with the 3D view open and follow a workpiece through the parts you added. Th
 | Workpieces tip as a moving part pushes them | the gap under the moving part: at least 2 mm above what the workpieces stand on, or their edges catch under it; how fast it moves; a guide that holds them high while the part pushes them low |
 | Workpieces catch on something that is not in their way at the real station | a body in the file that the CAD places a little off, a sensor's, a bracket's: move it into the look alone |
 | Workpieces slip out of a star wheel's pockets | the guides' `Friction`: too smooth and nothing holds them back as the wheel starts and stops |
+| The run is slower than real time | the triangles near the workpieces: the convex parts in a Fixture of `Collision = Hulls` ([Keep it fast enough](#keep-it-fast-enough-for-real-time)) |
+| Workpieces stop or tip at a Fixture of `Collision = Hulls` | a part hollow towards them, filled by its hull: into the file of `Collision = Mesh` |
 | The 3D view draws a pale box | the file cannot be read: its name, its folder, its format |
 | The run stops: *its File is to name an STL file* | `File` is empty or an expression: write the name out |
 
