@@ -1,0 +1,36 @@
+model BottleFilling "Bottles filled on a belt: a filler holds each while the model fills it, 250 ml, kind 2 half of it, then lets it go (Rapier beside the model)"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) "Gravity down along z: z up, as the Handling parts have it" annotation(Placement(transformation(origin = {-20, -110}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WorkpieceSource source(Workpiece = "Fabelica.Handling.Bottle", Period = 5, Share2 = 0.3) "A bottle every 5 s, 30 % of kind 2" annotation(Placement(transformation(origin = {-120, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.1, 0, 0.302}, animation = false) "On the belt, 100 mm from its start" annotation(Placement(transformation(origin = {-120, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Conveyor belt(Length = 2000, Width = 150, Height = 300, Speed = 150) "The belt: 2 m at 150 mm/s" annotation(Placement(transformation(origin = {-80, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBelt(r = {0, 0, 0}, animation = false) "The belt's start at the origin" annotation(Placement(transformation(origin = {-80, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Filler filler(Width = 200) "Holds each bottle while it is filled" annotation(Placement(transformation(origin = {-40, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toFiller(r = {0.7, 0, 0.3}, animation = false) "At 0.7 m, on the belt's top" annotation(Placement(transformation(origin = {-40, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.LightBarrier check(Width = 200) "Tells what each bottle holds" annotation(Placement(transformation(origin = {0, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toCheck(r = {1.4, 0, 0.33}, animation = false) "Across the belt at 1.4 m, 30 mm above it" annotation(Placement(transformation(origin = {0, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WorkpieceSink bin(Length = 300, Width = 300, Height = 200) "The bottles behind the belt's end" annotation(Placement(transformation(origin = {40, -20}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toBin(r = {2.15, 0, 0}, animation = false) "Behind the belt's end, on the floor" annotation(Placement(transformation(origin = {40, -60}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanConstant run(k = true) "The belt runs" annotation(Placement(transformation(origin = {-115, 5}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.RealExpression target(y = if filler.Kind == 2 then 125 else 250) "How much each gets, ml: kind 2 half" annotation(Placement(transformation(origin = {-150, 40}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.RealExpression fill(y = if filler.Holding and filler.Content < target.y then 50 else 0) "The filling valve: 50 ml/s while a bottle holds less than its target" annotation(Placement(transformation(origin = {-150, 75}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanExpression full(y = filler.Holding and filler.Content >= target.y - 0.5) "Full: let it go" annotation(Placement(transformation(origin = {-150, 110}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput Filled "Bottles in the bin" annotation(Placement(transformation(origin = {100, 40}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Interfaces.RealOutput Checked "What the bottle at the check holds, ml" annotation(Placement(transformation(origin = {100, 10}, extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(world.frame_b, toSource.frame_a);
+  connect(toSource.frame_b, source.frame_a);
+  connect(world.frame_b, toBelt.frame_a);
+  connect(toBelt.frame_b, belt.frame_a);
+  connect(world.frame_b, toFiller.frame_a);
+  connect(toFiller.frame_b, filler.frame_a);
+  connect(world.frame_b, toCheck.frame_a);
+  connect(toCheck.frame_b, check.frame_a);
+  connect(world.frame_b, toBin.frame_a);
+  connect(toBin.frame_b, bin.frame_a);
+  connect(run.y, belt.Run);
+  connect(fill.y, filler.Fill);
+  connect(full.y, filler.Release);
+  connect(bin.Count, Filled);
+  connect(check.Content, Checked);
+  annotation(experiment(StopTime = 60, Interval = 0.01));
+end BottleFilling;

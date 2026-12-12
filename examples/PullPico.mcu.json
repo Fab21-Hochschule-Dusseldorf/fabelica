@@ -1,0 +1,8 @@
+{
+  "board": "Pico 2",
+  "firmware": "MicroPython",
+  "program": "pull/main.py",
+  "network": "none",
+  "in": ["GP10", "GP11", "GP12", "GP13"],
+  "out": []
+}

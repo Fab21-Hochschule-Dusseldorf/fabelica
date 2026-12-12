@@ -1,0 +1,3219 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Process simulation for virtual commissioning: Modelica diagrams of plants (tanks, valves, pumps, drives, reactors, columns) run in real time and coupled to a PLC over OPC UA; linear analysis; and circuit simulation with ngspice.">
+      
+      
+      
+        <link rel="canonical" href="https://fab21-hochschule-dusseldorf.github.io/fabelica/examples/microcontrollers.html">
+      
+      
+        <link rel="prev" href="pea.html">
+      
+      
+        <link rel="next" href="../how-to/index.html">
+      
+      
+      <link rel="icon" href="../img/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.5.39">
+    
+    
+      
+        <title>Microcontrollers - fabelica</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.8c3ca2c6.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+        <script src="../assets/external/unpkg.com/iframe-worker/shim.js"></script>
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#microcontrollers" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="fabelica" class="md-header__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            fabelica
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Microcontrollers
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-orange"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="fabelica" class="md-nav__button md-logo" aria-label="fabelica" data-md-component="logo">
+      
+  <img src="../img/logo.svg" alt="logo">
+
+    </a>
+    fabelica
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../install.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Install
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Tutorials
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Tutorials
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-first.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first process simulation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/process-build.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a tank system
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/level-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a level control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/mpc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Control a level with a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/io-link.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    IO-Link devices on a simulated master
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first-circuit.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your first circuit
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/frequency-response.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Frequency response
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/sweeps.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sweeps and measurements
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/blocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Your own block
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    3D
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            3D
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/pendulum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build an inverted pendulum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Examples
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Examples
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="tanks-and-levels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Tanks and levels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="flow-and-pressure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Flow and pressure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-and-temperature.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat and temperature
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="heat-losses-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Heat losses and buildings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="steam-gas-and-refrigeration.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Steam, gas and refrigeration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="sequences-and-interlocks.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sequences and interlocks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Measurement chains
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mechanics.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Mechanics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="stations-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stations in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="pea.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Process equipment assemblies
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Microcontrollers
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="microcontrollers.html" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Microcontrollers
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#picoleddimmer" class="md-nav__link">
+    <span class="md-ellipsis">
+      Hello Pico: a LED, a knob, a button
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picohotwater" class="md-nav__link">
+    <span class="md-ellipsis">
+      Hot water: two-point control by relay and PT1000
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picolevelcontrol" class="md-nav__link">
+    <span class="md-ellipsis">
+      Level control: PWM pump and pressure sensor
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picoroomtemperature" class="md-nav__link">
+    <span class="md-ellipsis">
+      Room temperature: a servo on the radiator's valve
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picobounce" class="md-nav__link">
+    <span class="md-ellipsis">
+      A bouncing push button: edges, interrupts, debouncing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picopwmrc" class="md-nav__link">
+    <span class="md-ellipsis">
+      PWM into an RC low pass: ripple and frequency
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picosolenoid" class="md-nav__link">
+    <span class="md-ellipsis">
+      Solenoid valves on 24 V: the freewheeling diode
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picopull" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pull resistors: the pin's own, one on the board, one forgotten
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picoopendrain" class="md-nav__link">
+    <span class="md-ellipsis">
+      Two outputs on one line: open drain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picolatency" class="md-nav__link">
+    <span class="md-ellipsis">
+      Latency and jitter of a pin interrupt: a logic analyzer
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    How-to guides
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            How-to guides
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Process simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            Process simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/place-components.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Place components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/connect-and-media.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Connect parts and set the medium
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/parameters-and-inputs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Set parameters and inputs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/run-and-snapshots.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run, pace and take snapshots
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/operate-by-hand.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Operate a plant by hand
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over OPC UA
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/profinet.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Couple to a PLC over PROFINET
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/controllers.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a control loop
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/interlocks-and-sequences.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build interlocks and sequences
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/export-code.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export a controller as code
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Make a plant a process equipment assembly (MTP)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/recipe-on-a-plc.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a recipe against a PEA on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/model-predictive-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a model predictive controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/plc-in-the-loop.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Test an exported controller on a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run an APC beside a PLC
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/learn-a-controller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Train a learned controller
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/measurement-chains.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a measurement chain
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/heat-and-buildings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Model heat losses, walls, radiators and rooms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/fittings.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use check valves, pressure reducers and filters
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyze a loop linearly
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/estimate-parameters.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Estimate a diagram's parameters from measured data
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/mixtures-and-reactions.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Simulate mixtures and reactions
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/spice-in-modelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a circuit in a process diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/microcontroller.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Run a microcontroller in a diagram
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/modelica-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use Modelica libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/draw-an-icon.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw a diagram's icon
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/machines-in-3d.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a machine in 3D
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/material-flow.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build a material flow
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Circuit simulation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            Circuit simulation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/open-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Open schematics, symbols and netlists
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/model-libraries.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use model libraries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/symbols.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Draw and edit symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/analyses.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Choose an analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/plot-and-measure.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plot and measure
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/poles-and-zeros.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Find poles and zeros
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/laplace.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Use a transfer function as a source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Everywhere
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            Everywhere
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/windows.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Work with several windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/version-history.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keep a version history
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/recover-work.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Recover unsaved work
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/export.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Export diagrams, plots and results
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/ai-assistant.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Let an AI assistant use fabelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/diagram-files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Diagram files and annotations
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/modes-and-panels.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Modes, views and panels
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/opc-ua.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    OPC UA coupling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/linear-analysis.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linear analysis
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/keys-and-menus.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Keys and menus
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/analyses-and-directives.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Analyses and directives
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/plot-window.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The plot window
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/parts.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Parts and symbols
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/files.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Files and folders
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/command-line.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Command line and MCP
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Explanation
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Explanation
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/index.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-a-diagram-runs.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a diagram runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/library.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    The Fabelica library, an overview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/linearization.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Linearization
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/advanced-process-control.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Advanced process control
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/mtp.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MTP: a PEA, real or virtual
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/rumoca.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    rumoca, the Modelica engine
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/openmodelica.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Checked against OpenModelica
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/how-it-works.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How a circuit simulation runs
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/hierarchy.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Hierarchy
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/windows-and-engine.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    One ngspice, many windows
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../explanation/compatibility.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Compatibility
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Project
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            Project
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../documentation.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    How this documentation is made
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Rechtliches
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            Rechtliches
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/impressum.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Impressum
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../legal/datenschutz.html" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Datenschutz
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#picoleddimmer" class="md-nav__link">
+    <span class="md-ellipsis">
+      Hello Pico: a LED, a knob, a button
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picohotwater" class="md-nav__link">
+    <span class="md-ellipsis">
+      Hot water: two-point control by relay and PT1000
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picolevelcontrol" class="md-nav__link">
+    <span class="md-ellipsis">
+      Level control: PWM pump and pressure sensor
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picoroomtemperature" class="md-nav__link">
+    <span class="md-ellipsis">
+      Room temperature: a servo on the radiator's valve
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picobounce" class="md-nav__link">
+    <span class="md-ellipsis">
+      A bouncing push button: edges, interrupts, debouncing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picopwmrc" class="md-nav__link">
+    <span class="md-ellipsis">
+      PWM into an RC low pass: ripple and frequency
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picosolenoid" class="md-nav__link">
+    <span class="md-ellipsis">
+      Solenoid valves on 24 V: the freewheeling diode
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picopull" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pull resistors: the pin's own, one on the board, one forgotten
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picoopendrain" class="md-nav__link">
+    <span class="md-ellipsis">
+      Two outputs on one line: open drain
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#picolatency" class="md-nav__link">
+    <span class="md-ellipsis">
+      Latency and jitter of a pin interrupt: a logic analyzer
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+<h1 id="microcontrollers">Microcontrollers<a class="headerlink" href="#microcontrollers" title="Permanent link">&para;</a></h1>
+<p>A Raspberry Pi Pico 2 in the diagram, running MicroPython: each example's Pico is an <a href="../how-to/microcontroller.html">MCU block</a>, its program a <code>main.py</code> in a folder of its own beside the diagram, and its circuit parts of the Fabelica library's <a href="../reference/library.html#electronics">Electronics</a>: sensors in their circuits into the Pico's input pins, what its output pins drive. The first run downloads MicroPython (and Node.js, where the computer has none), once.</p>
+<p>Open one, and its program comes with it into fabelica's own examples folder (on a Mac <code>~/Library/Application Support/de.fabelica.app/examples</code>, on Windows <code>%APPDATA%\de.fabelica.app\examples</code>): edit it there in VS Code while the run goes on in <strong>Real time</strong>, save, and the Pico restarts with it (see <a href="../how-to/microcontroller.html#develop-in-vs-code">Develop in VS Code</a>). It is written there once: opened again, the example keeps your edits (delete the program's folder for the example's own). Saving the diagram elsewhere (<strong>Save As</strong>) takes neither the <code>.mcu.json</code> nor the program along: copy them beside it. What the program prints is in the <strong>Log</strong>.</p>
+<h2 id="picoleddimmer">Hello Pico: a LED, a knob, a button<a class="headerlink" href="#picoleddimmer" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoLedDimmer diagram: the potentiometer and the push button into the Pico's GP26 and GP14, the LED at its GP15" src="../img/examples/PicoLedDimmer.png" /></p>
+<p><strong>The plant.</strong> A potentiometer between 3V3 and GND, its wiper at GP26 (ADC0); a push button from GP14 to GND, the pin pulled up; a red LED with 220 Ω at GP15. The program reads the knob every 20 ms and sets the LED's PWM (1 kHz) to it; a press of the button switches the LED off and on.</p>
+<p><strong>What it shows.</strong> The Pico's pins as the circuit sees them: an ADC's reading, a digital input with its pull-up (pressed reads 0), a PWM output dimming a LED. The LED's mean current is the duty times what flows while the pin is high: 3.3 V less its forward voltage over 220 Ω and the pin's own 50 Ω.</p>
+<p><strong>Try it.</strong> In <strong>Real time</strong> move the slider of <code>Knob</code> and click <code>Button</code>: the LED follows, and the Log says <em>LED off</em>, <em>LED on</em>. Change <code>freq=1000</code> in <code>dimmer/main.py</code> to <code>freq=100</code> and save: a step of the model (1 ms) is now shorter than the PWM's period (10 ms), each step's mean 0 or 3.3 V, and <code>Brightness</code> blinks between 0 and 96 % at 100 Hz, its mean still 48 %. The model's Interval decides what a PWM looks like.</p>
+<p><strong>What you should see.</strong> The knob at 50 %: 1.65 V at GP15 (its mean over a step), 2.41 mA, a brightness of 48 %.</p>
+<p><a download="PicoLedDimmer.mo" href="PicoLedDimmer.mo">Download PicoLedDimmer.mo</a>, its <a download="DimmerPico.mcu.json" href="DimmerPico.mcu.json">DimmerPico.mcu.json</a> and its program <a download="main.py" href="dimmer/main.py">dimmer/main.py</a>: the program in a folder <code>dimmer</code> beside the other two.</p>
+<h2 id="picohotwater">Hot water: two-point control by relay and PT1000<a class="headerlink" href="#picohotwater" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoHotWater diagram: the tank with its heater and its heat loss, the PT1000 at the tank into GP26, the relay and the LED at GP16 and GP15" src="../img/examples/PicoHotWater.png" /></p>
+<p><strong>The plant.</strong> A tank of 10 l, 9 l of water at 20 °C in it, its heater of 2 kW switched by a relay module at GP16, its loss 5 W/K to its surroundings at 20 °C. A PT1000 in the tank, in a voltage divider (1 kΩ from 3V3 to GP26, the PT1000 from GP26 to GND), measures it; a LED at GP15 is lit while it heats. The program works the temperature out of the divider's voltage by IEC 60751 and switches the heater on below 59 °C and off above 61 °C, every 100 ms; a voltage no PT1000 gives (shorted, open) switches the heater off.</p>
+<p><strong>What it shows.</strong> A sensor's circuit and its resolution: the PT1000's 2.6 mV/K are 0.3 K a step of the Pico's 12-bit ADC, as the temperatures in the Log step. A two-point control through a relay, and the program's part in it: the conversion and the switching are a few lines of MicroPython.</p>
+<p><strong>Try it.</strong> Change <code>SETPOINT</code> in <code>hotwater/main.py</code> to 50 and save while it runs: the Pico restarts and the tank cools to its new band. Set the PT1000's <code>RRef</code> to 10 kΩ, and <code>R_REF</code> in the program to 10000 too: the voltage per kelvin falls to about 2/5, the resolution 2.5 times coarser. Set only one of them, and the program works out a wrong temperature: with only <code>RRef</code> changed it reads far below 0 °C and heats on.</p>
+<p><strong>What you should see.</strong> The tank reaches 59 °C after 770 s; from then on it swings between 59.0 and 61.1 °C, the heater switched 6 times in the half hour.</p>
+<p><a download="PicoHotWater.mo" href="PicoHotWater.mo">Download PicoHotWater.mo</a>, its <a download="HotWaterPico.mcu.json" href="HotWaterPico.mcu.json">HotWaterPico.mcu.json</a> and its program <a download="main.py" href="hotwater/main.py">hotwater/main.py</a>: the program in a folder <code>hotwater</code> beside the other two.</p>
+<h2 id="picolevelcontrol">Level control: PWM pump and pressure sensor<a class="headerlink" href="#picolevelcontrol" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoLevelControl diagram: the pump from the feed into the tank, the outlet valve to the sink; the pressure sensor at the tank's bottom and the knob into GP26 and GP27, the MOSFET stage at GP16 driving the pump" src="../img/examples/PicoLevelControl.png" /></p>
+<p><strong>The plant.</strong> A tank of 50 l, 1 m high, fed at its top by a pump, drained at its bottom through an outlet valve (Kvs 2, half open: the disturbance). A pressure sensor at its bottom, ratiometric over 0 to 0.1 bar, measures the level at GP26; a potentiometer at GP27 sets the set point, 0 to 1 m; the pump runs on a MOSFET stage driven by PWM at GP16. The program is a PI controller (300 % a metre, 60 s), every 50 ms, without wind-up at its limits.</p>
+<p><strong>What it shows.</strong> A process control loop on a microcontroller: the level from a pressure (0.098 bar a metre of water), the pump's speed from a PWM's duty, a PI controller in a dozen lines.</p>
+<p><strong>Try it.</strong> In <strong>Real time</strong> move <code>V_Y</code>, the outlet's position, and <code>SP</code>, the set point; watch <code>Level</code>. Tune <code>KP</code> and <code>TI</code> in <code>level/main.py</code>: the controller here overshoots by about 10 %.</p>
+<p><strong>What you should see.</strong> From 0.2 m the level reaches its set point of 0.5 m after 60 s, overshoots to 0.553 m at 110 s and is back at 0.50 m by 300 s; the pump then runs at some 12 %, as much as the outlet takes.</p>
+<p><a download="PicoLevelControl.mo" href="PicoLevelControl.mo">Download PicoLevelControl.mo</a>, its <a download="LevelPico.mcu.json" href="LevelPico.mcu.json">LevelPico.mcu.json</a> and its program <a download="main.py" href="level/main.py">level/main.py</a>: the program in a folder <code>level</code> beside the other two.</p>
+<h2 id="picoroomtemperature">Room temperature: a servo on the radiator's valve<a class="headerlink" href="#picoroomtemperature" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoRoomTemperature diagram: the hot water through the radiator's valve and the radiator, the room; the NTC, the knob and the outside temperature's 4-20 mA loop into GP26, GP27 and GP28, the servo at GP16 turning the valve" src="../img/examples/PicoRoomTemperature.png" /></p>
+<p><strong>The plant.</strong> A room of 200 kJ/K, 50 W/K to the outside at 5 °C, heated by a radiator (2 kW at 75/65/20 °C) on hot water of 60 °C. A hobby servo at GP16 turns the radiator's valve; a 10 kΩ NTC in a divider at GP26 measures the room (in air: a minute's lag); a potentiometer at GP27 sets the set point, 15 to 25 °C. The outside temperature comes from a 4-20 mA transmitter (−20 to 40 °C) across a 150 Ω shunt at GP28. The program is a PI controller (25 % a kelvin, 600 s) with the outside temperature fed forward, every second.</p>
+<p><strong>What it shows.</strong> A servo's PWM (1 to 2 ms in 20 ms) as a drive, an NTC's steep curve worked out by the Beta formula, an industrial 4-20 mA signal read by a microcontroller, and a feedforward of a disturbance.</p>
+<p><strong>Try it.</strong> In <strong>Real time</strong> at a pace of 50 or so, step <code>TOutside</code> to −10 °C: the feedforward opens the valve before the room has cooled. Set <code>KFF</code> to 0 in <code>room/main.py</code> and save: the room now sags first. The servo takes each pulse's width, not the PWM's period: give <code>room/main.py</code> a PWM of 100 Hz with its pulse in nanoseconds (<code>freq=100</code>, <code>servo.duty_ns(int(pulse * 1e9))</code>), and the room runs as before.</p>
+<p><strong>What you should see.</strong> From 15 °C the room reaches 20 °C after 41 minutes, overshoots to 21.0 °C at one hour, swings back to 19.4 °C and is at 20.2 °C after two hours, still settling, the valve half open.</p>
+<p><a download="PicoRoomTemperature.mo" href="PicoRoomTemperature.mo">Download PicoRoomTemperature.mo</a>, its <a download="RoomPico.mcu.json" href="RoomPico.mcu.json">RoomPico.mcu.json</a> and its program <a download="main.py" href="room/main.py">room/main.py</a>: the program in a folder <code>room</code> beside the other two.</p>
+<h2 id="picobounce">A bouncing push button: edges, interrupts, debouncing<a class="headerlink" href="#picobounce" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoBounce diagram: the bouncing push button from GP14 to ground, the pin's pull-up as an electrical part, the LED at GP15" src="../img/examples/PicoBounce.png" /></p>
+<p><strong>The plant.</strong> A push button from GP14 to GND, its contact bouncing: after each press and each release it opens and closes again three times within 2 ms, ever faster. It is an electrical part (<code>Fabelica.Electronics.BouncingSwitch</code>), and so is the pin (<code>GPIOInput</code>) with its pull-up as the program sets it. <code>press</code> presses the button from 0.2 to 0.5 s and from 0.8 to 1.1 s. A red LED with 220 Ω at GP15.</p>
+<p><strong>What it shows.</strong> What a mechanical contact does to a digital input:
+- An interrupt on the falling edge (<code>Pin.IRQ_FALLING</code>) sees each bounce. It toggles the LED at each edge, so the LED, meant to toggle once a press, ends where it was.
+- A release bounces too, and its bounces are falling edges as well.
+- The loop debounces: a press counts once the pin has held low for 20 ms.</p>
+<p>The model steps every 5 µs (Simulate), short against the bounces, so the pin's voltage <code>GP14</code> in the plot shows each one (<a href="../how-to/microcontroller.html#edges-in-microseconds">Run a microcontroller in a diagram</a>).</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong>, plot <code>GP14</code> and zoom in on 0.2 s: the four falling edges of a press. Set the button's <code>Bounces</code> to 0: a clean contact, one edge a press, and the LED toggles as it was meant to: on after the first press, off after the second.</p>
+<p><strong>What you should see.</strong> The Log says <em>press 1 - edges the interrupt saw: 4 - LED off</em>, then <em>press 2 - edges the interrupt saw: 11 - LED on</em>: four edges for each press, three for the release between them, and the LED wherever the count of edges leaves it.</p>
+<p><a download="PicoBounce.mo" href="PicoBounce.mo">Download PicoBounce.mo</a>, its <a download="BouncePico.mcu.json" href="BouncePico.mcu.json">BouncePico.mcu.json</a> and its program <a download="main.py" href="bounce/main.py">bounce/main.py</a>: the program in a folder <code>bounce</code> beside the other two.</p>
+<h2 id="picopwmrc">PWM into an RC low pass: ripple and frequency<a class="headerlink" href="#picopwmrc" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoPwmRc diagram: GP15 as an electrical source into 1 kOhm and 1 uF to ground, the capacitor's voltage back into GP26" src="../img/examples/PicoPwmRc.png" /></p>
+<p><strong>The plant.</strong> GP15 as its circuit sees it (<code>Fabelica.Electronics.GPIOOutput</code>): the pin's push-pull stage behind its output resistance of 50 Ω. It drives 1 kΩ and 1 µF to ground, a time constant of 1.05 ms. The capacitor's voltage goes back to GP26 (ADC0) through <code>GPIOInput</code> without a pull resistor.</p>
+<p><strong>What it shows.</strong> What a low pass makes of a PWM:
+- The capacitor's voltage <code>VC</code> has the PWM's mean, the duty times 3.3 V, and a ripple around it.
+- The ripple shrinks as the frequency rises against the time constant: a tenth at ten times the frequency.
+- The program measures it itself, the least and the greatest of 300 ADC readings.</p>
+<p>The model steps every microsecond (Simulate), so <code>V15</code> in the plot is the PWM, each edge of it (<a href="../how-to/microcontroller.html#edges-in-microseconds">Edges in microseconds</a>).</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong> and plot <code>V15</code> and <code>VC</code>, zoomed in on 0.2 s and on 0.5 s. Set the capacitor's <code>C</code> to 10 µF: a tenth of the ripple again, and a slower start. Change the duty in <code>pwm/main.py</code> to 16384 (25 %): the mean falls to 0.83 V.</p>
+<p><strong>What you should see.</strong> The Log says <em>PWM 1000 Hz: the RC's voltage 1.27 to 2.03 V</em>, then <em>PWM 10000 Hz: the RC's voltage 1.61 to 1.69 V</em>. That is 0.76 V of ripple at 1 kHz and 0.08 V at 10 kHz, as 3.3 V × tanh(T/4τ) says for a 50 % PWM of period T.</p>
+<p><a download="PicoPwmRc.mo" href="PicoPwmRc.mo">Download PicoPwmRc.mo</a>, its <a download="PwmPico.mcu.json" href="PwmPico.mcu.json">PwmPico.mcu.json</a> and its program <a download="main.py" href="pwm/main.py">pwm/main.py</a>: the program in a folder <code>pwm</code> beside the other two.</p>
+<h2 id="picosolenoid">Solenoid valves on 24 V: the freewheeling diode<a class="headerlink" href="#picosolenoid" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoSolenoid diagram: GP16 and GP17 through two 24-V outputs to two valves, a diode across valve 2's coil; the valves' end positions through PNP sensors and 24-V inputs back to GP2 and GP3" src="../img/examples/PicoSolenoid.png" /></p>
+<p><strong>The plant.</strong> Two solenoid valves on 24 V, as at a PLC:
+- <strong>The outputs.</strong> GP16 and GP17 each drive a high-side switch, a 24-V output (<code>Fabelica.Electronics.HighSideSwitch</code>). An output connects its valve's coil to L+ while its pin is high.
+- <strong>The coils.</strong> 100 Ω and 0.2 H each (<code>Solenoid</code>): 0.24 A on, a time constant L/R of 2 ms. A valve opens from 0.15 A and closes below 0.05 A.
+- <strong>The difference.</strong> Valve 1's coil has nothing across it. Valve 2's has a freewheeling diode.
+- <strong>The end positions.</strong> Each valve's end position goes to a PNP sensor (<code>Sensor3Wire</code>) and through a 24-V input of type 3 (<code>Input24V</code>, on from 11 V, off at 5 V) back to GP2 and GP3.</p>
+<p><strong>What it shows.</strong> Switched off, a coil's current goes on and has to find a way:
+- <strong>Without a diode</strong> it drives the output's voltage below 0 V until the output's clamp conducts, at L+ minus 48 V: −24 V. Against those 24 V the current dies fast.
+- <strong>With the diode</strong> the current flows round through it, the output at −0.5 V. It dies only with the coil's own L/R.</p>
+<p>So the diode protects the output, and the valve closes later.</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong> and plot <code>out1.Out.v</code> and <code>out2.Out.v</code>, then <code>valve1.I</code> and <code>valve2.I</code>, zoomed in on the instant they are switched off. Set out1's <code>VClamp</code> to 30: the clamp at −6 V, and valve 1 closes after 2.0 ms. Turn the diode round: switched on, the output drives 110 A through it, and valve 2 never opens.</p>
+<p><strong>What you should see.</strong> The Log says <em>on: valve 1 open, valve 2 open</em>, then <em>off: valve 1 closed after 1.0 ms (the output's clamp), valve 2 closed after 3.1 ms (freewheeling diode)</em>. That is as the coil's current says: from 0.24 A down to 0.05 A with τ = 2 ms, driven down by 24 V or by 0.5 V.</p>
+<p><a download="PicoSolenoid.mo" href="PicoSolenoid.mo">Download PicoSolenoid.mo</a>, its <a download="ValvePico.mcu.json" href="ValvePico.mcu.json">ValvePico.mcu.json</a> and its program <a download="main.py" href="valves/main.py">valves/main.py</a>: the program in a folder <code>valves</code> beside the other two.</p>
+<h2 id="picopull">Pull resistors: the pin's own, one on the board, one forgotten<a class="headerlink" href="#picopull" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoPull diagram: four push buttons at GP10 to GP13, three of them to ground, one to 3.3 V, and a 10 kOhm resistor from GP13 to 3.3 V" src="../img/examples/PicoPull.png" /></p>
+<p><strong>The plant.</strong> Four push buttons on a Pico 2, all pressed together from 0.4 to 0.6 s, again at 1.4 s and at 2.4 s:
+- <strong>GP10</strong> to ground, with the pin's own pull-up (<code>Pin.PULL_UP</code>): released 1, pressed 0.
+- <strong>GP11</strong> the same, but the program forgot <code>Pin.PULL_UP</code>. Released, the pin floats.
+- <strong>GP12</strong> to 3.3 V, with the pin's own pull-down (<code>Pin.PULL_DOWN</code>): released 0, pressed 1.
+- <strong>GP13</strong> to ground, with a 10 kΩ pull-up on the board and none in the program.</p>
+<p>Each button is an electrical part (<code>BouncingSwitch</code> without bounces) in front of its pin (<code>GPIOPin</code>). An interrupt on each pin counts its presses.</p>
+<p><strong>What it shows.</strong> The parts at the pins take the pull resistor the program sets, as the chip's own resistors do. No wire is needed for it, and their <code>Pull</code> or <code>PullUp</code> does not count there.
+- A floating pin picks up the mains through about 1 pF and reads it. GP11 goes up and down 50 times a second, and its interrupt counts 40 presses a second that nobody made: all of them but while the button holds the pin at 0 V.
+- A pull-up on the board does what the pin's own does.
+- A button to 3.3 V needs a pull-down, and reads 1 while pressed.</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong> and plot <code>gp11.Pin</code>: between the presses the mains, clipped by the pin's clamp diodes at −0.3 V and 3.6 V. In <code>pull/main.py</code>, give GP11 its <code>Pin.PULL_UP</code>: it counts one press a second like the others. Set gp11's <code>CHum</code> to 0: the floating pin stays at 0 V, as if its button were pressed all the time.</p>
+<p>Then select the Pico and set its <strong>Stepping</strong> to <em>A2</em>, the chip of the first Pico 2s, with the erratum E9 (<a href="../how-to/microcontroller.html#pull-resistors">Pull resistors</a>). GP12 counts its first press and no more: released, the pin stays at 2.16 V against its pull-down (<code>gp12.Pin</code>, <code>gp12.Held</code>). GP11 stays at 2.2 V too, and counts only the presses: the leak hides the forgotten pull-up. Put 8.2 kΩ from GP12 to ground: it counts again.</p>
+<p><strong>What you should see.</strong> The Log says <em>GP10 1, GP11 40, GP12 1, GP13 1 presses counted</em>, then <em>GP10 2, GP11 80, GP12 2, GP13 2 presses counted</em>. With the stepping A2: <em>GP10 2, GP11 2, GP12 1, GP13 2 presses counted</em> at the second line.</p>
+<p><a download="PicoPull.mo" href="PicoPull.mo">Download PicoPull.mo</a>, its <a download="PullPico.mcu.json" href="PullPico.mcu.json">PullPico.mcu.json</a> and its program <a download="main.py" href="pull/main.py">pull/main.py</a>: the program in a folder <code>pull</code> beside the other two.</p>
+<h2 id="picoopendrain">Two outputs on one line: open drain<a class="headerlink" href="#picoopendrain" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoOpenDrain diagram: GP14 and GP15 as electrical pins on one line, a 4.7 kOhm pull-up from the line to 3.3 V" src="../img/examples/PicoOpenDrain.png" /></p>
+<p><strong>The plant.</strong> GP14 and GP15 of a Pico 2, each an open drain (<code>Pin.OPEN_DRAIN</code>), on one line with a 4.7 kΩ pull-up to 3.3 V. Each pin is an electrical part (<code>GPIOPin</code>) that takes its pad from the program: an open drain's 0 drives the line low behind the pin's output resistance, its 1 does not drive it at all.</p>
+<p><strong>What it shows.</strong> Either pin pulls the line to ground, neither drives it high; the pull-up does. So the line is 1 only while both let go: a wired AND. Each line of I2C works so, and so does a shared interrupt or reset line: no pin can fight another.</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong> and plot <code>Line</code>, <code>gp14.I</code> and <code>gp15.I</code>. A pin that pulls the line low takes the pull-up's 0.7 mA; with both, each takes half. Make GP14 a push-pull output in <code>opendrain/main.py</code> (<code>Pin.OUT</code>): its 1 now drives the line high, and while GP15 pulls it low the two pins fight, 33 mA through their output resistances.</p>
+<p><strong>What you should see.</strong> The Log says <em>the line reads 1</em> while both pins are 1, and <em>the line reads 0</em> as soon as either is 0. The line is at 0.035 V with one pin low, 0.017 V with both.</p>
+<p><a download="PicoOpenDrain.mo" href="PicoOpenDrain.mo">Download PicoOpenDrain.mo</a>, its <a download="OpenDrainPico.mcu.json" href="OpenDrainPico.mcu.json">OpenDrainPico.mcu.json</a> and its program <a download="main.py" href="opendrain/main.py">opendrain/main.py</a>: the program in a folder <code>opendrain</code> beside the other two.</p>
+<h2 id="picolatency">Latency and jitter of a pin interrupt: a logic analyzer<a class="headerlink" href="#picolatency" title="Permanent link">&para;</a></h2>
+<p><img alt="The PicoLatency diagram: a pulse generator into GP13 and GP14 of a Pico 2, GP15 and GP16 out to the diagram's boundary" src="../img/examples/PicoLatency.png" /></p>
+<p><strong>The plant.</strong> A pulse every 2 ms, 3.3 V for 1 ms, at GP13 and GP14 of a Pico 2. A pin has one interrupt routine, so the signal comes in twice:
+- A <strong>hard</strong> routine on GP14 makes GP15 follow it.
+- A <strong>soft</strong> routine on GP13 makes GP16 follow it.
+- Meanwhile the program's main loop makes garbage for the collector.</p>
+<p>The model steps every microsecond, and the block records its pins as a logic analyzer does: <code>"vcd": true</code> in <code>LatencyPico.mcu.json</code>, <strong>Logic analyzer</strong> in its Properties.</p>
+<p><strong>What it shows.</strong> How long a program takes to answer an edge, and how much that varies:
+- <strong>The hard routine</strong> runs at once, between two instructions: GP15 follows some 15 µs after the signal, always about the same.
+- <strong>The soft routine</strong> waits until MicroPython is between two steps of its program, and for a collection of its garbage: GP16 follows 33 to 61 µs after the signal. That spread is the jitter.</p>
+<p><strong>Try it.</strong> Run it in <strong>Simulate</strong> and plot <code>GP14</code>, <code>Hard</code> and <code>Soft</code>, zoomed in on an edge at 0.05 s. Then open <code>pico.vcd</code> beside the diagram in PulseView (<em>File › Import Value Change Dump</em>) and measure with its cursors from each edge of GP14 to the edge of GP15 and of GP16. Take the garbage out of the main loop (<code>time.sleep_ms(1)</code> in its place): the soft routine's jitter shrinks.</p>
+<p><strong>What you should see.</strong> The Log says <em>following the signal</em>. In the record, GP15 follows each edge after 14.6 to 16.1 µs and GP16 after 33 to 61 µs, 40 µs in the middle. A Pico 2 is a little slower and varies more: its hard routine took 21 to 48 µs, measured on a board with the debugger's firmware (18 to 19 µs in the emulator with the same). The board's flash cache and its USB interrupts add jitter the emulator has not (<a href="../how-to/microcontroller.html#a-logic-analyzer-latency-and-jitter">A logic analyzer</a>).</p>
+<p><a download="PicoLatency.mo" href="PicoLatency.mo">Download PicoLatency.mo</a>, its <a download="LatencyPico.mcu.json" href="LatencyPico.mcu.json">LatencyPico.mcu.json</a> and its program <a download="main.py" href="latency/main.py">latency/main.py</a>: the program in a folder <code>latency</code> beside the other two.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.sections", "navigation.top", "search.suggest", "content.code.copy"], "search": "../assets/javascripts/workers/search.6ce7567c.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.525ec568.min.js"></script>
+      
+    
+  </body>
+</html>
