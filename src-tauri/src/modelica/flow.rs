@@ -37,6 +37,8 @@ pub(super) enum FlowKind {
     Rfid,
     /// a Gripper: takes the workpiece between its jaws, carries it, sets it on another (joins it)
     Gripper,
+    /// a Fixture: a body of an STL file's shape (a CAD part), on its frame_a
+    Fixture,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -46,6 +48,36 @@ pub(super) struct FlowPart {
     pub(super) kind: FlowKind,
     /// a source's class of workpieces (`Workpiece = "Fabelica.Handling.Bottle"`), or why not
     pub(super) workpiece: Option<Result<WorkpieceClass, String>>,
+    /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not
+    pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
+}
+
+/// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
+pub(super) fn stl_triangles(bytes: &[u8]) -> Result<Vec<[Vector; 3]>, String> {
+    let ascii = bytes.starts_with(b"solid") && std::str::from_utf8(&bytes[..bytes.len().min(1024)]).is_ok_and(|t| t.contains("facet") || bytes.len() < 1024);
+    let tris: Vec<[Vector; 3]> = if ascii {
+        let text = String::from_utf8_lossy(bytes);
+        let v: Vec<Vector> = text.lines().filter_map(|l| l.trim().strip_prefix("vertex ")).map(|l| {
+            let n: Vec<f32> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            Vector::new(n.first().copied().unwrap_or(0.0), n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(0.0))
+        }).collect();
+        v.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+    } else {
+        let n = bytes.get(80..84).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or("not an STL file: shorter than its header")?;
+        if bytes.len() < 84 + 50 * n {
+            return Err(format!("not an STL file: {n} triangles said, {} bytes", bytes.len()));
+        }
+        let f = |at: usize| f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        (0..n).map(|k| {
+            let at = 84 + 50 * k + 12;
+            let v = |i: usize| Vector::new(f(at + 12 * i), f(at + 12 * i + 4), f(at + 12 * i + 8));
+            [v(0), v(1), v(2)]
+        }).collect()
+    };
+    if tris.is_empty() {
+        return Err("no triangles in it".into());
+    }
+    Ok(tris)
 }
 
 /// A class of workpieces a source lets go: its shape to the physics (0 a box, 1 a cylinder
@@ -66,7 +98,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 16] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 17] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -83,6 +115,7 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 16] = [
     ("Fabelica.Handling.Camera", FlowKind::Camera),
     ("Fabelica.Handling.Rfid", FlowKind::Rfid),
     ("Fabelica.Handling.Gripper", FlowKind::Gripper),
+    ("Fabelica.Handling.Fixture", FlowKind::Fixture),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -101,7 +134,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
-        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper => vec![],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
 }
 
@@ -621,6 +654,23 @@ impl FlowSide {
                     let (half, mid) = (Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0, f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0));
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(half.x.max(1e-4), half.y.max(1e-4), half.z.max(1e-4)).translation(mid).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
                     side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                }
+                FlowKind::Fixture => {
+                    // (its mesh as a triangle mesh, oriented, its edges' contacts smoothed; one that will not
+                    // build so (its topology): as it is)
+                    let tris = match &p.mesh {
+                        Some(Ok(t)) => t,
+                        Some(Err(e)) => return Err(format!("{inst}: its File, {e}")),
+                        None => return Err(format!("{inst}: its File is to name an STL file (modelica://Package/…, file:///…)")),
+                    };
+                    let vertices: Vec<Vector> = tris.iter().flatten().copied().collect();
+                    // (its faces outward, as a one-sided mesh takes them, its contacts on their front only (a
+                    // thin plate's top and bottom both reach a workpiece): a mesh of negative volume turned)
+                    let volume: f32 = tris.iter().map(|t| t[0].dot(t[1].cross(t[2]))).sum();
+                    let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
+                    let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
+                    let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
+                    side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], 0.3, false)?;
                 }
                 FlowKind::Gripper => {
                     // (its open jaws' half span, and a little: what it takes across)

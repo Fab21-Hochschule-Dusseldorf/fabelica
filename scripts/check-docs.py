@@ -24,8 +24,8 @@ FETCHED = re.compile(r"<(?:link|script|img|iframe|source|video|audio|embed|objec
 OWN = (re.search(r"^site_url:\s*(\S+)", (ROOT / "mkdocs.yml").read_text(), re.M) or [None, "\0"])[1]
 STYLE = re.compile(r"(?:url\(\s*[\"']?|@import\s+[\"'])((?:https?:)?//[^\"')]+)", re.I)
 # served with the site from outside docs/ (scripts/docs_hooks.py): docs/examples/<name>.mo, .apc, .csv,
-# .asc, .scad, .mcu.json, and an MCU block's program in its folder, <folder>/main.py
-SERVED = {DOCS / "examples" / p.name: p for x in ("*.mo", "*.apc", "*.csv", "*.asc", "*.scad", "*.mcu.json") for p in (ROOT / "examples").glob(x)}
+# .asc, .scad, .stl, .mcu.json, and an MCU block's program in its folder, <folder>/main.py
+SERVED = {DOCS / "examples" / p.name: p for x in ("*.mo", "*.apc", "*.csv", "*.asc", "*.scad", "*.stl", "*.mcu.json") for p in (ROOT / "examples").glob(x)}
 SERVED |= {DOCS / "examples" / p.parent.name / p.name: p for p in (ROOT / "examples").glob("*/main.py")}
 
 

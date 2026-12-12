@@ -140,6 +140,10 @@ assert.deepEqual(["tip.vis", "tube.shape1", "tube.shape2", "plain.vis", "coil.li
   [["cone", 0.25], ["pipe", 0.8], ["sphere", 0], ["box", 0], ["spring", 8], ["cone", 0], ["cylinder", 0], ["spring", 5]]);
 assert.deepEqual(mslKind("cad.vis", part), { kind: "file", extra: 0, file: "modelica://MyLib/Resources/piston.stl" });
 assert.deepEqual(mslKind("old.vis", () => ({ cls: `${MB}Visualizers.FixedShape`, mods: 'shapeType = "1"' })), { kind: "cylinder", extra: 0, unknown: "1" }, "a shapeType not drawn: a cylinder stands in, said");
+// a material flow's Fixture: its File its look, as it is; none written as a String: a box stands in, said
+assert.deepEqual(mslKind("wheel.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: 'File = "modelica://B1/Resources/wheel.stl"' })), { kind: "file", extra: 0, file: "modelica://B1/Resources/wheel.stl" });
+assert.deepEqual(mslKind("wheel.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: "File = name" })), { kind: "box", extra: 0, unknown: "name" });
+assert.deepEqual(mslKind("chute.look.vis", () => ({ cls: "Fabelica.Handling.Fixture", mods: 'File = "chute.stl"' })), { kind: "file", extra: 0, file: "chute.stl" }, "a file beside the diagram");
 // a file sized by its length, width and height where extra = 1 (MSL's); a number set by an expression not read; an array's element's part;
 // a BodyCylinder's pipe, its hole innerDiameter of its diameter; a Spring's mass a sphere
 const more: Record<string, { cls: string; mods: string }> = {

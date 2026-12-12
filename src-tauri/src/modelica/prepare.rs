@@ -613,7 +613,7 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
 /// one's `Flow…` variable bound to the run's input `flow__<inst>__<x>` by a modifier, as
 /// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
 // ponytail: top-level parts only, as SPICE and MCU blocks
-fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<FlowPart> {
+fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<FlowPart> {
     let parts: Vec<FlowPart> = kept.iter().filter_map(|it| {
         let Item::Sym { sym, attrs, .. } = it else { return None };
         let q = lib.resolve(scope, sym)?;
@@ -627,7 +627,15 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool) -> Vec<Fl
         // (none there: its class's own, a source of the folder's that extends WorkpieceSource(Workpiece = "…"))
         .or_else(|| (kind == FlowKind::Source).then(|| lib.symbol_in(scope, sym)).flatten().and_then(|d| d.params.iter().find(|p| p.0 == "Workpiece").map(|p| p.1.trim().trim_matches('"').to_string())));
         let workpiece = named.filter(|w| kind == FlowKind::Source && !w.is_empty()).map(|w| workpiece_class(lib, scope, &w));
-        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece })
+        // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m)
+        let mesh = (kind == FlowKind::Fixture).then(|| {
+            let file = attrs.get("Modifiers").and_then(|m| super::syntax::top_level(m).into_iter().find_map(|(a, b)| {
+                let (n, v) = m[a..b].split_once('=')?;
+                (n.split_whitespace().last() == Some("File")).then(|| v.trim().trim_matches('"').to_string())
+            })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == "File").map(|p| p.1.trim().trim_matches('"').to_string()))).filter(|f| !f.is_empty());
+            file.map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))
+        }).flatten();
+        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh })
     }).collect();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];
@@ -695,7 +703,7 @@ pub(super) fn prepare_with(items: &[Item], dir: Option<&std::path::Path>, libs: 
     super::recipe::give_values(&mut kept, &all, &scope0)?;
     // (the pull resistor an MCU block's program sets on an input pin, to the part at that pin)
     chip_pulls(&mut kept, items, dir, &all, &scope0);
-    let flows = flow_parts(&mut kept, &all, &scope0, force);
+    let flows = flow_parts(&mut kept, &all, &scope0, force, dir, libs);
     let (forced_classes, value_decls, value_forces) = match lib {
         Some(lib) => forceable_values(&mut kept, items, lib, &scope0),
         None => (String::new(), vec![], vec![]),

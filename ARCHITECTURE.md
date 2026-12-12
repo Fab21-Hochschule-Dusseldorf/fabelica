@@ -703,6 +703,11 @@ Stage 1 (this branch):
   gripper's frame; Close falling lets it go, and `join` sets it straight on a workpiece whose top
   it is on (a fixed impulse joint, contacts off; `joined` by the lower one's id). Sensors see an
   assembly as its root (`root`), a sink takes it whole. Class `Cap`; example CappingTurntable.
+- B1 stage 4a (#34, done): a `Fixture` of one's own shape: its `File` (an STL, binary or ASCII;
+  beside the diagram, modelica://, file:///) read in prepare.rs (`class_file::shape_file`), a
+  one-sided triangle mesh (`ORIENTED | FIX_INTERNAL_EDGES`: a two-sided thin plate let a cube sink
+  to its middle; a mesh of negative volume turned) on a mover on its frame_a; its look a
+  FixedShape of the same file, which View3D takes by the part's `File`. SortingLine's chute.
 - Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
   a plant's model into the line.
 

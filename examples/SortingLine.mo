@@ -12,6 +12,8 @@ model SortingLine "A line with a station and a pusher: workpieces of two kinds a
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toPusher(r = {1.4, 0.37, 0.375}, n = {0, 0, 1}, angle = -90, animation = false) "Beside the belt at 1.4 m, its axis across it (-y): its plate 10 mm off the belt's edge" annotation(Placement(transformation(origin = {20, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSink sideBin(Length = 300, Width = 300, Height = 200) "Kind 2: the bin beside the belt" annotation(Placement(transformation(origin = {60, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSideBin(r = {1.45, -0.22, 0}, animation = false) "Beside the belt, under its edge" annotation(Placement(transformation(origin = {60, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Fixture chute(File = "chute.stl") "A chute of its own shape, chute.stl beside the diagram: the pushed cubes slide down it into the side bin" annotation(Placement(transformation(origin = {140, -95}, extent = {{-12, -12}, {12, 12}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toChute(r = {1.3, -0.08, 0.29}, animation = false) "Its top edge beside the belt, 10 mm below its top" annotation(Placement(transformation(origin = {140, -135}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSink endBin(Length = 300, Width = 300, Height = 200) "Kind 1: the bin behind the belt's end" annotation(Placement(transformation(origin = {100, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toEndBin(r = {2.15, 0, 0}, animation = false) "Behind the belt's end, on the floor" annotation(Placement(transformation(origin = {100, -60}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Sources.BooleanConstant run(k = true) "The belt runs" annotation(Placement(transformation(origin = {-100, 40}, extent = {{-10, -10}, {10, 10}})));
@@ -35,6 +37,8 @@ equation
   connect(toPusher.frame_b, pusher.frame_a);
   connect(world.frame_b, toSideBin.frame_a);
   connect(toSideBin.frame_b, sideBin.frame_a);
+  connect(world.frame_b, toChute.frame_a);
+  connect(toChute.frame_b, chute.frame_a);
   connect(world.frame_b, toEndBin.frame_a);
   connect(toEndBin.frame_b, endBin.frame_a);
   connect(run.y, belt.Run);

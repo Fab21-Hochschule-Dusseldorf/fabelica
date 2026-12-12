@@ -18,6 +18,7 @@ All in the library's **Fabelica › Handling**:
 | RotaryTable | its plate carries what stands on it, where the model turns it | InPosition, Angle |
 | StarWheel | a disc with pockets round its rim: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round | |
 | Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
+| Fixture | a shape of one's own, an STL file (`File`): its look and what the workpieces meet, as it is (a chute, a CAD star wheel with its pockets, a dead plate); fixed or on a moving frame | |
 | Proximity | a diffuse sensor along its x up to Range: optical, ultrasonic and capacitive see anything solid, inductive metal workpieces only (`Principle`) | Present, Distance |
 | Camera | checks the workpiece in its field, a box over the place | Present, Kind, Content, Closed |
 | Gripper | a rising edge of Close takes the workpiece between its fingers, which goes where the gripper goes; Close falling lets it go; let go on another workpiece's top, over its axis, it joins it (a cap on a bottle) | IsClosed, IsOpen |
@@ -63,6 +64,7 @@ Where each frame goes:
 | StarWheel | its middle, at its underside, z its axis; its first pocket on its x | on the table's `frame_b`, through a FixedTranslation `r = {0, 0, 0.01}`: just above the plate |
 | Proximity, Rfid | its face, its x towards the workpieces | over a pocket, facing down: a FixedRotation `n = {0, 1, 0}, angle = 90` turns its x down |
 | Camera | its field's middle at its bottom, on the belt's or the plate's top | on the place it checks: `r = {0.13, -0.075, 0.3}` over a pocket |
+| Fixture | its file's origin and axes, the file in metres; `File` a name beside the diagram (`chute.stl`), `modelica://Package/Resources/x.stl` or `file:///…` | where the file's origin is to be: `r = {1.3, -0.08, 0.29}` for SortingLine's chute |
 | Guide | straight: its start, the rail along its x; curved: its middle, the arc from its x on | a curved one round a wheel of Diameter 300: Radius = 183 (the rim, half a bottle of 60 mm, 3 mm), its frame on the wheel's axis at the plate's top |
 
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
@@ -107,6 +109,7 @@ A station's shares of the time add up to 1: `busy` (processing), `blocked` (what
 | You see | Look at |
 |---|---|
 | The workpieces fall through the belt or drop from high above | the source's frame: just above the belt's top (Height, in mm, against `r`, in m) |
+| Workpieces sink into a Fixture or fall through it | its file: a closed mesh, its faces wound one way (fabelica turns a mesh wound inward); thin walls of 1 mm or less let fast workpieces through: make them thicker |
 | A proximity sensor is always Present | what is within its Range behind the workpieces: the belt, the plate, a star wheel's teeth; shorten its Range or move it, or make it inductive for metal workpieces |
 | A barrier is never Blocked | its height: within the workpieces', above the belt's top; its beam across the belt, not along it (a FixedRotation turns it) |
 | A station lets the workpieces pass | its frame on the belt's top and on the belt's line; its Width covers the belt |

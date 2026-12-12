@@ -269,6 +269,9 @@ export function mslKind(name: string, part: PartOf = () => undefined): Omit<MslS
   // (a shapeType set by an expression, a parameter's: the class's default stands in, said)
   if (own && str("shapeType") === undefined && /(?:^|[,(\s])shapeType\s*=/.test(top.mods)) return { ...ofType(own[2], num("extra")), unknown: /(?:^|[,(\s])shapeType\s*=\s*([^,)]*)/.exec(top.mods)![1].trim() };
   if (own) return ofType(str("shapeType") ?? own[2], num("extra"));
+  // (a material flow's Fixture: its File, a String as written, its look as it is)
+  // (its File may be beside the diagram, `chute.stl`, as the run reads it)
+  if (top && /\.Handling\.Fixture$/.test(top.cls) && sub === "look.vis") return str("File") ? { kind: "file", extra: 0, file: str("File")! } : { ...ofType("box"), unknown: /(?:^|[,(\s])File\s*=\s*([^,)]*)/.exec(top.mods)?.[1].trim() ?? "File" };
   if (top && /\.Parts\.BodyBox$/.test(top.cls) && sub === "frameTranslation.shape") return ofType("box");
   // (a BodyCylinder: a pipe, its hole innerDiameter, its diameter the run's width (MSL's default its length
   // over the World's defaultWidthFraction); a Spring's and a SpringDamperParallel's coil, their windings; a mass a sphere)

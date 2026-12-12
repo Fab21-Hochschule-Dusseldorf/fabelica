@@ -3006,15 +3006,21 @@ fn random_arrivals_follow_their_seed() {
 #[test]
 fn a_station_processes_and_a_cylinder_sorts() {
     let text = EXAMPLES.iter().find(|e| e.0 == "SortingLine").unwrap().1;
+    // (its files beside it, its chute's STL, as the app writes them where it opens the example)
+    let dir = std::env::temp_dir().join(format!("fabelica-sorting-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (_, file, body) in EXAMPLE_FILES.iter().filter(|(e, ..)| *e == "SortingLine") {
+        std::fs::write(dir.join(file), body).unwrap();
+    }
     let run = |text: &str, seed: u64| {
         let g = super::run::Given { seed: Some(seed), ..Default::default() };
-        let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &g).unwrap_or_else(|e| panic!("{e}"));
+        let (id, _, log, stopped) = run_to_end_given(&load(text), Some(&dir), &[], &g).unwrap_or_else(|e| panic!("{e}"));
         assert!(stopped.is_none(), "{stopped:?}");
         (id, log, super::flow_stats(id).unwrap())
     };
     let n = |f: &serde_json::Value, p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
     let (id, log, f) = run(text, 1);
-    assert!(log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source, 1 station, 1 cylinder")) && log.iter().any(|l| l.starts_with("material flow, station station: ")), "{log:?}");
+    assert!(log.iter().any(|l| l.starts_with("material flow: Rapier, 1 belt, 1 source, 1 station, 1 cylinder, 1 machine part")) && log.iter().any(|l| l.starts_with("material flow, station station: ")), "{log:?}");
     // (every kind 2 sorted out, none of kind 1)
     assert!(n(&f, "/sinks/sideBin/taken") >= 3.0 && n(&f, "/sinks/sideBin/kind2") == n(&f, "/sinks/sideBin/taken") && n(&f, "/sinks/endBin/kind2") == 0.0 && n(&f, "/sinks/endBin/taken") >= 6.0, "{f}");
     // (busy 1.5 to 2.5 s for each it finished, never blocked, starved the rest)
@@ -3046,6 +3052,7 @@ fn a_station_processes_and_a_cylinder_sorts() {
     let (fid, _, d) = run(&fail, 3);
     assert!(n(&d, "/stations/station/down") > 0.1 && n(&d, "/stations/station/down") < 0.45, "{d}");
     assert!(trace("station.Down", fid, None).unwrap().unwrap().1.contains(&1.0));
+    _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A class of workpieces and a filler (fabelica#29): bottles of `Fabelica.Handling.Bottle`, a
@@ -9302,6 +9309,54 @@ fn a_gripper_sets_caps_on_the_bottles() {
     // (the reader reads the bottle's tag, not its cap's: steady while one is under it)
     let (present, data) = (series("reader.Present"), series("reader.Data"));
     assert!((1..data.len()).filter(|&k| present[k] > 0.5 && present[k - 1] > 0.5).all(|k| data[k] == data[k - 1]), "{data:?}");
+}
+
+#[test]
+fn a_fixture_of_an_stl_file_carries_a_cube() {
+    // (a plate 400 mm square, 20 mm thick, an STL file of its own, on a rotary table's plate turning a
+    // quarter from 1 s on: a cube let go on it 150 mm off the axis rides round with it)
+    let dir = std::env::temp_dir().join(format!("fabelica-fixture-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (lo, hi) = ([-0.2f32, -0.2, 0.0], [0.2f32, 0.2, 0.02]);
+    let corner = |i: usize| [if i & 1 != 0 { hi[0] } else { lo[0] }, if i & 2 != 0 { hi[1] } else { lo[1] }, if i & 4 != 0 { hi[2] } else { lo[2] }];
+    let mut stl = vec![0u8; 80];
+    stl.extend(12u32.to_le_bytes());
+    for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            stl.extend([0u8; 12]);
+            t.iter().flat_map(|v| corner(*v)).for_each(|x| stl.extend(x.to_le_bytes()));
+            stl.extend([0u8; 2]);
+        }
+    }
+    std::fs::write(dir.join("plate.stl"), &stl).unwrap();
+    // (the same, its faces wound inward: turned, as its volume says)
+    let mut inward = stl.clone();
+    for k in 0..12 {
+        let at = 84 + 50 * k + 12;
+        let (a, b) = (inward[at + 12..at + 24].to_vec(), inward[at + 24..at + 36].to_vec());
+        inward[at + 12..at + 24].copy_from_slice(&b);
+        inward[at + 24..at + 36].copy_from_slice(&a);
+    }
+    std::fs::write(dir.join("inward.stl"), &inward).unwrap();
+    let place = |k: i32| format!("annotation(Placement(transformation(origin = {{{}, 0}}, extent = {{{{-10, -10}}, {{10, 10}}}})))", 30 * k);
+    let text = |file: &str| format!("model OnFixture\n  inner Modelica.Mechanics.MultiBody.World world(n = {{0, 0, -1}}) {};\n  Fabelica.Handling.WorkpieceSource source(Period = 100) {};\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {{0.15, 0, 0.162}}, animation = false) {};\n  Fabelica.Handling.RotaryTable table(Diameter = 100, Height = 120, Speed = 45) {};\n  Modelica.Mechanics.MultiBody.Parts.FixedTranslation lift(r = {{0, 0, 0.02}}, animation = false) {};\n  Fabelica.Handling.Fixture plate(File = \"{file}\") {};\n  Modelica.Blocks.Sources.RealExpression target(y = if time > 1 then 90 else 0) {};\nequation\n  connect(world.frame_b, toSource.frame_a);\n  connect(toSource.frame_b, source.frame_a);\n  connect(world.frame_b, table.frame_a);\n  connect(table.frame_b, lift.frame_a);\n  connect(lift.frame_b, plate.frame_a);\n  connect(target.y, table.Target);\n  annotation(experiment(StopTime = 4, Interval = 0.01));\nend OnFixture;\n", place(0), place(1), place(2), place(3), place(4), place(5), place(6));
+    let (id, _, log, stopped) = run_to_end_given(&load(&text(&format!("file://{}", dir.join("plate.stl").display()))), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && log.iter().any(|l| l.starts_with("material flow: Rapier, 0 belts, 1 source, 2 machine parts")), "{stopped:?} {log:?}");
+    // (on the plate's top, 160 mm up: the cube's middle 185 mm; where it was let go, then a quarter round)
+    let w = super::workpieces(id, Some(0.9));
+    assert!(w.len() == 1 && (w[0].1[0] - 0.15).abs() < 0.003 && w[0].1[1].abs() < 0.003 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    let w = super::workpieces(id, None);
+    let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
+    assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    let (iid, ..) = run_to_end_given(&load(&text(&format!("file://{}", dir.join("inward.stl").display()))), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let w = super::workpieces(iid, Some(0.9));
+    assert!(w.len() == 1 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    // (no file, a file that is none: said)
+    let e = run_to_end_given(&load(&text("")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
+    assert!(e.contains("plate: its File is to name an STL file"), "{e}");
+    let e = run_to_end_given(&load(&text(&format!("file://{}", dir.join("none.stl").display()))), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
+    assert!(e.contains("plate: its File, ") && e.contains("none.stl"), "{e}");
+    _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

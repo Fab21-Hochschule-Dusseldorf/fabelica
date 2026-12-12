@@ -171,7 +171,8 @@ pub const EXAMPLES: [(&str, &str); 67] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 24] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 25] = [
+    ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
     ("InvertedPendulum", "InvertedPendulum.scad", include_str!("../../examples/InvertedPendulum.scad")),
