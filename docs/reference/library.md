@@ -5823,7 +5823,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 ### Proximity
 
-`Fabelica.Handling.Proximity`: Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance at the step's end. frame_a at its face, x its axis, on a frame that does not move: its beam stays where the run starts it.
+`Fabelica.Handling.Proximity`: Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance the last it saw in the step (Range where it saw nothing). frame_a at its face, x its axis, on a frame that does not move: its beam stays where the run starts it.
 
 See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 

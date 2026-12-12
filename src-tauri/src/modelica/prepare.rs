@@ -614,7 +614,7 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
 /// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
 // ponytail: top-level parts only, as SPICE and MCU blocks
 fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<FlowPart> {
-    let parts: Vec<FlowPart> = kept.iter().filter_map(|it| {
+    let (mut parts, files): (Vec<FlowPart>, Vec<Option<String>>) = kept.iter().filter_map(|it| {
         let Item::Sym { sym, attrs, .. } = it else { return None };
         let q = lib.resolve(scope, sym)?;
         let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
@@ -633,14 +633,18 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
             let (n, v) = m[a..b].split_once('=')?;
             (n.split_whitespace().last() == Some(name)).then(|| v.trim().trim_matches('"').to_string())
         })).or_else(|| lib.symbol_in(scope, sym).and_then(|d| d.params.iter().find(|p| p.0 == name).map(|p| p.1.trim().trim_matches('"').to_string())));
-        // (a Fixture's mesh: its File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m;
-        // read where the parts' signals are bound, a run's and a check's, not a linearization's)
-        let mesh = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)))).flatten();
+        // (a Fixture's File, `modelica://Package/…` or `file:///…`, as the 3D view reads it; m; read
+        // where the parts' signals are bound, a run's and a check's, not a linearization's)
+        let file = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty())).flatten();
         let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
-        Some(FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh, friction })
-    }).collect();
+        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction }, file))
+    }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];
+    }
+    // (its mesh read once there is a material flow: a CAD file of many MB not for a diagram without a source)
+    for (p, f) in parts.iter_mut().zip(files) {
+        p.mesh = f.map(|f| super::class_file::shape_file(&f, dir, libs).and_then(|b| super::flow::stl_triangles(&b)));
     }
     for it in kept.iter_mut().filter(|_| bind) {
         let Item::Sym { attrs, .. } = it else { continue };

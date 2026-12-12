@@ -181,7 +181,7 @@ export async function checkGlb(bytes: ArrayBuffer, times: number[], nodes: Node[
 
 /** An STL file's faces for the view. Its own normals not taken: many files have none, 0 0 0, which draws
  *  them black. Its colours by face, where a binary one has them (its header's COLOR=, each face's 15 bits,
- *  as VisCAM and SolidView write them): sRGB, which the loader makes linear for the view. */
+ *  as Materialise Magics writes them, red lowest, the top bit clear): sRGB, which the loader makes linear for the view. */
 export function stlGeometry(bytes: ArrayBuffer): THREE.BufferGeometry {
   const g = new STLLoader().parse(bytes);
   g.deleteAttribute("normal");

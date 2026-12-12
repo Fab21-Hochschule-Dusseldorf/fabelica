@@ -3432,6 +3432,19 @@ fn dump_a_diagram() {
 /// The sampled blocks follow their continuous twins: driven alike, at a cycle of 10 ms their
 /// outputs the twins' within Euler's error, their times within a cycle.
 #[test]
+fn an_on_delay_on_from_the_start_comes_on_after_its_time() {
+    // (U true from the start, no event of its own: Y on at T, pre(U) true after the initial event
+    // iteration; an off delay whose U is never on stays off)
+    let text = "model OnTrue\n  Modelica.Blocks.Sources.BooleanConstant c(k = true);\n  Fabelica.Automation.Logic.OnDelay on(T = 2);\n  Fabelica.Automation.Logic.OffDelay off(T = 2);\n  Modelica.Blocks.Sources.BooleanExpression never(y = false);\nequation\n  connect(c.y, on.U);\n  connect(never.y, off.U);\n  annotation(experiment(StopTime = 5, Interval = 0.1));\nend OnTrue;\n";
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none(), "{stopped:?} {log:?}");
+    let (t, on) = trace("on.Y", id, None).unwrap().unwrap();
+    let off = trace("off.Y", id, None).unwrap().unwrap().1;
+    let at = |x: f64| t.iter().position(|v| *v >= x).unwrap();
+    assert!(on[at(1.9)] < 0.5 && on[at(2.1)] > 0.5 && on[at(5.0)] > 0.5 && off.iter().all(|y| *y < 0.5), "{on:?} {off:?}");
+}
+
+#[test]
 fn the_sampled_blocks_follow_their_continuous_twins() {
     let pair = |cls: &str, mods: &str| {
         let (g, short) = cls.split_once('.').unwrap();
@@ -9381,6 +9394,16 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
     let text_stl = "\u{feff}solid t\n facet normal 0 0 1\n  outer loop\n   vertex\t0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid t\n";
     assert_eq!(super::flow::stl_triangles(text_stl.as_bytes()).map(|t| t.len()), Ok(1));
+    // (a binary one whose header begins with "solid", two bytes after its triangle: binary)
+    let mut bin = b"solid part".to_vec();
+    bin.resize(80, b' ');
+    bin.extend(1u32.to_le_bytes());
+    bin.extend([0u8; 12]);
+    for x in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+        bin.extend(x.to_le_bytes());
+    }
+    bin.extend([0u8; 4]);
+    assert_eq!(super::flow::stl_triangles(&bin).map(|t| t.len()), Ok(1));
     // (a body, wound outward or inward, its faces one-sided; a sheet, a surface, two-sided)
     let v = |x: f32, y: f32, z: f32| rapier3d::prelude::Vector::new(x, y, z);
     let c = [v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(1.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 1.0), v(1.0, 1.0, 1.0), v(0.0, 1.0, 1.0)];
@@ -9410,5 +9433,3 @@ fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
     let w = super::workpieces(id, None);
     assert!(w.len() == 1 && (w[0].1[0] - 0.34).abs() < 0.03 && (w[0].1[2] - 0.085).abs() < 0.003, "{w:?}");
 }
-
-

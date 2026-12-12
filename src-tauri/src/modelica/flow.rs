@@ -79,6 +79,11 @@ pub(super) fn stl_triangles(bytes: &[u8]) -> Result<Vec<[Vector; 3]>, String> {
         }).collect()
     };
     if tris.is_empty() {
+        // (a binary one whose header begins with "solid", bytes after its triangles: as binary)
+        let n = bytes.get(80..84).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        if ascii && n > 0 && bytes.len() > 84 + 50 * n {
+            return stl_triangles(&bytes[..84 + 50 * n]);
+        }
         return Err("no triangles in it".into());
     }
     Ok(tris)
@@ -702,14 +707,15 @@ impl FlowSide {
                         None => return Err(format!("{inst}: its File is to name an STL file (modelica://Package/…, file:///…)")),
                     };
                     let vertices: Vec<Vector> = tris.iter().flatten().copied().collect();
-                    // (a body, its volume the same from wherever it is taken (a CAD export's seams and small
-                    // holes but a little different): its faces outward, as a one-sided mesh takes them, its
-                    // contacts on their front only (a thin plate's top and bottom both reach a workpiece), a
-                    // mesh of negative volume turned. A surface, a sheet, faces turned either way: no inside,
-                    // its volume another from each point; its contacts on both its sides)
+                    // (one-sided, its contacts on the faces' fronts only (a thin plate's top and bottom both
+                    // reach a workpiece); a body, its volume the same from wherever it is taken (a CAD export's
+                    // seams and small holes but a little different), turned outward where its volume is
+                    // negative. A surface, a sheet, no body: no inside to tell, its volume another from each
+                    // point; its faces as they are wound, not turned by where its origin happens to be. Two-
+                    // sided contacts were tried: a CAD export's thin rails then tip bottles over)
                     let (closed, volume) = body(tris);
                     let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if closed && volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
-                    let flags = if closed { TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES } else { TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED } | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
+                    let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
                     if let Some(Err(e)) = &p.friction {
                         side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
@@ -856,14 +862,16 @@ impl FlowSide {
     fn join(&mut self, upper: RigidBodyHandle, uid: u32) {
         let Some(a) = self.world.bodies.get(upper) else { return };
         let (pa, ha) = (a.translation(), self.height(uid));
-        let found = self.world.bodies.iter().find(|(h, b)| {
+        // (of those it may be set on, the one whose top is nearest its bottom: a second cap on a capped
+        // bottle on the first cap, not into it)
+        let found = self.world.bodies.iter().filter_map(|(h, b)| {
             let id = b.user_data as u32;
             let u = *b.rotation() * Vector::Z;
             let d = pa - b.translation();
             let along = d.dot(u);
             let gap = along - (self.height(id) + ha) / 2.0;
-            id != 0 && *h != upper && (d - u * along).length() < 0.25 * self.sizes.get(&id).copied().unwrap_or(0.05) && gap > -0.01 && gap < 0.03
-        }).map(|(h, b)| (h, b.user_data as u32, *b.position(), b.linvel()));
+            (id != 0 && h != upper && (d - u * along).length() < 0.25 * self.sizes.get(&id).copied().unwrap_or(0.05) && gap > -0.01 && gap < 0.03).then_some((gap.abs(), h, id, *b.position(), b.linvel()))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, h, id, at, v)| (h, id, at, v));
         let Some((lower, lid, at, v)) = found else { return };
         let off = (self.height(lid) + ha) / 2.0;
         if let Some(a) = self.world.bodies.get_mut(upper) {
@@ -961,6 +969,10 @@ impl FlowSide {
         // (a cap set on a bottle: not taken, its bottle is)
         let set_on: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).collect();
         for st in &mut self.stations {
+            // (the one it held taken away with its assembly, a part of it in a sink: none held, none finished)
+            if st.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
+                st.holding = None;
+            }
             if st.down_until.is_some_and(|u| t >= u - 1e-9) {
                 st.down_until = None;
                 st.to_failure = draw(&mut st.rng, 1, st.mtbf, 0.0);
@@ -1053,6 +1065,9 @@ impl FlowSide {
     fn fillers_step(&mut self) {
         let skip: std::collections::HashSet<u32> = self.joined.values().flatten().map(|x| x.1).chain(self.grippers.iter().filter_map(|g| g.holding.map(|x| x.1))).collect();
         for fl in &mut self.fillers {
+            if fl.holding.is_some_and(|(h, _)| !self.world.bodies.contains(h)) {
+                fl.holding = None;
+            }
             if !fl.hold {
                 // (one that fills what stands under it: the workpiece there now, held by another; the
                 // one before counted as let go once it is no longer under it, once: back under it a
@@ -1242,6 +1257,10 @@ impl Side for FlowSide {
         let (classes, class_of, sizes) = (&self.classes, &self.class_of, &self.sizes);
         let half = |id: u32| (class_of.get(&id).filter(|k| **k > 0).map_or(0.0, |k| classes[*k as usize - 1].size[2]).max(sizes.get(&id).copied().unwrap_or(0.05)) / 2.0).max(0.02);
         for g in &mut self.grippers {
+            // (the one it held taken away with its assembly: none held)
+            if g.holding.is_some_and(|x| !self.world.bodies.contains(x.0)) {
+                g.holding = None;
+            }
             let close = on(format!("{}.Close", g.inst));
             if close && !g.close && g.holding.is_none() {
                 let (last, reach) = (g.last, g.reach);
