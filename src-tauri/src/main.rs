@@ -3197,6 +3197,11 @@ fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
         // (replications: the run R times, its seed one more each time, their material flow's
         // statistics each and summed up: mean, sd, 95 % confidence interval)
         if replications > 1 {
+            // (a warm-up as long as the run leaves each one nothing to count: refused, not R runs of
+            // zeros summed up, their logs, which say so, not printed)
+            if given.warmup >= stop - start {
+                return Err(format!("--warmup {}: as long as the run ({} s) or longer: no statistics to sum up", given.warmup, stop - start));
+            }
             let first = given.seed.unwrap_or(1);
             let mut runs = vec![];
             for k in 0..replications as u64 {

@@ -27,7 +27,7 @@ A source lets cubes go of its own Size and Mass, or workpieces of a class its `W
 | `Shape` | `WorkpieceShape.Cylinder` (standing) or `WorkpieceShape.Box`; without it, a cylinder where it has a `Diameter` |
 | `Diameter`, `Height` (a cylinder) or `Length`, `Width`, `Height` (a box) | its size in mm |
 | `Mass` | its mass in kg (empty) |
-| `Volume` | what it holds in ml (a Filler fills it up to that, the rest spills) |
+| `Volume` | what it holds in ml (a Filler fills it up to that, the rest spills); none: it holds all it gets, as a cube does |
 
 Its look is its `shape3d`, an OpenSCAD file whose origin is the workpiece's bottom's middle, z up, of the parts `glass` (drawn as its `opacity` says) and `content` (drawn as full as the workpiece is). Copy `Fabelica.Handling.Bottle` and its `Bottle.scad` into the diagram's folder to make one of your own: the values written in the class are what the run takes (numbers, not expressions). Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
 

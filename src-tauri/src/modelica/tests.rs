@@ -2993,6 +2993,10 @@ fn random_arrivals_follow_their_seed() {
     // (a number the first run has not, a lead time of none that reached a sink: the others' summed up)
     let some = super::replications_summary(&[serde_json::json!({ "m": null }), serde_json::json!({ "m": 2.0 }), serde_json::json!({ "m": 4.0 })]);
     assert!(some["m"]["n"] == 2 && some["m"]["mean"] == 3.0, "{some}");
+    // (32 runs: Student's t of 31 degrees of freedom, 2.0395, past the table; not the normal's 1.96)
+    let many: Vec<serde_json::Value> = (0..32).map(|k| serde_json::json!({ "m": (k % 2) as f64 })).collect();
+    let m = &super::replications_summary(&many)["m"];
+    assert!((m["ci95"].as_f64().unwrap() / (m["sd"].as_f64().unwrap() / 32f64.sqrt()) - 2.0395).abs() < 1e-3, "{m}");
 }
 
 /// A line with a station and a pusher (fabelica#29, stage 4): the station holds each workpiece

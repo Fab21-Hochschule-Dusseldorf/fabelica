@@ -555,10 +555,10 @@ impl FlowSide {
             }
         }
         keep_record(owner, run, &side.classes);
-        // (a class a filler fills that holds nothing, its Volume none or no number: said, all it gets spills)
+        // (a class a filler fills of no Volume, none or no number: said, it holds all it gets)
         if !side.fillers.is_empty() {
             for c in side.classes.iter().filter(|c| !(c.volume > 0.0)) {
-                side.notes.push(format!("material flow: {} has no Volume (a number, ml): all a filler gives it spills", c.name));
+                side.notes.push(format!("material flow: {} has no Volume (a number, ml): it holds all a filler gives it, as a cube does", c.name));
             }
         }
         // (a housing, a portal, a post that reaches into a belt: said; the workpieces meet it there)
@@ -712,7 +712,8 @@ impl FlowSide {
                 fl.holding = Self::take(&mut self.world, &self.sizes, &mut fl.taken, &fl.at, fl.across);
             }
             if let Some((_, id)) = fl.holding {
-                let cap = self.class_of.get(&id).filter(|k| **k > 0).map_or(f64::INFINITY, |k| self.classes[*k as usize - 1].volume);
+                // (one of no Volume, a cube or a class without one, holds all it gets: none spills)
+                let cap = self.class_of.get(&id).filter(|k| **k > 0).map(|k| self.classes[*k as usize - 1].volume).filter(|v| *v > 0.0).unwrap_or(f64::INFINITY);
                 let c = self.contents.entry(id).or_insert(0.0);
                 let now = *c + fl.fill.max(0.0) * H;
                 fl.spilled += (now - cap).max(0.0);
@@ -777,7 +778,8 @@ pub fn replications_summary(runs: &[serde_json::Value]) -> serde_json::Value {
             _ => {}
         }
     }
-    // (t's 97.5 % quantile by degrees of freedom, 1 to 30; past them the normal's)
+    // (t's 97.5 % quantile by degrees of freedom, 1 to 30; past them its Cornish-Fisher expansion
+    // about the normal's, within 1e-3 of it: the normal's own 1.96 alone is 4 % short at 31)
     const T: [f64; 30] = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042];
     let each: Vec<Vec<(String, f64)>> = runs.iter().map(|r| {
         let mut out = vec![];
@@ -798,7 +800,12 @@ pub fn replications_summary(runs: &[serde_json::Value]) -> serde_json::Value {
         let n = xs.len();
         let mean = xs.iter().sum::<f64>() / n.max(1) as f64;
         let sd = if n > 1 { (xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt() } else { 0.0 };
-        let t = if n > 1 { T.get(n - 2).copied().unwrap_or(1.96) } else { f64::NAN };
+        let t = if n > 1 {
+            let (z, v) = (1.959964f64, (n - 1) as f64);
+            T.get(n - 2).copied().unwrap_or(z + (z.powi(3) + z) / (4.0 * v) + (5.0 * z.powi(5) + 16.0 * z.powi(3) + 3.0 * z) / (96.0 * v * v))
+        } else {
+            f64::NAN
+        };
         let half = t * sd / (n as f64).sqrt();
         sum.insert(path.clone(), serde_json::json!({ "mean": mean, "sd": sd, "ci95": if half.is_finite() { serde_json::json!(half) } else { serde_json::Value::Null }, "n": n }));
     }
