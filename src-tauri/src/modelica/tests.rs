@@ -9279,6 +9279,32 @@ fn a_filling_turntable_fills_checks_tags_and_rejects() {
 }
 
 #[test]
+fn a_gripper_sets_caps_on_the_bottles() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "CappingTurntable").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none(), "{stopped:?} {log:?}");
+    // (each bottle capped: the good ones at the end, the bad ones pushed off, none falls; a bottle
+    // and its cap taken as one, a cap no lead time of its own)
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    assert!(n("/fell_off") == 0.0 && n("/sinks/good/taken") >= 8.0 && n("/sinks/good/kind2") == 0.0 && n("/sinks/rejected/taken") >= 1.0 && n("/sinks/rejected/kind2") == n("/sinks/rejected/taken"), "{f}");
+    assert!(n("/taken") == n("/sinks/good/taken") + n("/sinks/rejected/taken"), "{f}");
+    let series = |v: &str| trace(v, id, None).unwrap().unwrap().1;
+    // (the camera sees each bottle at the standing table filled and closed, not its cap)
+    let (closed, content, seen, still) = (series("inspect.Closed"), series("inspect.Content"), series("inspect.Present"), series("table.InPosition"));
+    let at: Vec<usize> = (0..seen.len()).filter(|&k| seen[k] > 0.5 && still[k] > 0.5).collect();
+    assert!(at.len() > 100 && at.iter().all(|&k| closed[k] > 0.5 && (content[k] - 250.0).abs() < 1.0), "{:?}", at.iter().map(|&k| (closed[k], content[k])).collect::<Vec<_>>());
+    // (a cap on its bottle: straight on top, its middle 82.5 mm over the bottle's, half each one's height)
+    let w = super::workpieces(id, Some(40.0));
+    // (the caps, class 2, set down: but the one in the magazine at (0.47, -0.075), the one in the gripper)
+    let caps: Vec<_> = w.iter().filter(|x| x.5 == 2 && ((x.1[0] - 0.47).powi(2) + (x.1[1] + 0.075).powi(2)).sqrt() > 0.05 && (x.1[2] - 0.4575).abs() < 0.003).collect();
+    assert!(caps.len() >= 2 && caps.iter().all(|c| w.iter().any(|b| (b.1[2] - 0.375).abs() < 0.003 && ((b.1[0] - c.1[0]).powi(2) + (b.1[1] - c.1[1]).powi(2)).sqrt() < 0.002)), "{w:?}");
+    // (the reader reads the bottle's tag, not its cap's: steady while one is under it)
+    let (present, data) = (series("reader.Present"), series("reader.Data"));
+    assert!((1..data.len()).filter(|&k| present[k] > 0.5 && present[k - 1] > 0.5).all(|k| data[k] == data[k - 1]), "{data:?}");
+}
+
+#[test]
 fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
     // (a cube let go onto the carriage, which runs 300 mm along x: the cube with it, on its top; a
     // swivel's arm turning beside it, a machine part too)

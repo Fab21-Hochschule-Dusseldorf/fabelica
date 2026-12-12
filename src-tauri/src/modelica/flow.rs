@@ -35,6 +35,8 @@ pub(super) enum FlowKind {
     Proximity,
     Camera,
     Rfid,
+    /// a Gripper: takes the workpiece between its jaws, carries it, sets it on another (joins it)
+    Gripper,
 }
 
 /// A part of the diagram the material flow takes (prepare.rs: top-level parts by their class).
@@ -64,7 +66,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 15] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 16] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -80,6 +82,7 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 15] = [
     ("Fabelica.Handling.Proximity", FlowKind::Proximity),
     ("Fabelica.Handling.Camera", FlowKind::Camera),
     ("Fabelica.Handling.Rfid", FlowKind::Rfid),
+    ("Fabelica.Handling.Gripper", FlowKind::Gripper),
 ];
 
 /// The run's input a part's output comes from: `flow__<inst>__<x>`, a source's and a sink's
@@ -96,10 +99,23 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Filler => vec![("FlowHolding", flow_signal(&part.inst, "holding")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Station => vec![("FlowBusy", flow_signal(&part.inst, "busy")), ("FlowDown", flow_signal(&part.inst, "down")), ("FlowCount", flow_signal(&part.inst, "count"))],
         FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
-        FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content"))],
+        FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
-        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide => vec![],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper => vec![],
     }
+}
+
+/// The workpiece `id` is set on (a cap's bottle), and so on down, by `joined`; itself where it is on
+/// none: what a sensor sees of an assembly.
+fn root(joined: &std::collections::HashMap<u32, Vec<(RigidBodyHandle, u32)>>, id: u32) -> u32 {
+    let mut at = id;
+    for _ in 0..8 {
+        match joined.iter().find(|(_, v)| v.iter().any(|x| x.1 == at)) {
+            Some((lower, _)) => at = *lower,
+            None => break,
+        }
+    }
+    at
 }
 
 /// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
@@ -357,6 +373,16 @@ struct Counter {
     write: bool,
 }
 
+/// A Gripper: its frame_a where the model has it (as a mover's), Close as the step before started,
+/// how far across its open jaws reach (m), the workpiece it holds and where that is in its frame.
+struct Gripper {
+    inst: String,
+    last: Pose,
+    close: bool,
+    reach: f32,
+    holding: Option<(RigidBodyHandle, u32, Pose)>,
+}
+
 /// A diffuse proximity sensor: a ray along its frame's x, `range` long (m); what it hit at the last
 /// substep (how far), and whether at any of the step's.
 struct Proximity {
@@ -382,6 +408,9 @@ pub(super) struct FlowSide {
     movers: Vec<Mover>,
     fillers: Vec<Filler>,
     proximity: Vec<Proximity>,
+    grippers: Vec<Gripper>,
+    /// the workpieces set on each one (a cap on a bottle), joined to it
+    joined: std::collections::HashMap<u32, Vec<(RigidBodyHandle, u32)>>,
     /// each workpiece's tag, what an RFID head wrote to it
     tags: std::collections::HashMap<u32, f64>,
     /// its sources' classes of workpieces; each workpiece's class (0: a cube) and what it holds (ml)
@@ -501,7 +530,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), obstacles: vec![], notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -592,6 +621,11 @@ impl FlowSide {
                     let (half, mid) = (Vector::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2.0, f.point((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0));
                     let collider = side.world.insert_collider(ColliderBuilder::cuboid(half.x.max(1e-4), half.y.max(1e-4), half.z.max(1e-4)).translation(mid).rotation(f.rotation()).sensor(true).active_events(ActiveEvents::COLLISION_EVENTS).active_collision_types(ActiveCollisionTypes::default() | ActiveCollisionTypes::KINEMATIC_FIXED).build(), None);
                     side.barriers.push(Counter { inst, what: p.kind, collider, count: 0, inside: vec![], last: 0, last_id: 0, kind2: 0, seen: false, occupied: 0.0, write: false });
+                }
+                FlowKind::Gripper => {
+                    // (its open jaws' half span, and a little: what it takes across)
+                    let reach = ((mm(&p.inst, "Gap", 20.0) / 2.0 + mm(&p.inst, "Stroke", 10.0)) / 1000.0) as f32 + 0.005;
+                    side.grippers.push(Gripper { inst, last: f.pose(), close: false, reach, holding: None });
                 }
                 FlowKind::Proximity => {
                     let principle = shapes.iter().find(|x| x.inst == p.inst).and_then(|x| x.values.iter().find(|v| v.0 == "Principle")).and_then(|v| v.1.as_str().map(str::to_string));
@@ -712,6 +746,39 @@ impl FlowSide {
             }
         }
         Ok(Some(side))
+    }
+
+    /// Workpiece `id`'s height (m): its class's, a cube's edge.
+    fn height(&self, id: u32) -> f32 {
+        match self.class_of.get(&id) {
+            Some(k) if *k > 0 => self.classes[*k as usize - 1].size[2],
+            _ => self.sizes.get(&id).copied().unwrap_or(0.05),
+        }
+    }
+
+    /// Workpiece `uid` (body `upper`) let go by a gripper: on another one's top, its middle within a
+    /// quarter of that one's width of its axis and its bottom within 10 mm below to 30 mm above its
+    /// top, it joins it, set straight on it (a cap on a bottle): a fixed joint, the two ride as one.
+    fn join(&mut self, upper: RigidBodyHandle, uid: u32) {
+        let Some(a) = self.world.bodies.get(upper) else { return };
+        let (pa, ha) = (a.translation(), self.height(uid));
+        let found = self.world.bodies.iter().find(|(h, b)| {
+            let id = b.user_data as u32;
+            let u = *b.rotation() * Vector::Z;
+            let d = pa - b.translation();
+            let along = d.dot(u);
+            let gap = along - (self.height(id) + ha) / 2.0;
+            id != 0 && *h != upper && (d - u * along).length() < 0.25 * self.sizes.get(&id).copied().unwrap_or(0.05) && gap > -0.01 && gap < 0.03
+        }).map(|(h, b)| (h, b.user_data as u32, *b.position(), b.linvel()));
+        let Some((lower, lid, at, v)) = found else { return };
+        let off = (self.height(lid) + ha) / 2.0;
+        if let Some(a) = self.world.bodies.get_mut(upper) {
+            a.set_position(at * Pose::from_translation(Vector::new(0.0, 0.0, off)), true);
+            a.set_linvel(v, true);
+            a.set_angvel(Vector::ZERO, true);
+        }
+        self.world.impulse_joints.insert(lower, upper, FixedJointBuilder::new().local_anchor1(Vector::new(0.0, 0.0, off)).contacts_enabled(false), true);
+        self.joined.entry(lid).or_default().push((upper, uid));
     }
 
     /// A machine's moving part: a kinematic body on part `inst`'s frame `frame` where the run starts
@@ -1033,15 +1100,44 @@ impl Side for FlowSide {
         for bar in self.barriers.iter_mut().filter(|b| b.what == FlowKind::Rfid) {
             let now = on(format!("{}.Write", bar.inst));
             if now && !bar.write {
-                if let Some(id) = bar.inside.last() {
+                // (an assembly's tag is its lowest part's: a bottle's, not its cap's)
+                if let Some(id) = bar.inside.last().copied() {
                     let v = all.get(&format!("{}.Value", bar.inst)).copied().or_else(|| s.get(&format!("{}.Value", bar.inst)).ok().flatten()).unwrap_or(0.0);
-                    self.tags.insert(*id, v);
+                    self.tags.insert(root(&self.joined, id), v);
                 }
             }
             bar.write = now;
         }
         // (the machines' moving parts where the model has their frames now: reached over this step's substeps)
         let val = |n: &str| all.get(n).copied().or_else(|| s.get(n).ok().flatten());
+        let aligned = |p: Pose, last: &Pose| if p.rotation.dot(last.rotation) < 0.0 { Pose::from_parts(p.translation, -p.rotation) } else { p };
+        let grip_ends: Vec<Option<Pose>> = self.grippers.iter().map(|g| Frame::named(&val, &g.inst, "frame_a").ok().map(|f| aligned(f.pose(), &g.last))).collect();
+        // (a gripper's Close rising: it takes the workpiece whose middle is between its fingers, where it
+        // is as the step starts, and holds it where it is in its frame; falling: lets it go, onto another)
+        let mut let_go: Vec<(RigidBodyHandle, u32)> = vec![];
+        for g in &mut self.grippers {
+            let close = on(format!("{}.Close", g.inst));
+            if close && !g.close && g.holding.is_none() {
+                let (last, reach) = (g.last, g.reach);
+                let mid = Vector::new(0.0675, 0.0, 0.0);
+                g.holding = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.is_dynamic()).map(|(h, b)| (h, b.user_data as u32, last.inverse_transform_point(b.translation()))).filter(|(_, _, l)| l.x > 0.04 && l.x < 0.1 && l.y.abs() < reach && l.z.abs() < 0.02)
+                    .min_by(|a, b| (a.2 - mid).length().total_cmp(&(b.2 - mid).length())).map(|(h, id, _)| (h, id, last.inv_mul(self.world.bodies[h].position())));
+                if let Some(b) = g.holding.and_then(|x| self.world.bodies.get_mut(x.0)) {
+                    b.set_body_type(RigidBodyType::KinematicPositionBased, true);
+                }
+            } else if !close && g.close {
+                if let Some((h, id, _)) = g.holding.take() {
+                    if let Some(b) = self.world.bodies.get_mut(h) {
+                        b.set_body_type(RigidBodyType::Dynamic, true);
+                        let_go.push((h, id));
+                    }
+                }
+            }
+            g.close = close;
+        }
+        for (h, id) in let_go {
+            self.join(h, id);
+        }
         let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| {
             // (q and -q are the same turn: the one on the last's side, else Rapier takes the step
             // from one to the other for nearly a whole turn back, and throws all it meets)
@@ -1070,6 +1166,14 @@ impl Side for FlowSide {
             for (m, end) in self.movers.iter().zip(&ends) {
                 if let (Some(end), Some(b)) = (end, self.world.bodies.get_mut(m.body)) {
                     b.set_next_kinematic_position(m.last.lerp(end, k));
+                }
+            }
+            // (what a gripper holds, where it is in the gripper's frame as the gripper moves)
+            for (g, end) in self.grippers.iter().zip(&grip_ends) {
+                if let (Some(end), Some((h, _, rel))) = (end, g.holding) {
+                    if let Some(b) = self.world.bodies.get_mut(h) {
+                        b.set_next_kinematic_position(g.last.lerp(end, k) * rel);
+                    }
                 }
             }
             self.stations_step(t);
@@ -1153,6 +1257,15 @@ impl Side for FlowSide {
                         away.push(body);
                         sink.count += 1;
                         self.workpieces = self.workpieces.saturating_sub(1);
+                        // (what is set on it goes with it, counted as one)
+                        for (uh, uid) in id.and_then(|id| self.joined.remove(&id)).unwrap_or_default() {
+                            if self.world.bodies.contains(uh) && !away.contains(&uh) {
+                                self.released_at.remove(&uid);
+                                gone.push(uid);
+                                away.push(uh);
+                                self.workpieces = self.workpieces.saturating_sub(1);
+                            }
+                        }
                     }
                 }
             }
@@ -1193,6 +1306,9 @@ impl Side for FlowSide {
         }
         for (m, end) in self.movers.iter_mut().zip(ends) {
             m.last = end.unwrap_or(m.last);
+        }
+        for (g, end) in self.grippers.iter_mut().zip(grip_ends) {
+            g.last = end.unwrap_or(g.last);
         }
         // (fallen off a belt or past a bin, below all its parts: taken out)
         let fallen: Vec<RigidBodyHandle> = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.translation().dot(self.down) > self.floor).map(|(h, _)| h).collect();
@@ -1240,7 +1356,8 @@ impl Side for FlowSide {
         for bar in &mut self.barriers {
             // (a camera's and an RFID head's: a workpiece in the field, or one that passed in the step;
             // a machine part in it, a star wheel's tooth, not)
-            let id = bar.inside.last().copied().or((bar.seen && bar.last_id != 0).then_some(bar.last_id));
+            // (an assembly seen as its lowest part: a capped bottle's kind, content and tag, not its cap's)
+            let id = bar.inside.last().copied().or((bar.seen && bar.last_id != 0).then_some(bar.last_id)).map(|id| root(&self.joined, id));
             if bar.what == FlowKind::Rfid {
                 set(s, flow_signal(&bar.inst, "present"), if id.is_some() { 1.0 } else { 0.0 })?;
                 set(s, flow_signal(&bar.inst, "uid"), id.unwrap_or(0) as f64)?;
@@ -1251,10 +1368,16 @@ impl Side for FlowSide {
                 } else {
                     set(s, flow_signal(&bar.inst, "blocked"), if bar.count > 0 || bar.seen { 1.0 } else { 0.0 })?;
                 }
-                let kind = bar.inside.last().map(|id| self.kinds.get(id).copied().unwrap_or(1)).or(bar.seen.then_some(bar.last)).unwrap_or(0);
+                let kind = id.map_or(0, |id| self.kinds.get(&id).copied().unwrap_or(1));
+                // (a camera's: the kind of what is set on it too, 2 where one of them is; closed where a part is)
+                let on_it = id.and_then(|id| self.joined.get(&id));
+                let kind = if bar.what == FlowKind::Camera && on_it.is_some_and(|v| v.iter().any(|x| self.kinds.get(&x.1) == Some(&2))) { 2 } else { kind };
                 set(s, flow_signal(&bar.inst, "kind"), kind as f64)?;
+                if bar.what == FlowKind::Camera {
+                    set(s, flow_signal(&bar.inst, "closed"), if on_it.is_some_and(|v| !v.is_empty()) { 1.0 } else { 0.0 })?;
+                }
                 // (what it holds: the one in it, else the one that passed in the step)
-                let content = bar.inside.last().copied().or(bar.seen.then_some(bar.last_id)).and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
+                let content = id.and_then(|id| self.contents.get(&id)).copied().unwrap_or(0.0);
                 set(s, flow_signal(&bar.inst, "content"), content)?;
             }
             // (what is in the beam at the step's end is in it as the next step starts: that step blocked
@@ -1295,6 +1418,8 @@ impl Side for FlowSide {
             self.class_of.remove(&id);
             self.contents.remove(&id);
             self.tags.remove(&id);
+            self.joined.remove(&id);
+            self.joined.values_mut().for_each(|v| v.retain(|x| x.1 != id));
             self.stations.iter_mut().for_each(|st| _ = st.taken.remove(&id));
             self.fillers.iter_mut().for_each(|fl| _ = fl.taken.remove(&id));
         }
@@ -1304,7 +1429,7 @@ impl Side for FlowSide {
     fn started(&self, from_snapshot: bool) -> Vec<String> {
         // (a snapshot holds no workpieces: from its time the belts are empty and the counts start at 0)
         let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).count(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
+        let more = [(self.stations.len(), "station"), (self.fillers.len(), "filler"), (self.movers.iter().filter(|m| m.cylinder).count(), "cylinder"), (self.movers.iter().filter(|m| !m.cylinder).count() + self.grippers.len(), "machine part")].iter().filter(|x| x.0 > 0).map(|x| format!(", {}", n(x.0, x.1))).collect::<String>();
         let mut said = vec![format!("material flow: Rapier, {}, {}{more}, steps of {} ms{}", n(self.belts.len(), "belt"), n(self.sources.len(), "source"), num((H * 1e4).round() / 10.0), if from_snapshot { ", from the snapshot's time with no workpieces, its counts from 0" } else { "" })];
         said.extend(self.notes.iter().cloned());
         said

@@ -1,6 +1,6 @@
 # Build a material flow
 
-A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin), [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher), [BottleFilling](../examples/stations-in-3d.md#bottlefilling) (a class of workpieces, a filler) [StarWheelTransfer](../examples/stations-in-3d.md#starwheeltransfer) (a star wheel on a rotary indexing table, guides) and [FillingTurntable](../examples/stations-in-3d.md#fillingturntable) (filled in the pockets, sensors, a camera, RFID, a reject).
+A material flow in fabelica is workpieces that come, ride, wait, are processed, sorted and taken away. They are rigid bodies of the physics engine Rapier, run beside the Modelica model: the belts carry them by friction, a station holds one while the ones behind it queue on the belt, a cylinder's rod pushes one off. The model sees them through sensors and counts and steers them through belts and cylinders, as a PLC would. Examples to start from: [WorkpieceLine](../examples/stations-in-3d.md#workpieceline) (a source, a belt, a light barrier, a bin), [SortingLine](../examples/stations-in-3d.md#sortingline) (a station, two kinds, a pusher), [BottleFilling](../examples/stations-in-3d.md#bottlefilling) (a class of workpieces, a filler) [StarWheelTransfer](../examples/stations-in-3d.md#starwheeltransfer) (a star wheel on a rotary indexing table, guides) [FillingTurntable](../examples/stations-in-3d.md#fillingturntable) (filled in the pockets, sensors, a camera, RFID, a reject) and [CappingTurntable](../examples/stations-in-3d.md#cappingturntable) (a gripper sets caps on the bottles).
 
 ## The parts
 
@@ -19,7 +19,8 @@ All in the library's **Fabelica › Handling**:
 | StarWheel | a disc with pockets round its rim: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round | |
 | Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
 | Proximity | a diffuse sensor along its x up to Range: optical, ultrasonic and capacitive see anything solid, inductive metal workpieces only (`Principle`) | Present, Distance |
-| Camera | checks the workpiece in its field, a box over the place | Present, Kind, Content |
+| Camera | checks the workpiece in its field, a box over the place | Present, Kind, Content, Closed |
+| Gripper | a rising edge of Close takes the workpiece between its fingers, which goes where the gripper goes; Close falling lets it go; let go on another workpiece's top, over its axis, it joins it (a cap on a bottle) | IsClosed, IsOpen |
 | Rfid | reads the tag of the workpiece in its field; a rising edge of Write writes Value to it | Present, Uid, Data |
 | LinearAxis, Swivel | their carriage and arm push and carry what is in their way, where the model has them | InPosition, Position; IsTurned, IsHome |
 
@@ -27,7 +28,7 @@ A diagram has a material flow where it places a WorkpieceSource.
 
 ## Workpieces of a class
 
-A source lets cubes go of its own Size and Mass, or workpieces of a class its `Workpiece` names: `Workpiece = "Fabelica.Handling.Bottle"`, or a class of the diagram's folder. The class is not placed; its parameters say what the physics takes:
+A source lets cubes go of its own Size and Mass, or workpieces of a class its `Workpiece` names: `Workpiece = "Fabelica.Handling.Bottle"` or `"Fabelica.Handling.Cap"`, or a class of the diagram's folder. The class is not placed; its parameters say what the physics takes:
 
 | Parameter | What it is |
 |---|---|
@@ -71,6 +72,7 @@ Open the 3D view (the cube in the toolbar) before the first run: every part stan
 - The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
 - The parts' places **at the run's start**: belts, sources, barriers, stations, fillers and bins stay where they were then, a cylinder's housing too. The machines' moving parts follow the model as it runs: a cylinder's rod end with its plate, a rotary table's plate, a linear axis's carriage, a swivel's arm, and a star wheel or guide on any of them (a cylinder on a moving carriage: its plate goes along, its housing stays where the carriage was at the start).
 - The parts' **housings, portals and posts**: a cylinder's housing, a station's portal and tool (its `Clearance` above the belt), a filler's column and filling head (160 mm above the belt), a barrier's posts are fixed boxes the workpieces meet, as their looks are: a part in the workpieces' way stops them or throws them off. One that reaches into a belt is said at the run's start (`material flow: pusher's housing reaches into belt`). A bin's walls and a source's magazine are not: a bin takes what comes into its box.
+- **Assemblies**: a workpiece a gripper lets go on another one's top, its middle within a quarter of that one's width of its axis and its bottom within 10 mm below to 30 mm above its top, is set straight on it and joined to it. The two ride as one; sensors see the assembly as its lowest part (its kind, a bad one where any part is, its content, its tag), a camera says it is `Closed`, a bin takes the two as one.
 - A run **from a snapshot** starts with empty belts, the counts at 0.
 
 ## The step: what the model sees, and when

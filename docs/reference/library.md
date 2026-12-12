@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Guide |
+| [Handling](#handling) | Conveyor, Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Guide |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -2693,7 +2693,7 @@ Preview (`Fabelica.Previews.Latch`): Set and Reset, twice both at once: with Res
 
 `Fabelica.Automation.Logic.OnDelay`: On delay: Y follows U's rise once U has stayed 1 for T, its fall at once; a pulse shorter than T passes nothing. Remaining: the time left until Y follows.
 
-See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Pump dry-run protection](../examples/sequences-and-interlocks.md#pumpdryrunprotection), [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 Preview (`Fabelica.Previews.OnDelay`): A pulse shorter than T (2 s) passes nothing; a longer one passes, its rise 2 s late.
 
@@ -2717,7 +2717,7 @@ Preview (`Fabelica.Previews.OnDelay`): A pulse shorter than T (2 s) passes nothi
 
 `Fabelica.Automation.Logic.OffDelay`: Off delay: Y follows U's rise at once, its fall once U has stayed 0 for T (a fan or a stirrer running on); a gap shorter than T passes nothing. Remaining: the time left until Y follows.
 
-See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Thermowell and 4-20 mA loop](../examples/measurement-chains.md#temperaturetransmitter), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 Preview (`Fabelica.Previews.OffDelay`): A gap shorter than T (2 s) passes nothing; the fall after it 2 s late.
 
@@ -2785,7 +2785,7 @@ Preview (`Fabelica.Previews.EdgeDetector`): Pulses of 1 s at U's rise and at its
 
 `Fabelica.Automation.Logic.StepChain`: Step chain: a sequence of N steps. Start's rising edge enters step 1 from idle (or done); step i + 1 is entered when step i is active and Transition[i] holds, and from the last step, its transition holding, the chain is done; Reset goes back to idle (step 0) and holds it there. A Start of 1 at the start starts it there. Active and Done follow the chain one event iteration later, so a transition may read its own step (a step's time: an OnDelay on its Active). A step whose transition already holds as it is entered is passed in the same instant: its Active is 1 for that instant's event iteration alone, never in a recorded value, but what reacts to its edges (an EdgeDetector, a Latch) sees a rise and a fall.
 
-See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation).
+See the examples [Batch by a step chain](../examples/sequences-and-interlocks.md#batchsequence), [Filtration station with backwash](../examples/sequences-and-interlocks.md#filtrationstation), [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 Preview (`Fabelica.Previews.StepChain`): Three steps: started at 1 s, on at 3 s and 5 s, done at 8 s.
 
@@ -5571,7 +5571,7 @@ See example [A transfer to receiving PEAs: the service level](../examples/pea.md
 
 ## Handling
 
-A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, workpiece classes (a bottle) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
+A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines' moving parts, a cylinder's rod, a table's plate, an axis's carriage, a swivel's arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station's world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters.
 
 | Type | Values | Description |
 |---|---|---|
@@ -5586,7 +5586,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5617,7 +5617,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 `Fabelica.Handling.Bottle`: Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
 
-See the examples [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Parameters**
 
@@ -5631,13 +5631,32 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Glass` |  | What it is made of: an inductive Proximity sensor does not see glass |
 | `Friction` | Real | `0.3` |  | Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips |
 
+<a id="fabelica-handling-cap"></a>
+
+### Cap
+
+`Fabelica.Handling.Cap`: Workpiece class for material flow, not placed: a screw cap, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps go (its Workpiece the name Fabelica.Handling.Cap), into a magazine. A Gripper carries one and sets it down on a bottle: let go on another workpiece's top, its middle over that one's axis, it joins it, the two ride as one and the lower one is closed (a Camera's Closed).
+
+See example [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Shape` | WorkpieceShape | `WorkpieceShape.Cylinder` |  | Its shape to the physics: a cylinder standing |
+| `Diameter` | Real | `30` | mm | Diameter |
+| `Height` | Real | `15` | mm | Height |
+| `Mass` | Real | `0.01` | kg | Its mass |
+| `Material` | WorkpieceMaterial | `WorkpieceMaterial.Plastic` |  | What it is made of |
+| `Friction` | Real | `0.4` |  | Its friction (plastic) |
+
 <a id="fabelica-handling-workpiecesource"></a>
 
 ### WorkpieceSource
 
 `Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5671,7 +5690,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 
 `Fabelica.Handling.WorkpieceSink`: Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5769,7 +5788,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 
 `Fabelica.Handling.Filler`: Filling station for material flow, on a belt: the workpiece whose middle reaches frame_a is held there (as a Station's: those behind it wait) while the model fills it, Fill ml/s flowing into it (a valve's, a dosing piston's flow, of the model's own process); a rising edge of Release lets it go. Holding while it holds one, Content: what that one holds (ml), Kind: its kind, Count: how many it let go. What is more than the workpiece's Volume spills (the run's statistics say how much); one of no Volume (a cube) holds all it gets. frame_a at the place's middle on the belt's top, x along the belt, z up. See WorkpieceSource.
 
-See the examples [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5806,7 +5825,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 `Fabelica.Handling.Proximity`: Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance at the step's end. frame_a at its face, x its axis.
 
-See example [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5834,17 +5853,18 @@ See example [A filling turntable: fill, inspect, tag, reject](../examples/statio
 
 ### Camera
 
-`Fabelica.Handling.Camera`: Inspection camera for material flow: it checks the workpiece in its field, a box Length along frame_a's x, Width across, Height up from frame_a (frame_a at the place's middle on the belt's top or a table's, as a Station's). Present while one is in it, Kind its kind (1, 2: WorkpieceSource.Share2, a bad one), Content what it holds (ml, a Filler's): its fill level. As a barrier's, over a run's step where one was in it at any time of the step. Its look the camera above the field.
+`Fabelica.Handling.Camera`: Inspection camera for material flow: it checks the workpiece in its field, a box Length along frame_a's x, Width across, Height up from frame_a (frame_a at the place's middle on the belt's top or a table's, as a Station's). Present while one is in it, Kind its kind (1, 2: WorkpieceSource.Share2, a bad one; 2 too where a part set on it is), Content what it holds (ml, a Filler's): its fill level, Closed whether a part, a cap, is set on it. As a barrier's, over a run's step where one was in it at any time of the step. Its look the camera above the field.
 
-See example [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
 | Connector | Kind | Unit | Description |
 |---|---|---|---|
 | `Present` | Boolean output |  | 1: a workpiece in its field |
-| `Kind` | Integer output |  | The kind of the workpiece in its field, 1 or 2; 0: none |
+| `Kind` | Integer output |  | The kind of the workpiece in its field, 1 or 2, 2 where a part set on it is of kind 2; 0: none |
 | `Content` | Real output | ml | What the workpiece in its field holds, ml |
+| `Closed` | Boolean output |  | 1: a part (a cap) is set on it |
 | `frame_a` | MultiBody frame (a) |  | Its field's middle at its bottom; x along the way, z up |
 
 **Parameters**
@@ -5862,6 +5882,7 @@ See example [A filling turntable: fill, inspect, tag, reject](../examples/statio
 | `FlowPresent` | Real |  | 1 while one is in its field (the run sets it) |
 | `FlowKind` | Real |  | Its kind (the run sets it) |
 | `FlowContent` | Real |  | What it holds, ml (the run sets it) |
+| `FlowClosed` | Real |  | 1 where a part is set on it (the run sets it) |
 
 <a id="fabelica-handling-rfid"></a>
 
@@ -5869,7 +5890,7 @@ See example [A filling turntable: fill, inspect, tag, reject](../examples/statio
 
 `Fabelica.Handling.Rfid`: RFID read/write head for material flow: every workpiece carries a tag. It reads the one in its field, a box Range long along frame_a's x from frame_a, its face, Range across and up: Present while one is in it, Uid that workpiece's number (its own, from 1), Data what was last written to its tag (0: nothing yet). A rising edge of Write writes Value to the tag in its field. As a barrier's, over a run's step where one was in it at any time of the step; Write is read at each of the run's steps. frame_a at its face, x towards the workpieces.
 
-See example [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5902,7 +5923,7 @@ See example [A filling turntable: fill, inspect, tag, reject](../examples/statio
 
 `Fabelica.Handling.Cylinder`: Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5938,7 +5959,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 `Fabelica.Handling.Swivel`: Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). In a material flow the workpieces meet its arm. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
-See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5970,9 +5991,9 @@ See example [Pick and place by a step chain](../examples/stations-in-3d.md#picka
 
 ### Gripper
 
-`Fabelica.Handling.Gripper`: Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's); it holds nothing yet.
+`Fabelica.Handling.Gripper`: Pneumatic parallel gripper: Close 1 closes its two jaws to Gap within T, 0 opens them, each by Stroke; its end switches. frame_a at its flange, its axis along x: its jaws beyond it, closing along y. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's). In a material flow its jaws do not push: Close's rising edge takes the workpiece whose middle is between its fingers (40 to 100 mm beyond frame_a along x, within its open jaws across, 20 mm up and down), which then goes where the gripper goes; Close falling lets it go. Let go on another workpiece's top, its middle over that one's axis, it joins it (a cap on a bottle): the two ride as one.
 
-See example [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6040,7 +6061,7 @@ See example [An indexing station: a rotary table on a linear axis](../examples/s
 
 `Fabelica.Handling.RotaryTable`: Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed\*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture, a StarWheel or a station on the plate mounts there. In a material flow the workpieces ride on its plate. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
-See the examples [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6074,7 +6095,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 
 `Fabelica.Handling.StarWheel`: Star wheel for material flow: a disc Thickness thick up from frame_a, Pockets round its rim, each a half circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the rim, the first on frame_a's x. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at its underside, z its axis. The workpieces meet it where the model has it; it has no mass.
 
-See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6097,7 +6118,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 `Fabelica.Handling.Guide`: Guide rail for material flow: workpieces slide along it. Straight (Radius 0): Length along frame_a's x from frame_a, Thickness across its middle; curved: Angle about frame_a's z from its x on (counterclockwise from above; below 0 clockwise), its inner side at Radius from frame_a, Thickness outside it (round a StarWheel: Radius its rim's plus half a workpiece and a little). From Bottom to Top above frame_a. The workpieces meet it where the model has it (it may move, on a table's frame_b); it has no mass.
 
-See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable).
+See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 

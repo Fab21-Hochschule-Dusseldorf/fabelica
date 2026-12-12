@@ -67,7 +67,8 @@
     {"name": "SortingLine", "title": "A sorting line: a station, two kinds, a pusher"},
     {"name": "BottleFilling", "title": "Bottles filled on a belt: a workpiece class and a filler"},
     {"name": "StarWheelTransfer", "title": "Bottles through a star wheel on a rotary indexing table"},
-    {"name": "FillingTurntable", "title": "A filling turntable: fill, inspect, tag, reject"}
+    {"name": "FillingTurntable", "title": "A filling turntable: fill, inspect, tag, reject"},
+    {"name": "CappingTurntable", "title": "A capping turntable: a gripper sets caps on the bottles"}
   ]},
   {"theme": "Process equipment assemblies", "page": "pea.md", "examples": [
     {"name": "DosingPEA", "title": "A dosing tank as a process equipment assembly"},

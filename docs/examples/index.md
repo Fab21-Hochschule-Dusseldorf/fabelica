@@ -107,6 +107,7 @@ Handling parts in a station, watched in the 3D view.
 - [**Bottles filled on a belt: a workpiece class and a filler**](stations-in-3d.md#bottlefilling) (`BottleFilling`): material flow with bottles, a class of workpieces with its own look, filled by a filler while the model's valve runs, half of them half full.
 - [**Bottles through a star wheel on a rotary indexing table**](stations-in-3d.md#starwheeltransfer) (`StarWheelTransfer`): bottles pushed into the pockets of a star wheel on an indexing table, carried round by it along a guide and pulled out by the outfeed belt; the table turns a pocket on once the next bottle waits.
 - [**A filling turntable: fill, inspect, tag, reject**](stations-in-3d.md#fillingturntable) (`FillingTurntable`): bottles filled in their star wheel pockets, a proximity sensor, a camera and RFID heads, the bad ones pushed off the outfeed by a cylinder.
+- [**A capping turntable: a gripper sets caps on the bottles**](stations-in-3d.md#cappingturntable) (`CappingTurntable`): the filling turntable with a capper, a gripper on a swivel arm taking caps from a magazine and setting them on the bottles, which then ride with their caps as one.
 
 ## Process equipment assemblies
 

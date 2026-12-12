@@ -697,6 +697,12 @@ Stage 1 (this branch):
   tags are a map by workpiece id, written at a step's start on Write's rising edge. A `Filler`
   with `Hold = false` fills the workpiece under it without taking it (`under`), for a star wheel's
   pocket. Example FillingTurntable.
+- B1 stage 3 (#34, done): gripping and assembly. A `Gripper` follows its frame_a (as a mover, no
+  collider of its own): Close's rising edge takes the dynamic workpiece nearest its fingers' middle
+  (40–100 mm along x, within its open jaws, ±20 mm) and holds it kinematic at its pose in the
+  gripper's frame; Close falling lets it go, and `join` sets it straight on a workpiece whose top
+  it is on (a fixed impulse joint, contacts off; `joined` by the lower one's id). Sensors see an
+  assembly as its root (`root`), a sink takes it whole. Class `Cap`; example CappingTurntable.
 - Then (open): a worker as a resource, setup times, priorities in a buffer; FMI (#29 P1) to put
   a plant's model into the line.
 

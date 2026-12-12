@@ -89,3 +89,15 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** In 60 s the source lets 24 go; 10 good bottles reach the end and the 2 bad ones that got that far are pushed off, none falls, none spills. Every bottle the camera sees at the standing table holds 250 ml.
 
 [Download FillingTurntable.mo](FillingTurntable.mo){ download="FillingTurntable.mo" }
+
+## A capping turntable: a gripper sets caps on the bottles {#cappingturntable}
+
+![The CappingTurntable diagram: the parts of the filling turntable, and below them the capper: the proximity sensor at 300 deg, the cap magazine with its source, the swivel drive, the cylinder hanging from its arm and the gripper at its rod; on the right the capper's step chain, its commands to the drives made from its steps and the magazine's release.](../img/examples/CappingTurntable.png)
+
+**The plant.** The [filling turntable](#fillingturntable) with a capper at 300 deg, between the filler and the camera, as B1 has it. Caps (`Fabelica.Handling.Cap`) come from a magazine, a WorkpieceSource on a small plate at a bottle's height. A Swivel on its column carries a Cylinder hanging from its arm and a Gripper at the cylinder's rod, as in [PickAndPlace](#pickandplace): once the table stands with a bottle at the capper (`atCapper`, a Proximity sensor looking in from the side), its step chain lowers the gripper onto the cap, grips, raises, turns, lowers onto the bottle, lets go, raises and turns back. A cap let go on a bottle's top, over its axis, joins it: the two ride as one, and the camera sees the bottle `Closed`. The table turns on only once the bottle at the capper is capped (`chain.Done`). The verdict now also calls a bottle without its cap bad.
+
+**Try it.** Run it with the 3D view open and watch the arm take a cap from the magazine and set it on the bottle in its pocket. Plot `chain.Step`, `inspect.Closed` and `reader.Data`. Make the arm slower (`swivel`'s TTurn 1 s to 2 s): the capper becomes the bottleneck, 8 bottles get through in 90 s instead of 12.
+
+**What you should see.** In 90 s the source lets 23 bottles go and the magazine 15 caps; 10 good bottles, each with its cap, reach the end, and the 2 bad ones that got that far are pushed off; none falls. The camera sees every bottle at the standing table full and closed.
+
+[Download CappingTurntable.mo](CappingTurntable.mo){ download="CappingTurntable.mo" }
