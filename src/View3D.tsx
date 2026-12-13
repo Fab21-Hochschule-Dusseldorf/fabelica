@@ -1026,7 +1026,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       if (!s) return [all, ...exporting, ...make];
       // (its OpenSCAD file, a look's or a Fixture's, made with its values: as STEP or STL, fabelica#35)
       const scad = s.path ? { file: s.path, defines: s.defines ?? [] } : s.msl?.file && /\.scad([?#].*)?$/i.test(s.msl.file) ? { file: s.msl.file, defines: [] } : null;
-      const shape: MenuItem[] = scad ? (["step", "stl"] as const).map((ext) => ({ label: `Export as ${ext.toUpperCase()}…`, run: () => void exportShape(s.inst, scad, ext) })) : [];
+      const shape: MenuItem[] = scad ? (["step", "stl"] as const).map((ext) => ({ label: `Export as ${ext.toUpperCase()}…`, run: () => void exportShape(topOf(s.inst), scad, ext) })) : [];
       if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, ...shape, "-", all];
       const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
       const part: MenuItem[] = it?.t !== "sym" ? [] : [
