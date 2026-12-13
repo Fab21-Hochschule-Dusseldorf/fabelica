@@ -1,0 +1,363 @@
+// A shape of fabelica's own (shape.rs) as an exact solid of OpenCascade's (fabelica#35): a cube a box,
+// a cylinder a cylinder (a cone where its radii differ), a sphere a sphere, an outline extruded or
+// turned its face swept, unions, differences and intersections OpenCascade's own booleans. Written as
+// STEP (its faces exact: a hole a cylinder) or meshed as STL (a union's faces inside gone).
+// An outline as written (shape.rs's Outline): a circle a circle, a hull of circles of one radius
+// its tangents and arcs, an offset OpenCascade's; what cannot be exact its polygons (planes in STEP).
+
+use super::shape::{mul, Node, Outline, Region, IDENTITY, M4};
+use glam::DVec3;
+use opencascade::angle::Angle;
+use opencascade::primitives::{Edge, Face, JoinType, Shape, Wire};
+
+/// A node as a solid (mm, the file's frame); none of an empty one.
+pub(super) fn solid(node: &Node) -> Result<Option<Shape>, String> {
+    rec(node, &IDENTITY)
+}
+
+fn rec(node: &Node, m: &M4) -> Result<Option<Shape>, String> {
+    let all = |cs: &[Node]| cs.iter().map(|c| rec(c, m)).collect::<Result<Vec<_>, _>>();
+    Ok(match node {
+        Node::Transform(t, c) => rec(c, &mul(m, t))?,
+        Node::Color(_, c) => rec(c, m)?,
+        Node::Union(cs) => all(cs)?.into_iter().flatten().reduce(|a, b| a.union(&b).into()),
+        Node::Difference(cs) => {
+            let mut it = all(cs)?.into_iter();
+            match it.next().flatten() {
+                Some(first) => Some(it.flatten().fold(first, |a, b| a.subtract(&b).into())),
+                None => None,
+            }
+        }
+        Node::Intersection(cs) => {
+            let parts = all(cs)?;
+            if parts.iter().any(Option::is_none) {
+                None
+            } else {
+                parts.into_iter().flatten().reduce(|a, b| a.intersect(&b).into())
+            }
+        }
+        Node::Hull(cs) => Some(placed(coaxial_hull(cs, m)?.ok_or("hull() to STEP or STL of other than cylinders along one axis, of one radius and one length: not yet (fabelica#35)")?.0, &IDENTITY)?),
+        Node::Minkowski(_) => return Err("minkowski() to STEP or STL: not yet (fabelica#35)".into()),
+        Node::Polyhedron { .. } => return Err("a polyhedron or an imported STL to STEP or STL: not yet (fabelica#35)".into()),
+        leaf => leaf_solid(leaf)?.map(|s| placed(s, m)).transpose()?,
+    })
+}
+
+/// A leaf in its own frame.
+fn leaf_solid(node: &Node) -> Result<Option<Shape>, String> {
+    let v = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
+    Ok(match node {
+        Node::Cube(s) if s.iter().all(|x| *x > 0.0) => Some(Shape::box_from_corners(v(0.0, 0.0, 0.0), v(s[0], s[1], s[2]))),
+        Node::Cylinder { h, r1, r2, .. } if *h > 0.0 && r1.max(*r2) > 0.0 => Some(if (r1 - r2).abs() < 1e-12 {
+            Shape::cylinder(v(0.0, 0.0, 0.0), *r1, v(0.0, 0.0, 1.0), *h)
+        } else {
+            Shape::cone().bottom_radius(*r1).top_radius(*r2).height(*h).build()
+        }),
+        Node::Sphere { r, .. } if *r > 0.0 => Some(Shape::sphere(*r).build()),
+        Node::Extrude { outline, h, .. } if *h > 0.0 => outline_solid(outline, Sweep::Up(*h)),
+        // (OpenSCAD's: its outline's x the radius, its y up, turned about z from x)
+        Node::Revolve { outline, angle, .. } => outline_solid(outline, Sweep::Turn((angle.abs() < 360.0).then_some(*angle))),
+        _ => None,
+    })
+}
+
+/// How an outline becomes a solid: along z by a height (its x and y in the plane z = 0), or turned
+/// about z by an angle (degrees; all round: none), its x the radius and its y up (in the plane y = 0).
+#[derive(Clone, Copy)]
+enum Sweep {
+    Up(f64),
+    Turn(Option<f64>),
+}
+
+impl Sweep {
+    fn at(self, p: [f64; 2]) -> DVec3 {
+        match self {
+            Sweep::Up(_) => DVec3::new(p[0], p[1], 0.0),
+            Sweep::Turn(_) => DVec3::new(p[0], 0.0, p[1]),
+        }
+    }
+
+    fn normal(self) -> DVec3 {
+        match self {
+            Sweep::Up(_) => DVec3::Z,
+            Sweep::Turn(_) => DVec3::NEG_Y,
+        }
+    }
+
+    fn sweep(self, f: &Face) -> Shape {
+        match self {
+            Sweep::Up(h) => f.extrude(DVec3::new(0.0, 0.0, h)).into(),
+            Sweep::Turn(a) => f.revolve(DVec3::ZERO, DVec3::Z, a.map(Angle::Degrees)).into(),
+        }
+    }
+}
+
+/// An outline swept: each circle and polygon of it swept on its own, its unions, differences and
+/// intersections those of the solids (a sweep's of a boolean the boolean's of the sweeps); none of
+/// an empty one.
+fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
+    let all = |os: &[Outline]| os.iter().map(|x| outline_solid(x, how)).collect::<Vec<_>>();
+    let polygons = |r: &Region| faces(r, |p| how.at(p)).iter().map(|f| how.sweep(f)).reduce(|a, b| a.union(&b).into());
+    match o {
+        Outline::Circle(c, r) => Some(how.sweep(&Face::from_wire(&Wire::from_edges([&Edge::circle(how.at(*c), how.normal(), *r)])))),
+        Outline::Polygons(r) => polygons(r),
+        Outline::Union(os) => all(os).into_iter().flatten().reduce(|a, b| a.union(&b).into()),
+        Outline::Difference(os) => {
+            let mut it = all(os).into_iter();
+            let first = it.next().flatten()?;
+            Some(it.flatten().fold(first, |a, b| a.subtract(&b).into()))
+        }
+        Outline::Intersection(os) => {
+            let parts = all(os);
+            if parts.iter().any(Option::is_none) {
+                return None;
+            }
+            parts.into_iter().flatten().reduce(|a, b| a.intersect(&b).into())
+        }
+        Outline::Offset(x, d, round, of, own) => {
+            // (OpenCascade's offset of one face of one wire, its top face of a slab of it 1 thin;
+            // one of holes or more faces: its polygons)
+            if !matches!(&of[..], [s] if s.len() == 1) {
+                return polygons(own);
+            }
+            let slab = outline_solid(x, Sweep::Up(1.0))?;
+            let top = slab.faces().find(|f| {
+                let c = f.center_of_mass();
+                (c.z - 1.0).abs() < 1e-6 && f.normal_at(c).z > 0.99
+            });
+            let Some(top) = top else { return polygons(own) };
+            let grown = top.offset(*d, if *round { JoinType::Arc } else { JoinType::Intersection });
+            // (back into the sweep's plane: down by 1, turned into y = 0 for a turn)
+            let placed = Shape::from(grown).translated(DVec3::new(0.0, 0.0, -1.0));
+            let placed = if matches!(how, Sweep::Turn(_)) { placed.rotated(DVec3::X, std::f64::consts::FRAC_PI_2) } else { placed };
+            let face = placed.faces().next()?;
+            Some(how.sweep(&face))
+        }
+        Outline::Hull(os, own) => {
+            // (circles of one radius: their hull exact, its sides tangent to them; polygons only: their
+            // hull's polygon itself; else its polygons)
+            let circles: Option<Vec<([f64; 2], f64)>> = os.iter().map(|x| if let Outline::Circle(c, r) = x { Some((*c, *r)) } else { None }).collect();
+            match circles {
+                Some(cs) if !cs.is_empty() && cs.iter().all(|c| (c.1 - cs[0].1).abs() < 1e-12) => Some(how.sweep(&circles_hull(&cs.iter().map(|c| c.0).collect::<Vec<_>>(), cs[0].1, |p| how.at(p), how.normal()))),
+                _ => polygons(own),
+            }
+        }
+    }
+}
+
+/// The hull of circles of radius `r` about `centres` as a face: a circle, or its centres' hull grown
+/// by `r`, a tangent along each side, an arc at each corner.
+fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, normal: DVec3) -> Face {
+    let h = super::shape::hull_points(centres.to_vec());
+    if h.len() < 2 {
+        return Face::from_wire(&Wire::from_edges([&Edge::circle(at(h.first().copied().unwrap_or(centres[0])), normal, r)]));
+    }
+    let n = h.len();
+    // (each side's outward normal: right of a counter-clockwise side)
+    let out: Vec<[f64; 2]> = (0..n).map(|i| {
+        let (a, b) = (h[i], h[(i + 1) % n]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]
+    }).collect();
+    let off = |p: [f64; 2], d: [f64; 2]| at([p[0] + r * d[0], p[1] + r * d[1]]);
+    let mut edges = vec![];
+    for i in 0..n {
+        let (a, b, j) = (h[i], h[(i + 1) % n], (i + 1) % n);
+        edges.push(Edge::segment(off(a, out[i]), off(b, out[i])));
+        // (the arc at b from this side's to the next's, through its middle: two centres, half a turn)
+        let (u, w) = (out[i], out[j]);
+        let mid = [u[0] + w[0], u[1] + w[1]];
+        let l = mid[0].hypot(mid[1]);
+        let m = if l > 1e-9 { [mid[0] / l, mid[1] / l] } else { let d = [b[0] - a[0], b[1] - a[1]]; let k = d[0].hypot(d[1]); [d[0] / k, d[1] / k] };
+        edges.push(Edge::arc(off(b, u), off(b, m), off(b, w)));
+    }
+    Face::from_wire(&Wire::from_edges(edges.iter()))
+}
+
+/// The hull of cylinders along one axis, of one radius and one length, by `m` (their bases in one
+/// plane across it): their circles' hull swept along it, exact, and that axis's frame; none of
+/// other shapes.
+fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
+    // (each a cylinder under transforms and colours: its base's centre, its axis, its radius)
+    fn cylinder(n: &Node, m: &M4) -> Option<(DVec3, DVec3, f64)> {
+        match n {
+            Node::Transform(t, c) => cylinder(c, &mul(m, t)),
+            Node::Color(_, c) => cylinder(c, m),
+            Node::Cylinder { h, r1, r2, .. } if (r1 - r2).abs() < 1e-12 && *h > 0.0 => {
+                let p = |x: f64, y: f64, z: f64| DVec3::new(m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3], m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3], m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3]);
+                let (base, top, rim) = (p(0.0, 0.0, 0.0), p(0.0, 0.0, *h), p(*r1, 0.0, 0.0));
+                let axis = top - base;
+                // (round: x and y of its frame the same length, at right angles to its axis)
+                let (ex, ey) = (p(1.0, 0.0, 0.0) - base, p(0.0, 1.0, 0.0) - base);
+                ((ex.length() - ey.length()).abs() < 1e-9 * ex.length() && ex.dot(ey).abs() < 1e-9 && ex.dot(axis).abs() < 1e-9 * axis.length()).then_some((base, axis, (rim - base).length()))
+            }
+            _ => None,
+        }
+    }
+    // (a hull's children's unions, a `for`'s, its parts each)
+    fn flat<'n>(n: &'n Node, m: &M4, out: &mut Vec<(&'n Node, M4)>) {
+        match n {
+            Node::Union(cs) => cs.iter().for_each(|c| flat(c, m, out)),
+            Node::Transform(t, c) if matches!(**c, Node::Union(_)) => flat(c, &mul(m, t), out),
+            Node::Color(_, c) => flat(c, m, out),
+            n => out.push((n, *m)),
+        }
+    }
+    let mut parts = vec![];
+    cs.iter().for_each(|c| flat(c, m, &mut parts));
+    let Some(cyl) = parts.iter().map(|(c, m)| cylinder(c, m)).collect::<Option<Vec<_>>>() else { return Ok(None) };
+    let Some(&(b0, axis, r)) = cyl.first() else { return Ok(None) };
+    let a = axis.normalize();
+    if !cyl.iter().all(|(b, x, q)| (*x - axis).length() < 1e-9 * axis.length() && (q - r).abs() < 1e-9 * r && (*b - b0).dot(a).abs() < 1e-9 * axis.length()) {
+        return Ok(None);
+    }
+    let u = a.any_orthonormal_vector();
+    let v = a.cross(u);
+    let centres: Vec<[f64; 2]> = cyl.iter().map(|(b, ..)| [(*b - b0).dot(u), (*b - b0).dot(v)]).collect();
+    let face = circles_hull(&centres, r, |p| DVec3::new(p[0], p[1], 0.0), DVec3::Z);
+    let s: Shape = face.extrude(DVec3::new(0.0, 0.0, axis.length())).into();
+    let frame: M4 = [[u.x, v.x, a.x, b0.x], [u.y, v.y, a.y, b0.y], [u.z, v.z, a.z, b0.z], [0.0, 0.0, 0.0, 1.0]];
+    Ok(Some((placed(s, &frame)?, frame)))
+}
+
+/// A region's polygons as faces, each its outer contour and its holes, its points by `at`.
+fn faces(region: &Region, at: impl Fn([f64; 2]) -> DVec3) -> Vec<Face> {
+    let wire = |c: &Vec<[f64; 2]>| Wire::from_ordered_points(c.iter().map(|p| at(*p))).ok();
+    region.iter().filter_map(|s| {
+        let outer = wire(s.first()?)?;
+        let holes: Vec<Wire> = s[1..].iter().filter_map(wire).collect();
+        Some(Face::from_wire_with_holes(&outer, &holes))
+    }).collect()
+}
+
+/// A solid by a transform: a turn, a scale the same along each axis (negative where it mirrors),
+/// a shift; one that scales its axes apart or shears: said.
+fn placed(s: Shape, m: &M4) -> Result<Shape, String> {
+    let l = [0, 1, 2].map(|i| [m[i][0], m[i][1], m[i][2]]);
+    let det = l[0][0] * (l[1][1] * l[2][2] - l[1][2] * l[2][1]) - l[0][1] * (l[1][0] * l[2][2] - l[1][2] * l[2][0]) + l[0][2] * (l[1][0] * l[2][1] - l[1][1] * l[2][0]);
+    if det.abs() < 1e-300 {
+        return Err("a transform that flattens a shape: no solid".into());
+    }
+    let k = det.signum() * det.abs().cbrt();
+    let r = l.map(|row| row.map(|x| x / k));
+    // (a turn: its columns at right angles, of length 1)
+    let off = (0..3).flat_map(|i| (0..3).map(move |j| (i, j))).map(|(i, j)| ((0..3).map(|n| r[n][i] * r[n][j]).sum::<f64>() - if i == j { 1.0 } else { 0.0 }).abs()).fold(0.0, f64::max);
+    if off > 1e-9 {
+        return Err("a scale not the same along each axis, or a shear, to STEP or STL: not yet (fabelica#35)".into());
+    }
+    let mut out = if (k - 1.0).abs() > 1e-12 { s.scaled(DVec3::ZERO, k) } else { s };
+    // (its turn as an axis and an angle)
+    let tr = r[0][0] + r[1][1] + r[2][2];
+    let angle = ((tr - 1.0) / 2.0).clamp(-1.0, 1.0).acos();
+    if angle > 1e-12 {
+        let axis = if angle < std::f64::consts::PI - 1e-6 {
+            DVec3::new(r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
+        } else {
+            // (half a turn: the axis from its diagonal, the largest of it)
+            let d = [r[0][0], r[1][1], r[2][2]];
+            let i = (0..3).max_by(|a, b| d[*a].total_cmp(&d[*b])).unwrap_or(0);
+            let mut a = [0.0; 3];
+            a[i] = ((d[i] + 1.0) / 2.0).max(0.0).sqrt();
+            for j in (0..3).filter(|j| *j != i) {
+                a[j] = (r[i][j] + r[j][i]) / (4.0 * a[i]);
+            }
+            DVec3::new(a[0], a[1], a[2])
+        };
+        out = out.rotated(axis.normalize(), angle);
+    }
+    let t = DVec3::new(m[0][3], m[1][3], m[2][3]);
+    Ok(if t.length() > 0.0 { out.translated(t) } else { out })
+}
+
+/// The solid's faces meshed (mm): its triangles, outward, within `deflection` of its surfaces.
+pub(super) fn mesh(s: &Shape, deflection: f64) -> Result<Vec<[[f64; 3]; 3]>, String> {
+    let m = s.mesh_with_tolerance(deflection).map_err(|e| e.to_string())?;
+    Ok(m.indices.chunks_exact(3).map(|t| t.iter().map(|i| m.vertices[*i].to_array()).collect::<Vec<_>>().try_into().unwrap_or([[0.0; 3]; 3])).collect())
+}
+
+/// An OpenSCAD file (its `defines`) written as STEP or STL, by `out`'s extension (mm, OpenSCAD's).
+pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (node, notes) = super::scad::evaluate_source(path, &text, defines)?;
+    let s = solid(&node)?.ok_or_else(|| format!("{}: no 3D shape", path.display()))?;
+    match out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("step" | "stp") => s.write_step(out).map_err(|e| format!("{}: {e}", out.display()))?,
+        Some("stl") => {
+            let tris = mesh(&s, 0.01)?;
+            let mut b = vec![0u8; 80];
+            b.extend((tris.len() as u32).to_le_bytes());
+            for t in &tris {
+                for x in super::shape::normal(t).into_iter().chain(t.iter().flatten().copied()) {
+                    b.extend((x as f32).to_le_bytes());
+                }
+                b.extend([0u8; 2]);
+            }
+            std::fs::write(out, b).map_err(|e| format!("{}: {e}", out.display()))?;
+        }
+        _ => return Err(format!("{}: to .step, .stp or .stl", out.display())),
+    }
+    Ok(notes.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::shape::{rotation_xyz, translation, mirroring, mul};
+
+    /// A solid's volume by its mesh (mm3).
+    fn volume(s: &Shape) -> f64 {
+        mesh(s, 0.001).unwrap().iter().map(|t| {
+            let [a, b, c] = t.map(DVec3::from_array);
+            a.dot(b.cross(c))
+        }).sum::<f64>() / 6.0
+    }
+
+    /// An OpenSCAD text's solid.
+    fn of(text: &str) -> Shape {
+        let path = std::env::temp_dir().join("occ-test.scad");
+        let (node, _) = super::super::scad::evaluate_source(&path, text, &[]).unwrap();
+        solid(&node).unwrap().unwrap()
+    }
+
+    #[test]
+    fn circles_hulls_offsets_and_slots_are_exact_not_their_fn_corners() {
+        let pi = std::f64::consts::PI;
+        // (a slot: the hull of two circles r 3, 20 apart, 5 high; $fn 8 a polygon to OpenSCAD, exact here)
+        let v = volume(&of("linear_extrude(5) hull() { circle(3, $fn = 8); translate([20, 0]) circle(3, $fn = 8); }"));
+        assert!((v - (20.0 * 6.0 + pi * 9.0) * 5.0).abs() < 1e-3 * v, "{v}");
+        // (a square 20 grown by r 4: its corners quarter circles)
+        let v = volume(&of("linear_extrude(2) offset(r = 4, $fn = 6) square(20, center = true);"));
+        assert!((v - (28.0 * 28.0 - (4.0 - pi) * 16.0) * 2.0).abs() < 1e-3 * v, "{v}");
+        // (a bracket's slot: the hull of two cylinders along y, as b1-cad writes it, through a plate)
+        let v = volume(&of("difference() { cube([40, 6, 20]); hull() for (x = [10, 30]) translate([x, -1, 10]) rotate([-90, 0, 0]) cylinder(d = 4, h = 8, $fn = 12); }"));
+        assert!((v - (40.0 * 6.0 * 20.0 - (20.0 * 4.0 + pi * 4.0) * 6.0)).abs() < 1e-3 * v, "{v}");
+        // (a ring turned from a circle: a torus, exact)
+        let v = volume(&of("rotate_extrude($fn = 6) translate([10, 0]) circle(2, $fn = 6);"));
+        assert!((v - 2.0 * pi * 10.0 * pi * 4.0).abs() < 1e-3 * v, "{v}");
+    }
+
+    #[test]
+    fn a_plate_with_holes_turned_and_mirrored_is_an_exact_solid_and_its_step() {
+        // (the plate 80 x 40 x 5 less two holes D6, turned and mirrored: its volume exact (its holes
+        // cylinders, not polygons), wherever it is placed)
+        let plate = Node::Difference(vec![
+            Node::Cube([80.0, 40.0, 5.0]),
+            Node::Transform(translation([15.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 7.0, r1: 3.0, r2: 3.0, n: 8 })),
+            Node::Transform(translation([65.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 7.0, r1: 3.0, r2: 3.0, n: 8 })),
+        ]);
+        let want = 80.0 * 40.0 * 5.0 - 2.0 * std::f64::consts::PI * 9.0 * 5.0;
+        for m in [super::super::shape::IDENTITY, mul(&translation([10.0, -5.0, 3.0]), &rotation_xyz([30.0, 45.0, 60.0])), mul(&rotation_xyz([0.0, 0.0, 90.0]), &mirroring([1.0, 0.0, 0.0]))] {
+            let s = solid(&Node::Transform(m, Box::new(plate.clone()))).unwrap().unwrap();
+            let v = volume(&s);
+            assert!((v - want).abs() < 0.01 * want / 100.0, "{v} {want}");
+        }
+        // (its STEP: two cylinders among its faces)
+        let dir = std::env::temp_dir().join(format!("fabelica-occ-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = solid(&plate).unwrap().unwrap();
+        s.write_step(dir.join("plate.step")).unwrap();
+        let text = std::fs::read_to_string(dir.join("plate.step")).unwrap();
+        assert_eq!(text.matches("CYLINDRICAL_SURFACE").count(), 2, "its holes exact");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

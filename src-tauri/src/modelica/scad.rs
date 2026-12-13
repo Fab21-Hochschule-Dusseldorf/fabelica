@@ -7,7 +7,7 @@
 // module's `$fn` reaches what it calls). 2D shapes are worked out at once (polygons with holes,
 // i_overlay); 3D ones stay a tree.
 
-use super::shape::{self, Node, Region};
+use super::shape::{self, Node, Outline, Region};
 use openscad_rs::{Argument, BinaryOp, Expr, ExprKind, Parameter, Statement, UnaryOp};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -154,7 +154,7 @@ pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) ->
     let mut notes = ev.notes.take();
     match union(geoms, &mut notes) {
         Some(Geom::D3(n)) => Ok((n, notes)),
-        Some(Geom::D2(_)) => Err(format!("{}: only 2D shapes, no 3D one (a linear_extrude of them?)", src.path.display())),
+        Some(Geom::D2(..)) => Err(format!("{}: only 2D shapes, no 3D one (a linear_extrude of them?)", src.path.display())),
         None => Ok((Node::Union(vec![]), notes)),
     }
 }
@@ -359,8 +359,19 @@ fn find_fn<'a>(s: &Rc<Scope<'a>>, n: &str) -> Option<((&'a Src, &'a [Parameter],
 /// What a statement makes: a 2D shape (worked out) or a 3D one (a tree).
 #[derive(Clone, Debug)]
 pub(super) enum Geom {
-    D2(Region),
+    /// its polygons, and its outline as written (exact circles)
+    D2(Region, Outline),
     D3(Node),
+}
+
+/// 2D shapes' polygons and outlines apart.
+fn split2(gs: Vec<Geom>) -> (Vec<Region>, Vec<Outline>) {
+    gs.into_iter().filter_map(|g| if let Geom::D2(r, o) = g { Some((r, o)) } else { None }).unzip()
+}
+
+/// Several outlines as one: one itself, more their union.
+fn one(mut os: Vec<Outline>, f: fn(Vec<Outline>) -> Outline) -> Outline {
+    if os.len() == 1 { os.pop().unwrap() } else { f(os) }
 }
 
 /// Shapes as one: 3D ones as their union (2D ones beside them left out, said), else the 2D ones'.
@@ -373,8 +384,8 @@ fn union(gs: Vec<Geom>, notes: &mut Vec<String>) -> Option<Geom> {
         let mut nodes: Vec<Node> = d3.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
         return Some(Geom::D3(if nodes.len() == 1 { nodes.pop()? } else { Node::Union(nodes) }));
     }
-    let regions: Vec<Region> = d2.into_iter().filter_map(|g| if let Geom::D2(r) = g { Some(r) } else { None }).collect();
-    (!regions.is_empty()).then(|| Geom::D2(shape::union2(regions)))
+    let (regions, outlines) = split2(d2);
+    (!regions.is_empty()).then(|| Geom::D2(shape::union2(regions), one(outlines, Outline::Union)))
 }
 
 /// Arguments as given: positional ones in order, named ones by name.
@@ -571,16 +582,16 @@ impl<'a> Eval<'a> {
                 }
                 let mut notes = vec![];
                 let mut nodes = vec![];
-                let mut regions = vec![];
+                let (mut regions, mut outlines) = (vec![], vec![]);
                 for r in runs {
                     match union(r, &mut notes) {
                         Some(Geom::D3(n)) => nodes.push(n),
-                        Some(Geom::D2(r)) => regions.push(r),
+                        Some(Geom::D2(r, o)) => (regions.push(r), outlines.push(o)).1,
                         None => {}
                     }
                 }
                 self.notes.borrow_mut().extend(notes);
-                return Ok(if !nodes.is_empty() { vec![Geom::D3(Node::Intersection(nodes))] } else if !regions.is_empty() { vec![Geom::D2(shape::intersection2(regions))] } else { vec![] });
+                return Ok(if !nodes.is_empty() { vec![Geom::D3(Node::Intersection(nodes))] } else if !regions.is_empty() { vec![Geom::D2(shape::intersection2(regions), one(outlines, Outline::Intersection))] } else { vec![] });
             }
             "let" => {
                 let inner = scope.inner();
@@ -701,12 +712,14 @@ impl<'a> Eval<'a> {
                     None => [1.0; 2],
                 };
                 let (x0, y0) = if a.get("center", 1).is_some_and(|v| v.truthy()) { (-size[0] / 2.0, -size[1] / 2.0) } else { (0.0, 0.0) };
-                Some(Geom::D2(vec![vec![vec![[x0, y0], [x0 + size[0], y0], [x0 + size[0], y0 + size[1]], [x0, y0 + size[1]]]]]))
+                let r: Region = vec![vec![vec![[x0, y0], [x0 + size[0], y0], [x0 + size[0], y0 + size[1]], [x0, y0 + size[1]]]]];
+                Some(Geom::D2(r.clone(), Outline::Polygons(r)))
             }
             "circle" => {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", 0)).unwrap_or(1.0);
                 let n = fr(r);
-                Some(Geom::D2(if r > 0.0 { vec![vec![(0..n).map(|i| { let t = (360.0 * i as f64 / n as f64).to_radians(); [r * t.cos(), r * t.sin()] }).collect()]] } else { vec![] }))
+                let poly: Region = if r > 0.0 { vec![vec![(0..n).map(|i| { let t = (360.0 * i as f64 / n as f64).to_radians(); [r * t.cos(), r * t.sin()] }).collect()]] } else { vec![] };
+                Some(Geom::D2(poly.clone(), if r > 0.0 { Outline::Circle([0.0, 0.0], r) } else { Outline::Polygons(poly) }))
             }
             "polygon" => {
                 let points: Vec<[f64; 2]> = a.get("points", 0).and_then(|v| v.items()).unwrap_or_default().iter().map(|p| p.nums().filter(|p| p.len() >= 2).map(|p| [p[0], p[1]])).collect::<Option<_>>().ok_or_else(|| err("polygon: points [[x, y], …]".into()))?;
@@ -717,7 +730,8 @@ impl<'a> Eval<'a> {
                 if paths.iter().flatten().any(|i| *i >= points.len()) {
                     return Err(err("polygon: a path names a point it does not have".into()));
                 }
-                Some(Geom::D2(shape::even_odd(paths.iter().map(|p| p.iter().map(|i| points[*i]).collect()).collect())))
+                let r = shape::even_odd(paths.iter().map(|p| p.iter().map(|i| points[*i]).collect()).collect());
+                Some(Geom::D2(r.clone(), Outline::Polygons(r)))
             }
             "translate" | "rotate" | "scale" | "mirror" | "multmatrix" => {
                 let m = match name.as_str() {
@@ -761,7 +775,11 @@ impl<'a> Eval<'a> {
                 };
                 match kids()? {
                     Some(Geom::D3(n)) => Some(Geom::D3(Node::Transform(m, Box::new(n)))),
-                    Some(Geom::D2(r)) => Some(Geom::D2(shape::transform2(&r, &m))),
+                    Some(Geom::D2(r, o)) => {
+                        let t = shape::transform2(&r, &m);
+                        let exact = o.transformed(&m).unwrap_or_else(|| Outline::Polygons(t.clone()));
+                        Some(Geom::D2(t, exact))
+                    }
                     None => None,
                 }
             }
@@ -784,22 +802,35 @@ impl<'a> Eval<'a> {
                         _ => Node::Minkowski(nodes),
                     }))
                 } else {
-                    let regions: Vec<Region> = parts.into_iter().filter_map(|g| if let Geom::D2(r) = g { Some(r) } else { None }).collect();
+                    let (regions, outlines) = split2(parts);
                     (!regions.is_empty()).then_some(()).map(|_| match name.as_str() {
-                        "difference" => Ok(shape::difference2(regions)),
-                        "intersection" => Ok(shape::intersection2(regions)),
-                        "hull" => Ok(shape::hull2(&regions)),
-                        _ => shape::minkowski2(&regions).ok_or_else(|| err("minkowski of 2D shapes not both convex: not yet (fabelica#35)".into())),
-                    }).transpose()?.map(Geom::D2)
+                        "difference" => Ok((shape::difference2(regions), Outline::Difference(outlines))),
+                        "intersection" => Ok((shape::intersection2(regions), Outline::Intersection(outlines))),
+                        "hull" => Ok({
+                            let r = shape::hull2(&regions);
+                            (r.clone(), Outline::Hull(outlines, r))
+                        }),
+                        _ => shape::minkowski2(&regions).map(|r| (r.clone(), Outline::Polygons(r))).ok_or_else(|| err("minkowski of 2D shapes not both convex: not yet (fabelica#35)".into())),
+                    }).transpose()?.map(|(r, o)| Geom::D2(r, o))
                 }
             }
             "offset" => match kids()? {
-                Some(Geom::D2(r)) => {
+                Some(Geom::D2(r, o)) => {
                     let chamfer = a.get("chamfer", 2).is_some_and(|v| v.truthy());
                     match (a.named("r").and_then(|v| v.num()).or_else(|| a.named("delta").is_none().then(|| a.pos.first().and_then(|v| v.num())).flatten()), a.named("delta").and_then(|v| v.num())) {
-                        (Some(radius), _) => Some(Geom::D2(shape::offset2(&r, radius, shape::Join::Round(fr(radius.abs()))))),
-                        (None, Some(d)) => Some(Geom::D2(shape::offset2(&r, d, if chamfer { shape::Join::Chamfer } else { shape::Join::Miter }))),
-                        _ => Some(Geom::D2(r)),
+                        (Some(radius), _) => {
+                            let g = shape::offset2(&r, radius, shape::Join::Round(fr(radius.abs())));
+                            Some(Geom::D2(g.clone(), Outline::Offset(Box::new(o), radius, true, r, g)))
+                        }
+                        (None, Some(d)) if !chamfer => {
+                            let g = shape::offset2(&r, d, shape::Join::Miter);
+                            Some(Geom::D2(g.clone(), Outline::Offset(Box::new(o), d, false, r, g)))
+                        }
+                        (None, Some(d)) => {
+                            let g = shape::offset2(&r, d, shape::Join::Chamfer);
+                            Some(Geom::D2(g.clone(), Outline::Polygons(g)))
+                        }
+                        _ => Some(Geom::D2(r, o)),
                     }
                 }
                 Some(Geom::D3(_)) => return Err(err("offset: of 2D shapes only".into())),
@@ -813,8 +844,8 @@ impl<'a> Eval<'a> {
                     return Err(err("linear_extrude with a twist or a scale: not yet (fabelica#35)".into()));
                 }
                 match kids()? {
-                    Some(Geom::D2(region)) => {
-                        let n = Node::Extrude { region, h };
+                    Some(Geom::D2(region, outline)) => {
+                        let n = Node::Extrude { region, h, outline };
                         Some(Geom::D3(if a.get("center", 1).is_some_and(|v| v.truthy()) { Node::Transform(shape::translation([0.0, 0.0, -h / 2.0]), Box::new(n)) } else { n }))
                     }
                     Some(Geom::D3(_)) => return Err(err("linear_extrude: of 2D shapes only".into())),
@@ -824,13 +855,13 @@ impl<'a> Eval<'a> {
             "rotate_extrude" => {
                 let angle = a.num("angle", usize::MAX).unwrap_or(360.0).clamp(-360.0, 360.0);
                 match kids()? {
-                    Some(Geom::D2(region)) => {
+                    Some(Geom::D2(region, outline)) => {
                         let r = region.iter().flatten().flatten().map(|p| p[0].abs()).fold(0.0, f64::max);
                         if region.iter().flatten().flatten().any(|p| p[0] < -1e-9) && region.iter().flatten().flatten().any(|p| p[0] > 1e-9) {
                             return Err(err("rotate_extrude: a shape on both sides of the y axis".into()));
                         }
                         let n = ((fr(r) as f64 * angle.abs() / 360.0).ceil() as usize).max(if angle.abs() >= 360.0 { 3 } else { 1 });
-                        Some(Geom::D3(Node::Revolve { region, angle, n }))
+                        Some(Geom::D3(Node::Revolve { region, angle, n, outline }))
                     }
                     Some(Geom::D3(_)) => return Err(err("rotate_extrude: of 2D shapes only".into())),
                     None => None,

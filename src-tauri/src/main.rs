@@ -2951,6 +2951,42 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
 /// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
 /// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
 /// the weights found into the file.
+/// `--shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]..` (fabelica#35): an OpenSCAD
+/// file, its variables set as OpenSCAD's -D sets them, as an exact solid in STEP or meshed in STL,
+/// mm; what it echoed on stderr. 1 and the error on stderr where it cannot.
+fn shape_cli(started_in: &std::path::Path) -> i32 {
+    let (mut file, mut to, mut defines) = (None, None, vec![]);
+    let mut it = std::env::args().skip(1).filter(|a| a != "--shape-export");
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--to" => to = it.next().map(|t| started_in.join(t)),
+            "-D" => defines.extend(it.next()),
+            d if d.starts_with("-D") && d.len() > 2 => defines.push(d[2..].to_string()),
+            f if file.is_none() && !f.starts_with('-') => file = Some(started_in.join(f)),
+            other => {
+                eprintln!("--shape-export: {other}: not known (FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]..)");
+                return 1;
+            }
+        }
+    }
+    let (Some(file), Some(to)) = (file, to) else {
+        eprintln!("--shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]..");
+        return 1;
+    };
+    match modelica::shape_export(&file, &defines, &to) {
+        Ok(notes) => {
+            if !notes.is_empty() {
+                eprintln!("{notes}");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);
@@ -3584,6 +3620,9 @@ fn main() {
     }
     if let Some(mode) = std::env::args().find(|a| a == "--mo-run" || a == "--mo-lin" || a == "--mo-export" || a == "--mo-text" || a == "--mo-learn" || a == "--mo-serve" || a == "--mo-test" || a == "--mo-check") {
         std::process::exit(mo_cli(&mode, &started_in));
+    }
+    if std::env::args().any(|a| a == "--shape-export") {
+        std::process::exit(shape_cli(&started_in));
     }
     if std::env::args().any(|a| a == "--mcp") {
         // MCP server on stdio instead of the GUI (same libraries as the app)

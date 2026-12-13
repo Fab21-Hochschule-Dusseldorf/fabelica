@@ -1,0 +1,4 @@
+# OpenCascade (the opencascade crate builds it from its sources with cmake): its CMakeLists name
+# cmake 3.1, which cmake 4 refuses without this
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

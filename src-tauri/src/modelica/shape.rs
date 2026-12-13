@@ -8,7 +8,7 @@
 // where faces stand or lie along that axis (a plate's holes, a rail's slots), within TOL on a slope.
 // 2D shapes are worked out where they are made: polygons with holes, outer ones counter-clockwise.
 
-use super::convex::{convex_polygons, LEVEL, TOL};
+use super::convex::{convex_polygons, TOL};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::simplify::SimplifyShape;
@@ -24,6 +24,46 @@ pub(super) const IDENTITY: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.
 /// A 2D shape: polygons, each its outer contour (counter-clockwise) and its holes (clockwise).
 pub(super) type Region = Vec<Vec<Vec<[f64; 2]>>>;
 
+/// A 2D shape as it is written, for an exact solid (fabelica#35; occ.rs): a circle a circle, not its
+/// `$fn` corners; its transforms in its leaves. Where it cannot be exact (a scale that is not the
+/// same along x and y, a chamfer), its polygons.
+#[derive(Clone, Debug)]
+pub(super) enum Outline {
+    Circle([f64; 2], f64),
+    Polygons(Region),
+    Union(Vec<Outline>),
+    Difference(Vec<Outline>),
+    Intersection(Vec<Outline>),
+    /// grown by this (round: `r`, else `delta`), the polygons it is of and its own beside (a hole in
+    /// what it grows: not exact, its own polygons)
+    Offset(Box<Outline>, f64, bool, Region, Region),
+    /// its polygons beside (circles of another radius among them: not exact)
+    Hull(Vec<Outline>, Region),
+}
+
+impl Outline {
+    /// By a transform's part in the plane: a turn, a mirror, a scale the same along x and y, a shift;
+    /// none where it scales x and y apart or shears.
+    pub(super) fn transformed(&self, m: &M4) -> Option<Outline> {
+        let (a, b, c, d) = (m[0][0], m[0][1], m[1][0], m[1][1]);
+        let s = (a * d - b * c).abs().sqrt();
+        if s == 0.0 || (a * a + c * c - s * s).abs() > 1e-9 * s * s || (b * b + d * d - s * s).abs() > 1e-9 * s * s || (a * b + c * d).abs() > 1e-9 * s * s {
+            return None;
+        }
+        let at = |p: [f64; 2]| [a * p[0] + b * p[1] + m[0][3], c * p[0] + d * p[1] + m[1][3]];
+        let all = |os: &[Outline]| os.iter().map(|o| o.transformed(m)).collect::<Option<Vec<_>>>();
+        Some(match self {
+            Outline::Circle(p, r) => Outline::Circle(at(*p), r * s),
+            Outline::Polygons(r) => Outline::Polygons(transform2(r, m)),
+            Outline::Union(os) => Outline::Union(all(os)?),
+            Outline::Difference(os) => Outline::Difference(all(os)?),
+            Outline::Intersection(os) => Outline::Intersection(all(os)?),
+            Outline::Offset(o, d, round, r, q) => Outline::Offset(Box::new(o.transformed(m)?), d * s, *round, transform2(r, m), transform2(q, m)),
+            Outline::Hull(os, r) => Outline::Hull(all(os)?, transform2(r, m)),
+        })
+    }
+}
+
 /// A 3D shape, in its own frame, as OpenSCAD makes it.
 #[derive(Clone, Debug)]
 pub(super) enum Node {
@@ -34,11 +74,11 @@ pub(super) enum Node {
     Sphere { r: f64, n: usize },
     /// its faces as point indices, outward counter-clockwise
     Polyhedron { points: Vec<[f64; 3]>, faces: Vec<Vec<usize>> },
-    /// an outline along z from 0 to `h`
-    Extrude { region: Region, h: f64 },
+    /// an outline along z from 0 to `h` (its polygons; as written)
+    Extrude { region: Region, h: f64, outline: Outline },
     /// an outline in x (the radius) and y (up), turned about the y axis's image, z, by `angle` degrees
     /// from x, in `n` steps
-    Revolve { region: Region, angle: f64, n: usize },
+    Revolve { region: Region, angle: f64, n: usize, outline: Outline },
     Transform(M4, Box<Node>),
     Union(Vec<Node>),
     Difference(Vec<Node>),
@@ -164,7 +204,7 @@ pub(super) fn transform2(r: &Region, m: &M4) -> Region {
 }
 
 /// The convex hull of points, counter-clockwise (Andrew's monotone chain), none in a line.
-fn hull_points(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub(super) fn hull_points(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     p.dedup();
     if p.len() < 3 {
@@ -290,8 +330,8 @@ fn tree(node: &Node, m: &M4, unit: f64, inside: bool) -> Result<Tree, String> {
             let flip = det3(m) < 0.0;
             Tree::Leaf(Leaf::Mesh(faces.iter().flat_map(|f| (1..f.len().saturating_sub(1)).map(move |i| (f[0], f[i], f[i + 1]))).map(|(a, b, c)| if flip { [p[a], p[c], p[b]] } else { [p[a], p[b], p[c]] }).collect()))
         }
-        Node::Extrude { region, h } => Tree::Leaf(Leaf::Prism(region.clone(), *h, *m)),
-        Node::Revolve { region, angle, n } => Tree::Leaf(Leaf::Revolve(region.clone(), *angle, *n, *m)),
+        Node::Extrude { region, h, .. } => Tree::Leaf(Leaf::Prism(region.clone(), *h, *m)),
+        Node::Revolve { region, angle, n, .. } => Tree::Leaf(Leaf::Revolve(region.clone(), *angle, *n, *m)),
         Node::Transform(t, c) => sub(c, &mul(m, t))?,
         Node::Color(_, c) => sub(c, m)?,
         Node::Union(cs) => Tree::Union(cs.iter().map(|c| sub(c, m)).collect::<Result<_, _>>()?),
@@ -917,8 +957,8 @@ fn look_at(node: &Node, m: &M4, color: Option<[f32; 3]>, out: &mut Vec<Face>) ->
         Node::Cylinder { h, r1, r2, n } => Ok(put(cylinder_tris(*h, *r1, *r2, *n), m, color, out)),
         Node::Sphere { r, n } => Ok(put(sphere_tris(*r, *n), m, color, out)),
         Node::Polyhedron { points, faces } => Ok(put(faces.iter().flat_map(|f| (1..f.len().saturating_sub(1)).map(move |i| [points[f[0]], points[f[i]], points[f[i + 1]]])).collect(), m, color, out)),
-        Node::Extrude { region, h } => Ok(put(extrude_tris(region, *h), m, color, out)),
-        Node::Revolve { region, angle, n } => Ok(put(revolve_tris(region, *angle, *n), m, color, out)),
+        Node::Extrude { region, h, .. } => Ok(put(extrude_tris(region, *h), m, color, out)),
+        Node::Revolve { region, angle, n, .. } => Ok(put(revolve_tris(region, *angle, *n), m, color, out)),
         Node::Difference(_) | Node::Intersection(_) | Node::Hull(_) | Node::Minkowski(_) => {
             // (in m there, as the physics' tolerances are)
             let t = tree(node, &mul(&scaling([0.001; 3]), m), 0.001, false)?;
@@ -1202,7 +1242,8 @@ mod tests {
 
     #[test]
     fn an_extruded_outline_with_a_hole_is_prisms_of_its_convex_pieces() {
-        let ring = Node::Extrude { region: difference2(vec![vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [20.0 * t.cos(), 20.0 * t.sin()] }).collect()]], vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [10.0 * t.cos(), 10.0 * t.sin()] }).collect()]]]), h: 5.0 };
+        let region = difference2(vec![vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [20.0 * t.cos(), 20.0 * t.sin()] }).collect()]], vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [10.0 * t.cos(), 10.0 * t.sin()] }).collect()]]]);
+        let ring = Node::Extrude { outline: Outline::Polygons(region.clone()), region, h: 5.0 };
         let (p, made) = pieces(&ring, 0.001).unwrap();
         assert!(made.prisms > 3 && made.slabs == 0, "{made:?}");
         assert_eq!((inside(&p, 0.0, 0.0, 0.002), inside(&p, 0.015, 0.001, 0.002), inside(&p, 0.001, -0.015, 0.002)), (0, 1, 1));

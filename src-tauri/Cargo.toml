@@ -53,6 +53,8 @@ rapier3d = { version = "0.36", features = ["parallel"] }
 spade = "2.15"
 openscad-rs = "0.1"
 i_overlay = "9"
+opencascade = "0.3"
+glam = "0.24"
 # (its own: the material flow's physics on a pool of its own, modelica/flow.rs)
 rayon = "1.12"
 # (implicit Euler: the linearly implicit solver's configuration, fabelica#29)
