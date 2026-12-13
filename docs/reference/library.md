@@ -6134,7 +6134,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 ### Fixture
 
-`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Convex: in convex pieces to the physics, which takes a run's time from the triangles a workpiece has near it (a CAD part of thousands, a profile's slots, screws and chamfers): each of its parts (its triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes (a channel, a curve, a star wheel's pockets), exact where its faces stand or lie, within 0.2 mm on a slope; a part whose sections do not close (a surface, no body) its hull. Hulls: each part its hull, fastest, what is hollow filled: for what the workpieces do not come near. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
+`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, or an OpenSCAD file (x.scad, in mm), is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Convex: in convex pieces to the physics, which takes a run's time from the triangles a workpiece has near it (a CAD part of thousands, a profile's slots, screws and chamfers): each of its parts (its triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes (a channel, a curve, a star wheel's pockets), exact where its faces stand or lie, within 0.2 mm on a slope; a part whose sections do not close (a surface, no body) its hull. Hulls: each part its hull, fastest, what is hollow filled: for what the workpieces do not come near. An OpenSCAD file's shapes go to the physics as they are, its Collision not theirs: a cube a box, a cylinder a cylinder, an extruded outline prisms of its convex pieces, a difference cut in slabs in its own frame. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
 
 See example [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
@@ -6148,7 +6148,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `File` | String | `""` |  | The STL file: modelica://Package/Resources/x.stl, file:///…; in metres |
+| `File` | String | `""` |  | The STL file (in metres) or OpenSCAD file (in mm): modelica://Package/Resources/x.stl, file:///… |
 | `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
 | `Collision` | FixtureCollision | `FixtureCollision.Mesh` |  | What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled) |
 | `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{170, 170, 175}` |  | Its colour, where its file has none of its own (a binary STL may have one by face) |

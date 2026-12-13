@@ -12,7 +12,7 @@ use std::collections::{HashMap, VecDeque};
 
 /// The largest distance of a prism's side from a sloping face it stands for (m): a slab is cut
 /// thinner till it is within it.
-const TOL: f32 = 2e-4;
+pub(super) const TOL: f32 = 2e-4;
 
 /// What [pieces] made of a file: parts as their hull, parts cut into prisms, parts whose sections do
 /// not close (a surface, no body: their hull), triangles of parts of no area (left out).
@@ -131,7 +131,7 @@ fn convex(tris: &[[Vector; 3]], hull: &SharedShape) -> bool {
 
 /// Heights within this of each other one (m): a CAD part levelled by a fraction of a degree has its
 /// flat faces' corners some micrometres apart.
-const LEVEL: f32 = 5e-5;
+pub(super) const LEVEL: f32 = 5e-5;
 
 /// A part cut into prisms: its slabs between the heights of its corners (LEVEL apart at least; a
 /// slab under 0.1 mm left out), each cut thinner where a sloping face would be further than TOL from
@@ -226,7 +226,7 @@ fn section(tris: &[[Vector; 3]], z: f32) -> Option<Vec<[[f64; 2]; 2]>> {
 
 /// A section's inside (even-odd: inside where a ray from it crosses its segments an odd number of
 /// times) as convex polygons, counter-clockwise.
-fn convex_polygons(segs: &[[[f64; 2]; 2]]) -> Vec<Vec<[f64; 2]>> {
+pub(super) fn convex_polygons(segs: &[[[f64; 2]; 2]]) -> Vec<Vec<[f64; 2]>> {
     let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
     let mut at: HashMap<[u64; 2], spade::handles::FixedVertexHandle> = Default::default();
     for s in segs {

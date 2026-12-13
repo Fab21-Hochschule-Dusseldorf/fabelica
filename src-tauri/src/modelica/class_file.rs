@@ -204,8 +204,23 @@ pub fn splice(copy: &str, file_text: &str, q: &str) -> Result<String, String> {
 }
 
 /// An external shape's file read (MSL's shapeType `modelica://P/x.stl`, `file:///x.stl`; STL, OBJ, DXF
-/// as the 3D view reads them): its bytes. Not a file, or one of more than 64 MB: said.
+/// as the 3D view reads them): its bytes; an OpenSCAD file's shapes as the physics has them, as a
+/// binary STL (fabelica#35). Not a file, or one of more than 64 MB: said.
 pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
+    let path = shape_path(uri, dir, libs)?;
+    if super::flow::is_scad(uri) {
+        return super::flow::scad_stl(&path);
+    }
+    match std::fs::metadata(&path) {
+        Ok(m) if m.len() > 64 << 20 => Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20)),
+        Ok(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Where an external shape's file is: `modelica://Package/…`, `file:///…`, a path of its own, or a
+/// name beside the diagram.
+pub fn shape_path(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<std::path::PathBuf, String> {
     // (a query or a fragment, `piston.stl#v2`: not the file's name)
     let uri = &uri[..uri.find(['?', '#']).unwrap_or(uri.len())];
     let path = match uri.strip_prefix("file://").map(|p| p.strip_prefix("localhost").unwrap_or(p)) {
@@ -219,9 +234,5 @@ pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
         None if !uri.contains("://") => dir.map(|d| d.join(uri)).ok_or_else(|| format!("{uri}: a file beside the diagram, which is not saved yet; save it, or name the file modelica://Package/… or file:///…"))?,
         None => MoLib::for_dir(dir, libs).uri_path(uri).ok_or_else(|| format!("{uri}: no package of that name read from a folder (modelica://Package/path)"))?,
     };
-    match std::fs::metadata(&path) {
-        Ok(m) if m.len() > 64 << 20 => Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20)),
-        Ok(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())),
-        Err(e) => Err(format!("{}: {e}", path.display())),
-    }
+    Ok(path)
 }

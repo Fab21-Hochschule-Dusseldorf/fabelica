@@ -28,6 +28,8 @@ mod cases;
 mod cosim;
 mod flow;
 mod convex;
+mod shape;
+mod scad;
 mod class_file;
 mod linearize;
 mod export;

@@ -9384,6 +9384,17 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let w = super::workpieces(id, None);
     let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
     assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    // (the same plate as an OpenSCAD file (fabelica#35), in mm, a hole through it off the cube's way:
+    // read by fabelica itself, the same ride; its pieces as an STL for the 3D view)
+    std::fs::write(dir.join("plate.scad"), "difference() {\n    translate([-200, -200, 0]) cube([400, 400, 20]);\n    translate([-100, 0, -1]) cylinder(h = 22, r = 20);\n}\n").unwrap();
+    let scad = format!("file://{}", dir.join("plate.scad").display());
+    let (cid, _, clog, cstopped) = run_to_end_given(&load(&text(&scad)), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(cstopped.is_none() && clog.iter().any(|l| l.starts_with("material flow: plate: its OpenSCAD file as ")), "{cstopped:?} {clog:?}");
+    let w = super::workpieces(cid, None);
+    let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
+    assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
+    let look = super::class_file::shape_file(&scad, None, &[]).unwrap();
+    assert!(super::flow::stl_triangles(&look).is_ok_and(|t| t.len() > 12), "the view's STL of its pieces");
     // (a plate of no friction: the cube stays where it was let go as the plate turns under it)
     let slick = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0, File");
     let (sid, ..) = run_to_end_given(&load(&slick), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
@@ -9442,7 +9453,7 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     assert!(!super::flow::body(&cube[..2]).0 && !super::flow::body(&cube[4..10]).0);
     // (no file, a file that is none: said)
     let e = run_to_end_given(&load(&text("")), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
-    assert!(e.contains("plate: its File is to name an STL file"), "{e}");
+    assert!(e.contains("plate: its File is to name an STL or OpenSCAD file"), "{e}");
     let e = run_to_end_given(&load(&text(&format!("file://{}", dir.join("none.stl").display()))), None, &[], &Default::default()).map(|r| r.3).unwrap_or_else(Some).unwrap_or_default();
     assert!(e.contains("plate: its File, ") && e.contains("none.stl"), "{e}");
     // (a parameter's name for File: said, not looked up as a file of that name)

@@ -650,7 +650,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
     }
     // (its mesh read once there is a material flow: a CAD file of many MB not for a diagram without a source)
     for (p, f) in parts.iter_mut().zip(files) {
-        p.mesh = f.map(|f| f.map_err(|e| format!("a String in quotes, the file's own name, not {e}")).and_then(|f| super::class_file::shape_file(&f, dir, libs)).and_then(|b| super::flow::stl_triangles(&b)));
+        p.mesh = f.map(|f| f.map_err(|e| format!("a String in quotes, the file's own name, not {e}")).and_then(|f| super::flow::fixture_file(&f, dir, libs)));
     }
     for it in kept.iter_mut().filter(|_| bind) {
         let Item::Sym { attrs, .. } = it else { continue };

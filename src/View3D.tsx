@@ -136,12 +136,13 @@ const shapeFiles = new Map<string, { at: number; bytes: Promise<ArrayBuffer> }>(
 /** The files' bytes of more than a minute ago dropped (a view closed: a minute after). */
 const pruneShapeFiles = () => ((now) => shapeFiles.forEach((f, k) => now - f.at >= 60_000 && shapeFiles.delete(k)))(Date.now());
 /** An external shape's file (MSL's shapeType `modelica://…`, `file:///…`) as a geometry: STL (binary or
- *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's). The folder and libraries of the
- *  document's to find a `modelica://` one in. */
+ *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's); an OpenSCAD file as the core
+ *  reads it for the physics (its convex pieces, as an STL; its lengths mm). The folder and libraries of
+ *  the document's to find a `modelica://` one in. */
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   // (the extension of its last part: `…/piston` has none)
   const { libraries, path } = useS.getState(), last = uri.toLowerCase().replace(/[?#].*$/, "").split("/").pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
-  if (ext !== "stl" && ext !== "obj" && ext !== "dxf") throw new Error(`${uri}: an STL, OBJ or DXF file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
+  if (ext !== "stl" && ext !== "obj" && ext !== "dxf" && ext !== "scad") throw new Error(`${uri}: an STL, OBJ, DXF or OpenSCAD file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
   // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
   const got = was && now - was.at < 60_000 ? was.bytes : invoke<ArrayBuffer>("mo_shape_file", { uri, dir: dirOf(path), libraries });
@@ -151,7 +152,7 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
     setTimeout(pruneShapeFiles, 61_000);
   }
   const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
-  if (ext === "stl") return stlGeometry(bytes);
+  if (ext === "stl" || ext === "scad") return stlGeometry(bytes);
   const text = new TextDecoder().decode(bytes);
   // (an OBJ's meshes as one; a DXF's faces)
   const pos = ext === "dxf" ? dxfFaces(text) : ((arrays) => arrays.reduce((out, a, k) => (out.set(a, arrays.slice(0, k).reduce((n, b) => n + b.length, 0)), out), new Float32Array(arrays.reduce((n, a) => n + a.length, 0))))(

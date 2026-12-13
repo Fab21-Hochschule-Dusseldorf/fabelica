@@ -1,0 +1,992 @@
+// Fabelica's own model of shapes (fabelica#35): a tree of what a shape is (a cube, a cylinder, an
+// outline extruded, a difference of them), not its triangles. Read from an OpenSCAD file (scad.rs);
+// to the physics (Rapier) as the native shapes it has: a cube a cuboid, a cylinder a cylinder, a
+// sphere a ball, a hull one convex shape, an extruded outline its convex pieces as prisms, exact.
+// A difference or an intersection is cut in slabs across the axis of the fewest heights where its
+// sections change, each slab's section worked out in 2D (polygons with holes, i_overlay) and split
+// into convex polygons, each a prism (convex.rs's way, from the shapes instead of triangles): exact
+// where faces stand or lie along that axis (a plate's holes, a rail's slots), within TOL on a slope.
+// 2D shapes are worked out where they are made: polygons with holes, outer ones counter-clockwise.
+
+use super::convex::{convex_polygons, LEVEL, TOL};
+use i_overlay::core::fill_rule::FillRule;
+use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::float::simplify::SimplifyShape;
+use i_overlay::float::single::SingleFloatOverlay;
+use i_overlay::mesh::float::outline::offset::OutlineOffset;
+use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+use rapier3d::prelude::{Pose, Rotation, SharedShape, Vector};
+
+/// A transform: a 4 x 4 matrix, rows, of OpenSCAD's `multmatrix`.
+pub(super) type M4 = [[f64; 4]; 4];
+pub(super) const IDENTITY: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+
+/// A 2D shape: polygons, each its outer contour (counter-clockwise) and its holes (clockwise).
+pub(super) type Region = Vec<Vec<Vec<[f64; 2]>>>;
+
+/// A 3D shape, in its own frame, as OpenSCAD makes it.
+#[derive(Clone, Debug)]
+pub(super) enum Node {
+    /// from the origin to `size`
+    Cube([f64; 3]),
+    /// along z from 0 to `h`, its radius `r1` there and `r2` here; `n` corners as OpenSCAD draws it
+    Cylinder { h: f64, r1: f64, r2: f64, n: usize },
+    Sphere { r: f64, n: usize },
+    /// its faces as point indices, outward counter-clockwise
+    Polyhedron { points: Vec<[f64; 3]>, faces: Vec<Vec<usize>> },
+    /// an outline along z from 0 to `h`
+    Extrude { region: Region, h: f64 },
+    /// an outline in x (the radius) and y (up), turned about the y axis's image, z, by `angle` degrees
+    /// from x, in `n` steps
+    Revolve { region: Region, angle: f64, n: usize },
+    Transform(M4, Box<Node>),
+    Union(Vec<Node>),
+    Difference(Vec<Node>),
+    Intersection(Vec<Node>),
+    Hull(Vec<Node>),
+    Minkowski(Vec<Node>),
+}
+
+pub(super) fn translation(v: [f64; 3]) -> M4 {
+    let mut m = IDENTITY;
+    (m[0][3], m[1][3], m[2][3]) = (v[0], v[1], v[2]);
+    m
+}
+
+pub(super) fn scaling(v: [f64; 3]) -> M4 {
+    let mut m = IDENTITY;
+    (m[0][0], m[1][1], m[2][2]) = (v[0], v[1], v[2]);
+    m
+}
+
+/// OpenSCAD's `rotate([x, y, z])`: about x, then y, then z (degrees).
+pub(super) fn rotation_xyz(a: [f64; 3]) -> M4 {
+    let r = |axis: usize, t: f64| {
+        let (s, c) = t.to_radians().sin_cos();
+        // (exact at multiples of 90 degrees: a cube turned stays a cuboid, not off by 1e-16)
+        let (s, c) = if (t % 90.0).abs() < 1e-12 { (s.round(), c.round()) } else { (s, c) };
+        let mut m = IDENTITY;
+        let (i, j) = [(1, 2), (2, 0), (0, 1)][axis];
+        (m[i][i], m[i][j], m[j][i], m[j][j]) = (c, -s, s, c);
+        m
+    };
+    mul(&r(2, a[2]), &mul(&r(1, a[1]), &r(0, a[0])))
+}
+
+/// `rotate(a, v)`: by `angle` degrees about the axis `v`.
+pub(super) fn rotation_about(v: [f64; 3], angle: f64) -> M4 {
+    let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if n == 0.0 {
+        return IDENTITY;
+    }
+    let (x, y, z) = (v[0] / n, v[1] / n, v[2] / n);
+    let (s, c) = angle.to_radians().sin_cos();
+    let t = 1.0 - c;
+    [[t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0.0], [t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0.0], [t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0.0], [0.0, 0.0, 0.0, 1.0]]
+}
+
+/// `mirror(v)`: across the plane through the origin of normal `v`.
+pub(super) fn mirroring(v: [f64; 3]) -> M4 {
+    let n2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if n2 == 0.0 {
+        return IDENTITY;
+    }
+    let mut m = IDENTITY;
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] -= 2.0 * v[i] * v[j] / n2;
+        }
+    }
+    m
+}
+
+pub(super) fn mul(a: &M4, b: &M4) -> M4 {
+    let mut m = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            m[i][j] = (0..4).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    m
+}
+
+fn apply(m: &M4, p: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3])
+}
+
+fn det3(m: &M4) -> f64 {
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+}
+
+// ---- 2D ----
+
+/// Contours as one shape, inside where a ray from a point crosses them an odd number of times (a
+/// polygon's paths, as OpenSCAD fills them).
+pub(super) fn even_odd(contours: Vec<Vec<[f64; 2]>>) -> Region {
+    contours.simplify_shape(FillRule::EvenOdd)
+}
+
+/// Shapes as one, each counter-clockwise outside (as they are made).
+pub(super) fn union2(rs: Vec<Region>) -> Region {
+    let all: Vec<Vec<[f64; 2]>> = rs.into_iter().flatten().flatten().collect();
+    all.simplify_shape(FillRule::NonZero)
+}
+
+/// The first shape less the others.
+pub(super) fn difference2(mut rs: Vec<Region>) -> Region {
+    if rs.is_empty() {
+        return vec![];
+    }
+    let first = rs.remove(0);
+    if rs.is_empty() {
+        return first;
+    }
+    let rest = union2(rs);
+    first.overlay(&rest, OverlayRule::Difference, FillRule::NonZero)
+}
+
+/// Where all shapes are.
+pub(super) fn intersection2(rs: Vec<Region>) -> Region {
+    let mut it = rs.into_iter();
+    let Some(mut acc) = it.next() else { return vec![] };
+    for r in it {
+        acc = acc.overlay(&r, OverlayRule::Intersect, FillRule::NonZero);
+    }
+    acc
+}
+
+/// A shape by a transform's part in the plane (a mirrored one turned the right way round again).
+pub(super) fn transform2(r: &Region, m: &M4) -> Region {
+    let t: Region = r.iter().map(|s| s.iter().map(|c| c.iter().map(|p| [m[0][0] * p[0] + m[0][1] * p[1] + m[0][3], m[1][0] * p[0] + m[1][1] * p[1] + m[1][3]]).collect()).collect()).collect();
+    if m[0][0] * m[1][1] - m[0][1] * m[1][0] < 0.0 { union2(vec![t]) } else { t }
+}
+
+/// The convex hull of points, counter-clockwise (Andrew's monotone chain), none in a line.
+fn hull_points(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    p.dedup();
+    if p.len() < 3 {
+        return p;
+    }
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut h: Vec<[f64; 2]> = vec![];
+    for pass in 0..2 {
+        let start = h.len();
+        let it: Box<dyn Iterator<Item = &[f64; 2]>> = if pass == 0 { Box::new(p.iter()) } else { Box::new(p.iter().rev()) };
+        for &q in it {
+            while h.len() >= start + 2 && cross(h[h.len() - 2], h[h.len() - 1], q) <= 0.0 {
+                h.pop();
+            }
+            h.push(q);
+        }
+        h.pop();
+    }
+    h
+}
+
+pub(super) fn hull2(rs: &[Region]) -> Region {
+    let h = hull_points(rs.iter().flatten().flatten().flatten().copied().collect());
+    if h.len() < 3 { vec![] } else { vec![vec![h]] }
+}
+
+/// The Minkowski sum of convex shapes (each one contour, convex): the hull of their corners' sums;
+/// None where one is not.
+pub(super) fn minkowski2(rs: &[Region]) -> Option<Region> {
+    let mut acc: Vec<[f64; 2]> = vec![[0.0, 0.0]];
+    for r in rs {
+        let [s] = &r[..] else { return None };
+        let [c] = &s[..] else { return None };
+        if hull_points(c.clone()).len() != c.len() {
+            return None;
+        }
+        acc = hull_points(acc.iter().flat_map(|a| c.iter().map(move |b| [a[0] + b[0], a[1] + b[1]])).collect());
+    }
+    (acc.len() >= 3).then(|| vec![vec![acc]])
+}
+
+/// How `offset` joins its sides at a corner.
+pub(super) enum Join {
+    /// `r`: round, in this many steps a full turn
+    Round(usize),
+    /// `delta`: sharp
+    Miter,
+    /// `delta` with `chamfer`: cut
+    Chamfer,
+}
+
+/// A shape grown by `d` (shrunk where negative).
+pub(super) fn offset2(r: &Region, d: f64, join: Join) -> Region {
+    if d == 0.0 {
+        return r.clone();
+    }
+    let join = match join {
+        Join::Round(n) => LineJoin::Round(std::f64::consts::TAU / n.max(3) as f64),
+        Join::Miter => LineJoin::Miter(0.01 * std::f64::consts::PI),
+        Join::Chamfer => LineJoin::Bevel,
+    };
+    let style = OutlineStyle::new(d).line_join(join);
+    union2(r.iter().map(|s| s.outline(&style)).collect())
+}
+
+// ---- 3D: the physics ----
+
+/// What [pieces] made of a shape: native shapes (cuboids, cylinders, cones, balls), convex hulls,
+/// prisms of extruded outlines, prisms of slabs of differences and intersections, pieces of meshes
+/// (polyhedra, imported STL, convex.rs).
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Made {
+    pub native: usize,
+    pub hulls: usize,
+    pub prisms: usize,
+    pub slabs: usize,
+    pub mesh: usize,
+}
+
+impl Made {
+    pub(super) fn say(&self) -> String {
+        [(self.native, "native (cuboids, cylinders, cones, balls)"), (self.hulls, "convex hulls"), (self.prisms, "prisms of outlines"), (self.slabs, "prisms of differences and intersections"), (self.mesh, "pieces of polyhedra")].iter().filter(|x| x.0 > 0).map(|(n, w)| format!("{n} {w}")).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// A shape's leaves, each with its transform (the tree's frame to the shape's), m.
+#[derive(Clone)]
+enum Tree {
+    Leaf(Leaf),
+    Union(Vec<Tree>),
+    Diff(Vec<Tree>),
+    Inter(Vec<Tree>),
+    /// a difference or an intersection in the frame it is written in (its parts along its axes, as a
+    /// file draws them, not across a frame turned by a fraction of a degree: cut there in few slabs),
+    /// its pieces by this transform where they go
+    Frame(M4, Box<Tree>),
+}
+
+#[derive(Clone)]
+enum Leaf {
+    Cube([f64; 3], M4),
+    Cylinder { h: f64, r1: f64, r2: f64, n: usize, m: M4 },
+    Sphere { r: f64, n: usize, m: M4 },
+    Prism(Region, f64, M4),
+    Revolve(Region, f64, usize, M4),
+    /// a convex hull of these points (the frame's)
+    Hull(Vec<[f64; 3]>),
+    /// triangles (the frame's)
+    Mesh(Vec<[[f64; 3]; 3]>),
+}
+
+/// The tree of `node`, each leaf by `m`; a difference's or an intersection's (not one inside another)
+/// in its own frame, in `unit`s (m per the file's unit).
+fn tree(node: &Node, m: &M4, unit: f64, inside: bool) -> Result<Tree, String> {
+    let sub = |c: &Node, m: &M4| tree(c, m, unit, inside);
+    Ok(match node {
+        Node::Cube(s) => Tree::Leaf(Leaf::Cube(*s, *m)),
+        Node::Cylinder { h, r1, r2, n } => Tree::Leaf(Leaf::Cylinder { h: *h, r1: *r1, r2: *r2, n: *n, m: *m }),
+        Node::Sphere { r, n } => Tree::Leaf(Leaf::Sphere { r: *r, n: *n, m: *m }),
+        Node::Polyhedron { points, faces } => {
+            let p: Vec<[f64; 3]> = points.iter().map(|q| apply(m, *q)).collect();
+            // (a face a fan from its first corner; turned the other way where m mirrors)
+            let flip = det3(m) < 0.0;
+            Tree::Leaf(Leaf::Mesh(faces.iter().flat_map(|f| (1..f.len().saturating_sub(1)).map(move |i| (f[0], f[i], f[i + 1]))).map(|(a, b, c)| if flip { [p[a], p[c], p[b]] } else { [p[a], p[b], p[c]] }).collect()))
+        }
+        Node::Extrude { region, h } => Tree::Leaf(Leaf::Prism(region.clone(), *h, *m)),
+        Node::Revolve { region, angle, n } => Tree::Leaf(Leaf::Revolve(region.clone(), *angle, *n, *m)),
+        Node::Transform(t, c) => sub(c, &mul(m, t))?,
+        Node::Union(cs) => Tree::Union(cs.iter().map(|c| sub(c, m)).collect::<Result<_, _>>()?),
+        Node::Difference(cs) | Node::Intersection(cs) => {
+            let (local, to) = if inside { (*m, IDENTITY) } else { (scaling([unit; 3]), mul(m, &scaling([1.0 / unit; 3]))) };
+            let parts = cs.iter().map(|c| tree(c, &local, unit, true)).collect::<Result<_, _>>()?;
+            let t = if matches!(node, Node::Difference(_)) { Tree::Diff(parts) } else { Tree::Inter(parts) };
+            if inside { t } else { Tree::Frame(to, Box::new(t)) }
+        }
+        Node::Hull(cs) => {
+            let mut pts = vec![];
+            for c in cs {
+                points(&sub(c, m)?, &mut pts).map_err(|e| format!("hull of {e}"))?;
+            }
+            Tree::Leaf(Leaf::Hull(pts))
+        }
+        Node::Minkowski(cs) => {
+            // (convex shapes: the hull of their corners' sums; a hull's own corners, so that a
+            // cube's sum with a sphere is not a million points)
+            let mut acc: Vec<[f64; 3]> = vec![apply(m, [0.0; 3])];
+            let origin = apply(m, [0.0; 3]);
+            for c in cs {
+                let mut pts = vec![];
+                points(&sub(c, m)?, &mut pts).map_err(|e| format!("minkowski of {e}"))?;
+                if !is_convex(c) {
+                    return Err("minkowski of shapes not convex: not yet (fabelica#35)".into());
+                }
+                let corners = hull_corners(&pts);
+                acc = hull_corners(&acc.iter().flat_map(|a| corners.iter().map(move |b| [a[0] + b[0] - origin[0], a[1] + b[1] - origin[1], a[2] + b[2] - origin[2]])).collect::<Vec<_>>());
+            }
+            Tree::Leaf(Leaf::Hull(acc))
+        }
+    })
+}
+
+/// Whether a node is convex as it is made: a cube, a cylinder, a sphere, a hull, a convex outline
+/// extruded, a Minkowski sum of convex ones, one of those transformed.
+fn is_convex(n: &Node) -> bool {
+    match n {
+        Node::Cube(_) | Node::Cylinder { .. } | Node::Sphere { .. } | Node::Hull(_) => true,
+        Node::Transform(_, c) => is_convex(c),
+        Node::Union(cs) => matches!(&cs[..], [c] if is_convex(c)),
+        Node::Minkowski(cs) => cs.iter().all(is_convex),
+        Node::Extrude { region, .. } => matches!(&region[..], [s] if s.len() == 1 && hull_points(s[0].clone()).len() == s[0].len()),
+        _ => false,
+    }
+}
+
+/// The corners of the hull of points (as Parry finds it).
+fn hull_corners(pts: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let v: Vec<Vector> = pts.iter().map(|p| Vector::new(p[0] as f32, p[1] as f32, p[2] as f32)).collect();
+    match rapier3d::parry::transformation::try_convex_hull(&v) {
+        Ok((h, _)) => h.iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect(),
+        Err(_) => pts.to_vec(),
+    }
+}
+
+/// The points of a tree with no difference or intersection in it (a hull's).
+fn points(t: &Tree, out: &mut Vec<[f64; 3]>) -> Result<(), String> {
+    match t {
+        Tree::Union(cs) => cs.iter().try_for_each(|c| points(c, out)),
+        Tree::Diff(_) | Tree::Inter(_) | Tree::Frame(..) => Err("a difference or an intersection: not yet (fabelica#35)".into()),
+        Tree::Leaf(l) => {
+            for c in convex_parts(l) {
+                out.extend(c.pts);
+            }
+            if let Leaf::Mesh(t) = l {
+                out.extend(t.iter().flatten());
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A convex piece: its corners and its edges (corner indices), the frame's.
+struct Convex {
+    pts: Vec<[f64; 3]>,
+    edges: Vec<[usize; 2]>,
+}
+
+/// The circle OpenSCAD draws: `n` corners from angle 0.
+fn ring(r: f64, n: usize) -> Vec<[f64; 2]> {
+    (0..n).map(|i| {
+        let t = (360.0 * i as f64 / n as f64).to_radians();
+        [r * t.cos(), r * t.sin()]
+    }).collect()
+}
+
+/// A convex polygon from `z0` to `z1`, by `m`: its corners and edges.
+fn prism(poly: &[[f64; 2]], z0: f64, z1: f64, m: &M4) -> Convex {
+    let n = poly.len();
+    let pts = poly.iter().map(|p| apply(m, [p[0], p[1], z0])).chain(poly.iter().map(|p| apply(m, [p[0], p[1], z1]))).collect();
+    let edges = (0..n).flat_map(|i| [[i, (i + 1) % n], [n + i, n + (i + 1) % n], [i, n + i]]).collect();
+    Convex { pts, edges }
+}
+
+/// A convex point set's hull with its edges (Parry's).
+fn convex_of(pts: &[[f64; 3]]) -> Option<Convex> {
+    let v: Vec<Vector> = pts.iter().map(|p| Vector::new(p[0] as f32, p[1] as f32, p[2] as f32)).collect();
+    let (h, tris) = rapier3d::parry::transformation::try_convex_hull(&v).ok()?;
+    let mut edges: Vec<[usize; 2]> = tris.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).map(|[a, b]| [a.min(b) as usize, a.max(b) as usize]).collect();
+    edges.sort_unstable();
+    edges.dedup();
+    Some(Convex { pts: h.iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect(), edges })
+}
+
+/// A leaf as convex pieces (a mesh none: it is not convex).
+fn convex_parts(l: &Leaf) -> Vec<Convex> {
+    match l {
+        Leaf::Cube(s, m) => vec![prism(&[[0.0, 0.0], [s[0], 0.0], [s[0], s[1]], [0.0, s[1]]], 0.0, s[2], m)],
+        Leaf::Cylinder { h, r1, r2, n, m } => {
+            let (a, b) = (if *r1 > 0.0 { ring(*r1, *n) } else { vec![[0.0, 0.0]] }, if *r2 > 0.0 { ring(*r2, *n) } else { vec![[0.0, 0.0]] });
+            let pts: Vec<[f64; 3]> = a.iter().map(|p| apply(m, [p[0], p[1], 0.0])).chain(b.iter().map(|p| apply(m, [p[0], p[1], *h]))).collect();
+            let (na, nb) = (a.len(), b.len());
+            let mut edges: Vec<[usize; 2]> = vec![];
+            for i in 0..(*n) {
+                if na > 1 {
+                    edges.push([i, (i + 1) % na]);
+                }
+                if nb > 1 {
+                    edges.push([na + i, na + (i + 1) % nb]);
+                }
+                edges.push([i.min(na - 1), na + i.min(nb - 1)]);
+            }
+            vec![Convex { pts, edges }]
+        }
+        Leaf::Sphere { r, n, m } => {
+            // (OpenSCAD's: (n + 1) / 2 rings, each n corners, at the middles of equal arcs from pole to pole)
+            let rings = n.div_ceil(2).max(1);
+            let mut pts = vec![];
+            for i in 0..rings {
+                let phi = (180.0 * (i as f64 + 0.5) / rings as f64).to_radians();
+                for p in ring(r * phi.sin(), *n) {
+                    pts.push(apply(m, [p[0], p[1], r * phi.cos()]));
+                }
+            }
+            let mut edges = vec![];
+            for i in 0..rings {
+                for j in 0..*n {
+                    edges.push([i * n + j, i * n + (j + 1) % n]);
+                    if i + 1 < rings {
+                        edges.push([i * n + j, (i + 1) * n + j]);
+                    }
+                }
+            }
+            vec![Convex { pts, edges }]
+        }
+        Leaf::Prism(region, h, m) => convex_pieces(&segments(region, OUTLINE / scale(m))).iter().map(|p| prism(p, 0.0, *h, m)).collect(),
+        Leaf::Revolve(region, angle, n, m) => {
+            let at = |p: [f64; 2], k: usize| {
+                let t = (angle * k as f64 / *n as f64).to_radians();
+                apply(m, [p[0] * t.cos(), p[0] * t.sin(), p[1]])
+            };
+            convex_pieces(&segments(region, OUTLINE / scale(m))).iter().flat_map(|poly| (0..*n).filter_map(|k| convex_of(&poly.iter().map(|p| at(*p, k)).chain(poly.iter().map(|p| at(*p, k + 1))).collect::<Vec<_>>())).collect::<Vec<_>>()).collect()
+        }
+        Leaf::Hull(pts) => convex_of(pts).into_iter().collect(),
+        Leaf::Mesh(_) => vec![],
+    }
+}
+
+/// How far an outline's corners may be left out for the physics (m): a hole of $fn = 96 a polygon
+/// of some 15 corners, a pocket's arc within this of OpenSCAD's own (its convex pieces fewer).
+const OUTLINE: f64 = 5e-5;
+
+/// A transform's largest scale (the length of the longest of its columns).
+fn scale(m: &M4) -> f64 {
+    columns(m).1.into_iter().fold(0.0, f64::max).max(1e-300)
+}
+
+/// A closed polygon's corners within `tol` of the outline left out (Ramer-Douglas-Peucker, from its
+/// two corners furthest apart).
+fn simplify(p: Vec<[f64; 2]>, tol: f64) -> Vec<[f64; 2]> {
+    if p.len() <= 4 || tol <= 0.0 {
+        return p;
+    }
+    fn rdp(p: &[[f64; 2]], tol: f64, out: &mut Vec<[f64; 2]>) {
+        let (a, b) = (p[0], p[p.len() - 1]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let far = (1..p.len() - 1).map(|i| {
+            let d = if len == 0.0 { (p[i][0] - a[0]).hypot(p[i][1] - a[1]) } else { ((b[0] - a[0]) * (a[1] - p[i][1]) - (a[0] - p[i][0]) * (b[1] - a[1])).abs() / len };
+            (d, i)
+        }).fold((0.0, 0), |x, y| if y.0 > x.0 { y } else { x });
+        if far.0 > tol {
+            rdp(&p[..=far.1], tol, out);
+            rdp(&p[far.1..], tol, out);
+        } else {
+            out.push(a);
+        }
+    }
+    let far = (1..p.len()).max_by(|i, j| (p[*i][0] - p[0][0]).hypot(p[*i][1] - p[0][1]).total_cmp(&(p[*j][0] - p[0][0]).hypot(p[*j][1] - p[0][1]))).unwrap_or(1);
+    let mut out = vec![];
+    rdp(&p[..=far], tol, &mut out);
+    let mut back = p[far..].to_vec();
+    back.push(p[0]);
+    rdp(&back, tol, &mut out);
+    if out.len() >= 3 { out } else { p }
+}
+
+/// A region's contours as segments, each within `tol` of its outline (fewer corners: [simplify]):
+/// corners within 1e-7 of its size of the one before left out, and corners on the line of their
+/// neighbours (2D booleans' and offsets' arcs end in corners some 0.1 um apart: slivers of no area
+/// in its convex pieces else).
+fn segments(r: &Region, tol: f64) -> Vec<[[f64; 2]; 2]> {
+    let (lo, hi) = r.iter().flatten().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+    let eps = 1e-7 * (hi[0] - lo[0]).max(hi[1] - lo[1]).max(0.0);
+    let mut out = vec![];
+    for c in r.iter().flatten() {
+        let mut p: Vec<[f64; 2]> = vec![];
+        for q in c {
+            if p.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) > eps) {
+                p.push(*q);
+            }
+        }
+        while p.len() > 1 && (p[0][0] - p[p.len() - 1][0]).hypot(p[0][1] - p[p.len() - 1][1]) <= eps {
+            p.pop();
+        }
+        // (a corner off the line of its neighbours by no more than eps: left out, until none is)
+        let mut changed = true;
+        while changed && p.len() >= 3 {
+            changed = false;
+            for i in 0..p.len() {
+                let (a, b, d) = (p[(i + p.len() - 1) % p.len()], p[i], p[(i + 1) % p.len()]);
+                let len = (d[0] - a[0]).hypot(d[1] - a[1]);
+                if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])).abs() <= eps * len.max(eps) {
+                    p.remove(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        let p = simplify(p, tol);
+        if p.len() >= 3 {
+            out.extend((0..p.len()).map(|i| [p[i], p[(i + 1) % p.len()]]));
+        }
+    }
+    out
+}
+
+/// A shape to the physics, in m (`unit`: m per the file's unit, OpenSCAD's mm 0.001): its convex
+/// pieces, native where they are.
+pub(super) fn pieces(node: &Node, unit: f64) -> Result<(Vec<(Pose, SharedShape)>, Made), String> {
+    let t = tree(node, &scaling([unit; 3]), unit, false)?;
+    let (mut out, mut made) = (vec![], Made::default());
+    direct(&t, &mut out, &mut made, &IDENTITY)?;
+    Ok((out, made))
+}
+
+fn v32(p: [f64; 3]) -> Vector {
+    Vector::new(p[0] as f32, p[1] as f32, p[2] as f32)
+}
+
+/// A convex piece of these corners; none of no volume (under 1e-15 m3, a sliver: its hull's own,
+/// from its faces; Parry's mass of a flat one is not reliably none).
+fn hull_shape(pts: &[[f64; 3]]) -> Option<(Pose, SharedShape)> {
+    let v: Vec<Vector> = pts.iter().map(|p| v32(*p)).collect();
+    let (h, tris) = rapier3d::parry::transformation::try_convex_hull(&v).ok()?;
+    let volume = tris.iter().map(|t| h[t[0] as usize].dot(h[t[1] as usize].cross(h[t[2] as usize]))).sum::<f32>().abs() / 6.0;
+    (volume > 1e-15).then(|| SharedShape::convex_hull(&h)).flatten().map(|s| (Pose::IDENTITY, s))
+}
+
+/// A region's convex pieces, none of fewer than three corners or a sliver (no wider than 1e-6 of the
+/// region's size: twice its area over its longest side).
+fn convex_pieces(segs: &[[[f64; 2]; 2]]) -> Vec<Vec<[f64; 2]>> {
+    let area = |p: &Vec<[f64; 2]>| (0..p.len()).map(|i| p[i][0] * p[(i + 1) % p.len()][1] - p[(i + 1) % p.len()][0] * p[i][1]).sum::<f64>().abs() / 2.0;
+    let side = |p: &Vec<[f64; 2]>| (0..p.len()).map(|i| (p[i][0] - p[(i + 1) % p.len()][0]).hypot(p[i][1] - p[(i + 1) % p.len()][1])).fold(0.0, f64::max);
+    let (lo, hi) = segs.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+    let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(0.0);
+    convex_polygons(segs).into_iter().filter(|p| p.len() >= 3 && 2.0 * area(p) > 1e-6 * size * side(p)).collect()
+}
+
+/// A transform's columns (its frame's x, y, z), their lengths.
+fn columns(m: &M4) -> ([[f64; 3]; 3], [f64; 3]) {
+    let c = [0, 1, 2].map(|j| [m[0][j], m[1][j], m[2][j]]);
+    let len = c.map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+    (c, len)
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A pose of the axes `x`, `y` (unit, at right angles), `z` their cross product, at `at`.
+fn pose(at: [f64; 3], x: [f64; 3], y: [f64; 3]) -> Pose {
+    let z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    let m = rapier3d::parry::math::Matrix::from_cols(v32(x), v32(y), v32(z));
+    Pose::from_parts(v32(at), Rotation::from_mat3(&m).normalize())
+}
+
+fn unit(v: [f64; 3], l: f64) -> [f64; 3] {
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+/// A tree to the physics, by `to`: a union its parts each, a leaf its native shape or convex pieces,
+/// a difference or an intersection cut in slabs.
+fn direct(t: &Tree, out: &mut Vec<(Pose, SharedShape)>, made: &mut Made, to: &M4) -> Result<(), String> {
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1e-12);
+    let hull = |p: &[[f64; 3]]| hull_shape(&p.iter().map(|q| apply(to, *q)).collect::<Vec<_>>());
+    match t {
+        Tree::Frame(f, inner) => direct(inner, out, made, &mul(to, f)),
+        Tree::Union(cs) => cs.iter().try_for_each(|c| direct(c, out, made, to)),
+        Tree::Diff(cs) if cs.is_empty() => Ok(()),
+        Tree::Diff(cs) => {
+            // (cut whole, or each of the first's convex pieces apart, as it is where none of the
+            // others reaches its box (a profile's holes cut where they are, not all its length):
+            // whichever makes fewer pieces; a convex piece's own cuts slope across the slabs, at times)
+            let whole = slabs(t)?;
+            let rest: Vec<(([f64; 3], [f64; 3]), &Tree)> = cs[1..].iter().filter_map(|c| bounds(c).map(|b| (b, c))).collect();
+            let mut apart: Vec<(Vec<[f64; 3]>, bool)> = vec![];
+            for p in convex_sets(&cs[0])? {
+                if apart.len() > whole.len() {
+                    break;
+                }
+                let (lo, hi) = p.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), q| ([0, 1, 2].map(|i| l[i].min(q[i])), [0, 1, 2].map(|i| h[i].max(q[i]))));
+                let near: Vec<Tree> = rest.iter().filter(|((a, b), _)| (0..3).all(|i| a[i] < hi[i] && b[i] > lo[i])).map(|(_, t)| (*t).clone()).collect();
+                if near.is_empty() {
+                    apart.push((p, false));
+                } else {
+                    apart.extend(slabs(&Tree::Diff(std::iter::once(Tree::Leaf(Leaf::Hull(p))).chain(near).collect()))?.into_iter().map(|q| (q, true)));
+                }
+            }
+            let pick: Vec<(Vec<[f64; 3]>, bool)> = if apart.len() < whole.len() { apart } else { whole.into_iter().map(|q| (q, true)).collect() };
+            for (p, cut) in pick {
+                if let Some(x) = hull(&p) {
+                    out.push(x);
+                    if cut { made.slabs += 1 } else { made.prisms += 1 }
+                }
+            }
+            Ok(())
+        }
+        Tree::Inter(_) => {
+            for p in slabs(t)? {
+                if let Some(x) = hull(&p) {
+                    out.push(x);
+                    made.slabs += 1;
+                }
+            }
+            Ok(())
+        }
+        // (a leaf in a frame of its own: its convex pieces there; natives where it is in the tree's)
+        Tree::Leaf(l) if *to != IDENTITY => {
+            for c in convex_parts(l) {
+                if let Some(x) = hull(&c.pts) {
+                    out.push(x);
+                    made.hulls += 1;
+                }
+            }
+            Ok(())
+        }
+        Tree::Leaf(l) => {
+            match l {
+                Leaf::Cube(s, m) => {
+                    let (c, len) = columns(m);
+                    let square = len.iter().all(|l| *l > 0.0) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]);
+                    if square && s.iter().all(|x| *x > 0.0) {
+                        let at = apply(m, [s[0] / 2.0, s[1] / 2.0, s[2] / 2.0]);
+                        let half = [0, 1, 2].map(|i| (s[i] * len[i] / 2.0) as f32);
+                        out.push((pose(at, unit(c[0], len[0]), unit(c[1], len[1])), SharedShape::cuboid(half[0], half[1], half[2])));
+                        made.native += 1;
+                        return Ok(());
+                    }
+                }
+                Leaf::Cylinder { h, r1, r2, m, .. } => {
+                    let (c, len) = columns(m);
+                    let round = len.iter().all(|l| *l > 0.0) && near(len[0], len[1]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]);
+                    if round && *h > 0.0 && (near(*r1, *r2) || *r1 == 0.0 || *r2 == 0.0) {
+                        let (x, axis) = (unit(c[0], len[0]), unit(c[2], len[2]));
+                        let hh = (h * len[2] / 2.0) as f32;
+                        let at = apply(m, [0.0, 0.0, h / 2.0]);
+                        // (Rapier's along its y: the cylinder's axis; a cone's tip at its +y)
+                        let (shape, y) = if near(*r1, *r2) {
+                            (SharedShape::cylinder(hh, (r1 * len[0]) as f32), axis)
+                        } else if *r2 == 0.0 {
+                            (SharedShape::cone(hh, (r1 * len[0]) as f32), axis)
+                        } else {
+                            (SharedShape::cone(hh, (r2 * len[0]) as f32), axis.map(|v| -v))
+                        };
+                        if r1.max(*r2) > 0.0 {
+                            out.push((pose(at, x, y), shape));
+                            made.native += 1;
+                        }
+                        return Ok(());
+                    }
+                }
+                Leaf::Sphere { r, m, .. } => {
+                    let (c, len) = columns(m);
+                    if near(len[0], len[1]) && near(len[1], len[2]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]) && *r > 0.0 {
+                        out.push((Pose::from_translation(v32(apply(m, [0.0; 3]))), SharedShape::ball((r * len[0]) as f32)));
+                        made.native += 1;
+                        return Ok(());
+                    }
+                }
+                Leaf::Prism(..) | Leaf::Revolve(..) => {
+                    for c in convex_parts(l) {
+                        if let Some(x) = hull_shape(&c.pts) {
+                            out.push(x);
+                            made.prisms += 1;
+                        }
+                    }
+                    return Ok(());
+                }
+                Leaf::Mesh(tris) => {
+                    let t: Vec<[Vector; 3]> = tris.iter().map(|t| t.map(v32)).collect();
+                    let (p, _) = super::convex::pieces(&t, true);
+                    made.mesh += p.len();
+                    out.extend(p);
+                    return Ok(());
+                }
+                Leaf::Hull(_) => {}
+            }
+            // (a shape no native one is: its hull, convex as it is)
+            for c in convex_parts(l) {
+                if let Some(x) = hull_shape(&c.pts) {
+                    out.push(x);
+                    made.hulls += 1;
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A tree's convex pieces' corners: its leaves' (a mesh's not: not convex), a difference's and an
+/// intersection's prisms.
+fn convex_sets(t: &Tree) -> Result<Vec<Vec<[f64; 3]>>, String> {
+    match t {
+        Tree::Union(cs) => Ok(cs.iter().map(convex_sets).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect()),
+        Tree::Diff(_) | Tree::Inter(_) => slabs(t),
+        Tree::Frame(f, inner) => Ok(convex_sets(inner)?.into_iter().map(|p| p.iter().map(|q| apply(f, *q)).collect()).collect()),
+        Tree::Leaf(Leaf::Mesh(_)) => Err("a polyhedron or an imported STL in a difference or an intersection: not yet (fabelica#35)".into()),
+        Tree::Leaf(l) => Ok(convex_parts(l).into_iter().map(|c| c.pts).collect()),
+    }
+}
+
+/// A tree's box (a difference's its first's, an intersection's its first's: no larger); none of
+/// an empty one.
+fn bounds(t: &Tree) -> Option<([f64; 3], [f64; 3])> {
+    let join = |a: Option<([f64; 3], [f64; 3])>, b: Option<([f64; 3], [f64; 3])>| match (a, b) {
+        (Some((l, h)), Some((m, n))) => Some(([0, 1, 2].map(|i| l[i].min(m[i])), [0, 1, 2].map(|i| h[i].max(n[i])))),
+        (a, b) => a.or(b),
+    };
+    match t {
+        Tree::Union(cs) => cs.iter().map(bounds).fold(None, join),
+        Tree::Diff(cs) | Tree::Inter(cs) => cs.first().and_then(bounds),
+        Tree::Frame(f, inner) => bounds(inner).map(|(l, h)| {
+            let c: Vec<[f64; 3]> = (0..8).map(|i| apply(f, [if i & 1 == 0 { l[0] } else { h[0] }, if i & 2 == 0 { l[1] } else { h[1] }, if i & 4 == 0 { l[2] } else { h[2] }])).collect();
+            c.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), q| ([0, 1, 2].map(|i| a[i].min(q[i])), [0, 1, 2].map(|i| b[i].max(q[i]))))
+        }),
+        Tree::Leaf(l) => {
+            let pts: Vec<[f64; 3]> = match l {
+                Leaf::Prism(r, h, m) => r.iter().flatten().flatten().flat_map(|p| [apply(m, [p[0], p[1], 0.0]), apply(m, [p[0], p[1], *h])]).collect(),
+                Leaf::Mesh(t) => t.iter().flatten().copied().collect(),
+                Leaf::Hull(p) => p.clone(),
+                l => convex_parts(l).into_iter().flat_map(|c| c.pts).collect(),
+            };
+            pts.iter().fold(None, |acc, q| join(acc, Some((*q, *q))))
+        }
+    }
+}
+
+/// The plane's axes across axis `k` (right-handed about it: across z x and y, across x y and z,
+/// across y z and x), `k` last.
+const AXES: [[usize; 3]; 3] = [[1, 2, 0], [2, 0, 1], [0, 1, 2]];
+
+/// A difference or an intersection in convex prisms (their corners, the frame's): cut in slabs
+/// across the axis of the fewest heights where its leaves have corners, each slab's section worked
+/// out in 2D and split into convex polygons.
+fn slabs(t: &Tree) -> Result<Vec<Vec<[f64; 3]>>, String> {
+    let mut leaves = vec![];
+    fn collect<'t>(t: &'t Tree, out: &mut Vec<&'t Leaf>) {
+        match t {
+            Tree::Leaf(l) => out.push(l),
+            Tree::Union(c) | Tree::Diff(c) | Tree::Inter(c) => c.iter().for_each(|c| collect(c, out)),
+            Tree::Frame(_, c) => collect(c, out),
+        }
+    }
+    collect(t, &mut leaves);
+    if leaves.iter().any(|l| matches!(l, Leaf::Mesh(_))) {
+        return Err("a polyhedron or an imported STL in a difference or an intersection: not yet (fabelica#35)".into());
+    }
+    // (each leaf's convex pieces, once; an extrusion along the axis its outline instead)
+    let parts: Vec<Vec<Convex>> = leaves.iter().map(|l| convex_parts(l)).collect();
+    let heights = |k: usize| {
+        let mut zs: Vec<f64> = leaves.iter().zip(&parts).flat_map(|(l, p)| match aligned(l, k) {
+            Some((z0, z1, _)) => vec![z0, z1],
+            None => p.iter().flat_map(|c| c.pts.iter().map(|q| q[k])).collect(),
+        }).collect();
+        zs.sort_by(f64::total_cmp);
+        zs.dedup_by(|a, b| *a - *b < LEVEL as f64);
+        zs
+    };
+    let k = [2, 0, 1].into_iter().min_by_key(|k| heights(*k).len()).unwrap_or(2);
+    let zs = heights(k);
+    let [u, v, w] = AXES[k];
+    // (each convex piece's faces: their span along the axis, their lateral speed along it)
+    let slopes: Vec<(f64, f64, f64)> = parts.iter().flatten().flat_map(|c| {
+        let p: Vec<Vector> = c.pts.iter().map(|q| v32(*q)).collect();
+        let (h, tris) = rapier3d::parry::transformation::try_convex_hull(&p).unwrap_or_default();
+        tris.into_iter().filter_map(move |t| {
+            let [a, b, d] = t.map(|i| h[i as usize].as_dvec3());
+            let n = (b - a).cross(d - a).try_normalize()?;
+            let nw = [n.x, n.y, n.z][w].abs();
+            let ws = [[a.x, a.y, a.z][w], [b.x, b.y, b.z][w], [d.x, d.y, d.z][w]];
+            (nw < 1.0 - 1e-9).then(|| (ws.iter().copied().fold(f64::MAX, f64::min), ws.iter().copied().fold(f64::MIN, f64::max), nw / (1.0 - nw * nw).sqrt()))
+        }).collect::<Vec<_>>()
+    }).collect();
+    let with: Vec<(&Leaf, &Vec<Convex>)> = leaves.iter().copied().zip(&parts).collect();
+    let section = |c: f64| -> Region { cut(t, k, c, &with, &mut 0) };
+    let mut runs: Vec<(Vec<[[u64; 2]; 2]>, Vec<[[f64; 2]; 2]>, f64, f64)> = vec![];
+    for win in zs.windows(2) {
+        let (z0, z1) = (win[0], win[1]);
+        if z1 - z0 < 1e-4 {
+            continue;
+        }
+        // (a sloping face across the slab: how far a prism's side at the slab's ends is from it, its
+        // lateral speed along the axis; faces along the axis none, whatever their triangles' diagonals)
+        let speed = slopes.iter().filter(|(lo, hi, _)| *lo < z1 && *hi > z0).map(|x| x.2).fold(0.0, f64::max);
+        let n = (((z1 - z0) / 2.0 * speed / TOL as f64).ceil() as usize).clamp(1, 32);
+        for i in 0..n {
+            let (a, b) = (z0 + (z1 - z0) * i as f64 / n as f64, z0 + (z1 - z0) * (i + 1) as f64 / n as f64);
+            let segs = segments(&section((a + b) / 2.0), OUTLINE);
+            if segs.is_empty() {
+                continue;
+            }
+            let mut key: Vec<[[u64; 2]; 2]> = segs.iter().map(|s| {
+                let (p, q) = (s[0].map(f64::to_bits), s[1].map(f64::to_bits));
+                if p <= q { [p, q] } else { [q, p] }
+            }).collect();
+            key.sort_unstable();
+            match runs.last_mut() {
+                Some(r) if r.0 == key && r.3 == a => r.3 = b,
+                _ => runs.push((key, segs, a, b)),
+            }
+        }
+    }
+    let back = |p: [f64; 2], z: f64| {
+        let mut q = [0.0; 3];
+        (q[u], q[v], q[w]) = (p[0], p[1], z);
+        q
+    };
+    Ok(runs.into_iter().flat_map(|(_, segs, z0, z1)| convex_pieces(&segs).into_iter().map(move |poly| poly.iter().flat_map(|p| [back(*p, z0), back(*p, z1)]).collect())).collect())
+}
+
+/// An extrusion whose axis is `k`'s (its outline in the plane across it): its ends along `k` and
+/// its outline's map into that plane.
+fn aligned(l: &Leaf, k: usize) -> Option<(f64, f64, [[f64; 3]; 2])> {
+    let Leaf::Prism(_, h, m) = l else { return None };
+    let [u, v, w] = AXES[k];
+    let tiny = |x: f64| x.abs() <= 1e-12 * (1.0 + m[w][2].abs());
+    if !(tiny(m[u][2]) && tiny(m[v][2]) && tiny(m[w][0]) && tiny(m[w][1]) && m[w][2] != 0.0) {
+        return None;
+    }
+    let (a, b) = (m[w][3], m[w][2] * h + m[w][3]);
+    Some((a.min(b), a.max(b), [[m[u][0], m[u][1], m[u][3]], [m[v][0], m[v][1], m[v][3]]]))
+}
+
+/// A tree's section across axis `k` at `c`: its leaves' (`leaves[*next..]`, in the tree's order,
+/// each with its convex pieces) worked out in 2D.
+fn cut(t: &Tree, k: usize, c: f64, leaves: &[(&Leaf, &Vec<Convex>)], next: &mut usize) -> Region {
+    match t {
+        Tree::Union(cs) => union2(cs.iter().map(|x| cut(x, k, c, leaves, next)).collect()),
+        Tree::Diff(cs) => difference2(cs.iter().map(|x| cut(x, k, c, leaves, next)).collect()),
+        Tree::Inter(cs) => intersection2(cs.iter().map(|x| cut(x, k, c, leaves, next)).collect()),
+        // (none in a frame's own tree: a frame only at its top)
+        Tree::Frame(_, x) => cut(x, k, c, leaves, next),
+        Tree::Leaf(_) => {
+            let Some(&(l, parts)) = leaves.get(*next) else { return vec![] };
+            *next += 1;
+            if let (Some((z0, z1, map)), Leaf::Prism(region, ..)) = (aligned(l, k), l) {
+                if c <= z0 || c >= z1 {
+                    return vec![];
+                }
+                let t: Region = region.iter().map(|s| s.iter().map(|cn| cn.iter().map(|p| [map[0][0] * p[0] + map[0][1] * p[1] + map[0][2], map[1][0] * p[0] + map[1][1] * p[1] + map[1][2]]).collect()).collect()).collect();
+                return if map[0][0] * map[1][1] - map[0][1] * map[1][0] < 0.0 { union2(vec![t]) } else { t };
+            }
+            let [u, v, w] = AXES[k];
+            union2(parts.iter().filter_map(|cv| {
+                // (its corners on the plane, its edges' points across it: their hull)
+                let mut p: Vec<[f64; 2]> = cv.pts.iter().filter(|q| (q[w] - c).abs() < 1e-12).map(|q| [q[u], q[v]]).collect();
+                for e in &cv.edges {
+                    let (a, b) = (cv.pts[e[0]], cv.pts[e[1]]);
+                    if (a[w] - c) * (b[w] - c) < 0.0 {
+                        let f = (c - a[w]) / (b[w] - a[w]);
+                        p.push([a[u] + (b[u] - a[u]) * f, a[v] + (b[v] - a[v]) * f]);
+                    }
+                }
+                let h = hull_points(p);
+                (h.len() >= 3).then(|| vec![vec![h]])
+            }).collect())
+        }
+    }
+}
+
+/// How many pieces hold a point: a convex polyhedron by its hull's planes (Parry's own test, by GJK,
+/// takes points some mm outside a piece of some cm, in m, for inside), a native shape by its own.
+#[cfg(test)]
+pub(super) fn holding(p: &[(Pose, SharedShape)], q: Vector) -> usize {
+    use rapier3d::parry::query::PointQuery;
+    p.iter().filter(|(pose, s)| match s.as_convex_polyhedron() {
+        Some(c) => {
+            let local = pose.inverse_transform_point(q);
+            let (v, t) = rapier3d::parry::transformation::try_convex_hull(c.points()).unwrap();
+            let mid = v.iter().copied().sum::<Vector>() / v.len() as f32;
+            // (a flat one holds nothing: its two sides' planes would hold all its plane)
+            let volume = t.iter().map(|f| (v[f[0] as usize] - mid).dot((v[f[1] as usize] - mid).cross(v[f[2] as usize] - mid))).sum::<f32>().abs() / 6.0;
+            volume > 1e-15 && t.iter().all(|f| {
+                let (a, b, d) = (v[f[0] as usize], v[f[1] as usize], v[f[2] as usize]);
+                let n = (b - a).cross(d - a);
+                // (each face's plane, its outside away from the middle)
+                let n = if n.dot(mid - a) > 0.0 { -n } else { n };
+                n.dot(local - a) <= 0.0
+            })
+        }
+        None => s.contains_point(pose, q),
+    }).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inside(p: &[(Pose, SharedShape)], x: f32, y: f32, z: f32) -> usize {
+        holding(p, Vector::new(x, y, z))
+    }
+
+    #[test]
+    fn a_cube_a_cylinder_a_sphere_turned_are_native_shapes_where_they_stand() {
+        // (a cube 10 x 20 x 30 turned 90 degrees about z and moved; a cylinder lying along x; a
+        // cone's tip up; a ball: each one native shape, in mm to m)
+        let n = Node::Union(vec![
+            Node::Transform(mul(&translation([100.0, 0.0, 0.0]), &rotation_xyz([0.0, 0.0, 90.0])), Box::new(Node::Cube([10.0, 20.0, 30.0]))),
+            Node::Transform(rotation_xyz([0.0, 90.0, 0.0]), Box::new(Node::Cylinder { h: 50.0, r1: 5.0, r2: 5.0, n: 32 })),
+            Node::Transform(translation([0.0, 100.0, 0.0]), Box::new(Node::Cylinder { h: 40.0, r1: 10.0, r2: 0.0, n: 32 })),
+            Node::Transform(translation([0.0, -100.0, 0.0]), Box::new(Node::Sphere { r: 8.0, n: 30 })),
+        ]);
+        let (p, made) = pieces(&n, 0.001).unwrap();
+        assert_eq!(made, Made { native: 4, ..Default::default() });
+        // (the cube: x from 80 to 100, y 0 to 10)
+        assert_eq!((inside(&p, 0.09, 0.005, 0.015), inside(&p, 0.101, 0.005, 0.015), inside(&p, 0.09, 0.012, 0.015)), (1, 0, 0));
+        // (the cylinder along x from 0 to 50: a point at x 45 in it, at z 45 not)
+        assert_eq!((inside(&p, 0.045, 0.0, 0.0), inside(&p, 0.0, 0.0, 0.045), inside(&p, 0.051, 0.0, 0.0)), (1, 0, 0));
+        // (the cone: wide at its foot, its tip at z 40)
+        assert_eq!((inside(&p, 0.009, 0.1, 0.001), inside(&p, 0.009, 0.1, 0.035), inside(&p, 0.0, 0.1, 0.039)), (1, 0, 1));
+        assert_eq!((inside(&p, 0.0, -0.1, 0.0079), inside(&p, 0.0, -0.1, 0.0081)), (1, 0));
+    }
+
+    #[test]
+    fn a_plate_with_two_holes_is_one_slab_of_prisms_its_holes_empty() {
+        // (the plate 80 x 40 x 5 with two holes D6 through it, at x 15 and 65)
+        let plate = Node::Difference(vec![
+            Node::Cube([80.0, 40.0, 5.0]),
+            Node::Transform(translation([15.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 7.0, r1: 3.0, r2: 3.0, n: 64 })),
+            Node::Transform(translation([65.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 7.0, r1: 3.0, r2: 3.0, n: 64 })),
+        ]);
+        let (p, made) = pieces(&plate, 0.001).unwrap();
+        // (one slab, the plate's 5 mm: its holes' 128 corners all inward, some one piece each)
+        assert!(made.slabs > 0 && made.slabs < 150 && made.native == 0, "{made:?}");
+        assert_eq!((inside(&p, 0.015, 0.0201, 0.0025), inside(&p, 0.0175, 0.0201, 0.0025), inside(&p, 0.0185, 0.0201, 0.0025), inside(&p, 0.04, 0.0201, 0.0025)), (0, 0, 1, 1));
+        assert_eq!(inside(&p, 0.04, 0.02, 0.0051), 0, "not above the plate");
+        // (its volume the plate's less its holes': the pieces do not overlap)
+        let vol: f32 = p.iter().map(|(_, s)| s.mass_properties(1.0).mass()).sum();
+        let want = (80.0 * 40.0 * 5.0 - 2.0 * 64.0 / 2.0 * 9.0 * (std::f64::consts::TAU / 64.0).sin() * 5.0) * 1e-9;
+        assert!((vol as f64 - want).abs() < 1e-3 * want, "{vol} {want}");
+    }
+
+    #[test]
+    fn a_bracket_with_holes_across_it_is_cut_along_them() {
+        // (an L of 6 mm sheet, 40 wide along x, its legs 30 along y and z, 10 deep along x; a hole
+        // D4 through its foot along z, one through its leg along y)
+        let l = Node::Difference(vec![
+            Node::Union(vec![Node::Cube([40.0, 30.0, 6.0]), Node::Cube([40.0, 6.0, 30.0])]),
+            Node::Transform(translation([20.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 8.0, r1: 2.0, r2: 2.0, n: 32 })),
+            Node::Transform(mul(&translation([20.0, -1.0, 20.0]), &rotation_xyz([-90.0, 0.0, 0.0])), Box::new(Node::Cylinder { h: 8.0, r1: 2.0, r2: 2.0, n: 32 })),
+        ]);
+        let (p, _) = pieces(&l, 0.001).unwrap();
+        assert_eq!((inside(&p, 0.02, 0.02, 0.003), inside(&p, 0.02, 0.003, 0.02), inside(&p, 0.005, 0.02, 0.003), inside(&p, 0.005, 0.003, 0.02)), (0, 0, 1, 1));
+        assert_eq!(inside(&p, 0.02, 0.02, 0.02), 0, "the L's inner corner empty");
+    }
+
+    #[test]
+    fn a_difference_turned_by_a_fraction_of_a_degree_is_cut_in_its_own_frame() {
+        // (the bracket as a CAD assembly places it, off its frame's axes by 0.01 degrees: as many
+        // pieces as straight, not a slab at each of its corners' heights)
+        let l = Node::Difference(vec![
+            Node::Union(vec![Node::Cube([40.0, 30.0, 6.0]), Node::Cube([40.0, 6.0, 30.0])]),
+            Node::Transform(translation([20.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 8.0, r1: 2.0, r2: 2.0, n: 32 })),
+            Node::Transform(mul(&translation([20.0, -1.0, 20.0]), &rotation_xyz([-90.0, 0.0, 0.0])), Box::new(Node::Cylinder { h: 8.0, r1: 2.0, r2: 2.0, n: 32 })),
+        ]);
+        let (straight, _) = pieces(&l, 0.001).unwrap();
+        let (turned, _) = pieces(&Node::Transform(mul(&translation([500.0, 0.0, 0.0]), &rotation_xyz([0.01, 0.007, 0.013])), Box::new(l)), 0.001).unwrap();
+        assert_eq!(straight.len(), turned.len());
+        assert_eq!((inside(&turned, 0.52, 0.02, 0.003), inside(&turned, 0.505, 0.02, 0.003)), (0, 1));
+    }
+
+    #[test]
+    fn an_extruded_outline_with_a_hole_is_prisms_of_its_convex_pieces() {
+        let ring = Node::Extrude { region: difference2(vec![vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [20.0 * t.cos(), 20.0 * t.sin()] }).collect()]], vec![vec![(0..64).map(|i| { let t = i as f64 / 64.0 * std::f64::consts::TAU; [10.0 * t.cos(), 10.0 * t.sin()] }).collect()]]]), h: 5.0 };
+        let (p, made) = pieces(&ring, 0.001).unwrap();
+        assert!(made.prisms > 3 && made.slabs == 0, "{made:?}");
+        assert_eq!((inside(&p, 0.0, 0.0, 0.002), inside(&p, 0.015, 0.001, 0.002), inside(&p, 0.001, -0.015, 0.002)), (0, 1, 1));
+    }
+}

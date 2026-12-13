@@ -48,12 +48,91 @@ pub(super) struct FlowPart {
     pub(super) kind: FlowKind,
     /// a source's class of workpieces (`Workpiece = "Fabelica.Handling.Bottle"`), or why not
     pub(super) workpiece: Option<Result<WorkpieceClass, String>>,
-    /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not; its Friction
-    pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
+    /// a Fixture's File read (m, in its frame_a's axes), or why not; its Friction
+    pub(super) mesh: Option<Result<FixtureFile, String>>,
     pub(super) friction: Option<Result<f32, String>>,
     /// a Fixture's Collision: none its mesh; Convex its parts in convex pieces (true), Hulls each its
     /// hull (false) (convex.rs)
     pub(super) pieces: Option<bool>,
+}
+
+/// A Fixture's File read: an STL file's triangles, or an OpenSCAD file's shapes (fabelica#35) as
+/// convex pieces, native where they are, with what was made of them.
+#[derive(Clone)]
+pub(super) enum FixtureFile {
+    Triangles(Vec<[Vector; 3]>),
+    Shapes(Vec<(Pose, SharedShape)>, String),
+}
+
+impl std::fmt::Debug for FixtureFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FixtureFile::Triangles(t) => write!(f, "{} triangles", t.len()),
+            FixtureFile::Shapes(p, say) => write!(f, "{} pieces: {say}", p.len()),
+        }
+    }
+}
+
+/// Whether a file's name (a query or a fragment after it left out) is an OpenSCAD file's.
+pub(super) fn is_scad(uri: &str) -> bool {
+    uri[..uri.find(['?', '#']).unwrap_or(uri.len())].to_ascii_lowercase().ends_with(".scad")
+}
+
+/// A Fixture's File, `modelica://…`, `file:///…` or beside the diagram: an STL file's triangles, or
+/// an OpenSCAD file's shapes (its lengths in mm, as OpenSCAD's) in convex pieces.
+pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<FixtureFile, String> {
+    if !is_scad(uri) {
+        return stl_triangles(&super::class_file::shape_file(uri, dir, libs)?).map(FixtureFile::Triangles);
+    }
+    let path = super::class_file::shape_path(uri, dir, libs)?;
+    let (pieces, made, notes) = scad_pieces(&path)?;
+    if pieces.is_empty() {
+        return Err(format!("{}: no 3D shape made", path.display()));
+    }
+    let notes: String = notes.iter().take(3).map(|n| format!("; {n}")).collect();
+    Ok(FixtureFile::Shapes(pieces.clone(), format!("its OpenSCAD file as {} convex pieces ({}){notes}", pieces.len(), made.say())))
+}
+
+/// An OpenSCAD file's shapes in convex pieces (m), what was made of them, what it echoed.
+fn scad_pieces(path: &std::path::Path) -> Result<(Vec<(Pose, SharedShape)>, super::shape::Made, Vec<String>), String> {
+    let (node, notes) = super::scad::evaluate_file(path)?;
+    let (pieces, made) = super::shape::pieces(&node, 0.001)?;
+    Ok((pieces, made, notes))
+}
+
+/// An OpenSCAD file's shapes as the physics has them, as a binary STL (m) for the 3D view to draw:
+/// its convex pieces' faces.
+pub(super) fn scad_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let (pieces, _, _) = scad_pieces(path)?;
+    let mut tris: Vec<[Vector; 3]> = vec![];
+    for (pose, s) in &pieces {
+        let (v, ix) = if let Some(c) = s.as_cuboid() {
+            c.to_trimesh()
+        } else if let Some(c) = s.as_cylinder() {
+            c.to_trimesh(48)
+        } else if let Some(c) = s.as_cone() {
+            c.to_trimesh(48)
+        } else if let Some(b) = s.as_ball() {
+            b.to_trimesh(16, 32)
+        } else if let Some(c) = s.as_convex_polyhedron() {
+            c.to_trimesh()
+        } else {
+            continue;
+        };
+        tris.extend(ix.iter().map(|t| t.map(|i| pose.transform_point(v[i as usize]))));
+    }
+    let mut out = vec![0u8; 80];
+    out.extend((tris.len() as u32).to_le_bytes());
+    for t in &tris {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        for v in std::iter::once(n).chain(t.iter().copied()) {
+            for x in [v.x, v.y, v.z] {
+                out.extend(x.to_le_bytes());
+            }
+        }
+        out.extend([0u8, 0]);
+    }
+    Ok(out)
 }
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
@@ -712,15 +791,24 @@ impl FlowSide {
                 FlowKind::Fixture => {
                     // (its mesh as a triangle mesh, oriented, its edges' contacts smoothed; one that will not
                     // build so (its topology): as it is)
-                    let tris = match &p.mesh {
+                    let file = match &p.mesh {
                         Some(Ok(t)) => t,
                         Some(Err(e)) => return Err(format!("{inst}: its File, {e}")),
-                        None => return Err(format!("{inst}: its File is to name an STL file (modelica://Package/…, file:///…)")),
+                        None => return Err(format!("{inst}: its File is to name an STL or OpenSCAD file (modelica://Package/…, file:///…)")),
                     };
                     if let Some(Err(e)) = &p.friction {
                         side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
                     }
                     let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
+                    // (an OpenSCAD file's shapes as they are: native, exact; its Collision not theirs)
+                    let tris = match file {
+                        FixtureFile::Shapes(pieces, say) => {
+                            side.notes.push(format!("material flow: {inst}: {say}"));
+                            side.mover(at, &inst, "frame_a", pieces.clone(), friction, false)?;
+                            continue;
+                        }
+                        FixtureFile::Triangles(t) => t,
+                    };
                     if let Some(cut) = p.pieces {
                         let (pieces, made) = super::convex::pieces(tris, cut);
                         if pieces.is_empty() {

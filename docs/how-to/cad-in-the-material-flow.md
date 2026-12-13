@@ -1,6 +1,6 @@
 # Bring a CAD part into the material flow
 
-Use this when the workpieces of a [material flow](material-flow.md) meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A **Fixture** (Fabelica › Handling) takes an STL file and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.
+Use this when the workpieces of a [material flow](material-flow.md) meet a shape the library's parts do not have: a star wheel with the pockets of your station, a curved guide, a chute, a dead plate. A **Fixture** (Fabelica › Handling) takes an STL file, or an OpenSCAD file, and makes it both the part's look and the body the workpieces meet, fixed or moving with a frame. The rest of the CAD model, what the workpieces never touch, can stand beside it as a look alone.
 
 The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: the pushed cubes slide down `chute.stl` into their bin.
 
@@ -12,6 +12,30 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 4. Leave out what the workpieces should not meet: sensors' bodies, brackets, cables. Put them, the frame, the panels and all else into a second file, the **look alone**.
 5. Export it **level**, z up. A model turned by a fraction of a degree puts steps of a millimetre between a belt and a plate, and a turning part tilts against its axis.
 6. Leave **thin sheets** out of the file where the workpieces touch their edge, a guide ring of 2 mm, a rail's narrow face, and place a **Guide** (Fabelica › Handling) of the same radius, height and arc instead: a mesh's thin edge pushes a workpiece by its faces' ways, up and down, and tips it. Make what the workpieces stand on **one flat face**: not one with patched holes, not one with a second face laid over it.
+
+## Or write the part in OpenSCAD
+
+A Fixture's `File` can be an **OpenSCAD file** (`.scad`), its lengths in mm as OpenSCAD's are. fabelica reads it itself, no OpenSCAD needed, and the physics takes its shapes as they are, not as triangles:
+
+- a `cube` a box, a `cylinder` a cylinder (a cone where one radius is 0), a `sphere` a ball, a `hull()` one convex body;
+- a `linear_extrude` of an outline (`polygon`, `circle`, `square`, their unions, differences, `offset`) its convex pieces as prisms;
+- a `difference` or an `intersection` cut in slabs, in the frame it is written in: a plate's holes and a profile's slots exact where they run along its axes, within 0.2 mm on a slope;
+- outlines within 0.05 mm of OpenSCAD's own: a hole of `$fn = 96` a polygon of some 15 corners to the physics.
+
+A plate of 80 × 40 × 5 mm with two holes:
+
+```openscad
+difference() {
+    cube([80, 40, 5]);
+    for (x = [15, 65])
+        translate([x, 20, -1])
+            cylinder(h = 7, d = 6, $fn = 64);
+}
+```
+
+`include <…>` and `use <…>` find their files beside the one that names them. `Collision` is not this file's: its shapes are already as fast as they can be. The run's log says what it made of them: `material flow: wheel: its OpenSCAD file as 1289 convex pieces (1 convex hulls, 593 prisms of outlines, 695 prisms of differences and intersections)`, and the file's `echo` lines after it. The 3D view draws the same pieces.
+
+Not yet read: `linear_extrude` with a `twist` or a `scale`, `text()`, `surface()`, `projection()`, `resize()`, an `import()` of anything but an STL file, a `polyhedron` or an imported STL inside a `difference` or an `intersection`, a `minkowski` of shapes not convex. The run stops and says the file and its line.
 
 ## Place them in the diagram
 
@@ -59,6 +83,7 @@ Run with the 3D view open and follow a workpiece through the parts you added. Th
 | The run is slower than real time | the Fixtures of `Collision = Mesh`: `Convex` instead; the parts near the workpieces that give many pieces ([Keep it fast enough](#keep-it-fast-enough-for-real-time)) |
 | Workpieces stop or tip at a Fixture of `Collision = Convex` | a part the log counts as not closed, filled by its hull: close it, or into a Fixture of `Collision = Mesh` |
 | The 3D view draws a pale box | the file cannot be read: its name, its folder, its format |
-| The run stops: *its File is to name an STL file* | `File` is empty or an expression: write the name out |
+| The run stops: *its File is to name an STL or OpenSCAD file* | `File` is empty or an expression: write the name out |
+| The run stops: *wheel.scad:12: …* | the OpenSCAD file at that line: what it says is not there, or not read yet ([Or write the part in OpenSCAD](#or-write-the-part-in-openscad)) |
 
 The parts' frames, sizes and limits are as in [Build a material flow](material-flow.md); the files' formats are listed in [Files and folders](../reference/files.md#file-types).
