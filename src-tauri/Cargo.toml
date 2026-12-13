@@ -53,7 +53,9 @@ rapier3d = { version = "0.36", features = ["parallel"] }
 spade = "2.15"
 openscad-rs = "0.1"
 i_overlay = "9"
-opencascade = "0.3"
+# (STEP/STL export, fabelica#35: upstream main 3b6d77b is 0.3.0 with the fix for MSVC, which 0.3.0 cannot
+# build; back to crates.io with its next release)
+opencascade = { git = "https://github.com/bschwind/opencascade-rs", rev = "3b6d77b" }
 glam = "0.24"
 # (its own: the material flow's physics on a pool of its own, modelica/flow.rs)
 rayon = "1.12"

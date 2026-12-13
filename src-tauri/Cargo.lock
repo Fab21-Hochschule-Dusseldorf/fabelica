@@ -4481,8 +4481,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "opencascade"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6e9b350ed6cc9b368519c3a745ef6e834cf2fd1c84c863fd483e59b1d87cbdc"
+source = "git+https://github.com/bschwind/opencascade-rs?rev=3b6d77b#3b6d77be7bf5bf4ab4694683eeecee7311231cd0"
 dependencies = [
  "cxx",
  "glam 0.24.2",
@@ -4494,8 +4493,7 @@ dependencies = [
 [[package]]
 name = "opencascade-kicad-parser"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb38fde1353688465e08c898d24a0aebdad52c1cbc7c1585250da0015465c16c"
+source = "git+https://github.com/bschwind/opencascade-rs?rev=3b6d77b#3b6d77be7bf5bf4ab4694683eeecee7311231cd0"
 dependencies = [
  "sexp",
  "thiserror 1.0.69",
@@ -4504,8 +4502,7 @@ dependencies = [
 [[package]]
 name = "opencascade-sys"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f29448a0152b2b23812c4887c3fe9ee79ecb6ba8a72dfecb40b155769b168acc"
+source = "git+https://github.com/bschwind/opencascade-rs?rev=3b6d77b#3b6d77be7bf5bf4ab4694683eeecee7311231cd0"
 dependencies = [
  "cmake",
  "cxx",
