@@ -1460,10 +1460,12 @@ impl Side for FlowSide {
                         away.push(body);
                         sink.count += 1;
                         self.workpieces = self.workpieces.saturating_sub(1);
-                        // (what is set on it goes with it, and what is set on that, counted as one)
+                        // (what is set on it goes with it, and what is set on that, counted as one; the
+                        // assembly kept till the step's outputs: a camera that saw its cap in this step
+                        // tells of the bottle)
                         let mut lower: Vec<u32> = id.into_iter().collect();
                         while let Some(l) = lower.pop() {
-                            for (uh, uid) in self.joined.remove(&l).unwrap_or_default() {
+                            for (uh, uid) in self.joined.get(&l).cloned().unwrap_or_default() {
                                 if self.world.bodies.contains(uh) && !away.contains(&uh) {
                                     self.released_at.remove(&uid);
                                     gone.push(uid);
@@ -1524,12 +1526,7 @@ impl Side for FlowSide {
         for lowest in fallen {
             self.lost += 1;
             self.workpieces = self.workpieces.saturating_sub(1);
-            let mut all = vec![lowest];
-            let mut k = 0;
-            while k < all.len() {
-                all.extend(self.joined.remove(&all[k]).unwrap_or_default().into_iter().map(|x| x.1));
-                k += 1;
-            }
+            let all = parts(&self.joined, lowest);
             let parts: Vec<(RigidBodyHandle, u32)> = self.world.bodies.iter().filter(|(_, b)| all.contains(&(b.user_data as u32))).map(|(h, b)| (h, b.user_data as u32)).collect();
             for (h, id) in parts {
                 self.released_at.remove(&id);

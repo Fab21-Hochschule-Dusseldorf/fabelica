@@ -9308,7 +9308,11 @@ fn a_filling_turntable_fills_checks_tags_and_rejects() {
 
 #[test]
 fn a_gripper_sets_caps_on_the_bottles() {
-    let text = EXAMPLES.iter().find(|e| e.0 == "CappingTurntable").unwrap().1;
+    // (a second camera, its field the good sink's box: each bottle seen in the step the sink takes it)
+    let text = &EXAMPLES.iter().find(|e| e.0 == "CappingTurntable").unwrap().1
+        .replace("  Fabelica.Handling.WorkpieceSink good(", "  Fabelica.Handling.Camera atGood(Length = 300, Width = 300, Height = 200) annotation(Placement(transformation(origin = {300, -20}, extent = {{-12, -12}, {12, 12}})));\n  Fabelica.Handling.WorkpieceSink good(")
+        .replace("  connect(toGood.frame_b, good.frame_a);", "  connect(toGood.frame_b, good.frame_a);\n  connect(toGood.frame_b, atGood.frame_a);");
+    assert!(text.contains("atGood.frame_a"));
     let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(stopped.is_none(), "{stopped:?} {log:?}");
     // (each bottle capped: the good ones at the end, the bad ones pushed off, none falls; a bottle
@@ -9326,6 +9330,11 @@ fn a_gripper_sets_caps_on_the_bottles() {
     let (closed, content, seen, still) = (series("inspect.Closed"), series("inspect.Content"), series("inspect.Present"), series("table.InPosition"));
     let at: Vec<usize> = (0..seen.len()).filter(|&k| seen[k] > 0.5 && still[k] > 0.5).collect();
     assert!(at.len() > 100 && at.iter().all(|&k| closed[k] > 0.5 && (content[k] - 250.0).abs() < 1.0), "{:?}", at.iter().map(|&k| (closed[k], content[k])).collect::<Vec<_>>());
+    // (the one at the good sink: each bottle closed and full as the sink takes it, the assembly kept
+    // till the step's outputs)
+    let (closed, content, seen) = (series("atGood.Closed"), series("atGood.Content"), series("atGood.Present"));
+    let at: Vec<usize> = (0..seen.len()).filter(|&k| seen[k] > 0.5).collect();
+    assert!(at.len() >= 8 && at.iter().all(|&k| closed[k] > 0.5 && (content[k] - 250.0).abs() < 1.0), "{:?}", at.iter().map(|&k| (closed[k], content[k])).collect::<Vec<_>>());
     // (a cap on its bottle: straight on top, its middle 82.5 mm over the bottle's, half each one's height)
     let w = super::workpieces(id, Some(40.0));
     // (the caps, class 2, set down: but the one in the magazine at (0.47, -0.075), the one in the gripper)
