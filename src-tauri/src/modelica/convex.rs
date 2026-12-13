@@ -56,13 +56,11 @@ pub(super) fn pieces(tris: &[[Vector; 3]], cut: bool) -> (Vec<(Pose, SharedShape
     let (mut out, mut made) = (vec![], Made::default());
     for part in parts.values() {
         let pts: Vec<Vector> = part.iter().flatten().copied().collect();
-        let Some((hull, planes)) = hull(&pts) else {
+        let Some(hull) = SharedShape::convex_hull(&pts) else {
             made.none += part.len();
             continue;
         };
-        // (convex: each of its faces on its hull, within 0.01 mm: its middle; its corners alone are not
-        // enough, a channel open at its ends has all of them on its hull's ends)
-        if !cut || part.iter().map(|t| (t[0] + t[1] + t[2]) / 3.0).all(|c| planes.iter().any(|(n, d)| n.dot(c) - d > -1e-5)) {
+        if !cut || convex(part, &hull) {
             out.push((Pose::IDENTITY, hull));
             made.convex += 1;
             continue;
@@ -79,7 +77,17 @@ pub(super) fn pieces(tris: &[[Vector; 3]], cut: bool) -> (Vec<(Pose, SharedShape
             1 => Vector::new(v.y, v.z, v.x),
             _ => v,
         };
-        let best = (0..3).filter_map(|axis| prisms(&part.iter().map(|t| t.map(|v| turned(axis, v))).collect::<Vec<_>>()).filter(|p| !p.is_empty()).map(|p| (axis, p))).min_by_key(|(_, p)| p.len());
+        let heights = |axis: usize| {
+            let mut zs: Vec<f32> = part.iter().flatten().map(|v| turned(axis, *v).z).collect();
+            zs.sort_by(f32::total_cmp);
+            zs.dedup_by(|a, b| *a - *b < LEVEL);
+            zs.len()
+        };
+        // (of the axes with at most four times the fewest heights, the one of the fewest pieces: a flat
+        // part of fine arcs, a star wheel, has thousands of heights across, not tried)
+        let n = [heights(0), heights(1), heights(2)];
+        let few = *n.iter().min().unwrap_or(&0);
+        let best = (0..3).filter(|a| n[*a] <= 4 * few).filter_map(|axis| prisms(&part.iter().map(|t| t.map(|v| turned(axis, v))).collect::<Vec<_>>()).filter(|p| !p.is_empty()).map(|p| (axis, p))).min_by_key(|(_, p)| p.len());
         match best {
             Some((axis, p)) => {
                 out.extend(p.into_iter().filter_map(|pts| SharedShape::convex_hull(&pts.into_iter().map(|v| back(axis, v)).collect::<Vec<_>>())).map(|s| (Pose::IDENTITY, s)));
@@ -94,16 +102,31 @@ pub(super) fn pieces(tris: &[[Vector; 3]], cut: bool) -> (Vec<(Pose, SharedShape
     (out, made)
 }
 
-/// The convex hull of `pts` and its faces' planes (outward normal, offset); none where they lie on a
-/// line or in one point.
-fn hull(pts: &[Vector]) -> Option<(SharedShape, Vec<(Vector, f32)>)> {
-    let (v, ix) = rapier3d::parry::transformation::try_convex_hull(pts).ok()?;
-    let planes = ix.iter().filter_map(|t| {
-        let (a, b, c) = (v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]);
-        let n = (b - a).cross(c - a).try_normalize()?;
-        Some((n, n.dot(a)))
-    }).collect();
-    Some((SharedShape::convex_hull(pts)?, planes))
+/// Whether a part is convex: closed, wound one way, and no edge of it folds in (the far corner of the
+/// triangle on one side of an edge not above the other's plane, by more than 0.01 mm); or its volume
+/// within 0.1 % its hull's (a CAD mesh's corners in the middle of its neighbours' edges leave edges of
+/// one triangle). Not by the hull's faces alone: Parry's hull of many points nearly in a plane (a flat
+/// part's rim) is not reliably convex itself. A part neither counts as not convex: cut, as exact as it
+/// can be.
+fn convex(tris: &[[Vector; 3]], hull: &SharedShape) -> bool {
+    let volume = tris.iter().map(|t| t[0].dot(t[1].cross(t[2]))).sum::<f32>().abs() / 6.0;
+    let whole = hull.mass_properties(1.0).mass();
+    if whole > 0.0 && volume >= 0.999 * whole && volume <= 1.001 * whole {
+        return true;
+    }
+    let key = |v: Vector| [(v.x + 0.0).to_bits(), (v.y + 0.0).to_bits(), (v.z + 0.0).to_bits()];
+    let mut edges: HashMap<([u32; 3], [u32; 3]), Vec<(usize, usize)>> = Default::default();
+    for (k, t) in tris.iter().enumerate() {
+        for i in 0..3 {
+            let (a, b) = (key(t[i]), key(t[(i + 1) % 3]));
+            edges.entry(if a <= b { (a, b) } else { (b, a) }).or_default().push((k, (i + 2) % 3));
+        }
+    }
+    let normal = |t: &[Vector; 3]| (t[1] - t[0]).cross(t[2] - t[0]).try_normalize();
+    edges.values().all(|e| match e[..] {
+        [(k1, o1), (k2, o2)] => [(k1, k2, o2), (k2, k1, o1)].iter().all(|(a, b, o)| normal(&tris[*a]).is_none_or(|n| n.dot(tris[*b][*o] - tris[*a][0]) <= 1e-5)),
+        _ => false,
+    })
 }
 
 /// Heights within this of each other one (m): a CAD part levelled by a fraction of a degree has its
@@ -383,5 +406,44 @@ mod tests {
         let inside = |x: f32, y: f32| p.iter().filter(|(_, s)| s.as_convex_polyhedron().is_some_and(|c| rapier3d::parry::query::PointQuery::contains_point(c, &Pose::IDENTITY, Vector::new(x, y, 0.005)))).count();
         assert_eq!((inside(0.05, 0.05), inside(0.01, 0.05), inside(0.09, 0.08)), (0, 1, 1), "{} pieces", p.len());
     }
+
+    /// A flat part's outline `ring` (star-shaped about the origin) extruded `h` up: its faces wound outward.
+    fn extruded(ring: &[[f32; 2]], h: f32) -> Vec<[Vector; 3]> {
+        let (o, top) = (Vector::new(0.0, 0.0, 0.0), Vector::new(0.0, 0.0, h));
+        let v = |p: [f32; 2], z: f32| Vector::new(p[0], p[1], z);
+        (0..ring.len()).flat_map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            [[o, v(b, 0.0), v(a, 0.0)], [top, v(a, h), v(b, h)], [v(a, 0.0), v(b, 0.0), v(b, h)], [v(a, 0.0), v(b, h), v(a, h)]]
+        }).collect()
+    }
+
+    #[test]
+    fn a_star_wheel_of_fine_arcs_is_cut_a_box_of_a_corner_mid_edge_its_hull() {
+        // (a disc 350 mm, 2 mm thick, twelve round pockets 45 mm on 305: its rim in 720 steps, so many
+        // points nearly in a plane that Parry's hull of them is not reliably convex: cut, not one hull)
+        let ring: Vec<[f32; 2]> = (0..720).map(|k| {
+            let a = (k as f32 / 2.0).to_radians();
+            let pocket = ((k as f32 / 2.0 + 15.0) % 30.0 - 15.0).abs() < 8.5;
+            let r = if pocket { 0.1525 - (0.0225f32.powi(2) - (0.1525 * ((k as f32 / 2.0 + 15.0) % 30.0 - 15.0).to_radians().sin()).powi(2)).max(0.0).sqrt() } else { 0.175 };
+            [r * a.cos(), r * a.sin()]
+        }).collect();
+        let (p, made) = pieces(&extruded(&ring, 0.002), true);
+        assert_eq!((made.convex, made.cut), (0, 1), "{made:?}");
+        let inside = |x: f32, y: f32| p.iter().filter(|(_, s)| s.as_convex_polyhedron().is_some_and(|c| rapier3d::parry::query::PointQuery::contains_point(c, &Pose::IDENTITY, Vector::new(x, y, 0.001)))).count();
+        assert_eq!((inside(0.1525, 0.0), inside(0.1, 0.0)), (0, 1), "a pocket's middle in none, the disc in one");
+        // (a box whose bottom has a corner in the middle of an edge: no edge of two triangles there, its
+        // volume its hull's: convex, its hull)
+        let mut b = cuboid([0.0; 3], [1.0, 1.0, 1.0]);
+        let (m, c0, c1) = (Vector::new(0.5, 0.0, 0.0), Vector::new(0.0, 0.0, 0.0), Vector::new(1.0, 0.0, 0.0));
+        let k = b.iter().position(|t| t.contains(&c0) && t.contains(&c1) && t.iter().all(|v| v.z == 0.0)).unwrap();
+        let other = *b[k].iter().find(|v| **v != c0 && **v != c1).unwrap();
+        // (the triangle (c0, other, c1) in two, its edge c1 to c0 through m, wound as it was)
+        b[k] = [other, m, c0];
+        b.push([other, c1, m]);
+        let (p, made) = pieces(&b, true);
+        assert_eq!((p.len(), made.convex), (1, 1), "{made:?}");
+    }
 }
+
+
 

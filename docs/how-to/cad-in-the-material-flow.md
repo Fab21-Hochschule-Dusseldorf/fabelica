@@ -33,12 +33,12 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 
 ## Keep it fast enough for real time
 
-A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run as a mesh, 39 s in convex pieces. To drive a real PLC the run must keep ahead of real time.
+A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run as a mesh, 40 s in convex pieces. To drive a real PLC the run must keep ahead of real time.
 
 1. Give the Fixtures of what the workpieces meet `Collision = Convex`. Each part of the file, triangles joined at their corners, becomes convex pieces at the run's start:
     - a convex part (a post, a block) its convex hull;
     - any other (a rail with its slots, a channel, a corner plate, a star wheel's pockets) prisms of its sections, cut across the axis that gives the fewest, at each place along it where its outline changes, and split into convex polygons. Exact where its faces stand or lie, within 0.2 mm on a slope.
-2. Read the run's log: `material flow: guides: its 73992 triangles as 8843 convex pieces (58 parts convex, 117 cut into prisms, 4 not closed as their hulls)`. A part that is not closed, a surface with no inside, has no sections to cut: it becomes its hull, which fills what is hollow. Close it in the CAD program, or give it a Fixture of its own of `Collision = Mesh`.
+2. Read the run's log: `material flow: guides: its 73992 triangles as 14740 convex pieces (10 parts convex, 133 cut into prisms, 36 not closed as their hulls)`. A part that is not closed, a surface with no inside, has no sections to cut: it becomes its hull, which fills what is hollow. Close it in the CAD program, or give it a Fixture of its own of `Collision = Mesh`.
 3. Leave out of the file what the workpieces never meet, or give it a Fixture of its own of `Collision = Hulls`: each part costs pieces near the workpieces, a slotted profile several where its hull is one.
 4. Time the run without a window, against its `StopTime`: `time fabelica --mo-run station.mo`.
 
