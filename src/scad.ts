@@ -1,5 +1,8 @@
 // A class's OpenSCAD file made a part of the 3D view: what the file is given (the class's parameters
-// as OpenSCAD has them), its mesh read (OFF, in its colors), each made once in a worker of its own.
+// as OpenSCAD has them), its look made by fabelica's core (fabelica#35: OpenSCAD's language read
+// there, its shapes drawn as OpenSCAD draws them) or by OpenSCAD itself in a worker of its own (its
+// mesh read, OFF, in its colors), each made once.
+import { invoke } from "@tauri-apps/api/core";
 import { ShapeUtils, Vector2 } from "three";
 import { blankComments, type MoVal } from "./moexpr.ts";
 
@@ -86,18 +89,23 @@ export function parseOff(text: string): { pos: Float32Array; col: Float32Array |
 }
 
 // (`warn`: what OpenSCAD warned of making it, a `use <x.scad>` it could not open, a value not a number)
-type Made = { off?: string; error?: string; warn?: string };
+type Off = { off?: string; error?: string; warn?: string };
+/** A part's look: its triangles' corners (mm, nine numbers each), their colours (sRGB, 0 to 1; null:
+ *  none of its own), its mass properties where asked (massOf's: of its shapes, a union's overlaps
+ *  counted once). Shared: copied before it is changed. */
+export type Look = { pos: Float32Array; col: Float32Array | null; mass?: { volume: number; cm: number[]; J: number[][] } };
+type Made = { look?: Look; error?: string; warn?: string };
 let worker: Worker | undefined, next = 0, watchdog: ReturnType<typeof setTimeout> | undefined;
-const waiting = new Map<number, { key: string; scad: string; defines: string[]; done: (r: Made) => void }>();
+const waiting = new Map<number, { key: string; scad: string; defines: string[]; done: (r: Off) => void }>();
 // ponytail: every file and assignment made is kept until the window closes; an LRU when edits pile up
-const made = new Map<string, Promise<Made>>();
+const made = new Map<string, Promise<Off>>(), looks = new Map<string, Promise<Made>>();
 // ponytail: a fixed minute without an answer; a setting if a part takes OpenSCAD longer than that
 const PATIENCE = 60_000;
 
 /** A worker of its own (none there, or the last one gone). */
 function start(): Worker {
   const w = new Worker(new URL("./scad.worker.ts", import.meta.url), { type: "module" });
-  w.onmessage = (e: MessageEvent<{ id: number } & Made>) => {
+  w.onmessage = (e: MessageEvent<{ id: number } & Off>) => {
     const a = waiting.get(e.data.id);
     waiting.delete(e.data.id);
     if (a && e.data.error) made.delete(a.key);
@@ -152,7 +160,7 @@ function post(id: number, w: { scad: string; defines: string[] }) {
 
 /** A part's mesh (OFF) or what OpenSCAD said: each file with its assignments made once, one at a
  *  time (one that failed: asked again next time). */
-export function scadPart(scad: string, defines: string[]): Promise<Made> {
+function scadOff(scad: string, defines: string[]): Promise<Off> {
   const key = JSON.stringify([scad, defines]);
   let p = made.get(key);
   if (!p) {
@@ -161,6 +169,40 @@ export function scadPart(scad: string, defines: string[]): Promise<Made> {
     if (!post(id, { scad, defines })) return p;
     watchdog ??= setTimeout(stuck, PATIENCE);
     made.set(key, p);
+  }
+  return p;
+}
+
+/** The core's look (`mo_scad_look`'s bytes): u32 triangles, u8 flags (1 colours, 2 mass), three
+ *  bytes; f32 x 9 each triangle's corners; f32 x 9 their colours (-1: none of its own); f64 x 13
+ *  volume, centre, inertia; what it echoed and warned of (its echoes not said, as OpenSCAD's are not). */
+export function lookOf(buf: ArrayBuffer): Made {
+  const d = new DataView(buf), n = d.getUint32(0, true), flags = d.getUint8(4);
+  let at = 8;
+  const pos = new Float32Array(buf.slice(at, (at += 36 * n)));
+  const col = flags & 1 ? new Float32Array(buf.slice(at, (at += 36 * n))).map((x) => (x < 0 ? 0.7 : x)) : null;
+  let mass: Look["mass"];
+  if (flags & 2) {
+    const x = Array.from({ length: 13 }, (_, i) => d.getFloat64(at + 8 * i, true));
+    at += 104;
+    mass = { volume: x[0], cm: x.slice(1, 4), J: [x.slice(4, 7), x.slice(7, 10), x.slice(10, 13)] };
+  }
+  const warn = new TextDecoder().decode(buf.slice(at)).split("\n").filter((l) => l && !l.includes("ECHO: ")).join("\n");
+  return { look: { pos, col, ...(mass && { mass }) }, ...(warn && { warn }) };
+}
+
+/** A part's look, each file with its assignments, its path (where what it includes is) and what it
+ *  is asked made once: by fabelica's core, else (a file it cannot make yet: `text()`, an import of
+ *  an SVG) by OpenSCAD itself; `exact`, a part seen through (its opacity), by OpenSCAD itself: the
+ *  core's union of shapes that overlap keeps their faces inside, where they would show. */
+export function scadPart(scad: string, defines: string[], opts: { path?: string; mass?: boolean; exact?: boolean } = {}): Promise<Made> {
+  const key = JSON.stringify([scad, defines, opts.path ?? "", !!opts.mass, !!opts.exact]);
+  let p = looks.get(key);
+  if (!p) {
+    const wasm = (): Promise<Made> => scadOff(scad, defines).then((r) => (r.off ? { look: parseOff(r.off), ...(r.warn && { warn: r.warn }) } : { error: r.error ?? "not made" }), (x) => ({ error: String(x) }));
+    p = opts.exact ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => wasm().then((r) => (r.look ? r : { error: String(e) })));
+    looks.set(key, p);
+    void p.then((r) => r.error && looks.delete(key));
   }
   return p;
 }

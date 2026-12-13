@@ -43,9 +43,8 @@ pub(super) fn read(path: &Path) -> Result<Files, String> {
     Ok(Files { root, files })
 }
 
-/// The file at `path` and all it includes and uses, read from `text` (tests: no file of its own;
-/// what it includes beside `path`).
-#[cfg(test)]
+/// The file at `path` and all it includes and uses, read from `text` (a look's text as the 3D view
+/// has it, a test's: what it includes beside `path`).
 pub(super) fn read_text(path: &Path, text: &str) -> Result<Files, String> {
     let mut files = HashMap::new();
     let src = parse(path, text.to_string())?;
@@ -120,6 +119,19 @@ pub(super) fn evaluate_file(path: &Path) -> Result<(Node, Vec<String>), String> 
     std::thread::Builder::new()
         .stack_size(512 << 20)
         .spawn(move || evaluate(&read(&path)?, &[]))
+        .map_err(|e| e.to_string())?
+        .join()
+        .unwrap_or_else(|_| Err("the OpenSCAD file's evaluation failed".into()))
+}
+
+/// What `text`, a file at `path` (what it includes beside it), makes with `defines` (`L=1600`, as
+/// OpenSCAD's `-D` takes them: set after its own, each its value from the place of its first, as a
+/// variable set twice is), in a thread of a stack for a deep recursion.
+pub(super) fn evaluate_source(path: &Path, text: &str, defines: &[String]) -> Result<(Node, Vec<String>), String> {
+    let (path, text) = (path.to_path_buf(), format!("{text}\n{}", defines.iter().map(|d| format!("{d};\n")).collect::<String>()));
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(move || evaluate(&read_text(&path, &text)?, &[]))
         .map_err(|e| e.to_string())?
         .join()
         .unwrap_or_else(|_| Err("the OpenSCAD file's evaluation failed".into()))
@@ -753,7 +765,14 @@ impl<'a> Eval<'a> {
                     None => None,
                 }
             }
-            "union" | "group" | "render" | "color" => kids()?,
+            "union" | "group" | "render" => kids()?,
+            "color" => {
+                let c = a.get("c", 0).and_then(|v| color(&v));
+                match (kids()?, c) {
+                    (Some(Geom::D3(n)), Some(c)) => Some(Geom::D3(Node::Color(c, Box::new(n)))),
+                    (g, _) => g,
+                }
+            }
             "difference" | "intersection" | "hull" | "minkowski" => {
                 let parts = all()?;
                 if parts.iter().any(|g| matches!(g, Geom::D3(_))) {
@@ -1173,6 +1192,27 @@ fn assignments<'a>(items: &[(&'a Src, &'a Statement)]) -> Vec<(&'a str, &'a Src,
     }
     out
 }
+
+/// A colour as `color()` takes it: [r, g, b(, a)] of 0 to 1, a name of SVG's, `#rgb`, `#rrggbb`
+/// (sRGB, 0 to 1; its alpha left out); none of one it does not know.
+fn color(v: &Value<'_>) -> Option<[f32; 3]> {
+    if let Some(n) = v.nums().filter(|n| n.len() >= 3) {
+        return Some([n[0] as f32, n[1] as f32, n[2] as f32]);
+    }
+    let Value::Str(t) = v else { return None };
+    let t = t.trim().to_ascii_lowercase();
+    let hex = match t.strip_prefix('#') {
+        Some(h) if h.len() == 3 || h.len() == 4 => h.chars().take(3).map(|c| c.to_string().repeat(2)).collect(),
+        Some(h) if h.len() == 6 || h.len() == 8 => h[..6].to_string(),
+        Some(_) => return None,
+        None => SVG_COLORS.split(',').find_map(|e| e.split_once(':').filter(|(n, _)| *n == t).map(|x| x.1.to_string()))?,
+    };
+    let x = u32::from_str_radix(&hex, 16).ok()?;
+    Some([(x >> 16 & 255) as f32 / 255.0, (x >> 8 & 255) as f32 / 255.0, (x & 255) as f32 / 255.0])
+}
+
+/// SVG's colour names, as OpenSCAD's `color("silver")` takes them.
+const SVG_COLORS: &str = "aliceblue:f0f8ff,antiquewhite:faebd7,aqua:00ffff,aquamarine:7fffd4,azure:f0ffff,beige:f5f5dc,bisque:ffe4c4,black:000000,blanchedalmond:ffebcd,blue:0000ff,blueviolet:8a2be2,brown:a52a2a,burlywood:deb887,cadetblue:5f9ea0,chartreuse:7fff00,chocolate:d2691e,coral:ff7f50,cornflowerblue:6495ed,cornsilk:fff8dc,crimson:dc143c,cyan:00ffff,darkblue:00008b,darkcyan:008b8b,darkgoldenrod:b8860b,darkgray:a9a9a9,darkgreen:006400,darkgrey:a9a9a9,darkkhaki:bdb76b,darkmagenta:8b008b,darkolivegreen:556b2f,darkorange:ff8c00,darkorchid:9932cc,darkred:8b0000,darksalmon:e9967a,darkseagreen:8fbc8f,darkslateblue:483d8b,darkslategray:2f4f4f,darkslategrey:2f4f4f,darkturquoise:00ced1,darkviolet:9400d3,deeppink:ff1493,deepskyblue:00bfff,dimgray:696969,dimgrey:696969,dodgerblue:1e90ff,firebrick:b22222,floralwhite:fffaf0,forestgreen:228b22,fuchsia:ff00ff,gainsboro:dcdcdc,ghostwhite:f8f8ff,gold:ffd700,goldenrod:daa520,gray:808080,grey:808080,green:008000,greenyellow:adff2f,honeydew:f0fff0,hotpink:ff69b4,indianred:cd5c5c,indigo:4b0082,ivory:fffff0,khaki:f0e68c,lavender:e6e6fa,lavenderblush:fff0f5,lawngreen:7cfc00,lemonchiffon:fffacd,lightblue:add8e6,lightcoral:f08080,lightcyan:e0ffff,lightgoldenrodyellow:fafad2,lightgray:d3d3d3,lightgreen:90ee90,lightgrey:d3d3d3,lightpink:ffb6c1,lightsalmon:ffa07a,lightseagreen:20b2aa,lightskyblue:87cefa,lightslategray:778899,lightslategrey:778899,lightsteelblue:b0c4de,lightyellow:ffffe0,lime:00ff00,limegreen:32cd32,linen:faf0e6,magenta:ff00ff,maroon:800000,mediumaquamarine:66cdaa,mediumblue:0000cd,mediumorchid:ba55d3,mediumpurple:9370db,mediumseagreen:3cb371,mediumslateblue:7b68ee,mediumspringgreen:00fa9a,mediumturquoise:48d1cc,mediumvioletred:c71585,midnightblue:191970,mintcream:f5fffa,mistyrose:ffe4e1,moccasin:ffe4b5,navajowhite:ffdead,navy:000080,oldlace:fdf5e6,olive:808000,olivedrab:6b8e23,orange:ffa500,orangered:ff4500,orchid:da70d6,palegoldenrod:eee8aa,palegreen:98fb98,paleturquoise:afeeee,palevioletred:db7093,papayawhip:ffefd5,peachpuff:ffdab9,peru:cd853f,pink:ffc0cb,plum:dda0dd,powderblue:b0e0e6,purple:800080,rebeccapurple:663399,red:ff0000,rosybrown:bc8f8f,royalblue:4169e1,saddlebrown:8b4513,salmon:fa8072,sandybrown:f4a460,seagreen:2e8b57,seashell:fff5ee,sienna:a0522d,silver:c0c0c0,skyblue:87ceeb,slateblue:6a5acd,slategray:708090,slategrey:708090,snow:fffafa,springgreen:00ff7f,steelblue:4682b4,tan:d2b48c,teal:008080,thistle:d8bfd8,tomato:ff6347,turquoise:40e0d0,violet:ee82ee,wheat:f5deb3,white:ffffff,whitesmoke:f5f5f5,yellow:ffff00,yellowgreen:9acd32";
 
 /// `search(match, in, num_returns = 1, index_col = 0)`, as OpenSCAD has it.
 fn search<'a>(a: &Args<'a>) -> Value<'a> {

@@ -227,6 +227,13 @@ fn section(tris: &[[Vector; 3]], z: f32) -> Option<Vec<[[f64; 2]; 2]>> {
 /// A section's inside (even-odd: inside where a ray from it crosses its segments an odd number of
 /// times) as convex polygons, counter-clockwise.
 pub(super) fn convex_polygons(segs: &[[[f64; 2]; 2]]) -> Vec<Vec<[f64; 2]>> {
+    let (pos, tris) = inside_triangles(segs);
+    merge_convex(&pos, tris).into_iter().map(|p| p.into_iter().map(|i| pos[i]).collect()).collect()
+}
+
+/// A section's inside (even-odd) as triangles, counter-clockwise: their corners, their indices (a
+/// constrained Delaunay triangulation of its segments).
+pub(super) fn inside_triangles(segs: &[[[f64; 2]; 2]]) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
     let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
     let mut at: HashMap<[u64; 2], spade::handles::FixedVertexHandle> = Default::default();
     for s in segs {
@@ -271,7 +278,7 @@ pub(super) fn convex_polygons(segs: &[[[f64; 2]; 2]]) -> Vec<Vec<[f64; 2]>> {
     }
     let pos: Vec<[f64; 2]> = cdt.vertices().map(|v| [v.position().x, v.position().y]).collect();
     let tris: Vec<[usize; 3]> = faces.iter().filter(|f| inside[f.fix().index()] == Some(true)).map(|f| f.vertices().map(|v| v.fix().index())).collect();
-    merge_convex(&pos, tris).into_iter().map(|p| p.into_iter().map(|i| pos[i]).collect()).collect()
+    (pos, tris)
 }
 
 /// Hertel-Mehlhorn: counter-clockwise triangles merged across their shared edges while the polygon

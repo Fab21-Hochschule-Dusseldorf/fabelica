@@ -33,7 +33,7 @@ difference() {
 }
 ```
 
-`include <…>` and `use <…>` find their files beside the one that names them. `Collision` is not this file's: its shapes are already as fast as they can be. The run's log says what it made of them: `material flow: wheel: its OpenSCAD file as 1289 convex pieces (1 convex hulls, 593 prisms of outlines, 695 prisms of differences and intersections)`, and the file's `echo` lines after it. The 3D view draws the same pieces.
+`include <…>` and `use <…>` find their files beside the one that names them. `Collision` is not this file's: its shapes are already as fast as they can be. The run's log says what it made of them: `material flow: wheel: its OpenSCAD file as 1289 convex pieces (1 convex hulls, 593 prisms of outlines, 695 prisms of differences and intersections)`, and the file's `echo` lines after it. The 3D view draws the file as OpenSCAD does, in its `color()`s.
 
 Not yet read: `linear_extrude` with a `twist` or a `scale`, `text()`, `surface()`, `projection()`, `resize()`, an `import()` of anything but an STL file, a `polyhedron` or an imported STL inside a `difference` or an `intersection`, a `minkowski` of shapes not convex. The run stops and says the file and its line.
 

@@ -18,7 +18,7 @@ import { openMenu, type MenuItem } from "./Menu";
 import { cn } from "@/lib/utils";
 import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
 import { evalMo, moRefs, parseMo, type MoVal } from "./moexpr";
-import { parseOff, scadDefines, scadOwn, scadPart } from "./scad";
+import { scadDefines, scadOwn, scadPart } from "./scad";
 
 const COLORS = [0x4f7cac, 0xc0504d, 0x9bbb59, 0xd9a13b, 0x8064a2, 0x4bacc6];
 // (a name inside a part, `frame_a` of `lift`; the model's own look's: the model's, `pendulum.frame_a`)
@@ -667,11 +667,13 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         shown.push(s);
         return s;
       });
-      void scadPart(p.scad, p.defines).then((r) => {
+      // (a part seen through, its opacity set: OpenSCAD's own mesh, a union's insides not in it)
+      void scadPart(p.scad, p.defines, { path: p.path, mass: p.made || !!p.into, exact: !!p.dyn.opacity }).then((r) => {
         if (!on) return;
-        if (!r.off) return void mine.forEach((s) => (s.dead = true)), failed(p, r.error);
+        if (!r.look) return void mine.forEach((s) => (s.dead = true)), failed(p, r.error);
         if (r.warn) say(`${at(p.inst, p.frame)}: ${r.warn}`);
-        const { pos, col } = parseOff(r.off), g = new THREE.BufferGeometry();
+        // (its arrays shared by another part of the same file and values: copied, its colours made linear here)
+        const pos = r.look.pos.slice(), col = r.look.col?.slice() ?? null, g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
         // (OpenSCAD's colors are sRGB, three.js works in linear ones)
         if (col) {
@@ -688,7 +690,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         // (its volume into a parameter of a mass, `into = "mEmpty"` in kg, of nothing it is made of: none)
         else if (p.into && !p.made && /^(k?g|mg|t)$/.test(p.unit)) say(`${at(p.inst, p.part)}: ${p.into} is a mass, and it says nothing it is made of (density = …, mass = …): no mass of it`);
         else if (p.into || (p.body && (p.density || p.mass))) {
-          const { volume, cm, J } = massOf(pos), rho = p.mass ? p.mass / volume : p.density;
+          // (the core's of its shapes, a union's overlaps once; OpenSCAD's mesh's own where it made it)
+          const { volume, cm, J } = r.look.mass ?? massOf(pos), rho = p.mass ? p.mass / volume : p.density;
           if (volume > 0) setMasses((had) => [...had.filter((x) => !(x.inst === p.inst && x.part === p.part)), { inst: p.inst, part: p.part, body: p.into ? "" : p.body, into: p.into, unit: p.unit, was: p.was, m: rho * volume, volume, cm, I: J.map((r) => r.map((x) => x * rho)) }]);
         }
         // (one mesh for all of an array's parts, a material each: its opacity its own)
@@ -788,16 +791,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             look.parts.push(part);
             // (one OpenSCAD could not make: said, its stand-in kept)
             const failed = (why: string) => say(`${c.name}: its look's part ${p.name}: ${why}`);
-            void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`]).then((r) => {
+            void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`], { exact: Number(p.opacity) > 0 && Number(p.opacity) < 1 }).then((r) => {
               if (!on) return;
-              if (!r.off) return void failed(r.error ?? "not made");
-              let off: ReturnType<typeof parseOff>;
-              try {
-                off = parseOff(r.off);
-              } catch (x) {
-                return void failed(x instanceof Error ? x.message : String(x));
-              }
-              const { pos, col } = off, g = new THREE.BufferGeometry();
+              if (!r.look) return void failed(r.error ?? "not made");
+              const pos = r.look.pos.slice(), col = r.look.col?.slice() ?? null, g = new THREE.BufferGeometry();
               g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
               if (col) {
                 const c = new THREE.Color();

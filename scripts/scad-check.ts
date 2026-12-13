@@ -1,6 +1,6 @@
 // Self-check of src/scad.ts (what an OpenSCAD file is given, its mesh read): node scripts/scad-check.ts (pnpm check runs it)
 import assert from "node:assert/strict";
-import { parseOff, scadDefines, scadOwn, scadPart } from "../src/scad.ts";
+import { lookOf, parseOff, scadDefines, scadOwn, scadPart } from "../src/scad.ts";
 
 // the file's own variables only, as OpenSCAD takes them: m in mm, rad in degrees, arrays, strings; a
 // Boolean (paramsOf's 1 or 0) as true or false where the file has one
@@ -69,14 +69,27 @@ Object.assign(globalThis, {
   setTimeout: (f: () => void) => ((due = f), 1),
   clearTimeout: () => {},
 });
-const slow = scadPart("slow", []), behind = scadPart("behind", []);
+// (`exact`: OpenSCAD itself, its worker, not the core first)
+const slow = scadPart("slow", [], { exact: true }), behind = scadPart("behind", [], { exact: true });
 due!();
 assert.match((await slow).error ?? "", /no answer/);
 assert.deepEqual(posts.map(([w]) => w), [0, 0, 1], "the one behind asked again of a new worker");
 workers[1].onmessage!({ data: { id: posts[2][1], off: "OFF\n0 0 0\n" } });
-assert.equal((await behind).off, "OFF\n0 0 0\n");
+assert.equal((await behind).look?.pos.length, 0);
 // (no worker to be had, its constructor throwing: the part told so, not thrown at its caller)
 (workers[1] as unknown as { onerror: (e: { message: string }) => void }).onerror({ message: "gone" });
 Object.assign(globalThis, { Worker: class { constructor() { throw new Error("no workers here"); } } });
-assert.match((await scadPart("none", [])).error ?? "", /OpenSCAD's worker: no workers here/);
+assert.match((await scadPart("none", [], { exact: true })).error ?? "", /OpenSCAD's worker: no workers here/);
+// (the core's look: two triangles, their colours, one of none grey; its mass; what it warned of, its echoes not)
+const said = new TextEncoder().encode("a.scad:1: ECHO: 1\na.scad:2: w: no such variable");
+const buf = new ArrayBuffer(8 + 2 * 36 * 2 + 104 + said.length), dv = new DataView(buf);
+dv.setUint32(0, 2, true);
+dv.setUint8(4, 3);
+new Float32Array(buf, 8, 18).set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1]);
+new Float32Array(buf, 8 + 72, 18).set([1, 0, 0, 1, 0, 0, 1, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+[2e-6, 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1].forEach((x, i) => dv.setFloat64(8 + 144 + 8 * i, x, true));
+new Uint8Array(buf, 8 + 144 + 104).set(said);
+const core = lookOf(buf);
+assert.deepEqual([core.look?.pos.length, [...(core.look?.col ?? []).slice(0, 3)], [...(core.look?.col ?? []).slice(9, 12)].map((x) => +x.toFixed(2))], [18, [1, 0, 0], [0.7, 0.7, 0.7]]);
+assert.deepEqual([core.look?.mass?.volume, core.look?.mass?.cm, core.warn], [2e-6, [0, 0.5, 0], "a.scad:2: w: no such variable"]);
 console.log("scad-check: ok");

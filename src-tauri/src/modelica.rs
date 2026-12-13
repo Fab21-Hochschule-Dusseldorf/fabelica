@@ -57,6 +57,7 @@ pub use run::*;
 pub use cases::run_tests;
 pub use flow::{Workpiece, WorkpieceClass, flow_stats, replications_summary, workpiece_looks, workpieces};
 pub use class_file::*;
+pub use flow::scad_look;
 pub use linearize::*;
 pub use export::*;
 pub use preview::*;
