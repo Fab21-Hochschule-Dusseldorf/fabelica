@@ -5578,7 +5578,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 | `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
 | `WorkpieceShape` | `Box` (A box: Length along x, Width across, Height up), `Cylinder` (A cylinder standing: Diameter, Height) | What a workpiece class is to the material flow's physics: its look may be any |
 | `WorkpieceMaterial` | `Plastic` (Plastic: a cube, a class without a Material), `Glass`, `Metal` (Metal: what an inductive Proximity sensor sees) | What a workpiece is made of |
-| `FixtureCollision` | `Mesh` (Its triangles as they are: exact, slow where a workpiece has many of them near it), `Hulls` (Each of its parts (triangles joined at their corners) its convex hull: fast; a part hollow towards the workpieces filled) | What a Fixture's file is to the material flow's physics |
+| `FixtureCollision` | `Mesh` (Its triangles as they are: exact, slow where a workpiece has many of them near it), `Convex` (In convex pieces: each of its parts (triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes: fast, exact where its faces stand or lie, within 0.2 mm on a slope) | What a Fixture's file is to the material flow's physics |
 | `SensingPrinciple` | `Optical` (A diffuse light sensor: anything within its range), `Ultrasonic` (An ultrasonic sensor: anything, its Distance as a level or a gap), `Inductive` (An inductive sensor: metal workpieces only), `Capacitive` (A capacitive sensor: anything) | How a Proximity sensor senses |
 
 <a id="fabelica-handling-conveyor"></a>
@@ -6120,7 +6120,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 ### Fixture
 
-`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Hulls: each of its parts (its triangles joined at their corners) its convex hull to the physics, which takes a run's time from the triangles a workpiece has near it: a CAD part of thousands, a profile's slots, screws and chamfers, then one convex body, exact where the part is convex towards the workpieces (a rail, a post, a plate), filled where it is hollow (a channel, a curve, a pocket: those in a second Fixture of Collision Mesh). Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
+`Fabelica.Handling.Fixture`: A machine's part of one's own shape for material flow: an STL file, File (modelica://Package/Resources/x.stl, file:///…), in metres in frame_a's axes, is its look and what the workpieces meet, as it is: a star wheel from CAD with its pockets, a curved guide, a chute, a dead plate. Collision Convex: in convex pieces to the physics, which takes a run's time from the triangles a workpiece has near it (a CAD part of thousands, a profile's slots, screws and chamfers): each of its parts (its triangles joined at their corners) its convex hull where it is convex, any other cut into prisms between the heights where its outline changes (a channel, a curve, a star wheel's pockets), exact where its faces stand or lie, within 0.2 mm on a slope; a part whose sections do not close (a surface, no body) its hull. Its colours a binary STL's own, by face, else Color. On frame_a, moving with it where the model moves its frame (on a RotaryTable's frame_b). It has no mass.
 
 See example [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline).
 
@@ -6136,7 +6136,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 |---|---|---|---|---|
 | `File` | String | `""` |  | The STL file: modelica://Package/Resources/x.stl, file:///…; in metres |
 | `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
-| `Collision` | FixtureCollision | `FixtureCollision.Mesh` |  | What the workpieces meet: its triangles (Mesh), or each part's convex hull (Hulls, fast) |
+| `Collision` | FixtureCollision | `FixtureCollision.Mesh` |  | What the workpieces meet: its triangles (Mesh), or convex pieces of them (Convex, fast) |
 | `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{170, 170, 175}` |  | Its colour, where its file has none of its own (a binary STL may have one by face) |
 
 **Variables**

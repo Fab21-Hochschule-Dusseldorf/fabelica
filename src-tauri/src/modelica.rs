@@ -27,6 +27,7 @@ mod run;
 mod cases;
 mod cosim;
 mod flow;
+mod convex;
 mod class_file;
 mod linearize;
 mod export;

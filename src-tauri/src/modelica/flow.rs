@@ -51,8 +51,8 @@ pub(super) struct FlowPart {
     /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not; its Friction
     pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
     pub(super) friction: Option<Result<f32, String>>,
-    /// a Fixture's Collision Hulls: each of its parts its convex hull
-    pub(super) hulls: bool,
+    /// a Fixture's Collision Convex: its parts in convex pieces (convex.rs)
+    pub(super) convex: bool,
 }
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
@@ -185,48 +185,6 @@ pub(super) fn body(tris: &[[Vector; 3]]) -> (bool, f64) {
     }).sum::<f64>();
     let (v1, v2) = (from(lo - off), from(hi + off));
     ((v1 - v2).abs() < 0.5 * v1.abs().max(v2.abs()), v1)
-}
-
-/// Triangles `tris` as their parts' convex hulls (a part: triangles joined at their corners), a Fixture's
-/// Collision Hulls (a flat part a flat one); a part that has none, its points on a line or one point, left
-/// out: it has no area to meet (and a mesh of it in the Fixture's compound Parry refuses); how many
-/// triangles of such parts.
-pub(super) fn hulls(tris: &[[Vector; 3]]) -> (Vec<(Pose, SharedShape)>, usize) {
-    let key = |v: Vector| [(v.x + 0.0).to_bits(), (v.y + 0.0).to_bits(), (v.z + 0.0).to_bits()];
-    let mut parent: Vec<usize> = (0..tris.len()).collect();
-    fn find(p: &mut [usize], i: usize) -> usize {
-        let mut r = i;
-        while p[r] != r {
-            r = p[r];
-        }
-        let mut j = i;
-        while p[j] != r {
-            (p[j], j) = (r, p[j]);
-        }
-        r
-    }
-    let mut first: std::collections::HashMap<[u32; 3], usize> = Default::default();
-    for (k, t) in tris.iter().enumerate() {
-        for v in t {
-            let o = *first.entry(key(*v)).or_insert(k);
-            let (a, b) = (find(&mut parent, o), find(&mut parent, k));
-            parent[a] = b;
-        }
-    }
-    let mut parts: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
-    for k in 0..tris.len() {
-        let r = find(&mut parent, k);
-        parts.entry(r).or_default().push(k);
-    }
-    let (mut out, mut none) = (vec![], 0);
-    for ks in parts.values() {
-        let pts: Vec<Vector> = ks.iter().flat_map(|k| tris[*k]).collect();
-        match SharedShape::convex_hull(&pts) {
-            Some(h) => out.push((Pose::IDENTITY, h)),
-            None => none += ks.len(),
-        }
-    }
-    (out, none)
 }
 
 /// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
@@ -753,12 +711,13 @@ impl FlowSide {
                         side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
                     }
                     let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
-                    if p.hulls {
-                        let (pieces, none) = hulls(tris);
+                    if p.convex {
+                        let (pieces, made) = super::convex::pieces(tris);
                         if pieces.is_empty() {
                             return Err(format!("{inst}: its File has no part of any area, all its triangles' corners on lines"));
                         }
-                        side.notes.push(format!("material flow: {inst}: its {} triangles as {} convex hulls{}", tris.len(), pieces.len(), if none > 0 { format!(", {none} of no area left out") } else { String::new() }));
+                        let more = [(made.open, "not closed as their hulls"), (made.none, "triangles of no area left out")].iter().filter(|x| x.0 > 0).map(|(n, w)| format!(", {n} {w}")).collect::<String>();
+                        side.notes.push(format!("material flow: {inst}: its {} triangles as {} convex pieces ({} parts convex, {} cut into prisms{more})", tris.len(), pieces.len(), made.convex, made.cut));
                         side.mover(at, &inst, "frame_a", pieces, friction, false)?;
                         continue;
                     }
