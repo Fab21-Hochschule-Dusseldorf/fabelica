@@ -39,14 +39,14 @@ Not yet read: `linear_extrude` with a `twist` or a `scale`, `text()`, `surface()
 
 ### Export a part as STEP or STL
 
-The same file, as an exact solid for a CAD program, without a window:
+The same file, as an exact solid for a CAD program: in the 3D view, right-click the part and choose **Export as STEP…** or **Export as STL…**. This works for a Fixture of an OpenSCAD file and for a part whose class has an OpenSCAD look; the file is made with the values the part is drawn with, in millimetres. Or without a window:
 
 ```sh
 fabelica --shape-export wheel.scad --to wheel.step
 fabelica --shape-export wheel.scad --to wheel.stl -D Pockets=12
 ```
 
-STEP gets its faces exact: a cylinder a cylinder, a hole a cylindrical face, a `circle` and the hull of circles of one radius (a slot) arcs, an `offset(r = …)` OpenCascade's own rounding; STL is the solid meshed within 0.01 mm, a union's overlaps one body. What is not exact yet goes as polygons, planes in STEP: an `offset` of an outline with holes, a hull of other shapes than circles of one radius or cylinders along one axis. Not exported yet: `minkowski()`, a `polyhedron`, an imported STL, a scale that is not the same along each axis.
+STEP gets its faces exact: a cylinder a cylinder, a hole a cylindrical face, a `circle` and the hull of circles of one radius (a slot) arcs, an `offset(r = …)` OpenCascade's own rounding; STL is the solid meshed within 0.01 mm, a union's overlaps one body. What is not exact yet goes as polygons, planes in STEP: an `offset` of an outline with holes, a 2D hull of other shapes than circles of one radius. Not exported yet: a `hull()` of solids other than parallel cylinders of one radius and one length (a slot), `minkowski()`, a `polyhedron`, an imported STL, a scale that is not the same along each axis.
 
 ## Place them in the diagram
 

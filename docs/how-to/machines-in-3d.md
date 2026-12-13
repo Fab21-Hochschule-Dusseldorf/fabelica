@@ -104,6 +104,6 @@ The 3D view says why below it, and draws a stand-in:
 
 ## Give a part a look of its own
 
-A class can have its own look: an OpenSCAD file beside it, made with the part's parameters, its pieces following the class's frames (`__fabelica(shape3d(...))`). The library's Handling parts are made so; see [Stations in 3D](../examples/stations-in-3d.md). **Make its look in OpenSCAD**, in the 3D view's menu (right-click it), starts one from what the view draws of a saved model.
+A class can have its own look: an OpenSCAD file beside it, made with the part's parameters, its pieces following the class's frames (`__fabelica(shape3d(...))`). The library's Handling parts are made so; see [Stations in 3D](../examples/stations-in-3d.md). **Make its look in OpenSCAD**, in the 3D view's menu (right-click it), starts one from what the view draws of a saved model. **Export as STEP…** in the same menu writes a part's look as an exact solid ([Export a part as STEP or STL](cad-in-the-material-flow.md#export-a-part-as-step-or-stl)).
 
 fabelica reads the file itself and draws it as OpenSCAD does, its `include <…>` and `use <…>` beside it; a part of a density or a mass gets its mass properties from its shapes, overlapping ones counted once. A part seen through (its `opacity`) and a file of what fabelica does not read yet (`text()`, an `import()` of anything but an STL file, a `linear_extrude` with a `twist`) OpenSCAD itself makes, built into fabelica, without the files it includes.

@@ -467,7 +467,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       return out;
     };
     // (`inst`: the part's path in the run, an array's element's, `bottle[3]`; a body's)
-    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
+    type Shown = { inst: string; names: string[]; mesh: THREE.Mesh; scale: number; ready: boolean; /** its look failed: none to wait for */ dead?: boolean; posed: boolean; look?: Look; msl?: MslShape; /** a spring's: the length to width its coil was made for */ coiled?: number; path?: string; /** its look's values, OpenSCAD's -D (`part="rod"`): its file made again with them, to export */ defines?: string[]; /** an external file's own colours, by face: the shape's colour not laid over them */ painted?: boolean };
     const stick = (b: { name: string; to: boolean }, k: number): Shown => ({ inst: b.name, names: poseNames(b), mesh: mesh(unit, new THREE.MeshStandardMaterial({ color: COLORS[k % COLORS.length], roughness: 0.6 })), scale: 0, ready: true, posed: false });
     const shown: Shown[] = sticks.map(stick);
     // (MultiBody's own looks: a unit shape of each kind, along x from 0 to 1, across y and z from -0.5 to 0.5,
@@ -663,7 +663,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         // (what its look names, as the run has it: a variable of its own, an array's elements, `time` the run's)
         const from = p.refs.map((r) => (r === "time" ? { r, names: [] as string[] } : has.has(at(e, r)) ? { r, names: [at(e, r)] } : { r, names: elements(at(e, r)), array: true }));
         // (the model's own look's part: the component at its frame, `pendulum` of `pendulum.frame_a`, to select)
-        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, names: [...frameNames(at(e, p.frame)), ...from.flatMap((f) => f.names)], mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
+        const s: Shown = { inst: e || p.frame.replace(/\.frame_[ab]$/, ""), path: p.path, defines: p.defines, names: [...frameNames(at(e, p.frame)), ...from.flatMap((f) => f.names)], mesh: mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), scale: 0.001, ready: false, posed: false, look: { dyn, stat: p.stat, from } };
         shown.push(s);
         return s;
       });
@@ -1024,7 +1024,10 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (of its Bodies' looks: a joint's, a FixedTranslation's alone, none to make it of)
       const make: MenuItem[] = !stale.current && mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
       if (!s) return [all, ...exporting, ...make];
-      if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, "-", all];
+      // (its OpenSCAD file, a look's or a Fixture's, made with its values: as STEP or STL, fabelica#35)
+      const scad = s.path ? { file: s.path, defines: s.defines ?? [] } : s.msl?.file && /\.scad([?#].*)?$/i.test(s.msl.file) ? { file: s.msl.file, defines: [] } : null;
+      const shape: MenuItem[] = scad ? (["step", "stl"] as const).map((ext) => ({ label: `Export as ${ext.toUpperCase()}…`, run: () => void exportShape(s.inst, scad, ext) })) : [];
+      if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, ...shape, "-", all];
       const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
       const part: MenuItem[] = it?.t !== "sym" ? [] : [
         ...(st.moMode === "realtime" ? [{ label: `Faceplate${of}`, run: () => toDoc({ what: "faceplate", inst: top }) }] : []),
@@ -1036,7 +1039,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const plot: MenuItem = { label: `Plot ${s.inst}'s position`, run: () => toDoc({ what: "trace", names: s.names.slice(0, 3), unit: "m" }) };
       const mass: MenuItem[] = stale.current ? [] : massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
       const edit: MenuItem[] = s.path ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
-      return [...part, plot, ...mass, ...edit, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...exporting, ...make];
+      return [...part, plot, ...mass, ...edit, ...shape, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...exporting, ...make];
+    };
+    // (a part's OpenSCAD file as STEP (exact faces) or STL, where the user picks, beside the model; mm)
+    const exportShape = async (name: string, scad: { file: string; defines: string[] }, ext: "step" | "stl") => {
+      const { libraries, path } = useS.getState(), dir = dirOf(path);
+      const out = await save({ defaultPath: `${dir ? `${dir}/` : ""}${name}.${ext}`, filters: [ext === "step" ? { name: "STEP (exact solid)", extensions: ["step", "stp"] } : { name: "STL", extensions: ["stl"] }] });
+      if (!out) return;
+      say(`${name}: writing ${ext.toUpperCase()}…`);
+      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries }).then((n) => say(`${name} written as ${ext.toUpperCase()}: ${out}${n ? ` (${n})` : ""}`), (e) => say(`${name} not written as ${ext.toUpperCase()}: ${String(e)}`));
     };
     // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
     // model, its parts at their frames, the model's annotation naming it)

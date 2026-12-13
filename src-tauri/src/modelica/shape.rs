@@ -41,13 +41,17 @@ pub(super) enum Outline {
     Hull(Vec<Outline>, Region),
 }
 
+/// How near a transform's axes are to right angles and one length, to be taken for a turn (and a
+/// scale): a multmatrix written with six decimals (b1-cad's assembly.py) is so only to about 1e-6
+pub(super) const SIMILAR: f64 = 1e-5;
+
 impl Outline {
     /// By a transform's part in the plane: a turn, a mirror, a scale the same along x and y, a shift;
     /// none where it scales x and y apart or shears.
     pub(super) fn transformed(&self, m: &M4) -> Option<Outline> {
         let (a, b, c, d) = (m[0][0], m[0][1], m[1][0], m[1][1]);
         let s = (a * d - b * c).abs().sqrt();
-        if s == 0.0 || (a * a + c * c - s * s).abs() > 1e-9 * s * s || (b * b + d * d - s * s).abs() > 1e-9 * s * s || (a * b + c * d).abs() > 1e-9 * s * s {
+        if s == 0.0 || (a * a + c * c - s * s).abs() > SIMILAR * s * s || (b * b + d * d - s * s).abs() > SIMILAR * s * s || (a * b + c * d).abs() > SIMILAR * s * s {
             return None;
         }
         let at = |p: [f64; 2]| [a * p[0] + b * p[1] + m[0][3], c * p[0] + d * p[1] + m[1][3]];

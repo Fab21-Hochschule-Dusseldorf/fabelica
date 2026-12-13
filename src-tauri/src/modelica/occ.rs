@@ -174,8 +174,8 @@ fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, no
     Face::from_wire(&Wire::from_edges(edges.iter()))
 }
 
-/// The hull of cylinders along one axis, of one radius and one length, by `m` (their bases in one
-/// plane across it): their circles' hull swept along it, exact, and that axis's frame; none of
+/// The hull of cylinders along one axis (parallel, a slot's), of one radius and one length, by `m`
+/// (their bases in one plane across it): their circles' hull swept along it, exact, and that axis's frame; none of
 /// other shapes.
 fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
     // (each a cylinder under transforms and colours: its base's centre, its axis, its radius)
@@ -189,7 +189,9 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
                 let axis = top - base;
                 // (round: x and y of its frame the same length, at right angles to its axis)
                 let (ex, ey) = (p(1.0, 0.0, 0.0) - base, p(0.0, 1.0, 0.0) - base);
-                ((ex.length() - ey.length()).abs() < 1e-9 * ex.length() && ex.dot(ey).abs() < 1e-9 && ex.dot(axis).abs() < 1e-9 * axis.length()).then_some((base, axis, (rim - base).length()))
+                // (as near as a turn, super::shape::SIMILAR: a placement written with six decimals)
+                let k = super::shape::SIMILAR;
+                ((ex.length() - ey.length()).abs() < k * ex.length() && ex.dot(ey).abs() < k * ex.length_squared() && ex.dot(axis).abs() < k * ex.length() * axis.length()).then_some((base, axis, (rim - base).length()))
             }
             _ => None,
         }
@@ -208,7 +210,8 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
     let Some(cyl) = parts.iter().map(|(c, m)| cylinder(c, m)).collect::<Option<Vec<_>>>() else { return Ok(None) };
     let Some(&(b0, axis, r)) = cyl.first() else { return Ok(None) };
     let a = axis.normalize();
-    if !cyl.iter().all(|(b, x, q)| (*x - axis).length() < 1e-9 * axis.length() && (q - r).abs() < 1e-9 * r && (*b - b0).dot(a).abs() < 1e-9 * axis.length()) {
+    let k = super::shape::SIMILAR;
+    if !cyl.iter().all(|(b, x, q)| (*x - axis).length() < k * axis.length() && (q - r).abs() < k * r && (*b - b0).dot(a).abs() < k * (axis.length() + (*b - b0).length())) {
         return Ok(None);
     }
     let u = a.any_orthonormal_vector();
@@ -242,7 +245,7 @@ fn placed(s: Shape, m: &M4) -> Result<Shape, String> {
     let r = l.map(|row| row.map(|x| x / k));
     // (a turn: its columns at right angles, of length 1)
     let off = (0..3).flat_map(|i| (0..3).map(move |j| (i, j))).map(|(i, j)| ((0..3).map(|n| r[n][i] * r[n][j]).sum::<f64>() - if i == j { 1.0 } else { 0.0 }).abs()).fold(0.0, f64::max);
-    if off > 1e-9 {
+    if off > super::shape::SIMILAR {
         return Err("a scale not the same along each axis, or a shear, to STEP or STL: not yet (fabelica#35)".into());
     }
     let mut out = if (k - 1.0).abs() > 1e-12 { s.scaled(DVec3::ZERO, k) } else { s };
@@ -331,6 +334,9 @@ mod tests {
         // (a bracket's slot: the hull of two cylinders along y, as b1-cad writes it, through a plate)
         let v = volume(&of("difference() { cube([40, 6, 20]); hull() for (x = [10, 30]) translate([x, -1, 10]) rotate([-90, 0, 0]) cylinder(d = 4, h = 8, $fn = 12); }"));
         assert!((v - (40.0 * 6.0 * 20.0 - (20.0 * 4.0 + pi * 4.0) * 6.0)).abs() < 1e-3 * v, "{v}");
+        // (the same where the bracket is placed by a turn written with six decimals, as b1-cad's are)
+        let v = volume(&of("multmatrix([[0.781086, 0.017120, -0.624189, -1692.935157], [0.603948, -0.274600, 0.748226, 977.523548], [-0.158593, -0.961406, -0.224826, 1495.322049], [0, 0, 0, 1]]) difference() { cube([40, 6, 20]); hull() for (x = [10, 30]) translate([x, -1, 10]) rotate([-90, 0, 0]) cylinder(d = 4, h = 8, $fn = 12); }"));
+        assert!((v - (40.0 * 6.0 * 20.0 - (20.0 * 4.0 + pi * 4.0) * 6.0)).abs() < 1e-3 * v, "{v}");
         // (a ring turned from a circle: a torus, exact)
         let v = volume(&of("rotate_extrude($fn = 6) translate([10, 0]) circle(2, $fn = 6);"));
         assert!((v - 2.0 * pi * 10.0 * pi * 4.0).abs() < 1e-3 * v, "{v}");
@@ -346,7 +352,10 @@ mod tests {
             Node::Transform(translation([65.0, 20.0, -1.0]), Box::new(Node::Cylinder { h: 7.0, r1: 3.0, r2: 3.0, n: 8 })),
         ]);
         let want = 80.0 * 40.0 * 5.0 - 2.0 * std::f64::consts::PI * 9.0 * 5.0;
-        for m in [super::super::shape::IDENTITY, mul(&translation([10.0, -5.0, 3.0]), &rotation_xyz([30.0, 45.0, 60.0])), mul(&rotation_xyz([0.0, 0.0, 90.0]), &mirroring([1.0, 0.0, 0.0]))] {
+        // (a turn as a multmatrix written with six decimals, as b1-cad's assembly writes them)
+        let mut six = rotation_xyz([12.0, -70.0, 33.0]);
+        six.iter_mut().flatten().for_each(|x| *x = (*x * 1e6).round() / 1e6);
+        for m in [super::super::shape::IDENTITY, mul(&translation([10.0, -5.0, 3.0]), &rotation_xyz([30.0, 45.0, 60.0])), mul(&rotation_xyz([0.0, 0.0, 90.0]), &mirroring([1.0, 0.0, 0.0])), six] {
             let s = solid(&Node::Transform(m, Box::new(plate.clone()))).unwrap().unwrap();
             let v = volume(&s);
             assert!((v - want).abs() < 0.01 * want / 100.0, "{v} {want}");
