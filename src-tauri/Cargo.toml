@@ -51,6 +51,8 @@ rumoca-core = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rapier3d = { version = "0.36", features = ["parallel"] }
 # (its parry's: a constrained Delaunay triangulation of a section, modelica/convex.rs)
 spade = "2.15"
+# (its own: the material flow's physics on a pool of its own, modelica/flow.rs)
+rayon = "1.12"
 # (implicit Euler: the linearly implicit solver's configuration, fabelica#29)
 rumoca-solver-velimplicit = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }
 rumoca-tool-fmt = { git = "https://github.com/CogniPilot/rumoca", tag = "v0.10.4" }

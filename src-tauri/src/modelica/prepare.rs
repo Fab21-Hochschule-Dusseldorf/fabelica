@@ -642,8 +642,8 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
         })).unwrap_or(true);
         let file = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| if quoted { Ok(f) } else { Err(f) })).flatten();
         let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
-        let convex = kind == FlowKind::Fixture && param("Collision").is_some_and(|v| v.ends_with("Convex"));
-        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction, convex }, file))
+        let pieces = param("Collision").filter(|_| kind == FlowKind::Fixture).and_then(|v| [("Convex", true), ("Hulls", false)].into_iter().find(|(w, _)| v.ends_with(w)).map(|x| x.1));
+        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction, pieces }, file))
     }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];

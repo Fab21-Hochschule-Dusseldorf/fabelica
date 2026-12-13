@@ -22,7 +22,7 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 2. Place a **Fixture** for each part the workpieces meet and set its parameters:
     - `File`, as a String written out, not an expression;
     - `Friction`: 0.3 for steel, 0.1 for a guide of smooth plastic. Workpieces take the lower of theirs and the Fixture's;
-    - `Collision`: `Mesh`, its triangles as they are, or `Convex`, convex pieces of them, fast ([Keep it fast enough](#keep-it-fast-enough-for-real-time));
+    - `Collision`: `Mesh`, its triangles as they are; `Convex`, convex pieces of them, fast; or `Hulls`, each part's convex hull, fastest, what is hollow filled ([Keep it fast enough](#keep-it-fast-enough-for-real-time));
     - `Color`, where the file has none of its own.
 3. Mount its `frame_a`:
     - a part that stands: to the World through a FixedTranslation, `r` where its file's origin is to be;
@@ -33,13 +33,13 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
 
 ## Keep it fast enough for real time
 
-A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run as a mesh, 59 s in convex pieces. To drive a real PLC the run must keep ahead of real time.
+A run takes its time from the triangles each workpiece has near it, at every step of the physics: a CAD part brings thousands, a profile's slots, its screws and chamfers. A station of 74 000 triangles took 6 minutes for 120 s of its run as a mesh, 39 s in convex pieces. To drive a real PLC the run must keep ahead of real time.
 
 1. Give the Fixtures of what the workpieces meet `Collision = Convex`. Each part of the file, triangles joined at their corners, becomes convex pieces at the run's start:
     - a convex part (a post, a block) its convex hull;
-    - any other (a rail with its slots, a channel, a corner plate, a star wheel's pockets) prisms of its sections, cut at each height where its outline changes and split into convex polygons. Exact where its faces stand or lie, within 0.2 mm on a slope.
-2. Read the run's log: `material flow: guides: its 73992 triangles as 14248 convex pieces (58 parts convex, 106 cut into prisms, 15 not closed as their hulls)`. A part that is not closed, a surface with no inside, has no sections to cut: it becomes its hull, which fills what is hollow. Close it in the CAD program, or give it a Fixture of its own of `Collision = Mesh`.
-3. Leave out of the file what the workpieces never meet: each part costs pieces, a small rounded one (a sensor, a screw lying on its side) hundreds.
+    - any other (a rail with its slots, a channel, a corner plate, a star wheel's pockets) prisms of its sections, cut across the axis that gives the fewest, at each place along it where its outline changes, and split into convex polygons. Exact where its faces stand or lie, within 0.2 mm on a slope.
+2. Read the run's log: `material flow: guides: its 73992 triangles as 8843 convex pieces (58 parts convex, 117 cut into prisms, 4 not closed as their hulls)`. A part that is not closed, a surface with no inside, has no sections to cut: it becomes its hull, which fills what is hollow. Close it in the CAD program, or give it a Fixture of its own of `Collision = Mesh`.
+3. Leave out of the file what the workpieces never meet, or give it a Fixture of its own of `Collision = Hulls`: each part costs pieces near the workpieces, a slotted profile several where its hull is one.
 4. Time the run without a window, against its `StopTime`: `time fabelica --mo-run station.mo`.
 
 ## Check it in a run

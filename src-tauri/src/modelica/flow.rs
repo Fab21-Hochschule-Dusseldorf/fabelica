@@ -51,8 +51,9 @@ pub(super) struct FlowPart {
     /// a Fixture's triangles (its File's, m, in its frame_a's axes), or why not; its Friction
     pub(super) mesh: Option<Result<Vec<[Vector; 3]>, String>>,
     pub(super) friction: Option<Result<f32, String>>,
-    /// a Fixture's Collision Convex: its parts in convex pieces (convex.rs)
-    pub(super) convex: bool,
+    /// a Fixture's Collision: none its mesh; Convex its parts in convex pieces (true), Hulls each its
+    /// hull (false) (convex.rs)
+    pub(super) pieces: Option<bool>,
 }
 
 /// An STL file's triangles (binary, or ASCII: `solid … vertex x y z …`), as written.
@@ -185,6 +186,15 @@ pub(super) fn body(tris: &[[Vector; 3]]) -> (bool, f64) {
     }).sum::<f64>();
     let (v1, v2) = (from(lo - off), from(hi + off));
     ((v1 - v2).abs() < 0.5 * v1.abs().max(v2.abs()), v1)
+}
+
+/// The pool Rapier's steps run on, at most 4 threads: its contacts with a CAD file's many convex pieces
+/// are small tasks, and all of a machine's cores, its efficiency ones too, waited on each other more
+/// than they worked (B1 for 120 s: 59 s on 18 threads, 39 s on 4). The whole run on it was slower
+/// (50 s): it waits, and holds one of the four. None where it cannot be made: the global one.
+pub(super) fn pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(std::thread::available_parallelism().map_or(4, |n| n.get().min(4))).thread_name(|i| format!("material flow {i}")).build().ok()).as_ref()
 }
 
 /// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
@@ -711,13 +721,17 @@ impl FlowSide {
                         side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
                     }
                     let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
-                    if p.convex {
-                        let (pieces, made) = super::convex::pieces(tris);
+                    if let Some(cut) = p.pieces {
+                        let (pieces, made) = super::convex::pieces(tris, cut);
                         if pieces.is_empty() {
                             return Err(format!("{inst}: its File has no part of any area, all its triangles' corners on lines"));
                         }
                         let more = [(made.open, "not closed as their hulls"), (made.none, "triangles of no area left out")].iter().filter(|x| x.0 > 0).map(|(n, w)| format!(", {n} {w}")).collect::<String>();
-                        side.notes.push(format!("material flow: {inst}: its {} triangles as {} convex pieces ({} parts convex, {} cut into prisms{more})", tris.len(), pieces.len(), made.convex, made.cut));
+                        side.notes.push(if cut {
+                            format!("material flow: {inst}: its {} triangles as {} convex pieces ({} parts convex, {} cut into prisms{more})", tris.len(), pieces.len(), made.convex, made.cut)
+                        } else {
+                            format!("material flow: {inst}: its {} triangles as {} convex hulls{more}", tris.len(), pieces.len())
+                        });
                         side.mover(at, &inst, "frame_a", pieces, friction, false)?;
                         continue;
                     }
@@ -1351,7 +1365,11 @@ impl Side for FlowSide {
                     self.workpieces += 1;
                 }
             }
-            self.world.step_with_events(&self.hooks, &self.events);
+            // (on the material flow's pool, see pool)
+            match pool() {
+                Some(p) => p.install(|| self.world.step_with_events(&self.hooks, &self.events)),
+                None => self.world.step_with_events(&self.hooks, &self.events),
+            }
             self.n += 1;
             // (each proximity sensor's ray as the substep left the world: the first solid thing within
             // its range, an inductive one's a metal workpiece only)

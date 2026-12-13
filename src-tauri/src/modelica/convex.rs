@@ -24,8 +24,9 @@ pub(super) struct Made {
     pub none: usize,
 }
 
-/// Triangles `tris` in convex pieces, each part its own (see the module's head).
-pub(super) fn pieces(tris: &[[Vector; 3]]) -> (Vec<(Pose, SharedShape)>, Made) {
+/// Triangles `tris` in convex pieces, each part its own (see the module's head); `cut` false: each
+/// part its hull, a hollow one filled (Collision Hulls, for what the workpieces do not come near).
+pub(super) fn pieces(tris: &[[Vector; 3]], cut: bool) -> (Vec<(Pose, SharedShape)>, Made) {
     let key = |v: Vector| [(v.x + 0.0).to_bits(), (v.y + 0.0).to_bits(), (v.z + 0.0).to_bits()];
     let mut parent: Vec<usize> = (0..tris.len()).collect();
     fn find(p: &mut [usize], i: usize) -> usize {
@@ -61,14 +62,27 @@ pub(super) fn pieces(tris: &[[Vector; 3]]) -> (Vec<(Pose, SharedShape)>, Made) {
         };
         // (convex: each of its faces on its hull, within 0.01 mm: its middle; its corners alone are not
         // enough, a channel open at its ends has all of them on its hull's ends)
-        if part.iter().map(|t| (t[0] + t[1] + t[2]) / 3.0).all(|c| planes.iter().any(|(n, d)| n.dot(c) - d > -1e-5)) {
+        if !cut || part.iter().map(|t| (t[0] + t[1] + t[2]) / 3.0).all(|c| planes.iter().any(|(n, d)| n.dot(c) - d > -1e-5)) {
             out.push((Pose::IDENTITY, hull));
             made.convex += 1;
             continue;
         }
-        match prisms(part) {
-            Some(p) if !p.is_empty() => {
-                out.extend(p.into_iter().map(|s| (Pose::IDENTITY, s)));
+        // (cut across the axis that gives the fewest pieces: a cylinder lying along x in slices of x, one
+        // piece, not in hundreds of slices of z; the part turned so that axis is z, its pieces back)
+        let turned = |axis: usize, v: Vector| match axis {
+            0 => Vector::new(v.y, v.z, v.x),
+            1 => Vector::new(v.z, v.x, v.y),
+            _ => v,
+        };
+        let back = |axis: usize, v: Vector| match axis {
+            0 => Vector::new(v.z, v.x, v.y),
+            1 => Vector::new(v.y, v.z, v.x),
+            _ => v,
+        };
+        let best = (0..3).filter_map(|axis| prisms(&part.iter().map(|t| t.map(|v| turned(axis, v))).collect::<Vec<_>>()).filter(|p| !p.is_empty()).map(|p| (axis, p))).min_by_key(|(_, p)| p.len());
+        match best {
+            Some((axis, p)) => {
+                out.extend(p.into_iter().filter_map(|pts| SharedShape::convex_hull(&pts.into_iter().map(|v| back(axis, v)).collect::<Vec<_>>())).map(|s| (Pose::IDENTITY, s)));
                 made.cut += 1;
             }
             _ => {
@@ -99,8 +113,8 @@ const LEVEL: f32 = 5e-5;
 /// A part cut into prisms: its slabs between the heights of its corners (LEVEL apart at least; a
 /// slab under 0.1 mm left out), each cut thinner where a sloping face would be further than TOL from
 /// its prisms' sides; slabs of the same section one; a slab whose section does not close left out.
-/// None where none closes (no body).
-fn prisms(tris: &[[Vector; 3]]) -> Option<Vec<SharedShape>> {
+/// None where none closes (no body). Each prism its corners.
+fn prisms(tris: &[[Vector; 3]]) -> Option<Vec<Vec<Vector>>> {
     let mut zs: Vec<f32> = tris.iter().flatten().map(|v| v.z).collect();
     zs.sort_by(f32::total_cmp);
     zs.dedup_by(|a, b| *a - *b < LEVEL);
@@ -142,8 +156,7 @@ fn prisms(tris: &[[Vector; 3]]) -> Option<Vec<SharedShape>> {
     let mut out = vec![];
     for (_, segs, z0, z1) in runs {
         for poly in convex_polygons(&segs) {
-            let pts: Vec<Vector> = poly.iter().flat_map(|p| [Vector::new(p[0] as f32, p[1] as f32, z0), Vector::new(p[0] as f32, p[1] as f32, z1)]).collect();
-            out.extend(SharedShape::convex_hull(&pts));
+            out.push(poly.iter().flat_map(|p| [Vector::new(p[0] as f32, p[1] as f32, z0), Vector::new(p[0] as f32, p[1] as f32, z1)]).collect());
         }
     }
     closed.then_some(out)
@@ -263,7 +276,7 @@ fn merge_convex(pos: &[[f64; 2]], tris: Vec<[usize; 3]>) -> Vec<Vec<usize>> {
             let mut i = 0;
             while i < polys[k].len() {
                 let (a, b) = (polys[k][i], polys[k][(i + 1) % polys[k].len()]);
-                let Some(&q) = owner.get(&(b, a)).filter(|q| **q != k) else {
+                let Some(&q) = owner.get(&(b, a)).filter(|q| **q != k && !polys[**q].is_empty()) else {
                     i += 1;
                     continue;
                 };
@@ -283,8 +296,11 @@ fn merge_convex(pos: &[[f64; 2]], tris: Vec<[usize; 3]>) -> Vec<Vec<usize>> {
                 };
                 let mut merged = from_b(p, b, a);
                 let tail = from_b(&polys[q], a, b);
-                merged.extend(&tail[1..tail.len().saturating_sub(1)]);
-                if convex(&merged) {
+                merged.extend(tail.get(1..tail.len().saturating_sub(1)).unwrap_or_default());
+                // (one round, each corner once: two pieces that share more than this edge are not merged)
+                let mut once = merged.clone();
+                once.sort_unstable();
+                if once.windows(2).all(|w| w[0] != w[1]) && convex(&merged) {
                     owner.remove(&(a, b));
                     owner.remove(&(b, a));
                     for j in 0..merged.len() {
@@ -316,7 +332,7 @@ mod tests {
     #[test]
     fn a_box_is_its_hull_a_u_channel_prisms_exact_to_its_inside() {
         // (a box: one part, convex, its hull)
-        let (p, made) = pieces(&cuboid([0.0; 3], [1.0, 1.0, 1.0]));
+        let (p, made) = pieces(&cuboid([0.0; 3], [1.0, 1.0, 1.0]), true);
         assert_eq!((p.len(), made), (1, Made { convex: 1, ..Default::default() }));
         // (a U-channel 100 mm wide inside, walls 10 mm, 50 mm high, its floor 10 mm, closed: the outline
         // of its front, extruded 200 mm along y)
@@ -335,7 +351,7 @@ mod tests {
                 tris.extend(if flip { [[a, c, b], [a, d, c]] } else { [[a, b, c], [a, c, d]] });
             }
         }
-        let (p, made) = pieces(&tris);
+        let (p, made) = pieces(&tris, true);
         assert_eq!((made.cut, made.convex, made.open), (1, 0, 0), "{made:?}");
         // (its floor and two walls, each a box: a point in the channel in none, one in a wall in one)
         let inside = |x: f32, z: f32| p.iter().filter(|(_, s)| s.as_convex_polyhedron().is_some_and(|c| rapier3d::parry::query::PointQuery::contains_point(c, &Pose::IDENTITY, Vector::new(x, 0.1, z)))).count();
@@ -362,7 +378,7 @@ mod tests {
             plate.extend([[at(a, true), at(b, true), at(c, true)], [at(a, true), at(c, true), at(d, true)]]);
             plate.extend([[at(a, false), at(c, false), at(b, false)], [at(a, false), at(d, false), at(c, false)]]);
         }
-        let (p, made) = pieces(&plate);
+        let (p, made) = pieces(&plate, true);
         assert_eq!((made.cut, made.open), (1, 0), "{made:?}");
         let inside = |x: f32, y: f32| p.iter().filter(|(_, s)| s.as_convex_polyhedron().is_some_and(|c| rapier3d::parry::query::PointQuery::contains_point(c, &Pose::IDENTITY, Vector::new(x, y, 0.005)))).count();
         assert_eq!((inside(0.05, 0.05), inside(0.01, 0.05), inside(0.09, 0.08)), (0, 1, 1), "{} pieces", p.len());

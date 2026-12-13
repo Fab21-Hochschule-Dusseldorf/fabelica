@@ -9404,7 +9404,7 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     // (and one of no area, its corners on a line, as CAD files have: left out, not a mesh in the
     // Fixture's compound, which Parry refuses)
     two.push([v(6.0, 0.0, 0.0), v(7.0, 0.0, 0.0), v(8.0, 0.0, 0.0)]);
-    let (pieces, made) = super::convex::pieces(&two);
+    let (pieces, made) = super::convex::pieces(&two, true);
     assert!(pieces.len() == 2 && made == super::convex::Made { convex: 2, none: 1, ..Default::default() }, "{} {made:?}", pieces.len());
     // (a path of its own, no scheme, the diagram not saved: as it is)
     let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
