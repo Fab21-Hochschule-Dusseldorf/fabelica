@@ -1068,6 +1068,9 @@ def axes(x0, y0, x1, y1):
     return [line([(x0, y0), (x0, y1 - 8)]), poly([(x0, y1), (x0 - 4, y1 - 10), (x0 + 4, y1 - 10), (x0, y1)], fill=C), line([(x0, y0), (x1 - 8, y0)]), poly([(x1, y0), (x1 - 10, y0 + 4), (x1 - 10, y0 - 4), (x1, y0)], fill=C)]
 def live(ext, expr): return text(ext, None, VALUE, expr)
 def block(cls, desc, decls, eqs, ic, protected=""):
+    # (a Handling part whose look its Show3D shows, look: that parameter, where it has none yet)
+    if "visible = Show3D" in ic and "Show3D" not in decls:
+        decls += SHOW3D
     return '    model %s "%s"\n' % (cls, desc) + decls + ("    protected\n" + protected if protected else "") + "    equation\n" + eqs + "      %s;\n    end %s;\n" % (ic, cls)
 ACTS = "(if DirectActing then -1 else 1)"
 REVERSE = "false, reverse acting: the output falls as PV rises above SP (heating, a tank's inlet valve); true, direct acting: it rises (cooling, a tank's outlet valve)"
@@ -5251,13 +5254,14 @@ def frame(n, x, desc, b=False):
     """A frame on the icon's bottom edge, at x."""
     return '      %sInterfaces.Frame_%s %s "%s" annotation(Placement(transformation(extent = {{%s, -72}, {%s, -48}})));\n' % (MB, "b" if b else "a", n, desc, fmt(x - 12), fmt(x + 12))
 def look(ic, cls, parts=None):
-    """The icon's annotation with the class's look: Resources/Handling/<cls>.scad, its parts at their frames."""
+    """The icon's annotation with the class's look: Resources/Handling/<cls>.scad, its parts at their frames,
+    each drawn as its Show3D says (block gives the class that parameter)."""
     at = 'file = "modelica://Fabelica/Resources/Handling/%s.scad"' % cls
+    parts = [p[:-1] + ", visible = Show3D)" for p in (parts or ['Part(name = "frame_a", frame = "frame_a")'])]
     # (z up, as OpenSCAD's: a look of the class alone stands so)
     return ic[:-1] + ", __fabelica(shape3d(%s%s, up = {0, 0, 1})))" % (at, ", parts = {%s}" % ", ".join(parts) if parts else "")
 # (a part whose look may be off: a station's CAD look shows it already, or there is nothing in it to see)
-SHOW3D = par("Boolean", "Show3D", "true", "", "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same")
-SHOWN = ['Part(name = "frame_a", frame = "frame_a", visible = Show3D)']
+SHOW3D = par("Boolean", "Show3D", "true", "", "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same")
 def part(frame, density=None): return 'Part(name = "%s", frame = "%s"%s)' % (frame, frame, ", density = %s" % density if density else "")
 # (a drive's way at a steady speed, held at its ends: x from 0 to `to` while `on`, back while not)
 def steady(x, on, to, t_on, t_off):
@@ -5284,7 +5288,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
-                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor", SHOWN)),
+                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor")),
     # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
@@ -5317,14 +5321,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Where it lets go: the workpiece's bottom, z up")
           + '      Real FlowCount = 0 "How many it let go (the run sets it)";\n',
           "      Count = FlowCount;\n      // (a look, as Visualizers.FixedShape: no force, no torque)\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
-          look(block_ic(rect("{{-30, 40}, {30, -20}}"), line([(-30, -20), (30, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSource", SHOWN)),
+          look(block_ic(rect("{{-30, 40}, {30, -20}}"), line([(-30, -20), (30, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSource")),
     block("WorkpieceSink", "Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource",
           par("Real", "Length", "300", "mm", "Its box along x") + par("Real", "Width", "300", "mm", "Its box across") + par("Real", "Height", "200", "mm", "Its box up from frame_a") + SHOW3D
           + rout("Count", pin_r(0), "", "How many it took away")
           + frame("frame_a", -60, "The middle of its bottom, z up")
           + '      Real FlowCount = 0 "How many it took away (the run sets it)";\n',
           "      Count = FlowCount;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
-          look(block_ic(line([(-40, 30), (-30, -20)]), line([(-30, -20), (30, -20)]), line([(30, -20), (40, 30)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSink", SHOWN)),
+          look(block_ic(line([(-40, 30), (-30, -20)]), line([(-30, -20), (30, -20)]), line([(30, -20), (40, 30)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSink")),
     block("LightBarrier", "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource",
           par("Real", "Width", "200", "mm", "The beam's length, from emitter to receiver")
           + rout("Blocked", pin_r(20), "", "1: a workpiece in the beam", boolean=True)
@@ -5490,7 +5494,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("FixtureCollision", "Collision", "FixtureCollision.Mesh", "", "What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled)")
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {170, 170, 175} "Its colour, where its file has none of its own (a binary STL may have one by face)";\n'
           + frame("frame_a", -60, "Its file's origin and axes")
-          + '      Modelica.Mechanics.MultiBody.Visualizers.FixedShape look(shapeType = File, length = 0.1, width = 0.1, height = 0.1, color = Color) "Its look: its file, as it is";\n',
+          + SHOW3D + '      Modelica.Mechanics.MultiBody.Visualizers.FixedShape look(shapeType = File, length = 0.1, width = 0.1, height = 0.1, color = Color, animation = Show3D) "Its look: its file, as it is";\n',
           "      connect(frame_a, look.frame_a);\n",
           block_ic(poly([(-60, -30), (-60, 30), (-20, 40), (0, 10), (30, 40), (60, 20), (50, -30), (-60, -30)], fill=C))),
     block("Guide", "Guide rail for material flow: workpieces slide along it. Straight (Radius 0): Length along frame_a's x from frame_a, Thickness across its middle; curved: Angle about frame_a's z from its x on (counterclockwise from above; below 0 clockwise), its inner side at Radius from frame_a, Thickness outside it (round a StarWheel: Radius its rim's plus half a workpiece and a little). From Bottom to Top above frame_a. The workpieces meet it where the model has it (it may move, on a table's frame_b); it has no mass",

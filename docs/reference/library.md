@@ -5604,7 +5604,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Width` | Real | `100` | mm | Belt width |
 | `Height` | Real | `300` | mm | The belt's top above frame_a |
 | `Speed` | Real | `100` | mm/s | Belt speed |
-| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
@@ -5632,6 +5632,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 | `Volume` | Real | `250` | ml | What it holds |
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Glass` |  | What it is made of: an inductive Proximity sensor does not see glass |
 | `Friction` | Real | `0.3` |  | Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-cap"></a>
 
@@ -5651,6 +5652,7 @@ See example [A capping turntable: a gripper sets caps on the bottles](../example
 | `Mass` | Real | `0.01` | kg | Its mass |
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Plastic` |  | What it is made of |
 | `Friction` | Real | `0.4` |  | Its friction (plastic) |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-workpiecesource"></a>
 
@@ -5679,7 +5681,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | `Spread` | Real | `0.5` | s | Uniform arrivals: within Period +- Spread |
 | `Share2` | Real | `0` |  | The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue |
 | `Workpiece` | String | `""` |  | The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder's): its shape, size, mass and look; empty: a cube of Size and Mass |
-| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5709,7 +5711,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | `Length` | Real | `300` | mm | Its box along x |
 | `Width` | Real | `300` | mm | Its box across |
 | `Height` | Real | `200` | mm | Its box up from frame_a |
-| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5739,6 +5741,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Width` | Real | `200` | mm | The beam's length, from emitter to receiver |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5777,6 +5780,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 | `Length` | Real | `120` | mm | Its place along the belt (its look) |
 | `Width` | Real | `200` | mm | Its frame across the belt (its look) |
 | `Clearance` | Real | `200` | mm | Free height under its tool, above the belt: a workpiece taller than it hits the tool |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5813,6 +5817,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 | `Length` | Real | `120` | mm | Its place along the belt (its look) |
 | `Width` | Real | `200` | mm | Its frame across the belt (its look) |
 | `Hold` | Boolean | `true` |  | true: it holds the workpiece while it fills it (on a belt); false: it fills the one standing under it, which something else holds there (a star wheel's pocket, a stopper), and Release does nothing |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5845,6 +5850,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 |---|---|---|---|---|
 | `Range` | Real | `100` | mm | How far it sees |
 | `Principle` | SensingPrinciple | `SensingPrinciple.Optical` |  | Optical, Ultrasonic, Capacitive: anything; Inductive: metal workpieces only |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5878,6 +5884,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 | `Length` | Real | `80` | mm | Its field along x |
 | `Width` | Real | `80` | mm | Its field across |
 | `Height` | Real | `200` | mm | Its field up from frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5912,6 +5919,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
 | `Range` | Real | `40` | mm | How far it reaches |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5949,6 +5957,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Plate` | Real | `0` | mm | A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter) |
 | `TExtend` | Real | `0.5` | s | Time to run out |
 | `TRetract` | Real | `0.5` | s | Time to run in |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -5983,6 +5992,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Reach` | Real | `200` | mm | The arm's length: its axis to frame_b |
 | `Height` | Real | `400` | mm | The arm above frame_a |
 | `TTurn` | Real | `1` | s | Time to turn, either way |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -6015,6 +6025,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Stroke` | Real | `10` | mm | Each jaw's travel |
 | `Gap` | Real | `20` | mm | The jaws' gap, closed |
 | `T` | Real | `0.2` | s | Time to close, and to open |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
@@ -6051,6 +6062,7 @@ See example [An indexing station: a rotary table on a linear axis](../examples/s
 | `Speed` | Real | `250` | mm/s | Top speed |
 | `TSettle` | Real | `0.05` | s | Its approach: over its last Speed\*TSettle it slows to its target |
 | `Height` | Real | `60` | mm | The carriage's top above frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -6085,6 +6097,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 | `Height` | Real | `120` | mm | The plate's top above frame_a |
 | `Speed` | Real | `90` | deg/s | Top speed |
 | `TSettle` | Real | `0.05` | s | Its approach: over its last Speed\*TSettle it slows to its target |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -6115,6 +6128,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 | `Pockets` | Integer | `12` |  | Pockets round its rim |
 | `PocketDiameter` | Real | `64` | mm | A pocket's diameter: a bit more than the workpieces' |
 | `Thickness` | Real | `20` | mm | Its thickness, up from frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-fixture"></a>
 
@@ -6138,6 +6152,7 @@ See example [A sorting line: a station, two kinds, a pusher](../examples/station
 | `Friction` | Real | `0.3` |  | Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts |
 | `Collision` | FixtureCollision | `FixtureCollision.Mesh` |  | What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled) |
 | `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{170, 170, 175}` |  | Its colour, where its file has none of its own (a binary STL may have one by face) |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
 
@@ -6169,6 +6184,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 | `Thickness` | Real | `8` | mm | Its thickness |
 | `Bottom` | Real | `20` | mm | Its underside above frame_a |
 | `Top` | Real | `60` | mm | Its top above frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics
 

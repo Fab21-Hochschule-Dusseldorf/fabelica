@@ -28,7 +28,7 @@ The example [SortingLine](../examples/stations-in-3d.md#sortingline) has one: th
     - a part that stands: to the World through a FixedTranslation, `r` where its file's origin is to be;
     - a part that moves: on the frame of what moves it, a star wheel on a RotaryTable's `frame_b`, a FixedTranslation between for its height.
 4. Show the look alone with a **FixedShape** (MultiBody 3D › Visualizers) on the World: `shapeType = "modelica://MyStation/Resources/station.stl"`.
-    Where it shows the belts, set `Show3D = false` on the Conveyors: their own frame, legs and motor would stand beside the CAD's. Sources and sinks too: they show nothing of the station.
+    Where it shows the belts, set `Show3D = false` on the Conveyors: their own frame, legs and motor would stand beside the CAD's. Sources and sinks too: they show nothing of the station. And on the Fixtures, where the look shows what they are cut from.
 5. Open the 3D view (the cube in the toolbar): each file stands where its frame puts it, in its own colours or in its `Color`.
 
 ## Keep it fast enough for real time
