@@ -1046,8 +1046,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const { libraries, path } = useS.getState(), dir = dirOf(path);
       const out = await save({ defaultPath: `${dir ? `${dir}/` : ""}${name}.${ext}`, filters: [ext === "step" ? { name: "STEP (exact solid)", extensions: ["step", "stp"] } : { name: "STL", extensions: ["stl"] }] });
       if (!out) return;
-      say(`${name}: writing ${ext.toUpperCase()}…`);
-      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries }).then((n) => say(`${name} written as ${ext.toUpperCase()}: ${out}${n ? ` (${n})` : ""}`), (e) => say(`${name} not written as ${ext.toUpperCase()}: ${String(e)}`));
+      // (done a note, not the red of what went wrong)
+      setNote({ text: `${name}: writing ${ext.toUpperCase()}…` });
+      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries }).then((n) => setNote({ text: `${name} written as ${ext === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }), (e) => (setNote(null), say(`${name} not written as ${ext.toUpperCase()}: ${String(e)}`)));
     };
     // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
     // model, its parts at their frames, the model's annotation naming it)
