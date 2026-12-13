@@ -651,8 +651,8 @@ fn direct(t: &Tree, out: &mut Vec<(Pose, SharedShape)>, made: &mut Made, to: &M4
             }
             Ok(())
         }
-        Tree::Inter(_) => {
-            for p in slabs(t, OUTLINE)? {
+        Tree::Inter(cs) => {
+            for p in inter_sets(t, cs, OUTLINE)? {
                 if let Some(x) = hull(&p) {
                     out.push(x);
                     made.slabs += 1;
@@ -749,7 +749,7 @@ fn convex_sets(t: &Tree, tol: f64) -> Result<Vec<Vec<[f64; 3]>>, String> {
     match t {
         Tree::Union(cs) => Ok(cs.iter().map(|c| convex_sets(c, tol)).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect()),
         Tree::Diff(cs) => Ok(diff_sets(t, cs, tol)?.into_iter().map(|x| x.0).collect()),
-        Tree::Inter(_) => slabs(t, tol),
+        Tree::Inter(cs) => inter_sets(t, cs, tol),
         Tree::Frame(f, inner) => Ok(convex_sets(inner, tol)?.into_iter().map(|p| p.iter().map(|q| apply(f, *q)).collect()).collect()),
         Tree::Leaf(Leaf::Mesh(_)) => Err("a polyhedron or an imported STL in a difference or an intersection: not yet (fabelica#35)".into()),
         Tree::Leaf(l) => Ok(convex_parts(l, tol).into_iter().map(|c| c.pts).collect()),
@@ -780,6 +780,29 @@ fn diff_sets(t: &Tree, cs: &[Tree], tol: f64) -> Result<Vec<(Vec<[f64; 3]>, bool
         }
     }
     Ok(if apart.len() < whole.len() { apart } else { whole.into_iter().map(|q| (q, true)).collect() })
+}
+
+/// An intersection `t` of `cs` in convex pieces (their corners): cut whole, or each of the first's
+/// convex pieces with the others apart (none of one that one of them does not reach: nothing of it
+/// in all of them), whichever makes fewer pieces (a sheet bent and rounded at its edges: its pieces
+/// away from the edges one each, not cut where the rounding is).
+fn inter_sets(t: &Tree, cs: &[Tree], tol: f64) -> Result<Vec<Vec<[f64; 3]>>, String> {
+    let whole = slabs(t, tol)?;
+    if cs.len() < 2 {
+        return Ok(whole);
+    }
+    let rest: Vec<Option<([f64; 3], [f64; 3])>> = cs[1..].iter().map(bounds).collect();
+    let mut apart = vec![];
+    for p in convex_sets(&cs[0], tol)? {
+        if apart.len() > whole.len() {
+            break;
+        }
+        let (lo, hi) = p.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), q| ([0, 1, 2].map(|i| l[i].min(q[i])), [0, 1, 2].map(|i| h[i].max(q[i]))));
+        if rest.iter().all(|b| b.is_some_and(|(a, b)| (0..3).all(|i| a[i] < hi[i] && b[i] > lo[i]))) {
+            apart.extend(slabs(&Tree::Inter(std::iter::once(Tree::Leaf(Leaf::Hull(p))).chain(cs[1..].iter().cloned()).collect()), tol)?);
+        }
+    }
+    Ok(if apart.len() < whole.len() { apart } else { whole })
 }
 
 /// A tree's box (a difference's its first's, an intersection's its first's: no larger); none of
@@ -830,47 +853,82 @@ fn slabs(t: &Tree, tol: f64) -> Result<Vec<Vec<[f64; 3]>>, String> {
     }
     // (each leaf's convex pieces, once; an extrusion along the axis its outline instead)
     let parts: Vec<Vec<Convex>> = leaves.iter().map(|l| convex_parts(l, tol)).collect();
-    let heights = |k: usize| {
+    // (what is beside the result's box across an axis: no matter where it is cut, when choosing one)
+    // (touching it beside it too: a rounding's arcs up to a sheet's edge)
+    let rb = bounds(t);
+    let eps = rb.map_or(0.0, |(a, b)| 1e-6 * (0..3).map(|i| b[i] - a[i]).fold(0.0, f64::max));
+    // (a face touching it beside it; a corner on it not)
+    let beside = |k: usize, lo: [f64; 3], hi: [f64; 3]| {
+        let [u, v, _] = AXES[k];
+        let point = lo == hi;
+        rb.is_some_and(|(a, b)| [u, v].iter().any(|&i| if point { hi[i] < a[i] - eps || lo[i] > b[i] + eps } else { hi[i] <= a[i] + eps || lo[i] >= b[i] - eps }))
+    };
+    let heights_of = |k: usize, all: bool| {
         let mut zs: Vec<f64> = leaves.iter().zip(&parts).flat_map(|(l, p)| match aligned(l, k) {
             Some((z0, z1, _)) => vec![z0, z1],
-            None => p.iter().flat_map(|c| c.pts.iter().map(|q| q[k])).collect(),
+            None => p.iter().flat_map(|c| c.pts.iter().filter(|q| all || !beside(k, **q, **q)).map(|q| q[k])).collect(),
         }).collect();
         // (heights within 0.1 mm one: no slab thinner, none left out, its material not lost)
         zs.sort_by(f64::total_cmp);
         zs.dedup_by(|a, b| *a - *b < 1e-4);
         zs
     };
-    let k = [2, 0, 1].into_iter().min_by_key(|k| heights(*k).len()).unwrap_or(2);
-    let zs = heights(k);
-    let [u, v, w] = AXES[k];
-    // (each convex piece's faces: their span along the axis, their lateral speed along it)
-    let slopes: Vec<(f64, f64, f64)> = parts.iter().flatten().flat_map(|c| {
-        let (h, tris) = hull_of(&c.pts).unwrap_or_default();
-        tris.into_iter().filter_map(move |t| {
+    let heights = |k: usize| heights_of(k, true);
+    // (each convex piece's faces, once)
+    let hulls: Vec<(Vec<[f64; 3]>, Vec<[u32; 3]>)> = parts.iter().flatten().map(|c| hull_of(&c.pts).unwrap_or_default()).collect();
+    // (across axis k: each face's span along it, its lateral speed along it)
+    let slopes_of = |k: usize, all: bool| -> Vec<(f64, f64, f64)> {
+        let w = AXES[k][2];
+        hulls.iter().flat_map(|(h, tris)| tris.iter().filter_map(move |t| {
             let tri = t.map(|i| h[i as usize]);
+            let (lo, hi) = tri.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, g), q| ([0, 1, 2].map(|i| l[i].min(q[i])), [0, 1, 2].map(|i| g[i].max(q[i]))));
+            if !all && beside(k, lo, hi) {
+                return None;
+            }
             let n = normal(&tri);
             let nw = n[w].abs();
             let ws = tri.map(|q| q[w]);
             (n != [0.0; 3] && nw < 1.0 - 1e-9).then(|| (ws.iter().copied().fold(f64::MAX, f64::min), ws.iter().copied().fold(f64::MIN, f64::max), nw / (1.0 - nw * nw).sqrt()))
-        }).collect::<Vec<_>>()
-    }).collect();
+        })).collect()
+    };
+    let slopes = |k: usize| slopes_of(k, true);
+    // (a slab between two heights in as many as its sloping faces need, each within TOL of them)
+    let thin = |z0: f64, z1: f64, slopes: &[(f64, f64, f64)]| {
+        let speed = slopes.iter().filter(|(lo, hi, _)| *lo < z1 && *hi > z0).map(|x| x.2).fold(0.0, f64::max);
+        (((z1 - z0) / 2.0 * speed / TOL as f64).ceil() as usize).clamp(1, 32)
+    };
+    // (the axis of the fewest heights, or that of the fewest slabs, those its sloping faces need
+    // counted, where that halves them: a sheet with round holes across another's axis cut along its
+    // own, not at each hole's corner across it)
+    // (those beside the result's box not counted: a rounding's arcs beside a sheet's piece)
+    let est = [0, 1, 2].map(|k| {
+        let (zs, sl) = (heights_of(k, false), slopes_of(k, false));
+        (zs.windows(2).map(|w| thin(w[0], w[1], &sl)).sum::<usize>(), heights(k).len())
+    });
+    let fewest = [2, 0, 1].into_iter().min_by_key(|k| est[*k].1).unwrap_or(2);
+    let least = [2, 0, 1].into_iter().min_by_key(|k| est[*k]).unwrap_or(2);
+    let k = if 2 * est[least].0 <= est[fewest].0 { least } else { fewest };
+    let zs = heights(k);
+    let [u, v, w] = AXES[k];
+    let slopes = slopes(k);
     let with: Vec<(&Leaf, &Vec<Convex>)> = leaves.iter().copied().zip(&parts).collect();
     let section = |c: f64| -> Region { cut(t, k, c, &with, &mut 0) };
-    let mut runs: Vec<(Vec<[[u64; 2]; 2]>, Vec<[[f64; 2]; 2]>, f64, f64)> = vec![];
+    let mut runs: Vec<(Vec<[[i64; 2]; 2]>, Vec<[[f64; 2]; 2]>, f64, f64)> = vec![];
     for win in zs.windows(2) {
         let (z0, z1) = (win[0], win[1]);
         // (a sloping face across the slab: how far a prism's side at the slab's ends is from it, its
         // lateral speed along the axis; faces along the axis none, whatever their triangles' diagonals)
-        let speed = slopes.iter().filter(|(lo, hi, _)| *lo < z1 && *hi > z0).map(|x| x.2).fold(0.0, f64::max);
-        let n = (((z1 - z0) / 2.0 * speed / TOL as f64).ceil() as usize).clamp(1, 32);
+        let n = thin(z0, z1, &slopes);
         for i in 0..n {
             let (a, b) = (z0 + (z1 - z0) * i as f64 / n as f64, z0 + (z1 - z0) * (i + 1) as f64 / n as f64);
             let segs = segments(&section((a + b) / 2.0), tol);
             if segs.is_empty() {
                 continue;
             }
-            let mut key: Vec<[[u64; 2]; 2]> = segs.iter().map(|s| {
-                let (p, q) = (s[0].map(f64::to_bits), s[1].map(f64::to_bits));
+            // (its segments to 0.1 um: a section the same as the last one's but for the 2D booleans'
+            // rounding to their inputs' box, one slab with it)
+            let mut key: Vec<[[i64; 2]; 2]> = segs.iter().map(|s| {
+                let (p, q) = (s[0].map(|x| (x / 1e-7).round() as i64), s[1].map(|x| (x / 1e-7).round() as i64));
                 if p <= q { [p, q] } else { [q, p] }
             }).collect();
             key.sort_unstable();
@@ -1251,5 +1309,32 @@ mod tests {
         let (p, made) = pieces(&ring, 0.001).unwrap();
         assert!(made.prisms > 3 && made.slabs == 0, "{made:?}");
         assert_eq!((inside(&p, 0.0, 0.0, 0.002), inside(&p, 0.015, 0.001, 0.002), inside(&p, 0.001, -0.015, 0.002)), (0, 1, 1));
+    }
+
+    #[test]
+    fn a_bent_sheet_with_holes_in_an_intersection_is_cut_along_each_of_its_sheets() {
+        // (a dead plate's make: a sheet 2 mm thick along y with 18 holes D10, a leg across it along x,
+        // their edges rounded by an intersection with a profile along z: as few pieces as the sheet's
+        // convex pieces and the rounding's, not a slab at each hole's corner across the sheet)
+        let text = "intersection() {
+            union() {
+                multmatrix([[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]]) linear_extrude(2) difference() {
+                    square([100, 200]);
+                    for (i = [0:5], j = [0:2]) translate([20 + j * 30, 15 + i * 33]) circle(5, $fn = 32);
+                }
+                translate([-2, 0, 0]) multmatrix([[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0]]) linear_extrude(2) square([30, 100]);
+            }
+            translate([0, 0, -300]) linear_extrude(600) offset(r = 2, $fn = 32) offset(delta = -2) translate([-2, 0]) square([204, 50]);
+        }";
+        let (node, _) = super::super::scad::evaluate_source(std::path::Path::new("plate.scad"), text, &[]).unwrap();
+        let (p, made) = pieces(&node, 0.001).unwrap();
+        assert!(p.len() < 400, "{} pieces: {made:?}", p.len());
+        // (the sheet between two holes, a hole, the leg, the rounded corner's outside empty)
+        assert_eq!((inside(&p, 0.100, 0.001, 0.035), inside(&p, 0.015, 0.001, 0.020), inside(&p, -0.001, 0.015, 0.050), inside(&p, -0.0019, 0.0001, 0.050)), (1, 0, 1, 0));
+        // (its volume the sheet's less its holes and the leg's, less what the rounding takes off)
+        let vol: f32 = p.iter().map(|(_, s)| s.mass_properties(1.0).mass()).sum();
+        let hole = 32.0 / 2.0 * 25.0 * (std::f64::consts::TAU / 32.0).sin();
+        let want = ((100.0 * 200.0 - 18.0 * hole) * 2.0 + 30.0 * 100.0 * 2.0) * 1e-9;
+        assert!((vol as f64 - want).abs() < 0.01 * want, "{vol} {want}");
     }
 }
