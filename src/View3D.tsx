@@ -502,7 +502,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         made.push(g);
         s.mesh.geometry = g;
         // (a file of its own colours: drawn in them, white under them)
-        if (g.getAttribute("color")) Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { vertexColors: true }), (s.painted = true), (s.mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
+        if (g.getAttribute("color")) Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { vertexColors: true, needsUpdate: true }), (s.painted = true), (s.mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
         s.ready = true;
         dirty = true;
       }, (e) => {
@@ -510,7 +510,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         say(`${x.name}: ${e instanceof Error ? e.message : String(e)}: a pale box of its length, width and height stands in`);
         s.msl = { ...x, kind: "box", file: undefined };
         s.mesh.geometry = shapeOf("box", 0);
-        Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { transparent: true, opacity: 0.35, depthWrite: false });
+        Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { transparent: true, opacity: 0.35, depthWrite: false, needsUpdate: true });
         s.ready = true;
         dirty = true;
       });

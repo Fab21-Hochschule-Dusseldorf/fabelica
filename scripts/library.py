@@ -5255,6 +5255,9 @@ def look(ic, cls, parts=None):
     at = 'file = "modelica://Fabelica/Resources/Handling/%s.scad"' % cls
     # (z up, as OpenSCAD's: a look of the class alone stands so)
     return ic[:-1] + ", __fabelica(shape3d(%s%s, up = {0, 0, 1})))" % (at, ", parts = {%s}" % ", ".join(parts) if parts else "")
+# (a part whose look may be off: a station's CAD look shows it already, or there is nothing in it to see)
+SHOW3D = par("Boolean", "Show3D", "true", "", "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same")
+SHOWN = ['Part(name = "frame_a", frame = "frame_a", visible = Show3D)']
 def part(frame, density=None): return 'Part(name = "%s", frame = "%s"%s)' % (frame, frame, ", density = %s" % density if density else "")
 # (a drive's way at a steady speed, held at its ends: x from 0 to `to` while `on`, back while not)
 def steady(x, on, to, t_on, t_off):
@@ -5273,7 +5276,7 @@ def servo(x, target, lo, hi):
 parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one\'s own shape (an STL file: a CAD part), workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines\' moving parts, a cylinder\'s rod, a table\'s plate, an axis\'s carriage, a swivel\'s arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
     block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
-          + par("Real", "Speed", "100", "mm/s", "Belt speed")
+          + par("Real", "Speed", "100", "mm/s", "Belt speed") + SHOW3D
           + rin("Run", pin_l(0), "", "1: runs (its motor's contactor)", boolean=True)
           + frame("frame_a", -60, "The belt's start, on the floor; z up")
           + "      Real Travel(unit = \"mm\", start = 0) \"How far its belt has moved\";\n",
@@ -5281,7 +5284,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           "      // (a look, as Visualizers.FixedShape: no force, no torque)\n"
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-80, 20}, {-40, -20}}"), ell("{{40, 20}, {80, -20}}"), line([(-60, 20), (60, 20)]), line([(-60, -20), (60, -20)]),
-                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor")),
+                        poly([(-30, 42), (20, 42), (20, 50), (40, 36), (20, 22), (20, 30), (-30, 30), (-30, 42)], fill=state("Run"))), "Conveyor", SHOWN)),
     # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
@@ -5308,19 +5311,20 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Distribution", "Arrivals", "Distribution.Fixed", "", "Fixed, or at random: exponential, uniform") + par("Real", "Spread", "0.5", "s", "Uniform arrivals: within Period +- Spread")
           + par("Real", "Share2", "0", "", "The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue")
           + '      parameter String Workpiece = "" "The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder\'s): its shape, size, mass and look; empty: a cube of Size and Mass";\n'
+          + SHOW3D
           + rin("Release", pin_l(0), "", "1: lets one go (its rising edge), where Period is 0", boolean=True)
           + rout("Count", pin_r(0), "", "How many it let go")
           + frame("frame_a", -60, "Where it lets go: the workpiece's bottom, z up")
           + '      Real FlowCount = 0 "How many it let go (the run sets it)";\n',
           "      Count = FlowCount;\n      // (a look, as Visualizers.FixedShape: no force, no torque)\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
-          look(block_ic(rect("{{-30, 40}, {30, -20}}"), line([(-30, -20), (30, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSource")),
+          look(block_ic(rect("{{-30, 40}, {30, -20}}"), line([(-30, -20), (30, -20)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSource", SHOWN)),
     block("WorkpieceSink", "Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource",
-          par("Real", "Length", "300", "mm", "Its box along x") + par("Real", "Width", "300", "mm", "Its box across") + par("Real", "Height", "200", "mm", "Its box up from frame_a")
+          par("Real", "Length", "300", "mm", "Its box along x") + par("Real", "Width", "300", "mm", "Its box across") + par("Real", "Height", "200", "mm", "Its box up from frame_a") + SHOW3D
           + rout("Count", pin_r(0), "", "How many it took away")
           + frame("frame_a", -60, "The middle of its bottom, z up")
           + '      Real FlowCount = 0 "How many it took away (the run sets it)";\n',
           "      Count = FlowCount;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
-          look(block_ic(line([(-40, 30), (-30, -20)]), line([(-30, -20), (30, -20)]), line([(30, -20), (40, 30)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSink")),
+          look(block_ic(line([(-40, 30), (-30, -20)]), line([(-30, -20), (30, -20)]), line([(30, -20), (40, 30)]), text("{{-80, -26}, {80, -50}}", None, VALUE, 'String(Count, format = ".0f")')), "WorkpieceSink", SHOWN)),
     block("LightBarrier", "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource",
           par("Real", "Width", "200", "mm", "The beam's length, from emitter to receiver")
           + rout("Blocked", pin_r(20), "", "1: a workpiece in the beam", boolean=True)

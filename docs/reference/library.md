@@ -5604,6 +5604,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Width` | Real | `100` | mm | Belt width |
 | `Height` | Real | `300` | mm | The belt's top above frame_a |
 | `Speed` | Real | `100` | mm/s | Belt speed |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
 **Variables**
@@ -5678,6 +5679,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | `Spread` | Real | `0.5` | s | Uniform arrivals: within Period +- Spread |
 | `Share2` | Real | `0` |  | The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue |
 | `Workpiece` | String | `""` |  | The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder's): its shape, size, mass and look; empty: a cube of Size and Mass |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
 
 **Variables**
 
@@ -5707,6 +5709,7 @@ See the examples [A workpiece line: source, belt, light barrier, bin](../example
 | `Length` | Real | `300` | mm | Its box along x |
 | `Width` | Real | `300` | mm | Its box across |
 | `Height` | Real | `200` | mm | Its box up from frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same |
 
 **Variables**
 

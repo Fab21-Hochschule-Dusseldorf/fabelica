@@ -43,6 +43,9 @@ assert.deepEqual(lookOf({ dyn: { scale: parseMo("{1, 1, h[2]}") }, stat: {} }, {
 // (a parameter it names: worked out before the run; a variable the run has no value of: as made)
 assert.deepEqual(lookOf({ dyn: { scale: parseMo("{k, 1, 1}") }, stat: { k: 2 } }, {}).scale, [2, 1, 1]);
 assert.equal(lookOf({ dyn: { visible: parseMo("active > 0.5") }, stat: {} }, {}).visible, undefined);
+// (a part off by a Boolean parameter of its class, a Conveyor's Show3D: 1 or 0 as the run gives it)
+assert.equal(lookOf({ dyn: { visible: parseMo("Show3D") }, stat: { Show3D: 0 } }, {}).visible, false);
+assert.equal(lookOf({ dyn: { visible: parseMo("Show3D") }, stat: { Show3D: 1 } }, {}).visible, true);
 // scaled along the part's own axes: a frame turned 90° about z (its x the world's y), its z halved
 const turned = scaled(place([1, 2, 3, 0, 1, 0, -1, 0, 0, 0, 0, 1], 0.001), [1, 1, 0.5]);
 near(at(turned, [0, 0, 100]), [1, 2, 3.05], "its own z halved");

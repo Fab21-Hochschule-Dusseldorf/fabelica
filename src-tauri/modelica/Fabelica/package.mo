@@ -7226,6 +7226,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Width(unit = "mm") = 100 "Belt width";
       parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
       parameter Real Speed(unit = "mm/s") = 100 "Belt speed";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same";
       Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real Travel(unit = "mm", start = 0) "How far its belt has moved";
@@ -7235,7 +7236,7 @@ of the modeller. Increase nPorts to add an additional port.
       // (a look, as Visualizers.FixedShape: no force, no torque)
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name"), Text(extent = {{-100, -65}, {100, -95}}, textString = DynamicSelect("", if ShowState then (if Run then "Run" else "Stop") else ""), textColor = {63, 63, 70})}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Conveyor.scad", up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {-40, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{40, 20}, {80, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, 20}, {60, 20}}, color = {63, 63, 70}), Line(points = {{-60, -20}, {60, -20}}, color = {63, 63, 70}), Polygon(points = {{-30, 42}, {20, 42}, {20, 50}, {40, 36}, {20, 22}, {20, 30}, {-30, 30}, {-30, 42}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Run then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name"), Text(extent = {{-100, -65}, {100, -95}}, textString = DynamicSelect("", if ShowState then (if Run then "Run" else "Stop") else ""), textColor = {63, 63, 70})}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Conveyor.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Conveyor;
 
     type Distribution = enumeration(Fixed "Always the mean", Exponential "Exponential with the mean (arrivals: a Poisson process)", Uniform "Uniform within the mean +- Spread") "How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them)";
@@ -7279,6 +7280,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Spread(unit = "s") = 0.5 "Uniform arrivals: within Period +- Spread";
       parameter Real Share2 = 0 "The share of workpieces of kind 2, 0 to 1, drawn for each (the others kind 1): a LightBarrier's Kind says which, the 3D view shows them blue";
       parameter String Workpiece = "" "The class of the workpieces it lets go (Fabelica.Handling.Bottle, one of the folder's): its shape, size, mass and look; empty: a cube of Size and Mass";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same";
       Interfaces.BooleanInput Release "1: lets one go (its rising edge), where Period is 0" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.RealOutput Count "How many it let go" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where it lets go: the workpiece's bottom, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
@@ -7288,13 +7290,14 @@ of the modeller. Increase nPorts to add an additional port.
       // (a look, as Visualizers.FixedShape: no force, no torque)
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-30, -20}, {30, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WorkpieceSource.scad", up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 40}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-30, -20}, {30, -20}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WorkpieceSource.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end WorkpieceSource;
 
     model WorkpieceSink "Workpiece sink for material flow: takes away each workpiece that comes into its box, as a bin at a belt's end: Length along frame_a's x, Width across, Height up from frame_a (frame_a at the middle of its bottom); Count: how many. See WorkpieceSource"
       parameter Real Length(unit = "mm") = 300 "Its box along x";
       parameter Real Width(unit = "mm") = 300 "Its box across";
       parameter Real Height(unit = "mm") = 200 "Its box up from frame_a";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), its material flow the same";
       Interfaces.RealOutput Count "How many it took away" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The middle of its bottom, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Real FlowCount = 0 "How many it took away (the run sets it)";
@@ -7302,7 +7305,7 @@ of the modeller. Increase nPorts to add an additional port.
       Count = FlowCount;
       frame_a.f = zeros(3);
       frame_a.t = zeros(3);
-      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-40, 30}, {-30, -20}}, color = {63, 63, 70}), Line(points = {{-30, -20}, {30, -20}}, color = {63, 63, 70}), Line(points = {{30, -20}, {40, 30}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WorkpieceSink.scad", up = {0, 0, 1})));
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-40, 30}, {-30, -20}}, color = {63, 63, 70}), Line(points = {{-30, -20}, {30, -20}}, color = {63, 63, 70}), Line(points = {{30, -20}, {40, 30}}, color = {63, 63, 70}), Text(extent = {{-80, -26}, {80, -50}}, textString = DynamicSelect("", String(Count, format = ".0f")), textColor = {71, 92, 167}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WorkpieceSink.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end WorkpieceSink;
 
     model LightBarrier "Light barrier for material flow, through-beam: its beam along frame_a's y, Width long, frame_a at its middle (above a belt, at a workpiece's height, z up); Blocked while a workpiece is in the beam, as its receiver's output; over a run's step where one was in it at any time of the step, a pass shorter than the Interval too; Kind: that workpiece's kind (a sensor that tells them apart: colour, RFID), Content: what it holds (a fill level sensor). See WorkpieceSource"

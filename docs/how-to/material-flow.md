@@ -70,6 +70,7 @@ Where each frame goes:
 | Guide | straight: its start, the rail along its x; curved: its middle, the arc from its x on | a curved one round a wheel of Diameter 300: Radius = 183 (the rim, half a bottle of 60 mm, 3 mm), its frame on the wheel's axis at the plate's top |
 
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
+A Conveyor, a WorkpieceSource or a WorkpieceSink with `Show3D = false` is not drawn there, its material flow the same: a source and a sink show nothing of the station, and a CAD look may show the belts already.
 
 ## What the material flow takes
 
