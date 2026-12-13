@@ -188,9 +188,10 @@ pub(super) fn body(tris: &[[Vector; 3]]) -> (bool, f64) {
 }
 
 /// Triangles `tris` as their parts' convex hulls (a part: triangles joined at their corners), a Fixture's
-/// Collision Hulls (a flat part a flat one); the parts that have none (a line, a point) as triangles, last;
-/// how many hulls, how many triangles of flat parts.
-pub(super) fn hulls(tris: &[[Vector; 3]], mesh: SharedShape) -> (Vec<(Pose, SharedShape)>, usize, usize) {
+/// Collision Hulls (a flat part a flat one); a part that has none, its points on a line or one point, left
+/// out: it has no area to meet (and a mesh of it in the Fixture's compound Parry refuses); how many
+/// triangles of such parts.
+pub(super) fn hulls(tris: &[[Vector; 3]]) -> (Vec<(Pose, SharedShape)>, usize) {
     let key = |v: Vector| [(v.x + 0.0).to_bits(), (v.y + 0.0).to_bits(), (v.z + 0.0).to_bits()];
     let mut parent: Vec<usize> = (0..tris.len()).collect();
     fn find(p: &mut [usize], i: usize) -> usize {
@@ -217,22 +218,15 @@ pub(super) fn hulls(tris: &[[Vector; 3]], mesh: SharedShape) -> (Vec<(Pose, Shar
         let r = find(&mut parent, k);
         parts.entry(r).or_default().push(k);
     }
-    let mut out = vec![];
-    let mut flat: Vec<[Vector; 3]> = vec![];
+    let (mut out, mut none) = (vec![], 0);
     for ks in parts.values() {
         let pts: Vec<Vector> = ks.iter().flat_map(|k| tris[*k]).collect();
         match SharedShape::convex_hull(&pts) {
             Some(h) => out.push((Pose::IDENTITY, h)),
-            None => flat.extend(ks.iter().map(|k| tris[*k])),
+            None => none += ks.len(),
         }
     }
-    let n = out.len();
-    if !flat.is_empty() {
-        let v: Vec<Vector> = flat.iter().flatten().copied().collect();
-        let idx: Vec<[u32; 3]> = (0..flat.len() as u32).map(|k| [3 * k, 3 * k + 1, 3 * k + 2]).collect();
-        out.push((Pose::IDENTITY, SharedShape::trimesh(v, idx).unwrap_or(mesh)));
-    }
-    (out, n, flat.len())
+    (out, none)
 }
 
 /// A box `lo` to `hi` in a frame's axes (m), a piece of a moving part's shape.
@@ -755,6 +749,19 @@ impl FlowSide {
                         Some(Err(e)) => return Err(format!("{inst}: its File, {e}")),
                         None => return Err(format!("{inst}: its File is to name an STL file (modelica://Package/…, file:///…)")),
                     };
+                    if let Some(Err(e)) = &p.friction {
+                        side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
+                    }
+                    let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
+                    if p.hulls {
+                        let (pieces, none) = hulls(tris);
+                        if pieces.is_empty() {
+                            return Err(format!("{inst}: its File has no part of any area, all its triangles' corners on lines"));
+                        }
+                        side.notes.push(format!("material flow: {inst}: its {} triangles as {} convex hulls{}", tris.len(), pieces.len(), if none > 0 { format!(", {none} of no area left out") } else { String::new() }));
+                        side.mover(at, &inst, "frame_a", pieces, friction, false)?;
+                        continue;
+                    }
                     let vertices: Vec<Vector> = tris.iter().flatten().copied().collect();
                     // (one-sided, its contacts on the faces' fronts only (a thin plate's top and bottom both
                     // reach a workpiece); a body, its volume the same from wherever it is taken (a CAD export's
@@ -766,16 +773,6 @@ impl FlowSide {
                     let indices: Vec<[u32; 3]> = (0..tris.len() as u32).map(|k| if closed && volume < 0.0 { [3 * k, 3 * k + 2, 3 * k + 1] } else { [3 * k, 3 * k + 1, 3 * k + 2] }).collect();
                     let flags = TriMeshFlags::ORIENTED | TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES | TriMeshFlags::DELETE_DUPLICATE_TRIANGLES;
                     let shape = SharedShape::trimesh_with_flags(vertices.clone(), indices.clone(), flags).or_else(|_| SharedShape::trimesh(vertices, indices)).map_err(|e| format!("{inst}: its File's mesh: {e:?}"))?;
-                    if let Some(Err(e)) = &p.friction {
-                        side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.3 taken; write a number"));
-                    }
-                    let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.3).max(0.0);
-                    if p.hulls {
-                        let (pieces, n, flat) = hulls(tris, shape);
-                        side.notes.push(format!("material flow: {inst}: its {} triangles as {n} convex hulls{}", tris.len(), if flat > 0 { format!(", {flat} of flat parts as they are") } else { String::new() }));
-                        side.mover(at, &inst, "frame_a", pieces, friction, false)?;
-                        continue;
-                    }
                     side.mover(at, &inst, "frame_a", vec![(Pose::IDENTITY, shape)], friction, false)?;
                 }
                 FlowKind::Gripper => {

@@ -9401,8 +9401,11 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let c = [v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(1.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0), v(1.0, 0.0, 1.0), v(1.0, 1.0, 1.0), v(0.0, 1.0, 1.0)];
     let mut two: Vec<[rapier3d::prelude::Vector; 3]> = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].iter().map(|t| t.map(|i| c[i])).collect();
     two.push([v(3.0, 0.0, 0.0), v(4.0, 0.0, 0.0), v(4.0, 1.0, 0.0)]);
-    let (pieces, n, flat) = super::flow::hulls(&two, rapier3d::prelude::SharedShape::ball(1.0));
-    assert!(pieces.len() == 2 && n == 2 && flat == 0, "{n} {flat}");
+    // (and one of no area, its corners on a line, as CAD files have: left out, not a mesh in the
+    // Fixture's compound, which Parry refuses)
+    two.push([v(6.0, 0.0, 0.0), v(7.0, 0.0, 0.0), v(8.0, 0.0, 0.0)]);
+    let (pieces, none) = super::flow::hulls(&two);
+    assert!(pieces.len() == 2 && none == 1, "{} {none}", pieces.len());
     // (a path of its own, no scheme, the diagram not saved: as it is)
     let (iid, ..) = run_to_end_given(&load(&text(&dir.join("inward.stl").display().to_string())), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let w = super::workpieces(iid, Some(0.9));
