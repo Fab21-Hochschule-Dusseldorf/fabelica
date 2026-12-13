@@ -776,12 +776,19 @@ impl MoLib {
             false => self.file_of(q).and_then(|f| f.parent()).map(|d| d.join(&file)),
         };
         // (not the bundled library's own: its copy in the app's cache is the app's, not to edit, never changing)
-        let path = at.as_ref().filter(|p| !p.starts_with(library_dir())).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        // (an STL file's there too: the 3D view reads it by its path)
+        let stl = file.to_ascii_lowercase().ends_with(".stl");
+        let path = at.as_ref().filter(|p| stl || !p.starts_with(library_dir())).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let (scad, error) = match at {
             // (no file named: said so, not the class's folder read as one)
             _ if file.is_empty() => (String::new(), format!("{q}: its shape3d names no file (shape3d(file = \"{}.scad\"))", q.rsplit('.').next().unwrap_or(q))),
-            // (an OpenSCAD file, `.scad`, as the 3D view reads it again and opens it: no other)
-            _ if !file.to_ascii_lowercase().ends_with(".scad") => (String::new(), format!("{file}: no OpenSCAD file (its name ends in .scad)")),
+            // (an OpenSCAD file, `.scad`, as the 3D view reads it again and opens it, or an STL file,
+            // the look its triangles (mm), its path all the 3D view needs: no other)
+            _ if !file.to_ascii_lowercase().ends_with(".scad") && !file.to_ascii_lowercase().ends_with(".stl") => (String::new(), format!("{file}: no OpenSCAD or STL file (its name ends in .scad or .stl)")),
+            Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) => match p.is_file() {
+                true => (String::new(), String::new()),
+                false => (String::new(), format!("{file}: not found ({})", p.display())),
+            },
             None if file.starts_with("modelica://") => (String::new(), format!("{file}: no package of that name read from a folder (modelica://Package/path, the package a library folder's or the project's)")),
             // (a class of no file: a model not saved yet, whose look is beside it once it is; the MSL's)
             None => (String::new(), format!("{file}: not found from {q}, which is in no file (save the model: its look is found beside it)")),

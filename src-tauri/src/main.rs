@@ -2367,6 +2367,10 @@ async fn mo_read_looks(paths: Vec<String>) -> Result<Vec<Option<String>>, String
     blocking(move || {
         Ok(paths.iter().map(|p| {
             let p = std::path::Path::new(p);
+            // (an STL file's look: there, no text of it to read again)
+            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) {
+                return p.is_file().then(String::new);
+            }
             // (as the run read it: any encoding, its BOM off)
             (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad")) && std::fs::metadata(p).is_ok_and(|m| m.len() <= 1 << 20)).then(|| std::fs::read(p).ok().map(|b| modelica::decode(&b).trim_start_matches('\u{feff}').to_string())).flatten()
         }).collect())
@@ -2385,13 +2389,15 @@ fn open_look_now(path: &str) -> Result<(), String> {
     // (its separators the system's: `C:\proj/Pendulum.scad` as the 3D view joins one, Explorer's own)
     let p: std::path::PathBuf = std::path::Path::new(path).components().collect();
     let p = p.as_path();
-    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad")) || !p.is_file() {
-        return Err(format!("{path}: no OpenSCAD file"));
+    // (an STL file's look too: in the system's viewer of such files)
+    let stl = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl"));
+    if !(stl || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad"))) || !p.is_file() {
+        return Err(format!("{path}: no OpenSCAD or STL file"));
     }
     // (macOS: in the program that opens OpenSCAD files; none there, OpenSCAD not installed: the text editor)
     if cfg!(target_os = "macos") {
         let opened = std::process::Command::new("open").arg(p).status().map_err(|e| e.to_string())?;
-        if !opened.success() {
+        if !opened.success() && !stl {
             std::process::Command::new("open").arg("-t").arg(p).status().map_err(|e| e.to_string())?;
         }
         return Ok(());

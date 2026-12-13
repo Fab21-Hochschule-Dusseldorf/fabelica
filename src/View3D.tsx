@@ -767,7 +767,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // where it has no look, a box or cylinder of its size)
     type WpPart = { name: string; g?: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; mat2: THREE.MeshStandardMaterial };
     type WpLook = { size: number[]; shape: number; parts: WpPart[]; plain?: THREE.BufferGeometry };
-    type WpClass = { name: string; shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string }; values: [string, MoVal][] };
+    type WpClass = { name: string; shape: number; size: number[]; look?: { scad: string; parts: { name: string; opacity?: string }[]; units?: [string, string][]; error?: string; path?: string }; values: [string, MoVal][] };
     const classes = new Map<number, WpLook>(), groups = new Map<number, THREE.Group>(), plain = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.5 }), plain2 = new THREE.MeshStandardMaterial({ color: 0x7fa0d8, roughness: 0.5 });
     made.push(plain, plain2);
     let looksOf: number | null = null, lastWps: Wp[] = [];
@@ -791,7 +791,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
             look.parts.push(part);
             // (one OpenSCAD could not make: said, its stand-in kept)
             const failed = (why: string) => say(`${c.name}: its look's part ${p.name}: ${why}`);
-            void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`], { exact: Number(p.opacity) > 0 && Number(p.opacity) < 1 }).then((r) => {
+            void scadPart(scad, [...defines, `part=${JSON.stringify(p.name)}`], { path: c.look.path, exact: Number(p.opacity) > 0 && Number(p.opacity) < 1 }).then((r) => {
               if (!on) return;
               if (!r.look) return void failed(r.error ?? "not made");
               const pos = r.look.pos.slice(), col = r.look.col?.slice() ?? null, g = new THREE.BufferGeometry();
@@ -1025,7 +1025,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const make: MenuItem[] = !stale.current && mine && lookOwners().length && !parts.some((p) => !p.inst) && docDir() ? ["-", { label: "Make its look in OpenSCAD", run: () => void makeLook() }] : [];
       if (!s) return [all, ...exporting, ...make];
       // (its OpenSCAD file, a look's or a Fixture's, made with its values: as STEP or STL, fabelica#35)
-      const scad = s.path ? { file: s.path, defines: s.defines ?? [] } : s.msl?.file && /\.scad([?#].*)?$/i.test(s.msl.file) ? { file: s.msl.file, defines: [] } : null;
+      const scad = s.path && /\.scad$/i.test(s.path) ? { file: s.path, defines: s.defines ?? [] } : s.msl?.file && /\.scad([?#].*)?$/i.test(s.msl.file) ? { file: s.msl.file, defines: [] } : null;
       const shape: MenuItem[] = scad ? (["step", "stl"] as const).map((ext) => ({ label: `Export as ${ext.toUpperCase()}…`, run: () => void exportShape(topOf(s.inst), scad, ext) })) : [];
       if (!mine) return [{ label: "Look at it", run: () => lookAt(s) }, ...shape, "-", all];
       const st = useS.getState(), it = st.items[i], top = topOf(s.inst), of = s.inst === top ? "" : ` of ${top}`;
@@ -1038,7 +1038,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (its frame's origin, x y z: the first three of its pose's names)
       const plot: MenuItem = { label: `Plot ${s.inst}'s position`, run: () => toDoc({ what: "trace", names: s.names.slice(0, 3), unit: "m" }) };
       const mass: MenuItem[] = stale.current ? [] : massesNow.current.filter((x) => (x.inst ? x.inst === pattern(s.inst) : x.body === s.inst) && massItem(st.items, x) >= 0).map((x) => ({ label: x.into ? `${x.into} = ${four(intoValue(x))} ${x.unit} into the model` : `${x.body}'s mass into the model`, run: () => intoModel(x) }));
-      const edit: MenuItem[] = s.path ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
+      const edit: MenuItem[] = s.path && /\.scad$/i.test(s.path) ? [{ label: "Edit its look (OpenSCAD)", run: () => void invoke("open_look", { path: s.path }).catch((e) => say(String(e))) }] : [];
       return [...part, plot, ...mass, ...edit, ...shape, { label: "Look at it", run: () => lookAt(s) }, "-", all, ...exporting, ...make];
     };
     // (a part's OpenSCAD file as STEP (exact faces) or STL, where the user picks, beside the model; mm)

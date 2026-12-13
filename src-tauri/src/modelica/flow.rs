@@ -133,6 +133,11 @@ pub(super) fn scad_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
 /// u32 triangles, u8 flags (1 colours, 2 mass), 3 bytes; f32 x 9 each triangle's corners; f32 x 9 its
 /// colours (sRGB 0 to 1; one of none -1); f64 x 13 volume, centre, inertia; the notes, UTF-8.
 pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String], mass: bool) -> Result<Vec<u8>, String> {
+    // (a look of an STL file, `shape3d(file = "x.stl")`: its triangles as written (mm), its colours
+    // where Magics's are in it; its mass the 3D view's of its mesh)
+    if let Some(p) = path.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl"))) {
+        return stl_look(&std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?).map_err(|e| format!("{}: {e}", p.display()));
+    }
     let at = path.map(std::path::Path::to_path_buf).unwrap_or_else(|| std::env::temp_dir().join("look.scad"));
     let (node, notes) = super::scad::evaluate_source(&at, text, defines)?;
     let faces = super::shape::look(&node)?;
@@ -158,6 +163,34 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
         }
     }
     out.extend(notes.join("\n").into_bytes());
+    Ok(out)
+}
+
+/// An STL file as a look (scad_look's bytes): its triangles, a binary one's colours by face where its
+/// header has `COLOR=` (Materialise Magics: 5 bits each, red lowest, the top bit clear where the face
+/// has one).
+fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let tris = stl_triangles(bytes)?;
+    let binary = bytes.len() == 84 + 50 * tris.len() && bytes[..80].windows(6).any(|w| w == b"COLOR=");
+    let colours: Vec<Option<[f32; 3]>> = (0..tris.len()).map(|i| {
+        let bits = if binary { u16::from_le_bytes([bytes[84 + 50 * i + 48], bytes[84 + 50 * i + 49]]) } else { 0x8000 };
+        (bits & 0x8000 == 0).then(|| [bits & 31, bits >> 5 & 31, bits >> 10 & 31].map(|c| c as f32 / 31.0))
+    }).collect();
+    let colored = colours.iter().any(Option::is_some);
+    let mut out = (tris.len() as u32).to_le_bytes().to_vec();
+    out.extend([colored as u8, 0, 0, 0]);
+    for t in &tris {
+        for v in t {
+            out.extend([v.x, v.y, v.z].iter().flat_map(|x| x.to_le_bytes()));
+        }
+    }
+    if colored {
+        for c in &colours {
+            for x in std::iter::repeat_n(c.unwrap_or([-1.0; 3]), 3).flatten() {
+                out.extend(x.to_le_bytes());
+            }
+        }
+    }
     Ok(out)
 }
 

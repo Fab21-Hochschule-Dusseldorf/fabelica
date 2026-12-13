@@ -8746,6 +8746,22 @@ fn a_class_s_shape3d() {
     assert_eq!((a.scad.as_str(), frames(&a)), ("sphere(1);\n", vec![("frame_a".to_string(), "frame_a".to_string())]));
     // (modelica://P.Sub/x: P's folder's Sub/x, Sub written inside P's own file, MLS 13.5)
     assert_eq!(lib.symbol("P.Sub.B").and_then(|d| d.shape3d).map(|s| (s.scad, s.error)), Some(("cube(2);\n".to_string(), String::new())));
+    // (an STL file's look: its path, no text; its triangle as the look, mm, a binary one's colour by face)
+    let mut stl = b"COLOR=".to_vec();
+    stl.extend([200u8, 200, 200, 255]);
+    stl.resize(80, b' ');
+    stl.extend(1u32.to_le_bytes());
+    for x in [0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0] {
+        stl.extend(x.to_le_bytes());
+    }
+    stl.extend(31u16.to_le_bytes());
+    std::fs::write(dir.join("Plate.stl"), &stl).unwrap();
+    std::fs::write(dir.join("Plate.mo"), "model Plate\n  annotation(__fabelica(shape3d(file = \"Plate.stl\")));\nend Plate;\n").unwrap();
+    let p = MoLib::for_dir(Some(&dir), &[]).symbol("Plate").and_then(|d| d.shape3d).unwrap();
+    assert_eq!((p.scad.as_str(), p.error.as_str(), p.path.ends_with("Plate.stl")), ("", "", true));
+    let look = super::flow::scad_look("", Some(std::path::Path::new(&p.path)), &[], true).unwrap();
+    let f = |at: usize| f32::from_le_bytes(look[at..at + 4].try_into().unwrap());
+    assert_eq!((u32::from_le_bytes(look[..4].try_into().unwrap()), look[4], f(8 + 12), f(8 + 36), f(8 + 40)), (1, 1, 10.0, 1.0, 0.0), "one triangle, coloured, its corner at x 10 mm, red");
     // (parts of their own: a name, a frame, what changes as the run goes, a DynamicSelect's dynamic expression)
     std::fs::write(dir.join("Bottle.mo"), "model Bottle\n  Real level;\n  annotation(__fabelica(shape3d(file = \"Cyl.scad\", parts = {Part(name = \"glass\", frame = \"pose\", opacity = 0.35, visible = DynamicSelect(true, active > 0.5)), Part(name = \"liquid\", frame = \"pose\", scale = {1, 1, DynamicSelect(1, level)})})));\nend Bottle;\n").unwrap();
     let b = MoLib::for_dir(Some(&dir), &[]).symbol("Bottle").and_then(|d| d.shape3d).unwrap();

@@ -200,7 +200,8 @@ export function scadPart(scad: string, defines: string[], opts: { path?: string;
   let p = looks.get(key);
   if (!p) {
     const wasm = (): Promise<Made> => scadOff(scad, defines).then((r) => (r.off ? { look: parseOff(r.off), ...(r.warn && { warn: r.warn }) } : { error: r.error ?? "not made" }), (x) => ({ error: String(x) }));
-    p = opts.exact ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => wasm().then((r) => (r.look ? r : { error: String(e) })));
+    // (an STL file's look, `shape3d(file = "x.stl")`: the core's always, OpenSCAD has no text of it)
+    p = opts.exact && !/\.stl$/i.test(opts.path ?? "") ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => wasm().then((r) => (r.look ? r : { error: String(e) })));
     looks.set(key, p);
     void p.then((r) => r.error && looks.delete(key));
   }
