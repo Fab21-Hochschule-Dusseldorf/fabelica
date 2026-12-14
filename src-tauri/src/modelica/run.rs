@@ -725,7 +725,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
             // (a source, sink or barrier it does not take, in an array, inside a placed model or
             // inherited: said, not left to read 0 without a word)
             // ponytail: a part without outputs left out (a Conveyor, RotaryTable, LinearAxis, Swivel,
-            // StarWheel, Guide, LeadIn, Gripper, Fixture) is not said (no Flow… variable to find it by); its
+            // StarWheel, Guide, LeadIn, Channel, GuideRing, Plate, Gripper, Fixture) is not said (no Flow… variable to find it by); its
             // class in ShapeAsks' parts would tell
             // ponytail: by the Flow… variables' names: a part of the user's own with a variable of that
             // name is taken for one left out; its class passed from prepare.rs would tell

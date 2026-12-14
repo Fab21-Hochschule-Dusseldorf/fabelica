@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5587,7 +5587,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 `Fabelica.Handling.Conveyor`: Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it.
 
-See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
+See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -5644,6 +5644,8 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 
 `Fabelica.Handling.Fab21Bottle`: Workpiece class for material flow, not placed: the glass bottle of the Fab21 model factory's bottling station (B1), as its CAD data has it, 42.1 mm across, 76.6 mm high, holding 70 ml; a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Fab21Bottle); a cylinder of Diameter and Height standing, its heel rounded by EdgeRadius, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is: a body up to BodyHeight, a shoulder ShoulderHeight high, a neck of NeckDiameter (to the physics as wide as the body, which only a cap set on it comes near). A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
 
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
 **Parameters**
 
 | Parameter | Type | Default | Unit | Description |
@@ -5688,7 +5690,7 @@ See example [A capping turntable: a gripper sets caps on the bottles](../example
 
 `Fabelica.Handling.WorkpieceSource`: Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up.
 
-See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
+See the examples [A workpiece line: source, belt, light barrier, bin](../examples/stations-in-3d.md#workpieceline), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6105,7 +6107,7 @@ See example [An indexing station: a rotary table on a linear axis](../examples/s
 
 `Fabelica.Handling.RotaryTable`: Servo rotary indexing table: its plate turns about frame_a's z to Target at up to Speed, slowing over its last Speed\*TSettle; InPosition once within 0.1 deg. frame_a at its foot, z up; frame_b at the plate's top, Height above, turning with it: a fixture, a StarWheel or a station on the plate mounts there. In a material flow the workpieces ride on its plate. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
-See the examples [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
+See the examples [An indexing station: a rotary table on a linear axis](../examples/stations-in-3d.md#indexingstation), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6142,7 +6144,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 
 `Fabelica.Handling.StarWheel`: Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); a hub of HubDiameter through the sheets; holes for its look only. Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass.
 
-See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
+See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
 **Connectors**
 
@@ -6232,6 +6234,8 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 `Fabelica.Handling.LeadIn`: Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass.
 
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
 **Connectors**
 
 | Connector | Kind | Unit | Description |
@@ -6248,6 +6252,89 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 | `TipRadius` | Real | `2` | mm | Its tip's rounding |
 | `Bottom` | Real | `10` | mm | Its underside above frame_a |
 | `Top` | Real | `30` | mm | Its top above frame_a |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-channel"></a>
+
+### Channel
+
+`Fabelica.Handling.Channel`: Channel for material flow: two rails of a profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) LeftLength long, the right one RightLength, both from frame_a (one ending sooner, where a wheel or a lead-in takes over); each ProfileWidth thick across, ProfileHeight high from Bottom up, a cap EndCap thick at each of its ends. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails and caps, not the profiles' grooves and the brackets every HolderSpacing, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass.
+
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | Its start, on its middle line, at the belt's top; x along it, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `600` | mm | Its length, the rails' where they are not given |
+| `ChannelWidth` | Real | `64` | mm | Between the rails' inner faces: a workpiece's width and 2 to 4 mm |
+| `LeftLength` | Real | `Length` | mm | The left rail's length (+y), from frame_a |
+| `RightLength` | Real | `Length` | mm | The right rail's length (-y), from frame_a |
+| `ProfileWidth` | Real | `10` | mm | A rail's thickness across |
+| `ProfileHeight` | Real | `20` | mm | A rail's height |
+| `Bottom` | Real | `10` | mm | The rails' underside above frame_a, the belt's top |
+| `EndCap` | Real | `4` | mm | The cap at each rail's ends, within its length; 0: none |
+| `HolderSpacing` | Real | `300` | mm | A bracket every so far, for its look; 0: none |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-guidering"></a>
+
+### GuideRing
+
+`Fabelica.Handling.GuideRing`: Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass.
+
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | Its middle, on the wheel's axis, at the plate's top; z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `InnerRadius` | Real | `172.5` | mm | Its inner edge's radius: the pockets' pitch radius, half a workpiece and 1 to 2 mm |
+| `Width` | Real | `30` | mm | From its inner edge out |
+| `Thickness` | Real | `2` | mm | The sheet's thickness |
+| `Bottom` | Real | `20` | mm | Its underside above frame_a |
+| `Angle` | Real | `360` | deg | From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round |
+| `Cut` | Real | `0` | mm | Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut |
+| `CornerRadius` | Real | `4` | mm | Its ends' corners rounded so |
+| `Pillars` | Integer | `4` |  | Pillars it stands on, down to frame_a, for its look; 0: none |
+| `PillarDiameter` | Real | `8` | mm | Their diameter |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-plate"></a>
+
+### Plate
+
+`Fabelica.Handling.Plate`: Dead plate for material flow: a flat plate the workpieces slide over, where no belt carries them, a star wheel pushes them over it: Length along frame_a's x and Width across, its top's middle at frame_a, Thickness down from there, its corners rounded by CornerRadius; its Friction. Its look and what the workpieces meet are one drawing (Resources/Handling/Plate.scad). It has no mass.
+
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | Its top's middle; z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Length` | Real | `400` | mm | Along frame_a's x |
+| `Width` | Real | `400` | mm | Across it |
+| `Thickness` | Real | `10` | mm | Down from its top |
+| `CornerRadius` | Real | `0` | mm | Its corners rounded so |
+| `Friction` | Real | `0.15` |  | Its friction: 0.15 a smooth steel or plastic plate; on what it meets the lower of the two counts |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

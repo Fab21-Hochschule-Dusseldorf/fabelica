@@ -7690,6 +7690,56 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-60, -35}, {-30, -35}, {40, 0}, {-30, 35}, {-60, 35}}, lineColor = {63, 63, 70}, fillColor = {48, 135, 227}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LeadIn.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end LeadIn;
+
+    model Channel "Channel for material flow: two rails of a profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) LeftLength long, the right one RightLength, both from frame_a (one ending sooner, where a wheel or a lead-in takes over); each ProfileWidth thick across, ProfileHeight high from Bottom up, a cap EndCap thick at each of its ends. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails and caps, not the profiles' grooves and the brackets every HolderSpacing, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass"
+      parameter Real Length(unit = "mm") = 600 "Its length, the rails' where they are not given";
+      parameter Real ChannelWidth(unit = "mm") = 64 "Between the rails' inner faces: a workpiece's width and 2 to 4 mm";
+      parameter Real LeftLength(unit = "mm") = Length "The left rail's length (+y), from frame_a";
+      parameter Real RightLength(unit = "mm") = Length "The right rail's length (-y), from frame_a";
+      parameter Real ProfileWidth(unit = "mm") = 10 "A rail's thickness across";
+      parameter Real ProfileHeight(unit = "mm") = 20 "A rail's height";
+      parameter Real Bottom(unit = "mm") = 10 "The rails' underside above frame_a, the belt's top";
+      parameter Real EndCap(unit = "mm") = 4 "The cap at each rail's ends, within its length; 0: none";
+      parameter Real HolderSpacing(unit = "mm") = 300 "A bracket every so far, for its look; 0: none";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its start, on its middle line, at the belt's top; x along it, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {70, 20}}, lineColor = {63, 63, 70}, fillColor = {200, 200, 205}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, -20}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {200, 200, 205}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {-62, 20}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, 30}, {70, 20}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, -20}, {-62, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -20}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Channel.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Channel;
+
+    model GuideRing "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass"
+      parameter Real InnerRadius(unit = "mm") = 172.5 "Its inner edge's radius: the pockets' pitch radius, half a workpiece and 1 to 2 mm";
+      parameter Real Width(unit = "mm") = 30 "From its inner edge out";
+      parameter Real Thickness(unit = "mm") = 2 "The sheet's thickness";
+      parameter Real Bottom(unit = "mm") = 20 "Its underside above frame_a";
+      parameter Real Angle(unit = "deg") = 360 "From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round";
+      parameter Real Cut(unit = "mm") = 0 "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut";
+      parameter Real CornerRadius(unit = "mm") = 4 "Its ends' corners rounded so";
+      parameter Integer Pillars = 4 "Pillars it stands on, down to frame_a, for its look; 0: none";
+      parameter Real PillarDiameter(unit = "mm") = 8 "Their diameter";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its middle, on the wheel's axis, at the plate's top; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-60, -20}, {-30, 20}, {10, 35}, {50, 30}}, color = {63, 63, 70}, thickness = 2), Line(points = {{-45, -25}, {-20, 8}, {12, 20}, {45, 16}}, color = {63, 63, 70}, thickness = 0.5), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/GuideRing.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end GuideRing;
+
+    model Plate "Dead plate for material flow: a flat plate the workpieces slide over, where no belt carries them, a star wheel pushes them over it: Length along frame_a's x and Width across, its top's middle at frame_a, Thickness down from there, its corners rounded by CornerRadius; its Friction. Its look and what the workpieces meet are one drawing (Resources/Handling/Plate.scad). It has no mass"
+      parameter Real Length(unit = "mm") = 400 "Along frame_a's x";
+      parameter Real Width(unit = "mm") = 400 "Across it";
+      parameter Real Thickness(unit = "mm") = 10 "Down from its top";
+      parameter Real CornerRadius(unit = "mm") = 0 "Its corners rounded so";
+      parameter Real Friction = 0.15 "Its friction: 0.15 a smooth steel or plastic plate; on what it meets the lower of the two counts";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its top's middle; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-70, -10}, {40, -10}, {70, 15}, {-40, 15}}, lineColor = {63, 63, 70}, fillColor = {215, 215, 220}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Plate.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Plate;
   end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"

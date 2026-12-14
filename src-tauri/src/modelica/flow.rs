@@ -33,6 +33,11 @@ pub(super) enum FlowKind {
     Guide,
     /// a LeadIn: a nose at a belt's side the workpieces slide round
     LeadIn,
+    /// a Channel: two profile rails along a belt; a GuideRing: a flat ring round a star wheel; a Plate: a
+    /// dead plate the workpieces slide over (its Friction)
+    Channel,
+    GuideRing,
+    Plate,
     /// sensors: a diffuse one along its x (a ray); a camera's field and an RFID head's, as a barrier's beam
     Proximity,
     Camera,
@@ -257,7 +262,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 18] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 21] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -271,6 +276,9 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 18] = [
     ("Fabelica.Handling.StarWheel", FlowKind::StarWheel),
     ("Fabelica.Handling.Guide", FlowKind::Guide),
     ("Fabelica.Handling.LeadIn", FlowKind::LeadIn),
+    ("Fabelica.Handling.Channel", FlowKind::Channel),
+    ("Fabelica.Handling.GuideRing", FlowKind::GuideRing),
+    ("Fabelica.Handling.Plate", FlowKind::Plate),
     ("Fabelica.Handling.Proximity", FlowKind::Proximity),
     ("Fabelica.Handling.Camera", FlowKind::Camera),
     ("Fabelica.Handling.Rfid", FlowKind::Rfid),
@@ -295,7 +303,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
         FlowKind::RotaryTable => vec![("FlowBlocked", flow_signal(&part.inst, "blocked"))],
-        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::LeadIn | FlowKind::Gripper | FlowKind::Fixture => vec![],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::LeadIn | FlowKind::Channel | FlowKind::GuideRing | FlowKind::Plate | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
 }
 
@@ -1029,6 +1037,18 @@ impl FlowSide {
                     // (its nose as its look draws it; smooth, as printed plastic: a workpiece slides round it)
                     side.mover(at, &inst, "frame_a", drawn("LeadIn", &inst)?, 0.2, false)?;
                 }
+                FlowKind::Channel | FlowKind::GuideRing => {
+                    // (its rails and their caps, its ring, as its look draws them; not its brackets, its pillars)
+                    let name = if p.kind == FlowKind::Channel { "Channel" } else { "GuideRing" };
+                    side.mover(at, &inst, "frame_a", drawn(name, &inst)?, 0.2, false)?;
+                }
+                FlowKind::Plate => {
+                    if let Some(Err(e)) = &p.friction {
+                        side.notes.push(format!("material flow: {inst}'s Friction {e} is no number it can read: 0.15 taken; write a number"));
+                    }
+                    let friction = p.friction.clone().and_then(Result::ok).unwrap_or(0.15).max(0.0);
+                    side.mover(at, &inst, "frame_a", drawn("Plate", &inst)?, friction, false)?;
+                }
                 FlowKind::Guide => {
                     // (straight: Length along x from frame_a, Thickness across its middle; curved: Angle
                     // about frame_a's z from its x, its inner side at Radius, in pieces of 5 degrees at most;
@@ -1115,7 +1135,10 @@ impl FlowSide {
             return Err(format!("{inst}: no shape to its parameters"));
         }
         let pose = Frame::named(at, inst, frame)?.pose();
-        let body = self.world.bodies.insert(RigidBodyBuilder::kinematic_position_based().pose(pose).user_data(0).build());
+        // (fixed while it stands, its contacts as stiff as a wall's: Rapier holds a body against a fixed one
+        // twice as firmly as against a kinematic one, a queue pressed on a rail or a lead-in that stands 0.4
+        // mm into it, not 1.5; kinematic from its first move on (step))
+        let body = self.world.bodies.insert(RigidBodyBuilder::fixed().pose(pose).user_data(0).build());
         let shape = match pieces.as_slice() {
             [(at, one)] => ColliderBuilder::new(one.clone()).position(*at),
             _ => ColliderBuilder::compound(pieces),
@@ -1564,6 +1587,12 @@ impl Side for FlowSide {
             let k = (self.n + 1 - first) as f32 / steps;
             for (m, end) in self.movers.iter().zip(&ends) {
                 if let (Some(end), Some(b)) = (end, self.world.bodies.get_mut(m.body)) {
+                    if b.is_fixed() {
+                        if (end.translation - m.last.translation).length() < 1e-7 && end.rotation.angle_between(m.last.rotation) < 1e-6 {
+                            continue;
+                        }
+                        b.set_body_type(RigidBodyType::KinematicPositionBased, true);
+                    }
                     b.set_next_kinematic_position(m.last.lerp(end, k));
                 }
             }

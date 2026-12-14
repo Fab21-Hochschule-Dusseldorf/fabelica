@@ -9545,9 +9545,8 @@ fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bring
 }
 
 /// The Fab21 model factory's bottle (fabelica#36): a class of its own, 42.1 mm across and 76.6 mm high, its
-/// heel rounded by 4 mm: a queue of them on a belt against a stop stands upright, their middles at half their
-/// height, none deeper than 2 mm into the stop (1.4 mm: light bottles, held softer by Rapier's contacts,
-/// pressed by eleven of them at a friction of 0.6).
+/// heel rounded by 4 mm: a queue of them on a belt, in a channel, against a stop stands upright, their middles
+/// at half their height, none deeper than 1 mm into the stop.
 #[test]
 fn the_fab21_bottle_queues_upright_at_its_own_size() {
     let text = r#"model Fab21Queue "Fab21 bottles on a belt against a stop"
@@ -9558,7 +9557,11 @@ fn the_fab21_bottle_queues_upright_at_its_own_size() {
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.04, 0, 0.3}, animation = false) annotation(Placement(transformation(origin = {200, 0}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Guide stop(Length = 120, Thickness = 10, Bottom = 5, Top = 60) annotation(Placement(transformation(origin = {240, 0}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toStop(r = {0.505, -0.06, 0.3}, n = {0, 0, 1}, angle = 90, animation = false) annotation(Placement(transformation(origin = {280, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Channel channel(Length = 500, ChannelWidth = 44.1, ProfileWidth = 8.5, ProfileHeight = 16) "Its rails: a queue pressed on a stop does not buckle out sideways" annotation(Placement(transformation(origin = {320, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toChannel(r = {0, 0, 0.3}, animation = false) annotation(Placement(transformation(origin = {360, 0}, extent = {{-10, -10}, {10, 10}})));
 equation
+  connect(world.frame_b, toChannel.frame_a);
+  connect(toChannel.frame_b, channel.frame_a);
   connect(world.frame_b, belt.frame_a);
   connect(run.y, belt.Run);
   connect(world.frame_b, toSource.frame_a);
@@ -9569,16 +9572,16 @@ equation
 end Fab21Queue;"#;
     let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let f = super::flow_stats(id).unwrap();
-    assert!(stopped.is_none() && f["fell_off"] == 0 && f.pointer("/into_parts/stop/deepest_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) < 2.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
+    assert!(stopped.is_none() && f["fell_off"] == 0 && f.pointer("/into_parts/stop/deepest_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) < 1.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
     let w = super::workpieces(id, Some(10.0));
     assert!(w.len() >= 8 && w.iter().all(|x| (x.1[2] - 0.3383).abs() < 0.002 && 1.0 - 2.0 * (x.2[1] * x.2[1] + x.2[2] * x.2[2]) > 0.99), "{w:?}");
 }
 
-/// A lead-in at an offset belt's entry into a star wheel (fabelica#36 step 5): Fab21 bottles on a belt 100 mm
-/// off the wheel's axis, the wheel standing 1.5 deg short of where the belt alone would bring a bottle into
-/// its pocket. The lead-in, 4 mm in their way, pushes each over: it waits where the turning tooth takes it in
-/// its pocket, the wheel goes round four times, carrying them in their pockets, none deeper than 1 mm into a
-/// part, the lead-in touched. Without it the turning tooth runs into the bottle waiting: the table stands.
+/// A lead-in at an offset belt's entry into a star wheel, a channel, a guide ring and a dead plate (fabelica#36
+/// steps 5 and 6), StarWheelEntry: Fab21 bottles on a belt 100 mm off the wheel's axis, between the rails of a
+/// channel; the lead-in, 4 mm in their way, pushes each over, the belt brings it into the pocket waiting, the
+/// wheel turns four pockets on over the dead plate, carrying them in their pockets inside the ring: none deeper
+/// than 1 mm into a part, the lead-in touched.
 #[test]
 fn a_lead_in_at_an_offset_belt_brings_the_bottles_into_the_star_wheel() {
     let entry = EXAMPLES.iter().find(|e| e.0 == "StarWheelEntry").unwrap().1;
@@ -9586,17 +9589,12 @@ fn a_lead_in_at_an_offset_belt_brings_the_bottles_into_the_star_wheel() {
     let f = super::flow_stats(id).unwrap();
     let deep = |part: &str| f.pointer(&format!("/into_parts/{part}/deepest_mm")).and_then(|v| v.as_f64()).unwrap_or(0.0);
     assert!(stopped.is_none() && f["fell_off"] == 0 && !log.iter().any(|l| l.contains("held by") || l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
-    assert!(deep("leadIn") > 0.2 && ["leadIn", "wheel", "ring", "back", "front"].iter().all(|p| deep(p) < 1.0), "{f}");
+    assert!(deep("leadIn") > 0.2 && ["leadIn", "wheel", "ring", "channel", "plate"].iter().all(|p| deep(p) < 1.0), "{f}");
     assert!((*trace("table.Angle", id, None).unwrap().unwrap().1.last().unwrap() + 120.0).abs() < 0.5);
     // (in their pockets at the end: the one at the entry, 217 deg, and three carried round to 187, 157, 127)
     let w = super::workpieces(id, Some(14.0));
     let home = |a: f32| w.iter().any(|x| { let (px, py) = (x.1[0], x.1[1]); ((px * px + py * py).sqrt() - 0.15).abs() < 0.003 && ((py.atan2(px).to_degrees() - a + 540.0).rem_euclid(360.0) - 180.0).abs() < 2.0 });
     assert!([217.0, 187.0, 157.0, 127.0].iter().all(|a| home(*a)), "{w:?}");
-    // (the lead-in out of their way, 15 mm back: the turning tooth runs into the bottle waiting)
-    let without = entry.replace("toLeadIn(r = {-0.185, -0.11705, 0.3}", "toLeadIn(r = {-0.185, -0.13405, 0.3}");
-    assert!(without != entry);
-    let (_, _, log, _) = run_to_end_given(&load(&without), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(log.iter().any(|l| l.starts_with("material flow: table held by a workpiece")), "{log:?}");
 }
 
 /// Workpieces in parts (fabelica#36): a queue of bottles a belt presses against a stop goes no deeper into

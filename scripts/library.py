@@ -5536,6 +5536,32 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its tip; x where it points, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-60, -35), (-30, -35), (40, 0), (-30, 35), (-60, 35)], fill="{48, 135, 227}")), "LeadIn")),
+    block("Channel", "Channel for material flow: two rails of a profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) LeftLength long, the right one RightLength, both from frame_a (one ending sooner, where a wheel or a lead-in takes over); each ProfileWidth thick across, ProfileHeight high from Bottom up, a cap EndCap thick at each of its ends. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails and caps, not the profiles' grooves and the brackets every HolderSpacing, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass",
+          par("Real", "Length", "600", "mm", "Its length, the rails' where they are not given") + par("Real", "ChannelWidth", "64", "mm", "Between the rails' inner faces: a workpiece's width and 2 to 4 mm")
+          + par("Real", "LeftLength", "Length", "mm", "The left rail's length (+y), from frame_a") + par("Real", "RightLength", "Length", "mm", "The right rail's length (-y), from frame_a")
+          + par("Real", "ProfileWidth", "10", "mm", "A rail's thickness across") + par("Real", "ProfileHeight", "20", "mm", "A rail's height")
+          + par("Real", "Bottom", "10", "mm", "The rails' underside above frame_a, the belt's top") + par("Real", "EndCap", "4", "mm", "The cap at each rail's ends, within its length; 0: none")
+          + par("Real", "HolderSpacing", "300", "mm", "A bracket every so far, for its look; 0: none")
+          + frame("frame_a", -60, "Its start, on its middle line, at the belt's top; x along it, z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-70, 30}, {70, 20}}", fill="{200, 200, 205}"), rect("{{-70, -20}, {70, -30}}", fill="{200, 200, 205}"), rect("{{-70, 30}, {-62, 20}}", fill=C), rect("{{62, 30}, {70, 20}}", fill=C), rect("{{-70, -20}, {-62, -30}}", fill=C), rect("{{62, -20}, {70, -30}}", fill=C)), "Channel")),
+    block("GuideRing", "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass",
+          par("Real", "InnerRadius", "172.5", "mm", "Its inner edge's radius: the pockets' pitch radius, half a workpiece and 1 to 2 mm") + par("Real", "Width", "30", "mm", "From its inner edge out")
+          + par("Real", "Thickness", "2", "mm", "The sheet's thickness") + par("Real", "Bottom", "20", "mm", "Its underside above frame_a")
+          + par("Real", "Angle", "360", "deg", "From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round") + par("Real", "Cut", "0", "mm", "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut")
+          + par("Real", "CornerRadius", "4", "mm", "Its ends' corners rounded so")
+          + '      parameter Integer Pillars = 4 "Pillars it stands on, down to frame_a, for its look; 0: none";\n'
+          + par("Real", "PillarDiameter", "8", "mm", "Their diameter")
+          + frame("frame_a", -60, "Its middle, on the wheel's axis, at the plate's top; z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(line([(-60, -20), (-30, 20), (10, 35), (50, 30)], thick="2"), line([(-45, -25), (-20, 8), (12, 20), (45, 16)], thick="0.5")), "GuideRing")),
+    block("Plate", "Dead plate for material flow: a flat plate the workpieces slide over, where no belt carries them, a star wheel pushes them over it: Length along frame_a's x and Width across, its top's middle at frame_a, Thickness down from there, its corners rounded by CornerRadius; its Friction. Its look and what the workpieces meet are one drawing (Resources/Handling/Plate.scad). It has no mass",
+          par("Real", "Length", "400", "mm", "Along frame_a's x") + par("Real", "Width", "400", "mm", "Across it")
+          + par("Real", "Thickness", "10", "mm", "Down from its top") + par("Real", "CornerRadius", "0", "mm", "Its corners rounded so")
+          + par("Real", "Friction", "0.15", "", "Its friction: 0.15 a smooth steel or plastic plate; on what it meets the lower of the two counts")
+          + frame("frame_a", -60, "Its top's middle; z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(poly([(-70, -10), (40, -10), (70, 15), (-40, 15)], fill="{215, 215, 220}")), "Plate")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):

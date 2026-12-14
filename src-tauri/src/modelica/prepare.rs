@@ -641,7 +641,7 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
             (n.split_whitespace().last() == Some("File")).then(|| v.trim().starts_with('"'))
         })).unwrap_or(true);
         let file = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| if quoted { Ok(f) } else { Err(f) })).flatten();
-        let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
+        let friction = matches!(kind, FlowKind::Fixture | FlowKind::Plate).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
         let pieces = param("Collision").filter(|_| kind == FlowKind::Fixture).and_then(|v| [("Convex", true), ("Hulls", false)].into_iter().find(|(w, _)| v.ends_with(w)).map(|x| x.1));
         // (its Detail, m: the narrowest gap a workpiece goes into, those narrower closed for the physics)
         let detail = param("Detail").filter(|_| kind == FlowKind::Fixture);

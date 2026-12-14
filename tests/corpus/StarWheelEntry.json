@@ -1,26 +1,5 @@
 {
  "digest": {
-  "front.frame_a.R.w[1]": 0.0,
-  "front.frame_a.R.w[2]": 0.0,
-  "front.frame_a.R.w[3]": 0.0,
-  "front.frame_a.f[1]": 0.0,
-  "front.frame_a.f[2]": 0.0,
-  "front.frame_a.f[3]": 0.0,
-  "front.frame_a.r_0[1]": -0.7,
-  "front.frame_a.r_0[2]": -0.12505,
-  "front.frame_a.r_0[3]": 0.3,
-  "front.frame_a.t[1]": 0.0,
-  "front.frame_a.t[2]": 0.0,
-  "front.frame_a.t[3]": 0.0,
-  "infeed.Run": 1.0,
-  "infeed.Travel": 700.0,
-  "infeed.frame_a.R.T[1,1]": 1.0,
-  "infeed.frame_a.R.T[1,2]": 0.0,
-  "infeed.frame_a.R.T[1,3]": 0.0,
-  "infeed.frame_a.R.T[2,1]": 0.0,
-  "infeed.frame_a.R.T[2,2]": 1.0,
-  "infeed.frame_a.R.T[2,3]": 0.0,
-  "infeed.frame_a.R.T[3,1]": 0.0,
   "infeed.frame_a.R.T[3,2]": 0.0,
   "infeed.frame_a.R.T[3,3]": 1.0,
   "infeed.frame_a.R.w[1]": 0.0,
@@ -117,17 +96,17 @@
   "plate.frame_a.f[1]": 0.0,
   "plate.frame_a.f[2]": 0.0,
   "plate.frame_a.f[3]": 0.0,
-  "plate.frame_a.r_0[1]": -0.25,
+  "plate.frame_a.r_0[1]": 0.0,
   "plate.frame_a.r_0[2]": 0.0,
   "plate.frame_a.r_0[3]": 0.299,
   "plate.frame_a.t[1]": 0.0,
   "plate.frame_a.t[2]": 0.0,
   "plate.frame_a.t[3]": 0.0,
-  "ring.frame_a.R.T[1,1]": -0.906308,
-  "ring.frame_a.R.T[1,2]": -0.422618,
+  "ring.frame_a.R.T[1,1]": 1.0,
+  "ring.frame_a.R.T[1,2]": 0.0,
   "ring.frame_a.R.T[1,3]": 0.0,
-  "ring.frame_a.R.T[2,1]": 0.422618,
-  "ring.frame_a.R.T[2,2]": -0.906308,
+  "ring.frame_a.R.T[2,1]": 0.0,
+  "ring.frame_a.R.T[2,2]": 1.0,
   "ring.frame_a.R.T[2,3]": 0.0,
   "ring.frame_a.R.T[3,1]": 0.0,
   "ring.frame_a.R.T[3,2]": 0.0,
@@ -140,7 +119,7 @@
   "ring.frame_a.f[3]": 0.0,
   "ring.frame_a.r_0[1]": 0.0,
   "ring.frame_a.r_0[2]": 0.0,
-  "ring.frame_a.r_0[3]": 0.3,
+  "ring.frame_a.r_0[3]": 0.299,
   "ring.frame_a.t[1]": 0.0,
   "ring.frame_a.t[2]": 0.0,
   "ring.frame_a.t[3]": 0.0,
@@ -499,98 +478,52 @@
   "table.plate.z_a[2]": 0.0,
   "table.plate.z_a[3]": 0.0213284,
   "target.y": -55.5,
-  "toBack.color[1]": 155.0,
-  "toBack.color[2]": 155.0,
-  "toBack.color[3]": 155.0,
-  "toBack.frame_a.R.T[1,1]": 1.0,
-  "toBack.frame_a.R.T[1,2]": 0.0,
-  "toBack.frame_a.R.T[1,3]": 0.0,
-  "toBack.frame_a.R.T[2,1]": 0.0,
-  "toBack.frame_a.R.T[2,2]": 1.0,
-  "toBack.frame_a.R.T[2,3]": 0.0,
-  "toBack.frame_a.R.T[3,1]": 0.0,
-  "toBack.frame_a.R.T[3,2]": 0.0,
-  "toBack.frame_a.R.T[3,3]": 1.0,
-  "toBack.frame_a.R.w[1]": 0.0,
-  "toBack.frame_a.R.w[2]": 0.0,
-  "toBack.frame_a.R.w[3]": 0.0,
-  "toBack.frame_a.f[1]": 0.0,
-  "toBack.frame_a.f[2]": 0.0,
-  "toBack.frame_a.f[3]": 0.0,
-  "toBack.frame_a.r_0[1]": 0.0,
-  "toBack.frame_a.r_0[2]": 0.0,
-  "toBack.frame_a.r_0[3]": 0.0,
-  "toBack.frame_a.t[1]": 0.0,
-  "toBack.frame_a.t[2]": 0.0,
-  "toBack.frame_a.t[3]": 0.0,
-  "toBack.frame_b.R.T[1,1]": 1.0,
-  "toBack.frame_b.R.T[1,2]": 0.0,
-  "toBack.frame_b.R.T[1,3]": 0.0,
-  "toBack.frame_b.R.T[2,1]": 0.0,
-  "toBack.frame_b.R.T[2,2]": 1.0,
-  "toBack.frame_b.R.T[2,3]": 0.0,
-  "toBack.frame_b.R.T[3,1]": 0.0,
-  "toBack.frame_b.R.T[3,2]": 0.0,
-  "toBack.frame_b.R.T[3,3]": 1.0,
-  "toBack.frame_b.R.w[1]": 0.0,
-  "toBack.frame_b.R.w[2]": 0.0,
-  "toBack.frame_b.R.w[3]": 0.0,
-  "toBack.frame_b.f[1]": -0.0,
-  "toBack.frame_b.f[2]": -0.0,
-  "toBack.frame_b.f[3]": -0.0,
-  "toBack.frame_b.r_0[1]": -0.7,
-  "toBack.frame_b.r_0[2]": -0.07495,
-  "toBack.frame_b.r_0[3]": 0.3,
-  "toBack.frame_b.t[1]": -0.0,
-  "toBack.frame_b.t[2]": -0.0,
-  "toBack.frame_b.t[3]": -0.0,
-  "toBack.specularCoefficient": 0.7,
-  "toFront.color[1]": 155.0,
-  "toFront.color[2]": 155.0,
-  "toFront.color[3]": 155.0,
-  "toFront.frame_a.R.T[1,1]": 1.0,
-  "toFront.frame_a.R.T[1,2]": 0.0,
-  "toFront.frame_a.R.T[1,3]": 0.0,
-  "toFront.frame_a.R.T[2,1]": 0.0,
-  "toFront.frame_a.R.T[2,2]": 1.0,
-  "toFront.frame_a.R.T[2,3]": 0.0,
-  "toFront.frame_a.R.T[3,1]": 0.0,
-  "toFront.frame_a.R.T[3,2]": 0.0,
-  "toFront.frame_a.R.T[3,3]": 1.0,
-  "toFront.frame_a.R.w[1]": 0.0,
-  "toFront.frame_a.R.w[2]": 0.0,
-  "toFront.frame_a.R.w[3]": 0.0,
-  "toFront.frame_a.f[1]": 0.0,
-  "toFront.frame_a.f[2]": 0.0,
-  "toFront.frame_a.f[3]": 0.0,
-  "toFront.frame_a.r_0[1]": 0.0,
-  "toFront.frame_a.r_0[2]": 0.0,
-  "toFront.frame_a.r_0[3]": 0.0,
-  "toFront.frame_a.t[1]": 0.0,
-  "toFront.frame_a.t[2]": 0.0,
-  "toFront.frame_a.t[3]": 0.0,
-  "toFront.frame_b.R.T[1,1]": 1.0,
-  "toFront.frame_b.R.T[1,2]": 0.0,
-  "toFront.frame_b.R.T[1,3]": 0.0,
-  "toFront.frame_b.R.T[2,1]": 0.0,
-  "toFront.frame_b.R.T[2,2]": 1.0,
-  "toFront.frame_b.R.T[2,3]": 0.0,
-  "toFront.frame_b.R.T[3,1]": 0.0,
-  "toFront.frame_b.R.T[3,2]": 0.0,
-  "toFront.frame_b.R.T[3,3]": 1.0,
-  "toFront.frame_b.R.w[1]": 0.0,
-  "toFront.frame_b.R.w[2]": 0.0,
-  "toFront.frame_b.R.w[3]": 0.0,
-  "toFront.frame_b.f[1]": -0.0,
-  "toFront.frame_b.f[2]": -0.0,
-  "toFront.frame_b.f[3]": -0.0,
-  "toFront.frame_b.r_0[1]": -0.7,
-  "toFront.frame_b.r_0[2]": -0.12505,
-  "toFront.frame_b.r_0[3]": 0.3,
-  "toFront.frame_b.t[1]": -0.0,
-  "toFront.frame_b.t[2]": -0.0,
-  "toFront.frame_b.t[3]": -0.0,
-  "toFront.specularCoefficient": 0.7,
+  "toChannel.color[1]": 155.0,
+  "toChannel.color[2]": 155.0,
+  "toChannel.color[3]": 155.0,
+  "toChannel.frame_a.R.T[1,1]": 1.0,
+  "toChannel.frame_a.R.T[1,2]": 0.0,
+  "toChannel.frame_a.R.T[1,3]": 0.0,
+  "toChannel.frame_a.R.T[2,1]": 0.0,
+  "toChannel.frame_a.R.T[2,2]": 1.0,
+  "toChannel.frame_a.R.T[2,3]": 0.0,
+  "toChannel.frame_a.R.T[3,1]": 0.0,
+  "toChannel.frame_a.R.T[3,2]": 0.0,
+  "toChannel.frame_a.R.T[3,3]": 1.0,
+  "toChannel.frame_a.R.w[1]": 0.0,
+  "toChannel.frame_a.R.w[2]": 0.0,
+  "toChannel.frame_a.R.w[3]": 0.0,
+  "toChannel.frame_a.f[1]": 0.0,
+  "toChannel.frame_a.f[2]": 0.0,
+  "toChannel.frame_a.f[3]": 0.0,
+  "toChannel.frame_a.r_0[1]": 0.0,
+  "toChannel.frame_a.r_0[2]": 0.0,
+  "toChannel.frame_a.r_0[3]": 0.0,
+  "toChannel.frame_a.t[1]": 0.0,
+  "toChannel.frame_a.t[2]": 0.0,
+  "toChannel.frame_a.t[3]": 0.0,
+  "toChannel.frame_b.R.T[1,1]": 1.0,
+  "toChannel.frame_b.R.T[1,2]": 0.0,
+  "toChannel.frame_b.R.T[1,3]": 0.0,
+  "toChannel.frame_b.R.T[2,1]": 0.0,
+  "toChannel.frame_b.R.T[2,2]": 1.0,
+  "toChannel.frame_b.R.T[2,3]": 0.0,
+  "toChannel.frame_b.R.T[3,1]": 0.0,
+  "toChannel.frame_b.R.T[3,2]": 0.0,
+  "toChannel.frame_b.R.T[3,3]": 1.0,
+  "toChannel.frame_b.R.w[1]": 0.0,
+  "toChannel.frame_b.R.w[2]": 0.0,
+  "toChannel.frame_b.R.w[3]": 0.0,
+  "toChannel.frame_b.f[1]": -0.0,
+  "toChannel.frame_b.f[2]": -0.0,
+  "toChannel.frame_b.f[3]": -0.0,
+  "toChannel.frame_b.r_0[1]": -0.7,
+  "toChannel.frame_b.r_0[2]": -0.1,
+  "toChannel.frame_b.r_0[3]": 0.3,
+  "toChannel.frame_b.t[1]": -0.0,
+  "toChannel.frame_b.t[2]": -0.0,
+  "toChannel.frame_b.t[3]": -0.0,
+  "toChannel.specularCoefficient": 0.7,
   "toInfeed.color[1]": 155.0,
   "toInfeed.color[2]": 155.0,
   "toInfeed.color[3]": 155.0,
@@ -722,7 +655,7 @@
   "toPlate.frame_b.f[1]": -0.0,
   "toPlate.frame_b.f[2]": -0.0,
   "toPlate.frame_b.f[3]": -0.0,
-  "toPlate.frame_b.r_0[1]": -0.25,
+  "toPlate.frame_b.r_0[1]": 0.0,
   "toPlate.frame_b.r_0[2]": 0.0,
   "toPlate.frame_b.r_0[3]": 0.299,
   "toPlate.frame_b.t[1]": -0.0,
@@ -753,11 +686,11 @@
   "toRing.frame_a.t[1]": 0.0,
   "toRing.frame_a.t[2]": 0.0,
   "toRing.frame_a.t[3]": 0.0,
-  "toRing.frame_b.R.T[1,1]": -0.906308,
-  "toRing.frame_b.R.T[1,2]": -0.422618,
+  "toRing.frame_b.R.T[1,1]": 1.0,
+  "toRing.frame_b.R.T[1,2]": 0.0,
   "toRing.frame_b.R.T[1,3]": 0.0,
-  "toRing.frame_b.R.T[2,1]": 0.422618,
-  "toRing.frame_b.R.T[2,2]": -0.906308,
+  "toRing.frame_b.R.T[2,1]": 0.0,
+  "toRing.frame_b.R.T[2,2]": 1.0,
   "toRing.frame_b.R.T[2,3]": 0.0,
   "toRing.frame_b.R.T[3,1]": 0.0,
   "toRing.frame_b.R.T[3,2]": 0.0,
@@ -770,7 +703,7 @@
   "toRing.frame_b.f[3]": -0.0,
   "toRing.frame_b.r_0[1]": 0.0,
   "toRing.frame_b.r_0[2]": 0.0,
-  "toRing.frame_b.r_0[3]": 0.3,
+  "toRing.frame_b.r_0[3]": 0.299,
   "toRing.frame_b.t[1]": -0.0,
   "toRing.frame_b.t[2]": -0.0,
   "toRing.frame_b.t[3]": -0.0,
@@ -1586,7 +1519,7 @@
   "world.z_label.r_lines[3]": 0.525,
   "world.z_label.specularCoefficient": 0.0
  },
- "seconds": 3.5,
+ "seconds": 4.6,
  "t": [
   0.35,
   1.05,
@@ -1610,7 +1543,7 @@
   13.65
  ],
  "values": {
-  "back.frame_a.R.T[1,1]": [
+  "channel.frame_a.R.T[1,1]": [
    1.0,
    1.0,
    1.0,
@@ -1632,7 +1565,7 @@
    1.0,
    1.0
   ],
-  "back.frame_a.R.T[1,2]": [
+  "channel.frame_a.R.T[1,2]": [
    0.0,
    0.0,
    0.0,
@@ -1654,7 +1587,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[1,3]": [
+  "channel.frame_a.R.T[1,3]": [
    0.0,
    0.0,
    0.0,
@@ -1676,7 +1609,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[2,1]": [
+  "channel.frame_a.R.T[2,1]": [
    0.0,
    0.0,
    0.0,
@@ -1698,7 +1631,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[2,2]": [
+  "channel.frame_a.R.T[2,2]": [
    1.0,
    1.0,
    1.0,
@@ -1720,7 +1653,7 @@
    1.0,
    1.0
   ],
-  "back.frame_a.R.T[2,3]": [
+  "channel.frame_a.R.T[2,3]": [
    0.0,
    0.0,
    0.0,
@@ -1742,7 +1675,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[3,1]": [
+  "channel.frame_a.R.T[3,1]": [
    0.0,
    0.0,
    0.0,
@@ -1764,7 +1697,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[3,2]": [
+  "channel.frame_a.R.T[3,2]": [
    0.0,
    0.0,
    0.0,
@@ -1786,7 +1719,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.T[3,3]": [
+  "channel.frame_a.R.T[3,3]": [
    1.0,
    1.0,
    1.0,
@@ -1808,7 +1741,7 @@
    1.0,
    1.0
   ],
-  "back.frame_a.R.w[1]": [
+  "channel.frame_a.R.w[1]": [
    0.0,
    0.0,
    0.0,
@@ -1830,7 +1763,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.w[2]": [
+  "channel.frame_a.R.w[2]": [
    0.0,
    0.0,
    0.0,
@@ -1852,7 +1785,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.R.w[3]": [
+  "channel.frame_a.R.w[3]": [
    0.0,
    0.0,
    0.0,
@@ -1874,7 +1807,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.f[1]": [
+  "channel.frame_a.f[1]": [
    0.0,
    0.0,
    0.0,
@@ -1896,7 +1829,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.f[2]": [
+  "channel.frame_a.f[2]": [
    0.0,
    0.0,
    0.0,
@@ -1918,7 +1851,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.f[3]": [
+  "channel.frame_a.f[3]": [
    0.0,
    0.0,
    0.0,
@@ -1940,7 +1873,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.r_0[1]": [
+  "channel.frame_a.r_0[1]": [
    -0.7,
    -0.7,
    -0.7,
@@ -1962,29 +1895,29 @@
    -0.7,
    -0.7
   ],
-  "back.frame_a.r_0[2]": [
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495,
-   -0.07495
+  "channel.frame_a.r_0[2]": [
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1,
+   -0.1
   ],
-  "back.frame_a.r_0[3]": [
+  "channel.frame_a.r_0[3]": [
    0.3,
    0.3,
    0.3,
@@ -2006,7 +1939,7 @@
    0.3,
    0.3
   ],
-  "back.frame_a.t[1]": [
+  "channel.frame_a.t[1]": [
    0.0,
    0.0,
    0.0,
@@ -2028,7 +1961,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.t[2]": [
+  "channel.frame_a.t[2]": [
    0.0,
    0.0,
    0.0,
@@ -2050,7 +1983,7 @@
    0.0,
    0.0
   ],
-  "back.frame_a.t[3]": [
+  "channel.frame_a.t[3]": [
    0.0,
    0.0,
    0.0,
@@ -2072,7 +2005,7 @@
    0.0,
    0.0
   ],
-  "front.frame_a.R.T[1,1]": [
+  "infeed.Run": [
    1.0,
    1.0,
    1.0,
@@ -2094,73 +2027,29 @@
    1.0,
    1.0
   ],
-  "front.frame_a.R.T[1,2]": [
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0
+  "infeed.Travel": [
+   35.0,
+   105.0,
+   175.0,
+   245.0,
+   315.0,
+   385.0,
+   455.0,
+   525.0,
+   595.0,
+   665.0,
+   735.0,
+   805.0,
+   875.0,
+   945.0,
+   1015.0,
+   1085.0,
+   1155.0,
+   1225.0,
+   1295.0,
+   1365.0
   ],
-  "front.frame_a.R.T[1,3]": [
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0
-  ],
-  "front.frame_a.R.T[2,1]": [
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0,
-   0.0
-  ],
-  "front.frame_a.R.T[2,2]": [
+  "infeed.frame_a.R.T[1,1]": [
    1.0,
    1.0,
    1.0,
@@ -2182,7 +2071,7 @@
    1.0,
    1.0
   ],
-  "front.frame_a.R.T[2,3]": [
+  "infeed.frame_a.R.T[1,2]": [
    0.0,
    0.0,
    0.0,
@@ -2204,7 +2093,7 @@
    0.0,
    0.0
   ],
-  "front.frame_a.R.T[3,1]": [
+  "infeed.frame_a.R.T[1,3]": [
    0.0,
    0.0,
    0.0,
@@ -2226,7 +2115,7 @@
    0.0,
    0.0
   ],
-  "front.frame_a.R.T[3,2]": [
+  "infeed.frame_a.R.T[2,1]": [
    0.0,
    0.0,
    0.0,
@@ -2248,7 +2137,7 @@
    0.0,
    0.0
   ],
-  "front.frame_a.R.T[3,3]": [
+  "infeed.frame_a.R.T[2,2]": [
    1.0,
    1.0,
    1.0,
@@ -2269,6 +2158,50 @@
    1.0,
    1.0,
    1.0
+  ],
+  "infeed.frame_a.R.T[2,3]": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "infeed.frame_a.R.T[3,1]": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
   ]
  },
  "warnings": 0
