@@ -78,6 +78,18 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 
 [Download StarWheelTransfer.mo](StarWheelTransfer.mo){ download="StarWheelTransfer.mo" }
 
+## Bottles from a belt off the wheel's axis: a lead-in {#starwheelentry}
+
+![The StarWheelEntry diagram: the world and the parts each placed by its frame: the source, the belt, its two rails, the lead-in, the dead plate, the rotary table with the star wheel, the guide ring; above them the belt's run and the table's target, a pocket on every 3 s](../img/examples/StarWheelEntry.png)
+
+**The plant.** A star wheel's entry as the model factory's bottling station B1 has it: the belt does not run at the wheel's axis but past it, 100 mm off. Fab21 bottles (`Fabelica.Handling.Fab21Bottle`, 42.1 mm across) ride on it between two rails; the rail on the wheel's side ends before a LeadIn, whose tip stands 4 mm into their way from the other side. Each bottle slides along its flank and round its tip and is pushed 4 mm over towards the wheel; the belt brings it on to the pocket waiting there. A StarWheel of two 2 mm sheets with U pockets of 45 mm, their mouths rounded by 8 mm, on a small RotaryTable turns a pocket on, clockwise, every 3 s. The bottles slide over a dead plate, a Guide 500 mm square 1 mm below the belt's top; a curved Guide outside the wheel keeps them in their pockets.
+
+**Try it.** Run it with the 3D view open and watch a bottle round the lead-in's tip and into its pocket. Take the lead-in out of their way, `toLeadIn`'s y from -0.11705 to -0.13405: the bottle that waits is no longer pushed over, the turning tooth runs into it and the table stands (`table.Blocked`; the log says so). Then turn the wheel to 8.5 deg (`lift`'s angle): there the belt alone brings each bottle into its pocket, and no lead-in is needed. A wheel whose stations, a filler's and a capper's, fix its angle has no such choice: the lead-in puts the bottle where the turning tooth takes it.
+
+**What you should see.** In 14 s the source lets 10 go; the wheel turns four pockets, 120 deg, three bottles ride round in their pockets 150 mm from its axis and a fourth waits in the one at the entry; none falls, none goes deeper than 1 mm into a part (the run's statistics, `into_parts`).
+
+[Download StarWheelEntry.mo](StarWheelEntry.mo){ download="StarWheelEntry.mo" }
+
 ## A filling turntable: fill, inspect, tag, reject {#fillingturntable}
 
 ![The FillingTurntable diagram: the world and the parts each placed by its frame: the source, the infeed belt with its rails, the proximity sensor over the infeed pocket, the rotary table with its star wheel and guide, the filler, the camera and the RFID head at 330 deg, the outfeed belt with the second RFID head and the reject cylinder over it, the two bins; above them the filling valve, the indexing logic, the verdict written to the tag and the reject logic; on the right the outputs Good and Rejected.](../img/examples/FillingTurntable.png)

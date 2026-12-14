@@ -31,6 +31,8 @@ pub(super) enum FlowKind {
     Swivel,
     StarWheel,
     Guide,
+    /// a LeadIn: a nose at a belt's side the workpieces slide round
+    LeadIn,
     /// sensors: a diffuse one along its x (a ray); a camera's field and an RFID head's, as a barrier's beam
     Proximity,
     Camera,
@@ -255,7 +257,7 @@ pub struct WorkpieceClass {
 }
 
 /// The classes the material flow takes, and what each is.
-pub(super) const FLOW_CLASSES: [(&str, FlowKind); 17] = [
+pub(super) const FLOW_CLASSES: [(&str, FlowKind); 18] = [
     ("Fabelica.Handling.Conveyor", FlowKind::Conveyor),
     ("Fabelica.Handling.WorkpieceSource", FlowKind::Source),
     ("Fabelica.Handling.WorkpieceSink", FlowKind::Sink),
@@ -268,6 +270,7 @@ pub(super) const FLOW_CLASSES: [(&str, FlowKind); 17] = [
     ("Fabelica.Handling.Swivel", FlowKind::Swivel),
     ("Fabelica.Handling.StarWheel", FlowKind::StarWheel),
     ("Fabelica.Handling.Guide", FlowKind::Guide),
+    ("Fabelica.Handling.LeadIn", FlowKind::LeadIn),
     ("Fabelica.Handling.Proximity", FlowKind::Proximity),
     ("Fabelica.Handling.Camera", FlowKind::Camera),
     ("Fabelica.Handling.Rfid", FlowKind::Rfid),
@@ -292,7 +295,7 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
         FlowKind::RotaryTable => vec![("FlowBlocked", flow_signal(&part.inst, "blocked"))],
-        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper | FlowKind::Fixture => vec![],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::LeadIn | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
 }
 
@@ -805,6 +808,15 @@ impl FlowSide {
             _ => mm(&q.inst, "Size", 50.0),
         }).fold(f64::INFINITY, f64::min);
         let gap = if narrowest.is_finite() { narrowest / 3.0 } else { 0.0 };
+        // (a part drawn by its look, Resources/Handling/<name>.scad, with its values: its shapes to the physics
+        // without what is only seen (Physics = true), its gaps narrower than `gap` closed, as a Fixture's Detail)
+        let drawn = |name: &str, inst: &str| -> Result<Vec<(Pose, SharedShape)>, String> {
+            let file = format!("Resources/Handling/{name}.scad");
+            let text = super::FABELICA_RESOURCES.iter().find(|r| r.0 == file).map_or("", |r| r.1);
+            let defines: Vec<String> = shapes.iter().filter(|x| x.inst == inst).flat_map(|x| x.values.iter()).map(|(n, v)| format!("{n}={v}")).chain(["Physics=true".into()]).collect();
+            let (node, _) = super::scad::evaluate_source(std::path::Path::new(&file), text, &defines).map_err(|e| format!("{inst}: {e}"))?;
+            super::scad::deep(move || super::shape::pieces(&super::shape::closed(&node, gap), 0.001)).map(|x| x.0).map_err(|e| format!("{inst}: {e}"))
+        };
         for p in parts {
             let f = Frame::of(at, &p.inst)?;
             side.floor = side.floor.max(f.at.dot(down) + 1.0);
@@ -1010,14 +1022,12 @@ impl FlowSide {
                     side.mover(at, &inst, "arm.frame_a", vec![piece([-0.025, -0.025, 0.0], [reach + 0.02, 0.025, 0.02])], 0.5, false)?;
                 }
                 FlowKind::StarWheel => {
-                    // (its shapes as its look draws them (Resources/Handling/StarWheel.scad), with its values,
-                    // without what is only seen (Physics: its holes, its mark); its gaps narrower than a third
-                    // of the narrowest workpiece's width closed, as a Fixture's Detail)
-                    let text = super::FABELICA_RESOURCES.iter().find(|r| r.0 == "Resources/Handling/StarWheel.scad").map_or("", |r| r.1);
-                    let defines: Vec<String> = shapes.iter().filter(|x| x.inst == p.inst).flat_map(|x| x.values.iter()).map(|(n, v)| format!("{n}={v}")).chain(["Physics=true".into()]).collect();
-                    let (node, _) = super::scad::evaluate_source(std::path::Path::new("StarWheel.scad"), text, &defines).map_err(|e| format!("{inst}: {e}"))?;
-                    let (pieces, _) = super::scad::deep(move || super::shape::pieces(&super::shape::closed(&node, gap), 0.001)).map_err(|e| format!("{inst}: {e}"))?;
-                    side.mover(at, &inst, "frame_a", pieces, 0.3, false)?;
+                    // (its sheets and pockets as its look draws them; not its holes, its bore, its mark)
+                    side.mover(at, &inst, "frame_a", drawn("StarWheel", &inst)?, 0.3, false)?;
+                }
+                FlowKind::LeadIn => {
+                    // (its nose as its look draws it; smooth, as printed plastic: a workpiece slides round it)
+                    side.mover(at, &inst, "frame_a", drawn("LeadIn", &inst)?, 0.2, false)?;
                 }
                 FlowKind::Guide => {
                     // (straight: Length along x from frame_a, Thickness across its middle; curved: Angle

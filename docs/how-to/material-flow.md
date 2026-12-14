@@ -20,6 +20,7 @@ All in the library's **Fabelica › Handling**:
 | RotaryTable | its plate carries what stands on it, where the model turns it | InPosition, Angle |
 | StarWheel | one or more sheets with pockets round their rim, round or U-shaped (parallel flanks, rounded mouths), the rim beyond the pitch circle where `OuterDiameter` says, a hub, holes for its look: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round. The physics takes the same drawing as its look, without the holes | |
 | Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
+| LeadIn | a nose at a belt's side, standing a few millimetres into the workpieces' way: one slides along its flank and round its tip, pushed over towards the other side. Where a belt runs past a star wheel off its axis and the wheel stands where the stations want it, not where the belt alone brings a bottle home, it puts the waiting bottle where the turning tooth takes it in its pocket | |
 | Fixture | a shape of one's own, an STL file (`File`): its look and what the workpieces meet, as it is (a chute, a CAD star wheel with its pockets, a dead plate); fixed or on a moving frame; its `Friction` (0.1 for guides of smooth plastic) | |
 | Proximity | a diffuse sensor along its x up to Range: optical, ultrasonic and capacitive see anything solid, inductive metal workpieces only (`Principle`) | Present, Distance |
 | Camera | checks the workpiece in its field, a box over the place | Present, Kind, Content, Closed |
@@ -70,6 +71,7 @@ Where each frame goes:
 | Camera | its field's middle at its bottom, on the belt's or the plate's top | on the place it checks: `r = {0.13, -0.075, 0.3}` over a pocket |
 | Fixture | its file's origin and axes, the file in metres; `File` a name beside the diagram (`chute.stl`), `modelica://Package/Resources/x.stl`, a path or `file:///…` | where the file's origin is to be: `r = {1.3, -0.08, 0.29}` for SortingLine's chute |
 | Guide | straight: its start, the rail along its x; curved: its middle, the arc from its x on | a curved one round a wheel of Diameter 300: Radius = 183 (the rim, half a bottle of 60 mm, 3 mm), its frame on the wheel's axis at the plate's top |
+| LeadIn | its tip, pointing along its x | at the belt's side, upstream of the wheel's reach, turned so its x points across the belt, its tip the millimetres into the workpieces' way it is to push them (a FixedRotation, `angle = 90`); the rail on that side ending at its base, the one on the other side before it |
 
 Open the 3D view (the cube in the toolbar) before the first run: every part stands where its frame puts it, and a part out of place shows at once.
 A part of Fabelica.Handling or a Fixture with `Show3D = false` is not drawn there, all else the same: a source and a sink show nothing of the station, and a CAD look may show the belts, the axes and the grippers already.

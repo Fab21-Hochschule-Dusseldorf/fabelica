@@ -9574,6 +9574,31 @@ end Fab21Queue;"#;
     assert!(w.len() >= 8 && w.iter().all(|x| (x.1[2] - 0.3383).abs() < 0.002 && 1.0 - 2.0 * (x.2[1] * x.2[1] + x.2[2] * x.2[2]) > 0.99), "{w:?}");
 }
 
+/// A lead-in at an offset belt's entry into a star wheel (fabelica#36 step 5): Fab21 bottles on a belt 100 mm
+/// off the wheel's axis, the wheel standing 1.5 deg short of where the belt alone would bring a bottle into
+/// its pocket. The lead-in, 4 mm in their way, pushes each over: it waits where the turning tooth takes it in
+/// its pocket, the wheel goes round four times, carrying them in their pockets, none deeper than 1 mm into a
+/// part, the lead-in touched. Without it the turning tooth runs into the bottle waiting: the table stands.
+#[test]
+fn a_lead_in_at_an_offset_belt_brings_the_bottles_into_the_star_wheel() {
+    let entry = EXAMPLES.iter().find(|e| e.0 == "StarWheelEntry").unwrap().1;
+    let (id, _, log, stopped) = run_to_end_given(&load(entry), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let f = super::flow_stats(id).unwrap();
+    let deep = |part: &str| f.pointer(&format!("/into_parts/{part}/deepest_mm")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    assert!(stopped.is_none() && f["fell_off"] == 0 && !log.iter().any(|l| l.contains("held by") || l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
+    assert!(deep("leadIn") > 0.2 && ["leadIn", "wheel", "ring", "back", "front"].iter().all(|p| deep(p) < 1.0), "{f}");
+    assert!((*trace("table.Angle", id, None).unwrap().unwrap().1.last().unwrap() + 120.0).abs() < 0.5);
+    // (in their pockets at the end: the one at the entry, 217 deg, and three carried round to 187, 157, 127)
+    let w = super::workpieces(id, Some(14.0));
+    let home = |a: f32| w.iter().any(|x| { let (px, py) = (x.1[0], x.1[1]); ((px * px + py * py).sqrt() - 0.15).abs() < 0.003 && ((py.atan2(px).to_degrees() - a + 540.0).rem_euclid(360.0) - 180.0).abs() < 2.0 });
+    assert!([217.0, 187.0, 157.0, 127.0].iter().all(|a| home(*a)), "{w:?}");
+    // (the lead-in out of their way, 15 mm back: the turning tooth runs into the bottle waiting)
+    let without = entry.replace("toLeadIn(r = {-0.185, -0.11705, 0.3}", "toLeadIn(r = {-0.185, -0.13405, 0.3}");
+    assert!(without != entry);
+    let (_, _, log, _) = run_to_end_given(&load(&without), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(log.iter().any(|l| l.starts_with("material flow: table held by a workpiece")), "{log:?}");
+}
+
 /// Workpieces in parts (fabelica#36): a queue of bottles a belt presses against a stop goes no deeper into
 /// it than a contact gives (under 1 mm), the run's statistics saying how deep; a star wheel turning against
 /// a bottle a pocket holds in a corner of walls stops, its table Blocked, a part it carries a tenth of the

@@ -5529,6 +5529,13 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "A straight one's start; a curved one's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(line([(-70, -30), (-40, 10), (0, 30), (40, 30), (70, 20)], thick="2")), "Guide")),
+    block("LeadIn", "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass",
+          par("Real", "Length", "40", "mm", "Its base's length, across frame_a's x") + par("Real", "Reach", "25", "mm", "How far its tip stands out before its base")
+          + par("Real", "Back", "6", "mm", "The block behind its base") + par("Real", "TipRadius", "2", "mm", "Its tip's rounding")
+          + par("Real", "Bottom", "10", "mm", "Its underside above frame_a") + par("Real", "Top", "30", "mm", "Its top above frame_a")
+          + frame("frame_a", -60, "Its tip; x where it points, z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(poly([(-60, -35), (-30, -35), (40, 0), (-30, 35), (-60, 35)], fill="{48, 135, 227}")), "LeadIn")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):

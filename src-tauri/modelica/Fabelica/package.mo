@@ -7675,6 +7675,21 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-70, -30}, {-40, 10}, {0, 30}, {40, 30}, {70, 20}}, color = {63, 63, 70}, thickness = 2), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Guide.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Guide;
+
+    model LeadIn "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass"
+      parameter Real Length(unit = "mm") = 40 "Its base's length, across frame_a's x";
+      parameter Real Reach(unit = "mm") = 25 "How far its tip stands out before its base";
+      parameter Real Back(unit = "mm") = 6 "The block behind its base";
+      parameter Real TipRadius(unit = "mm") = 2 "Its tip's rounding";
+      parameter Real Bottom(unit = "mm") = 10 "Its underside above frame_a";
+      parameter Real Top(unit = "mm") = 30 "Its top above frame_a";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its tip; x where it points, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-60, -35}, {-30, -35}, {40, 0}, {-30, 35}, {-60, 35}}, lineColor = {63, 63, 70}, fillColor = {48, 135, 227}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LeadIn.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end LeadIn;
   end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
