@@ -2950,23 +2950,6 @@ fn open_manual(app: tauri::AppHandle, page: Option<String>) -> Result<(), String
     open.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
-/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--seed N] [--warmup T] [--replications R] [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
-/// expressions' values at those times (its end by default; --signals: its own variables; --set:
-/// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`; --param:
-/// a parameter's value, also a part's, `t1.A=0.3`); `--mo-lin FILE [--lib DIR].. [--in
-/// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
-/// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen|mpy [--cycle S]
-/// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
-/// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
-/// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
-/// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
-/// `--mo-check FILE [--lib DIR]..`: its check as JSON, as the window's (counts, problems with
-/// their lines). `--mo-test TESTS.json [--lib DIR]..`: a test file's cases, each a model run with inputs and
-/// parameters checked against the values it should have (fabelica#29), passed or not, with points.
-/// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
-/// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
-/// the weights found into the file.
 /// `--shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]..` (fabelica#35): an OpenSCAD
 /// file, its variables set as OpenSCAD's -D sets them, as an exact solid in STEP or meshed in STL,
 /// mm; what it echoed on stderr. 1 and the error on stderr where it cannot.
@@ -3003,6 +2986,23 @@ fn shape_cli(started_in: &std::path::Path) -> i32 {
     }
 }
 
+/// The command line's Modelica runs, headless (docs/reference/command-line.md): `--mo-run FILE
+/// [--lib DIR].. [--set NAME=EXPR].. [--param NAME=VALUE].. [--seed N] [--warmup T] [--replications R] [--at T,T..|--every DT|--samples N] [EXPR..|--signals] [--digest]` runs a diagram's experiment and prints its
+/// expressions' values at those times (its end by default; --signals: its own variables; --set:
+/// an input of the diagram's given by an expression of time, `Button=time > 1 and time < 1.1`; --param:
+/// a parameter's value, also a part's, `t1.A=0.3`); `--mo-lin FILE [--lib DIR].. [--in
+/// NAME].. [--out NAME].. [--trim] [--from-run] [--full]` linearizes it at its start (--from-run:
+/// where its run ended; --trim: the steady state from there); `--mo-export FILE --to c|st|plcopen|mpy [--cycle S]
+/// [--into DIR] [--lib DIR]..` writes its controllers and logic as C or Structured Text (a cycle of
+/// 0.1 s, into the file's folder by default). JSON out; 1 and the error on stderr, also where a run
+/// stopped before its end (its values so far in the JSON, with `error`). `--mo-text FILE [--lib DIR]..
+/// [--unforced]`: the Modelica text a run compiles for it and the model's name in it, for another tool.
+/// `--mo-check FILE [--lib DIR]..`: its check as JSON, as the window's (counts, problems with
+/// their lines). `--mo-test TESTS.json [--lib DIR]..`: a test file's cases, each a model run with inputs and
+/// parameters checked against the values it should have (fabelica#29), passed or not, with points.
+/// `--mo-learn FILE [--lib DIR].. [--write]`: trains its learned controller by the task its project's
+/// fabelica.json keeps for it (learn → its file name), each generation said on stderr; --write puts
+/// the weights found into the file.
 fn mo_cli(mode: &str, started_in: &std::path::Path) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| a != mode).collect();
     let (mut file, mut libs, mut rest, mut flags) = (None, vec![], vec![], vec![]);

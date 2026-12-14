@@ -143,7 +143,7 @@ pub(super) fn evaluate_source(path: &Path, text: &str, defines: &[String]) -> Re
 /// What a file makes: its 3D shapes in one tree (in its own units, OpenSCAD's mm), what it echoed.
 /// `defines`: values for its top-level variables, as OpenSCAD's `-D` gives them.
 pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) -> Result<(Node, Vec<String>), String> {
-    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0) };
+    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), held: Default::default() };
     let src = &files.files[&files.root];
     let top = Scope::new(None, None, None);
     for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0)] {
@@ -418,6 +418,27 @@ struct Eval<'a> {
     used: RefCell<HashMap<PathBuf, Rc<Scope<'a>>>>,
     notes: RefCell<Vec<String>>,
     depth: Cell<usize>,
+    /// the scopes function values were made in: a function value keeps its scope, and the scope may
+    /// keep it (`f = function(x) …;`), a cycle let go when the evaluation is
+    held: RefCell<Vec<std::rc::Weak<Scope<'a>>>>,
+}
+
+impl Drop for Eval<'_> {
+    /// The scopes reached from those function values keep and from the used files' their variables
+    /// and uses let go: the cycles through them broken, not leaked with each file evaluated.
+    fn drop(&mut self) {
+        let mut todo: Vec<Rc<Scope<'_>>> = self.held.take().iter().filter_map(std::rc::Weak::upgrade).collect();
+        todo.extend(self.used.take().into_values());
+        let mut seen = std::collections::HashSet::new();
+        while let Some(s) = todo.pop() {
+            if !seen.insert(Rc::as_ptr(&s)) {
+                continue;
+            }
+            s.vars.borrow_mut().clear();
+            todo.append(&mut s.uses.borrow_mut());
+            todo.extend(s.parent.iter().chain(&s.caller).cloned().chain(s.kids.as_ref().map(|k| k.scope.clone())));
+        }
+    }
 }
 
 /// Calls deeper than this: an error, not the stack overflowing.
@@ -802,8 +823,11 @@ impl<'a> Eval<'a> {
             "difference" | "intersection" | "hull" | "minkowski" => {
                 let parts = all()?;
                 if parts.iter().any(|g| matches!(g, Geom::D3(_))) {
-                    let nodes: Vec<Node> = parts.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
+                    let mut nodes: Vec<Node> = parts.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
                     Some(Geom::D3(match name.as_str() {
+                        // (one child, the others none (`if (holes) …` off): itself, as OpenSCAD has it,
+                        // not cut in slabs as a difference, a polyhedron in it no error)
+                        "difference" | "intersection" if nodes.len() == 1 => nodes.remove(0),
                         "difference" => Node::Difference(nodes),
                         "intersection" => Node::Intersection(nodes),
                         "hull" => Node::Hull(nodes),
@@ -854,7 +878,8 @@ impl<'a> Eval<'a> {
                 match kids()? {
                     Some(Geom::D2(region, outline)) => {
                         let n = Node::Extrude { region, h, outline };
-                        Some(Geom::D3(if a.get("center", 1).is_some_and(|v| v.truthy()) { Node::Transform(shape::translation([0.0, 0.0, -h / 2.0]), Box::new(n)) } else { n }))
+                        // (`center` by its name: OpenSCAD's second argument is `v`)
+                        Some(Geom::D3(if a.named("center").is_some_and(|v| v.truthy()) { Node::Transform(shape::translation([0.0, 0.0, -h / 2.0]), Box::new(n)) } else { n }))
                     }
                     Some(Geom::D3(_)) => return Err(err("linear_extrude: of 2D shapes only".into())),
                     None => None,
@@ -924,7 +949,7 @@ impl<'a> Eval<'a> {
                 None if n.starts_with('$') => Value::Undef,
                 None => match find_fn(scope, n) {
                     // (a function's name as a value: the function)
-                    Some(((fs, params, body), def)) => Value::Func(Rc::new(Lambda { src: fs, params, body, scope: def })),
+                    Some(((fs, params, body), def)) => self.lambda(fs, params, body, def),
                     None => {
                         self.notes.borrow_mut().push(s.at(e.span.start, format!("{n}: no such variable (undef)")));
                         Value::Undef
@@ -1044,7 +1069,7 @@ impl<'a> Eval<'a> {
                     None => Value::Undef,
                 }
             }
-            ExprKind::AnonymousFunction { params, body } => Value::Func(Rc::new(Lambda { src: s, params, body, scope: scope.clone() })),
+            ExprKind::AnonymousFunction { params, body } => self.lambda(s, params, body, scope.clone()),
             ExprKind::LcFor { .. } | ExprKind::LcForC { .. } | ExprKind::LcIf { .. } | ExprKind::LcLet { .. } | ExprKind::LcEach { .. } => {
                 let mut out = vec![];
                 self.element(s, e, scope, &mut out)?;
@@ -1103,6 +1128,12 @@ impl<'a> Eval<'a> {
         Ok(())
     }
 
+    /// A function value, its scope held to be let go with the evaluation (Eval's drop).
+    fn lambda(&self, src: &'a Src, params: &'a [Parameter], body: &'a Expr, scope: Rc<Scope<'a>>) -> Value<'a> {
+        self.held.borrow_mut().push(Rc::downgrade(&scope));
+        Value::Func(Rc::new(Lambda { src, params, body, scope }))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn call(&self, s: &'a Src, at: usize, fs: &'a Src, params: &'a [Parameter], body: &'a Expr, def: Rc<Scope<'a>>, a: &Args<'a>, caller: &Rc<Scope<'a>>) -> Result<Value<'a>, String> {
         self.deeper(s, at)?;
@@ -1117,7 +1148,6 @@ impl<'a> Eval<'a> {
     fn builtin(&self, n: &str, a: &Args<'a>, scope: &Rc<Scope<'a>>) -> Result<Option<Value<'a>>, String> {
         let x = |i: usize| a.pos.get(i).and_then(Value::num);
         let math = |f: fn(f64) -> f64| Ok(Some(x(0).map(|v| Value::Num(f(v))).unwrap_or(Value::Undef)));
-        let deg = |f: fn(f64) -> f64| Ok(Some(x(0).map(|v| Value::Num(f(v.to_radians()))).unwrap_or(Value::Undef)));
         let arc = |f: fn(f64) -> f64| Ok(Some(x(0).map(|v| Value::Num(f(v).to_degrees())).unwrap_or(Value::Undef)));
         match n {
             "abs" => math(f64::abs),
@@ -1137,9 +1167,10 @@ impl<'a> Eval<'a> {
                 (Some(b), Some(e)) => Value::Num(b.powf(e)),
                 _ => Value::Undef,
             })),
-            "sin" => deg(f64::sin),
-            "cos" => deg(f64::cos),
-            "tan" => deg(f64::tan),
+            "sin" => math(sin_deg),
+            // (`+ 0.0`: cos(90) 0, not -0; tan(90) inf)
+            "cos" => math(|v| sin_deg(v + 90.0) + 0.0),
+            "tan" => math(|v| sin_deg(v) / (sin_deg(v + 90.0) + 0.0)),
             "asin" => arc(f64::asin),
             "acos" => arc(f64::acos),
             "atan" => arc(f64::atan),
@@ -1148,7 +1179,8 @@ impl<'a> Eval<'a> {
                 _ => Value::Undef,
             })),
             "min" | "max" => {
-                let vals: Vec<f64> = if a.pos.len() == 1 { a.pos[0].items().unwrap_or_default().iter().filter_map(Value::num).collect() } else { a.pos.iter().filter_map(Value::num).collect() };
+                // (one list: its items; one number: itself, as OpenSCAD's)
+                let vals: Vec<f64> = if a.pos.len() == 1 { a.pos[0].items().map(|v| v.iter().filter_map(Value::num).collect()).unwrap_or_else(|| a.pos[0].num().into_iter().collect()) } else { a.pos.iter().filter_map(Value::num).collect() };
                 let f = if n == "min" { f64::min } else { f64::max };
                 Ok(Some(vals.into_iter().reduce(f).map(Value::Num).unwrap_or(Value::Undef)))
             }
@@ -1321,7 +1353,8 @@ fn binary<'a>(op: BinaryOp, l: &Value<'a>, r: &Value<'a>) -> Value<'a> {
     match op {
         B::Add | B::Subtract => match (l, r) {
             (Value::Num(a), Value::Num(b)) => Value::Num(if op == B::Add { a + b } else { a - b }),
-            (Value::List(a), Value::List(b)) if a.len() == b.len() => Value::list(a.iter().zip(b.iter()).map(|(x, y)| binary(op, x, y)).collect()),
+            // (lists of two lengths: the shorter's, as OpenSCAD adds them; `[x, y, z] + [5, 0]` 2D)
+            (Value::List(a), Value::List(b)) => Value::list(a.iter().zip(b.iter()).map(|(x, y)| binary(op, x, y)).collect()),
             _ => Value::Undef,
         },
         B::Multiply => match (l, r) {
@@ -1364,12 +1397,41 @@ fn binary<'a>(op: BinaryOp, l: &Value<'a>, r: &Value<'a>) -> Value<'a> {
     }
 }
 
+/// The sine of degrees as OpenSCAD's: exact at multiples of 30 where it is 0, ±1/2 or ±1 (`sin(180)`
+/// 0, not 1.2e-16; `cos(90)` 0), its angle folded into 0 to 90 first.
+fn sin_deg(x: f64) -> f64 {
+    if !x.is_finite() {
+        return f64::NAN;
+    }
+    let mut x = x.rem_euclid(360.0);
+    let neg = x >= 180.0;
+    if neg {
+        x -= 180.0;
+    }
+    if x > 90.0 {
+        x = 180.0 - x;
+    }
+    let s = if x == 30.0 {
+        0.5
+    } else if x == 45.0 {
+        std::f64::consts::FRAC_1_SQRT_2
+    } else if x == 60.0 {
+        3f64.sqrt() / 2.0
+    } else if x < 45.0 {
+        x.to_radians().sin()
+    } else {
+        (90.0 - x).to_radians().cos()
+    };
+    if neg { -s } else { s }
+}
+
 /// The number of a circle's corners, as OpenSCAD makes it: `$fn` where given (3 at least), else by
-/// `$fa` (the largest angle) and `$fs` (the largest side), 5 at least.
+/// `$fa` (the largest angle) and `$fs` (the largest side), 5 at least; `$fa` and `$fs` 0.01 at
+/// least, as OpenSCAD clamps them (0: corners without end).
 fn fragments(r: f64, scope: &Rc<Scope<'_>>) -> usize {
     let get = |n: &str, d: f64| scope.var(n).and_then(|v| v.num()).unwrap_or(d);
-    let (fn_, fa, fs) = (get("$fn", 0.0), get("$fa", 12.0), get("$fs", 2.0));
-    if r < 0.000_000_953_674_316_406_25 {
+    let (fn_, fa, fs) = (get("$fn", 0.0), get("$fa", 12.0).max(0.01), get("$fs", 2.0).max(0.01));
+    if r < 0.000_000_953_674_316_406_25 || !fn_.is_finite() {
         return 3;
     }
     if fn_ > 0.0 {
@@ -1428,17 +1490,30 @@ mod tests {
             outer();
             for (i = [0 : 1], j = ["a"]) echo(i, j);
             a = 1; b = a; a = 2; echo(b);
+            echo(sin(180), cos(90), tan(45), sin(30), max(5), min([7]), [1, 2, 3] + [1, 1]);
         "#);
         assert_eq!(e[0], "120, 9, [20, 40], [1, 2, 3], [3, 7], 32, 3, \"a1.5true\"");
         assert_eq!(e[1], "6, [4, 6], [-1, -2], 0.5, 45, 9, 15");
         assert_eq!(e[2], "0.333333, 1e+10, 4, [1, 2, 3], [2], true, true");
         assert_eq!(&e[3..7], ["7", "7", "0, \"a\"", "1, \"a\""], "a module's $fn reaches what it calls, its children too");
         assert_eq!(e[7], "2", "a variable set twice: its last value, at its first place");
+        assert_eq!(e[8], "0, 0, 1, 0.5, 5, 7, [2, 3]", "OpenSCAD's: exact at multiples of 90, max of one number, lists added to the shorter");
+    }
+
+    #[test]
+    fn odd_inputs_as_openscad_takes_them() {
+        let dir = std::env::temp_dir();
+        // ($fa and $fs of 0: clamped to 0.01, OpenSCAD's 6284 corners of a circle r 10, not without end)
+        let Node::Cylinder { n, .. } = eval(&dir, "$fa = 0; $fs = 0; cylinder(r = 10, h = 1);").unwrap().0 else { panic!() };
+        assert_eq!(n, 6284);
+        // (a difference of one child left: that child; linear_extrude's second argument no centre)
+        assert!(matches!(eval(&dir, "difference() { cube(1); if (false) sphere(1); }").unwrap().0, Node::Cube(_)));
+        assert!(matches!(eval(&dir, "linear_extrude(10, true) square(5);").unwrap().0, Node::Extrude { .. }));
     }
 
     #[test]
     fn include_and_use_beside_the_file_a_used_files_variables_its_own() {
-        let dir = std::env::temp_dir().join(format!("fabelica-scad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fabelica-scad-use-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("lib.scad"), "w = 4;\nfunction twice(x) = 2 * x * w / 4;\nmodule plate(h = 2) cube([w, w, h]);\nplate(99);\n").unwrap();
         std::fs::write(dir.join("vars.scad"), "k = 3;\n").unwrap();

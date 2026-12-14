@@ -10,6 +10,10 @@ use glam::DVec3;
 use opencascade::angle::Angle;
 use opencascade::primitives::{Edge, Face, JoinType, Shape, Wire};
 
+/// Lengths under this (mm) none: OpenCascade throws at a box, a cylinder, an edge shorter than its
+/// precision (1e-7), which aborts the app (`cube([10, 10, 0.1 + 0.2 - 0.3])`, float noise).
+const MIN: f64 = 1e-6;
+
 /// A node as a solid (mm, the file's frame); none of an empty one.
 pub(super) fn solid(node: &Node) -> Result<Option<Shape>, String> {
     rec(node, &IDENTITY)
@@ -47,14 +51,18 @@ fn rec(node: &Node, m: &M4) -> Result<Option<Shape>, String> {
 fn leaf_solid(node: &Node) -> Result<Option<Shape>, String> {
     let v = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
     Ok(match node {
-        Node::Cube(s) if s.iter().all(|x| *x > 0.0) => Some(Shape::box_from_corners(v(0.0, 0.0, 0.0), v(s[0], s[1], s[2]))),
-        Node::Cylinder { h, r1, r2, .. } if *h > 0.0 && r1.max(*r2) > 0.0 => Some(if (r1 - r2).abs() < 1e-12 {
-            Shape::cylinder(v(0.0, 0.0, 0.0), *r1, v(0.0, 0.0, 1.0), *h)
-        } else {
-            Shape::cone().bottom_radius(*r1).top_radius(*r2).height(*h).build()
-        }),
-        Node::Sphere { r, .. } if *r > 0.0 => Some(Shape::sphere(*r).build()),
-        Node::Extrude { outline, h, .. } if *h > 0.0 => outline_solid(outline, Sweep::Up(*h)),
+        Node::Cube(s) if s.iter().all(|x| *x > MIN) => Some(Shape::box_from_corners(v(0.0, 0.0, 0.0), v(s[0], s[1], s[2]))),
+        // (a radius under MIN a tip; a negative one none, OpenCascade throws there)
+        Node::Cylinder { h, r1, r2, .. } if *h > MIN && r1.min(*r2) >= 0.0 && r1.max(*r2) > MIN => {
+            let (r1, r2) = (if *r1 > MIN { *r1 } else { 0.0 }, if *r2 > MIN { *r2 } else { 0.0 });
+            Some(if (r1 - r2).abs() < 1e-12 {
+                Shape::cylinder(v(0.0, 0.0, 0.0), r1, v(0.0, 0.0, 1.0), *h)
+            } else {
+                Shape::cone().bottom_radius(r1).top_radius(r2).height(*h).build()
+            })
+        }
+        Node::Sphere { r, .. } if *r > MIN => Some(Shape::sphere(*r).build()),
+        Node::Extrude { outline, h, .. } if *h > MIN => outline_solid(outline, Sweep::Up(*h)),
         // (OpenSCAD's: its outline's x the radius, its y up, turned about z from x; by none: nothing,
         // OpenCascade throws there, which aborts the app)
         Node::Revolve { outline, angle, .. } if angle.abs() > 1e-9 => outline_solid(outline, Sweep::Turn((angle.abs() < 360.0).then_some(*angle))),
@@ -100,7 +108,7 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
     let all = |os: &[Outline]| os.iter().map(|x| outline_solid(x, how)).collect::<Vec<_>>();
     let polygons = |r: &Region| faces(r, |p| how.at(p)).iter().map(|f| how.sweep(f)).reduce(|a, b| a.union(&b).into());
     match o {
-        Outline::Circle(c, r) => Some(how.sweep(&Face::from_wire(&Wire::from_edges([&Edge::circle(how.at(*c), how.normal(), *r)])))),
+        Outline::Circle(c, r) => (*r > MIN).then(|| how.sweep(&Face::from_wire(&Wire::from_edges([&Edge::circle(how.at(*c), how.normal(), *r)])))),
         Outline::Polygons(r) => polygons(r),
         Outline::Union(os) => all(os).into_iter().flatten().reduce(|a, b| a.union(&b).into()),
         Outline::Difference(os) => {
@@ -122,6 +130,9 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
             if !matches!(&of[..], [s] if s.len() == 1) || !matches!(&own[..], [s] if s.len() == 1) {
                 return polygons(own);
             }
+            if d.abs() <= MIN {
+                return outline_solid(x, how);
+            }
             let slab = outline_solid(x, Sweep::Up(1.0))?;
             let top = slab.faces().find(|f| {
                 let c = f.center_of_mass();
@@ -140,7 +151,10 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
             // hull's polygon itself; else its polygons)
             let circles: Option<Vec<([f64; 2], f64)>> = os.iter().map(|x| if let Outline::Circle(c, r) = x { Some((*c, *r)) } else { None }).collect();
             match circles {
-                Some(cs) if !cs.is_empty() && cs.iter().all(|c| (c.1 - cs[0].1).abs() < 1e-12) => Some(how.sweep(&circles_hull(&cs.iter().map(|c| c.0).collect::<Vec<_>>(), cs[0].1, |p| how.at(p), how.normal()))),
+                Some(cs) if !cs.is_empty() && cs.iter().all(|c| (c.1 - cs[0].1).abs() < 1e-12) => match circles_hull(&cs.iter().map(|c| c.0).collect::<Vec<_>>(), cs[0].1, |p| how.at(p), how.normal()) {
+                    Some(f) => Some(how.sweep(&f)),
+                    None => polygons(own),
+                },
                 _ => polygons(own),
             }
         }
@@ -148,11 +162,22 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
 }
 
 /// The hull of circles of radius `r` about `centres` as a face: a circle, or its centres' hull grown
-/// by `r`, a tangent along each side, an arc at each corner.
-fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, normal: DVec3) -> Face {
-    let h = super::shape::hull_points(centres.to_vec());
+/// by `r`, a tangent along each side, an arc at each corner. None where a radius or an arc is under
+/// MIN (OpenCascade throws at an edge of no length, which aborts the app).
+fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, normal: DVec3) -> Option<Face> {
+    // (centres within MIN of each other one: float noise, `translate([0.1 + 0.2 - 0.3, 0])`)
+    let mut cs: Vec<[f64; 2]> = vec![];
+    for c in centres {
+        if cs.iter().all(|d| (d[0] - c[0]).hypot(d[1] - c[1]) > MIN) {
+            cs.push(*c);
+        }
+    }
+    if r <= MIN || cs.is_empty() {
+        return None;
+    }
+    let h = super::shape::hull_points(cs);
     if h.len() < 2 {
-        return Face::from_wire(&Wire::from_edges([&Edge::circle(at(h.first().copied().unwrap_or(centres[0])), normal, r)]));
+        return Some(Face::from_wire(&Wire::from_edges([&Edge::circle(at(h[0]), normal, r)])));
     }
     let n = h.len();
     // (each side's outward normal: right of a counter-clockwise side)
@@ -168,12 +193,16 @@ fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, no
         edges.push(Edge::segment(off(a, out[i]), off(b, out[i])));
         // (the arc at b from this side's to the next's, through its middle: two centres, half a turn)
         let (u, w) = (out[i], out[j]);
+        // (a corner all but straight: an arc of no length)
+        if r * (u[0] - w[0]).hypot(u[1] - w[1]) <= MIN {
+            return None;
+        }
         let mid = [u[0] + w[0], u[1] + w[1]];
         let l = mid[0].hypot(mid[1]);
         let m = if l > 1e-9 { [mid[0] / l, mid[1] / l] } else { let d = [b[0] - a[0], b[1] - a[1]]; let k = d[0].hypot(d[1]); [d[0] / k, d[1] / k] };
         edges.push(Edge::arc(off(b, u), off(b, m), off(b, w)));
     }
-    Face::from_wire(&Wire::from_edges(edges.iter()))
+    Some(Face::from_wire(&Wire::from_edges(edges.iter())))
 }
 
 /// The hull of cylinders along one axis (parallel, a slot's), of one radius and one length, by `m`
@@ -211,6 +240,9 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
     cs.iter().for_each(|c| flat(c, m, &mut parts));
     let Some(cyl) = parts.iter().map(|(c, m)| cylinder(c, m)).collect::<Option<Vec<_>>>() else { return Ok(None) };
     let Some(&(b0, axis, r)) = cyl.first() else { return Ok(None) };
+    if axis.length() <= MIN {
+        return Ok(None);
+    }
     let a = axis.normalize();
     let k = super::shape::SIMILAR;
     if !cyl.iter().all(|(b, x, q)| (*x - axis).length() < k * axis.length() && (q - r).abs() < k * r && (*b - b0).dot(a).abs() < k * (axis.length() + (*b - b0).length())) {
@@ -219,7 +251,7 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
     let u = a.any_orthonormal_vector();
     let v = a.cross(u);
     let centres: Vec<[f64; 2]> = cyl.iter().map(|(b, ..)| [(*b - b0).dot(u), (*b - b0).dot(v)]).collect();
-    let face = circles_hull(&centres, r, |p| DVec3::new(p[0], p[1], 0.0), DVec3::Z);
+    let Some(face) = circles_hull(&centres, r, |p| DVec3::new(p[0], p[1], 0.0), DVec3::Z) else { return Ok(None) };
     let s: Shape = face.extrude(DVec3::new(0.0, 0.0, axis.length())).into();
     let frame: M4 = [[u.x, v.x, a.x, b0.x], [u.y, v.y, a.y, b0.y], [u.z, v.z, a.z, b0.z], [0.0, 0.0, 0.0, 1.0]];
     Ok(Some((placed(s, &frame)?, frame)))
@@ -363,6 +395,15 @@ mod tests {
         // (a ring turned from a circle: a torus, exact)
         let v = volume(&of("rotate_extrude($fn = 6) translate([10, 0]) circle(2, $fn = 6);"));
         assert!((v - 2.0 * pi * 10.0 * pi * 4.0).abs() < 1e-3 * v, "{v}");
+    }
+
+    #[test]
+    fn lengths_of_float_noise_are_none_not_an_abort() {
+        // (a box of noise's height, a cone's tip of noise, circles of a hull on each other: none of
+        // them OpenCascade's to throw at, which aborts the app; the cone and a cylinder of r 3 left)
+        let v = volume(&of("cube([10, 10, 0.1 + 0.2 - 0.3]);\ntranslate([40, 0, 0]) cylinder(h = 5, r1 = 2, r2 = 1e-9);\nlinear_extrude(5) hull() { circle(3); translate([1e-12, 0]) circle(3); }\n"));
+        let pi = std::f64::consts::PI;
+        assert!((v - (pi * 4.0 * 5.0 / 3.0 + pi * 9.0 * 5.0)).abs() < 1e-3 * v, "{v}");
     }
 
     #[test]

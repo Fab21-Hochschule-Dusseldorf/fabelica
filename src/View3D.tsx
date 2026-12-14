@@ -171,8 +171,9 @@ function lookGeometry(look: Look, k = 1): THREE.BufferGeometry {
 }
 
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
-  // (the extension of its last part: `…/piston` has none)
-  const { libraries, path } = useS.getState(), last = uri.toLowerCase().replace(/[?#].*$/, "").split("/").pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
+  // (the extension of its last part: `…/piston` has none; a path of its own as it is, a `#` in a
+  // folder's name (`/Users/x/C#/plate.scad`) not a fragment, as the core's file_part has it)
+  const own = /^(\/|[a-z]:[\\/])/i.test(uri), { libraries, path } = useS.getState(), last = (own ? uri : uri.replace(/[?#].*$/, "")).toLowerCase().split(/[\\/]/).pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
   if (ext !== "stl" && ext !== "obj" && ext !== "dxf" && ext !== "scad") throw new Error(`${uri}: an STL, OBJ, DXF or OpenSCAD file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
   // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();
@@ -1031,8 +1032,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const seenNow = shown.filter((s) => s.mesh.visible), h = ray.intersectObjects(seenNow.map((s) => s.mesh), false)[0];
-      return h && seenNow.find((s) => s.mesh === h.object);
+      // (its faces seen through too, a mesh inside its own (seeThrough): a glass of them all picked)
+      const seenNow = shown.filter((s) => s.mesh.visible), h = ray.intersectObjects(seenNow.map((s) => s.mesh), true)[0];
+      return h && seenNow.find((s) => s.mesh === h.object || s.mesh === h.object.parent);
     };
     const choose = (s?: Shown) => {
       // (a part's class in a corner: itself tinted, nothing of the document's selected)

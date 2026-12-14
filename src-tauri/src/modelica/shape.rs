@@ -1244,7 +1244,6 @@ pub(super) fn mass(node: &Node) -> Result<(f64, [f64; 3], [[f64; 3]; 3]), String
 /// takes points some mm outside a piece of some cm, in m, for inside), a native shape by its own.
 #[cfg(test)]
 pub(super) fn holding(p: &[(Pose, SharedShape)], q: Vector) -> usize {
-    use rapier3d::parry::query::PointQuery;
     p.iter().filter(|(pose, s)| match s.as_convex_polyhedron() {
         Some(c) => {
             let local = pose.inverse_transform_point(q);
