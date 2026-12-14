@@ -237,19 +237,27 @@ pub(super) fn hull2(rs: &[Region]) -> Region {
     if h.len() < 3 { vec![] } else { vec![vec![h]] }
 }
 
+/// A Minkowski sum's corners' sums at most: more an error, not allocated (aborting the app), as a
+/// sphere's corners are bounded (scad.rs).
+pub(super) const SUMS: usize = 20_000_000;
+
 /// The Minkowski sum of convex shapes (each one contour, convex): the hull of their corners' sums;
-/// None where one is not.
-pub(super) fn minkowski2(rs: &[Region]) -> Option<Region> {
+/// an error where one is not, or where their sums are more than SUMS.
+pub(super) fn minkowski2(rs: &[Region]) -> Result<Region, String> {
+    let not = || "minkowski of 2D shapes not both convex: not yet (fabelica#35)".to_string();
     let mut acc: Vec<[f64; 2]> = vec![[0.0, 0.0]];
     for r in rs {
-        let [s] = &r[..] else { return None };
-        let [c] = &s[..] else { return None };
+        let [s] = &r[..] else { return Err(not()) };
+        let [c] = &s[..] else { return Err(not()) };
         if hull_points(c.clone()).len() != c.len() {
-            return None;
+            return Err(not());
+        }
+        if acc.len().saturating_mul(c.len()) > SUMS {
+            return Err(format!("minkowski: {} corners times {}, more than {SUMS} sums ($fn, $fa, $fs)", acc.len(), c.len()));
         }
         acc = hull_points(acc.iter().flat_map(|a| c.iter().map(move |b| [a[0] + b[0], a[1] + b[1]])).collect());
     }
-    (acc.len() >= 3).then(|| vec![vec![acc]])
+    if acc.len() >= 3 { Ok(vec![vec![acc]]) } else { Err(not()) }
 }
 
 /// How `offset` joins its sides at a corner.
@@ -366,6 +374,10 @@ fn tree(node: &Node, m: &M4, unit: f64, inside: bool) -> Result<Tree, String> {
                     return Err("minkowski of shapes not convex: not yet (fabelica#35)".into());
                 }
                 let corners = hull_corners(&pts);
+                // (their sums bounded: two fine spheres' not allocated, which would abort the app)
+                if acc.len().saturating_mul(corners.len()) > SUMS {
+                    return Err(format!("minkowski: {} corners times {}, more than {SUMS} sums ($fn, $fa, $fs)", acc.len(), corners.len()));
+                }
                 acc = hull_corners(&acc.iter().flat_map(|a| corners.iter().map(move |b| [a[0] + b[0] - origin[0], a[1] + b[1] - origin[1], a[2] + b[2] - origin[2]])).collect::<Vec<_>>());
             }
             Tree::Leaf(Leaf::Hull(acc))
@@ -716,9 +728,10 @@ fn direct(t: &Tree, out: &mut Vec<(Pose, SharedShape)>, made: &mut Made, to: &M4
                         return Ok(());
                     }
                 }
-                Leaf::Sphere { r, m, .. } => {
+                Leaf::Sphere { r, m, n } => {
                     let (c, len) = columns(m);
-                    if near(len[0], len[1]) && near(len[1], len[2]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]) && *r > 0.0 {
+                    // (one of fewer than ROUND corners a ring its polyhedron's hull, as OpenSCAD draws it, as a cylinder's)
+                    if *n >= ROUND && near(len[0], len[1]) && near(len[1], len[2]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]) && *r > 0.0 {
                         out.push((Pose::from_translation(v32(apply(m, [0.0; 3]))), SharedShape::ball((r * len[0]) as f32)));
                         made.native += 1;
                         return Ok(());

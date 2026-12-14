@@ -208,9 +208,10 @@ export function scadPart(scad: string, defines: string[], opts: { path?: string;
     const stl = /\.stl$/i.test(opts.path ?? "");
     // (a mass asked of shapes the core has none of (a polyhedron, an import): OpenSCAD's mesh, a union
     // in it once, not the core's look, whose overlapping shapes keep their faces; the core's where it cannot,
-    // and where the file includes or uses others, which OpenSCAD's worker is not given: not a look without them)
-    const others = /^\s*(include|use)\s*</m.test(scad);
-    p = opts.exact && !stl ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => (stl ? { error: String(e) } : wasm().then((r) => (r.look ? r : { error: String(e) })))).then((r) => (opts.mass && !stl && !others && r.look && !r.look.mass ? wasm().then((w) => (w.look ? w : r)) : r));
+    // and where the file includes, uses or imports others, which OpenSCAD's worker is not given: not a
+    // look without them (a part seen through too: the core's, its files there)
+    const others = /^\s*(include|use)\s*<|\bimport\s*\(/m.test(scad);
+    p = opts.exact && !stl && !others ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => (stl ? { error: String(e) } : wasm().then((r) => (r.look ? r : { error: String(e) })))).then((r) => (opts.mass && !stl && !others && r.look && !r.look.mass ? wasm().then((w) => (w.look ? w : r)) : r));
     looks.set(key, p);
     void p.then((r) => r.error && looks.delete(key));
   }

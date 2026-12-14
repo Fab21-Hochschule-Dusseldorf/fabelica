@@ -830,6 +830,10 @@ impl<'a> Eval<'a> {
                 if faces.iter().flatten().any(|i| *i >= points.len()) {
                     return Err(err("polyhedron: a face names a point it does not have".into()));
                 }
+                // (a point of 0/0 or 1/0: said here, as a polygon's, not NaN corners in the look and the physics)
+                if points.iter().flatten().any(|x| !x.is_finite()) {
+                    return Err(err("polyhedron: a point not a finite number (0/0, 1/0)".into()));
+                }
                 Some(Geom::D3(Node::Polyhedron { points, faces }))
             }
             "square" => {
@@ -969,7 +973,7 @@ impl<'a> Eval<'a> {
                             let r = shape::hull2(&regions);
                             (r.clone(), Outline::Hull(outlines, r))
                         }),
-                        _ => shape::minkowski2(&regions).map(|r| (r.clone(), Outline::Polygons(r))).ok_or_else(|| err("minkowski of 2D shapes not both convex: not yet (fabelica#35)".into())),
+                        _ => shape::minkowski2(&regions).map(|r| (r.clone(), Outline::Polygons(r))).map_err(err),
                     }).transpose()?.map(|(r, o)| Geom::D2(r, o))
                 }
             }
@@ -1054,6 +1058,9 @@ impl<'a> Eval<'a> {
                 let bytes = std::fs::read(&p).map_err(|e| err(format!("{f}: {e}")))?;
                 let tris = super::flow::stl_triangles(&bytes).map_err(|e| err(format!("{f}: {e}")))?;
                 let points: Vec<[f64; 3]> = tris.iter().flatten().map(|v| [v.x as f64, v.y as f64, v.z as f64]).collect();
+                if points.iter().flatten().any(|x| !x.is_finite()) {
+                    return Err(err(format!("{f}: a corner not a finite number (nan, inf)")));
+                }
                 Some(Geom::D3(Node::Polyhedron { faces: (0..tris.len()).map(|k| vec![3 * k, 3 * k + 1, 3 * k + 2]).collect(), points }))
             }
             "text" | "surface" | "projection" | "resize" | "roof" => return Err(err(format!("{name}(): not yet (fabelica#35)"))),
@@ -1413,9 +1420,14 @@ impl<'a> Eval<'a> {
     }
 }
 
-/// Whether a statement is a module's child (`children()`, `$children`): one that makes shapes.
+/// Whether a statement is a module's child (`children()`, `$children`): one that makes shapes; a `*`
+/// one none, as OpenSCAD's parser drops it (`m() { *cube(1); sphere(1); }`: children(0) the sphere).
 fn child(st: &Statement) -> bool {
-    matches!(st, Statement::ModuleInstantiation { .. } | Statement::IfElse { .. })
+    match st {
+        Statement::ModuleInstantiation { modifiers, .. } => !modifiers.disable,
+        Statement::IfElse { .. } => true,
+        _ => false,
+    }
 }
 
 /// A block's variables in the order they are set, as OpenSCAD sets them: one set twice in it its
@@ -1680,6 +1692,10 @@ mod tests {
             let e = eval(&dir, t).err().unwrap_or_default();
             assert!(e.contains(":1:") && e.contains("finite"), "{t}: {e}");
         }
+        // (a `*` child no child: the sphere children(0); two fine spheres' Minkowski sum said, not allocated)
+        assert!(matches!(eval(&dir, "module m() children(0); m() { *cube(1); sphere(1); }").unwrap().0, Node::Sphere { .. }));
+        let e = shape::pieces(&eval(&dir, "minkowski() { sphere(10, $fn = 200); sphere(5, $fn = 200); }").unwrap().0, 0.001).err().unwrap_or_default();
+        assert!(e.contains("sums"), "{e}");
         // (a difference of one child left: that child; linear_extrude's second argument no centre)
         assert!(matches!(eval(&dir, "difference() { cube(1); if (false) sphere(1); }").unwrap().0, Node::Cube(_)));
         assert!(matches!(eval(&dir, "linear_extrude(10, true) square(5);").unwrap().0, Node::Extrude { .. }));

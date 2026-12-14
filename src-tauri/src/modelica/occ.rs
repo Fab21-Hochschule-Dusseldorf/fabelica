@@ -166,8 +166,16 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
         Outline::Hull(os, own) => {
             // (circles of one radius: their hull exact, its sides tangent to them; polygons only: their
             // hull's polygon itself; else its polygons)
-            let circles: Option<Vec<([f64; 2], f64)>> = os.iter().map(|x| if let Outline::Circle(c, r) = x { Some((*c, *r)) } else { None }).collect();
-            match circles {
+            // (a `for`'s circles, its union, each one: `hull() for (x = …) translate([x, 0]) circle(r)`)
+            fn circles(o: &Outline, out: &mut Vec<([f64; 2], f64)>) -> bool {
+                match o {
+                    Outline::Circle(c, r) => (out.push((*c, *r)), true).1,
+                    Outline::Union(os) => os.iter().all(|x| circles(x, out)),
+                    _ => false,
+                }
+            }
+            let mut found = vec![];
+            match os.iter().all(|x| circles(x, &mut found)).then_some(found) {
                 Some(cs) if !cs.is_empty() && cs.iter().all(|c| (c.1 - cs[0].1).abs() < 1e-12) => match circles_hull(&cs.iter().map(|c| c.0).collect::<Vec<_>>(), cs[0].1, |p| how.at(p), how.normal()) {
                     Some(f) => Some(how.sweep(&f)),
                     None => polygons(own),
