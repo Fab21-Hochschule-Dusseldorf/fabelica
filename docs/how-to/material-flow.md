@@ -118,7 +118,7 @@ fabelica --mo-run SortingLine.mo --warmup 10 --replications 10
 
 A station's shares of the time add up to 1: `busy` (processing), `blocked` (what it let go is held up by those ahead), `starved` (nothing to process) and `down` (failed).
 
-`into_parts` says, for each part a workpiece went into, how deep it went (`deepest_mm`), when (`at`) and in how many steps deeper than 2 mm (`steps`). A contact gives a fraction of a millimetre; more is a workpiece pressed where it cannot be: a queue jammed in a corner, a part in its way. The log says the parts it went into deeper than 2 mm.
+`into_parts` says, for each part a workpiece went into, how deep it went (`deepest_mm`), when (`at`) and in how many steps deeper than 2 mm (`steps`). A contact gives a fraction of a millimetre; more is a workpiece pressed where it cannot be: a queue jammed in a corner, a part in its way. The log says the parts it went into deeper than 2 mm for more than a moment, three steps of 1/240 s: a single step's depth is a contact's give at an impact, or measured where two of a part's convex pieces meet.
 
 A RotaryTable stops where a workpiece holds its turn: when a part on its plate (a star wheel, a Fixture) is in a workpiece deeper than a tenth of the narrowest workpiece's width (6 mm for a bottle of 60), its `Blocked` is true and it stands, as its drive would at its torque limit, until the part is free again. A squeeze of a few millimetres, a workpiece only half in a pocket pushed into a guide ring, passes. The log says when. Without it, the wheel would turn through the workpiece.
 

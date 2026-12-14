@@ -6268,7 +6268,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Channel
 
-`Fabelica.Handling.Channel`: Channel for material flow: two rails of a profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) LeftLength long, the right one RightLength, both from frame_a (one ending sooner, where a wheel or a lead-in takes over); each ProfileWidth thick across, ProfileHeight high from Bottom up, a cap EndCap thick at each of its ends. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails and caps, not the profiles' grooves and the brackets every HolderSpacing, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass.
+`Fabelica.Handling.Channel`: Channel for material flow: rails of a slot profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) from LeftStart LeftLength long, the right one (-y) from RightStart RightLength (one ending sooner, where a wheel or a lead-in takes over); a rail on each side at each of ProfileBottoms above frame_a; each with a cap EndCap thick at its start and its end (CapStart, CapEnd), within its length, its edges rounded by EndCapRadius. The profile: ProfileWidth across, ProfileHeight high, its corners rounded by ProfileRadius; a slot on its outer face, SlotOpening wide between lips SlotLip thick, the hollow behind them SlotWidth high, its bottom SlotDepth in from the face rounded by SlotBottomRadius, its flanks at 45 deg, its corners by SlotRadii (the lips' outer and inner, the hollow's); a groove GrooveWidth wide and GrooveDepth deep along its top. Brackets on the rails' outer face at LeftHolders and RightHolders along it: a plate HolderThickness thick and HolderWidth wide, from the highest rail's top HolderLength down, slotted holes of HolderHole, HolderSlot long, at HolderSlots below its top; at its bottom a foot HolderFoot high reaching HolderReach in under the belt, a tongue TongueWidth by TongueHeight on it, a bore of HolderHole through them. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails, as boxes, and their caps, not the slots, the grooves and the brackets, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6284,13 +6284,38 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 |---|---|---|---|---|
 | `Length` | Real | `600` | mm | Its length, the rails' where they are not given |
 | `ChannelWidth` | Real | `64` | mm | Between the rails' inner faces: a workpiece's width and 2 to 4 mm |
-| `LeftLength` | Real | `Length` | mm | The left rail's length (+y), from frame_a |
-| `RightLength` | Real | `Length` | mm | The right rail's length (-y), from frame_a |
-| `ProfileWidth` | Real | `10` | mm | A rail's thickness across |
-| `ProfileHeight` | Real | `20` | mm | A rail's height |
-| `Bottom` | Real | `10` | mm | The rails' underside above frame_a, the belt's top |
-| `EndCap` | Real | `4` | mm | The cap at each rail's ends, within its length; 0: none |
-| `HolderSpacing` | Real | `300` | mm | A bracket every so far, for its look; 0: none |
+| `LeftStart` | Real | `0` | mm | Where the left rail (+y) starts, along x from frame_a |
+| `LeftLength` | Real | `Length` | mm | The left rail's length, its caps in it |
+| `RightStart` | Real | `0` | mm | Where the right rail (-y) starts |
+| `RightLength` | Real | `Length` | mm | The right rail's length |
+| `ProfileBottoms[:]` | Real | `{10}` |  | A rail on each side at each of these heights, its underside above frame_a (mm) |
+| `ProfileWidth` | Real | `8.5` | mm | The profile across |
+| `ProfileHeight` | Real | `16` | mm | The profile's height |
+| `ProfileRadius` | Real | `1` | mm | Its corners rounded so |
+| `SlotOpening` | Real | `5` | mm | Its slot's opening on its outer face; 0: none |
+| `SlotLip` | Real | `1.8` | mm | The lips' thickness |
+| `SlotWidth` | Real | `11.5` | mm | The hollow behind them, its height |
+| `SlotDepth` | Real | `6.35` | mm | Its bottom, in from the face |
+| `SlotBottomRadius` | Real | `3` | mm | Its bottom rounded so |
+| `SlotRadii[3]` | Real | `{0.8, 0.3, 0.832}` |  | The lips' outer and inner corners, the hollow's, rounded so (mm) |
+| `GrooveWidth` | Real | `6.2` | mm | A groove along its top; 0: none |
+| `GrooveDepth` | Real | `0.5` | mm | Its depth |
+| `EndCap` | Real | `4` | mm | A cap at each rail's ends, within its length; 0: none |
+| `EndCapRadius` | Real | `1.5` | mm | Its edges away from the rail rounded so |
+| `CapStart` | Boolean | `true` |  | Caps at the rails' starts |
+| `CapEnd` | Boolean | `true` |  | Caps at their ends |
+| `LeftHolders[:]` | Real | `zeros(0)` |  | Brackets on the left rails, where along x (mm) |
+| `RightHolders[:]` | Real | `zeros(0)` |  | Brackets on the right rails (mm) |
+| `HolderLength` | Real | `72` | mm | A bracket's plate, from the highest rail's top down |
+| `HolderThickness` | Real | `6` | mm | Its thickness |
+| `HolderWidth` | Real | `15` | mm | Its width, along the rails |
+| `HolderHole` | Real | `4.4` | mm | Its holes' diameter |
+| `HolderSlot` | Real | `5` | mm | Its slotted holes' length |
+| `HolderSlots[:]` | Real | `{5.7, 36}` |  | Its slotted holes, their middles below its top (mm) |
+| `HolderFoot` | Real | `20` | mm | Its foot's height, at its bottom |
+| `HolderReach` | Real | `16` | mm | How far it reaches in, under the belt |
+| `TongueWidth` | Real | `8` | mm | The tongue on its foot, its width |
+| `TongueHeight` | Real | `5` | mm | Its height |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-guidering"></a>

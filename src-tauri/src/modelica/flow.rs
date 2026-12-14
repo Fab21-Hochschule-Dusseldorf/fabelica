@@ -372,6 +372,8 @@ const H: f64 = 1.0 / 240.0;
 /// A workpiece in a part deeper than this (m), as the physics lets it under load (a queue the belts
 /// press on, a drive that turns on what it holds): said at the run's end, in its statistics (fabelica#36).
 const DEEP: f32 = 0.002;
+/// Steps a workpiece is to be deeper than DEEP in a part to be said (3: 12.5 ms)
+const LASTS: u64 = 3;
 /// A part a drive carries in a workpiece deeper than this share of the narrowest workpiece's width: the
 /// drive stands, as at its torque limit, until the part is free (under 1 mm) (fabelica#36); a squeeze of a
 /// few millimetres, a workpiece half in a pocket pushed into a guide, passes.
@@ -1961,8 +1963,10 @@ impl Side for FlowSide {
             said.push(format!("material flow: {} held by a workpiece {} time{} from {} s on, a part it carries {:.1} mm in it: it stood, as at its torque limit (its Blocked)", d.inst, d.times, if d.times == 1 { "" } else { "s" }, num((d.first.unwrap_or(0.0) * 10.0).round() / 10.0), d.deepest * 1000.0));
         }
         // (workpieces the physics let into parts: a queue pressing too hard, a drive turning on one held)
-        if self.deep.values().any(|x| x.0 > DEEP) {
-            let mut parts: Vec<_> = self.deep.iter().filter(|x| x.1 .0 > DEEP).collect();
+        // (said where a part was deeper than DEEP for LASTS steps or more: a moment's depth, one step's, is a
+        // contact's give at an impact or where it is measured across the seam of two of a part's convex pieces)
+        if self.deep.values().any(|x| x.2 >= LASTS) {
+            let mut parts: Vec<_> = self.deep.iter().filter(|x| x.1 .2 >= LASTS).collect();
             parts.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
             said.push(format!("material flow: workpieces into parts deeper than {} mm: {}", DEEP * 1000.0, parts.iter().map(|(k, x)| format!("{k} {:.1} mm at {} s ({} steps)", x.0 * 1000.0, num((x.1 * 10.0).round() / 10.0), x.2)).collect::<Vec<_>>().join(", ")));
         }

@@ -7701,16 +7701,41 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-60, -35}, {-30, -35}, {40, 0}, {-30, 35}, {-60, 35}}, lineColor = {63, 63, 70}, fillColor = {48, 135, 227}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/LeadIn.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end LeadIn;
 
-    model Channel "Channel for material flow: two rails of a profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) LeftLength long, the right one RightLength, both from frame_a (one ending sooner, where a wheel or a lead-in takes over); each ProfileWidth thick across, ProfileHeight high from Bottom up, a cap EndCap thick at each of its ends. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails and caps, not the profiles' grooves and the brackets every HolderSpacing, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass"
+    model Channel "Channel for material flow: rails of a slot profile along a belt, ChannelWidth apart between their inner faces, a workpiece's width and a little more: the workpieces ride between them. The left one (+y) from LeftStart LeftLength long, the right one (-y) from RightStart RightLength (one ending sooner, where a wheel or a lead-in takes over); a rail on each side at each of ProfileBottoms above frame_a; each with a cap EndCap thick at its start and its end (CapStart, CapEnd), within its length, its edges rounded by EndCapRadius. The profile: ProfileWidth across, ProfileHeight high, its corners rounded by ProfileRadius; a slot on its outer face, SlotOpening wide between lips SlotLip thick, the hollow behind them SlotWidth high, its bottom SlotDepth in from the face rounded by SlotBottomRadius, its flanks at 45 deg, its corners by SlotRadii (the lips' outer and inner, the hollow's); a groove GrooveWidth wide and GrooveDepth deep along its top. Brackets on the rails' outer face at LeftHolders and RightHolders along it: a plate HolderThickness thick and HolderWidth wide, from the highest rail's top HolderLength down, slotted holes of HolderHole, HolderSlot long, at HolderSlots below its top; at its bottom a foot HolderFoot high reaching HolderReach in under the belt, a tongue TongueWidth by TongueHeight on it, a bore of HolderHole through them. Its look and what the workpieces meet are one drawing (Resources/Handling/Channel.scad): the physics its rails, as boxes, and their caps, not the slots, the grooves and the brackets, which are only seen. frame_a at the channel's start, on its middle line, at the belt's top; x along it, z up. It has no mass"
       parameter Real Length(unit = "mm") = 600 "Its length, the rails' where they are not given";
       parameter Real ChannelWidth(unit = "mm") = 64 "Between the rails' inner faces: a workpiece's width and 2 to 4 mm";
-      parameter Real LeftLength(unit = "mm") = Length "The left rail's length (+y), from frame_a";
-      parameter Real RightLength(unit = "mm") = Length "The right rail's length (-y), from frame_a";
-      parameter Real ProfileWidth(unit = "mm") = 10 "A rail's thickness across";
-      parameter Real ProfileHeight(unit = "mm") = 20 "A rail's height";
-      parameter Real Bottom(unit = "mm") = 10 "The rails' underside above frame_a, the belt's top";
-      parameter Real EndCap(unit = "mm") = 4 "The cap at each rail's ends, within its length; 0: none";
-      parameter Real HolderSpacing(unit = "mm") = 300 "A bracket every so far, for its look; 0: none";
+      parameter Real LeftStart(unit = "mm") = 0 "Where the left rail (+y) starts, along x from frame_a";
+      parameter Real LeftLength(unit = "mm") = Length "The left rail's length, its caps in it";
+      parameter Real RightStart(unit = "mm") = 0 "Where the right rail (-y) starts";
+      parameter Real RightLength(unit = "mm") = Length "The right rail's length";
+      parameter Real ProfileBottoms[:] = {10} "A rail on each side at each of these heights, its underside above frame_a (mm)";
+      parameter Real ProfileWidth(unit = "mm") = 8.5 "The profile across";
+      parameter Real ProfileHeight(unit = "mm") = 16 "The profile's height";
+      parameter Real ProfileRadius(unit = "mm") = 1 "Its corners rounded so";
+      parameter Real SlotOpening(unit = "mm") = 5 "Its slot's opening on its outer face; 0: none";
+      parameter Real SlotLip(unit = "mm") = 1.8 "The lips' thickness";
+      parameter Real SlotWidth(unit = "mm") = 11.5 "The hollow behind them, its height";
+      parameter Real SlotDepth(unit = "mm") = 6.35 "Its bottom, in from the face";
+      parameter Real SlotBottomRadius(unit = "mm") = 3 "Its bottom rounded so";
+      parameter Real SlotRadii[3] = {0.8, 0.3, 0.832} "The lips' outer and inner corners, the hollow's, rounded so (mm)";
+      parameter Real GrooveWidth(unit = "mm") = 6.2 "A groove along its top; 0: none";
+      parameter Real GrooveDepth(unit = "mm") = 0.5 "Its depth";
+      parameter Real EndCap(unit = "mm") = 4 "A cap at each rail's ends, within its length; 0: none";
+      parameter Real EndCapRadius(unit = "mm") = 1.5 "Its edges away from the rail rounded so";
+      parameter Boolean CapStart = true "Caps at the rails' starts";
+      parameter Boolean CapEnd = true "Caps at their ends";
+      parameter Real LeftHolders[:] = zeros(0) "Brackets on the left rails, where along x (mm)";
+      parameter Real RightHolders[:] = zeros(0) "Brackets on the right rails (mm)";
+      parameter Real HolderLength(unit = "mm") = 72 "A bracket's plate, from the highest rail's top down";
+      parameter Real HolderThickness(unit = "mm") = 6 "Its thickness";
+      parameter Real HolderWidth(unit = "mm") = 15 "Its width, along the rails";
+      parameter Real HolderHole(unit = "mm") = 4.4 "Its holes' diameter";
+      parameter Real HolderSlot(unit = "mm") = 5 "Its slotted holes' length";
+      parameter Real HolderSlots[:] = {5.7, 36} "Its slotted holes, their middles below its top (mm)";
+      parameter Real HolderFoot(unit = "mm") = 20 "Its foot's height, at its bottom";
+      parameter Real HolderReach(unit = "mm") = 16 "How far it reaches in, under the belt";
+      parameter Real TongueWidth(unit = "mm") = 8 "The tongue on its foot, its width";
+      parameter Real TongueHeight(unit = "mm") = 5 "Its height";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its start, on its middle line, at the belt's top; x along it, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
