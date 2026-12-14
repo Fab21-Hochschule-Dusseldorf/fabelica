@@ -1,5 +1,5 @@
-// Fabelica.Handling.Conveyor (mm): its belt along x from frame_a, the belt's top at Height, frame_a on the floor
-Length = 1000; Width = 100; Height = 300; r = 20; t = 3;
+// Fabelica.Handling.Conveyor (mm): its belt, t thick, along x from frame_a, the belt's top at Height, frame_a on the floor
+Length = 1000; Width = 100; Height = 300; r = 20; t = 1;
 module profile2d() difference() { square([30, 50], center = true); translate([11, 0]) square([6, 6], center = true); }
 module side(y) translate([0, y, Height - t - r]) rotate([90, 0, 90]) linear_extrude(Length) profile2d();
 module leg(x, y) translate([x - 15, y - 15, 0]) cube([30, 30, Height - t - r - 25]);

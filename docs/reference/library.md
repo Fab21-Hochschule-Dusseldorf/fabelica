@@ -5632,7 +5632,7 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 | `Volume` | Real | `250` | ml | What it holds |
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Glass` |  | What it is made of: an inductive Proximity sensor does not see glass |
 | `Friction` | Real | `0.3` |  | Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips |
-| `EdgeRadius` | Real | `2` | mm | Its heel's rounding to the physics: it rides over the seam where a plate meets a belt level with it, as a real one does; a class without one: 1 mm, as a cube's |
+| `EdgeRadius` | Real | `4` | mm | Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-cap"></a>

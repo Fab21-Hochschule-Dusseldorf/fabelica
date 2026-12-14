@@ -5302,7 +5302,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "Mass", "0.15", "kg", "Its mass, empty") + par("Real", "Volume", "250", "ml", "What it holds")
           + par("WorkpieceMaterial", "Material", "WorkpieceMaterial.Glass", "", "What it is made of: an inductive Proximity sensor does not see glass")
           + par("Real", "Friction", "0.3", "", "Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips")
-          + par("Real", "EdgeRadius", "2", "mm", "Its heel's rounding to the physics: it rides over the seam where a plate meets a belt level with it, as a real one does; a class without one: 1 mm, as a cube's"),
+          + par("Real", "EdgeRadius", "4", "mm", "Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's"),
           "",
           look(block_ic(rect("{{-16, 40}, {16, -40}}"), rect("{{-16, 0}, {16, -40}}", fill="{37, 99, 235}"), rect("{{-6, 52}, {6, 40}}")), "Bottle", ['Part(name = "glass", frame = "", opacity = 0.35)', 'Part(name = "content", frame = "")'])),
     block("Cap", "Workpiece class for material flow, not placed: a screw cap, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps go (its Workpiece the name Fabelica.Handling.Cap), into a magazine. A Gripper carries one and sets it down on a bottle: let go on another workpiece's top, its middle over that one's axis, it joins it, the two ride as one and the lower one is closed (a Camera's Closed)",
