@@ -167,8 +167,10 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
             });
             let (Some(top), None) = (tops.next(), tops.next()) else { return polygons(own) };
             let grown = top.offset(*d, if *round { JoinType::Arc } else { JoinType::Intersection });
-            // (back into the sweep's plane: down by 1, turned into y = 0 for a turn)
-            let placed = Shape::from(grown).translated(DVec3::new(0.0, 0.0, -1.0));
+            // (back into the sweep's plane: down by its own height, turned into y = 0 for a turn; not by
+            // 1: a circle's grown face OpenCascade puts at 2, the top face's place taken twice)
+            let z = grown.center_of_mass().z;
+            let placed = Shape::from(grown).translated(DVec3::new(0.0, 0.0, -z));
             let placed = if matches!(how, Sweep::Turn(_)) { placed.rotated(DVec3::X, std::f64::consts::FRAC_PI_2) } else { placed };
             let face = placed.faces().next()?;
             Some(how.sweep(&face))
@@ -415,6 +417,19 @@ mod tests {
         let path = std::env::temp_dir().join("occ-test.scad");
         let (node, _) = super::super::scad::evaluate_source(&path, text, &[]).unwrap();
         solid(&node).unwrap().unwrap()
+    }
+
+    #[test]
+    fn an_offset_circle_stays_in_its_plane() {
+        // (a circle grown by 1: from z 0 to 5, r 6, not lifted by 1; turned about z, its ring's middle
+        // at r 10, not off the plane y = 0 and wider)
+        let s = of("linear_extrude(5) offset(delta = 1) circle(5, $fn = 32);");
+        let z = mesh(&s, 0.01).unwrap().iter().flatten().map(|p| p[2]).fold((f64::MAX, f64::MIN), |(l, h), z| (l.min(z), h.max(z)));
+        assert!(z.0.abs() < 1e-6 && (z.1 - 5.0).abs() < 1e-6, "{z:?}");
+        let v = volume(&s);
+        assert!((v - std::f64::consts::PI * 36.0 * 5.0).abs() < 1e-3 * v, "{v}");
+        let r = mesh(&of("rotate_extrude($fn = 32) translate([10, 0]) offset(r = 1, $fn = 32) circle(2, $fn = 32);"), 0.01).unwrap().iter().flatten().map(|p| p[0].hypot(p[1])).fold(0.0, f64::max);
+        assert!((r - 13.0).abs() < 0.01, "{r}");
     }
 
     #[test]

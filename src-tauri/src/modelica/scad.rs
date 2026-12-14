@@ -167,7 +167,10 @@ pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) ->
     // (a `!` one: it alone, as OpenSCAD draws it)
     let geoms = ev.root.take().unwrap_or(geoms);
     let mut notes = ev.notes.take();
-    match union(geoms, &mut notes) {
+    let all = union(geoms, &mut notes);
+    let mut said = false;
+    notes.retain(|n| n != LEFT_OUT || !std::mem::replace(&mut said, true));
+    match all {
         Some(Geom::D3(n)) => Ok((n, notes)),
         Some(Geom::D2(..)) => Err(format!("{}: only 2D shapes, no 3D one (a linear_extrude of them?)", src.path.display())),
         None => Ok((Node::Union(vec![]), notes)),
@@ -222,12 +225,17 @@ impl<'a> Value<'a> {
     fn items(&self) -> Option<Vec<Value<'a>>> {
         match self {
             Value::List(l) => Some(l.as_ref().clone()),
-            Value::Range(a, s, b) => {
-                let n = if *s == 0.0 || (b - a) / s < 0.0 { 0.0 } else { ((b - a) / s + 1e-9).floor() + 1.0 };
-                (n <= 1e6).then(|| (0..n as usize).map(|i| Value::Num(a + s * i as f64)).collect())
-            }
+            Value::Range(a, s, _) => self.range_len().map(|n| (0..n).map(|i| Value::Num(a + s * i as f64)).collect()),
             _ => None,
         }
+    }
+
+    /// A range's count of values, not made (none of more than a million, as [items]): its length and
+    /// one value by its index without a million allocated each time, which no step limit counts.
+    fn range_len(&self) -> Option<usize> {
+        let Value::Range(a, s, b) = self else { return None };
+        let n = if *s == 0.0 || (b - a) / s < 0.0 { 0.0 } else { ((b - a) / s + 1e-9).floor() + 1.0 };
+        (n <= 1e6).then_some(n as usize)
     }
 
     /// A list of numbers as f64s; None where it is not one.
@@ -390,12 +398,15 @@ fn one(mut os: Vec<Outline>, f: fn(Vec<Outline>) -> Outline) -> Outline {
     if os.len() == 1 { os.pop().unwrap() } else { f(os) }
 }
 
+/// What [union] says of 2D shapes beside 3D ones; said once a file (evaluate), not once a union of a loop.
+const LEFT_OUT: &str = "2D shapes beside 3D ones left out, as OpenSCAD leaves them";
+
 /// Shapes as one: 3D ones as their union (2D ones beside them left out, said), else the 2D ones'.
 fn union(gs: Vec<Geom>, notes: &mut Vec<String>) -> Option<Geom> {
     let (d3, d2): (Vec<_>, Vec<_>) = gs.into_iter().partition(|g| matches!(g, Geom::D3(_)));
     if !d3.is_empty() {
         if !d2.is_empty() {
-            notes.push("2D shapes beside 3D ones left out, as OpenSCAD leaves them".into());
+            notes.push(LEFT_OUT.into());
         }
         let mut nodes: Vec<Node> = d3.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
         return Some(Geom::D3(if nodes.len() == 1 { nodes.pop()? } else { Node::Union(nodes) }));
@@ -475,6 +486,12 @@ const STEPS: u64 = 500_000_000;
 /// a height of 0 or less, a negative radius: nothing, not the shape turned inside out).
 fn positive(x: f64) -> bool {
     x.is_finite() && x > 0.0
+}
+
+/// A point's index in a polyhedron's face or a polygon's path: one below 0 or not a number none it
+/// has (usize::MAX, said there), not point 0 as the cast would have it.
+fn index(i: f64) -> usize {
+    if i >= 0.0 { i as usize } else { usize::MAX }
 }
 
 /// A sphere's or a rotate_extrude's corners at most: more an error, not allocated (aborting the app).
@@ -826,7 +843,8 @@ impl<'a> Eval<'a> {
             }
             "polyhedron" => {
                 let points: Vec<[f64; 3]> = a.get("points", 0).and_then(|v| v.items()).unwrap_or_default().iter().map(|p| p.nums().filter(|p| p.len() == 3).map(|p| [p[0], p[1], p[2]])).collect::<Option<_>>().ok_or_else(|| err("polyhedron: points [[x, y, z], …]".into()))?;
-                let faces: Vec<Vec<usize>> = a.get("faces", 1).or(a.named("triangles")).and_then(|v| v.items()).unwrap_or_default().iter().map(|f| f.nums().map(|f| f.iter().map(|i| *i as usize).collect())).collect::<Option<_>>().ok_or_else(|| err("polyhedron: faces [[i, j, k, …], …]".into()))?;
+                // (an index below 0 or not a number one it does not have, said below, not point 0)
+                let faces: Vec<Vec<usize>> = a.get("faces", 1).or(a.named("triangles")).and_then(|v| v.items()).unwrap_or_default().iter().map(|f| f.nums().map(|f| f.iter().map(|i| index(*i)).collect())).collect::<Option<_>>().ok_or_else(|| err("polyhedron: faces [[i, j, k, …], …]".into()))?;
                 if faces.iter().flatten().any(|i| *i >= points.len()) {
                     return Err(err("polyhedron: a face names a point it does not have".into()));
                 }
@@ -864,7 +882,7 @@ impl<'a> Eval<'a> {
                     return Err(err("polygon: a point not a finite number (0/0, 1/0)".into()));
                 }
                 let paths: Vec<Vec<usize>> = match a.get("paths", 1) {
-                    Some(v) => v.items().unwrap_or_default().iter().map(|p| p.nums().map(|p| p.iter().map(|i| *i as usize).collect())).collect::<Option<_>>().ok_or_else(|| err("polygon: paths [[i, j, …], …]".into()))?,
+                    Some(v) => v.items().unwrap_or_default().iter().map(|p| p.nums().map(|p| p.iter().map(|i| index(*i)).collect())).collect::<Option<_>>().ok_or_else(|| err("polygon: paths [[i, j, …], …]".into()))?,
                     None => vec![(0..points.len()).collect()],
                 };
                 if paths.iter().flatten().any(|i| *i >= points.len()) {
@@ -1171,7 +1189,7 @@ impl<'a> Eval<'a> {
                 match (o, i.num()) {
                     (Value::List(l), Some(i)) if i >= 0.0 => l.get(i as usize).cloned().unwrap_or(Value::Undef),
                     (Value::Str(t), Some(i)) if i >= 0.0 => t.chars().nth(i as usize).map(|c| Value::Str(c.to_string().into())).unwrap_or(Value::Undef),
-                    (r @ Value::Range(..), Some(i)) if i >= 0.0 => r.items().and_then(|v| v.get(i as usize).cloned()).unwrap_or(Value::Undef),
+                    (r @ Value::Range(a, s, _), Some(i)) if i >= 0.0 => r.range_len().filter(|n| (i as usize) < *n).map_or(Value::Undef, |_| Value::Num(a + s * (i as usize) as f64)),
                     _ => Value::Undef,
                 }
             }
@@ -1359,7 +1377,7 @@ impl<'a> Eval<'a> {
             "len" => Ok(Some(match a.pos.first() {
                 Some(Value::List(l)) => Value::Num(l.len() as f64),
                 Some(Value::Str(t)) => Value::Num(t.chars().count() as f64),
-                Some(r @ Value::Range(..)) => r.items().map(|v| Value::Num(v.len() as f64)).unwrap_or(Value::Undef),
+                Some(r @ Value::Range(..)) => r.range_len().map_or(Value::Undef, |n| Value::Num(n as f64)),
                 _ => Value::Undef,
             })),
             "concat" => Ok(Some(Value::list(a.pos.iter().flat_map(|v| match v {
@@ -1720,6 +1738,20 @@ mod tests {
         assert_eq!((faces("difference() { linear_extrude(5) offset(delta = -3) square(5); cube(1); }"), faces("intersection() { cube(10); linear_extrude(5) offset(delta = -3) square(5); }")), (0, 0));
         assert!(eval(&dir, "sphere(1, $fn = 1e5);").unwrap_err().contains("corners"));
         assert!(matches!(eval(&dir, "color(\"#a€\") cube(1);").unwrap().0, Node::Cube(_)));
+    }
+
+    #[test]
+    fn a_range_indexed_a_negative_index_and_a_note_of_a_loop_as_openscad_has_them() {
+        let dir = std::env::temp_dir();
+        // (a range's value and length without its million values made each time)
+        assert_eq!(echoes("echo([0 : 999999][5], len([0 : 999999]), [0 : 2][3], [1 : 0.5 : 2][1]);\ncube(1);"), ["5, 1e+06, undef, 1.5"]);
+        // (a face's or a path's index below 0: said, not point 0)
+        for t in ["polyhedron([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 1, -1], [0, 2, 3]]);", "linear_extrude(1) polygon([[0, 0], [1, 0], [0, 1]], [[0, 1, -2]]);"] {
+            assert!(eval(&dir, t).unwrap_err().contains("does not have"), "{t}");
+        }
+        // (2D shapes beside 3D ones in a loop: said once, not once a turn)
+        let (_, notes) = eval(&dir, "for (i = [0 : 4]) translate([2 * i, 0, 0]) { cube(1); square(1); }").unwrap();
+        assert_eq!(notes.iter().filter(|n| n.as_str() == LEFT_OUT).count(), 1, "{notes:?}");
     }
 
     #[test]

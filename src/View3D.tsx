@@ -1108,7 +1108,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       const as = /\.stl$/i.test(out) ? "stl" : "step";
       // (done a note, not the red of what went wrong)
       setNote({ text: `${name}: writing ${as.toUpperCase()}…` });
-      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries, scad: scad.text ?? null }).then((n) => setNote({ text: `${name} written as ${as === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }), (e) => (setNote(null), say(`${name} not written as ${as.toUpperCase()}: ${String(e)}`)));
+      // (what its file warned of, its echoes not, as a look's and a Fixture's are said)
+      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries, scad: scad.text ?? null }).then((said) => ((n) => setNote({ text: `${name} written as ${as === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }))(said.split("\n").filter((l) => l && !l.includes("ECHO: ")).join("\n")), (e) => (setNote(null), say(`${name} not written as ${as.toUpperCase()}: ${String(e)}`)));
     };
     // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
     // model, its parts at their frames, the model's annotation naming it)
