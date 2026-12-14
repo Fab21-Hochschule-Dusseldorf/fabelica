@@ -51,7 +51,10 @@ pub(super) fn read_text(path: &Path, text: &str) -> Result<Files, String> {
     let wanted = wanted(&src.statements);
     files.insert(path.to_path_buf(), src);
     for w in wanted {
-        load(&resolve(path, &w)?, &mut files)?;
+        // (one not there: left out, said where it is named (Eval::missing), as OpenSCAD warns of it and goes on)
+        if let Ok(p) = resolve(path, &w) {
+            load(&p, &mut files)?;
+        }
     }
     Ok(Files { root: path.to_path_buf(), files })
 }
@@ -80,7 +83,9 @@ fn load(path: &Path, files: &mut HashMap<PathBuf, Src>) -> Result<(), String> {
     let wanted = wanted(&src.statements);
     files.insert(path.to_path_buf(), src);
     for w in wanted {
-        load(&resolve(path, &w)?, files)?;
+        if let Ok(p) = resolve(path, &w) {
+            load(&p, files)?;
+        }
     }
     Ok(())
 }
@@ -143,7 +148,7 @@ pub(super) fn evaluate_source(path: &Path, text: &str, defines: &[String]) -> Re
 /// What a file makes: its 3D shapes in one tree (in its own units, OpenSCAD's mm), what it echoed.
 /// `defines`: values for its top-level variables, as OpenSCAD's `-D` gives them.
 pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) -> Result<(Node, Vec<String>), String> {
-    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), held: Default::default() };
+    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), steps: Cell::new(0), held: Default::default() };
     let src = &files.files[&files.root];
     let top = Scope::new(None, None, None);
     for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0), ("PI", std::f64::consts::PI)] {
@@ -419,6 +424,8 @@ struct Eval<'a> {
     used: RefCell<HashMap<PathBuf, Rc<Scope<'a>>>>,
     notes: RefCell<Vec<String>>,
     depth: Cell<usize>,
+    /// blocks and expressions evaluated so far (STEPS at most)
+    steps: Cell<u64>,
     /// the scopes function values were made in: a function value keeps its scope, and the scope may
     /// keep it (`f = function(x) …;`), a cycle let go when the evaluation is
     held: RefCell<Vec<std::rc::Weak<Scope<'a>>>>,
@@ -445,6 +452,18 @@ impl Drop for Eval<'_> {
 /// Calls deeper than this: an error, not the stack overflowing.
 const DEPTH: usize = 3000;
 
+/// Blocks and expressions an evaluation goes through at most: more an error, not a look that never
+/// comes and a core busy till the app ends (a recursion that branches, loops in loops), as OpenSCAD's
+/// worker is given up after a minute (scad.ts).
+/// ponytail: a fixed count, some tens of seconds; a cancel from the view if files that big are wanted
+const STEPS: u64 = 500_000_000;
+
+/// A size OpenSCAD makes a shape of: a number above 0 (a cube of a side of 0 or less, a cylinder of
+/// a height of 0 or less, a negative radius: nothing, not the shape turned inside out).
+fn positive(x: f64) -> bool {
+    x.is_finite() && x > 0.0
+}
+
 /// A sphere's or a rotate_extrude's corners at most: more an error, not allocated (aborting the app).
 const CORNERS: usize = 2_000_000;
 
@@ -452,6 +471,7 @@ impl<'a> Eval<'a> {
     /// A block's statements (its includes' in their place): its modules, functions and the files it
     /// uses first, then its variables in order, then what it makes.
     fn block(&self, src: &'a Src, stmts: &'a [Statement], scope: &Rc<Scope<'a>>, defines: &HashMap<String, Value<'a>>) -> Result<Vec<Geom>, String> {
+        self.step(src, stmts.first().map_or(0, |st| st.span().start))?;
         let items = self.prepare(src, stmts, scope, defines)?;
         let mut out = vec![];
         for (s, st) in &items {
@@ -469,6 +489,7 @@ impl<'a> Eval<'a> {
             match st {
                 Statement::ModuleDefinition { name, params, body, .. } => _ = scope.mods.borrow_mut().insert(name.clone(), (*s, params.as_slice(), body.as_slice())),
                 Statement::FunctionDefinition { name, params, body, .. } => _ = scope.funcs.borrow_mut().insert(name.clone(), (*s, params.as_slice(), body)),
+                Statement::Use { path, span } if resolve(&s.path, path).is_err() => self.missing(s, span.start, path),
                 Statement::Use { path, span } => {
                     let used = self.used(s, path).map_err(|e| s.at(span.start, e))?;
                     scope.uses.borrow_mut().push(used);
@@ -496,13 +517,25 @@ impl<'a> Eval<'a> {
                 if depth > 50 {
                     return Err(src.at(span.start, "includes nested more than 50 deep (a file including itself?)"));
                 }
-                let f = resolve(&src.path, path).ok().and_then(|p| self.files.get(&p)).ok_or_else(|| src.at(span.start, format!("{path}: not read")))?;
-                self.flat(f, &f.statements, out, depth + 1)?;
+                match resolve(&src.path, path).ok().and_then(|p| self.files.get(&p)) {
+                    Some(f) => self.flat(f, &f.statements, out, depth + 1)?,
+                    None => self.missing(src, span.start, path),
+                }
             } else {
                 out.push((src, st));
             }
         }
         Ok(())
+    }
+
+    /// An `include` or `use` of a file not there: said once, left out, as OpenSCAD warns of it and
+    /// goes on (a part drawn without it, a Fixture's run not stopped).
+    fn missing(&self, src: &Src, at: usize, name: &str) {
+        let n = src.at(at, format!("{name}: no such file beside it, left out"));
+        let mut notes = self.notes.borrow_mut();
+        if !notes.contains(&n) {
+            notes.push(n);
+        }
     }
 
     /// A used file's scope: its modules and functions, its own variables for them.
@@ -524,6 +557,7 @@ impl<'a> Eval<'a> {
             match st {
                 Statement::ModuleDefinition { name, params, body, .. } => _ = scope.mods.borrow_mut().insert(name.clone(), (*s, params.as_slice(), body.as_slice())),
                 Statement::FunctionDefinition { name, params, body, .. } => _ = scope.funcs.borrow_mut().insert(name.clone(), (*s, params.as_slice(), body)),
+                Statement::Use { path, span } if resolve(&s.path, path).is_err() => self.missing(s, span.start, path),
                 Statement::Use { path, span } => {
                     let u = self.used(s, path).map_err(|e| s.at(span.start, e))?;
                     scope.uses.borrow_mut().push(u);
@@ -579,6 +613,16 @@ impl<'a> Eval<'a> {
                 call.vars.borrow_mut().insert(n.to_string(), v.clone());
             }
         }
+        Ok(())
+    }
+
+    /// One more step of the evaluation (STEPS at most).
+    fn step(&self, s: &Src, at: usize) -> Result<(), String> {
+        let n = self.steps.get() + 1;
+        if n > STEPS {
+            return Err(s.at(at, format!("more than {STEPS} steps evaluated (a recursion that branches, loops in loops?)")));
+        }
+        self.steps.set(n);
         Ok(())
     }
 
@@ -726,10 +770,16 @@ impl<'a> Eval<'a> {
                     None => [1.0; 3],
                 };
                 let n = Node::Cube(size);
+                if !size.iter().all(|x| positive(*x)) {
+                    return Ok(vec![]);
+                }
                 Some(Geom::D3(if a.get("center", 1).is_some_and(|v| v.truthy()) { Node::Transform(shape::translation([-size[0] / 2.0, -size[1] / 2.0, -size[2] / 2.0]), Box::new(n)) } else { n }))
             }
             "sphere" => {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", 0)).unwrap_or(1.0);
+                if !positive(r) {
+                    return Ok(vec![]);
+                }
                 // (its rings times their corners bounded, not only $fn: a sphere of $fn = 1e5 not
                 // allocated, which would abort the app)
                 let n = fr(r);
@@ -743,6 +793,9 @@ impl<'a> Eval<'a> {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", usize::MAX)).unwrap_or(1.0);
                 let r1 = a.num("d1", usize::MAX).map(|d| d / 2.0).or(a.num("r1", 1)).unwrap_or(r);
                 let r2 = a.num("d2", usize::MAX).map(|d| d / 2.0).or(a.num("r2", 2)).unwrap_or(r);
+                if !(positive(h) && r1.is_finite() && r2.is_finite() && r1 >= 0.0 && r2 >= 0.0 && (r1 > 0.0 || r2 > 0.0)) {
+                    return Ok(vec![]);
+                }
                 let n = Node::Cylinder { h, r1, r2, n: fr(r1.max(r2)) };
                 Some(Geom::D3(if a.get("center", 3).is_some_and(|v| v.truthy()) { Node::Transform(shape::translation([0.0, 0.0, -h / 2.0]), Box::new(n)) } else { n }))
             }
@@ -760,6 +813,9 @@ impl<'a> Eval<'a> {
                     Some(v) => v.nums().filter(|v| v.len() == 2).map(|v| [v[0], v[1]]).ok_or_else(|| err("square: size a number or [x, y]".into()))?,
                     None => [1.0; 2],
                 };
+                if !size.iter().all(|x| positive(*x)) {
+                    return Ok(vec![]);
+                }
                 let (x0, y0) = if a.get("center", 1).is_some_and(|v| v.truthy()) { (-size[0] / 2.0, -size[1] / 2.0) } else { (0.0, 0.0) };
                 let r: Region = vec![vec![vec![[x0, y0], [x0 + size[0], y0], [x0 + size[0], y0 + size[1]], [x0, y0 + size[1]]]]];
                 Some(Geom::D2(r.clone(), Outline::Polygons(r)))
@@ -767,10 +823,10 @@ impl<'a> Eval<'a> {
             "circle" => {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", 0)).unwrap_or(1.0);
                 let n = fr(r);
-                let poly: Region = if r > 0.0 { vec![vec![(0..n).map(|i| { let t = (360.0 * i as f64 / n as f64).to_radians(); [r * t.cos(), r * t.sin()] }).collect()]] } else { vec![] };
+                let poly: Region = if positive(r) { vec![vec![(0..n).map(|i| { let t = (360.0 * i as f64 / n as f64).to_radians(); [r * t.cos(), r * t.sin()] }).collect()]] } else { vec![] };
                 // (one of fewer than shape::ROUND corners its polygon: a triangle, a square, a hexagon,
                 // meant as such)
-                Some(Geom::D2(poly.clone(), if r > 0.0 && n >= shape::ROUND { Outline::Circle([0.0, 0.0], r) } else { Outline::Polygons(poly) }))
+                Some(Geom::D2(poly.clone(), if positive(r) && n >= shape::ROUND { Outline::Circle([0.0, 0.0], r) } else { Outline::Polygons(poly) }))
             }
             "polygon" => {
                 let points: Vec<[f64; 2]> = a.get("points", 0).and_then(|v| v.items()).unwrap_or_default().iter().map(|p| p.nums().filter(|p| p.len() >= 2).map(|p| [p[0], p[1]])).collect::<Option<_>>().ok_or_else(|| err("polygon: points [[x, y], …]".into()))?;
@@ -810,8 +866,9 @@ impl<'a> Eval<'a> {
                         None => shape::IDENTITY,
                     },
                     "mirror" => {
-                        let v = a.get("v", 0).and_then(|v| v.nums()).unwrap_or_default();
-                        shape::mirroring([v.first().copied().unwrap_or(0.0), v.get(1).copied().unwrap_or(0.0), v.get(2).copied().unwrap_or(0.0)])
+                        // (none given, or none of two or three numbers: across x, as OpenSCAD's)
+                        let v = a.get("v", 0).and_then(|v| v.nums()).filter(|v| v.len() == 2 || v.len() == 3).unwrap_or_else(|| vec![1.0, 0.0, 0.0]);
+                        shape::mirroring([v[0], v[1], v.get(2).copied().unwrap_or(0.0)])
                     }
                     _ => {
                         let rows = a.get("m", 0).and_then(|v| v.items()).unwrap_or_default();
@@ -885,7 +942,8 @@ impl<'a> Eval<'a> {
             "offset" => match kids()? {
                 Some(Geom::D2(r, o)) => {
                     let chamfer = a.get("chamfer", 2).is_some_and(|v| v.truthy());
-                    match (a.named("r").and_then(|v| v.num()).or_else(|| a.named("delta").is_none().then(|| a.pos.first().and_then(|v| v.num())).flatten()), a.named("delta").and_then(|v| v.num())) {
+                    // (OpenSCAD's order, `offset(r, delta, chamfer)`; r where both are given)
+                    match (a.num("r", 0), a.num("delta", 1)) {
                         (Some(radius), _) => {
                             let g = shape::offset2(&r, radius, shape::Join::Round(fr(radius.abs())));
                             Some(Geom::D2(g.clone(), Outline::Offset(Box::new(o), radius, true, r, g)))
@@ -912,6 +970,7 @@ impl<'a> Eval<'a> {
                     return Err(err("linear_extrude with a twist or a scale: not yet (fabelica#35)".into()));
                 }
                 match kids()? {
+                    Some(Geom::D2(..)) if !positive(h) => None,
                     Some(Geom::D2(region, outline)) => {
                         let n = Node::Extrude { region, h, outline };
                         // (`center` by its name: OpenSCAD's second argument is `v`)
@@ -924,6 +983,7 @@ impl<'a> Eval<'a> {
             "rotate_extrude" => {
                 let angle = a.num("angle", usize::MAX).unwrap_or(360.0).clamp(-360.0, 360.0);
                 match kids()? {
+                    Some(Geom::D2(..)) if !positive(angle.abs()) => None,
                     Some(Geom::D2(region, outline)) => {
                         let r = region.iter().flatten().flatten().map(|p| p[0].abs()).fold(0.0, f64::max);
                         if region.iter().flatten().flatten().any(|p| p[0] < -1e-9) && region.iter().flatten().flatten().any(|p| p[0] > 1e-9) {
@@ -950,6 +1010,10 @@ impl<'a> Eval<'a> {
                     return Err(err(format!("import({f:?}): only STL files yet (fabelica#35)")));
                 }
                 let p = s.path.parent().unwrap_or(Path::new(".")).join(&f);
+                // (64 MB at most, as a look's STL file (flow::scad_look))
+                if let Some(m) = std::fs::metadata(&p).ok().filter(|m| m.len() > 64 << 20) {
+                    return Err(err(format!("{f}: {} MB, more than the 64 MB a look may have", m.len() >> 20)));
+                }
                 let bytes = std::fs::read(&p).map_err(|e| err(format!("{f}: {e}")))?;
                 let tris = super::flow::stl_triangles(&bytes).map_err(|e| err(format!("{f}: {e}")))?;
                 let points: Vec<[f64; 3]> = tris.iter().flatten().map(|v| [v.x as f64, v.y as f64, v.z as f64]).collect();
@@ -981,6 +1045,7 @@ impl<'a> Eval<'a> {
     }
 
     fn expr(&self, s: &'a Src, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<Value<'a>, String> {
+        self.step(s, e.span.start)?;
         let err = |m: String| s.at(e.span.start, m);
         Ok(match &e.kind {
             ExprKind::Number(n) => Value::Num(*n),
@@ -1023,6 +1088,15 @@ impl<'a> Eval<'a> {
                 if self.expr(s, condition, scope)?.truthy() { self.expr(s, then_expr, scope)? } else { self.expr(s, else_expr, scope)? }
             }
             ExprKind::FunctionCall { callee, args } => {
+                // (`is_undef(x)` of a variable not set: true, not said as one, as OpenSCAD's)
+                if let (ExprKind::Identifier(n), [x]) = (&callee.kind, &args[..]) {
+                    if let (true, None, ExprKind::Identifier(v)) = (n == "is_undef", &x.name, &x.value.kind) {
+                        if find_fn(scope, n).is_none() && scope.var(n).is_none() {
+                            let set = scope.var(v).map_or_else(|| find_fn(scope, v).is_some(), |x| !matches!(x, Value::Undef));
+                            return Ok(Value::Bool(!set));
+                        }
+                    }
+                }
                 let a = self.args(s, args, scope)?;
                 if let ExprKind::Identifier(n) = &callee.kind {
                     if let Some(((fs, params, body), def)) = find_fn(scope, n) {
@@ -1647,5 +1721,32 @@ mod tests {
         // (the corner rounded: at 45 degrees out by r 2 less than the square's corner, 0.83 mm in)
         assert_eq!([inside(0.0094, 0.0094, 0.0), inside(0.0098, 0.0098, 0.0)], [true, false]);
         assert_eq!([inside(0.112, 0.0005, 0.001), inside(0.1, 0.0, 0.001), inside(0.1005, 0.012, 0.001), inside(0.112, 0.0005, 0.004)], [true, false, true, false]);
+    }
+
+    #[test]
+    fn as_openscad_draws_them_sizes_mirror_offset_includes_and_colours() {
+        let dir = std::env::temp_dir();
+        // (a cube of a negative side, a cylinder of a negative height, a sphere of r 0, an extrusion
+        // down: nothing, as OpenSCAD's, not turned inside out; the cube beside them)
+        let (n, _) = eval(&dir, "cube([10, -5, 3]); cylinder(h = -5, r = 2); sphere(0); linear_extrude(-5) square(3); translate([20, 0, 0]) cube(1);").unwrap();
+        assert!(matches!(&n, Node::Transform(_, c) if matches!(**c, Node::Cube(_))), "{n:?}");
+        // (mirror() of no vector: across x)
+        let Node::Transform(m, _) = eval(&dir, "mirror() cube(1);").unwrap().0 else { panic!() };
+        assert_eq!(m[0][0], -1.0);
+        // (offset's second argument its delta)
+        let Node::Extrude { region, .. } = eval(&dir, "linear_extrude(1) offset(undef, 2) square(5);").unwrap().0 else { panic!() };
+        assert!(region.iter().flatten().flatten().any(|p| p[0] < -1.9), "{region:?}");
+        // (an include and a use of files not there: said, left out, the rest drawn; is_undef of a
+        // variable not set not said)
+        let (n, e) = eval(&dir, "include <no-such-file.scad>\nuse <no-such-lib.scad>\nif (is_undef(q)) cube(1);").unwrap();
+        assert!(matches!(n, Node::Cube(_)) && e.len() == 2, "{n:?} {e:?}");
+        // (colours: the outer one's; a difference's faces each its part's, the hole's walls the cutter's)
+        let colours = |t: &str| shape::look(&eval(&dir, t).unwrap().0).unwrap().iter().filter_map(|f| f.1.map(|c| c.map(|x| x.round() as i32))).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(colours("color(\"red\") color(\"blue\") cube(1);"), [[1, 0, 0, 1]].into());
+        assert_eq!(colours("difference() { union() { color(\"red\") cube(10); color(\"lime\") translate([0, 0, 10]) cube(10); } color(\"blue\") translate([2, 2, -1]) cylinder(r = 1, h = 30, $fn = 8); }"), [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]].into());
+        // (one of a single colour its coplanar faces merged: fewer triangles than the same of two colours)
+        let count = |t: &str| shape::look(&eval(&dir, t).unwrap().0).unwrap().len();
+        let of = |c: &str| format!("difference() {{ union() {{ color(\"red\") cube(10); color(\"red\") translate([0, 0, 10]) cube(10); }} color(\"{c}\") translate([2, 2, -1]) cylinder(r = 1, h = 30, $fn = 8); }}");
+        assert!(count(&of("red")) < count(&of("blue")), "{} {}", count(&of("red")), count(&of("blue")));
     }
 }

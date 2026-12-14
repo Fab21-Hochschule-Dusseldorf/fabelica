@@ -91,7 +91,7 @@ pub(super) enum Node {
     Intersection(Vec<Node>),
     Hull(Vec<Node>),
     Minkowski(Vec<Node>),
-    /// its faces' colour (sRGB, 0 to 1), the innermost a face is in its own
+    /// its faces' colour (sRGB, 0 to 1); one inside another's the outer one's, as OpenSCAD draws it
     Color([f32; 4], Box<Node>),
 }
 
@@ -1029,10 +1029,11 @@ pub(super) fn look(node: &Node) -> Result<Vec<Face>, String> {
 
 fn look_at(node: &Node, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>) -> Result<(), String> {
     match node {
-        Node::Color(c, x) => look_at(x, m, Some(*c), out),
+        // (the outermost colour a face is in, as OpenSCAD's: `color("red") color("blue") cube(1)` red)
+        Node::Color(c, x) => look_at(x, m, color.or(Some(*c)), out),
         Node::Transform(t, x) => look_at(x, &mul(m, t), color, out),
         Node::Union(cs) => cs.iter().try_for_each(|c| look_at(c, m, color, out)),
-        // (a difference, an intersection: as OpenSCAD renders it, in its first part's colour)
+        // (a difference, an intersection: as OpenSCAD renders it, each face in its part's colour)
         Node::Difference(cs) | Node::Intersection(cs) if cs.len() > 1 => {
             let mut each: Vec<Vec<Face>> = Vec::with_capacity(cs.len());
             for c in cs {
@@ -1041,9 +1042,8 @@ fn look_at(node: &Node, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>) ->
                 each.push(f);
             }
             let op = if matches!(node, Node::Difference(_)) { OpType::Subtract } else { OpType::Intersect };
-            if let Some(tris) = joined(&each, op) {
-                let c = each[0].first().and_then(|x| x.1).or(color);
-                out.extend(tris.into_iter().map(|t| (t, c)));
+            if let Some(faces) = joined(&each, op) {
+                out.extend(faces);
                 return Ok(());
             }
             convex_look(node, m, color, out)
@@ -1071,10 +1071,17 @@ fn convex_look(node: &Node, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>
 }
 
 /// Solids' faces (each a closed surface, its corners met where they meet) joined by `op` (the first
-/// less, or met with, the others): the result's triangles; none where one does not close.
-fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<[[f64; 3]; 3]>> {
-    let solid = |f: &[Face]| -> Option<Manifold> {
-        let mut g = MeshGL64 { num_prop: 3, ..Default::default() };
+/// less, or met with, the others): the result's triangles, each in the colour of the face it lies on
+/// (a hole's walls the cutting part's, a union's parts each their own, as OpenSCAD renders them: its
+/// face ID that face's index among all the solids' faces, which Manifold keeps); none where one does
+/// not close.
+fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<Face>> {
+    let colours: Vec<Option<[f32; 4]>> = each.iter().flatten().map(|f| f.1).collect();
+    // (all of one colour, as most are: no face IDs, Manifold's coplanar faces merged, fewer triangles)
+    let one = colours.first().copied().filter(|c| colours.iter().all(|x| x == c));
+    let solid = |f: &[Face], first: usize| -> Option<Manifold> {
+        let face_id = if one.is_some() { vec![] } else { (first..first + f.len()).map(|i| i as u64).collect() };
+        let mut g = MeshGL64 { num_prop: 3, face_id, ..Default::default() };
         let mut at: std::collections::HashMap<[u64; 3], u64> = std::collections::HashMap::new();
         for (t, _) in f {
             for p in t {
@@ -1095,7 +1102,13 @@ fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<[[f64; 3]; 3]>> {
     if each.first().is_none_or(Vec::is_empty) || (matches!(op, OpType::Intersect) && each.iter().any(Vec::is_empty)) {
         return Some(vec![]);
     }
-    let solids: Vec<Manifold> = each.iter().filter(|f| !f.is_empty()).map(|f| solid(f)).collect::<Option<_>>()?;
+    let (mut solids, mut first) = (vec![], 0);
+    for f in each {
+        if !f.is_empty() {
+            solids.push(solid(f, first)?);
+        }
+        first += f.len();
+    }
     if solids.is_empty() {
         return None;
     }
@@ -1106,7 +1119,7 @@ fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<[[f64; 3]; 3]>> {
     let g = r.get_mesh_gl64(-1);
     let n = g.num_prop as usize;
     let v = |i: u64| [g.vert_properties[n * i as usize], g.vert_properties[n * i as usize + 1], g.vert_properties[n * i as usize + 2]];
-    Some(g.tri_verts.chunks(3).map(|t| [v(t[0]), v(t[1]), v(t[2])]).collect())
+    Some(g.tri_verts.chunks(3).enumerate().map(|(k, t)| ([v(t[0]), v(t[1]), v(t[2])], one.unwrap_or_else(|| g.face_id.get(k).and_then(|i| colours.get(*i as usize)).copied().flatten()))).collect())
 }
 
 /// A leaf's triangles by `m`, all turned where they wind inward (a polyhedron's faces are clockwise

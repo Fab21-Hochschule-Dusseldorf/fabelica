@@ -1091,8 +1091,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (a part's OpenSCAD file as STEP (exact faces) or STL, where the user picks, beside the model; mm)
     const exportShape = async (name: string, scad: { file: string; text?: string; defines: string[] }, ext: "step" | "stl") => {
       const { libraries, path } = useS.getState(), dir = dirOf(path);
-      const out = await save({ defaultPath: `${dir ? `${dir}/` : ""}${name}.${ext}`, filters: [ext === "step" ? { name: "STEP (exact solid)", extensions: ["step", "stp"] } : { name: "STL", extensions: ["stl"] }] });
-      if (!out) return;
+      const picked = await save({ defaultPath: `${dir ? `${dir}/` : ""}${name}.${ext}`, filters: [ext === "step" ? { name: "STEP (exact solid)", extensions: ["step", "stp"] } : { name: "STL", extensions: ["stl"] }] });
+      if (!picked) return;
+      // (a name typed without its extension, which a Linux dialog does not add: given it, the core
+      // writes by the extension)
+      const out = /\.(step|stp|stl)$/i.test(picked) ? picked : `${picked}.${ext}`;
       // (done a note, not the red of what went wrong)
       setNote({ text: `${name}: writing ${ext.toUpperCase()}…` });
       await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries, scad: scad.text ?? null }).then((n) => setNote({ text: `${name} written as ${ext === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }), (e) => (setNote(null), say(`${name} not written as ${ext.toUpperCase()}: ${String(e)}`)));
