@@ -15,6 +15,8 @@ use i_overlay::float::simplify::SimplifyShape;
 use i_overlay::float::single::SingleFloatOverlay;
 use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+use manifold_rust::manifold::Manifold;
+use manifold_rust::types::{Error as ManifoldError, MeshGL64, OpType};
 use rapier3d::prelude::{Pose, Rotation, SharedShape, Vector};
 
 /// A transform: a 4 x 4 matrix, rows, of OpenSCAD's `multmatrix`.
@@ -90,7 +92,7 @@ pub(super) enum Node {
     Hull(Vec<Node>),
     Minkowski(Vec<Node>),
     /// its faces' colour (sRGB, 0 to 1), the innermost a face is in its own
-    Color([f32; 3], Box<Node>),
+    Color([f32; 4], Box<Node>),
 }
 
 pub(super) fn translation(v: [f64; 3]) -> M4 {
@@ -998,8 +1000,8 @@ fn cut(t: &Tree, k: usize, c: f64, leaves: &[(&Leaf, &Vec<Convex>)], next: &mut 
 
 // ---- 3D: the look ----
 
-/// A triangle (mm, the file's frame), its colour where a `color()` gave one (sRGB, 0 to 1).
-pub(super) type Face = ([[f64; 3]; 3], Option<[f32; 3]>);
+/// A triangle (mm, the file's frame), its colour where a `color()` gave one (sRGB and alpha, 0 to 1).
+pub(super) type Face = ([[f64; 3]; 3], Option<[f32; 4]>);
 
 /// A shape's look: its faces as triangles, outward, counter-clockwise, as OpenSCAD draws them (a
 /// circle of its `$fn` corners, a sphere of its rings); a difference, an intersection, a hull, a
@@ -1010,32 +1012,87 @@ pub(super) fn look(node: &Node) -> Result<Vec<Face>, String> {
     Ok(out)
 }
 
-fn look_at(node: &Node, m: &M4, color: Option<[f32; 3]>, out: &mut Vec<Face>) -> Result<(), String> {
+fn look_at(node: &Node, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>) -> Result<(), String> {
     match node {
         Node::Color(c, x) => look_at(x, m, Some(*c), out),
         Node::Transform(t, x) => look_at(x, &mul(m, t), color, out),
         Node::Union(cs) => cs.iter().try_for_each(|c| look_at(c, m, color, out)),
+        // (a difference, an intersection: as OpenSCAD renders it, in its first part's colour)
+        Node::Difference(cs) | Node::Intersection(cs) if cs.len() > 1 => {
+            let mut each: Vec<Vec<Face>> = Vec::with_capacity(cs.len());
+            for c in cs {
+                let mut f = vec![];
+                look_at(c, m, color, &mut f)?;
+                each.push(f);
+            }
+            let op = if matches!(node, Node::Difference(_)) { OpType::Subtract } else { OpType::Intersect };
+            if let Some(tris) = joined(&each, op) {
+                let c = each[0].first().and_then(|x| x.1).or(color);
+                out.extend(tris.into_iter().map(|t| (t, c)));
+                return Ok(());
+            }
+            convex_look(node, m, color, out)
+        }
         Node::Cube(s) => Ok(put(cube_tris(*s), m, color, out)),
         Node::Cylinder { h, r1, r2, n } => Ok(put(cylinder_tris(*h, *r1, *r2, *n), m, color, out)),
         Node::Sphere { r, n } => Ok(put(sphere_tris(*r, *n), m, color, out)),
         Node::Polyhedron { points, faces } => Ok(put(faces.iter().flat_map(|f| (1..f.len().saturating_sub(1)).map(move |i| [points[f[0]], points[f[i]], points[f[i + 1]]])).collect(), m, color, out)),
         Node::Extrude { region, h, .. } => Ok(put(extrude_tris(region, *h), m, color, out)),
         Node::Revolve { region, angle, n, .. } => Ok(put(revolve_tris(region, *angle, *n), m, color, out)),
-        Node::Difference(_) | Node::Intersection(_) | Node::Hull(_) | Node::Minkowski(_) => {
-            // (in m there, as the physics' tolerances are)
-            let t = tree(node, &mul(&scaling([0.001; 3]), m), 0.001, false)?;
-            for p in convex_sets(&t, 0.0)? {
-                let mm: Vec<[f64; 3]> = p.iter().map(|q| q.map(|x| x * 1000.0)).collect();
-                out.extend(hull_tris(&mm).into_iter().map(|t| (t, color)));
-            }
-            Ok(())
-        }
+        Node::Difference(_) | Node::Intersection(_) | Node::Hull(_) | Node::Minkowski(_) => convex_look(node, m, color, out),
     }
+}
+
+/// A difference, an intersection, a hull, a Minkowski sum drawn in its convex pieces as the physics
+/// cuts them, their outlines exact (where `joined` could not make it).
+fn convex_look(node: &Node, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>) -> Result<(), String> {
+    // (in m there, as the physics' tolerances are)
+    let t = tree(node, &mul(&scaling([0.001; 3]), m), 0.001, false)?;
+    for p in convex_sets(&t, 0.0)? {
+        let mm: Vec<[f64; 3]> = p.iter().map(|q| q.map(|x| x * 1000.0)).collect();
+        out.extend(hull_tris(&mm).into_iter().map(|t| (t, color)));
+    }
+    Ok(())
+}
+
+/// Solids' faces (each a closed surface, its corners met where they meet) joined by `op` (the first
+/// less, or met with, the others): the result's triangles; none where one does not close.
+fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<[[f64; 3]; 3]>> {
+    let solid = |f: &[Face]| -> Option<Manifold> {
+        let mut g = MeshGL64 { num_prop: 3, ..Default::default() };
+        let mut at: std::collections::HashMap<[u64; 3], u64> = std::collections::HashMap::new();
+        for (t, _) in f {
+            for p in t {
+                let k = p.map(|x| (x + 0.0).to_bits());
+                let n = at.len() as u64;
+                let i = *at.entry(k).or_insert_with(|| {
+                    g.vert_properties.extend(p);
+                    n
+                });
+                g.tri_verts.push(i);
+            }
+        }
+        let s = Manifold::from_mesh_gl64(&g);
+        let s = if s.status() == ManifoldError::NoError { s } else { Manifold::from_mesh_gl64_robust(&g) };
+        (s.status() == ManifoldError::NoError).then_some(s)
+    };
+    let solids: Vec<Manifold> = each.iter().filter(|f| !f.is_empty()).map(|f| solid(f)).collect::<Option<_>>()?;
+    if solids.is_empty() {
+        return None;
+    }
+    let r = Manifold::batch_boolean(&solids, op);
+    if r.status() != ManifoldError::NoError {
+        return None;
+    }
+    let g = r.get_mesh_gl64(-1);
+    let n = g.num_prop as usize;
+    let v = |i: u64| [g.vert_properties[n * i as usize], g.vert_properties[n * i as usize + 1], g.vert_properties[n * i as usize + 2]];
+    Some(g.tri_verts.chunks(3).map(|t| [v(t[0]), v(t[1]), v(t[2])]).collect())
 }
 
 /// A leaf's triangles by `m`, all turned where they wind inward (a polyhedron's faces are clockwise
 /// in OpenSCAD, a mirror turns them).
-fn put(tris: Vec<[[f64; 3]; 3]>, m: &M4, color: Option<[f32; 3]>, out: &mut Vec<Face>) {
+fn put(tris: Vec<[[f64; 3]; 3]>, m: &M4, color: Option<[f32; 4]>, out: &mut Vec<Face>) {
     let t: Vec<[[f64; 3]; 3]> = tris.iter().map(|t| t.map(|p| apply(m, p))).collect();
     let v: f64 = t.iter().map(|t| dot(t[0], cross(t[1], t[2]))).sum();
     out.extend(t.into_iter().map(|t| (if v < 0.0 { [t[0], t[2], t[1]] } else { t }, color)));
@@ -1289,14 +1346,14 @@ mod tests {
         // (a rod 500 mm long through a ball, as the pendulum's: OpenSCAD's union 51442.8 mm3, its centre 188.513 mm up; the
         // rod's slabs across it half a millimetre thin and half a metre long, none lost)
         let rod = Node::Transform(rotation_xyz([-90.0, 0.0, 0.0]), Box::new(Node::Cylinder { h: 500.0, r1: 5.0, r2: 5.0, n: 24 }));
-        let both = Node::Union(vec![rod, Node::Color([0.5, 0.25, 0.0], Box::new(Node::Sphere { r: 15.0, n: 24 }))]);
+        let both = Node::Union(vec![rod, Node::Color([0.5, 0.25, 0.0, 1.0], Box::new(Node::Sphere { r: 15.0, n: 24 }))]);
         let (v, cm, _) = mass(&both).unwrap();
         assert!((v * 1e9 - 51442.8).abs() < 0.5 && cm[0].abs() < 1e-9 && (cm[1] * 1e3 - 188.513).abs() < 0.01, "{v} {cm:?}");
         // (its look: the rod's 24 corners round, 4 x 24 - 4 triangles; the ball's 12 rings of 24, its colour its own)
         let faces = look(&both).unwrap();
         let (rod_faces, ball_faces): (Vec<&Face>, Vec<&Face>) = faces.iter().partition(|f| f.1.is_none());
         assert_eq!((rod_faces.len(), ball_faces.len()), (4 * 24 - 4, 2 * 11 * 24 + 2 * 22));
-        assert!(ball_faces.iter().all(|f| f.1 == Some([0.5, 0.25, 0.0])));
+        assert!(ball_faces.iter().all(|f| f.1 == Some([0.5, 0.25, 0.0, 1.0])));
         // (outward: the volume of its faces each's)
         let vol: f64 = rod_faces.iter().map(|(t, _)| dot(t[0], cross(t[1], t[2]))).sum::<f64>() / 6.0;
         assert!((vol - 24.0 / 2.0 * 25.0 * (std::f64::consts::TAU / 24.0).sin() * 500.0).abs() < 1e-6, "{vol}");

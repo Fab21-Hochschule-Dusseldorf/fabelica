@@ -93,7 +93,7 @@ type Off = { off?: string; error?: string; warn?: string };
 /** A part's look: its triangles' corners (mm, nine numbers each), their colours (sRGB, 0 to 1; null:
  *  none of its own), its mass properties where asked (massOf's: of its shapes, a union's overlaps
  *  counted once). Shared: copied before it is changed. */
-export type Look = { pos: Float32Array; col: Float32Array | null; mass?: { volume: number; cm: number[]; J: number[][] } };
+export type Look = { pos: Float32Array; col: Float32Array | null; alpha?: Float32Array; mass?: { volume: number; cm: number[]; J: number[][] } };
 type Made = { look?: Look; error?: string; warn?: string };
 let worker: Worker | undefined, next = 0, watchdog: ReturnType<typeof setTimeout> | undefined;
 const waiting = new Map<number, { key: string; scad: string; defines: string[]; done: (r: Off) => void }>();
@@ -173,14 +173,16 @@ function scadOff(scad: string, defines: string[]): Promise<Off> {
   return p;
 }
 
-/** The core's look (`mo_scad_look`'s bytes): u32 triangles, u8 flags (1 colours, 2 mass), three
- *  bytes; f32 x 9 each triangle's corners; f32 x 9 their colours (-1: none of its own); f64 x 13
- *  volume, centre, inertia; what it echoed and warned of (its echoes not said, as OpenSCAD's are not). */
+/** The core's look (`mo_scad_look`'s bytes): u32 triangles, u8 flags (1 colours, 2 mass, 4 alphas),
+ *  three bytes; f32 x 9 each triangle's corners; f32 x 9 their colours (-1: none of its own); f32 each
+ *  triangle's alpha; f64 x 13 volume, centre, inertia; what it echoed and warned of (its echoes not
+ *  said, as OpenSCAD's are not). */
 export function lookOf(buf: ArrayBuffer): Made {
   const d = new DataView(buf), n = d.getUint32(0, true), flags = d.getUint8(4);
   let at = 8;
   const pos = new Float32Array(buf.slice(at, (at += 36 * n)));
   const col = flags & 1 ? new Float32Array(buf.slice(at, (at += 36 * n))).map((x) => (x < 0 ? 0.7 : x)) : null;
+  const alpha = flags & 4 ? new Float32Array(buf.slice(at, (at += 4 * n))) : undefined;
   let mass: Look["mass"];
   if (flags & 2) {
     const x = Array.from({ length: 13 }, (_, i) => d.getFloat64(at + 8 * i, true));
@@ -188,7 +190,7 @@ export function lookOf(buf: ArrayBuffer): Made {
     mass = { volume: x[0], cm: x.slice(1, 4), J: [x.slice(4, 7), x.slice(7, 10), x.slice(10, 13)] };
   }
   const warn = new TextDecoder().decode(buf.slice(at)).split("\n").filter((l) => l && !l.includes("ECHO: ")).join("\n");
-  return { look: { pos, col, ...(mass && { mass }) }, ...(warn && { warn }) };
+  return { look: { pos, col, ...(alpha && { alpha }), ...(mass && { mass }) }, ...(warn && { warn }) };
 }
 
 /** A part's look, each file with its assignments, its path (where what it includes is) and what it

@@ -785,7 +785,11 @@ impl<'a> Eval<'a> {
             }
             "union" | "group" | "render" => kids()?,
             "color" => {
-                let c = a.get("c", 0).and_then(|v| color(&v));
+                // (its alpha: the colour's fourth number, `color("red", 0.5)`'s second argument over it)
+                let c = a.get("c", 0).and_then(|v| color(&v)).map(|c| match a.num("alpha", 1) {
+                    Some(al) => [c[0], c[1], c[2], al as f32],
+                    None => c,
+                });
                 match (kids()?, c) {
                     (Some(Geom::D3(n)), Some(c)) => Some(Geom::D3(Node::Color(c, Box::new(n)))),
                     (g, _) => g,
@@ -1226,20 +1230,22 @@ fn assignments<'a>(items: &[(&'a Src, &'a Statement)]) -> Vec<(&'a str, &'a Src,
 
 /// A colour as `color()` takes it: [r, g, b(, a)] of 0 to 1, a name of SVG's, `#rgb`, `#rrggbb`
 /// (sRGB, 0 to 1; its alpha left out); none of one it does not know.
-fn color(v: &Value<'_>) -> Option<[f32; 3]> {
+fn color(v: &Value<'_>) -> Option<[f32; 4]> {
     if let Some(n) = v.nums().filter(|n| n.len() >= 3) {
-        return Some([n[0] as f32, n[1] as f32, n[2] as f32]);
+        return Some([n[0] as f32, n[1] as f32, n[2] as f32, n.get(3).map_or(1.0, |a| *a as f32)]);
     }
     let Value::Str(t) = v else { return None };
     let t = t.trim().to_ascii_lowercase();
-    let hex = match t.strip_prefix('#') {
-        Some(h) if h.len() == 3 || h.len() == 4 => h.chars().take(3).map(|c| c.to_string().repeat(2)).collect(),
-        Some(h) if h.len() == 6 || h.len() == 8 => h[..6].to_string(),
+    // (#rgb, #rgba, #rrggbb, #rrggbbaa: its alpha its last digits)
+    let hex: String = match t.strip_prefix('#') {
+        Some(h) if h.len() == 3 || h.len() == 4 => h.chars().map(|c| c.to_string().repeat(2)).collect(),
+        Some(h) if h.len() == 6 || h.len() == 8 => h.to_string(),
         Some(_) => return None,
         None => SVG_COLORS.split(',').find_map(|e| e.split_once(':').filter(|(n, _)| *n == t).map(|x| x.1.to_string()))?,
     };
-    let x = u32::from_str_radix(&hex, 16).ok()?;
-    Some([(x >> 16 & 255) as f32 / 255.0, (x >> 8 & 255) as f32 / 255.0, (x & 255) as f32 / 255.0])
+    let x = u32::from_str_radix(&hex[..6], 16).ok()?;
+    let a = if hex.len() == 8 { u8::from_str_radix(&hex[6..], 16).ok()? as f32 / 255.0 } else { 1.0 };
+    Some([(x >> 16 & 255) as f32 / 255.0, (x >> 8 & 255) as f32 / 255.0, (x & 255) as f32 / 255.0, a])
 }
 
 /// SVG's colour names, as OpenSCAD's `color("silver")` takes them.
@@ -1380,6 +1386,24 @@ mod tests {
     fn echoes(text: &str) -> Vec<String> {
         let dir = std::env::temp_dir();
         eval(&dir, text).unwrap().1.into_iter().map(|e| e.split_once("ECHO: ").map(|x| x.1.to_string()).unwrap_or(e)).collect()
+    }
+
+    #[test]
+    fn a_colour_s_alpha_its_fourth_number_its_second_argument_or_its_last_hex_digits() {
+        let dir = std::env::temp_dir();
+        let alpha = |t: &str| match eval(&dir, t).unwrap().0 {
+            Node::Color(c, _) => c,
+            n => panic!("{t}: {n:?}"),
+        };
+        assert_eq!(alpha("color([0.2, 0.4, 0.6]) cube(1);"), [0.2, 0.4, 0.6, 1.0]);
+        assert_eq!(alpha("color([0.2, 0.4, 0.6, 0.5]) cube(1);")[3], 0.5);
+        assert_eq!(alpha("color(\"red\", 0.25) cube(1);"), [1.0, 0.0, 0.0, 0.25]);
+        assert_eq!(alpha("color(c = [1, 1, 1, 0.9], alpha = 0.3) cube(1);")[3], 0.3);
+        assert_eq!(alpha("color(\"#ff000080\") cube(1);")[3], 128.0 / 255.0);
+        assert_eq!(alpha("color(\"#f008\") cube(1);")[3], 136.0 / 255.0);
+        // (its look's faces each the colour with its alpha)
+        let faces = super::super::shape::look(&eval(&dir, "color([0, 0, 1, 0.4]) cube(2);").unwrap().0).unwrap();
+        assert!(faces.len() == 12 && faces.iter().all(|f| f.1 == Some([0.0, 0.0, 1.0, 0.4])));
     }
 
     #[test]

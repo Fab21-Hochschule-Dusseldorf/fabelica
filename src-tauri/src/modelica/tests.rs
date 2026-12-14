@@ -9410,7 +9410,7 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     let (r, a) = ((w[0].1[0].powi(2) + w[0].1[1].powi(2)).sqrt(), w[0].1[1].atan2(w[0].1[0]).to_degrees());
     assert!(w.len() == 1 && (r - 0.15).abs() < 0.01 && (a - 90.0).abs() < 5.0 && (w[0].1[2] - 0.185).abs() < 0.003, "{w:?}");
     let look = super::class_file::shape_file(&scad, None, &[]).unwrap();
-    assert!(super::flow::stl_triangles(&look).is_ok_and(|t| t.len() > 12), "the view's STL of its pieces");
+    assert!(u32::from_le_bytes(look[..4].try_into().unwrap()) > 12, "the view's look of it");
     // (a plate of no friction: the cube stays where it was let go as the plate turns under it)
     let slick = text(&format!("file://{}", dir.join("plate.stl").display())).replace("Fixture plate(File", "Fixture plate(Friction = 0, File");
     let (sid, ..) = run_to_end_given(&load(&slick), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));

@@ -204,12 +204,13 @@ pub fn splice(copy: &str, file_text: &str, q: &str) -> Result<String, String> {
 }
 
 /// An external shape's file read (MSL's shapeType `modelica://P/x.stl`, `file:///x.stl`; STL, OBJ, DXF
-/// as the 3D view reads them): its bytes; an OpenSCAD file's shapes as the physics has them, as a
-/// binary STL (fabelica#35). Not a file, or one of more than 64 MB: said.
+/// as the 3D view reads them): its bytes; an OpenSCAD file's look as OpenSCAD draws it, mm, its colours
+/// and alphas exact (scad_look's bytes, fabelica#35). Not a file, or one of more than 64 MB: said.
 pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
     let path = shape_path(uri, dir, libs)?;
     if super::flow::is_scad(uri) {
-        return super::flow::scad_stl(&path);
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        return super::flow::scad_look(&text, Some(&path), &[], false);
     }
     match std::fs::metadata(&path) {
         Ok(m) if m.len() > 64 << 20 => Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20)),

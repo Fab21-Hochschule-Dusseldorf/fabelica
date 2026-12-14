@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { addTrace, commit, dirOf, docDir, loadSymbols, movePart, openClass, openFaceplate, useS } from "./store";
 import { fixedFrame, mountOf, movingWith, startFault } from "./place3d";
 import type { Item, Sim } from "./types";
@@ -18,7 +19,7 @@ import { openMenu, type MenuItem } from "./Menu";
 import { cn } from "@/lib/utils";
 import { autoView, bodies, bodyArgs, bodyMod, dxfFaces, lookScad, mslMatrix, mslShapeNames, mslShapes, type MslKind, type MslShape, type PartOf, declWith, elementsOf, fitDistance, four, frameNames, inside, lookOf, massOf, niceSize, partsOf, place, poseNames, scaled, topOf, VIEWS, withMod, type Dyn, type View } from "./frames";
 import { evalMo, moRefs, parseMo, type MoVal } from "./moexpr";
-import { scadDefines, scadOwn, scadPart } from "./scad";
+import { lookOf as coreLook, scadDefines, scadOwn, scadPart, type Look } from "./scad";
 
 const COLORS = [0x4f7cac, 0xc0504d, 0x9bbb59, 0xd9a13b, 0x8064a2, 0x4bacc6];
 // (a name inside a part, `frame_a` of `lift`; the model's own look's: the model's, `pendulum.frame_a`)
@@ -139,6 +140,36 @@ const pruneShapeFiles = () => ((now) => shapeFiles.forEach((f, k) => now - f.at 
  *  text), OBJ, DXF (its 3DFACEs), as the file has it, in metres (MSL's); an OpenSCAD file as the core
  *  reads it for the physics (its convex pieces, as an STL; its lengths mm). The folder and libraries of
  *  the document's to find a `modelica://` one in. */
+/** A look's faces (the core's, scaled by k) as geometry, its colours made linear, round faces shaded
+ *  round; those seen through
+ *  (an alpha under 1) apart in `userData.through`, each colour with its alpha (drawn after the others,
+ *  not hiding what is behind them). */
+function lookGeometry(look: Look, k = 1): THREE.BufferGeometry {
+  const n = look.pos.length / 9, a = look.alpha, c = new THREE.Color();
+  const make = (tris: number[], rgba: boolean) => {
+    const w = rgba ? 4 : 3, pos = new Float32Array(9 * tris.length), col = look.col ? new Float32Array(3 * w * tris.length) : null;
+    tris.forEach((t, j) => {
+      for (let i = 0; i < 9; i++) pos[9 * j + i] = look.pos[9 * t + i];
+      if (col && look.col)
+        for (let v = 0; v < 3; v++) {
+          c.setRGB(look.col[9 * t + 3 * v], look.col[9 * t + 3 * v + 1], look.col[9 * t + 3 * v + 2], THREE.SRGBColorSpace);
+          col.set(rgba && a ? [c.r, c.g, c.b, a[t]] : [c.r, c.g, c.b], (3 * j + v) * w);
+        }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    if (col) g.setAttribute("color", new THREE.BufferAttribute(col, w));
+    // (round faces shaded round, edges sharper than 30 degrees sharp: its corners matched in mm, then scaled)
+    toCreasedNormals(g, Math.PI / 6);
+    if (k !== 1) g.scale(k, k, k);
+    return g;
+  };
+  const all = Array.from({ length: n }, (_, t) => t), through = a ? all.filter((t) => a[t] < 1) : [];
+  const g = make(through.length && a ? all.filter((t) => a[t] >= 1) : all, false);
+  if (through.length) g.userData.through = make(through, true);
+  return g;
+}
+
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   // (the extension of its last part: `…/piston` has none)
   const { libraries, path } = useS.getState(), last = uri.toLowerCase().replace(/[?#].*$/, "").split("/").pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
@@ -152,7 +183,13 @@ async function readShape(uri: string): Promise<THREE.BufferGeometry> {
     setTimeout(pruneShapeFiles, 61_000);
   }
   const bytes = await got.catch((e) => (shapeFiles.get(key)?.bytes === got && shapeFiles.delete(key), Promise.reject(e)));
-  if (ext === "stl" || ext === "scad") return stlGeometry(bytes);
+  // (an OpenSCAD file: its look as the core draws it, mm, its colours and alphas exact)
+  if (ext === "scad") {
+    const r = coreLook(bytes);
+    if (!r.look) throw new Error(`${uri}: ${r.error ?? "no look"}`);
+    return lookGeometry(r.look, 0.001);
+  }
+  if (ext === "stl") return stlGeometry(bytes);
   const text = new TextDecoder().decode(bytes);
   // (an OBJ's meshes as one; a DXF's faces)
   const pos = ext === "dxf" ? dxfFaces(text) : ((arrays) => arrays.reduce((out, a, k) => (out.set(a, arrays.slice(0, k).reduce((n, b) => n + b.length, 0)), out), new Float32Array(arrays.reduce((n, a) => n + a.length, 0))))(
@@ -439,6 +476,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     sun.position.set(3, 5, 4);
     scene.add(sun);
     const unit = new THREE.BoxGeometry(1, 1, 1), made: (THREE.BufferGeometry | THREE.Material)[] = [];
+    // (a part's faces seen through (lookGeometry's `through`): a mesh of them in its own, their alphas
+    // their colours', drawn after what is solid)
+    const seeThrough = (s: Shown, g: THREE.BufferGeometry) => {
+      const t = g.userData.through as THREE.BufferGeometry | undefined;
+      if (!t) return;
+      const m = new THREE.Mesh(t, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.3, metalness: 0.1 }));
+      made.push(t, m.material);
+      s.mesh.add(m);
+    };
     const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const m = new THREE.Mesh(geometry, material);
       m.matrixAutoUpdate = false;
@@ -504,6 +550,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         s.mesh.geometry = g;
         // (a file of its own colours: drawn in them, white under them)
         if (g.getAttribute("color")) Object.assign(s.mesh.material as THREE.MeshStandardMaterial, { vertexColors: true, needsUpdate: true }), (s.painted = true), (s.mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
+        seeThrough(s, g);
         s.ready = true;
         dirty = true;
       }, (e) => {
@@ -672,16 +719,9 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         if (!on) return;
         if (!r.look) return void mine.forEach((s) => (s.dead = true)), failed(p, r.error);
         if (r.warn) say(`${at(p.inst, p.frame)}: ${r.warn}`);
-        // (its arrays shared by another part of the same file and values: copied, its colours made linear here)
-        const pos = r.look.pos.slice(), col = r.look.col?.slice() ?? null, g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-        // (OpenSCAD's colors are sRGB, three.js works in linear ones)
-        if (col) {
-          const c = new THREE.Color();
-          for (let i = 0; i < col.length; i += 3) col.set(c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(), i);
-          g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-        }
-        g.computeVertexNormals();
+        // (its arrays shared by another part of the same file and values: copied, its colours made linear
+        // here (OpenSCAD's are sRGB, three.js works in linear ones), its faces seen through apart)
+        const pos = r.look.pos, col = r.look.col, g = lookGeometry(r.look);
         made.push(g);
         // (its mass properties, once for all of an array's: of the mesh, its frame's axes, m and kg)
         // (one that names what it is made of, its value not worked out, `density = rhoGlass` of none: no
@@ -699,6 +739,7 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
           s.mesh.geometry = g;
           s.mesh.material = new THREE.MeshStandardMaterial({ vertexColors: !!col, color: col ? 0xffffff : 0xb0b4ba, roughness: 0.55, metalness: 0.1 });
           made.push(s.mesh.material);
+          seeThrough(s, g);
           s.ready = true;
         }
         tintAll();

@@ -100,38 +100,13 @@ fn scad_pieces(path: &std::path::Path) -> Result<(Vec<(Pose, SharedShape)>, supe
     Ok((pieces, made, notes))
 }
 
-/// An OpenSCAD file's look as a binary STL (m) for the 3D view to draw (a Fixture's, a FixedShape's):
-/// its faces as OpenSCAD draws them, each in its `color()` (Materialise Magics's way, as stl_colors
-/// reads it), one of none in the part's own colour.
-pub(super) fn scad_stl(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (node, _) = super::scad::evaluate_source(path, &text, &[])?;
-    let faces = super::shape::look(&node)?;
-    let mut out = b"COLOR=".to_vec();
-    out.extend([179u8, 179, 179, 255]);
-    out.resize(80, b' ');
-    out.extend((faces.len() as u32).to_le_bytes());
-    for (t, c) in &faces {
-        let t = t.map(|p| p.map(|x| x * 0.001));
-        let n = super::shape::normal(&t);
-        for v in std::iter::once(n).chain(t) {
-            for x in v {
-                out.extend((x as f32).to_le_bytes());
-            }
-        }
-        // (its colour in 5 bits each, red lowest, the top bit clear; none: set, the part's own)
-        let bits = c.map(|c| c.map(|x| (x.clamp(0.0, 1.0) * 31.0).round() as u16)).map(|[r, g, b]| r | g << 5 | b << 10).unwrap_or(0x8000);
-        out.extend(bits.to_le_bytes());
-    }
-    Ok(out)
-}
-
 /// A look's OpenSCAD text (a library part's, a workpiece class's, the file at `path` where it has
 /// one: what it includes beside it) with the class's values (`defines`, `L=1600`) for the 3D view
 /// (fabelica#35): its triangles as OpenSCAD draws them (mm), their colours, its mass properties where
 /// `mass` (massOf's, of its convex pieces), what it echoed and warned of. Binary, little-endian:
-/// u32 triangles, u8 flags (1 colours, 2 mass), 3 bytes; f32 x 9 each triangle's corners; f32 x 9 its
-/// colours (sRGB 0 to 1; one of none -1); f64 x 13 volume, centre, inertia; the notes, UTF-8.
+/// u32 triangles, u8 flags (1 colours, 2 mass, 4 alphas), 3 bytes; f32 x 9 each triangle's corners;
+/// f32 x 9 its colours (sRGB 0 to 1; one of none -1); f32 each triangle's alpha (where one is under
+/// 1: `color([r, g, b, a])`, `color(c, alpha)`); f64 x 13 volume, centre, inertia; the notes, UTF-8.
 pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String], mass: bool) -> Result<Vec<u8>, String> {
     // (a look of an STL file, `shape3d(file = "x.stl")`: its triangles as written (mm), its colours
     // where Magics's are in it; its mass the 3D view's of its mesh)
@@ -142,9 +117,10 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     let (node, notes) = super::scad::evaluate_source(&at, text, defines)?;
     let faces = super::shape::look(&node)?;
     let colored = faces.iter().any(|f| f.1.is_some());
+    let seen_through = faces.iter().any(|f| f.1.is_some_and(|c| c[3] < 1.0));
     let mass = if mass { super::shape::mass(&node).ok() } else { None };
     let mut out = (faces.len() as u32).to_le_bytes().to_vec();
-    out.extend([colored as u8 | (mass.is_some() as u8) << 1, 0, 0, 0]);
+    out.extend([colored as u8 | (mass.is_some() as u8) << 1 | (seen_through as u8) << 2, 0, 0, 0]);
     for (t, _) in &faces {
         for x in t.iter().flatten() {
             out.extend((*x as f32).to_le_bytes());
@@ -152,9 +128,15 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     }
     if colored {
         for (_, c) in &faces {
-            for x in std::iter::repeat_n(c.unwrap_or([-1.0; 3]), 3).flatten() {
+            let c = c.map_or([-1.0; 3], |c| [c[0], c[1], c[2]]);
+            for x in std::iter::repeat_n(c, 3).flatten() {
                 out.extend(x.to_le_bytes());
             }
+        }
+    }
+    if seen_through {
+        for (_, c) in &faces {
+            out.extend(c.map_or(1.0f32, |c| c[3].clamp(0.0, 1.0)).to_le_bytes());
         }
     }
     if let Some((v, cm, j)) = mass {
