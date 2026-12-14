@@ -245,6 +245,8 @@ pub struct WorkpieceClass {
     pub size: [f32; 3],
     pub mass: f32,
     pub friction: f32,
+    /// its edges' rounding to the physics (m)
+    pub edge: f32,
     /// 0 plastic, 1 glass, 2 metal (an inductive sensor's)
     pub material: u8,
     pub volume: f64,
@@ -359,10 +361,6 @@ const H: f64 = 1.0 / 240.0;
 /// A workpiece in a part deeper than this (m), as the physics lets it under load (a queue the belts
 /// press on, a drive that turns on what it holds): said at the run's end, in its statistics (fabelica#36).
 const DEEP: f32 = 0.002;
-/// a step at a belt's side or end a workpiece's foot is pushed up onto (m), as a body at rest sinks
-/// into what it stands on
-// ponytail: belts only; a table's plate or a fixture level with a belt keeps its edge
-const STEP: f32 = 0.003;
 /// A part a drive carries in a workpiece deeper than this share of the narrowest workpiece's width: the
 /// drive stands, as at its torque limit, until the part is free (under 1 mm) (fabelica#36); a squeeze of a
 /// few millimetres, a workpiece half in a pocket pushed into a guide, passes.
@@ -437,26 +435,12 @@ struct Belts {
 impl PhysicsHooks for Belts {
     fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext) {
         // (a belt's surface moves: each contact's tangent velocity, as a conveyor's)
-        let (belt, sign, own) = match (self.speed.get(&ctx.collider1), self.speed.get(&ctx.collider2)) {
-            (Some(v), _) => (*v, 1.0, ctx.collider1),
-            (_, Some(v)) => (*v, -1.0, ctx.collider2),
+        let (belt, sign) = match (self.speed.get(&ctx.collider1), self.speed.get(&ctx.collider2)) {
+            (Some(v), _) => (*v, 1.0),
+            (_, Some(v)) => (*v, -1.0),
             _ => return,
         };
-        let top = ctx.colliders.get(own).and_then(|c| Some((c.rotation() * Vector::Z, c.translation(), c.shape().as_cuboid()?.half_extents.z)));
         if let ModifiableContacts::Rigid(m) = &mut ctx.contacts {
-            // (a workpiece's foot at a belt's side or end, less than STEP below its top: a step it is
-            // pushed up onto, not held back by. A body at rest sinks a little into what it stands on, a
-            // plate or a belt level with this one: its edge would catch the foot, the workpiece tip)
-            if let Some((up, at, half)) = top.filter(|x| m.normal.dot(x.0).abs() < 0.7) {
-                let below = |c: &rapier3d::geometry::SolverContact| (at + up * half - if sign > 0.0 { c.anchor2 } else { c.anchor1 }).dot(up);
-                if m.solver_contacts.iter().all(|c| (0.0..STEP).contains(&below(c))) {
-                    *m.normal = up * sign;
-                    for c in m.solver_contacts.iter_mut() {
-                        let d = below(c);
-                        c.dist = -d;
-                    }
-                }
-            }
             for c in m.solver_contacts.iter_mut() {
                 c.tangent_velocity = belt * sign;
             }
@@ -1164,16 +1148,21 @@ impl FlowSide {
     /// turned up its z).
     fn release(world: &mut PhysicsWorld, src: &Source, classes: &[WorkpieceClass], id: u32) {
         let body = RigidBodyBuilder::dynamic().can_sleep(false).user_data(id as u128).translation(src.at.point(0.0, 0.0, src.height / 2.0 + 0.001)).rotation(src.at.rotation()).build();
-        let (shape, size) = match src.class {
-            0 => (0, [src.size; 3]),
-            k => ((classes[k as usize - 1].shape), classes[k as usize - 1].size),
+        let (shape, size, edge) = match src.class {
+            0 => (0, [src.size; 3], 0.001),
+            k => (classes[k as usize - 1].shape, classes[k as usize - 1].size, classes[k as usize - 1].edge),
         };
+        // (its edges rounded by its class's EdgeRadius, a cube's by 1 mm: a bottle's heel rides over
+        // the seam where a plate meets a belt level with it, as a real one does, not caught by its edge
+        // as a sharp one sinking a fraction of a millimetre into what it stands on is; within the
+        // shape's size, never more than 0.4 of its smallest)
+        let b = size.iter().fold(edge, |b, x| b.min(0.4 * x));
         let collider = match shape {
             1 => {
                 let volume = std::f32::consts::PI * size[0] * size[0] / 4.0 * size[2];
-                ColliderBuilder::cylinder(size[2] / 2.0, size[0] / 2.0).rotation(Vector::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0)).density(src.mass / volume.max(1e-12))
+                ColliderBuilder::round_cylinder(size[2] / 2.0 - b, size[0] / 2.0 - b, b).rotation(Vector::new(std::f32::consts::FRAC_PI_2, 0.0, 0.0)).density(src.mass / volume.max(1e-12))
             }
-            _ => ColliderBuilder::cuboid(size[0] / 2.0, size[1] / 2.0, size[2] / 2.0).density(src.mass / (size[0] * size[1] * size[2]).max(1e-12)),
+            _ => ColliderBuilder::round_cuboid(size[0] / 2.0 - b, size[1] / 2.0 - b, size[2] / 2.0 - b, b).density(src.mass / (size[0] * size[1] * size[2]).max(1e-12)),
         };
         // (its friction on what it meets the lower of the two, as the slipperier surface has it: a bottle's
         // 0.3 on a belt's 0.8 slides as on its own, and does not tip, r/h, where the belt takes it)

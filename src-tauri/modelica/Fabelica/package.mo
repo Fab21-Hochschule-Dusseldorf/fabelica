@@ -7257,6 +7257,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Volume(unit = "ml") = 250 "What it holds";
       parameter WorkpieceMaterial Material = WorkpieceMaterial.Glass "What it is made of: an inductive Proximity sensor does not see glass";
       parameter Real Friction = 0.3 "Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips";
+      parameter Real EdgeRadius(unit = "mm") = 2 "Its heel's rounding to the physics: it rides over the seam where a plate meets a belt level with it, as a real one does; a class without one: 1 mm, as a cube's";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 40}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 0}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-6, 52}, {6, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Bottle.scad", parts = {Part(name = "glass", frame = "", opacity = 0.35, visible = Show3D), Part(name = "content", frame = "", visible = Show3D)}, up = {0, 0, 1})));
@@ -7269,6 +7270,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Mass(unit = "kg") = 0.01 "Its mass";
       parameter WorkpieceMaterial Material = WorkpieceMaterial.Plastic "What it is made of";
       parameter Real Friction = 0.4 "Its friction (plastic)";
+      parameter Real EdgeRadius(unit = "mm") = 1 "Its edges' rounding to the physics";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 20}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Line(points = {{-18, 20}, {-18, -20}}, color = {63, 63, 70}), Line(points = {{-6, 20}, {-6, -20}}, color = {63, 63, 70}), Line(points = {{6, 20}, {6, -20}}, color = {63, 63, 70}), Line(points = {{18, 20}, {18, -20}}, color = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Cap.scad", parts = {Part(name = "cap", frame = "", visible = Show3D)}, up = {0, 0, 1})));

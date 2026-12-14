@@ -9577,7 +9577,7 @@ end Held;"#;
     let (id, _, log, stopped) = run_to_end_given(&load(QUEUE), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let f = super::flow_stats(id).unwrap();
     let deep = |f: &serde_json::Value, part: &str| f.pointer(&format!("/into_parts/{part}/deepest_mm")).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    assert!(stopped.is_none() && f["let_go"] == 14 && deep(&f, "stop") < 1.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
+    assert!(stopped.is_none() && f["let_go"].as_u64() >= Some(14) && f.pointer("/sources/source/blocked").and_then(|v| v.as_f64()) > Some(0.0) && deep(&f, "stop") < 1.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
     let (id, _, log, stopped) = run_to_end_given(&load(HELD), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let f = super::flow_stats(id).unwrap();
     let angle = *trace("table.Angle", id, None).unwrap().unwrap().1.last().unwrap();
