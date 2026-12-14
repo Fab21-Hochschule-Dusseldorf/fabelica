@@ -18,7 +18,7 @@ All in the library's **Fabelica › Handling**:
 | Cylinder | its rod's end, with a pusher plate (Plate), pushes what is in its way; runs out while Extend | IsExtended, IsRetracted |
 | WorkpieceSink | takes away what comes into its box, as a bin | Count |
 | RotaryTable | its plate carries what stands on it, where the model turns it | InPosition, Angle |
-| StarWheel | a disc with pockets round its rim: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round | |
+| StarWheel | one or more sheets with pockets round their rim, round or U-shaped (parallel flanks, rounded mouths), the rim beyond the pitch circle where `OuterDiameter` says, a hub, holes for its look: on a RotaryTable's `frame_b` it carries a workpiece in each pocket round. The physics takes the same drawing as its look, without the holes | |
 | Guide | a rail the workpieces slide along: straight, or curved round a star wheel; fixed or on a moving frame | |
 | Fixture | a shape of one's own, an STL file (`File`): its look and what the workpieces meet, as it is (a chute, a CAD star wheel with its pockets, a dead plate); fixed or on a moving frame; its `Friction` (0.1 for guides of smooth plastic) | |
 | Proximity | a diffuse sensor along its x up to Range: optical, ultrasonic and capacitive see anything solid, inductive metal workpieces only (`Principle`) | Present, Distance |
@@ -63,7 +63,7 @@ Where each frame goes:
 | Cylinder | its housing's back; its rod runs out along its x | beside the belt, turned across it; its plate's middle at a workpiece's height |
 | WorkpieceSink | the middle of its box's bottom | behind the belt's end, half the bin's length past it: `r = {1.65, 0, 0}` behind a belt of 1500 mm |
 | RotaryTable | its foot; its plate's top Height above it | `r = {0, 0, 0.18}`, Height = 120: the plate level with the belt |
-| StarWheel | its middle, at its underside, z its axis; its first pocket on its x | on the table's `frame_b`, through a FixedTranslation `r = {0, 0, 0.01}`: just above the plate |
+| StarWheel | its middle, at its lowest sheet's underside, z its axis; its first pocket on its x | on the table's `frame_b`, through a FixedTranslation `r = {0, 0, 0.01}`: just above the plate |
 | Proximity, Rfid | its face, its x towards the workpieces | over a pocket, facing down: a FixedRotation `n = {0, 1, 0}, angle = 90` turns its x down |
 | Camera | its field's middle at its bottom, on the belt's or the plate's top | on the place it checks: `r = {0.13, -0.075, 0.3}` over a pocket |
 | Fixture | its file's origin and axes, the file in metres; `File` a name beside the diagram (`chute.stl`), `modelica://Package/Resources/x.stl`, a path or `file:///…` | where the file's origin is to be: `r = {1.3, -0.08, 0.29}` for SortingLine's chute |

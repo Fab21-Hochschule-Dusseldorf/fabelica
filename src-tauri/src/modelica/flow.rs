@@ -798,6 +798,13 @@ impl FlowSide {
             Some("Uniform") => 2,
             _ => 0,
         };
+        // (a third of the narrowest workpiece's width (mm), a gap none of them goes into: a Fixture's Detail
+        // not given, a star wheel's)
+        let narrowest = parts.iter().filter(|q| q.kind == FlowKind::Source).map(|q| match &q.workpiece {
+            Some(Ok(c)) => c.size[0].min(c.size[1]) as f64 * 1000.0,
+            _ => mm(&q.inst, "Size", 50.0),
+        }).fold(f64::INFINITY, f64::min);
+        let gap = if narrowest.is_finite() { narrowest / 3.0 } else { 0.0 };
         for p in parts {
             let f = Frame::of(at, &p.inst)?;
             side.floor = side.floor.max(f.at.dot(down) + 1.0);
@@ -1003,25 +1010,14 @@ impl FlowSide {
                     side.mover(at, &inst, "arm.frame_a", vec![piece([-0.025, -0.025, 0.0], [reach + 0.02, 0.025, 0.02])], 0.5, false)?;
                 }
                 FlowKind::StarWheel => {
-                    // (a disc Thickness thick up from frame_a, Pockets round its rim, each a circle of
-                    // PocketDiameter whose middle lies on the rim, the first on frame_a's x: as wedges
-                    // from the axis to its edge, 16 a pocket, each convex)
-                    // ponytail: a ray through a pocket near its side meets the disc again beyond it (the
-                    // teeth's tips, up to a few mm): left out, the tips a bit blunter than its look's
-                    let (r, n) = (mm(&p.inst, "Diameter", 300.0) as f32 / 2000.0, mm(&p.inst, "Pockets", 12.0).round().max(1.0) as usize);
-                    let (rho, t) = (mm(&p.inst, "PocketDiameter", 64.0) as f32 / 2000.0, mm(&p.inst, "Thickness", 20.0) as f32 / 1000.0);
-                    let pitch = std::f32::consts::TAU / n as f32;
-                    let edge = |a: f32| {
-                        let off = a - (a / pitch).round() * pitch;
-                        let disc = rho * rho - (r * off.sin()).powi(2);
-                        if disc >= 0.0 && off.cos() > 0.0 { (r * off.cos() - disc.sqrt()).clamp(0.003, r) } else { r }
-                    };
-                    let k = n * 16;
-                    let wedges = (0..k).filter_map(|i| {
-                        let (a, b) = (i as f32 * std::f32::consts::TAU / k as f32, (i + 1) as f32 * std::f32::consts::TAU / k as f32);
-                        sector((a, 0.002, edge(a)), (b, 0.002, edge(b)), 0.0, t)
-                    }).collect();
-                    side.mover(at, &inst, "frame_a", wedges, 0.3, false)?;
+                    // (its shapes as its look draws them (Resources/Handling/StarWheel.scad), with its values,
+                    // without what is only seen (Physics: its holes, its mark); its gaps narrower than a third
+                    // of the narrowest workpiece's width closed, as a Fixture's Detail)
+                    let text = super::FABELICA_RESOURCES.iter().find(|r| r.0 == "Resources/Handling/StarWheel.scad").map_or("", |r| r.1);
+                    let defines: Vec<String> = shapes.iter().filter(|x| x.inst == p.inst).flat_map(|x| x.values.iter()).map(|(n, v)| format!("{n}={v}")).chain(["Physics=true".into()]).collect();
+                    let (node, _) = super::scad::evaluate_source(std::path::Path::new("StarWheel.scad"), text, &defines).map_err(|e| format!("{inst}: {e}"))?;
+                    let (pieces, _) = super::scad::deep(move || super::shape::pieces(&super::shape::closed(&node, gap), 0.001)).map_err(|e| format!("{inst}: {e}"))?;
+                    side.mover(at, &inst, "frame_a", pieces, 0.3, false)?;
                 }
                 FlowKind::Guide => {
                     // (straight: Length along x from frame_a, Thickness across its middle; curved: Angle

@@ -6114,7 +6114,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 
 ### StarWheel
 
-`Fabelica.Handling.StarWheel`: Star wheel for material flow: a disc Thickness thick up from frame_a, Pockets round its rim, each a half circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the rim, the first on frame_a's x. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at its underside, z its axis. The workpieces meet it where the model has it; it has no mass.
+`Fabelica.Handling.StarWheel`: Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); a hub of HubDiameter through the sheets; holes for its look only. Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass.
 
 See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -6128,10 +6128,19 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `Diameter` | Real | `300` | mm | Its rim's diameter: where the pockets' middles, and the workpieces' in them, lie |
+| `Diameter` | Real | `300` | mm | The pitch circle: where the pockets' middles, and the workpieces' in them, lie; its rim too where OuterDiameter is 0 |
 | `Pockets` | Integer | `12` |  | Pockets round its rim |
 | `PocketDiameter` | Real | `64` | mm | A pocket's diameter: a bit more than the workpieces' |
-| `Thickness` | Real | `20` | mm | Its thickness, up from frame_a |
+| `Thickness` | Real | `20` | mm | Each sheet's thickness, the lowest one up from frame_a |
+| `OuterDiameter` | Real | `0` | mm | Its rim's diameter; 0: Diameter, the pockets' middles on its rim |
+| `MouthWidth` | Real | `0` | mm | A pocket's flanks, parallel, this far apart from its middle out to the rim (a U pocket: as PocketDiameter); 0: a round pocket |
+| `EdgeRadius` | Real | `0` | mm | Its pockets' mouths' edges rounded so: under half its teeth's narrowest width, a tooth narrower comes off at its neck (as OpenSCAD's offset rounds) |
+| `Sheets` | Integer | `1` |  | Sheets one above the other, each Thickness thick |
+| `SheetSpacing` | Real | `50` | mm | From one sheet's underside to the next one's |
+| `HubDiameter` | Real | `0` | mm | A hub from frame_a up through the sheets; 0: none |
+| `HoleRadii[:]` | Real | `{0}` |  | For its look only: a circle of Pockets holes at each of these radii (mm; 0: none) |
+| `HoleAngles[:]` | Real | `{0}` |  | Where each circle's first hole lies, from the first pocket's middle (deg, counterclockwise) |
+| `HoleDiameter` | Real | `10` | mm | The holes' diameter |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-fixture"></a>

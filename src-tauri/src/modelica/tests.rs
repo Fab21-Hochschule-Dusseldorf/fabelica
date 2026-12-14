@@ -9295,6 +9295,26 @@ fn a_star_wheel_carries_bottles_from_belt_to_belt() {
     }
 }
 
+/// A star wheel of its parameters (fabelica#36): two sheets 2 mm thick, ten U pockets (parallel flanks,
+/// rounded mouths) out to a rim beyond the pitch circle, a hub, holes for its look; the physics of the
+/// same OpenSCAD drawing as its look, without the holes: StarWheelTransfer's bottles go round in it as
+/// in the disc, none deeper than 1 mm into it.
+#[test]
+fn a_star_wheel_of_sheets_and_u_pockets_carries_bottles_as_its_look_has_it() {
+    let text = EXAMPLES.iter().find(|e| e.0 == "StarWheelTransfer").unwrap().1
+        .replace("StarWheel wheel(Diameter = 300, Pockets = 12, PocketDiameter = 64, Thickness = 50)", "StarWheel wheel(Diameter = 300, OuterDiameter = 350, Pockets = 10, PocketDiameter = 64, MouthWidth = 64, EdgeRadius = 8, Thickness = 2, Sheets = 2, SheetSpacing = 30, HubDiameter = 100, HoleRadii = {105, 125}, HoleAngles = {0, 18}, HoleDiameter = 15)")
+        .replace("IntegerConstant pocket(k = 30)", "IntegerConstant pocket(k = 36)");
+    assert!(text.contains("MouthWidth") && text.contains("k = 36"));
+    let (id, _, log, stopped) = run_to_end_given(&load(&text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(stopped.is_none() && !log.iter().any(|l| l.contains("into parts deeper") || l.contains("held by")), "{stopped:?} {log:?}");
+    let f = super::flow_stats(id).unwrap();
+    let n = |p: &str| f.pointer(p).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    assert!(n("/fell_off") == 0.0 && n("/sinks/bin/taken") >= 12.0 && f.pointer("/into_parts/wheel/deepest_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) < 1.0, "{f}");
+    // (standing in their pockets, between the U's bottom and the rim guide: 148 to 153 mm out)
+    let w = super::workpieces(id, Some(25.0));
+    assert!(w.iter().filter(|x| ((x.1[0] * x.1[0] + x.1[1] * x.1[1]).sqrt() - 0.15).abs() < 0.006 && x.1[1] < -0.01).count() >= 3, "{w:?}");
+}
+
 #[test]
 fn a_filling_turntable_fills_checks_tags_and_rejects() {
     let text = EXAMPLES.iter().find(|e| e.0 == "FillingTurntable").unwrap().1;
