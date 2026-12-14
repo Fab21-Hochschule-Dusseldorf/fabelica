@@ -178,7 +178,7 @@ function lookGeometry(look: Look, k = 1): THREE.BufferGeometry {
 async function readShape(uri: string): Promise<THREE.BufferGeometry> {
   // (the extension of its last part: `…/piston` has none; a path of its own as it is, a `#` in a
   // folder's name (`/Users/x/C#/plate.scad`) not a fragment, as the core's file_part has it)
-  const own = /^(\/|[a-z]:[\\/])/i.test(uri), { libraries, path } = useS.getState(), last = (own ? uri : uri.replace(/[?#].*$/, "")).toLowerCase().split(/[\\/]/).pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
+  const own = /^(\/|\\\\|[a-z]:[\\/])/i.test(uri), { libraries, path } = useS.getState(), last = (own ? uri : uri.replace(/[?#].*$/, "")).toLowerCase().split(/[\\/]/).pop() ?? "", ext = last.includes(".") ? last.split(".").pop() : "";
   if (ext !== "stl" && ext !== "obj" && ext !== "dxf" && ext !== "scad") throw new Error(`${uri}: an STL, OBJ, DXF or OpenSCAD file is drawn, ${ext ? `not .${ext}` : "and this name has no extension"}`);
   // (an array's dozen of one file, a scene built anew: the core asked for each file once a minute)
   const key = JSON.stringify([uri, dirOf(path), libraries]), was = shapeFiles.get(key), now = Date.now();

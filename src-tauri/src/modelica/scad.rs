@@ -92,6 +92,11 @@ fn load(path: &Path, files: &mut HashMap<PathBuf, Src>) -> Result<(), String> {
 
 /// An OpenSCAD file's text as the 3D view reads a look's (mo_read_looks): any encoding, its BOM off.
 pub(super) fn text_of(path: &Path) -> Result<String, String> {
+    // (64 MB at most, as an external shape's STL file (class_file::shape_file): a file and what it
+    // includes, a Fixture's, an export's)
+    if let Some(m) = std::fs::metadata(path).ok().filter(|m| m.len() > 64 << 20) {
+        return Err(format!("{}: {} MB, more than the 64 MB a look may have", path.display(), m.len() >> 20));
+    }
     std::fs::read(path).map(|b| super::decode(&b).trim_start_matches('\u{feff}').to_string()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -765,12 +770,16 @@ impl<'a> Eval<'a> {
                 if !child(x) || matches!(x, Statement::ModuleInstantiation { modifiers, .. } if modifiers.disable || modifiers.background) {
                     continue;
                 }
-                if let Statement::IfElse { condition, else_body: None, .. } = x {
-                    if !self.expr(xs, condition, &call)?.truthy() {
-                        continue;
+                // (its condition evaluated once: an `echo()` in it said once)
+                let g = match x {
+                    Statement::IfElse { condition, then_body, else_body: None, .. } => {
+                        if !self.expr(xs, condition, &call)?.truthy() {
+                            continue;
+                        }
+                        self.block(xs, then_body, &call.inner(), &HashMap::new())?
                     }
-                }
-                let g = self.statement(xs, x, &call)?;
+                    _ => self.statement(xs, x, &call)?,
+                };
                 let mut notes = vec![];
                 out.push(union(g, &mut notes));
                 self.notes.borrow_mut().extend(notes);
@@ -846,6 +855,10 @@ impl<'a> Eval<'a> {
             }
             "polygon" => {
                 let points: Vec<[f64; 2]> = a.get("points", 0).and_then(|v| v.items()).unwrap_or_default().iter().map(|p| p.nums().filter(|p| p.len() >= 2).map(|p| [p[0], p[1]])).collect::<Option<_>>().ok_or_else(|| err("polygon: points [[x, y], …]".into()))?;
+                // (a point of 0/0 or 1/0: said here, not a panic in the 2D booleans without a line)
+                if points.iter().flatten().any(|x| !x.is_finite()) {
+                    return Err(err("polygon: a point not a finite number (0/0, 1/0)".into()));
+                }
                 let paths: Vec<Vec<usize>> = match a.get("paths", 1) {
                     Some(v) => v.items().unwrap_or_default().iter().map(|p| p.nums().map(|p| p.iter().map(|i| *i as usize).collect())).collect::<Option<_>>().ok_or_else(|| err("polygon: paths [[i, j, …], …]".into()))?,
                     None => vec![(0..points.len()).collect()],
@@ -897,6 +910,11 @@ impl<'a> Eval<'a> {
                         m
                     }
                 };
+                // (a number of 0/0 or 1/0 in it: said here, not a panic in the 2D booleans or a body
+                // nowhere in the physics)
+                if m.iter().flatten().any(|x| !x.is_finite()) {
+                    return Err(err(format!("{name}: a number not finite (0/0, 1/0)")));
+                }
                 match kids()? {
                     Some(Geom::D3(n)) => Some(Geom::D3(Node::Transform(m, Box::new(n)))),
                     Some(Geom::D2(r, o)) => {
@@ -956,6 +974,9 @@ impl<'a> Eval<'a> {
                 }
             }
             "offset" => match kids()? {
+                Some(Geom::D2(..)) if [a.num("r", 0), a.num("delta", 1)].into_iter().flatten().any(|x| !x.is_finite()) => {
+                    return Err(err("offset: r or delta not a finite number (0/0, 1/0)".into()));
+                }
                 Some(Geom::D2(r, o)) => {
                     let chamfer = a.get("chamfer", 2).is_some_and(|v| v.truthy());
                     // (OpenSCAD's order, `offset(r, delta, chamfer)`; r where both are given)
@@ -1654,6 +1675,11 @@ mod tests {
         // ($fa and $fs of 0: clamped to 0.01, OpenSCAD's 6284 corners of a circle r 10, not without end)
         let Node::Cylinder { n, .. } = eval(&dir, "$fa = 0; $fs = 0; cylinder(r = 10, h = 1);").unwrap().0 else { panic!() };
         assert_eq!(n, 6284);
+        // (numbers of 0/0 or 1/0 in 2D: an error at their line, not a panic in the 2D booleans)
+        for t in ["linear_extrude(1) offset(r = 0/0) square(1);", "linear_extrude(1) union() { square(1); translate([1/0, 0]) square(1); }", "linear_extrude(1) polygon([[0, 0], [1, 0], [0/0, 1]]);"] {
+            let e = eval(&dir, t).err().unwrap_or_default();
+            assert!(e.contains(":1:") && e.contains("finite"), "{t}: {e}");
+        }
         // (a difference of one child left: that child; linear_extrude's second argument no centre)
         assert!(matches!(eval(&dir, "difference() { cube(1); if (false) sphere(1); }").unwrap().0, Node::Cube(_)));
         assert!(matches!(eval(&dir, "linear_extrude(10, true) square(5);").unwrap().0, Node::Extrude { .. }));
