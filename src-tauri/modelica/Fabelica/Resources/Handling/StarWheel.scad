@@ -8,7 +8,7 @@
 // HoleRadii[i], HoleCounts[i] of HoleDiameters[i] each (0: as many as Pockets), the first HoleAngles[i] from
 // a pocket's middle, through the sheet HoleSheets[i] (1 the lowest; 0 all); the bore in its middle where
 // it has no hub; the Mark at its first pocket).
-Diameter = 300; Pockets = 12; PocketDiameter = 64; Thickness = 20; OuterDiameter = 0; MouthWidth = 0; EdgeRadius = 0; Sheets = 1; SheetSpacing = 50; HubDiameters = [0]; HubBottoms = [0]; HubTops = [0]; HoleRadii = [0]; HoleAngles = [0]; HoleDiameters = [10]; HoleCounts = [0]; HoleSheets = [0]; Mark = true; Physics = false; part = "frame_a";
+Diameter = 300; Pockets = 12; PocketDiameter = 64; Thickness = 20; OuterDiameter = 0; MouthWidth = 0; EdgeRadius = 0; Sheets = 1; SheetSpacing = 50; HubDiameters = [0]; HubBottoms = [0]; HubTops = [0]; HoleRadii = [0]; HoleAngles = [0]; HoleDiameters = [10]; HoleCounts = [0]; HoleSheets = [0]; Mark = true; Color = [105, 105, 105]; Physics = false; part = "frame_a";
 R = OuterDiameter > 0 ? OuterDiameter / 2 : Diameter / 2;
 n = max(Sheets, 1);
 function get(v, i, or) = i < len(v) ? v[i] : or;
@@ -33,7 +33,7 @@ module sheet(s) {
   }
 }
 if (part == "frame_a") {
-  color("dimgray") {
+  color(Color / 255) {
     for (s = [1 : n]) translate([0, 0, (s - 1) * SheetSpacing]) linear_extrude(height = Thickness) sheet(s);
     for (i = hubs) translate([0, 0, get(HubBottoms, i, 0)]) cylinder(d = HubDiameters[i], h = get(HubTops, i, 0) - get(HubBottoms, i, 0), $fn = 128);
   }

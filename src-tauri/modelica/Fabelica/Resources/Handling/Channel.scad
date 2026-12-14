@@ -11,12 +11,13 @@
 // highest rail's top HolderLength down, with slotted holes of HolderHole, HolderSlot long, at HolderSlots below its
 // top; at its bottom a foot HolderFoot high reaching HolderReach in under the belt, a tongue TongueWidth by
 // TongueHeight on it, a bore of HolderHole through them. Its look and the physics both (Physics: its rails as
-// boxes and their caps, without the profiles' slots and grooves and the brackets, which are only seen).
+// boxes and their caps, without the profiles' slots and grooves and the brackets, which are only seen). Its
+// colours ProfileColor, CapColor, HolderColor (0 to 255).
 Length = 600; ChannelWidth = 64; LeftStart = 0; LeftLength = 600; RightStart = 0; RightLength = 600; ProfileBottoms = [10]; ProfileWidth = 8.5; ProfileHeight = 16; ProfileRadius = 1;
 SlotOpening = 5; SlotLip = 1.8; SlotWidth = 11.5; SlotDepth = 6.35; SlotBottomRadius = 3; SlotRadii = [0.8, 0.3, 0.832]; GrooveWidth = 6.2; GrooveDepth = 0.5;
 EndCap = 4; EndCapRadius = 1.5; CapStart = true; CapEnd = true;
 LeftHolders = []; RightHolders = []; HolderLength = 72; HolderThickness = 6; HolderWidth = 15; HolderHole = 4.4; HolderSlot = 5; HolderSlots = [5.7, 36]; HolderFoot = 20; HolderReach = 16; TongueWidth = 8; TongueHeight = 5;
-Physics = false; part = "frame_a";
+ProfileColor = [192, 192, 192]; CapColor = [38, 38, 38]; HolderColor = [128, 128, 128]; Physics = false; part = "frame_a";
 W = ProfileWidth; H = ProfileHeight;
 function arc(c, r, a0, a1, n) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
 function r_(i, or) = i < len(SlotRadii) ? max(SlotRadii[i], 0.01) : or;
@@ -47,8 +48,8 @@ module cap() let(r = max(min(EndCapRadius, W / 2 - 0.01, H / 2 - 0.01, EndCap - 
 module rail(x0, l, s, b) if (l > 0) {
   c0 = CapStart ? min(EndCap, l / 2) : 0; c1 = CapEnd ? min(EndCap, l / 2) : 0;
   translate([x0, s * (ChannelWidth + W) / 2, b + H / 2]) {
-    color("silver") translate([c0, 0, 0]) rotate([90, 0, 90]) linear_extrude(height = max(l - c0 - c1, 0.01)) if (s > 0) section(); else mirror([1, 0, 0]) section();
-    color([0.15, 0.15, 0.15]) {
+    color(ProfileColor / 255) translate([c0, 0, 0]) rotate([90, 0, 90]) linear_extrude(height = max(l - c0 - c1, 0.01)) if (s > 0) section(); else mirror([1, 0, 0]) section();
+    color(CapColor / 255) {
       if (c0 > 0) if (Physics) translate([0, -W / 2, -H / 2]) cube([c0, W, H]); else cap();
       if (c1 > 0) if (Physics) translate([l - c1, -W / 2, -H / 2]) cube([c1, W, H]); else translate([l, 0, 0]) mirror([1, 0, 0]) cap();
     }
@@ -65,7 +66,7 @@ module holder() let(t = HolderThickness, L = HolderLength, F = HolderFoot, Rr = 
 top = max([for (b = ProfileBottoms) b]) + H;
 if (part == "frame_a") {
   for (b = ProfileBottoms) { rail(LeftStart, LeftLength, 1, b); rail(RightStart, RightLength, -1, b); }
-  if (!Physics) color("gray") for (side = [[LeftHolders, 1], [RightHolders, -1]]) for (x = side[0])
+  if (!Physics) color(HolderColor / 255) for (side = [[LeftHolders, 1], [RightHolders, -1]]) for (x = side[0])
     // (its plate on the rails' outer face, its foot in under the belt: its x down, its y in)
     translate([x, side[1] * (ChannelWidth / 2 + W + HolderThickness), top]) multmatrix([[0, 0, -side[1], 0], [0, -side[1], 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1]]) holder();
 }

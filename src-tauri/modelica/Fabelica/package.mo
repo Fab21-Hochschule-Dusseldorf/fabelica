@@ -7646,6 +7646,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Integer HoleCounts[:] = {0} "Each circle's holes (0: as many as Pockets)";
       parameter Integer HoleSheets[:] = {0} "The sheet each circle's holes go through (1 the lowest; 0 all)";
       parameter Boolean Mark = true "A mark at its first pocket, to see it turn (its look)";
+      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {105, 105, 105} "Its colour";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its middle, at its underside; z its axis" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
@@ -7695,6 +7696,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real FingerTops[:] = {30} "Each nose's top above frame_a (mm)";
       parameter Real BlockBottom(unit = "mm") = 10 "The block's underside above frame_a";
       parameter Real BlockTop(unit = "mm") = 30 "The block's top above frame_a";
+      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {48, 135, 227} "Its colour";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its tip; x where it points, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
@@ -7738,6 +7740,9 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real HolderReach(unit = "mm") = 16 "How far it reaches in, under the belt";
       parameter Real TongueWidth(unit = "mm") = 8 "The tongue on its foot, its width";
       parameter Real TongueHeight(unit = "mm") = 5 "Its height";
+      parameter Modelica.Mechanics.MultiBody.Types.Color ProfileColor = {192, 192, 192} "Its profiles' colour";
+      parameter Modelica.Mechanics.MultiBody.Types.Color CapColor = {38, 38, 38} "Its caps' colour";
+      parameter Modelica.Mechanics.MultiBody.Types.Color HolderColor = {128, 128, 128} "Its brackets' colour";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its start, on its middle line, at the belt's top; x along it, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
@@ -7764,6 +7769,8 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Boolean Pillars = true "A pillar under each hole, for its look";
       parameter Real PillarDiameter(unit = "mm") = 8 "Their diameter";
       parameter Real PillarHeight(unit = "mm") = 0 "Their height up to its underside; 0: from frame_a";
+      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {192, 192, 192} "Its sheet's colour";
+      parameter Modelica.Mechanics.MultiBody.Types.Color PillarColor = {128, 128, 128} "Its pillars' colour";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its middle, on the wheel's axis, at the plate's top; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation

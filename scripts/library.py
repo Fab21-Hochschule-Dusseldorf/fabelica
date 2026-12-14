@@ -5515,6 +5515,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Integer HoleCounts[:] = {0} "Each circle\'s holes (0: as many as Pockets)";\n'
           + '      parameter Integer HoleSheets[:] = {0} "The sheet each circle\'s holes go through (1 the lowest; 0 all)";\n'
           + '      parameter Boolean Mark = true "A mark at its first pocket, to see it turn (its look)";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {105, 105, 105} "Its colour";\n'
           + frame("frame_a", -60, "Its middle, at its underside; z its axis"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-50, 50}, {50, -50}}", fill=C), *[ell("{{%s, %s}, {%s, %s}}" % (fmt(50 * math.cos(a) - 12), fmt(50 * math.sin(a) + 12), fmt(50 * math.cos(a) + 12), fmt(50 * math.sin(a) - 12))) for a in [k * math.pi / 4 for k in range(8)]]), "StarWheel")),
@@ -5543,6 +5544,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Real FingerBottoms[:] = {10} "Each nose\'s underside above frame_a (mm)";\n'
           + '      parameter Real FingerTops[:] = {30} "Each nose\'s top above frame_a (mm)";\n'
           + par("Real", "BlockBottom", "10", "mm", "The block's underside above frame_a") + par("Real", "BlockTop", "30", "mm", "The block's top above frame_a")
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {48, 135, 227} "Its colour";\n'
           + frame("frame_a", -60, "Its tip; x where it points, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-60, -35), (-30, -35), (40, 0), (-30, 35), (-60, 35)], fill="{48, 135, 227}")), "LeadIn")),
@@ -5568,6 +5570,9 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Real HolderSlots[:] = {5.7, 36} "Its slotted holes, their middles below its top (mm)";\n'
           + par("Real", "HolderFoot", "20", "mm", "Its foot's height, at its bottom") + par("Real", "HolderReach", "16", "mm", "How far it reaches in, under the belt")
           + par("Real", "TongueWidth", "8", "mm", "The tongue on its foot, its width") + par("Real", "TongueHeight", "5", "mm", "Its height")
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color ProfileColor = {192, 192, 192} "Its profiles\' colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color CapColor = {38, 38, 38} "Its caps\' colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color HolderColor = {128, 128, 128} "Its brackets\' colour";\n'
           + frame("frame_a", -60, "Its start, on its middle line, at the belt's top; x along it, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 30}, {70, 20}}", fill="{200, 200, 205}"), rect("{{-70, -20}, {70, -30}}", fill="{200, 200, 205}"), rect("{{-70, 30}, {-62, 20}}", fill=C), rect("{{62, 30}, {70, 20}}", fill=C), rect("{{-70, -20}, {-62, -30}}", fill=C), rect("{{62, -20}, {70, -30}}", fill=C)), "Channel")),
@@ -5583,6 +5588,8 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Real HoleAngles[:] = {0} "Where they are (deg from frame_a\'s x, counterclockwise)";\n'
           + '      parameter Boolean Pillars = true "A pillar under each hole, for its look";\n'
           + par("Real", "PillarDiameter", "8", "mm", "Their diameter") + par("Real", "PillarHeight", "0", "mm", "Their height up to its underside; 0: from frame_a")
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {192, 192, 192} "Its sheet\'s colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color PillarColor = {128, 128, 128} "Its pillars\' colour";\n'
           + frame("frame_a", -60, "Its middle, on the wheel's axis, at the plate's top; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(line([(-60, -20), (-30, 20), (10, 35), (50, 30)], thick="2"), line([(-45, -25), (-20, 8), (12, 20), (45, 16)], thick="0.5")), "GuideRing")),

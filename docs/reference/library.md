@@ -6176,6 +6176,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 | `HoleCounts[:]` | Integer | `{0}` |  | Each circle's holes (0: as many as Pockets) |
 | `HoleSheets[:]` | Integer | `{0}` |  | The sheet each circle's holes go through (1 the lowest; 0 all) |
 | `Mark` | Boolean | `true` |  | A mark at its first pocket, to see it turn (its look) |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{105, 105, 105}` |  | Its colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-fixture"></a>
@@ -6264,6 +6265,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `FingerTops[:]` | Real | `{30}` |  | Each nose's top above frame_a (mm) |
 | `BlockBottom` | Real | `10` | mm | The block's underside above frame_a |
 | `BlockTop` | Real | `30` | mm | The block's top above frame_a |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{48, 135, 227}` |  | Its colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-channel"></a>
@@ -6318,6 +6320,9 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `HolderReach` | Real | `16` | mm | How far it reaches in, under the belt |
 | `TongueWidth` | Real | `8` | mm | The tongue on its foot, its width |
 | `TongueHeight` | Real | `5` | mm | Its height |
+| `ProfileColor` | Modelica.Mechanics.MultiBody.Types.Color | `{192, 192, 192}` |  | Its profiles' colour |
+| `CapColor` | Modelica.Mechanics.MultiBody.Types.Color | `{38, 38, 38}` |  | Its caps' colour |
+| `HolderColor` | Modelica.Mechanics.MultiBody.Types.Color | `{128, 128, 128}` |  | Its brackets' colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-guidering"></a>
@@ -6355,6 +6360,8 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `Pillars` | Boolean | `true` |  | A pillar under each hole, for its look |
 | `PillarDiameter` | Real | `8` | mm | Their diameter |
 | `PillarHeight` | Real | `0` | mm | Their height up to its underside; 0: from frame_a |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{192, 192, 192}` |  | Its sheet's colour |
+| `PillarColor` | Modelica.Mechanics.MultiBody.Types.Color | `{128, 128, 128}` |  | Its pillars' colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-plate"></a>

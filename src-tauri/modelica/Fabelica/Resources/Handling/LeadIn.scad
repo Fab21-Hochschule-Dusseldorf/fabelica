@@ -4,7 +4,7 @@
 // pieces (0: straight), the tip rounded by TipRadius, where a flank meets its side by BaseRadius. A nose at each
 // FingerBottoms[i] to FingerTops[i] above frame_a, the block from BlockBottom to BlockTop. Its look and the physics
 // both.
-Length = 40; Reach = 25; Back = 6; TipRadius = 2; FlankRadius = 0; Shoulder = 0; BaseRadius = 0; FingerBottoms = [10]; FingerTops = [30]; BlockBottom = 10; BlockTop = 30; part = "frame_a";
+Length = 40; Reach = 25; Back = 6; TipRadius = 2; FlankRadius = 0; Shoulder = 0; BaseRadius = 0; FingerBottoms = [10]; FingerTops = [30]; BlockBottom = 10; BlockTop = 30; Color = [48, 135, 227]; part = "frame_a";
 h = Length / 2; rt = max(min(TipRadius, h - 0.1, Reach - 0.1), 0.01);
 ct = [-rt, 0];
 // (a flank's corner on its side, where its fillet starts from: Shoulder before the base)
@@ -30,7 +30,7 @@ module nose() {
   if (FlankRadius > 0) { half_outline(); mirror([0, 1, 0]) half_outline(); }
   else hull() { translate(ct) circle(r = rt, $fn = 48); translate([-Reach - Back, -h]) square([Back + min(max(Shoulder, 0), Reach - rt), Length]); }
 }
-if (part == "frame_a") color([0.19, 0.53, 0.89]) {
+if (part == "frame_a") color(Color / 255) {
   for (i = [0 : min(len(FingerBottoms), len(FingerTops)) - 1]) if (FingerTops[i] > FingerBottoms[i])
     translate([0, 0, FingerBottoms[i]]) linear_extrude(height = FingerTops[i] - FingerBottoms[i]) nose();
   if (BlockTop > BlockBottom) translate([-Reach - Back, -h, BlockBottom]) cube([Back, Length, BlockTop - BlockBottom]);
