@@ -4,6 +4,7 @@
   - every picture and every relative link in the pages resolves (an example's `.mo` to the file in
     examples/, which scripts/docs_hooks.py serves beside the examples' pages);
   - every picture in docs/img/ is used by a page, and every scene has its pictures;
+  - the library is as scripts/library.py writes it;
   - with a built site (`check-docs.py site`): it fetches nothing from third parties. A web font
     from Google, say, sends every visitor's IP address there before anything is shown.
 
@@ -11,6 +12,8 @@
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -52,6 +55,12 @@ def main():
     shots = {p.name for p in (DOCS / "img").iterdir() if p.is_dir()}
     errors += [f"docs/scenes/{s}.js: no pictures (scripts/docs-shots.sh {s})" for s in sorted(scenes - shots)]
     errors += [f"docs/img/{s}/: no scene makes these (docs/scenes/{s}.js)" for s in sorted(shots - scenes)]
+    # (the library as scripts/library.py writes it, which the reference is made of: one edited by hand
+    # would lose the edit at the generator's next run)
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "library.py"), d + "/package.mo"], check=True, capture_output=True)
+        if pathlib.Path(d, "package.mo").read_bytes() != (ROOT / "src-tauri" / "modelica" / "Fabelica" / "package.mo").read_bytes():
+            errors.append("src-tauri/modelica/Fabelica/package.mo: not as scripts/library.py writes it (python3 scripts/library.py src-tauri/modelica/Fabelica/package.mo)")
     if len(sys.argv) > 1:
         site = pathlib.Path(sys.argv[1])
         errors += [f"{site / p.relative_to(DOCS)}: not served (scripts/docs_hooks.py)" for p in sorted(SERVED) if not (site / p.relative_to(DOCS)).exists()]

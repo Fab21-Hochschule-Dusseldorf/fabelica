@@ -5301,13 +5301,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           par("WorkpieceShape", "Shape", "WorkpieceShape.Cylinder", "", "Its shape to the physics: a cylinder standing") + par("Real", "Diameter", "60", "mm", "Diameter") + par("Real", "Height", "150", "mm", "Height")
           + par("Real", "Mass", "0.15", "kg", "Its mass, empty") + par("Real", "Volume", "250", "ml", "What it holds")
           + par("WorkpieceMaterial", "Material", "WorkpieceMaterial.Glass", "", "What it is made of: an inductive Proximity sensor does not see glass")
-          + par("Real", "Friction", "0.3", "", "Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips"),
+          + par("Real", "Friction", "0.3", "", "Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips")
+          + par("Real", "EdgeRadius", "2", "mm", "Its heel's rounding to the physics: it rides over the seam where a plate meets a belt level with it, as a real one does; a class without one: 1 mm, as a cube's"),
           "",
           look(block_ic(rect("{{-16, 40}, {16, -40}}"), rect("{{-16, 0}, {16, -40}}", fill="{37, 99, 235}"), rect("{{-6, 52}, {6, 40}}")), "Bottle", ['Part(name = "glass", frame = "", opacity = 0.35)', 'Part(name = "content", frame = "")'])),
     block("Cap", "Workpiece class for material flow, not placed: a screw cap, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps go (its Workpiece the name Fabelica.Handling.Cap), into a magazine. A Gripper carries one and sets it down on a bottle: let go on another workpiece's top, its middle over that one's axis, it joins it, the two ride as one and the lower one is closed (a Camera's Closed)",
           par("WorkpieceShape", "Shape", "WorkpieceShape.Cylinder", "", "Its shape to the physics: a cylinder standing") + par("Real", "Diameter", "30", "mm", "Diameter") + par("Real", "Height", "15", "mm", "Height")
           + par("Real", "Mass", "0.01", "kg", "Its mass") + par("WorkpieceMaterial", "Material", "WorkpieceMaterial.Plastic", "", "What it is made of")
-          + par("Real", "Friction", "0.4", "", "Its friction (plastic)"),
+          + par("Real", "Friction", "0.4", "", "Its friction (plastic)") + par("Real", "EdgeRadius", "1", "mm", "Its edges' rounding to the physics"),
           "",
           look(block_ic(rect("{{-30, 20}, {30, -20}}", fill="{220, 38, 38}"), *[line([(x, 20), (x, -20)]) for x in (-18, -6, 6, 18)]), "Cap", ['Part(name = "cap", frame = "")'])),
     block("WorkpieceSource", "Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up",
@@ -5468,10 +5469,12 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "Speed", "90", "deg/s", "Top speed") + par("Real", "TSettle", "0.05", "s", "Its approach: over its last Speed*TSettle it slows to its target")
           + rin("Target", pin_l(0), "deg", "Where the plate turns to, counterclockwise from above (its drive's setpoint)")
           + rout("InPosition", pin_r(30), "", "Within 0.1 deg of Target", boolean=True) + rout("Angle", pin_r(-30), "deg", "Where the plate is turned")
+          + '      Interfaces.BooleanOutput Blocked "A workpiece holds its turn (material flow: a part on its plate, a star wheel, in a workpiece deeper than a tenth of the narrowest workpiece\'s width): it stands, as its drive at its torque limit, until the part is free" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));\n'
           + frame("frame_a", -60, "Its foot; z up") + frame("frame_b", 60, "The plate's top, turning with it", b=True)
           + "      Real Turned(unit = \"deg\", start = 0) \"The plate's angle\";\n"
+          + "      Real FlowBlocked = 0 \"1 while a part on its plate is held by a workpiece (the run sets it)\";\n"
           + "      %sParts.Body plate(m = 1, r_CM = {0, 0, -0.01}) \"Its plate: its mass (aluminium; the 3D view works it out of its look)\";\n" % MB,
-          "      " + servo("Turned", "Target", "-1e9", "1e9").replace("min(1e9, max(-1e9, Target))", "Target")
+          "      Blocked = FlowBlocked > 0.5;\n      " + servo("Turned", "Target", "-1e9", "1e9").replace("min(1e9, max(-1e9, Target))", "Target").replace("der(Turned) = ", "der(Turned) = if Blocked then 0 else ")
           + "      Angle = Turned;\n      drive.phi_ref = Turned*%s/180;\n      InPosition = abs(Target - Turned) < 0.1;\n" % PI
           + "      connect(frame_a, column.frame_a);\n      connect(column.frame_b, joint.frame_a);\n      connect(joint.frame_b, plate.frame_a);\n      connect(joint.frame_b, frame_b);\n      connect(drive.flange, joint.axis);\n",
           look(block_ic(rect("{{-60, -20}, {60, -50}}", fill=C), ell("{{-80, 20}, {80, -10}}", fill=state("InPosition")),
@@ -5492,6 +5495,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           '      parameter String File = "" "The STL file (in metres) or OpenSCAD file (in mm): modelica://Package/Resources/x.stl, file:///…";\n'
           + par("Real", "Friction", "0.3", "", "Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts")
           + par("FixtureCollision", "Collision", "FixtureCollision.Mesh", "", "What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled)")
+          + '      parameter Modelica.Units.SI.Length Detail = -1 "An OpenSCAD file\'s: the narrowest gap a workpiece goes into; holes, slots and grooves narrower are closed for the physics (a bolt hole, a profile\'s groove), its outer faces and wider pockets kept exact, its outlines within a fiftieth of it: far fewer pieces, a faster run. -1: a third of the narrowest workpiece\'s width; 0: all of it exact";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {170, 170, 175} "Its colour, where its file has none of its own (a binary STL may have one by face)";\n'
           + frame("frame_a", -60, "Its file's origin and axes")
           + SHOW3D + '      Modelica.Mechanics.MultiBody.Visualizers.FixedShape look(shapeType = File, length = 0.1, width = 0.1, height = 0.1, color = Color, animation = Show3D) "Its look: its file, as it is";\n',
