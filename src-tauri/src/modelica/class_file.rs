@@ -242,3 +242,12 @@ pub fn shape_path(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
 pub(super) fn file_part(uri: &str) -> &str {
     if std::path::Path::new(uri).is_absolute() { uri } else { &uri[..uri.find(['?', '#']).unwrap_or(uri.len())] }
 }
+
+/// An STL look's "text" to the 3D view: its size and when it changed, a comment (no OpenSCAD variable
+/// in it), so that the view draws it anew once it is written again, as it does an OpenSCAD file whose
+/// text changed; none where it is no file.
+pub fn stl_stamp(p: &std::path::Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    Some(format!("// STL, {} bytes, changed {t}\n", m.len()))
+}

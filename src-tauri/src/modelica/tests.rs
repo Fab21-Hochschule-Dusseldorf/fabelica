@@ -8758,7 +8758,9 @@ fn a_class_s_shape3d() {
     std::fs::write(dir.join("Plate.stl"), &stl).unwrap();
     std::fs::write(dir.join("Plate.mo"), "model Plate\n  annotation(__fabelica(shape3d(file = \"Plate.stl\")));\nend Plate;\n").unwrap();
     let p = MoLib::for_dir(Some(&dir), &[]).symbol("Plate").and_then(|d| d.shape3d).unwrap();
-    assert_eq!((p.scad.as_str(), p.error.as_str(), p.path.ends_with("Plate.stl")), ("", "", true));
+    // (its "text" its size and time of change, a comment: written again, the 3D view draws it anew)
+    assert_eq!((p.scad.starts_with("// STL, 134 bytes, changed "), p.error.as_str(), p.path.ends_with("Plate.stl")), (true, "", true), "{}", p.scad);
+    assert_eq!(super::stl_stamp(std::path::Path::new(&p.path)).as_deref(), Some(p.scad.as_str()));
     let look = super::flow::scad_look("", Some(std::path::Path::new(&p.path)), &[], true).unwrap();
     let f = |at: usize| f32::from_le_bytes(look[at..at + 4].try_into().unwrap());
     assert_eq!((u32::from_le_bytes(look[..4].try_into().unwrap()), look[4], f(8 + 12), f(8 + 36), f(8 + 40)), (1, 1, 10.0, 1.0, 0.0), "one triangle, coloured, its corner at x 10 mm, red");
@@ -9448,6 +9450,8 @@ fn a_fixture_of_an_stl_file_carries_a_cube() {
     // (a text STL as three's loader takes it: a byte order mark, a tab after `vertex`)
     let text_stl = "\u{feff}solid t\n facet normal 0 0 1\n  outer loop\n   vertex\t0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid t\n";
     assert_eq!(super::flow::stl_triangles(text_stl.as_bytes()).map(|t| t.len()), Ok(1));
+    // (a corner of nan: said, not NaN bodies in a Fixture's physics)
+    assert_eq!(super::flow::stl_triangles(text_stl.replace("vertex 1 0 0", "vertex nan 0 0").as_bytes()).map(|t| t.len()), Err("a corner not a finite number (nan, inf)".into()));
     // (a binary one whose header begins with "solid", two bytes after its triangle: binary)
     let mut bin = b"solid part".to_vec();
     bin.resize(80, b' ');

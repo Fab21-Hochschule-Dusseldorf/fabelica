@@ -159,8 +159,9 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
 /// has one; set, the header's own, as three's STL loader draws a Fixture's).
 fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let tris = stl_triangles(bytes)?;
-    // (`COLOR=` and its red, green, blue in the header's first 80 bytes)
-    let whole = (bytes.len() == 84 + 50 * tris.len()).then(|| bytes[..80].windows(6).position(|w| w == b"COLOR=")).flatten().filter(|i| i + 9 < 80).map(|i| [bytes[i + 6], bytes[i + 7], bytes[i + 8]].map(|c| c as f32 / 255.0));
+    // (`COLOR=` and its red, green, blue in the header's first 80 bytes: the last one before byte 70,
+    // as three's STL loader takes it, which draws a Fixture's file: the same colours either way)
+    let whole = (bytes.len() == 84 + 50 * tris.len()).then(|| (0..70).rev().find(|&i| &bytes[i..i + 6] == b"COLOR=")).flatten().map(|i| [bytes[i + 6], bytes[i + 7], bytes[i + 8]].map(|c| c as f32 / 255.0));
     let colours: Vec<Option<[f32; 3]>> = (0..tris.len()).map(|i| {
         let bits = if whole.is_some() { u16::from_le_bytes([bytes[84 + 50 * i + 48], bytes[84 + 50 * i + 49]]) } else { 0x8000 };
         if bits & 0x8000 == 0 { Some([bits & 31, bits >> 5 & 31, bits >> 10 & 31].map(|c| c as f32 / 31.0)) } else { whole }
@@ -215,6 +216,11 @@ pub(super) fn stl_triangles(bytes: &[u8]) -> Result<Vec<[Vector; 3]>, String> {
             return stl_triangles(&bytes[..84 + 50 * n]);
         }
         return Err("no triangles in it".into());
+    }
+    // (a corner of nan or inf, a broken export's: said, not NaN bodies in the physics (a Fixture's
+    // convex pieces, its mesh) or a look of none)
+    if tris.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("a corner not a finite number (nan, inf)".into());
     }
     Ok(tris)
 }

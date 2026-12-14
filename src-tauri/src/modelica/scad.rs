@@ -997,7 +997,11 @@ impl<'a> Eval<'a> {
                             let g = shape::offset2(&r, d, shape::Join::Chamfer);
                             Some(Geom::D2(g.clone(), Outline::Polygons(g)))
                         }
-                        _ => Some(Geom::D2(r, o)),
+                        // (neither: r = 1, as OpenSCAD's offset() of no argument, not the shape as it is)
+                        (None, None) => {
+                            let g = shape::offset2(&r, 1.0, shape::Join::Round(fr(1.0)));
+                            Some(Geom::D2(g.clone(), Outline::Offset(Box::new(o), 1.0, true, r, g)))
+                        }
                     }
                 }
                 Some(Geom::D3(_)) => return Err(err("offset: of 2D shapes only".into())),
@@ -1056,11 +1060,9 @@ impl<'a> Eval<'a> {
                     return Err(err(format!("{f}: {} MB, more than the 64 MB a look may have", m.len() >> 20)));
                 }
                 let bytes = std::fs::read(&p).map_err(|e| err(format!("{f}: {e}")))?;
+                // (a corner of nan or inf said by stl_triangles, at this line)
                 let tris = super::flow::stl_triangles(&bytes).map_err(|e| err(format!("{f}: {e}")))?;
                 let points: Vec<[f64; 3]> = tris.iter().flatten().map(|v| [v.x as f64, v.y as f64, v.z as f64]).collect();
-                if points.iter().flatten().any(|x| !x.is_finite()) {
-                    return Err(err(format!("{f}: a corner not a finite number (nan, inf)")));
-                }
                 Some(Geom::D3(Node::Polyhedron { faces: (0..tris.len()).map(|k| vec![3 * k, 3 * k + 1, 3 * k + 2]).collect(), points }))
             }
             "text" | "surface" | "projection" | "resize" | "roof" => return Err(err(format!("{name}(): not yet (fabelica#35)"))),
@@ -1796,6 +1798,9 @@ mod tests {
         // (offset's second argument its delta)
         let Node::Extrude { region, .. } = eval(&dir, "linear_extrude(1) offset(undef, 2) square(5);").unwrap().0 else { panic!() };
         assert!(region.iter().flatten().flatten().any(|p| p[0] < -1.9), "{region:?}");
+        // (offset() of no argument: r = 1, as OpenSCAD's)
+        let Node::Extrude { region, .. } = eval(&dir, "linear_extrude(1) offset() square(5);").unwrap().0 else { panic!() };
+        assert!(region.iter().flatten().flatten().any(|p| p[0] < -0.9) && region.iter().flatten().flatten().all(|p| p[0] > -1.01), "{region:?}");
         // (an include and a use of files not there: said, left out, the rest drawn; is_undef of a
         // variable not set not said)
         let (n, e) = eval(&dir, "include <no-such-file.scad>\nuse <no-such-lib.scad>\nif (is_undef(q)) cube(1);").unwrap();

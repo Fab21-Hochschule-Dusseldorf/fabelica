@@ -1126,8 +1126,17 @@ async fn mo_shape_export(file: String, defines: Vec<String>, out: String, dir: O
         // cannot make a shape ends that process, not the app and what is open in it)
         // (a folder of this export's own: two at once not on each other's files)
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let tmp = std::env::temp_dir().join(format!("fabelica-export-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        // (made new, never one that is there already: in a /tmp all users share, another's folder of
+        // that name, its `said` a link to one of this user's files, would have it overwritten)
+        let mut tries = 0;
+        let tmp = loop {
+            let t = std::env::temp_dir().join(format!("fabelica-export-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            match std::fs::create_dir(&t) {
+                Ok(()) => break t,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
+                Err(e) => return Err(format!("{}: {e}", t.display())),
+            }
+        };
         // (the folder let go however it ends)
         let done = (|| {
             let said = tmp.join("said");
@@ -2412,9 +2421,10 @@ async fn mo_read_looks(paths: Vec<String>) -> Result<Vec<Option<String>>, String
     blocking(move || {
         Ok(paths.iter().map(|p| {
             let p = std::path::Path::new(p);
-            // (an STL file's look: there, no text of it to read again)
+            // (an STL file's look: no text of it, its size and time of change instead, as the run's
+            // look has them: written again, drawn anew)
             if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) {
-                return p.is_file().then(String::new);
+                return modelica::stl_stamp(p);
             }
             // (as the run read it: any encoding, its BOM off)
             (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scad")) && std::fs::metadata(p).is_ok_and(|m| m.len() <= 1 << 20)).then(|| std::fs::read(p).ok().map(|b| modelica::decode(&b).trim_start_matches('\u{feff}').to_string())).flatten()

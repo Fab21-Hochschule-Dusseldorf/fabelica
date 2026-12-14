@@ -785,9 +785,10 @@ impl MoLib {
             // (an OpenSCAD file, `.scad`, as the 3D view reads it again and opens it, or an STL file,
             // the look its triangles (mm), its path all the 3D view needs: no other)
             _ if !file.to_ascii_lowercase().ends_with(".scad") && !file.to_ascii_lowercase().ends_with(".stl") => (String::new(), format!("{file}: no OpenSCAD or STL file (its name ends in .scad or .stl)")),
-            Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) => match p.is_file() {
-                true => (String::new(), String::new()),
-                false => (String::new(), format!("{file}: not found ({})", p.display())),
+            // (its "text" its size and time of change: written again, drawn anew, mo_read_looks)
+            Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl")) => match super::class_file::stl_stamp(&p) {
+                Some(stamp) => (stamp, String::new()),
+                None => (String::new(), format!("{file}: not found ({})", p.display())),
             },
             None if file.starts_with("modelica://") => (String::new(), format!("{file}: no package of that name read from a folder (modelica://Package/path, the package a library folder's or the project's)")),
             // (a class of no file: a model not saved yet, whose look is beside it once it is; the MSL's)
