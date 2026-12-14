@@ -75,7 +75,7 @@ fn load(path: &Path, files: &mut HashMap<PathBuf, Src>) -> Result<(), String> {
     if files.contains_key(path) {
         return Ok(());
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = text_of(path)?;
     let src = parse(path, text)?;
     let wanted = wanted(&src.statements);
     files.insert(path.to_path_buf(), src);
@@ -83,6 +83,11 @@ fn load(path: &Path, files: &mut HashMap<PathBuf, Src>) -> Result<(), String> {
         load(&resolve(path, &w)?, files)?;
     }
     Ok(())
+}
+
+/// An OpenSCAD file's text as the 3D view reads a look's (mo_read_looks): any encoding, its BOM off.
+pub(super) fn text_of(path: &Path) -> Result<String, String> {
+    std::fs::read(path).map(|b| super::decode(&b).trim_start_matches('\u{feff}').to_string()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The files a file's statements include and use, at any depth.
@@ -115,26 +120,24 @@ fn resolve(from: &Path, name: &str) -> Result<PathBuf, String> {
 /// What the file at `path` makes (see [evaluate]), worked out in a thread of its own with a stack
 /// for a deep recursion (OpenSCAD's own goes some thousands deep).
 pub(super) fn evaluate_file(path: &Path) -> Result<(Node, Vec<String>), String> {
-    let path = path.to_path_buf();
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(move || evaluate(&read(&path)?, &[]))
-        .map_err(|e| e.to_string())?
-        .join()
-        .unwrap_or_else(|_| Err("the OpenSCAD file's evaluation failed".into()))
+    deep(|| evaluate(&read(path)?, &[]))
+}
+
+/// `f` in a thread of a stack for a deep recursion: a file's evaluation, and the walks over the tree
+/// it makes (shape.rs's look, pieces, mass; occ.rs's solid), as deep as the calls that made it.
+pub(super) fn deep<T: Send>(f: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
+    std::thread::scope(|s| match std::thread::Builder::new().stack_size(512 << 20).spawn_scoped(s, f) {
+        Ok(h) => h.join().unwrap_or_else(|_| Err("the OpenSCAD file's evaluation failed".into())),
+        Err(e) => Err(e.to_string()),
+    })
 }
 
 /// What `text`, a file at `path` (what it includes beside it), makes with `defines` (`L=1600`, as
 /// OpenSCAD's `-D` takes them: set after its own, each its value from the place of its first, as a
 /// variable set twice is), in a thread of a stack for a deep recursion.
 pub(super) fn evaluate_source(path: &Path, text: &str, defines: &[String]) -> Result<(Node, Vec<String>), String> {
-    let (path, text) = (path.to_path_buf(), format!("{text}\n{}", defines.iter().map(|d| format!("{d};\n")).collect::<String>()));
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(move || evaluate(&read_text(&path, &text)?, &[]))
-        .map_err(|e| e.to_string())?
-        .join()
-        .unwrap_or_else(|_| Err("the OpenSCAD file's evaluation failed".into()))
+    let text = format!("{text}\n{}", defines.iter().map(|d| format!("{d};\n")).collect::<String>());
+    deep(|| evaluate(&read_text(path, &text)?, &[]))
 }
 
 /// What a file makes: its 3D shapes in one tree (in its own units, OpenSCAD's mm), what it echoed.
@@ -621,8 +624,9 @@ impl<'a> Eval<'a> {
                 let kids: Vec<&'a Statement> = k.stmts.iter().filter(|x| matches!(x, Statement::ModuleInstantiation { .. } | Statement::IfElse { .. } | Statement::Block { .. })).collect();
                 let pick: Vec<usize> = match a.get("index", 0) {
                     None => (0..kids.len()).collect(),
-                    Some(Value::Num(i)) => vec![i as usize],
-                    Some(v) => v.items().unwrap_or_default().iter().filter_map(|x| x.num()).map(|i| i as usize).collect(),
+                    // (one below 0: none, as OpenSCAD's out of its bounds, not the first)
+                    Some(Value::Num(i)) => if i >= 0.0 { vec![i as usize] } else { vec![] },
+                    Some(v) => v.items().unwrap_or_default().iter().filter_map(|x| x.num()).filter(|i| *i >= 0.0).map(|i| i as usize).collect(),
                 };
                 let sc = Scope::new(Some(k.scope.clone()), Some(scope.clone()), k.scope.kids.clone());
                 self.prepare(k.src, k.stmts, &sc, &HashMap::new())?;
@@ -895,6 +899,8 @@ impl<'a> Eval<'a> {
         let items = match &v {
             Value::Str(t) => t.chars().map(|c| Value::Str(c.to_string().into())).collect(),
             Value::Undef => vec![],
+            // (a range of more than a million values: said, not gone through once as itself)
+            Value::Range(..) => v.items().ok_or_else(|| s.at(a.value.span.start, "a range of more than a million values"))?,
             v => v.items().unwrap_or_else(|| vec![v.clone()]),
         };
         for x in items {
@@ -1089,6 +1095,7 @@ impl<'a> Eval<'a> {
             }
             ExprKind::LcEach { body } => match self.expr(s, body, scope)? {
                 Value::Str(t) => out.extend(t.chars().map(|c| Value::Str(c.to_string().into()))),
+                v @ Value::Range(..) => out.extend(v.items().ok_or_else(|| s.at(e.span.start, "a range of more than a million values"))?),
                 v => out.extend(v.items().unwrap_or_else(|| vec![v.clone()])),
             },
             _ => out.push(self.expr(s, e, scope)?),

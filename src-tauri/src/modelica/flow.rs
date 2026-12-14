@@ -75,7 +75,7 @@ impl std::fmt::Debug for FixtureFile {
 
 /// Whether a file's name (a query or a fragment after it left out) is an OpenSCAD file's.
 pub(super) fn is_scad(uri: &str) -> bool {
-    uri[..uri.find(['?', '#']).unwrap_or(uri.len())].to_ascii_lowercase().ends_with(".scad")
+    super::class_file::file_part(uri).to_ascii_lowercase().ends_with(".scad")
 }
 
 /// A Fixture's File, `modelica://…`, `file:///…` or beside the diagram: an STL file's triangles, or
@@ -96,7 +96,8 @@ pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std
 /// An OpenSCAD file's shapes in convex pieces (m), what was made of them, what it echoed.
 fn scad_pieces(path: &std::path::Path) -> Result<(Vec<(Pose, SharedShape)>, super::shape::Made, Vec<String>), String> {
     let (node, notes) = super::scad::evaluate_file(path)?;
-    let (pieces, made) = super::shape::pieces(&node, 0.001)?;
+    // (its tree walked on a stack as deep as the one it was made on)
+    let (pieces, made) = super::scad::deep(|| super::shape::pieces(&node, 0.001))?;
     Ok((pieces, made, notes))
 }
 
@@ -115,10 +116,10 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     }
     let at = path.map(std::path::Path::to_path_buf).unwrap_or_else(|| std::env::temp_dir().join("look.scad"));
     let (node, notes) = super::scad::evaluate_source(&at, text, defines)?;
-    let faces = super::shape::look(&node)?;
+    // (its tree walked on a stack as deep as the one it was made on)
+    let (faces, mass) = super::scad::deep(|| Ok((super::shape::look(&node)?, if mass { super::shape::mass(&node).ok() } else { None })))?;
     let colored = faces.iter().any(|f| f.1.is_some());
     let seen_through = faces.iter().any(|f| f.1.is_some_and(|c| c[3] < 1.0));
-    let mass = if mass { super::shape::mass(&node).ok() } else { None };
     let mut out = (faces.len() as u32).to_le_bytes().to_vec();
     out.extend([colored as u8 | (mass.is_some() as u8) << 1 | (seen_through as u8) << 2, 0, 0, 0]);
     for (t, _) in &faces {
@@ -1017,14 +1018,16 @@ impl FlowSide {
         let Some(a) = self.world.bodies.get(upper) else { return };
         let (pa, ha) = (a.translation(), self.height(uid));
         // (of those it may be set on, the one whose top is nearest its bottom: a second cap on a capped
-        // bottle on the first cap, not into it)
+        // bottle on the first cap, not into it; not one of its own assembly, set on it: thin ones, under
+        // 10 mm both, would close a loop that `parts` never leaves)
+        let own = parts(&self.joined, uid);
         let found = self.world.bodies.iter().filter_map(|(h, b)| {
             let id = b.user_data as u32;
             let u = *b.rotation() * Vector::Z;
             let d = pa - b.translation();
             let along = d.dot(u);
             let gap = along - (self.height(id) + ha) / 2.0;
-            (id != 0 && h != upper && (d - u * along).length() < 0.25 * self.sizes.get(&id).copied().unwrap_or(0.05) && gap > -0.01 && gap < 0.03).then_some((gap.abs(), h, id, *b.position(), b.linvel()))
+            (id != 0 && h != upper && !own.contains(&id) && (d - u * along).length() < 0.25 * self.sizes.get(&id).copied().unwrap_or(0.05) && gap > -0.01 && gap < 0.03).then_some((gap.abs(), h, id, *b.position(), b.linvel()))
         }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, h, id, at, v)| (h, id, at, v));
         let Some((lower, lid, at, v)) = found else { return };
         let off = (self.height(lid) + ha) / 2.0;

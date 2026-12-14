@@ -9491,3 +9491,30 @@ fn a_cube_rides_a_linear_axis_and_a_swivel_turns_in_the_flow() {
     let w = super::workpieces(id, None);
     assert!(w.len() == 1 && (w[0].1[0] - 0.34).abs() < 0.03 && (w[0].1[2] - 0.085).abs() < 0.003, "{w:?}");
 }
+
+#[test]
+fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bringing_the_app_down() {
+    let dir = std::env::temp_dir().join(format!("fabelica-scad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (a module 2500 calls deep: its look walked on a small thread's stack as on the evaluator's)
+    let deep = "module c(n) { if (n > 0) translate([0, 0, 1]) c(n - 1); else cube(1); } c(2500);".to_string();
+    let look = std::thread::Builder::new().stack_size(2 << 20).spawn(move || super::flow::scad_look(&deep, None, &[], false)).unwrap().join().unwrap().unwrap();
+    assert_eq!(u32::from_le_bytes(look[..4].try_into().unwrap()), 12);
+    // (a file in Windows-1252, its comment's "ö" a byte of its own: read as the 3D view reads a look)
+    let latin = dir.join("latin.scad");
+    std::fs::write(&latin, b"// H\xf6he\ncube(2);\n").unwrap();
+    assert!(super::class_file::shape_file(&latin.display().to_string(), None, &[]).is_ok());
+    // (a "#" in an absolute path's folder: its name, not a fragment; a relative name's fragment off)
+    assert_eq!(super::class_file::file_part("/Users/x/C#/Robot.scad"), "/Users/x/C#/Robot.scad");
+    assert_eq!(super::class_file::file_part("piston.stl#v2"), "piston.stl");
+    assert!(super::flow::is_scad("/Users/x/C#/Robot.scad"));
+    // (an offset shrunk to nothing, a square of no area, a turn by no angle: exported all the same,
+    // the cube beside them in it)
+    let odd = dir.join("odd.scad");
+    std::fs::write(&odd, "linear_extrude(5) offset(delta = -6) square(10);\ntranslate([20, 0, 0]) linear_extrude(5) square([10, 0]);\nrotate_extrude(angle = 0) translate([5, 0]) square(1);\ntranslate([40, 0, 0]) cube(2);\n").unwrap();
+    let step = dir.join("odd.step");
+    super::shape_export(&odd, &[], &step).unwrap();
+    assert!(std::fs::metadata(&step).is_ok_and(|m| m.len() > 1000));
+    std::fs::remove_dir_all(&dir).ok();
+}
+

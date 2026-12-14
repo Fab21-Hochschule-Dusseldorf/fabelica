@@ -55,8 +55,9 @@ fn leaf_solid(node: &Node) -> Result<Option<Shape>, String> {
         }),
         Node::Sphere { r, .. } if *r > 0.0 => Some(Shape::sphere(*r).build()),
         Node::Extrude { outline, h, .. } if *h > 0.0 => outline_solid(outline, Sweep::Up(*h)),
-        // (OpenSCAD's: its outline's x the radius, its y up, turned about z from x)
-        Node::Revolve { outline, angle, .. } => outline_solid(outline, Sweep::Turn((angle.abs() < 360.0).then_some(*angle))),
+        // (OpenSCAD's: its outline's x the radius, its y up, turned about z from x; by none: nothing,
+        // OpenCascade throws there, which aborts the app)
+        Node::Revolve { outline, angle, .. } if angle.abs() > 1e-9 => outline_solid(outline, Sweep::Turn((angle.abs() < 360.0).then_some(*angle))),
         _ => None,
     })
 }
@@ -116,8 +117,9 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
         }
         Outline::Offset(x, d, round, of, own) => {
             // (OpenCascade's offset of one face of one wire, its top face of a slab of it 1 thin;
-            // one of holes or more faces: its polygons)
-            if !matches!(&of[..], [s] if s.len() == 1) {
+            // one of holes or more faces, or one whose offset is none or more than one wire (shrunk to
+            // nothing, split, a gap closed): its polygons. OpenCascade throws there, which aborts the app)
+            if !matches!(&of[..], [s] if s.len() == 1) || !matches!(&own[..], [s] if s.len() == 1) {
                 return polygons(own);
             }
             let slab = outline_solid(x, Sweep::Up(1.0))?;
@@ -225,7 +227,22 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
 
 /// A region's polygons as faces, each its outer contour and its holes, its points by `at`.
 fn faces(region: &Region, at: impl Fn([f64; 2]) -> DVec3) -> Vec<Face> {
-    let wire = |c: &Vec<[f64; 2]>| Wire::from_ordered_points(c.iter().map(|p| at(*p))).ok();
+    // (a contour's corners on each other left out, one of no area none: OpenCascade throws at an edge
+    // of no length or a face of no plane (`square([10, 0])`, a 2D shape turned on edge), which aborts
+    // the app)
+    let wire = |c: &Vec<[f64; 2]>| {
+        let mut p: Vec<[f64; 2]> = vec![];
+        for q in c {
+            if p.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) > 1e-6) {
+                p.push(*q);
+            }
+        }
+        while p.len() > 1 && (p[0][0] - p[p.len() - 1][0]).hypot(p[0][1] - p[p.len() - 1][1]) <= 1e-6 {
+            p.pop();
+        }
+        let area = (0..p.len()).map(|i| p[i][0] * p[(i + 1) % p.len()][1] - p[(i + 1) % p.len()][0] * p[i][1]).sum::<f64>() / 2.0;
+        (p.len() >= 3 && area.abs() > 1e-9).then(|| Wire::from_ordered_points(p.iter().map(|q| at(*q))).ok()).flatten()
+    };
     region.iter().filter_map(|s| {
         let outer = wire(s.first()?)?;
         let holes: Vec<Wire> = s[1..].iter().filter_map(wire).collect();
@@ -280,9 +297,15 @@ pub(super) fn mesh(s: &Shape, deflection: f64) -> Result<Vec<[[f64; 3]; 3]>, Str
 
 /// An OpenSCAD file (its `defines`) written as STEP or STL, by `out`'s extension (mm, OpenSCAD's).
 pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path) -> Result<String, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = super::scad::text_of(path)?;
     let (node, notes) = super::scad::evaluate_source(path, &text, defines)?;
-    let s = solid(&node)?.ok_or_else(|| format!("{}: no 3D shape", path.display()))?;
+    // (its tree walked on a stack as deep as the one it was made on; the solid made and written there)
+    super::scad::deep(|| write(&node, path, out))?;
+    Ok(notes.join("\n"))
+}
+
+fn write(node: &Node, path: &std::path::Path, out: &std::path::Path) -> Result<(), String> {
+    let s = solid(node)?.ok_or_else(|| format!("{}: no 3D shape", path.display()))?;
     match out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("step" | "stp") => s.write_step(out).map_err(|e| format!("{}: {e}", out.display()))?,
         Some("stl") => {
@@ -299,7 +322,7 @@ pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path)
         }
         _ => return Err(format!("{}: to .step, .stp or .stl", out.display())),
     }
-    Ok(notes.join("\n"))
+    Ok(())
 }
 
 #[cfg(test)]

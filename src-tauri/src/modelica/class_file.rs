@@ -209,7 +209,7 @@ pub fn splice(copy: &str, file_text: &str, q: &str) -> Result<String, String> {
 pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
     let path = shape_path(uri, dir, libs)?;
     if super::flow::is_scad(uri) {
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = super::scad::text_of(&path)?;
         return super::flow::scad_look(&text, Some(&path), &[], false);
     }
     match std::fs::metadata(&path) {
@@ -222,8 +222,7 @@ pub fn shape_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
 /// Where an external shape's file is: `modelica://Package/…`, `file:///…`, a path of its own, or a
 /// name beside the diagram.
 pub fn shape_path(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<std::path::PathBuf, String> {
-    // (a query or a fragment, `piston.stl#v2`: not the file's name)
-    let uri = &uri[..uri.find(['?', '#']).unwrap_or(uri.len())];
+    let uri = file_part(uri);
     let path = match uri.strip_prefix("file://").map(|p| p.strip_prefix("localhost").unwrap_or(p)) {
         // (`file:///C:/x`: the drive's, not `/C:/x`; a host's other than this one's: none to read)
         Some(p) if !p.starts_with('/') => return Err(format!("{uri}: a file of another host; name it file:///path")),
@@ -236,4 +235,10 @@ pub fn shape_path(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::P
         None => MoLib::for_dir(dir, libs).uri_path(uri).ok_or_else(|| format!("{uri}: no package of that name read from a folder (modelica://Package/path)"))?,
     };
     Ok(path)
+}
+
+/// A shape file's name without its query or fragment (`piston.stl#v2`); a path of its own as it is,
+/// a `#` in a folder's name (`C:\C#\look.scad`, a look's path the 3D view exports) not a fragment.
+pub(super) fn file_part(uri: &str) -> &str {
+    if std::path::Path::new(uri).is_absolute() { uri } else { &uri[..uri.find(['?', '#']).unwrap_or(uri.len())] }
 }
