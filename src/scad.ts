@@ -211,7 +211,15 @@ export function scadPart(scad: string, defines: string[], opts: { path?: string;
     // and where the file includes, uses or imports others, which OpenSCAD's worker is not given: not a
     // look without them (a part seen through too: the core's, its files there)
     const others = /^\s*(include|use)\s*<|\bimport\s*\(/m.test(scad);
-    p = opts.exact && !stl && !others ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(lookOf, (e) => (stl ? { error: String(e) } : wasm().then((r) => (r.look ? r : { error: String(e) })))).then((r) => (opts.mass && !stl && !others && r.look && !r.look.mass ? wasm().then((w) => (w.look ? w : r)) : r));
+    // (bytes it cannot read, lookOf's throw: the part's error, not a rejection kept for the window's life)
+    const core = (b: ArrayBuffer): Made => {
+      try {
+        return lookOf(b);
+      } catch (x) {
+        return { error: x instanceof Error ? x.message : String(x) };
+      }
+    };
+    p = opts.exact && !stl && !others ? wasm() : invoke<ArrayBuffer>("mo_scad_look", { scad, path: opts.path || null, defines, mass: !!opts.mass }).then(core, (e) => (stl ? { error: String(e) } : wasm().then((r) => (r.look ? r : { error: String(e) })))).then((r) => (opts.mass && !stl && !others && r.look && !r.look.mass ? wasm().then((w) => (w.look ? w : r)) : r));
     looks.set(key, p);
     void p.then((r) => r.error && looks.delete(key));
   }

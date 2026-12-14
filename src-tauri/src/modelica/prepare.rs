@@ -614,7 +614,7 @@ fn chip_pulls(kept: &mut [Item], items: &[Item], dir: Option<&std::path::Path>, 
 /// `chip_pulls` binds a pin's pad; not a quick check's, whose places in the text stay as written.
 // ponytail: top-level parts only, as SPICE and MCU blocks
 fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Vec<FlowPart> {
-    let (mut parts, files): (Vec<FlowPart>, Vec<Option<Result<String, String>>>) = kept.iter().filter_map(|it| {
+    let (mut parts, files): (Vec<FlowPart>, Vec<Option<(Result<String, String>, Option<String>)>>) = kept.iter().filter_map(|it| {
         let Item::Sym { sym, attrs, .. } = it else { return None };
         let q = lib.resolve(scope, sym)?;
         let kind = FLOW_CLASSES.iter().find(|(c, _)| q == *c || lib.is_a(&q, c, 0))?.1;
@@ -643,14 +643,23 @@ fn flow_parts(kept: &mut [Item], lib: &MoLib, scope: &str, bind: bool, dir: Opti
         let file = (kind == FlowKind::Fixture && bind).then(|| param("File").filter(|f| !f.is_empty()).map(|f| if quoted { Ok(f) } else { Err(f) })).flatten();
         let friction = (kind == FlowKind::Fixture).then(|| param("Friction").map(|v| v.parse::<f32>().map_err(|_| v))).flatten();
         let pieces = param("Collision").filter(|_| kind == FlowKind::Fixture).and_then(|v| [("Convex", true), ("Hulls", false)].into_iter().find(|(w, _)| v.ends_with(w)).map(|x| x.1));
-        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction, pieces }, file))
+        // (its Detail, m: the narrowest gap a workpiece goes into, those narrower closed for the physics)
+        let detail = param("Detail").filter(|_| kind == FlowKind::Fixture);
+        Some((FlowPart { inst: attrs.get("InstName")?.clone(), kind, workpiece, mesh: None, friction, pieces }, file.map(|f| (f, detail))))
     }).unzip();
     if !parts.iter().any(|p| p.kind == FlowKind::Source) {
         return vec![];
     }
     // (its mesh read once there is a material flow: a CAD file of many MB not for a diagram without a source)
+    // (a Fixture's Detail not given, or below 0: a third of the narrowest workpiece's width, a gap
+    // none of them goes into; the same on any computer, not by how fast it runs)
+    let narrowest = parts.iter().filter_map(|p| p.workpiece.as_ref()?.as_ref().ok()).map(|c| c.size[0].min(c.size[1]) as f64).filter(|w| *w > 0.0).fold(f64::INFINITY, f64::min);
+    let auto = if narrowest.is_finite() { narrowest / 3.0 } else { 0.0 };
     for (p, f) in parts.iter_mut().zip(files) {
-        p.mesh = f.map(|f| f.map_err(|e| format!("a String in quotes, the file's own name, not {e}")).and_then(|f| super::flow::fixture_file(&f, dir, libs)));
+        p.mesh = f.map(|(f, detail)| {
+            let detail = detail.map_or(Ok(auto), |d| d.parse::<f64>().ok().filter(|d| d.is_finite()).map(|d| if d < 0.0 { auto } else { d }).ok_or(format!("Detail: a length in m, not {d}")))?;
+            f.map_err(|e| format!("a String in quotes, the file's own name, not {e}")).and_then(|f| super::flow::fixture_file(&f, detail, dir, libs))
+        });
     }
     for it in kept.iter_mut().filter(|_| bind) {
         let Item::Sym { attrs, .. } = it else { continue };

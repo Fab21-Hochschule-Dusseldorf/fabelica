@@ -7617,6 +7617,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter String File = "" "The STL file (in metres) or OpenSCAD file (in mm): modelica://Package/Resources/x.stl, file:///…";
       parameter Real Friction = 0.3 "Its friction: 0.3 steel, 0.1 a guide of smooth plastic; on what it meets the lower of the two counts";
       parameter FixtureCollision Collision = FixtureCollision.Mesh "What the workpieces meet: its triangles (Mesh), convex pieces of them (Convex, fast), or each part's hull (Hulls, fastest, hollows filled)";
+      parameter Modelica.Units.SI.Length Detail = -1 "An OpenSCAD file's: the narrowest gap a workpiece goes into; holes, slots and grooves narrower are closed for the physics (a bolt hole, a profile's groove), its outer faces and wider pockets kept exact, its outlines within a fiftieth of it: far fewer pieces, a faster run. -1: a third of the narrowest workpiece's width; 0: all of it exact";
       parameter Modelica.Mechanics.MultiBody.Types.Color Color = {170, 170, 175} "Its colour, where its file has none of its own (a binary STL may have one by face)";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its file's origin and axes" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";

@@ -603,6 +603,115 @@ fn segments(r: &Region, tol: f64) -> Vec<[[f64; 2]; 2]> {
     out
 }
 
+/// A shape as workpieces no narrower than `gap` (the file's units) meet it, for the physics (a
+/// Fixture's Detail): its extruded outlines closed by half of it (a groove, a slot, a hole narrower
+/// filled; its outer edges and wider pockets as they are), a cutter narrower than it across two of
+/// its own axes (a bolt hole, a cross bore) left out, its outlines within a fiftieth of it: far
+/// fewer convex pieces. `gap` 0: as it is.
+pub(super) fn closed(node: &Node, gap: f64) -> Node {
+    if gap <= 0.0 || !gap.is_finite() {
+        return node.clone();
+    }
+    match node {
+        // (closed, its arcs within a fiftieth of the gap: a pocket's 96 corners a dozen, each a piece less)
+        Node::Extrude { region, h, outline } => {
+            let region = offset2(&offset2(region, gap / 2.0, Join::Miter), -gap / 2.0, Join::Miter);
+            let region = region.into_iter().map(|s| s.into_iter().map(|p| simplify(p, gap / 50.0)).collect()).collect();
+            Node::Extrude { region, h: *h, outline: outline.clone() }
+        }
+        // (in the child's own units: a scale's largest stretch, not closing more than the gap; under a
+        // shear, whose stretch its columns do not tell, not closed at all)
+        Node::Transform(t, _) if sheared(t) => node.clone(),
+        Node::Transform(t, c) => Node::Transform(*t, Box::new(closed(c, gap / columns(t).1.into_iter().fold(f64::MIN_POSITIVE, f64::max)))),
+        Node::Color(k, c) => Node::Color(*k, Box::new(closed(c, gap))),
+        Node::Union(cs) => Node::Union(cs.iter().map(|c| closed(c, gap)).collect()),
+        Node::Intersection(cs) => Node::Intersection(cs.iter().map(|c| closed(c, gap)).collect()),
+        Node::Difference(cs) if !cs.is_empty() => {
+            let cut: Vec<Node> = cs[1..].iter().filter_map(|c| wide(c, &IDENTITY, gap)).collect();
+            let first = closed(&cs[0], gap);
+            if cut.is_empty() { first } else { Node::Difference(std::iter::once(first).chain(cut).collect()) }
+        }
+        _ => node.clone(),
+    }
+}
+
+/// A cutter without its parts narrower than `gap` across two of their own axes (drawn by `m`): a
+/// bolt hole's cylinder, a slot's narrow box; a step's wide, thin box kept. None where all of it is.
+fn wide(node: &Node, m: &M4, gap: f64) -> Option<Node> {
+    // (under a shear its widths are not its axes' times their columns': kept)
+    if sheared(m) {
+        return Some(node.clone());
+    }
+    let keep = |d: [f64; 3]| {
+        let len = columns(m).1;
+        let mut s = [0, 1, 2].map(|i| d[i].abs() * len[i]);
+        s.sort_by(f64::total_cmp);
+        (s[1] >= gap).then(|| node.clone())
+    };
+    match node {
+        Node::Cube(s) => keep(*s),
+        Node::Cylinder { h, r1, r2, .. } => keep([2.0 * r1.max(*r2), 2.0 * r1.max(*r2), *h]),
+        Node::Sphere { r, .. } => keep([2.0 * r; 3]),
+        Node::Extrude { region, h, .. } => {
+            let (lo, hi) = region.iter().flatten().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+            keep([(hi[0] - lo[0]).max(0.0), (hi[1] - lo[1]).max(0.0), *h])
+        }
+        Node::Transform(t, c) => wide(c, &mul(m, t), gap).map(|c| Node::Transform(*t, Box::new(c))),
+        Node::Color(k, c) => wide(c, m, gap).map(|c| Node::Color(*k, Box::new(c))),
+        Node::Union(cs) => {
+            let kept: Vec<Node> = cs.iter().filter_map(|c| wide(c, m, gap)).collect();
+            (!kept.is_empty()).then_some(Node::Union(kept))
+        }
+        // (any other, a slot's hull of two cylinders: by its box in its own frame)
+        _ => match node_bounds(node) {
+            Some((lo, hi)) => keep([0, 1, 2].map(|i| hi[i] - lo[i])),
+            None => Some(node.clone()),
+        },
+    }
+}
+
+/// Whether a transform's axes are not square to one another (a shear), as near as a turn written with
+/// six decimals is.
+fn sheared(m: &M4) -> bool {
+    let (c, len) = columns(m);
+    [(0, 1), (0, 2), (1, 2)].iter().any(|&(i, j)| dot(c[i], c[j]).abs() > SIMILAR * len[i] * len[j])
+}
+
+/// A shape's box in its own frame (a difference's its first part's, a hull's its parts' together, a
+/// Minkowski sum's their sum); none of nothing.
+fn node_bounds(node: &Node) -> Option<([f64; 3], [f64; 3])> {
+    let of = |pts: &mut dyn Iterator<Item = [f64; 3]>| pts.fold(None, |b: Option<([f64; 3], [f64; 3])>, p| {
+        let (l, h) = b.unwrap_or((p, p));
+        Some(([0, 1, 2].map(|i| l[i].min(p[i])), [0, 1, 2].map(|i| h[i].max(p[i]))))
+    });
+    let join = |cs: &[Node]| cs.iter().filter_map(node_bounds).fold(None, |b: Option<([f64; 3], [f64; 3])>, (l2, h2)| {
+        let (l, h) = b.unwrap_or((l2, h2));
+        Some(([0, 1, 2].map(|i| l[i].min(l2[i])), [0, 1, 2].map(|i| h[i].max(h2[i]))))
+    });
+    match node {
+        Node::Cube(s) => Some(([0, 1, 2].map(|i| s[i].min(0.0)), [0, 1, 2].map(|i| s[i].max(0.0)))),
+        Node::Cylinder { h, r1, r2, .. } => {
+            let r = r1.max(*r2);
+            Some(([-r, -r, 0.0f64.min(*h)], [r, r, 0.0f64.max(*h)]))
+        }
+        Node::Sphere { r, .. } => Some(([-r; 3], [*r; 3])),
+        Node::Polyhedron { points, .. } => of(&mut points.iter().copied()),
+        Node::Extrude { region, h, .. } => of(&mut region.iter().flatten().flatten().flat_map(|p| [[p[0], p[1], 0.0], [p[0], p[1], *h]])),
+        Node::Revolve { region, .. } => {
+            let r = region.iter().flatten().flatten().fold(0.0f64, |r, p| r.max(p[0].abs()));
+            of(&mut region.iter().flatten().flatten().flat_map(|p| [[-r, -r, p[1]], [r, r, p[1]]]))
+        }
+        Node::Transform(t, c) => {
+            let (l, h) = node_bounds(c)?;
+            of(&mut (0..8).map(|k| apply(t, [if k & 1 == 0 { l[0] } else { h[0] }, if k & 2 == 0 { l[1] } else { h[1] }, if k & 4 == 0 { l[2] } else { h[2] }])))
+        }
+        Node::Color(_, c) => node_bounds(c),
+        Node::Difference(cs) => cs.first().and_then(node_bounds),
+        Node::Union(cs) | Node::Intersection(cs) | Node::Hull(cs) => join(cs),
+        Node::Minkowski(cs) => cs.iter().map(node_bounds).try_fold(([0.0; 3], [0.0; 3]), |(l, h), b| b.map(|(l2, h2)| ([0, 1, 2].map(|i| l[i] + l2[i]), [0, 1, 2].map(|i| h[i] + h2[i])))),
+    }
+}
+
 /// A shape to the physics, in m (`unit`: m per the file's unit, OpenSCAD's mm 0.001): its convex
 /// pieces, native where they are.
 pub(super) fn pieces(node: &Node, unit: f64) -> Result<(Vec<(Pose, SharedShape)>, Made), String> {

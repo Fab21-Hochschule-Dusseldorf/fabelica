@@ -295,14 +295,14 @@ fn g6(n: f64) -> String {
     if n == 0.0 {
         return "0".into();
     }
-    // (`%g`: an exponent below -4 or above 5 written as one, 1e-05)
-    let e = n.abs().log10().floor() as i32;
+    // (`%g`: an exponent below -4 or above 5 written as one, 1e-05; the exponent the one after
+    // rounding to six digits, as C's: 999999.5 1e+06, not 1000000)
+    let s = format!("{:.5e}", n);
+    let (m, x) = s.split_once('e').unwrap_or((&s, "0"));
+    let e: i32 = x.parse().unwrap_or(0);
     if !(-4..6).contains(&e) {
-        let s = format!("{:.5e}", n);
-        let (m, x) = s.split_once('e').unwrap_or((&s, "0"));
         let m = m.trim_end_matches('0').trim_end_matches('.');
-        let x: i32 = x.parse().unwrap_or(0);
-        return format!("{m}e{}{:02}", if x < 0 { '-' } else { '+' }, x.abs());
+        return format!("{m}e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
     }
     let s = format!("{:.*}", (5 - e).max(0) as usize, n);
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
@@ -969,9 +969,11 @@ impl<'a> Eval<'a> {
                     _ => false,
                 };
                 let parts: Vec<Geom> = parts.into_iter().flatten().collect();
+                // (2D or 3D by its first child that makes something, as OpenSCAD's: the others of the
+                // other kind left out, not a cutter of a 2D first child taken for its base)
                 if nothing {
                     None
-                } else if parts.iter().any(|g| matches!(g, Geom::D3(_))) {
+                } else if matches!(parts.first(), Some(Geom::D3(_))) {
                     let mut nodes: Vec<Node> = parts.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
                     Some(Geom::D3(match name.as_str() {
                         // (one child, the others none (`if (holes) …` off): itself, as OpenSCAD has it,
@@ -1026,7 +1028,12 @@ impl<'a> Eval<'a> {
                 None => None,
             },
             "linear_extrude" => {
-                let h = a.num("height", 0).or_else(|| a.get("v", usize::MAX).and_then(|v| v.nums()).and_then(|v| v.get(2).copied())).unwrap_or(100.0);
+                let v = a.get("v", usize::MAX).and_then(|v| v.nums());
+                // (along a slanted v, sheared: said, not drawn straight up)
+                if v.as_ref().is_some_and(|v| v.iter().take(2).any(|x| *x != 0.0)) {
+                    return Err(err("linear_extrude along a slanted v: not yet (fabelica#35)".into()));
+                }
+                let h = a.num("height", 0).or_else(|| v.and_then(|v| v.get(2).copied())).unwrap_or(100.0);
                 let twist = a.num("twist", usize::MAX).unwrap_or(0.0);
                 let scale = a.get("scale", usize::MAX);
                 if twist != 0.0 || scale.as_ref().is_some_and(|s| s.num() != Some(1.0) && s.nums() != Some(vec![1.0, 1.0])) {
@@ -1385,21 +1392,28 @@ impl<'a> Eval<'a> {
                 v => vec![v.clone()],
             }).collect()))),
             "lookup" => {
-                let (Some(k), Some(t)) = (x(0), a.pos.get(1).and_then(Value::items)) else { return Ok(Some(Value::Undef)) };
+                let (Some(k), Some(t)) = (x(0).filter(|k| k.is_finite()), a.pos.get(1).and_then(Value::items)) else { return Ok(Some(Value::Undef)) };
                 let t: Vec<(f64, f64)> = t.iter().filter_map(|p| p.nums().filter(|p| p.len() >= 2).map(|p| (p[0], p[1]))).collect();
-                if t.is_empty() {
-                    return Ok(Some(Value::Undef));
-                }
-                if k <= t[0].0 {
-                    return Ok(Some(Value::Num(t[0].1)));
-                }
-                for w in t.windows(2) {
-                    if k <= w[1].0 {
-                        let f = (k - w[0].0) / (w[1].0 - w[0].0);
-                        return Ok(Some(Value::Num(w[0].1 + f * (w[1].1 - w[0].1))));
+                let Some(&(p0, v0)) = t.first() else { return Ok(Some(Value::Undef)) };
+                // (OpenSCAD's: the nearest key at or below k and at or above it, in any order, a table
+                // written downward too)
+                let ((mut lo, mut lv), (mut hi, mut hv)) = ((p0, v0), (p0, v0));
+                for &(p, v) in &t[1..] {
+                    if p <= k && (p > lo || lo > k) {
+                        (lo, lv) = (p, v);
+                    }
+                    if p >= k && (p < hi || hi < k) {
+                        (hi, hv) = (p, v);
                     }
                 }
-                Ok(Some(Value::Num(t[t.len() - 1].1)))
+                Ok(Some(Value::Num(if k <= lo {
+                    hv
+                } else if k >= hi {
+                    lv
+                } else {
+                    let f = (k - lo) / (hi - lo);
+                    hv * f + lv * (1.0 - f)
+                })))
             }
             "str" => Ok(Some(Value::Str(a.pos.iter().map(Value::text).collect::<String>().into()))),
             "chr" => Ok(Some(Value::Str(a.pos.iter().flat_map(|v| v.items().unwrap_or_else(|| vec![v.clone()])).filter_map(|v| v.num()).filter_map(|c| char::from_u32(c as u32)).collect::<String>().into()))),
@@ -1702,6 +1716,32 @@ mod tests {
     }
 
     #[test]
+    fn gaps_no_workpiece_goes_into_closed_for_the_physics_wide_ones_kept() {
+        let dir = std::env::temp_dir();
+        let n = |t: &str, gap: f64| shape::pieces(&shape::closed(&eval(&dir, t).unwrap().0, gap), 0.001).unwrap().0.len();
+        // (a profile 20 x 10 with a groove 4 wide and a bore d 5: exact several pieces, closed by 10 one)
+        let profile = "linear_extrude(100) difference() { square([20, 10]); translate([8, 7]) square([4, 4]); translate([10, 4]) circle(d = 5, $fn = 32); }";
+        assert!(n(profile, 0.0) > 4 && n(profile, 10.0) == 1, "{} {}", n(profile, 0.0), n(profile, 10.0));
+        // (a lever with two cross bores d 5: closed by 10 one block; a step 30 wide cut 5 deep kept)
+        let lever = "difference() { cube([100, 20, 10]); for (x = [30, 70]) translate([x, 10, -1]) cylinder(d = 5, h = 12, $fn = 32); }";
+        assert_eq!(n(lever, 10.0), 1);
+        // (a slot, the hull of two cylinders d 4.4, through a bracket: closed by 10 too)
+        let slot = "difference() { cube([70, 6, 15]); hull() for (x = [20, 30]) translate([x, -1, 7.5]) rotate([-90, 0, 0]) cylinder(d = 4.4, h = 8, $fn = 96); }";
+        assert!(n(slot, 0.0) > 1 && n(slot, 10.0) == 1, "{} {}", n(slot, 0.0), n(slot, 10.0));
+        let step = "difference() { cube([100, 40, 10]); translate([35, -1, 5]) cube([30, 42, 6]); }";
+        assert!(n(step, 10.0) > 1, "{}", n(step, 10.0));
+        // (a cutter of a Minkowski sum, a 25 mm cube rounded by 13: 51 wide, kept at 30; a slot 27 wide
+        // sheared to some 44: not closed at 40)
+        let mink = "difference() { cube([100, 100, 10]); translate([50, 50, -20]) minkowski() { cube(25, center = true); sphere(13, $fn = 16); } }";
+        assert!(n(mink, 30.0) > 1, "{}", n(mink, 30.0));
+        let shear = "multmatrix([[1, 1, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) linear_extrude(10) difference() { square([100, 100]); translate([0, 36.5]) square([100, 27]); }";
+        assert!(n(shear, 40.0) > 1, "{}", n(shear, 40.0));
+        // (a star wheel's pocket d 45 kept, at 10 as without)
+        let wheel = "linear_extrude(2) difference() { circle(d = 200, $fn = 180); translate([100, 0]) circle(d = 45, $fn = 96); }";
+        assert!(n(wheel, 10.0) > 1 && n(wheel, 10.0) < n(wheel, 0.0), "{} {}", n(wheel, 10.0), n(wheel, 0.0));
+    }
+
+    #[test]
     fn odd_inputs_as_openscad_takes_them() {
         let dir = std::env::temp_dir();
         // ($fa and $fs of 0: clamped to 0.01, OpenSCAD's 6284 corners of a circle r 10, not without end)
@@ -1732,6 +1772,11 @@ mod tests {
         // (PI OpenSCAD's own; a bare block no scope of its own, its children a module's; %g's exponent)
         assert_eq!(echoes("echo(PI); { a = 45; } echo(a); module m() echo($children); m() { { cube(1); cube(2); } }\necho(1e-5, 0.0001);"), ["3.14159", "45", "2", "1e-05, 0.0001"]);
         assert!(eval(&dir, "echo(rands(0, 1, 1e12));").unwrap_err().contains("more than a million"));
+        // (lookup of a table written downward, of a key not a number; %g's exponent after rounding)
+        assert_eq!(echoes("echo(lookup(5, [[10, 1], [0, 0]]), lookup(-1, [[10, 1], [0, 0]]), lookup(0/0, [[0, 0], [1, 1]]), 999999.7, 9.9999999);"), ["0.5, 0, undef, 1e+06, 10"]);
+        // (2D first: the operation 2D, the cube no cutter's base; a slanted v said, not drawn straight up)
+        assert!(eval(&dir, "linear_extrude(1) difference() { square(10); cube(5); }").is_ok_and(|(n, _)| matches!(n, Node::Extrude { .. })));
+        assert!(eval(&dir, "linear_extrude(v = [1, 0, 10]) square(5);").unwrap_err().contains("slanted"));
         // (drawn: a difference of nothing first, an intersection with nothing, nothing; a sphere of too
         // many corners said, not allocated; a colour of other than hex digits none, not a panic)
         let faces = |t: &str| shape::look(&eval(&dir, t).unwrap().0).unwrap().len();

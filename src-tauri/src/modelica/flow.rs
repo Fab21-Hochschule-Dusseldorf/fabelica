@@ -79,13 +79,14 @@ pub(super) fn is_scad(uri: &str) -> bool {
 }
 
 /// A Fixture's File, `modelica://…`, `file:///…` or beside the diagram: an STL file's triangles, or
-/// an OpenSCAD file's shapes (its lengths in mm, as OpenSCAD's) in convex pieces.
-pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<FixtureFile, String> {
+/// an OpenSCAD file's shapes (its lengths in mm, as OpenSCAD's) in convex pieces, its gaps narrower
+/// than `detail` (m, its Detail) closed (shape::closed).
+pub(super) fn fixture_file(uri: &str, detail: f64, dir: Option<&std::path::Path>, libs: &[std::path::PathBuf]) -> Result<FixtureFile, String> {
     if !is_scad(uri) {
         return stl_triangles(&super::class_file::shape_file(uri, dir, libs)?).map(FixtureFile::Triangles);
     }
     let path = super::class_file::shape_path(uri, dir, libs)?;
-    let (pieces, made, notes) = scad_pieces(&path)?;
+    let (pieces, made, notes) = scad_pieces(&path, detail * 1000.0)?;
     if pieces.is_empty() {
         return Err(format!("{}: no 3D shape made", path.display()));
     }
@@ -94,12 +95,13 @@ pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std
     Ok(FixtureFile::Shapes(pieces.clone(), format!("its OpenSCAD file as {} convex pieces ({}){notes}", pieces.len(), made.say())))
 }
 
-/// An OpenSCAD file's shapes in convex pieces (m), what was made of them, what it echoed.
-fn scad_pieces(path: &std::path::Path) -> Result<(Vec<(Pose, SharedShape)>, super::shape::Made, Vec<String>), String> {
+/// An OpenSCAD file's shapes in convex pieces (m), its gaps narrower than `gap` (mm) closed, what
+/// was made of them, what it echoed.
+fn scad_pieces(path: &std::path::Path, gap: f64) -> Result<(Vec<(Pose, SharedShape)>, super::shape::Made, Vec<String>), String> {
     let (node, notes) = super::scad::evaluate_file(path)?;
     // (its tree walked, and let go, on a stack as deep as the one it was made on: not this thread's,
     // which a tree some 40000 deep overflows, aborting the app)
-    let (pieces, made) = super::scad::deep(move || super::shape::pieces(&node, 0.001))?;
+    let (pieces, made) = super::scad::deep(move || super::shape::pieces(&super::shape::closed(&node, gap), 0.001))?;
     Ok((pieces, made, notes))
 }
 
@@ -619,6 +621,8 @@ struct Proximity {
 /// The material flow of a run: Rapier's world, stepped in fixed steps of [`H`] since the run's
 /// start up to each step's end.
 pub(super) struct FlowSide {
+    /// the model's values it reads each step (rumoca's selected_values), as it found it needs them
+    asked: Vec<String>,
     world: PhysicsWorld,
     belts: Vec<Belt>,
     hooks: Belts,
@@ -758,7 +762,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { asked: vec![], record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -1379,10 +1383,23 @@ pub fn flow_stats(run: u64) -> Option<serde_json::Value> {
 
 impl Side for FlowSide {
     fn step(&mut self, s: &mut rumoca_sim::SimulationSession, to: f64, _live: &Live) -> Result<(), String> {
-        // (the belts' speeds and the sources' releases as the model has them at the step's start; all
-        // values at once, as run.rs's `sample`: rumoca's `get` works them all out for each name)
-        let all = s.state().map(|st| st.values).unwrap_or_default();
-        let on = |n: String| all.get(&n).copied().or_else(|| s.get(&n).ok().flatten()).is_some_and(|v| v > 0.5);
+        // (the belts' speeds and the sources' releases as the model has them at the step's start: the
+        // values the step before read, those alone (rumoca's selected_values; not all of them in a map
+        // by name, a quarter of B1's run); one not among them by itself (rumoca's `get` works them all
+        // out for each name), asked for with them from the next step on)
+        let asked = std::mem::take(&mut self.asked);
+        let known = s.selected_values(&asked).unwrap_or_default();
+        let all: std::collections::HashMap<&str, Option<f64>> = asked.iter().map(String::as_str).zip(known.into_iter().chain(std::iter::repeat(None))).collect();
+        let missed = std::cell::RefCell::new(Vec::<String>::new());
+        let look = |n: &str| match all.get(n) {
+            Some(Some(v)) => Some(*v),
+            Some(None) => s.get(n).ok().flatten(),
+            None => {
+                missed.borrow_mut().push(n.to_string());
+                s.get(n).ok().flatten()
+            }
+        };
+        let on = |n: String| look(&n).is_some_and(|v| v > 0.5);
         for b in &self.belts {
             let v = if on(format!("{}.Run", b.inst)) { b.speed } else { 0.0 };
             self.hooks.speed.insert(b.collider, b.along * v as f32);
@@ -1396,7 +1413,7 @@ impl Side for FlowSide {
         }
         // (each filler's Fill as the step starts, a rising edge of its Release: its workpiece let go)
         for fl in self.fillers.iter_mut() {
-            fl.fill = all.get(&format!("{}.Fill", fl.inst)).copied().or_else(|| s.get(&format!("{}.Fill", fl.inst)).ok().flatten()).unwrap_or(0.0);
+            fl.fill = look(&format!("{}.Fill", fl.inst)).unwrap_or(0.0);
             let now = on(format!("{}.Release", fl.inst));
             if fl.hold && now && !fl.release {
                 if let Some((h, _)) = fl.holding.take() {
@@ -1416,14 +1433,14 @@ impl Side for FlowSide {
             if now && !bar.write {
                 // (an assembly's tag is its lowest part's: a bottle's, not its cap's)
                 if let Some(id) = bar.inside.last().copied() {
-                    let v = all.get(&format!("{}.Value", bar.inst)).copied().or_else(|| s.get(&format!("{}.Value", bar.inst)).ok().flatten()).unwrap_or(0.0);
+                    let v = look(&format!("{}.Value", bar.inst)).unwrap_or(0.0);
                     self.tags.insert(root(&self.joined, id), v);
                 }
             }
             bar.write = now;
         }
         // (the machines' moving parts where the model has their frames now: reached over this step's substeps)
-        let val = |n: &str| all.get(n).copied().or_else(|| s.get(n).ok().flatten());
+        let val = |n: &str| look(n);
         // (q and -q are the same turn: the one on the last's side, else Rapier takes the step from one
         // to the other for nearly a whole turn back, and throws all it meets)
         let aligned = |p: Pose, last: &Pose| if p.rotation.dot(last.rotation) < 0.0 { Pose::from_parts(p.translation, -p.rotation) } else { p };
@@ -1465,6 +1482,13 @@ impl Side for FlowSide {
             self.join(h, id);
         }
         let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| aligned(f.pose(), &m.last))).collect();
+        let (missed, mut asked) = (missed.into_inner(), asked);
+        if !missed.is_empty() {
+            asked.extend(missed);
+            asked.sort();
+            asked.dedup();
+        }
+        self.asked = asked;
         // (its steps since the run's start up to the step's end, each H long; counted as the loop
         // counts them: a plate's way not overshot, `k` not past 1)
         let (first, end) = (self.n, to - self.t0 + 1e-9);
@@ -1683,7 +1707,13 @@ impl Side for FlowSide {
             }
             rec.push((to, now));
         }
-        let set = |s: &mut rumoca_sim::SimulationSession, n: String, v: f64| s.set_input(&n, v).map_err(|e| format!("material flow {n}: {e}"));
+        // (its outputs to the model gathered and set at once: rumoca works out the model's discrete
+        // values once for them all, not once for each, a sixth of B1's run)
+        let mut inputs: Vec<(String, f64)> = vec![];
+        let mut set = |_: &mut rumoca_sim::SimulationSession, n: String, v: f64| -> Result<(), String> {
+            inputs.push((n, v));
+            Ok(())
+        };
         for src in &self.sources {
             set(s, flow_signal(&src.inst, "count"), src.count as f64)?;
         }
@@ -1750,6 +1780,8 @@ impl Side for FlowSide {
             st.busy_seen = st.holding.is_some() && st.down_until.is_none();
             st.down_seen = st.down_until.is_some();
         }
+        let batch: Vec<(&str, f64)> = inputs.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        s.set_inputs(&batch).map_err(|e| format!("material flow: {e}"))?;
         // (those taken out let go, once the outputs had them: a run that goes on for days keeps
         // only the workpieces under way)
         for id in out {

@@ -9523,6 +9523,3 @@ fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bring
     assert!(std::fs::metadata(&step).is_ok_and(|m| m.len() > 1000));
     std::fs::remove_dir_all(&dir).ok();
 }
-
-
-

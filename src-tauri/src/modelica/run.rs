@@ -749,13 +749,17 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
                 }
             }
         }
+        // (which of the recorded names is an input, and which: found once, not each name in the inputs
+        // each step, 6057 names by some 60 inputs in B1's)
+        let col_input: Vec<Option<usize>> = names.iter().map(|n| inputs.iter().position(|i| i.0 == *n)).collect();
         let sample = |s: &rumoca_sim::SimulationSession, rec: &mut Record, inputs: &[(String, f64)]| {
             rec.time.push(s.time());
-            // (all values at once: rumoca's `get` works them all out for each name it is asked, TankWithPlc's
-            // 225 names a step made a run of it a hundred times slower than the model)
-            let all = s.state().map(|st| st.values).unwrap_or_default();
-            for (c, name) in rec.cols.iter_mut().zip(&rec.names) {
-                c.push(inputs.iter().find(|i| i.0 == *name).map(|i| i.1).or_else(|| all.get(name).copied()).or_else(|| s.get(name).ok().flatten()).unwrap_or(f64::NAN));
+            // (the recorded values at once, those alone (rumoca's selected_values; not each by `get`, which
+            // works them all out for each name: TankWithPlc's 225 names a step made a run of it a hundred
+            // times slower; nor all of them in a map by name, a quarter of B1's run))
+            let all = s.selected_values(&rec.names).unwrap_or_default();
+            for (k, (c, name)) in rec.cols.iter_mut().zip(&rec.names).enumerate() {
+                c.push(col_input.get(k).copied().flatten().and_then(|i| inputs.get(i)).map(|i| i.1).or_else(|| all.get(k).copied().flatten()).or_else(|| s.get(name).ok().flatten()).unwrap_or(f64::NAN));
             }
         };
         let mut rec = Record { id, time: vec![], names: names.clone(), cols: names.iter().map(|_| vec![]).collect(), inputs: inputs.iter().map(|i| i.0.clone()).collect() };
