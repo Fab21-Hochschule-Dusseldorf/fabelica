@@ -156,13 +156,14 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
 
 /// An STL file as a look (scad_look's bytes): its triangles, a binary one's colours by face where its
 /// header has `COLOR=` (Materialise Magics: 5 bits each, red lowest, the top bit clear where the face
-/// has one).
+/// has one; set, the header's own, as three's STL loader draws a Fixture's).
 fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let tris = stl_triangles(bytes)?;
-    let binary = bytes.len() == 84 + 50 * tris.len() && bytes[..80].windows(6).any(|w| w == b"COLOR=");
+    // (`COLOR=` and its red, green, blue in the header's first 80 bytes)
+    let whole = (bytes.len() == 84 + 50 * tris.len()).then(|| bytes[..80].windows(6).position(|w| w == b"COLOR=")).flatten().filter(|i| i + 9 < 80).map(|i| [bytes[i + 6], bytes[i + 7], bytes[i + 8]].map(|c| c as f32 / 255.0));
     let colours: Vec<Option<[f32; 3]>> = (0..tris.len()).map(|i| {
-        let bits = if binary { u16::from_le_bytes([bytes[84 + 50 * i + 48], bytes[84 + 50 * i + 49]]) } else { 0x8000 };
-        (bits & 0x8000 == 0).then(|| [bits & 31, bits >> 5 & 31, bits >> 10 & 31].map(|c| c as f32 / 31.0))
+        let bits = if whole.is_some() { u16::from_le_bytes([bytes[84 + 50 * i + 48], bytes[84 + 50 * i + 49]]) } else { 0x8000 };
+        if bits & 0x8000 == 0 { Some([bits & 31, bits >> 5 & 31, bits >> 10 & 31].map(|c| c as f32 / 31.0)) } else { whole }
     }).collect();
     let colored = colours.iter().any(Option::is_some);
     let mut out = (tris.len() as u32).to_le_bytes().to_vec();

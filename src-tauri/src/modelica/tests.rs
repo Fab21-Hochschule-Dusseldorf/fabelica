@@ -9505,9 +9505,11 @@ fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bring
     std::fs::write(&latin, b"// H\xf6he\ncube(2);\n").unwrap();
     assert!(super::class_file::shape_file(&latin.display().to_string(), None, &[]).is_ok());
     // (a "#" in an absolute path's folder: its name, not a fragment; a relative name's fragment off)
-    assert_eq!(super::class_file::file_part("/Users/x/C#/Robot.scad"), "/Users/x/C#/Robot.scad");
+    // (absolute on each system: `/Users/…` is none on Windows)
+    let hashed = dir.join("C#").join("Robot.scad").display().to_string();
+    assert_eq!(super::class_file::file_part(&hashed), hashed);
     assert_eq!(super::class_file::file_part("piston.stl#v2"), "piston.stl");
-    assert!(super::flow::is_scad("/Users/x/C#/Robot.scad"));
+    assert!(super::flow::is_scad(&hashed));
     // (an offset shrunk to nothing, a square of no area, a turn by no angle: exported all the same,
     // the cube beside them in it)
     let odd = dir.join("odd.scad");

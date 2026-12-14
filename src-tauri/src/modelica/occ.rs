@@ -148,12 +148,14 @@ fn outline_solid(o: &Outline, how: Sweep) -> Option<Shape> {
             if d.abs() <= MIN {
                 return outline_solid(x, how);
             }
-            let slab = outline_solid(x, Sweep::Up(1.0))?;
-            let top = slab.faces().find(|f| {
+            // (its top one face: a union's coplanar faces OpenCascade's fuse leaves apart merged; still
+            // more than one: its polygons, not one of them grown)
+            let slab = outline_solid(x, Sweep::Up(1.0))?.clean();
+            let mut tops = slab.faces().filter(|f| {
                 let c = f.center_of_mass();
                 (c.z - 1.0).abs() < 1e-6 && f.normal_at(c).z > 0.99
             });
-            let Some(top) = top else { return polygons(own) };
+            let (Some(top), None) = (tops.next(), tops.next()) else { return polygons(own) };
             let grown = top.offset(*d, if *round { JoinType::Arc } else { JoinType::Intersection });
             // (back into the sweep's plane: down by 1, turned into y = 0 for a turn)
             let placed = Shape::from(grown).translated(DVec3::new(0.0, 0.0, -1.0));
@@ -224,12 +226,13 @@ fn circles_hull(centres: &[[f64; 2]], r: f64, at: impl Fn([f64; 2]) -> DVec3, no
 /// (their bases in one plane across it): their circles' hull swept along it, exact, and that axis's frame; none of
 /// other shapes.
 fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
-    // (each a cylinder under transforms and colours: its base's centre, its axis, its radius)
-    fn cylinder(n: &Node, m: &M4) -> Option<(DVec3, DVec3, f64)> {
+    // (each a cylinder under transforms and colours: its base's centre, its axis, its radius, its
+    // base's corners as OpenSCAD draws them)
+    fn cylinder(n: &Node, m: &M4) -> Option<(DVec3, DVec3, f64, Vec<DVec3>)> {
         match n {
             Node::Transform(t, c) => cylinder(c, &mul(m, t)),
             Node::Color(_, c) => cylinder(c, m),
-            Node::Cylinder { h, r1, r2, .. } if (r1 - r2).abs() < 1e-12 && *h > 0.0 => {
+            Node::Cylinder { h, r1, r2, n } if (r1 - r2).abs() < 1e-12 && *h > 0.0 => {
                 let p = |x: f64, y: f64, z: f64| DVec3::new(m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3], m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3], m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3]);
                 let (base, top, rim) = (p(0.0, 0.0, 0.0), p(0.0, 0.0, *h), p(*r1, 0.0, 0.0));
                 let axis = top - base;
@@ -237,7 +240,8 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
                 let (ex, ey) = (p(1.0, 0.0, 0.0) - base, p(0.0, 1.0, 0.0) - base);
                 // (as near as a turn, super::shape::SIMILAR: a placement written with six decimals)
                 let k = super::shape::SIMILAR;
-                ((ex.length() - ey.length()).abs() < k * ex.length() && ex.dot(ey).abs() < k * ex.length_squared() && ex.dot(axis).abs() < k * ex.length() * axis.length()).then_some((base, axis, (rim - base).length()))
+                let corners = (0..*n).map(|i| { let t = (360.0 * i as f64 / *n as f64).to_radians(); p(r1 * t.cos(), r1 * t.sin(), 0.0) }).collect();
+                ((ex.length() - ey.length()).abs() < k * ex.length() && ex.dot(ey).abs() < k * ex.length_squared() && ex.dot(axis).abs() < k * ex.length() * axis.length()).then_some((base, axis, (rim - base).length(), corners))
             }
             _ => None,
         }
@@ -254,19 +258,27 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
     let mut parts = vec![];
     cs.iter().for_each(|c| flat(c, m, &mut parts));
     let Some(cyl) = parts.iter().map(|(c, m)| cylinder(c, m)).collect::<Option<Vec<_>>>() else { return Ok(None) };
-    let Some(&(b0, axis, r)) = cyl.first() else { return Ok(None) };
+    let Some(&(b0, axis, r, _)) = cyl.first() else { return Ok(None) };
     if axis.length() <= MIN {
         return Ok(None);
     }
     let a = axis.normalize();
     let k = super::shape::SIMILAR;
-    if !cyl.iter().all(|(b, x, q)| (*x - axis).length() < k * axis.length() && (q - r).abs() < k * r && (*b - b0).dot(a).abs() < k * (axis.length() + (*b - b0).length())) {
+    if !cyl.iter().all(|(b, x, q, _)| (*x - axis).length() < k * axis.length() && (q - r).abs() < k * r && (*b - b0).dot(a).abs() < k * (axis.length() + (*b - b0).length())) {
         return Ok(None);
     }
     let u = a.any_orthonormal_vector();
     let v = a.cross(u);
-    let centres: Vec<[f64; 2]> = cyl.iter().map(|(b, ..)| [(*b - b0).dot(u), (*b - b0).dot(v)]).collect();
-    let Some(face) = circles_hull(&centres, r, |p| DVec3::new(p[0], p[1], 0.0), DVec3::Z) else { return Ok(None) };
+    let plane = |q: DVec3| [(q - b0).dot(u), (q - b0).dot(v)];
+    // (one of fewer than ROUND corners among them: the hull of their polygons, as OpenSCAD draws it,
+    // not round)
+    let face = if cyl.iter().any(|c| c.3.len() < super::shape::ROUND) {
+        let hull = super::shape::hull_points(cyl.iter().flat_map(|c| c.3.iter().map(|q| plane(*q))).collect());
+        faces(&vec![vec![hull]], |p| DVec3::new(p[0], p[1], 0.0)).into_iter().next()
+    } else {
+        circles_hull(&cyl.iter().map(|c| plane(c.0)).collect::<Vec<_>>(), r, |p| DVec3::new(p[0], p[1], 0.0), DVec3::Z)
+    };
+    let Some(face) = face else { return Ok(None) };
     let s: Shape = face.extrude(DVec3::new(0.0, 0.0, axis.length())).into();
     let frame: M4 = [[u.x, v.x, a.x, b0.x], [u.y, v.y, a.y, b0.y], [u.z, v.z, a.z, b0.z], [0.0, 0.0, 0.0, 1.0]];
     Ok(Some((placed(s, &frame)?, frame)))
@@ -313,24 +325,12 @@ fn placed(s: Shape, m: &M4) -> Result<Shape, String> {
         return Err("a scale not the same along each axis, or a shear, to STEP or STL: not yet (fabelica#35)".into());
     }
     let mut out = if (k - 1.0).abs() > 1e-12 { s.scaled(DVec3::ZERO, k) } else { s };
-    // (its turn as an axis and an angle)
-    let tr = r[0][0] + r[1][1] + r[2][2];
-    let angle = ((tr - 1.0) / 2.0).clamp(-1.0, 1.0).acos();
+    // (its turn as an axis and an angle, by a quaternion: a half turn written with six decimals,
+    // its trace a little above -1, is no turn of an axis of nothing (NaN, OpenCascade's mesher
+    // spinning without end))
+    let (axis, angle) = glam::DQuat::from_mat3(&glam::DMat3::from_cols_array_2d(&[0, 1, 2].map(|j| [r[0][j], r[1][j], r[2][j]]))).normalize().to_axis_angle();
     if angle > 1e-12 {
-        let axis = if angle < std::f64::consts::PI - 1e-6 {
-            DVec3::new(r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
-        } else {
-            // (half a turn: the axis from its diagonal, the largest of it)
-            let d = [r[0][0], r[1][1], r[2][2]];
-            let i = (0..3).max_by(|a, b| d[*a].total_cmp(&d[*b])).unwrap_or(0);
-            let mut a = [0.0; 3];
-            a[i] = ((d[i] + 1.0) / 2.0).max(0.0).sqrt();
-            for j in (0..3).filter(|j| *j != i) {
-                a[j] = (r[i][j] + r[j][i]) / (4.0 * a[i]);
-            }
-            DVec3::new(a[0], a[1], a[2])
-        };
-        out = out.rotated(axis.normalize(), angle);
+        out = out.rotated(axis, angle);
     }
     let t = DVec3::new(m[0][3], m[1][3], m[2][3]);
     Ok(if t.length() > 0.0 { out.translated(t) } else { out })
@@ -429,6 +429,31 @@ mod tests {
         let v = volume(&of("cylinder(r1 = 10, r2 = 5, h = 6, $fn = 6);"));
         let (a, b) = (hex(10.0), hex(5.0));
         assert!((v - 2.0 * (a + b + (a * b).sqrt())).abs() < 1e-3 * v, "{v}");
+    }
+
+    #[test]
+    fn an_offset_union_a_rounded_half_turn_and_a_hull_of_hexagons_as_openscad_has_them() {
+        let pi = std::f64::consts::PI;
+        // (an L of two squares grown by r 1: its whole outline, not one of its top's faces)
+        let v = volume(&of("linear_extrude(2) offset(r = 1) union() { square([20, 5]); square([5, 20]); }"));
+        let want = (175.0 + 80.0 + 5.0 * pi / 4.0 - 1.0) * 2.0;
+        assert!((v - want).abs() < 1e-3 * want, "{v} {want}");
+        // (a half-turn about (1, 1, 1) written with six decimals: the cube where it turns to)
+        let s = of("multmatrix([[-0.333333, 0.666667, 0.666667, 0], [0.666667, -0.333333, 0.666667, 0], [0.666667, 0.666667, -0.333333, 0], [0, 0, 0, 1]]) cube([10, 20, 30]);");
+        let (mut v, mut c) = (0.0, DVec3::ZERO);
+        for t in mesh(&s, 0.001).unwrap() {
+            let [a, b, d] = t.map(DVec3::from_array);
+            let det = a.dot(b.cross(d));
+            v += det / 6.0;
+            c += (a + b + d) * det / 24.0;
+        }
+        let n = DVec3::ONE.normalize();
+        let want = 2.0 * n * n.dot(DVec3::new(5.0, 10.0, 15.0)) - DVec3::new(5.0, 10.0, 15.0);
+        assert!((v - 6000.0).abs() < 0.1 && (c / v - want).length() < 0.01, "{v} {:?} {want:?}", c / v);
+        // (the hull of two hexagonal cylinders: a hexagon's hull, not a round slot)
+        let v = volume(&of("hull() for (x = [0, 20]) translate([x, 0, 0]) cylinder(r = 5, h = 2, $fn = 6);"));
+        let want = (1.5 * 3f64.sqrt() * 25.0 + 20.0 * 5.0 * 3f64.sqrt()) * 2.0;
+        assert!((v - want).abs() < 1e-3 * want, "{v} {want}");
     }
 
     #[test]

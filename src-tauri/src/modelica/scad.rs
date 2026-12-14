@@ -934,7 +934,11 @@ impl<'a> Eval<'a> {
                         if n.saturating_mul(region.iter().flatten().map(Vec::len).sum()) > CORNERS {
                             return Err(err(format!("rotate_extrude: {n} steps of its outline, more than {CORNERS} corners in all ($fn, $fa, $fs)")));
                         }
-                        Some(Geom::D3(Node::Revolve { region, angle, n, outline }))
+                        // (from `start`: OpenSCAD's 180 where no angle is given, its corners from the
+                        // -x axis (an odd $fn's not those from +x), else 0)
+                        let start = a.num("start", usize::MAX).unwrap_or(if a.num("angle", usize::MAX).is_none() { 180.0 } else { 0.0 });
+                        let n = Node::Revolve { region, angle, n, outline };
+                        Some(Geom::D3(if start != 0.0 { Node::Transform(shape::rotation_xyz([0.0, 0.0, start]), Box::new(n)) } else { n }))
                     }
                     Some(Geom::D3(_)) => return Err(err("rotate_extrude: of 2D shapes only".into())),
                     None => None,

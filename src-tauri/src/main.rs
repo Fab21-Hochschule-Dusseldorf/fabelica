@@ -1128,29 +1128,46 @@ async fn mo_shape_export(file: String, defines: Vec<String>, out: String, dir: O
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let tmp = std::env::temp_dir().join(format!("fabelica-export-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        let said = tmp.join("said");
-        let path = match scad.filter(|_| file.is_empty()) {
-            Some(text) => {
-                let p = tmp.join("look.scad");
-                std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
-                p
+        // (the folder let go however it ends)
+        let done = (|| {
+            let said = tmp.join("said");
+            let path = match scad.filter(|_| file.is_empty()) {
+                Some(text) => {
+                    let p = tmp.join("look.scad");
+                    std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
+                    p
+                }
+                None => modelica::shape_path(&file, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))?,
+            };
+            let mut c = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+            c.arg("--shape-export").arg(&path).arg("--to").arg(&out).env("FABELICA_SAID", &said).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            for d in &defines {
+                c.arg("-D").arg(d);
             }
-            None => modelica::shape_path(&file, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))?,
-        };
-        let mut c = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-        c.arg("--shape-export").arg(&path).arg("--to").arg(&out).env("FABELICA_SAID", &said);
-        for d in &defines {
-            c.arg("-D").arg(d);
-        }
-        let done = c.output();
-        let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
+            let mut child = c.spawn().map_err(|e| e.to_string())?;
+            // (one OpenCascade never finishes, its mesher spinning on a shape it cannot mesh: stopped)
+            // ponytail: a fixed 10 minutes; a cancel in the view if exports of that size are wanted
+            let start = std::time::Instant::now();
+            let status = loop {
+                if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+                    break s;
+                }
+                if start.elapsed() > std::time::Duration::from_secs(600) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("{}: its export not done after 10 minutes, stopped: a shape OpenCascade could not make", path.display()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
+            let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
+            match (status.success(), said.is_empty()) {
+                (true, _) => Ok(said),
+                (false, true) => Err(format!("{}: its export ended without a word ({status}): a shape OpenCascade could not make", path.display())),
+                (false, false) => Err(said),
+            }
+        })();
         let _ = std::fs::remove_dir_all(&tmp);
-        let done = done.map_err(|e| e.to_string())?;
-        match (done.status.success(), said.is_empty()) {
-            (true, _) => Ok(said),
-            (false, true) => Err(format!("{}: its export ended without a word ({}): a shape OpenCascade could not make", path.display(), done.status)),
-            (false, false) => Err(said),
-        }
+        done
     }).await?
 }
 /// The file class `name` is written in (a diagram of the folder, a library's file), to open it.
@@ -2425,7 +2442,11 @@ fn open_look_now(path: &str) -> Result<(), String> {
     // (macOS: in the program that opens OpenSCAD files; none there, OpenSCAD not installed: the text editor)
     if cfg!(target_os = "macos") {
         let opened = std::process::Command::new("open").arg(p).status().map_err(|e| e.to_string())?;
-        if !opened.success() && !stl {
+        // (an STL file of no program to open it: said, not the text editor's bytes)
+        if !opened.success() && stl {
+            return Err(format!("{path}: no program here opens STL files"));
+        }
+        if !opened.success() {
             std::process::Command::new("open").arg("-t").arg(p).status().map_err(|e| e.to_string())?;
         }
         return Ok(());
