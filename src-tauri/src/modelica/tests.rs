@@ -9523,3 +9523,63 @@ fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bring
     assert!(std::fs::metadata(&step).is_ok_and(|m| m.len() > 1000));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Workpieces in parts (fabelica#36): a queue of bottles a belt presses against a stop goes no deeper into
+/// it than a contact gives (under 1 mm), the run's statistics saying how deep; a star wheel turning against
+/// a bottle a pocket holds in a corner of walls stops, its table Blocked, a part it carries a tenth of the
+/// bottle's width (6 mm) in it, not turning through it.
+#[test]
+fn a_queue_and_a_held_bottle_go_no_deeper_into_parts_than_a_contact_gives() {
+    const QUEUE: &str = r#"model Queue "A belt carrying bottles against a stop across its end: how deep the queue presses them into it"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) annotation(Placement(transformation(origin = {40, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Conveyor belt(Length = 1000, Width = 100, Height = 300, Speed = 100) annotation(Placement(transformation(origin = {80, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanConstant run(k = true) annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WorkpieceSource source(Workpiece = "Fabelica.Handling.Bottle", Period = 1) annotation(Placement(transformation(origin = {160, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.05, 0, 0.3}, animation = false) annotation(Placement(transformation(origin = {200, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Guide stop(Length = 200, Thickness = 10, Bottom = 5, Top = 100) annotation(Placement(transformation(origin = {240, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation toStop(r = {0.905, -0.1, 0.3}, n = {0, 0, 1}, angle = 90, animation = false) annotation(Placement(transformation(origin = {280, 0}, extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(world.frame_b, belt.frame_a);
+  connect(run.y, belt.Run);
+  connect(world.frame_b, toSource.frame_a);
+  connect(toSource.frame_b, source.frame_a);
+  connect(world.frame_b, toStop.frame_a);
+  connect(toStop.frame_b, stop.frame_a);
+  annotation(experiment(StopTime = 16, Interval = 0.01));
+end Queue;"#;
+    const HELD: &str = r#"model Held "A star wheel turning against a bottle half in a pocket's mouth that a wall keeps from giving way: its table is to stand, not to turn through it"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) annotation(Placement(transformation(origin = {40, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.RotaryTable table(Diameter = 10, Height = 100, Speed = 45) annotation(Placement(transformation(origin = {80, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.StarWheel wheel(Diameter = 300, Pockets = 6, PocketDiameter = 64, Thickness = 20) annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.RealExpression target(y = if time > 1 then 60 else 0) annotation(Placement(transformation(origin = {160, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Conveyor floor(Length = 400, Width = 300, Height = 100, Speed = 100) annotation(Placement(transformation(origin = {200, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanConstant off(k = false) annotation(Placement(transformation(origin = {240, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WorkpieceSource source(Workpiece = "Fabelica.Handling.Bottle", Period = 100) annotation(Placement(transformation(origin = {280, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.15, 0, 0.1}, animation = false) annotation(Placement(transformation(origin = {320, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Guide wall(Length = 200, Thickness = 10, Bottom = 5, Top = 100) annotation(Placement(transformation(origin = {360, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toWall(r = {0.12, 0.036, 0.1}, animation = false) annotation(Placement(transformation(origin = {400, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Guide outside(Length = 200, Thickness = 10, Bottom = 5, Top = 100) annotation(Placement(transformation(origin = {500, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation toOutside(r = {0.186, -0.1, 0.1}, n = {0, 0, 1}, angle = 90, animation = false) annotation(Placement(transformation(origin = {540, 0}, extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(world.frame_b, toOutside.frame_a);
+  connect(toOutside.frame_b, outside.frame_a);
+  connect(world.frame_b, table.frame_a);
+  connect(table.frame_b, wheel.frame_a);
+  connect(target.y, table.Target);
+  connect(world.frame_b, floor.frame_a);
+  connect(off.y, floor.Run);
+  connect(world.frame_b, toSource.frame_a);
+  connect(toSource.frame_b, source.frame_a);
+  connect(world.frame_b, toWall.frame_a);
+  connect(toWall.frame_b, wall.frame_a);
+  annotation(experiment(StopTime = 4, Interval = 0.01));
+end Held;"#;
+    let (id, _, log, stopped) = run_to_end_given(&load(QUEUE), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let f = super::flow_stats(id).unwrap();
+    let deep = |f: &serde_json::Value, part: &str| f.pointer(&format!("/into_parts/{part}/deepest_mm")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    assert!(stopped.is_none() && f["let_go"] == 14 && deep(&f, "stop") < 1.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
+    let (id, _, log, stopped) = run_to_end_given(&load(HELD), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let f = super::flow_stats(id).unwrap();
+    let angle = *trace("table.Angle", id, None).unwrap().unwrap().1.last().unwrap();
+    assert!(stopped.is_none() && angle < 10.0 && deep(&f, "wheel") > 6.0 && deep(&f, "wheel") < 8.0 && log.iter().any(|l| l.starts_with("material flow: table held by a workpiece 1 time")), "{angle} {f} {log:?}");
+}

@@ -6086,6 +6086,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 | `Target` | Real input | deg | Where the plate turns to, counterclockwise from above (its drive's setpoint) |
 | `InPosition` | Boolean output |  | Within 0.1 deg of Target |
 | `Angle` | Real output | deg | Where the plate is turned |
+| `Blocked` | Boolean output |  | A workpiece holds its turn (material flow: a part on its plate, a star wheel, in a workpiece deeper than a tenth of the narrowest workpiece's width): it stands, as its drive at its torque limit, until the part is free |
 | `frame_a` | MultiBody frame (a) |  | Its foot; z up |
 | `frame_b` | MultiBody frame (b) |  | The plate's top, turning with it |
 
@@ -6104,6 +6105,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 | Variable | Type | Unit | Description |
 |---|---|---|---|
 | `Turned` | Real | deg | The plate's angle |
+| `FlowBlocked` | Real |  | 1 while a part on its plate is held by a workpiece (the run sets it) |
 | `plate` | Modelica.Mechanics.MultiBody.Parts.Body |  | Its plate: its mass (aluminium; the 3D view works it out of its look) |
 
 <a id="fabelica-handling-starwheel"></a>

@@ -289,7 +289,8 @@ pub(super) fn flow_outputs(part: &FlowPart) -> Vec<(&'static str, String)> {
         FlowKind::Proximity => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowDistance", flow_signal(&part.inst, "distance"))],
         FlowKind::Camera => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowKind", flow_signal(&part.inst, "kind")), ("FlowContent", flow_signal(&part.inst, "content")), ("FlowClosed", flow_signal(&part.inst, "closed"))],
         FlowKind::Rfid => vec![("FlowPresent", flow_signal(&part.inst, "present")), ("FlowUid", flow_signal(&part.inst, "uid")), ("FlowData", flow_signal(&part.inst, "data"))],
-        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::RotaryTable | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper | FlowKind::Fixture => vec![],
+        FlowKind::RotaryTable => vec![("FlowBlocked", flow_signal(&part.inst, "blocked"))],
+        FlowKind::Conveyor | FlowKind::Pusher | FlowKind::LinearAxis | FlowKind::Swivel | FlowKind::StarWheel | FlowKind::Guide | FlowKind::Gripper | FlowKind::Fixture => vec![],
     }
 }
 
@@ -355,6 +356,17 @@ fn sector(a: (f32, f32, f32), b: (f32, f32, f32), z0: f32, z1: f32) -> Option<(P
 
 /// Rapier's fixed step: 240 a second (a box at a belt's 0.5 m/s moves 2 mm a step).
 const H: f64 = 1.0 / 240.0;
+/// A workpiece in a part deeper than this (m), as the physics lets it under load (a queue the belts
+/// press on, a drive that turns on what it holds): said at the run's end, in its statistics (fabelica#36).
+const DEEP: f32 = 0.002;
+/// a step at a belt's side or end a workpiece's foot is pushed up onto (m), as a body at rest sinks
+/// into what it stands on
+// ponytail: belts only; a table's plate or a fixture level with a belt keeps its edge
+const STEP: f32 = 0.003;
+/// A part a drive carries in a workpiece deeper than this share of the narrowest workpiece's width: the
+/// drive stands, as at its torque limit, until the part is free (under 1 mm) (fabelica#36); a squeeze of a
+/// few millimetres, a workpiece half in a pocket pushed into a guide, passes.
+const BLOCK: f32 = 0.1;
 
 /// A frame at the run's start: where it is (m) and its axes in the world.
 struct Frame {
@@ -425,12 +437,26 @@ struct Belts {
 impl PhysicsHooks for Belts {
     fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext) {
         // (a belt's surface moves: each contact's tangent velocity, as a conveyor's)
-        let (belt, sign) = match (self.speed.get(&ctx.collider1), self.speed.get(&ctx.collider2)) {
-            (Some(v), _) => (*v, 1.0),
-            (_, Some(v)) => (*v, -1.0),
+        let (belt, sign, own) = match (self.speed.get(&ctx.collider1), self.speed.get(&ctx.collider2)) {
+            (Some(v), _) => (*v, 1.0, ctx.collider1),
+            (_, Some(v)) => (*v, -1.0, ctx.collider2),
             _ => return,
         };
+        let top = ctx.colliders.get(own).and_then(|c| Some((c.rotation() * Vector::Z, c.translation(), c.shape().as_cuboid()?.half_extents.z)));
         if let ModifiableContacts::Rigid(m) = &mut ctx.contacts {
+            // (a workpiece's foot at a belt's side or end, less than STEP below its top: a step it is
+            // pushed up onto, not held back by. A body at rest sinks a little into what it stands on, a
+            // plate or a belt level with this one: its edge would catch the foot, the workpiece tip)
+            if let Some((up, at, half)) = top.filter(|x| m.normal.dot(x.0).abs() < 0.7) {
+                let below = |c: &rapier3d::geometry::SolverContact| (at + up * half - if sign > 0.0 { c.anchor2 } else { c.anchor1 }).dot(up);
+                if m.solver_contacts.iter().all(|c| (0.0..STEP).contains(&below(c))) {
+                    *m.normal = up * sign;
+                    for c in m.solver_contacts.iter_mut() {
+                        let d = below(c);
+                        c.dist = -d;
+                    }
+                }
+            }
             for c in m.solver_contacts.iter_mut() {
                 c.tangent_velocity = belt * sign;
             }
@@ -596,6 +622,21 @@ struct Counter {
 
 /// A Gripper: its frame_a where the model has it (as a mover's), Close as the step before started,
 /// how far across its open jaws reach (m), the workpiece it holds and where that is in its frame.
+/// A rotary table whose turn a workpiece can hold (fabelica#36): the parts it carries (those whose pose in
+/// its plate's frame stays as it turns), known once it has turned 1 deg; blocked while one of them is in a
+/// workpiece deeper than BLOCK of its width.
+struct Drive {
+    inst: String,
+    /// its plate's pose and each mover's pose in it as the run starts
+    start: Option<(Pose, Vec<Pose>)>,
+    carried: Option<Vec<RigidBodyHandle>>,
+    blocked: bool,
+    /// when it was first blocked, how often, how deep the part went
+    first: Option<f64>,
+    times: u32,
+    deepest: f32,
+}
+
 struct Gripper {
     inst: String,
     last: Pose,
@@ -623,6 +664,10 @@ struct Proximity {
 pub(super) struct FlowSide {
     /// the model's values it reads each step (rumoca's selected_values), as it found it needs them
     asked: Vec<String>,
+    /// the rotary tables a workpiece can hold
+    drives: Vec<Drive>,
+    /// each part a workpiece went into: the deepest (m), when, in how many steps deeper than DEEP
+    deep: std::collections::BTreeMap<String, (f32, f64, u64)>,
     world: PhysicsWorld,
     belts: Vec<Belt>,
     hooks: Belts,
@@ -762,7 +807,7 @@ impl FlowSide {
         let (force_send, _) = std::sync::mpsc::channel();
         let (tear_send, _) = std::sync::mpsc::channel();
         let events = ChannelEventCollector::new(collision_send, force_send, tear_send);
-        let mut side = FlowSide { asked: vec![], record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
+        let mut side = FlowSide { asked: vec![], deep: Default::default(), drives: vec![], record_from: None, recorded: 0, world, belts: vec![], hooks: Belts { speed: Default::default() }, sources: vec![], sinks: vec![], barriers: vec![], stations: vec![], movers: vec![], fillers: vec![], proximity: vec![], grippers: vec![], joined: Default::default(), tags: Default::default(), classes: vec![], class_of: Default::default(), contents: Default::default(), unmeasured: Default::default(), obstacles: vec![], rod_ends: Default::default(), notes: vec![], events, collisions, n: 0, t0, workpieces: 0, down, floor: f32::MIN, lost: 0, set_on: 0, run, next_id: 0, sizes: Default::default(), kinds: Default::default(), from: t0 + warmup.max(0.0), released_at: Default::default(), leads: vec![], span: 0.0, in_system: 0.0, base: None };
         // (a Distribution's literal, as the run has its looks' values)
         let distribution = |inst: &str, n: &str| match shapes.iter().find(|x| x.inst == inst).and_then(|x| x.values.iter().find(|v| v.0 == n)).and_then(|v| v.1.as_str()) {
             Some("Exponential") => 1,
@@ -954,6 +999,7 @@ impl FlowSide {
                     // reaches over its rim pulls them off)
                     let r = mm(&p.inst, "Diameter", 300.0) as f32 / 2000.0;
                     side.mover(at, &inst, "frame_b", vec![(Pose::from_parts(Vector::new(0.0, 0.0, -0.01), Rotation::from_rotation_x(std::f32::consts::FRAC_PI_2)), SharedShape::cylinder(0.01, r))], 0.1, false)?;
+                    side.drives.push(Drive { inst: inst.clone(), start: None, carried: None, blocked: false, first: None, times: 0, deepest: 0.0 });
                 }
                 FlowKind::LinearAxis => {
                     // (its rail as its look: Stroke and a carriage long, 80 mm wide, up to 20 mm below the
@@ -1314,6 +1360,7 @@ impl FlowSide {
             "sinks": self.sinks.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "taken": since(x.count, base.map(|b| b.3[k].0)), "kind2": since(x.kind2, base.map(|b| b.3[k].1)) }))).collect::<serde_json::Map<_, _>>(),
             "fillers": self.fillers.iter().map(|x| (x.inst.clone(), serde_json::json!({ "let_go": since(x.count, base.map(|_| x.from.0)), "spilled_ml": base.map_or(0.0, |_| x.spilled - x.from.1) }))).collect::<serde_json::Map<_, _>>(),
             "stations": self.stations.iter().enumerate().map(|(k, x)| (x.inst.clone(), serde_json::json!({ "finished": since(x.count, base.map(|b| b.4[k])), "busy": x.busy / span, "blocked": x.blocked / span, "starved": x.starved / span, "down": x.down / span }))).collect::<serde_json::Map<_, _>>(),
+            "into_parts": self.deep.iter().map(|(k, x)| (k.clone(), serde_json::json!({ "deepest_mm": x.0 as f64 * 1000.0, "at": x.1, "steps": x.2 }))).collect::<serde_json::Map<_, _>>(),
         })
     }
 }
@@ -1482,6 +1529,21 @@ impl Side for FlowSide {
             self.join(h, id);
         }
         let ends: Vec<Option<Pose>> = self.movers.iter().map(|m| Frame::named(&val, &m.inst, m.frame).ok().map(|f| aligned(f.pose(), &m.last))).collect();
+        // (each rotary table's parts: those whose pose in its plate's frame has stayed once it turned 1 deg)
+        for d in self.drives.iter_mut().filter(|d| d.carried.is_none()) {
+            let Ok(plate) = Frame::named(&val, &d.inst, "frame_b").map(|f| f.pose()) else { continue };
+            let poses: Vec<Pose> = self.movers.iter().zip(&ends).map(|(m, e)| e.unwrap_or(m.last)).collect();
+            match &d.start {
+                None => d.start = Some((plate, poses.iter().map(|p| plate.inv_mul(p)).collect())),
+                Some((p0, rel)) if p0.rotation.angle_between(plate.rotation) > 1f32.to_radians() => {
+                    d.carried = Some(self.movers.iter().zip(&poses).zip(rel).filter(|((_, p), r0)| {
+                        let r = plate.inv_mul(p);
+                        (r.translation - r0.translation).length() < 1e-4 && r.rotation.angle_between(r0.rotation) < 1e-3
+                    }).map(|((m, _), _)| m.body).collect());
+                }
+                _ => {}
+            }
+        }
         let (missed, mut asked) = (missed.into_inner(), asked);
         if !missed.is_empty() {
             asked.extend(missed);
@@ -1668,6 +1730,61 @@ impl Side for FlowSide {
         for (g, end) in self.grippers.iter_mut().zip(grip_ends) {
             g.last = end.unwrap_or(g.last);
         }
+        // (a workpiece in a part, deeper than DEEP: the part's deepest, by its name)
+        let piece = |c: ColliderHandle| self.world.colliders.get(c).and_then(|c| c.parent()).and_then(|h| self.world.bodies.get(h)).is_some_and(|b| b.user_data != 0 && b.is_dynamic());
+        let mut deepest: std::collections::HashMap<ColliderHandle, f32> = Default::default();
+        for pair in self.world.narrow_phase.contact_pairs() {
+            let (a, b) = (piece(pair.collider1), piece(pair.collider2));
+            if a == b {
+                continue;
+            }
+            // (where the contact's points overlap, how deep the two are in each other: the least way out
+            // of it (Parry's contact); not the points' own distance along their normal, which on a flat
+            // seat can lie across the part, a bottle standing on a plate counted as in it by its width)
+            let touching = pair.manifolds().iter().flat_map(|m| m.points.iter()).any(|p| p.dist < -0.0002);
+            let depth = if !touching {
+                0.0
+            } else {
+                match (self.world.colliders.get(pair.collider1), self.world.colliders.get(pair.collider2)) {
+                    (Some(c1), Some(c2)) => rapier3d::parry::query::contact(c1.position(), c1.shape(), c2.position(), c2.shape(), 0.0).ok().flatten().map_or(0.0, |c| -c.dist),
+                    _ => 0.0,
+                }
+            };
+            // (from 0.2 mm on, a contact's own give, its deepest kept: said from DEEP on)
+            if depth > 0.0002 {
+                let part = if a { pair.collider2 } else { pair.collider1 };
+                let d = deepest.entry(part).or_insert(0.0);
+                *d = d.max(depth);
+            }
+        }
+        // (a table blocked while a part it carries is in a workpiece deeper than BLOCK of the narrowest
+        // workpiece's width, free again under 1 mm)
+        let narrowest = self.sources.iter().map(|x| x.size).fold(f32::INFINITY, f32::min);
+        let block = if narrowest.is_finite() { BLOCK * narrowest } else { 0.005 };
+        for d in &mut self.drives {
+            let Some(carried) = &d.carried else { continue };
+            let depth = deepest.iter().filter(|(c, _)| self.world.colliders.get(**c).and_then(|c| c.parent()).is_some_and(|h| carried.contains(&h))).map(|x| *x.1).fold(0.0f32, f32::max);
+            if !d.blocked && depth > block {
+                (d.blocked, d.times) = (true, d.times + 1);
+                d.first.get_or_insert(to);
+            } else if d.blocked && depth < 0.001 {
+                d.blocked = false;
+            }
+            d.deepest = d.deepest.max(depth);
+        }
+        for (c, depth) in deepest {
+            let body = self.world.colliders.get(c).and_then(|c| c.parent());
+            let name = self.belts.iter().find(|b| b.collider == c).map(|b| b.inst.clone())
+                .or_else(|| self.obstacles.iter().find(|o| o.2 == c).map(|o| format!("{} ({})", o.0, o.1)))
+                .or_else(|| body.and_then(|h| self.movers.iter().find(|m| m.body == h)).map(|m| m.inst.clone()))
+                .or_else(|| body.and_then(|h| self.world.bodies.get(h)).filter(|b| b.user_data != 0).map(|_| "a workpiece held".into()))
+                .unwrap_or_else(|| "a part of no name".into());
+            let e = self.deep.entry(name).or_insert((0.0, to, 0));
+            if depth > e.0 {
+                (e.0, e.1) = (depth, to);
+            }
+            e.2 += u64::from(depth > DEEP);
+        }
         // (fallen off a belt or past a bin, below all its parts: taken out)
         // (an assembly as one: any part of it below, all of it taken out, counted once, by its lowest)
         let mut fallen: Vec<u32> = self.world.bodies.iter().filter(|(_, b)| b.user_data != 0 && b.translation().dot(self.down) > self.floor).map(|(_, b)| root(&self.joined, b.user_data as u32)).collect();
@@ -1719,6 +1836,9 @@ impl Side for FlowSide {
         }
         for sink in &self.sinks {
             set(s, flow_signal(&sink.inst, "count"), sink.count as f64)?;
+        }
+        for d in &self.drives {
+            set(s, flow_signal(&d.inst, "blocked"), if d.blocked { 1.0 } else { 0.0 })?;
         }
         // (a barrier blocked over the step where a workpiece was in its beam at any of its substeps;
         // its kind: the one in it, else the one that passed in the step)
@@ -1812,6 +1932,16 @@ impl Side for FlowSide {
         let let_go = self.sources.iter().map(|x| x.count).sum::<u64>();
         let stats = self.stats();
         let mut said = vec![format!("material flow: {let_go} workpiece{} let go, {} on their way at the end{lost}", if let_go == 1 { "" } else { "s" }, self.workpieces)];
+        // (a table a workpiece held: where it stood)
+        for d in self.drives.iter().filter(|d| d.times > 0) {
+            said.push(format!("material flow: {} held by a workpiece {} time{} from {} s on, a part it carries {:.1} mm in it: it stood, as at its torque limit (its Blocked)", d.inst, d.times, if d.times == 1 { "" } else { "s" }, num((d.first.unwrap_or(0.0) * 10.0).round() / 10.0), d.deepest * 1000.0));
+        }
+        // (workpieces the physics let into parts: a queue pressing too hard, a drive turning on one held)
+        if self.deep.values().any(|x| x.0 > DEEP) {
+            let mut parts: Vec<_> = self.deep.iter().filter(|x| x.1 .0 > DEEP).collect();
+            parts.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+            said.push(format!("material flow: workpieces into parts deeper than {} mm: {}", DEEP * 1000.0, parts.iter().map(|(k, x)| format!("{k} {:.1} mm at {} s ({} steps)", x.0 * 1000.0, num((x.1 * 10.0).round() / 10.0), x.2)).collect::<Vec<_>>().join(", ")));
+        }
         said.extend(self.unmeasured.iter().map(|k| format!("material flow: {} has no Volume (a number, ml): it held all a filler gave it, as a cube does", self.classes[*k as usize - 1].name)));
         // (a long run's record: the 3D view shows its workpieces from then on, the plots all of it)
         if let Some(t) = self.record_from {

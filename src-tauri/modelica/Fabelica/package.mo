@@ -7578,9 +7578,11 @@ of the modeller. Increase nPorts to add an additional port.
       Interfaces.RealInput Target(unit = "deg") "Where the plate turns to, counterclockwise from above (its drive's setpoint)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.BooleanOutput InPosition "Within 0.1 deg of Target" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.RealOutput Angle(unit = "deg") "Where the plate is turned" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
+      Interfaces.BooleanOutput Blocked "A workpiece holds its turn (material flow: a part on its plate, a star wheel, in a workpiece deeper than a tenth of the narrowest workpiece's width): it stands, as its drive at its torque limit, until the part is free" annotation(Placement(transformation(extent = {{100, -10}, {120, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its foot; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_b frame_b "The plate's top, turning with it" annotation(Placement(transformation(extent = {{48, -72}, {72, -48}})));
       Real Turned(unit = "deg", start = 0) "The plate's angle";
+      Real FlowBlocked = 0 "1 while a part on its plate is held by a workpiece (the run sets it)";
       Modelica.Mechanics.MultiBody.Parts.Body plate(m = 1, r_CM = {0, 0, -0.01}) "Its plate: its mass (aluminium; the 3D view works it out of its look)";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     protected
@@ -7588,7 +7590,8 @@ of the modeller. Increase nPorts to add an additional port.
       Modelica.Mechanics.MultiBody.Joints.Revolute joint(useAxisFlange = true, n = {0, 0, 1}) "Its drive's shaft";
       Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) "Holds the plate at Turned";
     equation
-      der(Turned) = max(-Speed, min(Speed, (Target - Turned)/max(TSettle, 0.001)));
+      Blocked = FlowBlocked > 0.5;
+      der(Turned) = if Blocked then 0 else max(-Speed, min(Speed, (Target - Turned)/max(TSettle, 0.001)));
       Angle = Turned;
       drive.phi_ref = Turned*Modelica.Constants.pi/180;
       InPosition = abs(Target - Turned) < 0.1;

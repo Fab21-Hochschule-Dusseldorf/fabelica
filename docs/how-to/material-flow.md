@@ -77,6 +77,7 @@ A part of Fabelica.Handling or a Fixture with `Show3D = false` is not drawn ther
 - The parts **the diagram places itself**, at its top level. One inside a placed model (a subsystem), in an array (`barrier[2]`) or inherited (`extends`) is not taken: the run's log names the sources, sinks, barriers and stations it left out, their outputs stay 0. A conveyor or cylinder left out is not named.
 - The parts' places **at the run's start**: belts, sources, sensors (light barriers, proximity sensors, cameras, RFID heads), stations, fillers and bins stay where they were then. The machines' parts follow the model as it runs: a cylinder's housing and its rod end with its plate, a rotary table's plate, a linear axis's rail and carriage, a swivel's column and arm, and a star wheel, guide or fixture on any of them (a cylinder on a moving carriage goes along, housing and plate).
 - The parts' **housings, portals and posts**: a cylinder's housing, a station's portal and tool (its `Clearance` above the belt), a filler's column and filling head (160 mm above the belt), a barrier's posts are boxes the workpieces meet, as their looks are (a cylinder's housing moving with its frame): a part in the workpieces' way stops them or throws them off. One that reaches into a belt is said at the run's start (`material flow: pusher's housing reaches into belt`). A bin's walls and a source's magazine are not: a bin takes what comes into its box.
+- **Belt edges**: a workpiece whose foot meets a belt's side or end less than 3 mm below its top is pushed up onto it, not held back. A workpiece at rest sinks a fraction of a millimetre into what it stands on: from a plate or a belt level with this one, the edge would catch its foot and tip it.
 - **Assemblies**: a workpiece a gripper lets go on another one's top, its middle within a quarter of that one's width of its axis and its bottom within 10 mm below to 30 mm above its top, is set straight on it and joined to it. The two ride as one, and a third set on them rides with them; sensors see the assembly as its lowest part (its kind, a bad one where any part is, its content, its tag), a camera says it is `Closed`, a bin takes it as one.
 - A run **from a snapshot** starts with empty belts, the counts at 0.
 
@@ -107,6 +108,10 @@ fabelica --mo-run SortingLine.mo --warmup 10 --replications 10
 
 A station's shares of the time add up to 1: `busy` (processing), `blocked` (what it let go is held up by those ahead), `starved` (nothing to process) and `down` (failed).
 
+`into_parts` says, for each part a workpiece went into, how deep it went (`deepest_mm`), when (`at`) and in how many steps deeper than 2 mm (`steps`). A contact gives a fraction of a millimetre; more is a workpiece pressed where it cannot be: a queue jammed in a corner, a part in its way. The log says the parts it went into deeper than 2 mm.
+
+A RotaryTable stops where a workpiece holds its turn: when a part on its plate (a star wheel, a Fixture) is in a workpiece deeper than a tenth of the narrowest workpiece's width (6 mm for a bottle of 60), its `Blocked` is true and it stands, as its drive would at its torque limit, until the part is free again. A squeeze of a few millimetres, a workpiece only half in a pocket pushed into a guide ring, passes. The log says when. Without it, the wheel would turn through the workpiece.
+
 ## When it does not do what you expect
 
 | You see | Look at |
@@ -119,6 +124,8 @@ A station's shares of the time add up to 1: `busy` (processing), `blocked` (what
 | A cylinder runs out but pushes nothing | its plate's height and size (Plate), and when it runs out: the workpiece must be in front of the plate then (a barrier upstream and a delay, its way over the belt's speed, as SortingLine's OnDelay) |
 | Workpieces stop at a part or are thrown off by it | its housing, portal or posts in their way: a barrier's post where a pusher pushes, a station narrower than the belt or its tool lower than the workpieces (`Clearance`), a cylinder too low |
 | Workpieces tip over where a belt takes them from a plate or out of a pocket | a guide that holds them high while the belt pulls them low: put the guide at the height the belt and the wheel take them, and end it where the belt has them; the workpiece's `Friction` |
+| The table stops and its `Blocked` is true | the workpiece a part on its plate holds: in the 3D view where the table stands; a workpiece only half in a pocket's mouth, a guide in its way as it turns |
+| The log says *workpieces into parts deeper than 2 mm* | where (`into_parts`'s `at`): a queue pressed into a corner, a workpiece wedged between a moving part and a fixed one |
 | A pushed workpiece is not counted | the bin where it falls: beside the belt under its edge, wide enough for how far the plate throws it |
 | The log says *reaches into belt* | a part's housing, portal or post in the belt: move it up or out to the side |
 | The log says *left out* | a part inside a subsystem, an array or `extends`: place it in the diagram itself |
