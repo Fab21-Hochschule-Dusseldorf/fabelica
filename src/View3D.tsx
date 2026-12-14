@@ -570,11 +570,15 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
     // (each drawn thing tinted as the selection says)
     const tintAll = () => {
       for (const s of shown) {
-        const m = s.mesh.material as THREE.MeshStandardMaterial, want = tinted.current(s.inst) ? PICKED : faulty.current(s.inst) ? FAULTY : 0;
-        if (m.emissive && m.emissive.getHex() !== want) {
-          m.emissive.setHex(want);
-          m.emissiveIntensity = want === FAULTY ? 0.9 : want ? 0.5 : 1;
-          dirty = true;
+        const want = tinted.current(s.inst) ? PICKED : faulty.current(s.inst) ? FAULTY : 0;
+        // (its faces seen through too, a mesh inside its own (seeThrough))
+        for (const o of [s.mesh, ...s.mesh.children]) {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (m?.emissive && m.emissive.getHex() !== want) {
+            m.emissive.setHex(want);
+            m.emissiveIntensity = want === FAULTY ? 0.9 : want ? 0.5 : 1;
+            dirty = true;
+          }
         }
       }
     };
@@ -1146,7 +1150,8 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
         renderer.render(scene, camera);
         return renderer.domElement;
       },
-      meshes: () => shown.filter((s) => s.ready).map((s) => ({ name: s.inst || "part", mesh: s.mesh })),
+      // (a part's faces seen through, a mesh inside its own (seeThrough): a node of their own at its pose)
+      meshes: () => shown.filter((s) => s.ready).flatMap((s) => [s.mesh, ...s.mesh.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh).map((c) => Object.defineProperties(new THREE.Mesh(c.geometry, c.material), { matrix: { value: s.mesh.matrix }, visible: { get: () => s.mesh.visible } }))].map((mesh) => ({ name: s.inst || "part", mesh }))),
       done() {
         if (gone) return;
         // (what was seen before it: the camera framed as it was, not on all the export went through)

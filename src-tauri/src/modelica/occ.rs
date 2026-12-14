@@ -331,8 +331,9 @@ pub(super) fn mesh(s: &Shape, deflection: f64) -> Result<Vec<[[f64; 3]; 3]>, Str
 pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path) -> Result<String, String> {
     let text = super::scad::text_of(path)?;
     let (node, notes) = super::scad::evaluate_source(path, &text, defines)?;
-    // (its tree walked on a stack as deep as the one it was made on; the solid made and written there)
-    super::scad::deep(|| write(&node, path, out))?;
+    // (its tree walked, and let go, on a stack as deep as the one it was made on; the solid made and
+    // written there)
+    super::scad::deep(move || write(&node, path, out))?;
     Ok(notes.join("\n"))
 }
 

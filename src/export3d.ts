@@ -122,7 +122,8 @@ export async function exportGlb(s: Scene3D, a: Ask, said: (k: number, n: number)
   for (const { name, part, look } of nodes) {
     const l = seen[part][look], f = poses[part];
     // (its colours per vertex where it has them, an OpenSCAD part's)
-    const node = new THREE.Mesh(l.geometry, new THREE.MeshStandardMaterial({ color: l.color, opacity: l.opacity, transparent: l.opacity < 1, depthWrite: l.opacity >= 1, roughness: l.m.roughness, metalness: l.m.metalness, side: l.m.side, vertexColors: l.m.vertexColors }));
+    // (seen through by its colours' alphas too, a part's faces of color([r, g, b, a]))
+    const node = new THREE.Mesh(l.geometry, new THREE.MeshStandardMaterial({ color: l.color, opacity: l.opacity, transparent: l.opacity < 1 || l.m.transparent, depthWrite: l.opacity >= 1, roughness: l.m.roughness, metalness: l.m.metalness, side: l.m.side, vertexColors: l.m.vertexColors }));
     node.name = name;
     const scale = (k: number) => (lookAt[part][k] === look ? f[k].slice(7, 10) : [0, 0, 0]);
     node.position.fromArray(f[0], 0);

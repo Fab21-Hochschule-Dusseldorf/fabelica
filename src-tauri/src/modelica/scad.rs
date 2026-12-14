@@ -146,7 +146,7 @@ pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) ->
     let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), held: Default::default() };
     let src = &files.files[&files.root];
     let top = Scope::new(None, None, None);
-    for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0)] {
+    for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0), ("PI", std::f64::consts::PI)] {
         top.vars.borrow_mut().insert(n.into(), Value::Num(v));
     }
     top.vars.borrow_mut().insert("$preview".into(), Value::Bool(false));
@@ -275,8 +275,9 @@ fn g6(n: f64) -> String {
     if n == 0.0 {
         return "0".into();
     }
+    // (`%g`: an exponent below -4 or above 5 written as one, 1e-05)
     let e = n.abs().log10().floor() as i32;
-    if !(-5..6).contains(&e) {
+    if !(-4..6).contains(&e) {
         let s = format!("{:.5e}", n);
         let (m, x) = s.split_once('e').unwrap_or((&s, "0"));
         let m = m.trim_end_matches('0').trim_end_matches('.');
@@ -482,10 +483,13 @@ impl<'a> Eval<'a> {
         Ok(items)
     }
 
-    /// `stmts` with each `include <…>` the included file's statements.
+    /// `stmts` with each `include <…>` the included file's statements, each bare `{ … }` its own (no
+    /// scope of its own in OpenSCAD: `{ a = 45; } rotate(a) …` turns by 45).
     fn flat(&self, src: &'a Src, stmts: &'a [Statement], out: &mut Vec<(&'a Src, &'a Statement)>, depth: usize) -> Result<(), String> {
         for st in stmts {
-            if let Statement::Include { path, span } = st {
+            if let Statement::Block { body, .. } = st {
+                self.flat(src, body, out, depth)?;
+            } else if let Statement::Include { path, span } = st {
                 if depth > 50 {
                     return Err(src.at(span.start, "includes nested more than 50 deep (a file including itself?)"));
                 }
@@ -506,7 +510,7 @@ impl<'a> Eval<'a> {
         }
         let f = self.files.get(&p).ok_or_else(|| format!("{name}: not read"))?;
         let top = Scope::new(None, None, None);
-        for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0)] {
+        for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0), ("PI", std::f64::consts::PI)] {
             top.vars.borrow_mut().insert(n.into(), Value::Num(v));
         }
         let scope = Scope::new(Some(top.clone()), Some(top), None);
@@ -615,7 +619,8 @@ impl<'a> Eval<'a> {
                     }
                 }
                 self.notes.borrow_mut().extend(notes);
-                return Ok(if !nodes.is_empty() { vec![Geom::D3(Node::Intersection(nodes))] } else if !regions.is_empty() { vec![Geom::D2(shape::intersection2(regions), one(outlines, Outline::Intersection))] } else { vec![] });
+                // (of one run: that run, as a difference or an intersection of one child)
+                return Ok(if nodes.len() == 1 { vec![Geom::D3(nodes.remove(0))] } else if !nodes.is_empty() { vec![Geom::D3(Node::Intersection(nodes))] } else if !regions.is_empty() { vec![Geom::D2(shape::intersection2(regions), one(outlines, Outline::Intersection))] } else { vec![] });
             }
             "let" => {
                 let inner = scope.inner();
@@ -641,20 +646,20 @@ impl<'a> Eval<'a> {
             "children" => {
                 let Some(k) = scope.kids.clone() else { return Ok(vec![]) };
                 let a = self.args(s, args, scope)?;
-                // (the children: what makes a shape among them; their variables theirs)
-                let kids: Vec<&'a Statement> = k.stmts.iter().filter(|x| matches!(x, Statement::ModuleInstantiation { .. } | Statement::IfElse { .. } | Statement::Block { .. })).collect();
+                let sc = Scope::new(Some(k.scope.clone()), Some(scope.clone()), k.scope.kids.clone());
+                // (the children: what makes a shape among them, a bare block's and an include's in their
+                // place; their variables theirs)
+                let kids: Vec<_> = self.prepare(k.src, k.stmts, &sc, &HashMap::new())?.into_iter().filter(|x| child(x.1)).collect();
                 let pick: Vec<usize> = match a.get("index", 0) {
                     None => (0..kids.len()).collect(),
                     // (one below 0: none, as OpenSCAD's out of its bounds, not the first)
                     Some(Value::Num(i)) => if i >= 0.0 { vec![i as usize] } else { vec![] },
                     Some(v) => v.items().unwrap_or_default().iter().filter_map(|x| x.num()).filter(|i| *i >= 0.0).map(|i| i as usize).collect(),
                 };
-                let sc = Scope::new(Some(k.scope.clone()), Some(scope.clone()), k.scope.kids.clone());
-                self.prepare(k.src, k.stmts, &sc, &HashMap::new())?;
                 let mut out = vec![];
                 for i in pick {
-                    if let Some(x) = kids.get(i) {
-                        out.extend(self.statement(k.src, x, &sc)?);
+                    if let Some((xs, x)) = kids.get(i) {
+                        out.extend(self.statement(xs, x, &sc)?);
                     }
                 }
                 return Ok(out);
@@ -673,8 +678,9 @@ impl<'a> Eval<'a> {
             self.deeper(s, at)?;
             let callee = Scope::new(Some(def), Some(scope.clone()), Some(Kids { src: s, stmts: children, scope: scope.clone() }));
             self.bind(ms, params, &a, &callee)?;
-            let n = children.iter().filter(|x| matches!(x, Statement::ModuleInstantiation { .. } | Statement::IfElse { .. } | Statement::Block { .. })).count();
-            callee.vars.borrow_mut().insert("$children".into(), Value::Num(n as f64));
+            let mut items = vec![];
+            self.flat(s, children, &mut items, 0)?;
+            callee.vars.borrow_mut().insert("$children".into(), Value::Num(items.iter().filter(|x| child(x.1)).count() as f64));
             let r = self.block(ms, body, &callee, &HashMap::new());
             self.depth.set(self.depth.get() - 1);
             return r;
@@ -686,15 +692,24 @@ impl<'a> Eval<'a> {
             self.notes.borrow_mut().extend(notes);
             Ok(u)
         };
-        let all = || -> Result<Vec<Geom>, String> {
-            // (each child its own: a difference's first and the rest; their variables set first)
+        let all = || -> Result<Vec<Option<Geom>>, String> {
+            // (each child its own: a difference's first and the rest, one of nothing too (a `for` of
+            // none, a module, a block, an `else` that draws nothing: a difference's first still, as
+            // OpenSCAD's); an `if` of no branch taken and a `*` or `%` one no child; their variables set
+            // first)
             let mut out = vec![];
             for (xs, x) in self.prepare(s, children, &call, &HashMap::new())? {
+                if !child(x) || matches!(x, Statement::ModuleInstantiation { modifiers, .. } if modifiers.disable || modifiers.background) {
+                    continue;
+                }
+                if let Statement::IfElse { condition, else_body: None, .. } = x {
+                    if !self.expr(xs, condition, &call)?.truthy() {
+                        continue;
+                    }
+                }
                 let g = self.statement(xs, x, &call)?;
                 let mut notes = vec![];
-                if let Some(u) = union(g, &mut notes) {
-                    out.push(u);
-                }
+                out.push(union(g, &mut notes));
                 self.notes.borrow_mut().extend(notes);
             }
             Ok(out)
@@ -822,7 +837,17 @@ impl<'a> Eval<'a> {
             }
             "difference" | "intersection" | "hull" | "minkowski" => {
                 let parts = all()?;
-                if parts.iter().any(|g| matches!(g, Geom::D3(_))) {
+                // (a difference whose first child is nothing, an intersection with nothing: nothing, as
+                // OpenSCAD's, not the next child in the first's place)
+                let nothing = match name.as_str() {
+                    "difference" => parts.first().is_some_and(Option::is_none),
+                    "intersection" => parts.iter().any(Option::is_none),
+                    _ => false,
+                };
+                let parts: Vec<Geom> = parts.into_iter().flatten().collect();
+                if nothing {
+                    None
+                } else if parts.iter().any(|g| matches!(g, Geom::D3(_))) {
                     let mut nodes: Vec<Node> = parts.into_iter().filter_map(|g| if let Geom::D3(n) = g { Some(n) } else { None }).collect();
                     Some(Geom::D3(match name.as_str() {
                         // (one child, the others none (`if (holes) …` off): itself, as OpenSCAD has it,
@@ -1233,6 +1258,10 @@ impl<'a> Eval<'a> {
             "version_num" => Ok(Some(Value::Num(20210100.0))),
             "rands" => {
                 let (Some(lo), Some(hi), Some(k)) = (x(0), x(1), x(2)) else { return Ok(Some(Value::Undef)) };
+                // (more than a million: said, not allocated, which would abort the app, as a range's)
+                if k > 1e6 {
+                    return Err("rands: more than a million values".into());
+                }
                 // (a seed's numbers the same each run; none given: 0)
                 let mut seed = x(3).unwrap_or(0.0).to_bits() ^ 0x9e37_79b9_7f4a_7c15;
                 Ok(Some(Value::list((0..k.max(0.0) as usize).map(|_| {
@@ -1250,6 +1279,11 @@ impl<'a> Eval<'a> {
             }
         }
     }
+}
+
+/// Whether a statement is a module's child (`children()`, `$children`): one that makes shapes.
+fn child(st: &Statement) -> bool {
+    matches!(st, Statement::ModuleInstantiation { .. } | Statement::IfElse { .. })
 }
 
 /// A block's variables in the order they are set, as OpenSCAD sets them: one set twice in it its
@@ -1434,8 +1468,9 @@ fn fragments(r: f64, scope: &Rc<Scope<'_>>) -> usize {
     if r < 0.000_000_953_674_316_406_25 || !fn_.is_finite() {
         return 3;
     }
+    // (a million at most: `$fn = 1e12`'s corners not allocated, which would abort the app)
     if fn_ > 0.0 {
-        return (fn_ as usize).max(3);
+        return (fn_.min(1e6) as usize).max(3);
     }
     (360.0 / fa).min(r * 2.0 * std::f64::consts::PI / fs).max(5.0).ceil() as usize
 }
@@ -1509,6 +1544,28 @@ mod tests {
         // (a difference of one child left: that child; linear_extrude's second argument no centre)
         assert!(matches!(eval(&dir, "difference() { cube(1); if (false) sphere(1); }").unwrap().0, Node::Cube(_)));
         assert!(matches!(eval(&dir, "linear_extrude(10, true) square(5);").unwrap().0, Node::Extrude { .. }));
+        // (a difference of nothing first, an intersection with nothing: nothing, not the next child;
+        // a `*` first child none at all)
+        assert!(matches!(eval(&dir, "difference() { for (i = []) cube(10); cube(5); }").unwrap().0, Node::Union(ref n) if n.is_empty()));
+        assert!(matches!(eval(&dir, "module e() {} difference() { e(); cube(5); }").unwrap().0, Node::Union(ref n) if n.is_empty()));
+        // (an `if` of no branch taken no child at all: the next one the first, as in OpenSCAD's render)
+        assert!(matches!(eval(&dir, "difference() { if (false) cube(10); cube(5); }").unwrap().0, Node::Cube(s) if s == [5.0; 3]));
+        assert!(matches!(eval(&dir, "intersection() { cube(5); if (false) cube(2); }").unwrap().0, Node::Cube(s) if s == [5.0; 3]));
+        assert!(matches!(eval(&dir, "intersection() { cube(1); for (i = []) cube(2); }").unwrap().0, Node::Union(ref n) if n.is_empty()));
+        assert!(matches!(eval(&dir, "difference() { *cube(10); cube(5); }").unwrap().0, Node::Cube(s) if s == [5.0; 3]));
+        assert!(matches!(eval(&dir, "intersection_for (i = [1]) cube(i);").unwrap().0, Node::Cube(_)));
+        // (PI OpenSCAD's own; a bare block no scope of its own, its children a module's; %g's exponent)
+        assert_eq!(echoes("echo(PI); { a = 45; } echo(a); module m() echo($children); m() { { cube(1); cube(2); } }\necho(1e-5, 0.0001);"), ["3.14159", "45", "2", "1e-05, 0.0001"]);
+        assert!(eval(&dir, "echo(rands(0, 1, 1e12));").unwrap_err().contains("more than a million"));
+    }
+
+    #[test]
+    fn a_deep_tree_let_go_on_the_evaluator_s_stack_not_the_caller_s() {
+        // (2900 turns in each other, asked on a thread of 128 kB: their tree let go there would overflow
+        // it, as one 40000 deep a Tauri command's 2 MB, aborting the app)
+        let deep = "module c(n) { if (n > 0) rotate(1) c(n - 1); else cube(1); } c(2900);".to_string();
+        let look = std::thread::Builder::new().stack_size(128 << 10).spawn(move || super::super::flow::scad_look(&deep, None, &[], false)).unwrap().join().unwrap().unwrap();
+        assert_eq!(u32::from_le_bytes(look[..4].try_into().unwrap()), 12);
     }
 
     #[test]

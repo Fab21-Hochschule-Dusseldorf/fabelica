@@ -96,8 +96,9 @@ pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std
 /// An OpenSCAD file's shapes in convex pieces (m), what was made of them, what it echoed.
 fn scad_pieces(path: &std::path::Path) -> Result<(Vec<(Pose, SharedShape)>, super::shape::Made, Vec<String>), String> {
     let (node, notes) = super::scad::evaluate_file(path)?;
-    // (its tree walked on a stack as deep as the one it was made on)
-    let (pieces, made) = super::scad::deep(|| super::shape::pieces(&node, 0.001))?;
+    // (its tree walked, and let go, on a stack as deep as the one it was made on: not this thread's,
+    // which a tree some 40000 deep overflows, aborting the app)
+    let (pieces, made) = super::scad::deep(move || super::shape::pieces(&node, 0.001))?;
     Ok((pieces, made, notes))
 }
 
@@ -116,8 +117,8 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     }
     let at = path.map(std::path::Path::to_path_buf).unwrap_or_else(|| std::env::temp_dir().join("look.scad"));
     let (node, notes) = super::scad::evaluate_source(&at, text, defines)?;
-    // (its tree walked on a stack as deep as the one it was made on)
-    let (faces, mass) = super::scad::deep(|| Ok((super::shape::look(&node)?, if mass { super::shape::mass(&node).ok() } else { None })))?;
+    // (its tree walked, and let go, on a stack as deep as the one it was made on)
+    let (faces, mass) = super::scad::deep(move || Ok((super::shape::look(&node)?, if mass { super::shape::mass(&node).ok() } else { None })))?;
     let colored = faces.iter().any(|f| f.1.is_some());
     let seen_through = faces.iter().any(|f| f.1.is_some_and(|c| c[3] < 1.0));
     let mut out = (faces.len() as u32).to_le_bytes().to_vec();
