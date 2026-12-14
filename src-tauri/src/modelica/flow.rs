@@ -89,7 +89,8 @@ pub(super) fn fixture_file(uri: &str, dir: Option<&std::path::Path>, libs: &[std
     if pieces.is_empty() {
         return Err(format!("{}: no 3D shape made", path.display()));
     }
-    let notes: String = notes.iter().take(3).map(|n| format!("; {n}")).collect();
+    // (its warnings, not its echoes, as a look's are said)
+    let notes: String = notes.iter().filter(|n| !n.contains("ECHO: ")).take(3).map(|n| format!("; {n}")).collect();
     Ok(FixtureFile::Shapes(pieces.clone(), format!("its OpenSCAD file as {} convex pieces ({}){notes}", pieces.len(), made.say())))
 }
 
@@ -142,7 +143,8 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     }
     if seen_through {
         for (_, c) in &faces {
-            out.extend(c.map_or(1.0f32, |c| c[3].clamp(0.0, 1.0)).to_le_bytes());
+            // (an alpha of 0/0 opaque, not NaN: the view draws a face under 1 seen through, 1 solid, NaN neither)
+            out.extend(c.map_or(1.0f32, |c| if c[3] < 1.0 { c[3].max(0.0) } else { 1.0 }).to_le_bytes());
         }
     }
     if let Some((v, cm, j)) = mass {
@@ -158,7 +160,13 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
 /// header has `COLOR=` (Materialise Magics: 5 bits each, red lowest, the top bit clear where the face
 /// has one; set, the header's own, as three's STL loader draws a Fixture's).
 fn stl_look(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let tris = stl_triangles(bytes)?;
+    let mut tris = stl_triangles(bytes)?;
+    // (a body wound inward turned outward, as a Fixture's mesh is: the view draws a look's front faces only)
+    if let (true, v) = body(&tris) {
+        if v < 0.0 {
+            tris.iter_mut().for_each(|t| t.swap(1, 2));
+        }
+    }
     // (`COLOR=` and its red, green, blue in the header's first 80 bytes: the last one before byte 70,
     // as three's STL loader takes it, which draws a Fixture's file: the same colours either way)
     let whole = (bytes.len() == 84 + 50 * tris.len()).then(|| (0..70).rev().find(|&i| &bytes[i..i + 6] == b"COLOR=")).flatten().map(|i| [bytes[i + 6], bytes[i + 7], bytes[i + 8]].map(|c| c as f32 / 255.0));

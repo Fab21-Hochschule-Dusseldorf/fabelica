@@ -162,7 +162,9 @@ function lookGeometry(look: Look, k = 1): THREE.BufferGeometry {
   const all = Array.from({ length: n }, (_, t) => t), through = a ? all.filter((t) => a[t] < 1) : [];
   const g = make(through.length && a ? all.filter((t) => a[t] >= 1) : all, false);
   if (through.length) {
-    const t = (g.userData.through = make(through, true));
+    // (not enumerable: a glTF export's JSON.stringify of userData would write all its numbers into each primitive's extras)
+    const t = make(through, true);
+    Object.defineProperty(g.userData, "through", { value: t });
     // (its box theirs too: a part all seen through looked at and framed where it is, not at the origin)
     g.computeBoundingBox();
     t.computeBoundingBox();
@@ -1102,9 +1104,11 @@ export function View3D({ preview: given, compact, detached }: { preview?: Previe
       // (a name typed without its extension, which a Linux dialog does not add: given it, the core
       // writes by the extension)
       const out = /\.(step|stp|stl)$/i.test(picked) ? picked : `${picked}.${ext}`;
+      // (what the core writes, by the name's extension: `x.stl` typed in the STEP dialog an STL)
+      const as = /\.stl$/i.test(out) ? "stl" : "step";
       // (done a note, not the red of what went wrong)
-      setNote({ text: `${name}: writing ${ext.toUpperCase()}…` });
-      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries, scad: scad.text ?? null }).then((n) => setNote({ text: `${name} written as ${ext === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }), (e) => (setNote(null), say(`${name} not written as ${ext.toUpperCase()}: ${String(e)}`)));
+      setNote({ text: `${name}: writing ${as.toUpperCase()}…` });
+      await invoke<string>("mo_shape_export", { file: scad.file, defines: scad.defines, out, dir, libraries, scad: scad.text ?? null }).then((n) => setNote({ text: `${name} written as ${as === "step" ? "STEP, an exact solid" : "STL"} (mm): ${out}${n ? `\n${n}` : ""}` }), (e) => (setNote(null), say(`${name} not written as ${as.toUpperCase()}: ${String(e)}`)));
     };
     // (the model's bodies with MultiBody's looks, as they are now: an OpenSCAD file of them beside the
     // model, its parts at their frames, the model's annotation naming it)

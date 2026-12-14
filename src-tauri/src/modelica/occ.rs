@@ -76,6 +76,16 @@ fn leaf_solid(node: &Node) -> Result<Option<Shape>, String> {
                 Shape::cone().bottom_radius(r1).top_radius(r2).height(*h).build()
             })
         }
+        // (one of fewer than ROUND corners a ring its polyhedron, as OpenSCAD draws it and the physics
+        // has it: the bands between its rings lofted, joined)
+        Node::Sphere { r, n } if *n < super::shape::ROUND && *r > MIN => {
+            let rings = n.div_ceil(2);
+            let ring = |i: usize| {
+                let phi = (180.0 * (i as f64 + 0.5) / rings as f64).to_radians();
+                Wire::from_ordered_points((0..*n).map(|k| { let t = (360.0 * k as f64 / *n as f64).to_radians(); v(r * phi.sin() * t.cos(), r * phi.sin() * t.sin(), r * phi.cos()) })).ok()
+            };
+            (0..rings).map(ring).collect::<Option<Vec<_>>>().and_then(|w| w.windows(2).map(|p| Shape::from(Solid::loft([&p[0], &p[1]]))).reduce(|a, b| a.union(&b).into()))
+        }
         Node::Sphere { r, .. } if *r > MIN => Some(Shape::sphere(*r).build()),
         Node::Extrude { outline, h, .. } if *h > MIN => outline_solid(outline, Sweep::Up(*h)),
         // (OpenSCAD's: its outline's x the radius, its y up, turned about z from x; by none: nothing,
@@ -438,6 +448,10 @@ mod tests {
         let v = volume(&of("cylinder(r1 = 10, r2 = 5, h = 6, $fn = 6);"));
         let (a, b) = (hex(10.0), hex(5.0));
         assert!((v - 2.0 * (a + b + (a * b).sqrt())).abs() < 1e-3 * v, "{v}");
+        // (a sphere of 4 corners a ring: OpenSCAD's polyhedron, two rings of 4 at 45 and 135 degrees
+        // joined, their square frustums and caps: 1414.2, not a ball's 4189)
+        let v = volume(&of("sphere(10, $fn = 4);"));
+        assert!((v - 1414.2).abs() < 0.1, "{v}");
     }
 
     #[test]
