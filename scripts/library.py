@@ -5496,7 +5496,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + "      Modelica.Mechanics.Rotational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the plate at Turned\";\n"),
     # (a machine's shapes the workpieces meet, of no mass: on a frame that stands, or on a moving
     # part's, a RotaryTable's frame_b, moving with it)
-    block("StarWheel", "Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); a hub of HubDiameter through the sheets; holes for its look only. Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass",
+    block("StarWheel", "Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); hubs, collars and steps on its axis, each a cylinder of HubDiameters[i] from HubBottoms[i] to HubTops[i]; holes, for its look only: on each circle HoleRadii[i] HoleCounts[i] holes (0: as many as Pockets) of HoleDiameters[i], the first HoleAngles[i] from the first pocket's middle, through the sheet HoleSheets[i] (1 the lowest, 0 all). Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass",
           par("Real", "Diameter", "300", "mm", "The pitch circle: where the pockets' middles, and the workpieces' in them, lie; its rim too where OuterDiameter is 0")
           + '      parameter Integer Pockets = 12 "Pockets round its rim";\n'
           + par("Real", "PocketDiameter", "64", "mm", "A pocket's diameter: a bit more than the workpieces'") + par("Real", "Thickness", "20", "mm", "Each sheet's thickness, the lowest one up from frame_a")
@@ -5505,10 +5505,15 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "EdgeRadius", "0", "mm", "Its pockets' mouths' edges rounded so: under half its teeth's narrowest width, a tooth narrower comes off at its neck (as OpenSCAD's offset rounds)")
           + '      parameter Integer Sheets = 1 "Sheets one above the other, each Thickness thick";\n'
           + par("Real", "SheetSpacing", "50", "mm", "From one sheet's underside to the next one's")
-          + par("Real", "HubDiameter", "0", "mm", "A hub from frame_a up through the sheets; 0: none")
-          + '      parameter Real HoleRadii[:] = {0} "For its look only: a circle of Pockets holes at each of these radii (mm; 0: none)";\n'
+          + '      parameter Real HubDiameters[:] = {0} "Hubs, collars and steps on its axis, each a cylinder of this diameter (mm; 0: none)";\n'
+          + '      parameter Real HubBottoms[:] = {0} "Each one\'s bottom above frame_a (mm; below it less than 0)";\n'
+          + '      parameter Real HubTops[:] = {0} "Each one\'s top above frame_a (mm)";\n'
+          + '      parameter Real HoleRadii[:] = {0} "For its look only: a circle of holes at each of these radii (mm; 0: none)";\n'
           + '      parameter Real HoleAngles[:] = {0} "Where each circle\'s first hole lies, from the first pocket\'s middle (deg, counterclockwise)";\n'
-          + par("Real", "HoleDiameter", "10", "mm", "The holes' diameter")
+          + '      parameter Real HoleDiameters[:] = {10} "Each circle\'s holes\' diameter (mm)";\n'
+          + '      parameter Integer HoleCounts[:] = {0} "Each circle\'s holes (0: as many as Pockets)";\n'
+          + '      parameter Integer HoleSheets[:] = {0} "The sheet each circle\'s holes go through (1 the lowest; 0 all)";\n'
+          + '      parameter Boolean Mark = true "A mark at its first pocket, to see it turn (its look)";\n'
           + frame("frame_a", -60, "Its middle, at its underside; z its axis"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(ell("{{-50, 50}, {50, -50}}", fill=C), *[ell("{{%s, %s}, {%s, %s}}" % (fmt(50 * math.cos(a) - 12), fmt(50 * math.sin(a) + 12), fmt(50 * math.cos(a) + 12), fmt(50 * math.sin(a) - 12))) for a in [k * math.pi / 4 for k in range(8)]]), "StarWheel")),
@@ -5529,10 +5534,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "A straight one's start; a curved one's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(line([(-70, -30), (-40, 10), (0, 30), (40, 30), (70, 20)], thick="2")), "Guide")),
-    block("LeadIn", "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass",
+    block("LeadIn", "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its base Length long across y, Reach behind the tip, a block Back thick behind that; its sides straight from the block to Shoulder before the base, its flanks from there to the tip, arcs of FlankRadius hollow towards the workpieces (0: straight), the tip rounded by TipRadius, where a flank meets its side by BaseRadius. A nose at each of FingerBottoms[i] to FingerTops[i] above frame_a, the block from BlockBottom to BlockTop. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass",
           par("Real", "Length", "40", "mm", "Its base's length, across frame_a's x") + par("Real", "Reach", "25", "mm", "How far its tip stands out before its base")
           + par("Real", "Back", "6", "mm", "The block behind its base") + par("Real", "TipRadius", "2", "mm", "Its tip's rounding")
-          + par("Real", "Bottom", "10", "mm", "Its underside above frame_a") + par("Real", "Top", "30", "mm", "Its top above frame_a")
+          + par("Real", "FlankRadius", "0", "mm", "Its flanks' radius, hollow towards the workpieces; 0: straight") + par("Real", "Shoulder", "0", "mm", "How far its sides run straight before the base")
+          + par("Real", "BaseRadius", "0", "mm", "Where a flank meets its side, rounded so (arc flanks)")
+          + '      parameter Real FingerBottoms[:] = {10} "Each nose\'s underside above frame_a (mm)";\n'
+          + '      parameter Real FingerTops[:] = {30} "Each nose\'s top above frame_a (mm)";\n'
+          + par("Real", "BlockBottom", "10", "mm", "The block's underside above frame_a") + par("Real", "BlockTop", "30", "mm", "The block's top above frame_a")
           + frame("frame_a", -60, "Its tip; x where it points, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-60, -35), (-30, -35), (40, 0), (-30, 35), (-60, 35)], fill="{48, 135, 227}")), "LeadIn")),
@@ -5545,13 +5554,18 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its start, on its middle line, at the belt's top; x along it, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 30}, {70, 20}}", fill="{200, 200, 205}"), rect("{{-70, -20}, {70, -30}}", fill="{200, 200, 205}"), rect("{{-70, 30}, {-62, 20}}", fill=C), rect("{{62, 30}, {70, 20}}", fill=C), rect("{{-70, -20}, {-62, -30}}", fill=C), rect("{{62, -20}, {70, -30}}", fill=C)), "Channel")),
-    block("GuideRing", "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass",
+    block("GuideRing", "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded, tangent to the cut and its edges, by InnerCornerRadius and OuterCornerRadius. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not its slots (SlotWidth wide on SlotRadius, from SlotStarts[i] to SlotEnds[i]), its holes (HoleDiameter on HoleRadius at HoleAngles) and the pillars under them, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass",
           par("Real", "InnerRadius", "172.5", "mm", "Its inner edge's radius: the pockets' pitch radius, half a workpiece and 1 to 2 mm") + par("Real", "Width", "30", "mm", "From its inner edge out")
           + par("Real", "Thickness", "2", "mm", "The sheet's thickness") + par("Real", "Bottom", "20", "mm", "Its underside above frame_a")
-          + par("Real", "Angle", "360", "deg", "From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round") + par("Real", "Cut", "0", "mm", "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut")
-          + par("Real", "CornerRadius", "4", "mm", "Its ends' corners rounded so")
-          + '      parameter Integer Pillars = 4 "Pillars it stands on, down to frame_a, for its look; 0: none";\n'
-          + par("Real", "PillarDiameter", "8", "mm", "Their diameter")
+          + par("Real", "Cut", "0", "mm", "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: all round")
+          + par("Real", "InnerCornerRadius", "4", "mm", "Its ends' corners at its inner edge rounded so") + par("Real", "OuterCornerRadius", "8", "mm", "Those at its outer edge")
+          + par("Real", "SlotRadius", "0", "mm", "Its slots' middle radius, for its look; 0: none") + par("Real", "SlotWidth", "5", "mm", "Their width")
+          + '      parameter Real SlotStarts[:] = {0} "Where each slot starts (deg from frame_a\'s x, counterclockwise)";\n'
+          + '      parameter Real SlotEnds[:] = {0} "Where each ends (deg)";\n'
+          + par("Real", "HoleRadius", "0", "mm", "Its holes' radius, for its look; 0: none") + par("Real", "HoleDiameter", "6", "mm", "Their diameter")
+          + '      parameter Real HoleAngles[:] = {0} "Where they are (deg from frame_a\'s x, counterclockwise)";\n'
+          + '      parameter Boolean Pillars = true "A pillar under each hole, for its look";\n'
+          + par("Real", "PillarDiameter", "8", "mm", "Their diameter") + par("Real", "PillarHeight", "0", "mm", "Their height up to its underside; 0: from frame_a")
           + frame("frame_a", -60, "Its middle, on the wheel's axis, at the plate's top; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(line([(-60, -20), (-30, 20), (10, 35), (50, 30)], thick="2"), line([(-45, -25), (-20, 8), (12, 20), (45, 16)], thick="0.5")), "GuideRing")),

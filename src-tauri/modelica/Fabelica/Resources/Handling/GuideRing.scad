@@ -1,24 +1,44 @@
 // Fabelica.Handling.GuideRing (mm): a flat ring of sheet round a star wheel, from InnerRadius, where the
 // workpieces touch it, Width out, Thickness thick, its underside Bottom above frame_a (its middle, on the
-// wheel's axis; z up); Angle about z from frame_a's x (below 0 clockwise; 360 all round); cut straight along
-// frame_a's x at Cut from the axis towards -y (0: not cut), open there towards a belt running past; the corners
-// of its ends rounded by CornerRadius. Its look and the physics both (Physics: without what is only seen: the
-// Pillars of PillarDiameter it stands on, down to frame_a).
-InnerRadius = 172.5; Width = 30; Thickness = 2; Bottom = 20; Angle = 360; Cut = 0; CornerRadius = 4; Pillars = 4; PillarDiameter = 8; Physics = false; part = "frame_a";
-R1 = InnerRadius; R2 = InnerRadius + max(Width, 0.2); A = max(min(abs(Angle), 360), 1); a0 = Angle < 0 ? -A : 0;
-c = max(min(CornerRadius, Width / 2 - 0.1), 0);
-module band() intersection() {
-  difference() { circle(r = R2, $fn = 180); circle(r = R1, $fn = 180); }
-  if (A < 360) polygon(concat([[0, 0]], [for (k = [0 : 90]) [(R2 + 1) * cos(a0 + A * k / 90), (R2 + 1) * sin(a0 + A * k / 90)]]));
-  else square(2 * R2 + 2, center = true);
-  if (Cut > 0) translate([-R2 - 1, -Cut]) square([2 * R2 + 2, 2 * R2 + 2]);
-  else square(2 * R2 + 2, center = true);
+// wheel's axis; z up); cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open
+// there towards a belt running past, the corners of its ends rounded, tangent to the cut and to its edges,
+// by InnerCornerRadius and OuterCornerRadius. Its look and the physics both (Physics: without what is only
+// seen: the slots, SlotWidth wide on SlotRadius from SlotStarts[i] to SlotEnds[i] deg; the holes of
+// HoleDiameter on HoleRadius at HoleAngles; the pillars of PillarDiameter under them, PillarHeight high (0: from
+// frame_a), each a blind hole of HoleDiameter, 5 deep, at its top).
+InnerRadius = 172.5; Width = 30; Thickness = 2; Bottom = 20; Cut = 0; InnerCornerRadius = 4; OuterCornerRadius = 8; SlotRadius = 0; SlotWidth = 5; SlotStarts = [0]; SlotEnds = [0]; HoleRadius = 0; HoleDiameter = 6; HoleAngles = [0]; Pillars = true; PillarDiameter = 8; PillarHeight = 0; Physics = false; part = "frame_a";
+R1 = InnerRadius; R2 = InnerRadius + max(Width, 0.2);
+ri = max(min(InnerCornerRadius, Width / 2 - 0.05), 0.01); ro = max(min(OuterCornerRadius, Width / 2 - 0.05), 0.01);
+function arc(c, r, a0, a1, n) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
+function ang(p) = atan2(p[1], p[0]);
+// (open towards +y, cut at y = Cut, mirrored below: a fillet's middle on the line Cut - r, its distance from
+// the axis the edge's radius -+ r; side s +1 the right end, -1 the left)
+function mid(s, r, R) = [s * sqrt(max(R * R - (Cut - r) * (Cut - r), 0)), Cut - r];
+module open_up() {
+  co = [mid(1, ro, R2 - ro), mid(-1, ro, R2 - ro)]; ci = [mid(1, ri, R1 + ri), mid(-1, ri, R1 + ri)];
+  polygon(concat(arc([0, 0], R2, ang(co[1]), 360 + ang(co[0]), 720), arc(co[0], ro, ang(co[0]), 90, 24),
+                 arc(ci[0], ri, 90, 180 + ang(ci[0]), 24), arc([0, 0], R1, 360 + ang(ci[0]), ang(ci[1]), 720),
+                 arc(ci[1], ri, ang(ci[1]) - 180, 90, 24), arc(co[1], ro, 90, ang(co[1]), 24)));
 }
-// (a pillar under the ring's middle every so far round it, where it is)
-function on(a) = let(p = [(R1 + R2) / 2 * cos(a), (R1 + R2) / 2 * sin(a)]) Cut <= 0 || p[1] > -Cut + PillarDiameter;
+module outline() {
+  if (Cut > 0 && Cut < R1) mirror([0, 1, 0]) open_up();
+  else difference() { circle(r = R2, $fn = 720); circle(r = R1, $fn = 720); }
+}
+module slot(a0, a1) {
+  polygon(concat(arc([0, 0], SlotRadius + SlotWidth / 2, a0, a1, 64), arc([0, 0], SlotRadius - SlotWidth / 2, a1, a0, 64)));
+  for (a = [a0, a1]) rotate([0, 0, a]) translate([SlotRadius, 0]) circle(d = SlotWidth, $fn = 48);
+}
 if (part == "frame_a") {
-  color("silver") translate([0, 0, Bottom]) linear_extrude(height = max(Thickness, 0.1))
-    if (c > 0) offset(r = c, $fn = 24) offset(delta = -c) band(); else band();
-  if (!Physics && Pillars > 0) color("gray") for (k = [0 : Pillars - 1]) let(a = a0 + A * (k + 0.5) / Pillars) if (on(a))
-    rotate([0, 0, a]) translate([(R1 + R2) / 2, 0, 0]) cylinder(d = PillarDiameter, h = max(Bottom, 0.1), $fn = 16);
+  color("silver") translate([0, 0, Bottom]) linear_extrude(height = max(Thickness, 0.1)) difference() {
+    outline();
+    if (!Physics) {
+      if (SlotRadius > 0) for (i = [0 : len(SlotStarts) - 1]) if (i < len(SlotEnds) && SlotEnds[i] != SlotStarts[i]) slot(min(SlotStarts[i], SlotEnds[i]), max(SlotStarts[i], SlotEnds[i]));
+      if (HoleRadius > 0) for (a = HoleAngles) rotate([0, 0, a]) translate([HoleRadius, 0]) circle(d = HoleDiameter, $fn = 48);
+    }
+  }
+  if (!Physics && Pillars && HoleRadius > 0) color("gray") for (a = HoleAngles) let(h = PillarHeight > 0 ? PillarHeight : Bottom) if (h > 0)
+    rotate([0, 0, a]) translate([HoleRadius, 0, Bottom - h]) difference() {
+      cylinder(d = PillarDiameter, h = h, $fn = 96);
+      translate([0, 0, h - min(5, h / 2)]) cylinder(d = HoleDiameter, h = 6, $fn = 96);
+    }
 }

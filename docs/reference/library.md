@@ -6142,7 +6142,7 @@ See the examples [An indexing station: a rotary table on a linear axis](../examp
 
 ### StarWheel
 
-`Fabelica.Handling.StarWheel`: Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); a hub of HubDiameter through the sheets; holes for its look only. Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass.
+`Fabelica.Handling.StarWheel`: Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); hubs, collars and steps on its axis, each a cylinder of HubDiameters[i] from HubBottoms[i] to HubTops[i]; holes, for its look only: on each circle HoleRadii[i] HoleCounts[i] holes (0: as many as Pockets) of HoleDiameters[i], the first HoleAngles[i] from the first pocket's middle, through the sheet HoleSheets[i] (1 the lowest, 0 all). Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass.
 
 See the examples [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -6165,10 +6165,15 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 | `EdgeRadius` | Real | `0` | mm | Its pockets' mouths' edges rounded so: under half its teeth's narrowest width, a tooth narrower comes off at its neck (as OpenSCAD's offset rounds) |
 | `Sheets` | Integer | `1` |  | Sheets one above the other, each Thickness thick |
 | `SheetSpacing` | Real | `50` | mm | From one sheet's underside to the next one's |
-| `HubDiameter` | Real | `0` | mm | A hub from frame_a up through the sheets; 0: none |
-| `HoleRadii[:]` | Real | `{0}` |  | For its look only: a circle of Pockets holes at each of these radii (mm; 0: none) |
+| `HubDiameters[:]` | Real | `{0}` |  | Hubs, collars and steps on its axis, each a cylinder of this diameter (mm; 0: none) |
+| `HubBottoms[:]` | Real | `{0}` |  | Each one's bottom above frame_a (mm; below it less than 0) |
+| `HubTops[:]` | Real | `{0}` |  | Each one's top above frame_a (mm) |
+| `HoleRadii[:]` | Real | `{0}` |  | For its look only: a circle of holes at each of these radii (mm; 0: none) |
 | `HoleAngles[:]` | Real | `{0}` |  | Where each circle's first hole lies, from the first pocket's middle (deg, counterclockwise) |
-| `HoleDiameter` | Real | `10` | mm | The holes' diameter |
+| `HoleDiameters[:]` | Real | `{10}` |  | Each circle's holes' diameter (mm) |
+| `HoleCounts[:]` | Integer | `{0}` |  | Each circle's holes (0: as many as Pockets) |
+| `HoleSheets[:]` | Integer | `{0}` |  | The sheet each circle's holes go through (1 the lowest; 0 all) |
+| `Mark` | Boolean | `true` |  | A mark at its first pocket, to see it turn (its look) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-fixture"></a>
@@ -6232,7 +6237,7 @@ See the examples [Bottles through a star wheel on a rotary indexing table](../ex
 
 ### LeadIn
 
-`Fabelica.Handling.LeadIn`: Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass.
+`Fabelica.Handling.LeadIn`: Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its base Length long across y, Reach behind the tip, a block Back thick behind that; its sides straight from the block to Shoulder before the base, its flanks from there to the tip, arcs of FlankRadius hollow towards the workpieces (0: straight), the tip rounded by TipRadius, where a flank meets its side by BaseRadius. A nose at each of FingerBottoms[i] to FingerTops[i] above frame_a, the block from BlockBottom to BlockTop. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6250,8 +6255,13 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `Reach` | Real | `25` | mm | How far its tip stands out before its base |
 | `Back` | Real | `6` | mm | The block behind its base |
 | `TipRadius` | Real | `2` | mm | Its tip's rounding |
-| `Bottom` | Real | `10` | mm | Its underside above frame_a |
-| `Top` | Real | `30` | mm | Its top above frame_a |
+| `FlankRadius` | Real | `0` | mm | Its flanks' radius, hollow towards the workpieces; 0: straight |
+| `Shoulder` | Real | `0` | mm | How far its sides run straight before the base |
+| `BaseRadius` | Real | `0` | mm | Where a flank meets its side, rounded so (arc flanks) |
+| `FingerBottoms[:]` | Real | `{10}` |  | Each nose's underside above frame_a (mm) |
+| `FingerTops[:]` | Real | `{30}` |  | Each nose's top above frame_a (mm) |
+| `BlockBottom` | Real | `10` | mm | The block's underside above frame_a |
+| `BlockTop` | Real | `30` | mm | The block's top above frame_a |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-channel"></a>
@@ -6287,7 +6297,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### GuideRing
 
-`Fabelica.Handling.GuideRing`: Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass.
+`Fabelica.Handling.GuideRing`: Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded, tangent to the cut and its edges, by InnerCornerRadius and OuterCornerRadius. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not its slots (SlotWidth wide on SlotRadius, from SlotStarts[i] to SlotEnds[i]), its holes (HoleDiameter on HoleRadius at HoleAngles) and the pillars under them, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6305,11 +6315,19 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `Width` | Real | `30` | mm | From its inner edge out |
 | `Thickness` | Real | `2` | mm | The sheet's thickness |
 | `Bottom` | Real | `20` | mm | Its underside above frame_a |
-| `Angle` | Real | `360` | deg | From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round |
-| `Cut` | Real | `0` | mm | Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut |
-| `CornerRadius` | Real | `4` | mm | Its ends' corners rounded so |
-| `Pillars` | Integer | `4` |  | Pillars it stands on, down to frame_a, for its look; 0: none |
+| `Cut` | Real | `0` | mm | Cut straight along frame_a's x this far from its axis towards -y, open there; 0: all round |
+| `InnerCornerRadius` | Real | `4` | mm | Its ends' corners at its inner edge rounded so |
+| `OuterCornerRadius` | Real | `8` | mm | Those at its outer edge |
+| `SlotRadius` | Real | `0` | mm | Its slots' middle radius, for its look; 0: none |
+| `SlotWidth` | Real | `5` | mm | Their width |
+| `SlotStarts[:]` | Real | `{0}` |  | Where each slot starts (deg from frame_a's x, counterclockwise) |
+| `SlotEnds[:]` | Real | `{0}` |  | Where each ends (deg) |
+| `HoleRadius` | Real | `0` | mm | Its holes' radius, for its look; 0: none |
+| `HoleDiameter` | Real | `6` | mm | Their diameter |
+| `HoleAngles[:]` | Real | `{0}` |  | Where they are (deg from frame_a's x, counterclockwise) |
+| `Pillars` | Boolean | `true` |  | A pillar under each hole, for its look |
 | `PillarDiameter` | Real | `8` | mm | Their diameter |
+| `PillarHeight` | Real | `0` | mm | Their height up to its underside; 0: from frame_a |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-plate"></a>

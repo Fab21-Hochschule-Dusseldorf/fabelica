@@ -7625,7 +7625,7 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, -20}, {60, -50}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-80, 20}, {80, -10}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if InPosition then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Text(extent = {{-80, 56}, {-1.3, 34}}, textString = DynamicSelect("", String(Turned, format = ".0f")), textColor = {71, 92, 167}, horizontalAlignment = TextAlignment.Right), Text(extent = {{1.3, 56}, {80, 34}}, textString = DynamicSelect("", "deg"), textColor = {145, 145, 145}, horizontalAlignment = TextAlignment.Left), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/RotaryTable.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D), Part(name = "plate.frame_a", frame = "plate.frame_a", density = 2700, visible = Show3D)}, up = {0, 0, 1})));
     end RotaryTable;
 
-    model StarWheel "Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); a hub of HubDiameter through the sheets; holes for its look only. Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass"
+    model StarWheel "Star wheel for material flow: Sheets sheets Thickness thick, SheetSpacing apart, up from frame_a, Pockets round them, each a circle of PocketDiameter (a bit more than the workpieces') whose middle lies on the pitch circle Diameter, the first on frame_a's x, its flanks parallel MouthWidth apart from there out to the rim (a U; 0: a round pocket), its mouth's edges rounded by EdgeRadius; its rim OuterDiameter (0: Diameter, the pockets' middles on it); hubs, collars and steps on its axis, each a cylinder of HubDiameters[i] from HubBottoms[i] to HubTops[i]; holes, for its look only: on each circle HoleRadii[i] HoleCounts[i] holes (0: as many as Pockets) of HoleDiameters[i], the first HoleAngles[i] from the first pocket's middle, through the sheet HoleSheets[i] (1 the lowest, 0 all). Its look and what the workpieces meet are one drawing (Resources/Handling/StarWheel.scad): the physics without the holes, its gaps narrower than a third of the narrowest workpiece's width closed. On a RotaryTable's frame_b it carries the workpieces round, a pocket at each 360/Pockets deg; a Guide outside it keeps them in their pockets. frame_a at its middle, at the lowest sheet's underside, z its axis. The workpieces meet it where the model has it; it has no mass"
       parameter Real Diameter(unit = "mm") = 300 "The pitch circle: where the pockets' middles, and the workpieces' in them, lie; its rim too where OuterDiameter is 0";
       parameter Integer Pockets = 12 "Pockets round its rim";
       parameter Real PocketDiameter(unit = "mm") = 64 "A pocket's diameter: a bit more than the workpieces'";
@@ -7635,10 +7635,15 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real EdgeRadius(unit = "mm") = 0 "Its pockets' mouths' edges rounded so: under half its teeth's narrowest width, a tooth narrower comes off at its neck (as OpenSCAD's offset rounds)";
       parameter Integer Sheets = 1 "Sheets one above the other, each Thickness thick";
       parameter Real SheetSpacing(unit = "mm") = 50 "From one sheet's underside to the next one's";
-      parameter Real HubDiameter(unit = "mm") = 0 "A hub from frame_a up through the sheets; 0: none";
-      parameter Real HoleRadii[:] = {0} "For its look only: a circle of Pockets holes at each of these radii (mm; 0: none)";
+      parameter Real HubDiameters[:] = {0} "Hubs, collars and steps on its axis, each a cylinder of this diameter (mm; 0: none)";
+      parameter Real HubBottoms[:] = {0} "Each one's bottom above frame_a (mm; below it less than 0)";
+      parameter Real HubTops[:] = {0} "Each one's top above frame_a (mm)";
+      parameter Real HoleRadii[:] = {0} "For its look only: a circle of holes at each of these radii (mm; 0: none)";
       parameter Real HoleAngles[:] = {0} "Where each circle's first hole lies, from the first pocket's middle (deg, counterclockwise)";
-      parameter Real HoleDiameter(unit = "mm") = 10 "The holes' diameter";
+      parameter Real HoleDiameters[:] = {10} "Each circle's holes' diameter (mm)";
+      parameter Integer HoleCounts[:] = {0} "Each circle's holes (0: as many as Pockets)";
+      parameter Integer HoleSheets[:] = {0} "The sheet each circle's holes go through (1 the lowest; 0 all)";
+      parameter Boolean Mark = true "A mark at its first pocket, to see it turn (its look)";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its middle, at its underside; z its axis" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
@@ -7676,13 +7681,18 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Line(points = {{-70, -30}, {-40, 10}, {0, 30}, {40, 30}, {70, 20}}, color = {63, 63, 70}, thickness = 2), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Guide.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Guide;
 
-    model LeadIn "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its flanks straight from the tip, rounded by TipRadius, back to its base, Length long across y, Reach behind the tip, a block Back thick behind that; from Bottom to Top above frame_a. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass"
+    model LeadIn "Lead-in for material flow: a nose at a belt's side, standing into the workpieces' way: one the belt brings against it slides along its flank and round its tip, away from that side, into a gap beside it (a star wheel's pocket where the belt runs past the wheel). Its tip at frame_a, pointing along frame_a's x; its base Length long across y, Reach behind the tip, a block Back thick behind that; its sides straight from the block to Shoulder before the base, its flanks from there to the tip, arcs of FlankRadius hollow towards the workpieces (0: straight), the tip rounded by TipRadius, where a flank meets its side by BaseRadius. A nose at each of FingerBottoms[i] to FingerTops[i] above frame_a, the block from BlockBottom to BlockTop. Its look and what the workpieces meet are one drawing (Resources/Handling/LeadIn.scad); smooth, as printed plastic. The workpieces meet it where the model has it; it has no mass"
       parameter Real Length(unit = "mm") = 40 "Its base's length, across frame_a's x";
       parameter Real Reach(unit = "mm") = 25 "How far its tip stands out before its base";
       parameter Real Back(unit = "mm") = 6 "The block behind its base";
       parameter Real TipRadius(unit = "mm") = 2 "Its tip's rounding";
-      parameter Real Bottom(unit = "mm") = 10 "Its underside above frame_a";
-      parameter Real Top(unit = "mm") = 30 "Its top above frame_a";
+      parameter Real FlankRadius(unit = "mm") = 0 "Its flanks' radius, hollow towards the workpieces; 0: straight";
+      parameter Real Shoulder(unit = "mm") = 0 "How far its sides run straight before the base";
+      parameter Real BaseRadius(unit = "mm") = 0 "Where a flank meets its side, rounded so (arc flanks)";
+      parameter Real FingerBottoms[:] = {10} "Each nose's underside above frame_a (mm)";
+      parameter Real FingerTops[:] = {30} "Each nose's top above frame_a (mm)";
+      parameter Real BlockBottom(unit = "mm") = 10 "The block's underside above frame_a";
+      parameter Real BlockTop(unit = "mm") = 30 "The block's top above frame_a";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its tip; x where it points, z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
@@ -7709,16 +7719,24 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {70, 20}}, lineColor = {63, 63, 70}, fillColor = {200, 200, 205}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, -20}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {200, 200, 205}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 30}, {-62, 20}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, 30}, {70, 20}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, -20}, {-62, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Rectangle(extent = {{62, -20}, {70, -30}}, lineColor = {63, 63, 70}, fillColor = {63, 63, 70}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Channel.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Channel;
 
-    model GuideRing "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; Angle about frame_a's z from its x (counterclockwise from above; below 0 clockwise; 360 all round), cut straight along frame_a's x at Cut from its axis towards -y, open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded by CornerRadius, as a workpiece comes to them. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not the Pillars it stands on, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass"
+    model GuideRing "Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded, tangent to the cut and its edges, by InnerCornerRadius and OuterCornerRadius. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not its slots (SlotWidth wide on SlotRadius, from SlotStarts[i] to SlotEnds[i]), its holes (HoleDiameter on HoleRadius at HoleAngles) and the pillars under them, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass"
       parameter Real InnerRadius(unit = "mm") = 172.5 "Its inner edge's radius: the pockets' pitch radius, half a workpiece and 1 to 2 mm";
       parameter Real Width(unit = "mm") = 30 "From its inner edge out";
       parameter Real Thickness(unit = "mm") = 2 "The sheet's thickness";
       parameter Real Bottom(unit = "mm") = 20 "Its underside above frame_a";
-      parameter Real Angle(unit = "deg") = 360 "From frame_a's x, counterclockwise from above; below 0 clockwise; 360 all round";
-      parameter Real Cut(unit = "mm") = 0 "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: not cut";
-      parameter Real CornerRadius(unit = "mm") = 4 "Its ends' corners rounded so";
-      parameter Integer Pillars = 4 "Pillars it stands on, down to frame_a, for its look; 0: none";
+      parameter Real Cut(unit = "mm") = 0 "Cut straight along frame_a's x this far from its axis towards -y, open there; 0: all round";
+      parameter Real InnerCornerRadius(unit = "mm") = 4 "Its ends' corners at its inner edge rounded so";
+      parameter Real OuterCornerRadius(unit = "mm") = 8 "Those at its outer edge";
+      parameter Real SlotRadius(unit = "mm") = 0 "Its slots' middle radius, for its look; 0: none";
+      parameter Real SlotWidth(unit = "mm") = 5 "Their width";
+      parameter Real SlotStarts[:] = {0} "Where each slot starts (deg from frame_a's x, counterclockwise)";
+      parameter Real SlotEnds[:] = {0} "Where each ends (deg)";
+      parameter Real HoleRadius(unit = "mm") = 0 "Its holes' radius, for its look; 0: none";
+      parameter Real HoleDiameter(unit = "mm") = 6 "Their diameter";
+      parameter Real HoleAngles[:] = {0} "Where they are (deg from frame_a's x, counterclockwise)";
+      parameter Boolean Pillars = true "A pillar under each hole, for its look";
       parameter Real PillarDiameter(unit = "mm") = 8 "Their diameter";
+      parameter Real PillarHeight(unit = "mm") = 0 "Their height up to its underside; 0: from frame_a";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its middle, on the wheel's axis, at the plate's top; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
