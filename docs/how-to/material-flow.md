@@ -31,7 +31,7 @@ A diagram has a material flow where it places a WorkpieceSource.
 
 ## Workpieces of a class
 
-A source lets cubes go of its own Size and Mass, or workpieces of a class its `Workpiece` names: `Workpiece = "Fabelica.Handling.Bottle"` or `"Fabelica.Handling.Cap"`, or a class of the diagram's folder. The class is not placed; its parameters say what the physics takes:
+A source lets cubes go of its own Size and Mass, or workpieces of a class its `Workpiece` names: `Workpiece = "Fabelica.Handling.Bottle"`, `"Fabelica.Handling.Fab21Bottle"` (the Fab21 model factory's bottle, 42.1 mm across, 76.6 mm high) or `"Fabelica.Handling.Cap"`, or a class of the diagram's folder. The class is not placed; its parameters say what the physics takes:
 
 | Parameter | What it is |
 |---|---|
@@ -41,6 +41,8 @@ A source lets cubes go of its own Size and Mass, or workpieces of a class its `W
 | `Volume` | what it holds in ml (a Filler fills it up to that, the rest spills); none: it holds all it gets, as a cube does |
 | `Material` | `WorkpieceMaterial.Plastic`, `Glass` (the Bottle's) or `Metal`: an inductive sensor sees metal only; none: plastic |
 | `Friction` | its friction, 0.3 for the Bottle (glass on steel, on a plastic belt); none: 0.8, a cube's. On what it meets the lower of the two counts. A tall workpiece on a belt that grips it harder than its radius over its centre of mass's height (0.4 for the Bottle) tips as the belt takes it |
+| `EdgeRadius` | its edges' rounding in mm, a bottle's heel: 4 mm for the Bottle; none: 1 mm. It rides up onto a step lower than that, a belt lying on a plate |
+| `BodyHeight`, `ShoulderHeight`, `NeckDiameter` | a bottle's shape, for its look: its body up to BodyHeight, a shoulder up to its neck; to the physics it is a cylinder of Diameter and Height |
 
 Its look is its `shape3d`, an OpenSCAD file whose origin is the workpiece's bottom's middle, z up, of the parts `glass` (drawn as its `opacity` says) and `content` (drawn as full as the workpiece is). Copy `Fabelica.Handling.Bottle` and its `Bottle.scad` into the diagram's folder to make one of your own: the values written in the class are what the run takes (numbers, not expressions). Without one, the other parts are what they are without it: a conveyor's look, a cylinder's motion.
 

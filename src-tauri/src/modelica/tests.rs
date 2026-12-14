@@ -9544,6 +9544,36 @@ fn an_openscad_file_deep_odd_or_degenerate_drawn_read_and_exported_without_bring
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The Fab21 model factory's bottle (fabelica#36): a class of its own, 42.1 mm across and 76.6 mm high, its
+/// heel rounded by 4 mm: a queue of them on a belt against a stop stands upright, their middles at half their
+/// height, none deeper than 2 mm into the stop (1.4 mm: light bottles, held softer by Rapier's contacts,
+/// pressed by eleven of them at a friction of 0.6).
+#[test]
+fn the_fab21_bottle_queues_upright_at_its_own_size() {
+    let text = r#"model Fab21Queue "Fab21 bottles on a belt against a stop"
+  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1}) annotation(Placement(transformation(origin = {40, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Conveyor belt(Length = 600, Width = 60, Height = 300, Speed = 100) annotation(Placement(transformation(origin = {80, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Blocks.Sources.BooleanConstant run(k = true) annotation(Placement(transformation(origin = {120, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WorkpieceSource source(Workpiece = "Fabelica.Handling.Fab21Bottle", Period = 0.8) annotation(Placement(transformation(origin = {160, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toSource(r = {0.04, 0, 0.3}, animation = false) annotation(Placement(transformation(origin = {200, 0}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Guide stop(Length = 120, Thickness = 10, Bottom = 5, Top = 60) annotation(Placement(transformation(origin = {240, 0}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation toStop(r = {0.505, -0.06, 0.3}, n = {0, 0, 1}, angle = 90, animation = false) annotation(Placement(transformation(origin = {280, 0}, extent = {{-10, -10}, {10, 10}})));
+equation
+  connect(world.frame_b, belt.frame_a);
+  connect(run.y, belt.Run);
+  connect(world.frame_b, toSource.frame_a);
+  connect(toSource.frame_b, source.frame_a);
+  connect(world.frame_b, toStop.frame_a);
+  connect(toStop.frame_b, stop.frame_a);
+  annotation(experiment(StopTime = 10, Interval = 0.01));
+end Fab21Queue;"#;
+    let (id, _, log, stopped) = run_to_end_given(&load(text), None, &[], &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let f = super::flow_stats(id).unwrap();
+    assert!(stopped.is_none() && f["fell_off"] == 0 && f.pointer("/into_parts/stop/deepest_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) < 2.0 && !log.iter().any(|l| l.contains("into parts deeper")), "{stopped:?} {f} {log:?}");
+    let w = super::workpieces(id, Some(10.0));
+    assert!(w.len() >= 8 && w.iter().all(|x| (x.1[2] - 0.3383).abs() < 0.002 && 1.0 - 2.0 * (x.2[1] * x.2[1] + x.2[2] * x.2[2]) > 0.99), "{w:?}");
+}
+
 /// Workpieces in parts (fabelica#36): a queue of bottles a belt presses against a stop goes no deeper into
 /// it than a contact gives (under 1 mm), the run's statistics saying how deep; a star wheel turning against
 /// a bottle a pocket holds in a corner of walls stops, its table Blocked, a part it carries a tenth of the

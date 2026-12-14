@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5617,7 +5617,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 
 ### Bottle
 
-`Fabelica.Handling.Bottle`: Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
+`Fabelica.Handling.Bottle`: Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its heel rounded by EdgeRadius, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is: a body up to BodyHeight, a shoulder ShoulderHeight high, a neck of NeckDiameter (to the physics as wide as the body, which only a cap set on it comes near). A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
 
 See the examples [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling), [Bottles through a star wheel on a rotary indexing table](../examples/stations-in-3d.md#starwheeltransfer), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -5633,6 +5633,32 @@ See the examples [Bottles filled on a belt: a workpiece class and a filler](../e
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Glass` |  | What it is made of: an inductive Proximity sensor does not see glass |
 | `Friction` | Real | `0.3` |  | Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips |
 | `EdgeRadius` | Real | `4` | mm | Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's |
+| `BodyHeight` | Real | `102` | mm | Its body, Diameter across, up to here (its look) |
+| `ShoulderHeight` | Real | `30` | mm | Its shoulder from there up to its neck (its look) |
+| `NeckDiameter` | Real | `24` | mm | Its neck's diameter, up to Height (its look) |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-fab21bottle"></a>
+
+### Fab21Bottle
+
+`Fabelica.Handling.Fab21Bottle`: Workpiece class for material flow, not placed: the glass bottle of the Fab21 model factory's bottling station (B1), as its CAD data has it, 42.1 mm across, 76.6 mm high, holding 70 ml; a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Fab21Bottle); a cylinder of Diameter and Height standing, its heel rounded by EdgeRadius, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is: a body up to BodyHeight, a shoulder ShoulderHeight high, a neck of NeckDiameter (to the physics as wide as the body, which only a cap set on it comes near). A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up.
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Shape` | WorkpieceShape | `WorkpieceShape.Cylinder` |  | Its shape to the physics: a cylinder standing |
+| `Diameter` | Real | `42.1` | mm | Diameter |
+| `Height` | Real | `76.6` | mm | Height |
+| `Mass` | Real | `0.044` | kg | Its mass, empty: 17.5 cm3 of glass |
+| `Volume` | Real | `70` | ml | What it holds |
+| `Material` | WorkpieceMaterial | `WorkpieceMaterial.Glass` |  | What it is made of: an inductive Proximity sensor does not see glass |
+| `Friction` | Real | `0.6` |  | Its friction (glass on a belt's rubber): on what it meets the lower of the two counts (a dead plate's, a guide's) |
+| `EdgeRadius` | Real | `4` | mm | Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's |
+| `BodyHeight` | Real | `56` | mm | Its body, Diameter across, up to here (its look) |
+| `ShoulderHeight` | Real | `4` | mm | Its shoulder from there up to its neck (its look) |
+| `NeckDiameter` | Real | `35.2` | mm | Its neck's diameter, up to Height (its look) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 <a id="fabelica-handling-cap"></a>

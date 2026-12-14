@@ -7249,7 +7249,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     type SensingPrinciple = enumeration(Optical "A diffuse light sensor: anything within its range", Ultrasonic "An ultrasonic sensor: anything, its Distance as a level or a gap", Inductive "An inductive sensor: metal workpieces only", Capacitive "A capacitive sensor: anything") "How a Proximity sensor senses";
 
-    model Bottle "Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is. A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up"
+    model Bottle "Workpiece class for material flow, not placed: a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Bottle); a cylinder of Diameter and Height standing, its heel rounded by EdgeRadius, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is: a body up to BodyHeight, a shoulder ShoulderHeight high, a neck of NeckDiameter (to the physics as wide as the body, which only a cap set on it comes near). A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up"
       parameter WorkpieceShape Shape = WorkpieceShape.Cylinder "Its shape to the physics: a cylinder standing";
       parameter Real Diameter(unit = "mm") = 60 "Diameter";
       parameter Real Height(unit = "mm") = 150 "Height";
@@ -7258,10 +7258,30 @@ of the modeller. Increase nPorts to add an additional port.
       parameter WorkpieceMaterial Material = WorkpieceMaterial.Glass "What it is made of: an inductive Proximity sensor does not see glass";
       parameter Real Friction = 0.3 "Its friction (as glass on steel, on a plastic belt): on what it meets the lower of the two counts; a tall one on a belt of more than its radius over its centre of mass's height tips";
       parameter Real EdgeRadius(unit = "mm") = 4 "Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's";
+      parameter Real BodyHeight(unit = "mm") = 102 "Its body, Diameter across, up to here (its look)";
+      parameter Real ShoulderHeight(unit = "mm") = 30 "Its shoulder from there up to its neck (its look)";
+      parameter Real NeckDiameter(unit = "mm") = 24 "Its neck's diameter, up to Height (its look)";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 40}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 0}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-6, 52}, {6, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Bottle.scad", parts = {Part(name = "glass", frame = "", opacity = 0.35, visible = Show3D), Part(name = "content", frame = "", visible = Show3D)}, up = {0, 0, 1})));
     end Bottle;
+
+    model Fab21Bottle "Workpiece class for material flow, not placed: the glass bottle of the Fab21 model factory's bottling station (B1), as its CAD data has it, 42.1 mm across, 76.6 mm high, holding 70 ml; a WorkpieceSource lets bottles of it go (its Workpiece the name Fabelica.Handling.Fab21Bottle); a cylinder of Diameter and Height standing, its heel rounded by EdgeRadius, its Mass empty, holding Volume ml, sliding with its Friction (a class without one: 0.8, a cube's). A Filler fills it, a LightBarrier's Content tells what it holds; its look a glass with its content, shown as full as it is: a body up to BodyHeight, a shoulder ShoulderHeight high, a neck of NeckDiameter (to the physics as wide as the body, which only a cap set on it comes near). A class of one's own: a model with these parameters and a look (shape3d) of parts glass and content, its bottom's middle at the look's origin, z up"
+      parameter WorkpieceShape Shape = WorkpieceShape.Cylinder "Its shape to the physics: a cylinder standing";
+      parameter Real Diameter(unit = "mm") = 42.1 "Diameter";
+      parameter Real Height(unit = "mm") = 76.6 "Height";
+      parameter Real Mass(unit = "kg") = 0.044 "Its mass, empty: 17.5 cm3 of glass";
+      parameter Real Volume(unit = "ml") = 70 "What it holds";
+      parameter WorkpieceMaterial Material = WorkpieceMaterial.Glass "What it is made of: an inductive Proximity sensor does not see glass";
+      parameter Real Friction = 0.6 "Its friction (glass on a belt's rubber): on what it meets the lower of the two counts (a dead plate's, a guide's)";
+      parameter Real EdgeRadius(unit = "mm") = 4 "Its heel's rounding to the physics, as a glass bottle's: it rides up onto a belt 1 mm thick on the plate it stands on, as a real one does; a class without one: 1 mm, as a cube's";
+      parameter Real BodyHeight(unit = "mm") = 56 "Its body, Diameter across, up to here (its look)";
+      parameter Real ShoulderHeight(unit = "mm") = 4 "Its shoulder from there up to its neck (its look)";
+      parameter Real NeckDiameter(unit = "mm") = 35.2 "Its neck's diameter, up to Height (its look)";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 40}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-16, 0}, {16, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-6, 52}, {6, 40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Bottle.scad", parts = {Part(name = "glass", frame = "", opacity = 0.35, visible = Show3D), Part(name = "content", frame = "", visible = Show3D)}, up = {0, 0, 1})));
+    end Fab21Bottle;
 
     model Cap "Workpiece class for material flow, not placed: a screw cap, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps go (its Workpiece the name Fabelica.Handling.Cap), into a magazine. A Gripper carries one and sets it down on a bottle: let go on another workpiece's top, its middle over that one's axis, it joins it, the two ride as one and the lower one is closed (a Camera's Closed)"
       parameter WorkpieceShape Shape = WorkpieceShape.Cylinder "Its shape to the physics: a cylinder standing";
