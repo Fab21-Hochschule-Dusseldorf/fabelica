@@ -7226,6 +7226,8 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Width(unit = "mm") = 100 "Belt width";
       parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
       parameter Real Speed(unit = "mm/s") = 100 "Belt speed";
+      parameter Real RollerRadius(unit = "mm") = 20 "Its rollers' radius, at its start and its end (its look)";
+      parameter Real BeltThickness(unit = "mm") = 1 "Its belt's thickness round them (its look)";
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
       Interfaces.BooleanInput Run "1: runs (its motor's contactor)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The belt's start, on the floor; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));

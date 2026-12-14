@@ -5604,6 +5604,8 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Width` | Real | `100` | mm | Belt width |
 | `Height` | Real | `300` | mm | The belt's top above frame_a |
 | `Speed` | Real | `100` | mm/s | Belt speed |
+| `RollerRadius` | Real | `20` | mm | Its rollers' radius, at its start and its end (its look) |
+| `BeltThickness` | Real | `1` | mm | Its belt's thickness round them (its look) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
