@@ -6329,7 +6329,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### GuideRing
 
-`Fabelica.Handling.GuideRing`: Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded, tangent to the cut and its edges, by InnerCornerRadius and OuterCornerRadius. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not its slots (SlotWidth wide on SlotRadius, from SlotStarts[i] to SlotEnds[i]), its holes (HoleDiameter on HoleRadius at HoleAngles) and the pillars under them, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass.
+`Fabelica.Handling.GuideRing`: Guide ring for material flow: a flat ring of sheet round a star wheel, which keeps the workpieces in its pockets as it turns them on: from InnerRadius, where they touch it, Width out, Thickness thick, its underside Bottom above frame_a; cut straight along frame_a's x at Cut from its axis towards -y (0: all round), open there towards a belt running past (its outer part kept out of the way of the workpieces waiting on it); the corners of its ends rounded, tangent to the cut and its edges, by InnerCornerRadii (its left end's, -x, and its right end's) and OuterCornerRadius. Its look and what the workpieces meet are one drawing (Resources/Handling/GuideRing.scad): the physics its sheet, not its slots (SlotWidth wide on SlotRadius, from SlotStarts[i] to SlotEnds[i]), its holes (HoleDiameter on HoleRadius at HoleAngles) and the pillars under them, which are only seen. frame_a at its middle, on the wheel's axis, at the plate's top; z up. It has no mass.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6348,7 +6348,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `Thickness` | Real | `2` | mm | The sheet's thickness |
 | `Bottom` | Real | `20` | mm | Its underside above frame_a |
 | `Cut` | Real | `0` | mm | Cut straight along frame_a's x this far from its axis towards -y, open there; 0: all round |
-| `InnerCornerRadius` | Real | `4` | mm | Its ends' corners at its inner edge rounded so |
+| `InnerCornerRadii[2]` | Real | `{4, 4}` |  | Its ends' corners at its inner edge rounded so, its left end's (-x) and its right end's (mm): the one where the workpieces come in larger, a lead-in |
 | `OuterCornerRadius` | Real | `8` | mm | Those at its outer edge |
 | `SlotRadius` | Real | `0` | mm | Its slots' middle radius, for its look; 0: none |
 | `SlotWidth` | Real | `5` | mm | Their width |
