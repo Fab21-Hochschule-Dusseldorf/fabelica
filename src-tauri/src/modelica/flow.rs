@@ -113,6 +113,10 @@ pub fn scad_look(text: &str, path: Option<&std::path::Path>, defines: &[String],
     // (a look of an STL file, `shape3d(file = "x.stl")`: its triangles as written (mm), its colours
     // where Magics's are in it; its mass the 3D view's of its mesh)
     if let Some(p) = path.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stl"))) {
+        // (64 MB at most, as an external shape's file (shape_file))
+        if let Some(m) = std::fs::metadata(p).ok().filter(|m| m.len() > 64 << 20) {
+            return Err(format!("{}: {} MB, more than the 64 MB a look may have", p.display(), m.len() >> 20));
+        }
         return stl_look(&std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?).map_err(|e| format!("{}: {e}", p.display()));
     }
     let at = path.map(std::path::Path::to_path_buf).unwrap_or_else(|| std::env::temp_dir().join("look.scad"));

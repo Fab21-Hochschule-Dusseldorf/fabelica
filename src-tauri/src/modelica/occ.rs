@@ -8,7 +8,7 @@
 use super::shape::{mul, Node, Outline, Region, IDENTITY, M4};
 use glam::DVec3;
 use opencascade::angle::Angle;
-use opencascade::primitives::{Edge, Face, JoinType, Shape, Wire};
+use opencascade::primitives::{Edge, Face, JoinType, Shape, Solid, Wire};
 
 /// Lengths under this (mm) none: OpenCascade throws at a box, a cylinder, an edge shorter than its
 /// precision (1e-7), which aborts the app (`cube([10, 10, 0.1 + 0.2 - 0.3])`, float noise).
@@ -53,10 +53,25 @@ fn leaf_solid(node: &Node) -> Result<Option<Shape>, String> {
     Ok(match node {
         Node::Cube(s) if s.iter().all(|x| *x > MIN) => Some(Shape::box_from_corners(v(0.0, 0.0, 0.0), v(s[0], s[1], s[2]))),
         // (a radius under MIN a tip; a negative one none, OpenCascade throws there)
+        // (one of fewer than ROUND corners its polygons': a prism, a frustum lofted; to a point not yet)
+        Node::Cylinder { h, r1, r2, n } if *n < super::shape::ROUND && *h > MIN && r1.min(*r2) >= 0.0 && r1.max(*r2) > MIN => {
+            let ring = |r: f64, z: f64| (0..*n).map(|i| { let t = (360.0 * i as f64 / *n as f64).to_radians(); v(r * t.cos(), r * t.sin(), z) }).collect::<Vec<_>>();
+            if (r1 - r2).abs() <= MIN {
+                let poly: Region = vec![vec![ring(*r1, 0.0).iter().map(|p| [p.x, p.y]).collect()]];
+                outline_solid(&Outline::Polygons(poly), Sweep::Up(*h))
+            } else if r1.min(*r2) > MIN {
+                let (a, b) = (Wire::from_ordered_points(ring(*r1, 0.0)).ok(), Wire::from_ordered_points(ring(*r2, *h)).ok());
+                a.zip(b).map(|(a, b)| Solid::loft([&a, &b]).into())
+            } else {
+                return Err("a cylinder of fewer than 7 corners to a point (a pyramid) to STEP or STL: not yet (fabelica#35)".into());
+            }
+        }
         Node::Cylinder { h, r1, r2, .. } if *h > MIN && r1.min(*r2) >= 0.0 && r1.max(*r2) > MIN => {
             let (r1, r2) = (if *r1 > MIN { *r1 } else { 0.0 }, if *r2 > MIN { *r2 } else { 0.0 });
-            Some(if (r1 - r2).abs() < 1e-12 {
-                Shape::cylinder(v(0.0, 0.0, 0.0), r1, v(0.0, 0.0, 1.0), *h)
+            // (radii under MIN apart a cylinder: OpenCascade throws at a cone of no angle (under its
+            // 1e-7), which aborts the app)
+            Some(if (r1 - r2).abs() <= MIN {
+                Shape::cylinder(v(0.0, 0.0, 0.0), r1.max(r2), v(0.0, 0.0, 1.0), *h)
             } else {
                 Shape::cone().bottom_radius(r1).top_radius(r2).height(*h).build()
             })
@@ -329,8 +344,13 @@ pub(super) fn mesh(s: &Shape, deflection: f64) -> Result<Vec<[[f64; 3]; 3]>, Str
 
 /// An OpenSCAD file (its `defines`) written as STEP or STL, by `out`'s extension (mm, OpenSCAD's).
 pub fn export(path: &std::path::Path, defines: &[String], out: &std::path::Path) -> Result<String, String> {
-    let text = super::scad::text_of(path)?;
-    let (node, notes) = super::scad::evaluate_source(path, &text, defines)?;
+    export_text(path, &super::scad::text_of(path)?, defines, out)
+}
+
+/// An OpenSCAD text, a file at `path` (what it includes beside it), written as [export] writes a
+/// file: a library part's look, the app's copy of whose file is named to none.
+pub fn export_text(path: &std::path::Path, text: &str, defines: &[String], out: &std::path::Path) -> Result<String, String> {
+    let (node, notes) = super::scad::evaluate_source(path, text, defines)?;
     // (its tree walked, and let go, on a stack as deep as the one it was made on; the solid made and
     // written there)
     super::scad::deep(move || write(&node, path, out))?;
@@ -394,17 +414,31 @@ mod tests {
         let v = volume(&of("multmatrix([[0.781086, 0.017120, -0.624189, -1692.935157], [0.603948, -0.274600, 0.748226, 977.523548], [-0.158593, -0.961406, -0.224826, 1495.322049], [0, 0, 0, 1]]) difference() { cube([40, 6, 20]); hull() for (x = [10, 30]) translate([x, -1, 10]) rotate([-90, 0, 0]) cylinder(d = 4, h = 8, $fn = 12); }"));
         assert!((v - (40.0 * 6.0 * 20.0 - (20.0 * 4.0 + pi * 4.0) * 6.0)).abs() < 1e-3 * v, "{v}");
         // (a ring turned from a circle: a torus, exact)
-        let v = volume(&of("rotate_extrude($fn = 6) translate([10, 0]) circle(2, $fn = 6);"));
+        let v = volume(&of("rotate_extrude($fn = 6) translate([10, 0]) circle(2, $fn = 8);"));
         assert!((v - 2.0 * pi * 10.0 * pi * 4.0).abs() < 1e-3 * v, "{v}");
+    }
+
+    #[test]
+    fn circles_and_cylinders_of_few_corners_are_their_polygons_as_openscad_draws_them() {
+        // (a hexagon r 10, 5 high, as a cylinder and as a circle drawn up; a frustum of hexagons 10 to 5)
+        let hex = |r: f64| 1.5 * 3f64.sqrt() * r * r;
+        let v = volume(&of("cylinder(r = 10, h = 5, $fn = 6);"));
+        assert!((v - hex(10.0) * 5.0).abs() < 1e-3 * v, "{v}");
+        let v = volume(&of("linear_extrude(5) circle(10, $fn = 6);"));
+        assert!((v - hex(10.0) * 5.0).abs() < 1e-3 * v, "{v}");
+        let v = volume(&of("cylinder(r1 = 10, r2 = 5, h = 6, $fn = 6);"));
+        let (a, b) = (hex(10.0), hex(5.0));
+        assert!((v - 2.0 * (a + b + (a * b).sqrt())).abs() < 1e-3 * v, "{v}");
     }
 
     #[test]
     fn lengths_of_float_noise_are_none_not_an_abort() {
         // (a box of noise's height, a cone's tip of noise, circles of a hull on each other: none of
         // them OpenCascade's to throw at, which aborts the app; the cone and a cylinder of r 3 left)
-        let v = volume(&of("cube([10, 10, 0.1 + 0.2 - 0.3]);\ntranslate([40, 0, 0]) cylinder(h = 5, r1 = 2, r2 = 1e-9);\nlinear_extrude(5) hull() { circle(3); translate([1e-12, 0]) circle(3); }\n"));
+        // (and a cone of radii 1e-9 apart, a cylinder: OpenCascade's cone of no angle throws)
+        let v = volume(&of("cube([10, 10, 0.1 + 0.2 - 0.3]);\ntranslate([40, 0, 0]) cylinder(h = 5, r1 = 2, r2 = 1e-9);\nlinear_extrude(5) hull() { circle(3); translate([1e-12, 0]) circle(3); }\ntranslate([80, 0, 0]) cylinder(h = 5, r1 = 3, r2 = 3 + 1e-9);\n"));
         let pi = std::f64::consts::PI;
-        assert!((v - (pi * 4.0 * 5.0 / 3.0 + pi * 9.0 * 5.0)).abs() < 1e-3 * v, "{v}");
+        assert!((v - (pi * 4.0 * 5.0 / 3.0 + 2.0 * pi * 9.0 * 5.0)).abs() < 1e-3 * v, "{v}");
     }
 
     #[test]

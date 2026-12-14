@@ -561,20 +561,28 @@ fn segments(r: &Region, tol: f64) -> Vec<[[f64; 2]; 2]> {
         while p.len() > 1 && (p[0][0] - p[p.len() - 1][0]).hypot(p[0][1] - p[p.len() - 1][1]) <= eps {
             p.pop();
         }
-        // (a corner off the line of its neighbours by no more than eps: left out, until none is)
-        let mut changed = true;
-        while changed && p.len() >= 3 {
-            changed = false;
-            for i in 0..p.len() {
-                let (a, b, d) = (p[(i + p.len() - 1) % p.len()], p[i], p[(i + 1) % p.len()]);
-                let len = (d[0] - a[0]).hypot(d[1] - a[1]);
-                if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])).abs() <= eps * len.max(eps) {
-                    p.remove(i);
-                    changed = true;
-                    break;
-                }
+        // (a corner off the line of its neighbours by no more than eps: left out, until none is; in one
+        // pass, not anew from the first after each, which a circle of $fn = 1e5 takes hours for)
+        let on = |a: [f64; 2], b: [f64; 2], d: [f64; 2]| ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])).abs() <= eps * (d[0] - a[0]).hypot(d[1] - a[1]).max(eps);
+        let mut q: Vec<[f64; 2]> = Vec::with_capacity(p.len());
+        for x in p {
+            while q.len() >= 2 && on(q[q.len() - 2], q[q.len() - 1], x) {
+                q.pop();
+            }
+            q.push(x);
+        }
+        // (and across the seam: the last corner, the first)
+        while q.len() >= 3 {
+            let n = q.len();
+            if on(q[n - 2], q[n - 1], q[0]) {
+                q.pop();
+            } else if on(q[n - 1], q[0], q[1]) {
+                q.remove(0);
+            } else {
+                break;
             }
         }
+        let p = q;
         let p = simplify(p, tol);
         if p.len() >= 3 {
             out.extend((0..p.len()).map(|i| [p[i], p[(i + 1) % p.len()]]));
@@ -685,9 +693,10 @@ fn direct(t: &Tree, out: &mut Vec<(Pose, SharedShape)>, made: &mut Made, to: &M4
                         return Ok(());
                     }
                 }
-                Leaf::Cylinder { h, r1, r2, m, .. } => {
+                Leaf::Cylinder { h, r1, r2, m, n } => {
                     let (c, len) = columns(m);
-                    let round = len.iter().all(|l| *l > 0.0) && near(len[0], len[1]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]);
+                    // (one of fewer than ROUND corners its prism, a hexagon post one, not round)
+                    let round = *n >= ROUND && len.iter().all(|l| *l > 0.0) && near(len[0], len[1]) && [(0, 1), (0, 2), (1, 2)].iter().all(|(i, j)| dot(c[*i], c[*j]).abs() <= 1e-9 * len[*i] * len[*j]);
                     if round && *h > 0.0 && (near(*r1, *r2) || *r1 == 0.0 || *r2 == 0.0) {
                         let (x, axis) = (unit(c[0], len[0]), unit(c[2], len[2]));
                         let hh = (h * len[2] / 2.0) as f32;
@@ -1000,12 +1009,18 @@ fn cut(t: &Tree, k: usize, c: f64, leaves: &[(&Leaf, &Vec<Convex>)], next: &mut 
 
 // ---- 3D: the look ----
 
+/// Corners from which a circle, a cylinder is taken as round (to the physics a cylinder, to STEP an
+/// exact one); one of fewer (a triangle, a square, a hexagon: `cylinder(r = 10, $fn = 6)`) meant as its
+/// polygon, and taken so.
+pub(super) const ROUND: usize = 7;
+
 /// A triangle (mm, the file's frame), its colour where a `color()` gave one (sRGB and alpha, 0 to 1).
 pub(super) type Face = ([[f64; 3]; 3], Option<[f32; 4]>);
 
 /// A shape's look: its faces as triangles, outward, counter-clockwise, as OpenSCAD draws them (a
-/// circle of its `$fn` corners, a sphere of its rings); a difference, an intersection, a hull, a
-/// Minkowski sum its convex pieces as the physics cuts them, their outlines exact (fabelica#35).
+/// circle of its `$fn` corners, a sphere of its rings); a difference, an intersection as OpenSCAD
+/// renders it (manifold), else (a part that does not close) and a hull, a Minkowski sum its convex
+/// pieces as the physics cuts them, their outlines exact (fabelica#35).
 pub(super) fn look(node: &Node) -> Result<Vec<Face>, String> {
     let mut out = vec![];
     look_at(node, &IDENTITY, None, &mut out)?;
@@ -1076,6 +1091,10 @@ fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<[[f64; 3]; 3]>> {
         let s = if s.status() == ManifoldError::NoError { s } else { Manifold::from_mesh_gl64_robust(&g) };
         (s.status() == ManifoldError::NoError).then_some(s)
     };
+    // (a difference of nothing first, an intersection with nothing: nothing, not the others' result)
+    if each.first().is_none_or(Vec::is_empty) || (matches!(op, OpType::Intersect) && each.iter().any(Vec::is_empty)) {
+        return Some(vec![]);
+    }
     let solids: Vec<Manifold> = each.iter().filter(|f| !f.is_empty()).map(|f| solid(f)).collect::<Option<_>>()?;
     if solids.is_empty() {
         return None;
@@ -1283,6 +1302,9 @@ mod tests {
         ]);
         let (p, made) = pieces(&n, 0.001).unwrap();
         assert_eq!(made, Made { native: 4, ..Default::default() });
+        // (a cylinder of six corners a hexagonal prism, as OpenSCAD draws it: no native round one)
+        let (_, six) = pieces(&Node::Cylinder { h: 5.0, r1: 10.0, r2: 10.0, n: 6 }, 0.001).unwrap();
+        assert_eq!(six.native, 0, "{six:?}");
         // (the cube: x from 80 to 100, y 0 to 10)
         assert_eq!((inside(&p, 0.09, 0.005, 0.015), inside(&p, 0.101, 0.005, 0.015), inside(&p, 0.09, 0.012, 0.015)), (1, 0, 0));
         // (the cylinder along x from 0 to 50: a point at x 45 in it, at z 45 not)

@@ -1117,12 +1117,40 @@ async fn mo_scad_look(scad: String, path: Option<String>, defines: Vec<String>, 
 }
 /// An OpenSCAD file of a part in the 3D view (`file`: a look's path, or a Fixture's `modelica://…`)
 /// written as STEP or STL into `out`, made with the values it is drawn with (fabelica#35); what its
-/// evaluation said.
+/// evaluation said. `scad`, no `file`: a library part's look by its text (its file the app's copy,
+/// named to none).
 #[tauri::command]
-async fn mo_shape_export(file: String, defines: Vec<String>, out: String, dir: Option<String>, libraries: Option<Vec<String>>) -> Result<String, String> {
+async fn mo_shape_export(file: String, defines: Vec<String>, out: String, dir: Option<String>, libraries: Option<Vec<String>>, scad: Option<String>) -> Result<String, String> {
     blocking(move || {
-        let path = modelica::shape_path(&file, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))?;
-        modelica::shape_export(&path, &defines, std::path::Path::new(&out))
+        // (in a process of its own, this one's `--shape-export`: an exception OpenCascade throws where it
+        // cannot make a shape ends that process, not the app and what is open in it)
+        // (a folder of this export's own: two at once not on each other's files)
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let tmp = std::env::temp_dir().join(format!("fabelica-export-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let said = tmp.join("said");
+        let path = match scad.filter(|_| file.is_empty()) {
+            Some(text) => {
+                let p = tmp.join("look.scad");
+                std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
+                p
+            }
+            None => modelica::shape_path(&file, dir.as_deref().map(std::path::Path::new), &lib_dirs(libraries))?,
+        };
+        let mut c = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        c.arg("--shape-export").arg(&path).arg("--to").arg(&out).env("FABELICA_SAID", &said);
+        for d in &defines {
+            c.arg("-D").arg(d);
+        }
+        let done = c.output();
+        let said = std::fs::read_to_string(&said).unwrap_or_default().trim().to_string();
+        let _ = std::fs::remove_dir_all(&tmp);
+        let done = done.map_err(|e| e.to_string())?;
+        match (done.status.success(), said.is_empty()) {
+            (true, _) => Ok(said),
+            (false, true) => Err(format!("{}: its export ended without a word ({}): a shape OpenCascade could not make", path.display(), done.status)),
+            (false, false) => Err(said),
+        }
     }).await?
 }
 /// The file class `name` is written in (a diagram of the folder, a library's file), to open it.
@@ -2972,15 +3000,22 @@ fn shape_cli(started_in: &std::path::Path) -> i32 {
         eprintln!("--shape-export FILE.scad --to OUT.step|OUT.stl [-D NAME=VALUE]..");
         return 1;
     };
+    // (what it says also into FABELICA_SAID's file where the app runs it: OpenCascade writes its own on stderr)
+    let say = |t: &str| {
+        eprintln!("{t}");
+        if let Some(f) = std::env::var_os("FABELICA_SAID") {
+            let _ = std::fs::write(f, t);
+        }
+    };
     match modelica::shape_export(&file, &defines, &to) {
         Ok(notes) => {
             if !notes.is_empty() {
-                eprintln!("{notes}");
+                say(&notes);
             }
             0
         }
         Err(e) => {
-            eprintln!("{e}");
+            say(&e);
             1
         }
     }

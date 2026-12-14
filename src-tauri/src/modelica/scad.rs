@@ -445,6 +445,9 @@ impl Drop for Eval<'_> {
 /// Calls deeper than this: an error, not the stack overflowing.
 const DEPTH: usize = 3000;
 
+/// A sphere's or a rotate_extrude's corners at most: more an error, not allocated (aborting the app).
+const CORNERS: usize = 2_000_000;
+
 impl<'a> Eval<'a> {
     /// A block's statements (its includes' in their place): its modules, functions and the files it
     /// uses first, then its variables in order, then what it makes.
@@ -727,7 +730,13 @@ impl<'a> Eval<'a> {
             }
             "sphere" => {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", 0)).unwrap_or(1.0);
-                Some(Geom::D3(Node::Sphere { r, n: fr(r) }))
+                // (its rings times their corners bounded, not only $fn: a sphere of $fn = 1e5 not
+                // allocated, which would abort the app)
+                let n = fr(r);
+                if n.div_ceil(2).saturating_mul(n) > CORNERS {
+                    return Err(err(format!("sphere: {n} corners a ring, more than {CORNERS} in all ($fn, $fa, $fs)")));
+                }
+                Some(Geom::D3(Node::Sphere { r, n }))
             }
             "cylinder" => {
                 let h = a.num("h", 0).unwrap_or(1.0);
@@ -759,7 +768,9 @@ impl<'a> Eval<'a> {
                 let r = a.num("d", usize::MAX).map(|d| d / 2.0).or(a.num("r", 0)).unwrap_or(1.0);
                 let n = fr(r);
                 let poly: Region = if r > 0.0 { vec![vec![(0..n).map(|i| { let t = (360.0 * i as f64 / n as f64).to_radians(); [r * t.cos(), r * t.sin()] }).collect()]] } else { vec![] };
-                Some(Geom::D2(poly.clone(), if r > 0.0 { Outline::Circle([0.0, 0.0], r) } else { Outline::Polygons(poly) }))
+                // (one of fewer than shape::ROUND corners its polygon: a triangle, a square, a hexagon,
+                // meant as such)
+                Some(Geom::D2(poly.clone(), if r > 0.0 && n >= shape::ROUND { Outline::Circle([0.0, 0.0], r) } else { Outline::Polygons(poly) }))
             }
             "polygon" => {
                 let points: Vec<[f64; 2]> = a.get("points", 0).and_then(|v| v.items()).unwrap_or_default().iter().map(|p| p.nums().filter(|p| p.len() >= 2).map(|p| [p[0], p[1]])).collect::<Option<_>>().ok_or_else(|| err("polygon: points [[x, y], …]".into()))?;
@@ -919,6 +930,10 @@ impl<'a> Eval<'a> {
                             return Err(err("rotate_extrude: a shape on both sides of the y axis".into()));
                         }
                         let n = ((fr(r) as f64 * angle.abs() / 360.0).ceil() as usize).max(if angle.abs() >= 360.0 { 3 } else { 1 });
+                        // (its steps times its outline's corners bounded, as a sphere's)
+                        if n.saturating_mul(region.iter().flatten().map(Vec::len).sum()) > CORNERS {
+                            return Err(err(format!("rotate_extrude: {n} steps of its outline, more than {CORNERS} corners in all ($fn, $fa, $fs)")));
+                        }
                         Some(Geom::D3(Node::Revolve { region, angle, n, outline }))
                     }
                     Some(Geom::D3(_)) => return Err(err("rotate_extrude: of 2D shapes only".into())),
@@ -1311,6 +1326,8 @@ fn color(v: &Value<'_>) -> Option<[f32; 4]> {
     let t = t.trim().to_ascii_lowercase();
     // (#rgb, #rgba, #rrggbb, #rrggbbaa: its alpha its last digits)
     let hex: String = match t.strip_prefix('#') {
+        // (hex digits only: `#a€` none, not its bytes cut in a character)
+        Some(h) if !h.bytes().all(|b| b.is_ascii_hexdigit()) => return None,
         Some(h) if h.len() == 3 || h.len() == 4 => h.chars().map(|c| c.to_string().repeat(2)).collect(),
         Some(h) if h.len() == 6 || h.len() == 8 => h.to_string(),
         Some(_) => return None,
@@ -1557,6 +1574,12 @@ mod tests {
         // (PI OpenSCAD's own; a bare block no scope of its own, its children a module's; %g's exponent)
         assert_eq!(echoes("echo(PI); { a = 45; } echo(a); module m() echo($children); m() { { cube(1); cube(2); } }\necho(1e-5, 0.0001);"), ["3.14159", "45", "2", "1e-05, 0.0001"]);
         assert!(eval(&dir, "echo(rands(0, 1, 1e12));").unwrap_err().contains("more than a million"));
+        // (drawn: a difference of nothing first, an intersection with nothing, nothing; a sphere of too
+        // many corners said, not allocated; a colour of other than hex digits none, not a panic)
+        let faces = |t: &str| shape::look(&eval(&dir, t).unwrap().0).unwrap().len();
+        assert_eq!((faces("difference() { linear_extrude(5) offset(delta = -3) square(5); cube(1); }"), faces("intersection() { cube(10); linear_extrude(5) offset(delta = -3) square(5); }")), (0, 0));
+        assert!(eval(&dir, "sphere(1, $fn = 1e5);").unwrap_err().contains("corners"));
+        assert!(matches!(eval(&dir, "color(\"#a€\") cube(1);").unwrap().0, Node::Cube(_)));
     }
 
     #[test]
