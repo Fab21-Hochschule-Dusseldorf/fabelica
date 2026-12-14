@@ -161,7 +161,13 @@ function lookGeometry(look: Look, k = 1): THREE.BufferGeometry {
   };
   const all = Array.from({ length: n }, (_, t) => t), through = a ? all.filter((t) => a[t] < 1) : [];
   const g = make(through.length && a ? all.filter((t) => a[t] >= 1) : all, false);
-  if (through.length) g.userData.through = make(through, true);
+  if (through.length) {
+    const t = (g.userData.through = make(through, true));
+    // (its box theirs too: a part all seen through looked at and framed where it is, not at the origin)
+    g.computeBoundingBox();
+    t.computeBoundingBox();
+    g.boundingBox!.union(t.boundingBox!);
+  }
   return g;
 }
 

@@ -1024,6 +1024,8 @@ pub(super) type Face = ([[f64; 3]; 3], Option<[f32; 4]>);
 pub(super) fn look(node: &Node) -> Result<Vec<Face>, String> {
     let mut out = vec![];
     look_at(node, &IDENTITY, None, &mut out)?;
+    // (parts seen through not joined into one: as OpenSCAD's preview shows them, what is inside
+    // them seen, the water in a tank drawn solid; its render would drop it)
     Ok(out)
 }
 
@@ -1095,7 +1097,14 @@ fn joined(each: &[Vec<Face>], op: OpType) -> Option<Vec<Face>> {
             }
         }
         let s = Manifold::from_mesh_gl64(&g);
-        let s = if s.status() == ManifoldError::NoError { s } else { Manifold::from_mesh_gl64_robust(&g) };
+        // (its shells as one first, a union's parts, a `for`'s cutters that overlap: the boolean counts
+        // a face inside two shells twice, a cutter's walls left standing in another's hole)
+        let s = if s.status() == ManifoldError::NoError {
+            let parts = s.decompose();
+            if parts.len() > 1 { Manifold::batch_boolean(&parts, OpType::Add) } else { s }
+        } else {
+            Manifold::from_mesh_gl64_robust(&g)
+        };
         (s.status() == ManifoldError::NoError).then_some(s)
     };
     // (a difference of nothing first, an intersection with nothing: nothing, not the others' result)
@@ -1213,7 +1222,11 @@ fn extrude_tris(region: &Region, h: f64) -> Vec<[[f64; 3]; 3]> {
 /// side at each step, its inside's triangles at both ends where it does not go round.
 fn revolve_tris(region: &Region, angle: f64, n: usize) -> Vec<[[f64; 3]; 3]> {
     let segs = segments(region, 0.0);
+    let full = angle.abs() >= 360.0;
     let at = |p: [f64; 2], k: usize| {
+        // (a full turn's last step at its first's corners, not at 360 degrees', whose sine is not 0:
+        // its seam closed, a difference with it Manifold's)
+        let k = if full { k % n } else { k };
         let t = (angle * k as f64 / n as f64).to_radians();
         [p[0] * t.cos(), p[0] * t.sin(), p[1]]
     };
@@ -1223,7 +1236,7 @@ fn revolve_tris(region: &Region, angle: f64, n: usize) -> Vec<[[f64; 3]; 3]> {
             out.extend(quad(at(*a, k), at(*a, k + 1), at(*b, k + 1), at(*b, k)));
         }
     }
-    if angle.abs() < 360.0 {
+    if !full {
         let (pos, tris) = super::convex::inside_triangles(&segs);
         for t in tris {
             out.push([at(pos[t[0]], 0), at(pos[t[1]], 0), at(pos[t[2]], 0)]);

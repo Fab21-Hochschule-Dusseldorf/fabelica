@@ -148,7 +148,7 @@ pub(super) fn evaluate_source(path: &Path, text: &str, defines: &[String]) -> Re
 /// What a file makes: its 3D shapes in one tree (in its own units, OpenSCAD's mm), what it echoed.
 /// `defines`: values for its top-level variables, as OpenSCAD's `-D` gives them.
 pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) -> Result<(Node, Vec<String>), String> {
-    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), steps: Cell::new(0), held: Default::default() };
+    let ev = Eval { files: &files.files, used: Default::default(), notes: Default::default(), depth: Cell::new(0), steps: Cell::new(0), held: Default::default(), root: Default::default(), rooting: Cell::new(false), warned: Default::default() };
     let src = &files.files[&files.root];
     let top = Scope::new(None, None, None);
     for (n, v) in [("$fn", 0.0), ("$fa", 12.0), ("$fs", 2.0), ("$t", 0.0), ("PI", std::f64::consts::PI)] {
@@ -159,6 +159,8 @@ pub(super) fn evaluate<'a>(files: &'a Files, defines: &[(String, Value<'a>)]) ->
     let defines: HashMap<String, Value<'a>> = defines.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
     // (a define as the file's own value of it, where the file has one: what depends on it after it too)
     let geoms = ev.block(src, &src.statements, &inner, &defines)?;
+    // (a `!` one: it alone, as OpenSCAD draws it)
+    let geoms = ev.root.take().unwrap_or(geoms);
     let mut notes = ev.notes.take();
     match union(geoms, &mut notes) {
         Some(Geom::D3(n)) => Ok((n, notes)),
@@ -429,6 +431,12 @@ struct Eval<'a> {
     /// the scopes function values were made in: a function value keeps its scope, and the scope may
     /// keep it (`f = function(x) …;`), a cycle let go when the evaluation is
     held: RefCell<Vec<std::rc::Weak<Scope<'a>>>>,
+    /// what the first `!` (OpenSCAD's root) made, drawn alone, without what it is in
+    root: RefCell<Option<Vec<Geom>>>,
+    rooting: Cell<bool>,
+    /// the places (file, offset) a variable not set was said at: each once, not each time a loop
+    /// goes through it (its line counted from the file's start each time)
+    warned: RefCell<std::collections::HashSet<(usize, usize)>>,
 }
 
 impl Drop for Eval<'_> {
@@ -641,6 +649,14 @@ impl<'a> Eval<'a> {
         let Statement::ModuleInstantiation { name, args, children, modifiers, span } = st else { return Ok(vec![]) };
         // (`*` left out; `%` drawn as background only, no part of the shape)
         if modifiers.disable || modifiers.background {
+            return Ok(vec![]);
+        }
+        // (`!`: the first one's shapes all that is drawn, not moved by what it is in, as OpenSCAD's root)
+        if modifiers.root && !self.rooting.get() && self.root.borrow().is_none() {
+            self.rooting.set(true);
+            let g = self.instance(s, st, scope);
+            self.rooting.set(false);
+            *self.root.borrow_mut() = Some(g?);
             return Ok(vec![]);
         }
         let at = span.start;
@@ -1060,7 +1076,9 @@ impl<'a> Eval<'a> {
                     // (a function's name as a value: the function)
                     Some(((fs, params, body), def)) => self.lambda(fs, params, body, def),
                     None => {
-                        self.notes.borrow_mut().push(s.at(e.span.start, format!("{n}: no such variable (undef)")));
+                        if self.warned.borrow_mut().insert((s as *const Src as usize, e.span.start)) {
+                            self.notes.borrow_mut().push(s.at(e.span.start, format!("{n}: no such variable (undef)")));
+                        }
                         Value::Undef
                     }
                 },
@@ -1748,5 +1766,22 @@ mod tests {
         let count = |t: &str| shape::look(&eval(&dir, t).unwrap().0).unwrap().len();
         let of = |c: &str| format!("difference() {{ union() {{ color(\"red\") cube(10); color(\"red\") translate([0, 0, 10]) cube(10); }} color(\"{c}\") translate([2, 2, -1]) cylinder(r = 1, h = 30, $fn = 8); }}");
         assert!(count(&of("red")) < count(&of("blue")), "{} {}", count(&of("red")), count(&of("blue")));
+    }
+
+    #[test]
+    fn overlaps_a_turn_s_seam_and_a_root_as_openscad_renders_them() {
+        let dir = std::env::temp_dir();
+        // (two cutters that overlap: the block less their union, no face of one left in the other's hole)
+        let faces = shape::look(&eval(&dir, "difference() { cube([20, 10, 10]); for (x = [8, 11]) translate([x, 5, -1]) cylinder(r = 3, h = 12, $fn = 16); }").unwrap().0).unwrap();
+        let stray = faces.iter().filter(|(t, _)| {
+            let (x, y) = ((t[0][0] + t[1][0] + t[2][0]) / 3.0, (t[0][1] + t[1][1] + t[2][1]) / 3.0);
+            (x - 8.0).hypot(y - 5.0) < 2.5 && (x - 11.0).hypot(y - 5.0) < 2.5
+        }).count();
+        assert_eq!(stray, 0, "of {} faces", faces.len());
+        // (a full turn cut by a coloured part: Manifold's, its cut face the cutter's colour, not pieces)
+        let colours = shape::look(&eval(&dir, "difference() { rotate_extrude($fn = 16) translate([5, 0]) square([2, 4]); color(\"blue\") translate([-20, -20, 2]) cube(40); }").unwrap().0).unwrap();
+        assert!(colours.iter().any(|f| f.1 == Some([0.0, 0.0, 1.0, 1.0])), "{}", colours.len());
+        // (`!`: that one alone, not moved by what it is in)
+        assert!(matches!(eval(&dir, "cube(5); translate([9, 0, 0]) !sphere(1);").unwrap().0, Node::Sphere { .. }));
     }
 }

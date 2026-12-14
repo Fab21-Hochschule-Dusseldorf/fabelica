@@ -246,11 +246,12 @@ fn coaxial_hull(cs: &[Node], m: &M4) -> Result<Option<(Shape, M4)>, String> {
             _ => None,
         }
     }
-    // (a hull's children's unions, a `for`'s, its parts each)
+    // (a hull's children's unions, a `for`'s, its parts each; through any transforms around them,
+    // `translate(…) rotate(…) for (…) cylinder(…)`)
     fn flat<'n>(n: &'n Node, m: &M4, out: &mut Vec<(&'n Node, M4)>) {
         match n {
             Node::Union(cs) => cs.iter().for_each(|c| flat(c, m, out)),
-            Node::Transform(t, c) if matches!(**c, Node::Union(_)) => flat(c, &mul(m, t), out),
+            Node::Transform(t, c) => flat(c, &mul(m, t), out),
             Node::Color(_, c) => flat(c, m, out),
             n => out.push((n, *m)),
         }
