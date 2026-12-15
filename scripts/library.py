@@ -5277,7 +5277,7 @@ def moving(ext0, ext1, fill=WHITE):
 # (a servo's way to its target: at its speed, slowing over its last Speed*TSettle; its target held within its travel)
 def servo(x, target, lo, hi):
     return "der(%s) = max(-Speed, min(Speed, (min(%s, max(%s, %s)) - %s)/max(TSettle, 0.001)));\n" % (x, hi, lo, target, x)
-parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one\'s own shape (an STL file: a CAD part), workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines\' moving parts, a cylinder\'s rod, a table\'s plate, an axis\'s carriage, a swivel\'s arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
+parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic cylinder, swivel drive, parallel gripper, servo linear axis, rotary indexing table; for material flow a workpiece source, a sink, a light barrier, a processing station and a filler, a star wheel and a guide rail, a proximity sensor, an inspection camera and an RFID head, a gripper that carries workpieces and sets one on another (a cap on a bottle), a fixture of one\'s own shape (an STL file: a CAD part), a frame\'s aluminium slot profiles, workpiece classes (a bottle, a cap) (the workpieces rigid bodies, run beside the model; the machines\' moving parts, a cylinder\'s rod, a table\'s plate, an axis\'s carriage, a swivel\'s arm, move them where the model has them). Kinematic, on Modelica.Mechanics.MultiBody: placed by their frames (world, FixedTranslation, FixedRotation; z up, a station\'s world n = {0, 0, -1}); their looks OpenSCAD files of the library (Resources/Handling), made with their parameters"', [
     block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed") + par("Real", "RollerRadius", "20", "mm", "Its rollers' radius, at its start and its end (its look; with BeltClearance and BeltThickness its ends' radius to the workpieces: a workpiece comes onto the belt up a curve, goes off it down one)")
@@ -5307,6 +5307,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
     # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
+    'type ProfileSection = enumeration(S20x20 "20 x 20, slots 5", S40x20 "40 x 20, slots 8", S40x40 "40 x 40, slots 8", S50x50 "50 x 50, slots 10", S80x40 "80 x 40, slots 8", S160x16 "160 x 16, slots 8") "An aluminium slot profile\'s section (mm): its first number across, its second up";\n',
     'type Distribution = enumeration(Fixed "Always the mean", Exponential "Exponential with the mean (arrivals: a Poisson process)", Uniform "Uniform within the mean +- Spread") "How a time of the material flow is drawn: a WorkpieceSource\'s arrivals, a Station\'s processing (a run\'s seed, --seed, draws them)";\n',
     'type WorkpieceShape = enumeration(Box "A box: Length along x, Width across, Height up", Cylinder "A cylinder standing: Diameter, Height") "What a workpiece class is to the material flow\'s physics: its look may be any";\n',
     'type WorkpieceMaterial = enumeration(Plastic "Plastic: a cube, a class without a Material", Glass "Glass", Metal "Metal: what an inductive Proximity sensor sees") "What a workpiece is made of";\n',
@@ -5615,6 +5616,16 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its top's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-70, -10), (40, -10), (70, 15), (-40, 15)], fill="{215, 215, 220}")), "Plate")),
+    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
+          '      parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";\n'
+          + par("Real", "Length", "500", "mm", "Along frame_a's x")
+          + '      parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section\'s box, its corners r 4 mm, its outer edges rounded r 2.5 mm";\n'
+          + '      parameter Boolean CapEnd = false "The same at its end";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {217, 214, 219} "Its colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color CapColor = {58, 58, 58} "Its caps\' colour";\n'
+          + frame("frame_a", -60, "Its start, its section's middle; x along it"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-70, 12}, {70, -12}}", fill="{217, 214, 219}"), rect("{{-70, 4}, {70, -4}}", fill="{255, 255, 255}")), "Profile")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):

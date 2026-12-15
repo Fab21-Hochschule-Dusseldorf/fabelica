@@ -73,9 +73,10 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 23] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 24] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
+    ("Resources/Handling/Profile.scad", include_str!("../modelica/Fabelica/Resources/Handling/Profile.scad")),
     ("Resources/Handling/Cylinder.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cylinder.scad")),
     ("Resources/Handling/Swivel.scad", include_str!("../modelica/Fabelica/Resources/Handling/Swivel.scad")),
     ("Resources/Handling/Gripper.scad", include_str!("../modelica/Fabelica/Resources/Handling/Gripper.scad")),
