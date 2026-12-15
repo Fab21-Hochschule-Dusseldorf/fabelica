@@ -5,9 +5,13 @@
 // workpiece meets it. Colours Color, CapColor (0 to 255).
 // A frame of many (Fabelica.Handling.ProfileFrame): profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i],
 // EndZ[i]) in frame_a, of Sections[i], turned Turns[i] deg about its axis from where its first number lies level
-// (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both.
+// (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both. Its corner
+// blocks 40 (a frame's inner corners): block i at (CornerX[i], CornerY[i], CornerZ[i]), where the two profiles' faces
+// meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, its cap in CapColor where
+// CornerCaps[i] is 1.
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
 StartX = []; StartY = []; StartZ = []; EndX = []; EndY = []; EndZ = []; Sections = []; Turns = []; Caps = [];
+CornerX = []; CornerY = []; CornerZ = []; CornerUX = []; CornerUY = []; CornerUZ = []; CornerVX = []; CornerVY = []; CornerVZ = []; CornerCaps = [];
 // (each section's wires, the outer first, the others its bores and hollows: a line's start [u, v], an arc's [cu, cv,
 // r, from, to] (deg), each wire's segments in turn)
 SECTIONS = [
@@ -37,6 +41,52 @@ module cap(S) {
     translate([-cw, -ch, 0]) cube([2 * cw, 2 * ch, 4]);
   }
 }
+// The corner block 40 (an angle of die-cast metal in a frame's inner corner) in its own frame: x across, its legs
+// against the profiles' faces y = 0 and z = 0, reaching to y, z -40; its cap on its diagonal face. Measured from the
+// B1 thesis's: within 0.012 mm.
+s2 = sqrt(2);
+function c_arc(c, r, a0, a1, n = 8) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
+// (sections in (y, z): the L with its outer corner chamfered 9 (inner), or rounded r 1 (outer, from x 14); the side's triangle)
+tips = concat(c_arc([-39.5, -0.5], 0.5, 90, 180, 4), [[-40, -1], [-36, -5]]);
+tipz = [for (p = tips) [p[1], p[0]]];
+function L(corner) = concat(corner ? concat([[0, -1]], c_arc([-1, -1], 1, 0, 90, 6), [[-1, 0]]) : [[0, -9], [-9, 0]],
+  tips, [[-9, -5], [-5, -9]], [for (k = [len(tipz) - 1 : -1 : 0]) tipz[k]]);
+side = concat([[0, -1]], c_arc([-1, -1], 1, 0, 90, 6), [[-1, 0]], c_arc([-39.5, -0.5], 0.5, 90, 180, 4), [[-40, -1], [-1, -40]], c_arc([-0.5, -39.5], 0.5, 270, 360, 4));
+module yz(x0, x1) translate([x0, 0, 0]) rotate([90, 0, 90]) linear_extrude(x1 - x0) children();
+module block40() difference() {
+  union() {
+    yz(-14, 14) polygon(L(false));
+    for (m = [0, 1]) mirror([m, 0, 0]) {
+      yz(14, 17) polygon(L(true));
+      yz(17, 20) polygon(side);
+      // (the boss at x 13 along the diagonal: 10.8 wide, round towards the middle, from the inner chamfer to the face)
+      multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, 0], [0, 1 / s2, -1 / s2, 0], [0, 0, 0, 1]]) intersection() {
+        translate([0, 0, 9.899]) linear_extrude(28.991 - 9.899) hull() { translate([13, 0]) circle(r = 5.4); translate([13, -5.4]) square([4.01, 10.8]); }
+        translate([0, -5.4, 0]) cube([17, 10.8, 30]);
+      }
+    }
+    // (the keys, 8 wide: into the slots, 3 proud)
+    yz(-4, 4) { translate([-7, -7]) square([10, 1.5]); translate([-7, -7]) square([1.5, 10]); translate([0, -34.5]) square([3, 1.5]); translate([-34.5, 0]) square([1.5, 3]); }
+  }
+  // (the bores d 8.5 through the legs, the holes d 6.8 for the cap's pegs, 15.5 deep from the face)
+  translate([0, 0, -20]) rotate([90, 0, 0]) cylinder(r = 4.25, h = 20, center = true);
+  translate([0, -20, 0]) cylinder(r = 4.25, h = 20, center = true);
+  for (x = [-13, 13]) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, 0], [0, 1 / s2, -1 / s2, 0], [0, 0, 0, 1]]) translate([x, 0, 13.491]) cylinder(r = 3.4, h = 20);
+  // (its outer edges along the legs rounded r 3.5)
+  for (m = [0, 1]) mirror([m, 0, 0]) {
+    translate([16.5, -3.5, -45]) difference() { translate([0, 0, 0]) cube([10, 10, 50]); cylinder(r = 3.5, h = 50); translate([-10, -10, 0]) cube([10, 20, 50]); translate([-10, -10, 0]) cube([20, 10, 50]); }
+    translate([16.5, 5, -3.5]) rotate([90, 0, 0]) difference() { cube([10, 10, 50]); cylinder(r = 3.5, h = 50); translate([-10, -10, 0]) cube([10, 20, 50]); translate([-10, -10, 0]) cube([20, 10, 50]); }
+  }
+}
+module cap40() {
+  hull() for (x = [-18, 18], y = [-25.84, 25.84]) translate([x, y, 0]) { cylinder(r = 2, h = 2, $fn = 24); translate([0, 0, 2]) sphere(r = 2, $fn = 24); }
+  for (x = [-13, 13]) translate([x, 0, -5.5]) cylinder(r = 3.4, h = 5.5, $fn = 32);
+}
+// (a corner in a frame: at its point, its first leg along y, its second along z; across along x)
+module corner(cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]) {
+  color(Color / 255) block40($fn = 48);
+  if (cap) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) cap40();
+}
 // (a profile along x from 0, its section's middle on it: its section, its caps)
 module profile(i, l, cs, ce) {
   S = sec(i);
@@ -51,8 +101,14 @@ function placed(i) = let(a = [EndX[i] - StartX[i], EndY[i] - StartY[i], EndZ[i] 
   y0 = abs(x[2]) > 0.999 ? [0, 1, 0] : cross([0, 0, 1], x) / norm(cross([0, 0, 1], x)), z0 = cross(x, y0),
   t = i < len(Turns) ? Turns[i] : 0, y = y0 * cos(t) + z0 * sin(t), z = cross(x, y))
   [[x[0], y[0], z[0], StartX[i]], [x[1], y[1], z[1], StartY[i]], [x[2], y[2], z[2], StartZ[i]], [0, 0, 0, 1]];
-if (len(StartX) == 0) profile(Section, Length, CapStart, CapEnd);
-else for (i = [0 : len(StartX) - 1]) {
+if (len(StartX) == 0 && len(CornerX) == 0) profile(Section, Length, CapStart, CapEnd);
+for (i = [0 : 1 : len(CornerX) - 1]) {
+  u = [CornerUX[i], CornerUY[i], CornerUZ[i]] / norm([CornerUX[i], CornerUY[i], CornerUZ[i]]);
+  v = [CornerVX[i], CornerVY[i], CornerVZ[i]] / norm([CornerVX[i], CornerVY[i], CornerVZ[i]]);
+  x = cross(u, v);
+  multmatrix([[x[0], u[0], v[0], CornerX[i]], [x[1], u[1], v[1], CornerY[i]], [x[2], u[2], v[2], CornerZ[i]], [0, 0, 0, 1]]) corner(i < len(CornerCaps) && CornerCaps[i] == 1);
+}
+for (i = [0 : 1 : len(StartX) - 1]) {
   c = i < len(Caps) ? Caps[i] : 0;
   multmatrix(placed(i)) profile(i < len(Sections) ? Sections[i] : 3, norm([EndX[i] - StartX[i], EndY[i] - StartY[i], EndZ[i] - StartZ[i]]), c % 2 == 1, c >= 2);
 }
