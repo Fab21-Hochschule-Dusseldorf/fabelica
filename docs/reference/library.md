@@ -5613,7 +5613,8 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `DriveAt` | Real | `0` | mm | Frame 2: its drive's middle along x, a gearbox under the profile on a plate at its side screwed to it by two M8, its motor beside it (its look; 0: none) |
 | `DriveSide` | Integer | `1` |  | Frame 2: its motor on the side +y, towards the start (1), or turned half round (-1) (its look) |
 | `MotorOffset[2]` | Real | `{0, 0}` | mm | Frame 2: its motor and its flange moved so from their place, along x and up (its look) |
-| `EndBrackets[2]` | Boolean | `{false, false}` |  | Frame 2: a holder of sheet over the belt's end, at its start, at its end, an M3 through it into each plate (its look) |
+| `BracketStart` | Boolean | `false` |  | Frame 2: a holder of sheet over the belt's end at its start, an M3 through it into each plate (its look) |
+| `BracketEnd` | Boolean | `false` |  | Frame 2: the same at its end (its look) |
 | `BeltColor` | Modelica.Mechanics.MultiBody.Types.Color | `{38, 38, 38}` |  | Its belt's colour |
 | `ProfileColor` | Modelica.Mechanics.MultiBody.Types.Color | `{192, 192, 192}` |  | Its profiles' colour |
 | `PartColor` | Modelica.Mechanics.MultiBody.Types.Color | `{105, 105, 105}` |  | Its rollers', end plates', blocks' and screws' colour |

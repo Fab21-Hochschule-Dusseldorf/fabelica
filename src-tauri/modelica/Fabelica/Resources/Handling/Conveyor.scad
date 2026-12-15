@@ -4,12 +4,12 @@
 // Frame 1: two side profiles on legs beside the belt, its motor at the start. Frame 2: a slot profile 40 x 40 under the belt's upper run,
 // its top 9.8 under the upper rollers' axes, at each end a unit drawn for rollers d 20 21 apart, the lower 3 in (two side plates 3 thick,
 // a block between them at the profile's end, a countersunk screw through each plate into it and two socket head screws M4); a holder
-// over the belt's end where EndBrackets (its start, its end), an M3 through it into each plate; its drive at DriveAt along x (a gearbox under the profile on a plate at its side, its motor beside it,
+// over the belt's end at its start where BracketStart, at its end where BracketEnd, an M3 through it into each plate; its drive at DriveAt along x (a gearbox under the profile on a plate at its side, its motor beside it,
 // on the side +y and towards the start for DriveSide 1, turned half round for -1; its motor and flange MotorOffset from their place, along x
 // and up). Colours (0 to 255): BeltColor, ProfileColor (the
 // profiles), PartColor (rollers, plates, blocks, screws), DriveColor, BracketColor.
 Length = 1000; Width = 100; Height = 300; RollerRadius = 20; BeltThickness = 1; BeltClearance = 0; RollerDrop = 0; RollerSetback = 0;
-Frame = 1; DriveAt = 0; DriveSide = 1; MotorOffset = [0, 0]; EndBrackets = [false, false];
+Frame = 1; DriveAt = 0; DriveSide = 1; MotorOffset = [0, 0]; BracketStart = false; BracketEnd = false;
 BeltColor = [38, 38, 38]; ProfileColor = [192, 192, 192]; PartColor = [105, 105, 105]; DriveColor = [70, 130, 180]; BracketColor = [203, 203, 203];
 r = RollerRadius; t = BeltThickness; c = BeltClearance; zr = Height - t - c - r;
 rollers = RollerDrop > 0 ? [[0, zr], [Length, zr], [RollerSetback, zr - RollerDrop], [Length - RollerSetback, zr - RollerDrop]] : [[0, zr], [Length, zr]];
@@ -121,8 +121,8 @@ if (Frame == 2) {
     cylinder(r = r, h = Width + 1, center = true, $fn = 64);
     cylinder(d = 7, h = Width + 10, center = true, $fn = 32);
   }
-  translate([0, 0, zr]) mirror([1, 0, 0]) end_unit(EndBrackets[0]);
-  translate([Length, 0, zr]) end_unit(EndBrackets[1]);
+  translate([0, 0, zr]) mirror([1, 0, 0]) end_unit(BracketStart);
+  translate([Length, 0, zr]) end_unit(BracketEnd);
   if (DriveAt > 0) translate([DriveAt, 0, zr]) rotate([0, 0, DriveSide < 0 ? 180 : 0]) {
     color(DriveColor / 255) drive();
     // (M8 x 12 through its plate's holes d 8 into the profile's slot)
