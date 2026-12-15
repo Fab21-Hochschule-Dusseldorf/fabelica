@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5575,6 +5575,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 
 | Type | Values | Description |
 |---|---|---|
+| `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
 | `ProfileSection` | `S20x20` (20 x 20, slots 5), `S40x20` (40 x 20, slots 8), `S40x40` (40 x 40, slots 8), `S50x50` (50 x 50, slots 10), `S80x40` (80 x 40, slots 8), `S160x16` (160 x 16, slots 8) | An aluminium slot profile's section (mm): its first number across, its second up |
 | `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
 | `WorkpieceShape` | `Box` (A box: Length along x, Width across, Height up), `Cylinder` (A cylinder standing: Diameter, Height) | What a workpiece class is to the material flow's physics: its look may be any |
@@ -6408,7 +6409,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Profile
 
-`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
+`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, its cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6447,7 +6448,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `CornerVY[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` |  | Their second legs' direction, y |
 | `CornerVZ[size(CornerX,1)]` | Real | `ones(size(CornerX, 1))` |  | Their second legs' direction, z |
 | `CornerSizes[size(CornerX,1)]` | Integer | `fill(40, size(CornerX, 1))` |  | Their sizes: 20, 40 or 80 (their legs' length, mm) |
-| `CornerCaps[size(CornerX,1)]` | Integer | `ones(size(CornerX, 1))` |  | 1: a 40's cap on its diagonal face, in CapColor |
+| `CornerCaps[size(CornerX,1)]` | Integer | `ones(size(CornerX, 1))` |  | 1: its cap on its diagonal face, in CapColor |
 | `FastenerKinds[:]` | Integer | `zeros(0)` |  | Its fasteners (their looks): 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2 mm thick, 6 hex nut 7 mm 2.5 thick, 7 hex nut M5, 8 hex nut 19 mm 5 thick, 9 thin hex nut M8 x 1, 10 socket head cap screw M5 x 10, 11 tooth lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12; each its axis along its z, its seat at its origin (a nut, a washer, a set screw from it along z, a screw's head below it) |
 | `FastenerX[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` | mm | Where each is, x in frame_a |
 | `FastenerY[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` | mm | Where each is, y |
@@ -6461,6 +6462,43 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `FastenerR[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Its colour: red, 0 to 255 |
 | `FastenerG[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Green |
 | `FastenerB[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Blue |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-wiringduct"></a>
+
+### WiringDuct
+
+`Fabelica.Handling.WiringDuct`: Slotted wiring duct of a machine, its look: Length along frame_a's x from frame_a, its base's underside on frame_a's xy plane, its middle on the x axis, open upwards (z); its Size 40 wide and 40 or 60 high with its lid; its fingers every 12.5 mm, slots in its base every 25; its lid on it where Lid. With Kinds given many at once: piece i, Kinds[i] 1 a duct 40 x 40, 2 a duct 40 x 60, 3 a lid, from From[i] to To[i] along (UX[i], UY[i], UZ[i]) from (X[i], Y[i], Z[i]) in frame_a, its open side (a lid's top) towards (VX[i], VY[i], VZ[i]); its fingers where a whole one's are from that point, a duct cut to length (a machine's ducts made from a CAD's, a part for all of them: fewer of the run's variables). Drawn as it is; no workpiece meets it.
+
+See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | Its start, its base's underside, its middle; x along it, z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Size` | WiringDuctSize | `WiringDuctSize.W40x40` |  | Its size (mm): 40 wide, 40 or 60 high with its lid |
+| `Length` | Real | `500` | mm | Along frame_a's x |
+| `Lid` | Boolean | `true` |  | Its lid on it |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{191, 191, 191}` |  | Its colour |
+| `LidColor` | Modelica.Mechanics.MultiBody.Types.Color | `{191, 191, 191}` |  | Its lid's colour |
+| `Kinds[:]` | Integer | `zeros(0)` |  | Many at once: piece i's kind, 1 a duct 40 x 40, 2 a duct 40 x 60, 3 a lid (none: the one duct above) |
+| `X[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where its pattern starts (a duct's base's underside, its middle; a lid's underside, its middle), x in frame_a |
+| `Y[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | The same, y |
+| `Z[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | The same, z |
+| `UX[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Along it, x |
+| `UY[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Along it, y |
+| `UZ[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Along it, z |
+| `VX[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its open side (a lid's top), x |
+| `VY[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its open side, y |
+| `VZ[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Its open side, z |
+| `From[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | It from here along it |
+| `To[size(Kinds,1)]` | Real | `fill(100, size(Kinds, 1))` | mm | To here |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

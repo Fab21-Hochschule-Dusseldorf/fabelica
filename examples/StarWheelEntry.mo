@@ -18,6 +18,8 @@ model StarWheelEntry "Bottles from a belt that runs past a star wheel 100 mm off
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toPost3(r = {-0.225, -0.225, 0}, n = {0, 1, 0}, angle = -90, animation = false) "Under a corner of the plate, its x up" annotation(Placement(transformation(origin = {-120, -200}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Profile post4(Section = Fabelica.Handling.ProfileSection.S50x50, Length = 289) "A post of the plate's frame, a profile 50 x 50 from the floor up to the plate" annotation(Placement(transformation(origin = {-80, -160}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.MultiBody.Parts.FixedRotation toPost4(r = {0.225, -0.225, 0}, n = {0, 1, 0}, angle = -90, animation = false) "Under a corner of the plate, its x up" annotation(Placement(transformation(origin = {-80, -200}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.WiringDuct duct(Size = Fabelica.Handling.WiringDuctSize.W40x40, Length = 390) "A wiring duct on the floor between two posts, its lid on it" annotation(Placement(transformation(origin = {-40, -160}, extent = {{-10, -10}, {10, 10}})));
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation toDuct(r = {-0.195, 0.225, 0}, animation = false) "Along x between the posts at y +0.225" annotation(Placement(transformation(origin = {-40, -200}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.RotaryTable table(Diameter = 10, Height = 100, Speed = 60) "The wheel's drive (its plate small: the bottles stand on the dead plate)" annotation(Placement(transformation(origin = {0, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toTable(r = {0, 0, 0.199}, animation = false) "Its axis at the origin" annotation(Placement(transformation(origin = {0, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.StarWheel wheel(Diameter = 300, OuterDiameter = 340, Pockets = 12, PocketDiameter = 45, MouthWidth = 45, EdgeRadius = 8, Thickness = 2, Sheets = 2, SheetSpacing = 25, HubDiameters = {100}, HubBottoms = {0}, HubTops = {27}) "Two sheets with U pockets for the 42.1 mm bottles" annotation(Placement(transformation(origin = {40, -20}, extent = {{-12, -12}, {12, 12}})));
@@ -39,6 +41,8 @@ equation
   connect(toPlate.frame_b, plate.frame_a);
   connect(world.frame_b, toPost1.frame_a);
   connect(toPost1.frame_b, post1.frame_a);
+  connect(world.frame_b, toDuct.frame_a);
+  connect(toDuct.frame_b, duct.frame_a);
   connect(world.frame_b, toPost2.frame_a);
   connect(toPost2.frame_b, post2.frame_a);
   connect(world.frame_b, toPost3.frame_a);

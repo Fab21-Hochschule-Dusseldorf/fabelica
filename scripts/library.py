@@ -5307,6 +5307,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
     # (material flow, fabelica#29: workpieces as rigid bodies of Rapier, run beside the model; these
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
+    'type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct\'s size (mm)";\n',
     'type ProfileSection = enumeration(S20x20 "20 x 20, slots 5", S40x20 "40 x 20, slots 8", S40x40 "40 x 40, slots 8", S50x50 "50 x 50, slots 10", S80x40 "80 x 40, slots 8", S160x16 "160 x 16, slots 8") "An aluminium slot profile\'s section (mm): its first number across, its second up";\n',
     'type Distribution = enumeration(Fixed "Always the mean", Exponential "Exponential with the mean (arrivals: a Poisson process)", Uniform "Uniform within the mean +- Spread") "How a time of the material flow is drawn: a WorkpieceSource\'s arrivals, a Station\'s processing (a run\'s seed, --seed, draws them)";\n',
     'type WorkpieceShape = enumeration(Box "A box: Length along x, Width across, Height up", Cylinder "A cylinder standing: Diameter, Height") "What a workpiece class is to the material flow\'s physics: its look may be any";\n',
@@ -5616,7 +5617,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its top's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-70, -10), (40, -10), (70, 15), (-40, 15)], fill="{215, 215, 220}")), "Plate")),
-    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
+    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, its cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
           '      parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";\n'
           + par("Real", "Length", "500", "mm", "Along frame_a's x")
           + '      parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section\'s box, its corners r 4 mm, its outer edges rounded r 2.5 mm";\n'
@@ -5642,7 +5643,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Real CornerVY[size(CornerX, 1)] = zeros(size(CornerX, 1)) "Their second legs\' direction, y";\n'
           + '      parameter Real CornerVZ[size(CornerX, 1)] = ones(size(CornerX, 1)) "Their second legs\' direction, z";\n'
           + '      parameter Integer CornerSizes[size(CornerX, 1)] = fill(40, size(CornerX, 1)) "Their sizes: 20, 40 or 80 (their legs\' length, mm)";\n'
-          + '      parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: a 40\'s cap on its diagonal face, in CapColor";\n'
+          + '      parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: its cap on its diagonal face, in CapColor";\n'
           + '      parameter Integer FastenerKinds[:] = zeros(0) "Its fasteners (their looks): 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2 mm thick, 6 hex nut 7 mm 2.5 thick, 7 hex nut M5, 8 hex nut 19 mm 5 thick, 9 thin hex nut M8 x 1, 10 socket head cap screw M5 x 10, 11 tooth lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12; each its axis along its z, its seat at its origin (a nut, a washer, a set screw from it along z, a screw\'s head below it)";\n'
           + '      parameter Real FastenerX[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, x in frame_a";\n'
           + '      parameter Real FastenerY[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, y";\n'
@@ -5659,6 +5660,27 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its start, its section's middle; x along it"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 12}, {70, -12}}", fill="{217, 214, 219}"), rect("{{-70, 4}, {70, -4}}", fill="{255, 255, 255}")), "Profile")),
+    block("WiringDuct", "Slotted wiring duct of a machine, its look: Length along frame_a's x from frame_a, its base's underside on frame_a's xy plane, its middle on the x axis, open upwards (z); its Size 40 wide and 40 or 60 high with its lid; its fingers every 12.5 mm, slots in its base every 25; its lid on it where Lid. With Kinds given many at once: piece i, Kinds[i] 1 a duct 40 x 40, 2 a duct 40 x 60, 3 a lid, from From[i] to To[i] along (UX[i], UY[i], UZ[i]) from (X[i], Y[i], Z[i]) in frame_a, its open side (a lid's top) towards (VX[i], VY[i], VZ[i]); its fingers where a whole one's are from that point, a duct cut to length (a machine's ducts made from a CAD's, a part for all of them: fewer of the run's variables). Drawn as it is; no workpiece meets it",
+          '      parameter WiringDuctSize Size = WiringDuctSize.W40x40 "Its size (mm): 40 wide, 40 or 60 high with its lid";\n'
+          + par("Real", "Length", "500", "mm", "Along frame_a's x")
+          + '      parameter Boolean Lid = true "Its lid on it";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {191, 191, 191} "Its colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color LidColor = {191, 191, 191} "Its lid\'s colour";\n'
+          + '      parameter Integer Kinds[:] = zeros(0) "Many at once: piece i\'s kind, 1 a duct 40 x 40, 2 a duct 40 x 60, 3 a lid (none: the one duct above)";\n'
+          + '      parameter Real X[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "Where its pattern starts (a duct\'s base\'s underside, its middle; a lid\'s underside, its middle), x in frame_a";\n'
+          + '      parameter Real Y[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "The same, y";\n'
+          + '      parameter Real Z[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "The same, z";\n'
+          + '      parameter Real UX[size(Kinds, 1)] = ones(size(Kinds, 1)) "Along it, x";\n'
+          + '      parameter Real UY[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Along it, y";\n'
+          + '      parameter Real UZ[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Along it, z";\n'
+          + '      parameter Real VX[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its open side (a lid\'s top), x";\n'
+          + '      parameter Real VY[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its open side, y";\n'
+          + '      parameter Real VZ[size(Kinds, 1)] = ones(size(Kinds, 1)) "Its open side, z";\n'
+          + '      parameter Real From[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "It from here along it";\n'
+          + '      parameter Real To[size(Kinds, 1)](each unit = "mm") = fill(100, size(Kinds, 1)) "To here";\n'
+          + frame("frame_a", -60, "Its start, its base's underside, its middle; x along it, z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-70, 14}, {70, -14}}", fill="{191, 191, 191}"), rect("{{-62, 8}, {62, -8}}", fill="{255, 255, 255}"), *[rect("{{%d, 14}, {%d, 8}}" % (x, x + 6), fill="{255, 255, 255}") for x in range(-60, 60, 14)]), "WiringDuct")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):
