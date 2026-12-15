@@ -7809,7 +7809,7 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-70, -10}, {40, -10}, {70, 15}, {-40, 15}}, lineColor = {63, 63, 70}, fillColor = {215, 215, 220}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Plate.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Plate;
 
-    model Profile "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks 40, each at a frame's inner corner, its cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it"
+    model Profile "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it"
       parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";
       parameter Real Length(unit = "mm") = 500 "Along frame_a's x";
       parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section's box, its corners r 4 mm, its outer edges rounded r 2.5 mm";
@@ -7825,7 +7825,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Integer Sections[size(StartX, 1)] = fill(3, size(StartX, 1)) "Their sections, ProfileSection's by number: 1 20 x 20, 2 40 x 20, 3 40 x 40, 4 50 x 50, 5 80 x 40, 6 160 x 16 (a look takes no array of an enumeration)";
       parameter Real Turns[size(StartX, 1)](each unit = "deg") = zeros(size(StartX, 1)) "Each turned so about its axis from where its section's first number lies level (across it and z; along y where it stands upright)";
       parameter Integer Caps[size(StartX, 1)] = zeros(size(StartX, 1)) "Their end caps: 1 at its start, 2 at its end, 3 both";
-      parameter Real CornerX[:](each unit = "mm") = zeros(0) "Its corner blocks 40 (an angle in a frame's inner corner, its legs 40 mm along the two profiles' faces): where the two faces meet, x in frame_a";
+      parameter Real CornerX[:](each unit = "mm") = zeros(0) "Its corner blocks (an angle in a frame's inner corner, its legs along the two profiles' faces): where the two faces meet, x in frame_a";
       parameter Real CornerY[size(CornerX, 1)](each unit = "mm") = zeros(size(CornerX, 1)) "Their corners, y";
       parameter Real CornerZ[size(CornerX, 1)](each unit = "mm") = zeros(size(CornerX, 1)) "Their corners, z";
       parameter Real CornerUX[size(CornerX, 1)] = zeros(size(CornerX, 1)) "Their first legs' direction, x";
@@ -7834,7 +7834,8 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real CornerVX[size(CornerX, 1)] = zeros(size(CornerX, 1)) "Their second legs' direction, x";
       parameter Real CornerVY[size(CornerX, 1)] = zeros(size(CornerX, 1)) "Their second legs' direction, y";
       parameter Real CornerVZ[size(CornerX, 1)] = ones(size(CornerX, 1)) "Their second legs' direction, z";
-      parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: its cap on its diagonal face, in CapColor";
+      parameter Integer CornerSizes[size(CornerX, 1)] = fill(40, size(CornerX, 1)) "Their sizes: 20, 40 or 80 (their legs' length, mm)";
+      parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: a 40's cap on its diagonal face, in CapColor";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its start, its section's middle; x along it" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation

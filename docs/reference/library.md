@@ -6408,7 +6408,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Profile
 
-`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks 40, each at a frame's inner corner, its cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
+`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6437,7 +6437,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `Sections[size(StartX,1)]` | Integer | `fill(3, size(StartX, 1))` |  | Their sections, ProfileSection's by number: 1 20 x 20, 2 40 x 20, 3 40 x 40, 4 50 x 50, 5 80 x 40, 6 160 x 16 (a look takes no array of an enumeration) |
 | `Turns[size(StartX,1)]` | Real | `zeros(size(StartX, 1))` | deg | Each turned so about its axis from where its section's first number lies level (across it and z; along y where it stands upright) |
 | `Caps[size(StartX,1)]` | Integer | `zeros(size(StartX, 1))` |  | Their end caps: 1 at its start, 2 at its end, 3 both |
-| `CornerX[:]` | Real | `zeros(0)` | mm | Its corner blocks 40 (an angle in a frame's inner corner, its legs 40 mm along the two profiles' faces): where the two faces meet, x in frame_a |
+| `CornerX[:]` | Real | `zeros(0)` | mm | Its corner blocks (an angle in a frame's inner corner, its legs along the two profiles' faces): where the two faces meet, x in frame_a |
 | `CornerY[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` | mm | Their corners, y |
 | `CornerZ[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` | mm | Their corners, z |
 | `CornerUX[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` |  | Their first legs' direction, x |
@@ -6446,7 +6446,8 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `CornerVX[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` |  | Their second legs' direction, x |
 | `CornerVY[size(CornerX,1)]` | Real | `zeros(size(CornerX, 1))` |  | Their second legs' direction, y |
 | `CornerVZ[size(CornerX,1)]` | Real | `ones(size(CornerX, 1))` |  | Their second legs' direction, z |
-| `CornerCaps[size(CornerX,1)]` | Integer | `ones(size(CornerX, 1))` |  | 1: its cap on its diagonal face, in CapColor |
+| `CornerSizes[size(CornerX,1)]` | Integer | `fill(40, size(CornerX, 1))` |  | Their sizes: 20, 40 or 80 (their legs' length, mm) |
+| `CornerCaps[size(CornerX,1)]` | Integer | `ones(size(CornerX, 1))` |  | 1: a 40's cap on its diagonal face, in CapColor |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

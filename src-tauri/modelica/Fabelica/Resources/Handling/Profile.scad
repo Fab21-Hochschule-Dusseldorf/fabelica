@@ -6,12 +6,12 @@
 // A frame of many (Fabelica.Handling.ProfileFrame): profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i],
 // EndZ[i]) in frame_a, of Sections[i], turned Turns[i] deg about its axis from where its first number lies level
 // (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both. Its corner
-// blocks 40 (a frame's inner corners): block i at (CornerX[i], CornerY[i], CornerZ[i]), where the two profiles' faces
-// meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, its cap in CapColor where
-// CornerCaps[i] is 1.
+// blocks (a frame's inner corners): block i, CornerSizes[i] 20, 40 or 80, at (CornerX[i], CornerY[i], CornerZ[i]), where
+// the two profiles' faces meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, a
+// 40's cap in CapColor where CornerCaps[i] is 1.
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
 StartX = []; StartY = []; StartZ = []; EndX = []; EndY = []; EndZ = []; Sections = []; Turns = []; Caps = [];
-CornerX = []; CornerY = []; CornerZ = []; CornerUX = []; CornerUY = []; CornerUZ = []; CornerVX = []; CornerVY = []; CornerVZ = []; CornerCaps = [];
+CornerX = []; CornerY = []; CornerZ = []; CornerUX = []; CornerUY = []; CornerUZ = []; CornerVX = []; CornerVY = []; CornerVZ = []; CornerSizes = []; CornerCaps = [];
 // (each section's wires, the outer first, the others its bores and hollows: a line's start [u, v], an arc's [cu, cv,
 // r, from, to] (deg), each wire's segments in turn)
 SECTIONS = [
@@ -41,41 +41,57 @@ module cap(S) {
     translate([-cw, -ch, 0]) cube([2 * cw, 2 * ch, 4]);
   }
 }
-// The corner block 40 (an angle of die-cast metal in a frame's inner corner) in its own frame: x across, its legs
-// against the profiles' faces y = 0 and z = 0, reaching to y, z -40; its cap on its diagonal face. Measured from the
-// B1 thesis's: within 0.012 mm.
+// The corner blocks 20, 40, 80 (an angle of die-cast metal in a frame's inner corner) in their own frame: x across,
+// their legs against the profiles' faces y = 0 and z = 0, reaching to y, z -L; the 40's cap on its diagonal face.
+// Measured from the B1 thesis's: within 0.010 (20), 0.012 (40), 0.023 mm (80).
 s2 = sqrt(2);
 function c_arc(c, r, a0, a1, n = 8) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
-// (sections in (y, z): the L with its outer corner chamfered 9 (inner), or rounded r 1 (outer, from x 14); the side's triangle)
-tips = concat(c_arc([-39.5, -0.5], 0.5, 90, 180, 4), [[-40, -1], [-36, -5]]);
-tipz = [for (p = tips) [p[1], p[0]]];
-function L(corner) = concat(corner ? concat([[0, -1]], c_arc([-1, -1], 1, 0, 90, 6), [[-1, 0]]) : [[0, -9], [-9, 0]],
-  tips, [[-9, -5], [-5, -9]], [for (k = [len(tipz) - 1 : -1 : 0]) tipz[k]]);
-side = concat([[0, -1]], c_arc([-1, -1], 1, 0, 90, 6), [[-1, 0]], c_arc([-39.5, -0.5], 0.5, 90, 180, 4), [[-40, -1], [-1, -40]], c_arc([-0.5, -39.5], 0.5, 270, 360, 4));
+// (each size: L its legs' length, t their thickness, co its corner's chamfer, xm where that ends across, rc its corner's
+// radius beyond, xc where its sides start, W its half width, rf its outer edges' radius, the bosses' offsets n0 from
+// the diagonal, xb, rb their round ends', rh, hd their holes' radius and depth, the bores' places and radius, the pads'
+// radius (0: none), keys)
+B20 = [20, 2, 3, 8.1, 1, 8.1, 10, 1.7, [0], 6.85, 3.65, 1.65, 6, [10], 2.65, 0, false];
+B40 = [40, 5, 9, 14, 1, 17, 20, 3.5, [0], 13, 5.4, 3.4, 15.5, [20], 4.25, 0, true];
+B80 = [80, 4, 9, 16, 2, 17.5, 20, 3.5, [-36.105, 36.105], 13, 5.4, 3.4, 6, [20, 60], 4.1, 11, false];
+function L_sec(b, corner) = let(L = b[0], t = b[1], co = b[2], rc = b[4],
+  tips = concat(c_arc([-L + 0.5, -0.5], 0.5, 90, 180, 4), [[-L, -1], [-L + t - 1, -t]]))
+  concat(corner ? concat([[0, -rc]], c_arc([-rc, -rc], rc, 0, 90, 6), [[-rc, 0]]) : [[0, -co], [-co, 0]],
+    tips, [[-co - t + t, -t], [-t, -co - t + t]], [for (k = [len(tips) - 1 : -1 : 0]) [tips[k][1], tips[k][0]]]);
+function side_sec(b) = let(L = b[0], rc = b[4])
+  concat([[0, -rc]], c_arc([-rc, -rc], rc, 0, 90, 6), [[-rc, 0]], c_arc([-L + 0.5, -0.5], 0.5, 90, 180, 4), [[-L, -1], [-1, -L]], c_arc([-0.5, -L + 0.5], 0.5, 270, 360, 4));
 module yz(x0, x1) translate([x0, 0, 0]) rotate([90, 0, 90]) linear_extrude(x1 - x0) children();
-module block40() difference() {
-  union() {
-    yz(-14, 14) polygon(L(false));
-    for (m = [0, 1]) mirror([m, 0, 0]) {
-      yz(14, 17) polygon(L(true));
-      yz(17, 20) polygon(side);
-      // (the boss at x 13 along the diagonal: 10.8 wide, round towards the middle, from the inner chamfer to the face)
-      multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, 0], [0, 1 / s2, -1 / s2, 0], [0, 0, 0, 1]]) intersection() {
-        translate([0, 0, 9.899]) linear_extrude(28.991 - 9.899) hull() { translate([13, 0]) circle(r = 5.4); translate([13, -5.4]) square([4.01, 10.8]); }
-        translate([0, -5.4, 0]) cube([17, 10.8, 30]);
+DIAG = [[1, 0, 0, 0], [0, -1 / s2, -1 / s2, 0], [0, 1 / s2, -1 / s2, 0], [0, 0, 0, 1]];
+module block(b) {
+  L = b[0]; t = b[1]; co = b[2]; xm = b[3]; xc = b[5]; W = b[6]; rf = b[7]; xb = b[9]; rb = b[10];
+  hyp = (L + 1) / s2;
+  difference() {
+    union() {
+      yz(-xm, xm) polygon(L_sec(b, false));
+      for (m = [0, 1]) mirror([m, 0, 0]) {
+        if (xc > xm) yz(xm, xc) polygon(L_sec(b, true));
+        yz(xc, W) polygon(side_sec(b));
+        // (the bosses along the diagonal, round towards the middle, from the legs to the diagonal face)
+        intersection() {
+          multmatrix(DIAG) for (n0 = b[8]) translate([0, n0, (co + t) / s2]) linear_extrude(hyp - (co + t) / s2) hull() { translate([xb, 0]) circle(r = rb); translate([xb, -rb]) square([xc - xb + 0.01, 2 * rb]); }
+          translate([0, -L, -L]) cube([xc, L, L]);
+        }
       }
+      // (pads round the bores, 1 thicker)
+      if (b[15] > 0) for (p = b[13]) {
+        translate([0, 0, -p]) rotate([90, 0, 0]) cylinder(r = b[15], h = t + 1);
+        translate([0, -p, 0]) rotate([180, 0, 0]) cylinder(r = b[15], h = t + 1);
+      }
+      if (b[16]) yz(-4, 4) { translate([-7, -7]) square([10, 1.5]); translate([-7, -7]) square([1.5, 10]); translate([0, -34.5]) square([3, 1.5]); translate([-34.5, 0]) square([1.5, 3]); }
     }
-    // (the keys, 8 wide: into the slots, 3 proud)
-    yz(-4, 4) { translate([-7, -7]) square([10, 1.5]); translate([-7, -7]) square([1.5, 10]); translate([0, -34.5]) square([3, 1.5]); translate([-34.5, 0]) square([1.5, 3]); }
-  }
-  // (the bores d 8.5 through the legs, the holes d 6.8 for the cap's pegs, 15.5 deep from the face)
-  translate([0, 0, -20]) rotate([90, 0, 0]) cylinder(r = 4.25, h = 20, center = true);
-  translate([0, -20, 0]) cylinder(r = 4.25, h = 20, center = true);
-  for (x = [-13, 13]) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, 0], [0, 1 / s2, -1 / s2, 0], [0, 0, 0, 1]]) translate([x, 0, 13.491]) cylinder(r = 3.4, h = 20);
-  // (its outer edges along the legs rounded r 3.5)
-  for (m = [0, 1]) mirror([m, 0, 0]) {
-    translate([16.5, -3.5, -45]) difference() { translate([0, 0, 0]) cube([10, 10, 50]); cylinder(r = 3.5, h = 50); translate([-10, -10, 0]) cube([10, 20, 50]); translate([-10, -10, 0]) cube([20, 10, 50]); }
-    translate([16.5, 5, -3.5]) rotate([90, 0, 0]) difference() { cube([10, 10, 50]); cylinder(r = 3.5, h = 50); translate([-10, -10, 0]) cube([10, 20, 50]); translate([-10, -10, 0]) cube([20, 10, 50]); }
+    for (p = b[13]) {
+      translate([0, 0, -p]) rotate([90, 0, 0]) cylinder(r = b[14], h = 3 * t + 10, center = true);
+      translate([0, -p, 0]) cylinder(r = b[14], h = 3 * t + 10, center = true);
+    }
+    for (x = [-xb, xb], n0 = b[8]) multmatrix(DIAG) translate([x, n0, hyp - b[12]]) cylinder(r = b[11], h = b[12] + 10);
+    for (m = [0, 1]) mirror([m, 0, 0]) {
+      translate([W - rf, -rf, -L - 5]) difference() { cube([10, 10, L + 10]); cylinder(r = rf, h = L + 10); translate([-10, -10, 0]) cube([10, 20, L + 10]); translate([-10, -10, 0]) cube([20, 10, L + 10]); }
+      translate([W - rf, 5, -rf]) rotate([90, 0, 0]) difference() { cube([10, 10, L + 10]); cylinder(r = rf, h = L + 10); translate([-10, -10, 0]) cube([10, 20, L + 10]); translate([-10, -10, 0]) cube([20, 10, L + 10]); }
+    }
   }
 }
 module cap40() {
@@ -83,9 +99,9 @@ module cap40() {
   for (x = [-13, 13]) translate([x, 0, -5.5]) cylinder(r = 3.4, h = 5.5, $fn = 32);
 }
 // (a corner in a frame: at its point, its first leg along y, its second along z; across along x)
-module corner(cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]) {
-  color(Color / 255) block40($fn = 48);
-  if (cap) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) cap40();
+module corner(size, cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]) {
+  color(Color / 255) block(size == 20 ? B20 : size == 80 ? B80 : B40, $fn = 48);
+  if (cap && size == 40) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) cap40();
 }
 // (a profile along x from 0, its section's middle on it: its section, its caps)
 module profile(i, l, cs, ce) {
@@ -106,7 +122,7 @@ for (i = [0 : 1 : len(CornerX) - 1]) {
   u = [CornerUX[i], CornerUY[i], CornerUZ[i]] / norm([CornerUX[i], CornerUY[i], CornerUZ[i]]);
   v = [CornerVX[i], CornerVY[i], CornerVZ[i]] / norm([CornerVX[i], CornerVY[i], CornerVZ[i]]);
   x = cross(u, v);
-  multmatrix([[x[0], u[0], v[0], CornerX[i]], [x[1], u[1], v[1], CornerY[i]], [x[2], u[2], v[2], CornerZ[i]], [0, 0, 0, 1]]) corner(i < len(CornerCaps) && CornerCaps[i] == 1);
+  multmatrix([[x[0], u[0], v[0], CornerX[i]], [x[1], u[1], v[1], CornerY[i]], [x[2], u[2], v[2], CornerZ[i]], [0, 0, 0, 1]]) corner(i < len(CornerSizes) ? CornerSizes[i] : 40, i < len(CornerCaps) && CornerCaps[i] == 1);
 }
 for (i = [0 : 1 : len(StartX) - 1]) {
   c = i < len(Caps) ? Caps[i] : 0;
