@@ -6505,7 +6505,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Tank
 
-`Fabelica.Handling.Tank`: Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. Drawn as it is, Opacity seen through; no workpiece meets it.
+`Fabelica.Handling.Tank`: Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. With FittingKinds its fittings (bulkhead connectors, plugs, a screw-in connector), its holder's nuts and its lid's cable ties, each at (FittingX[i], ..) in frame_a, its axis along the cross product of (FittingUX[i], ..) and (FittingVX[i], ..). Drawn as it is, Opacity seen through; no workpiece meets it.
 
 See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
@@ -6529,6 +6529,16 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 | `Opacity` | Real | `0.5` |  | Seen through so: 1 opaque, 0 not seen |
 | `HolderColor` | Modelica.Mechanics.MultiBody.Types.Color | `{191, 191, 191}` |  | Its holder's colour |
 | `WaterColor` | Modelica.Mechanics.MultiBody.Types.Color | `{0, 0, 255}` |  | The water's colour |
+| `FittingKinds[:]` | Integer | `zeros(0)` |  | Its fittings (their looks): 1 bulkhead connector, 2 push-in plug, 3 blanking plug, 4 screw-in connector, 5 hex nut 8 across its flats, 4 thick, 6 cable tie's head; each from the end of its axis, along its z (a nut from its face, a tie's head round its middle) |
+| `FittingX[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, x in frame_a |
+| `FittingY[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, y |
+| `FittingZ[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, z |
+| `FittingUX[size(FittingKinds,1)]` | Real | `ones(size(FittingKinds, 1))` |  | Its x, x |
+| `FittingUY[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its x, y |
+| `FittingUZ[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its x, z |
+| `FittingVX[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its y, x |
+| `FittingVY[size(FittingKinds,1)]` | Real | `ones(size(FittingKinds, 1))` |  | Its y, y |
+| `FittingVZ[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its y, z |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

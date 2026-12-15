@@ -5681,7 +5681,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its start, its base's underside, its middle; x along it, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 14}, {70, -14}}", fill="{191, 191, 191}"), rect("{{-62, 8}, {62, -8}}", fill="{255, 255, 255}"), *[rect("{{%d, 14}, {%d, 8}}" % (x, x + 6), fill="{255, 255, 255}") for x in range(-60, 60, 14)]), "WiringDuct")),
-    block("Tank", "Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. Drawn as it is, Opacity seen through; no workpiece meets it",
+    block("Tank", "Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. With FittingKinds its fittings (bulkhead connectors, plugs, a screw-in connector), its holder's nuts and its lid's cable ties, each at (FittingX[i], ..) in frame_a, its axis along the cross product of (FittingUX[i], ..) and (FittingVX[i], ..). Drawn as it is, Opacity seen through; no workpiece meets it",
           par("Real", "Width", "240", "mm", "Its flange along x")
           + par("Real", "Depth", "240", "mm", "Its flange along y")
           + par("Real", "Height", "393", "mm", "From its flange's top down to its outlet stub's end")
@@ -5692,6 +5692,11 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + par("Real", "Opacity", "0.5", "", "Seen through so: 1 opaque, 0 not seen")
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color HolderColor = {191, 191, 191} "Its holder\'s colour";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color WaterColor = {0, 0, 255} "The water\'s colour";\n'
+          + '      parameter Integer FittingKinds[:] = zeros(0) "Its fittings (their looks): 1 bulkhead connector, 2 push-in plug, 3 blanking plug, 4 screw-in connector, 5 hex nut 8 across its flats, 4 thick, 6 cable tie\'s head; each from the end of its axis, along its z (a nut from its face, a tie\'s head round its middle)";\n'
+          + "".join('      parameter Real %s[size(FittingKinds, 1)]%s = %s "%s";\n' % (nm, '(each unit = "mm")' if nm in ("FittingX", "FittingY", "FittingZ") else "", d, desc) for nm, d, desc in [
+              ("FittingX", "zeros(size(FittingKinds, 1))", "Where each is, x in frame_a"), ("FittingY", "zeros(size(FittingKinds, 1))", "Where each is, y"), ("FittingZ", "zeros(size(FittingKinds, 1))", "Where each is, z"),
+              ("FittingUX", "ones(size(FittingKinds, 1))", "Its x, x"), ("FittingUY", "zeros(size(FittingKinds, 1))", "Its x, y"), ("FittingUZ", "zeros(size(FittingKinds, 1))", "Its x, z"),
+              ("FittingVX", "zeros(size(FittingKinds, 1))", "Its y, x"), ("FittingVY", "ones(size(FittingKinds, 1))", "Its y, y"), ("FittingVZ", "zeros(size(FittingKinds, 1))", "Its y, z")])
           + frame("frame_a", -60, "The middle of its flange's top; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-40, 50), (40, 50), (34, -40), (-34, -40)], fill="{255, 255, 255}"), poly([(-37, 10), (37, 10), (34, -40), (-34, -40)], fill="{37, 99, 235}"), rect("{{-50, 54}, {50, 48}}", fill="{191, 191, 191}")), "Tank")),

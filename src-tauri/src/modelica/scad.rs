@@ -1056,7 +1056,10 @@ impl<'a> Eval<'a> {
                     Some(Geom::D2(..)) if !positive(angle.abs()) => None,
                     Some(Geom::D2(region, outline)) => {
                         let r = region.iter().flatten().flatten().map(|p| p[0].abs()).fold(0.0, f64::max);
-                        if region.iter().flatten().flatten().any(|p| p[0] < -1e-9) && region.iter().flatten().flatten().any(|p| p[0] > 1e-9) {
+                        // (a point on the axis comes back from the 2D booleans' snapping some 1e-8 of the shape's
+                        // size off it, to either side: that is on it)
+                        let tol = 1e-6 * r.max(1.0);
+                        if region.iter().flatten().flatten().any(|p| p[0] < -tol) && region.iter().flatten().flatten().any(|p| p[0] > tol) {
                             return Err(err("rotate_extrude: a shape on both sides of the y axis".into()));
                         }
                         let n = ((fr(r) as f64 * angle.abs() / 360.0).ceil() as usize).max(if angle.abs() >= 360.0 { 3 } else { 1 });
@@ -1670,6 +1673,17 @@ mod tests {
     fn echoes(text: &str) -> Vec<String> {
         let dir = std::env::temp_dir();
         eval(&dir, text).unwrap().1.into_iter().map(|e| e.split_once("ECHO: ").map(|x| x.1.to_string()).unwrap_or(e)).collect()
+    }
+
+    #[test]
+    fn a_section_with_a_corner_on_the_axis_turns() {
+        // (Tank's fittings: a section from the axis's foot, the 2D booleans' snapping put that corner some
+        // 1e-8 off the axis, outside, and it was taken for a shape on both sides of it)
+        let dir = std::env::temp_dir();
+        for t in ["rotate_extrude($fn = 48) polygon([[0, 15], [8.4, 15], [8.4, 0], [0, 0]]);", "rotate_extrude($fn = 48) polygon([[0, 43.5], [8.48, 43.5], [10, 42], [0, 42]]);"] {
+            assert!(eval(&dir, t).is_ok(), "{t}: {:?}", eval(&dir, t).err());
+        }
+        assert!(eval(&dir, "rotate_extrude() translate([-2, 0]) square([4, 1]);").is_err());
     }
 
     #[test]
