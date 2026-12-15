@@ -8,7 +8,7 @@
 // (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both. Its corner
 // blocks (a frame's inner corners): block i, CornerSizes[i] 20, 40 or 80, at (CornerX[i], CornerY[i], CornerZ[i]), where
 // the two profiles' faces meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, a
-// 40's cap in CapColor where CornerCaps[i] is 1. Its fasteners: fastener i of FastenerKinds[i] (1 to 15, see fastener())
+// cap in CapColor where CornerCaps[i] is 1. Its fasteners: fastener i of FastenerKinds[i] (1 to 15, see fastener())
 // at (FastenerX[i], ..), its x along (FastenerUX[i], ..), its y along (FastenerVX[i], ..), its axis their cross product,
 // in (FastenerR[i], FastenerG[i], FastenerB[i]).
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
@@ -45,7 +45,7 @@ module cap(S) {
   }
 }
 // The corner blocks 20, 40, 80 (an angle of die-cast metal in a frame's inner corner) in their own frame: x across,
-// their legs against the profiles' faces y = 0 and z = 0, reaching to y, z -L; the 40's cap on its diagonal face.
+// their legs against the profiles' faces y = 0 and z = 0, reaching to y, z -L; their caps on their diagonal faces.
 // Measured from the B1 thesis's: within 0.010 (20), 0.012 (40), 0.023 mm (80).
 s2 = sqrt(2);
 function c_arc(c, r, a0, a1, n = 8) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
@@ -97,14 +97,24 @@ module block(b) {
     }
   }
 }
-module cap40() {
-  hull() for (x = [-18, 18], y = [-25.84, 25.84]) translate([x, y, 0]) { cylinder(r = 2, h = 2, $fn = 24); translate([0, 0, 2]) sphere(r = 2, $fn = 24); }
-  for (x = [-13, 13]) translate([x, 0, -5.5]) cylinder(r = 3.4, h = 5.5, $fn = 32);
+// (the 40's cap and the 80's: 40 wide, 4 thick, r 2 all round, pegs d 6.8 into the block's bosses)
+module bcap(hy, py) {
+  hull() for (x = [-18, 18], y = [-hy, hy]) translate([x, y, 0]) { cylinder(r = 2, h = 2, $fn = 24); translate([0, 0, 2]) sphere(r = 2, $fn = 24); }
+  for (x = [-13, 13], y = py) translate([x, y, -5.5]) cylinder(r = 3.4, h = 5.5, $fn = 32);
+}
+module cap20() {
+  intersection() {
+    hull() for (x = [-8.5, 8.5], y = [-11.94, 11.94]) translate([x, y, 0]) { cylinder(r = 1.5, h = 1, $fn = 24); translate([0, 0, 1]) sphere(r = 1.5, $fn = 24); }
+    translate([-15, -20, 0]) cube([30, 40, 3]);
+  }
+  for (x = [-6.85, 6.85]) translate([x, 0, -5.55]) cylinder(r = 1.55, h = 5.55, $fn = 24);
 }
 // (a corner in a frame: at its point, its first leg along y, its second along z; across along x)
 module corner(size, cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]) {
   color(Color / 255) block(size == 20 ? B20 : size == 80 ? B80 : B40, $fn = 48);
-  if (cap && size == 40) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) cap40();
+  if (cap && size == 20) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -10.501], [0, 1 / s2, -1 / s2, -10.499], [0, 0, 0, 1]]) cap20();
+  if (cap && size == 40) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) bcap(25.84, [0]);
+  if (cap && size == 80) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -40.116], [0, 1 / s2, -1 / s2, -40.884], [0, 0, 0, 1]]) bcap(53.86, [-36.095, 36.095]);
 }
 // The fasteners of a frame, each its axis along z, its seat at z = 0 (the B1 thesis's as measured, within 0.02 mm)
 function f_arc(c, r, a0, a1, n) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
