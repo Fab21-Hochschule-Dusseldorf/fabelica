@@ -5604,9 +5604,9 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Width` | Real | `100` | mm | Belt width |
 | `Height` | Real | `300` | mm | The belt's top above frame_a |
 | `Speed` | Real | `100` | mm/s | Belt speed |
-| `RollerRadius` | Real | `20` | mm | Its rollers' radius, at its start and its end (its look) |
-| `BeltThickness` | Real | `1` | mm | Its belt's thickness round them (its look) |
-| `BeltClearance` | Real | `0` | mm | Between its rollers and its belt (its look; less than 0: the belt drawn into them) |
+| `RollerRadius` | Real | `20` | mm | Its rollers' radius, at its start and its end (its look; with BeltClearance and BeltThickness its ends' radius to the workpieces: a workpiece comes onto the belt up a curve, goes off it down one) |
+| `BeltThickness` | Real | `1` | mm | Its belt's thickness round them (its look, and its ends' radius) |
+| `BeltClearance` | Real | `0` | mm | Between its rollers and its belt (its look, and its ends' radius; less than 0: the belt drawn into them) |
 | `RollerDrop` | Real | `0` | mm | A second roller at each end, so far below the first, the belt's lower run round it (its look; 0: one roller at each end) |
 | `RollerSetback` | Real | `0` | mm | That second roller so far in from the first, along x (its look) |
 | `Frame` | Integer | `1` |  | Its frame (its look): 1 two side profiles on legs beside the belt, its motor at the start; 2 a slot profile 40 x 40 under the belt's upper run, its top 9.8 mm under the upper rollers' axes, at each end two side plates 3 mm thick, a block between them, a countersunk screw and two socket head screws M4 through each plate, drawn for rollers d 20, 21 mm apart, the lower 3 mm in |

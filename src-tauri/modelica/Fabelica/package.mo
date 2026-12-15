@@ -7226,9 +7226,9 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Width(unit = "mm") = 100 "Belt width";
       parameter Real Height(unit = "mm") = 300 "The belt's top above frame_a";
       parameter Real Speed(unit = "mm/s") = 100 "Belt speed";
-      parameter Real RollerRadius(unit = "mm") = 20 "Its rollers' radius, at its start and its end (its look)";
-      parameter Real BeltThickness(unit = "mm") = 1 "Its belt's thickness round them (its look)";
-      parameter Real BeltClearance(unit = "mm") = 0 "Between its rollers and its belt (its look; less than 0: the belt drawn into them)";
+      parameter Real RollerRadius(unit = "mm") = 20 "Its rollers' radius, at its start and its end (its look; with BeltClearance and BeltThickness its ends' radius to the workpieces: a workpiece comes onto the belt up a curve, goes off it down one)";
+      parameter Real BeltThickness(unit = "mm") = 1 "Its belt's thickness round them (its look, and its ends' radius)";
+      parameter Real BeltClearance(unit = "mm") = 0 "Between its rollers and its belt (its look, and its ends' radius; less than 0: the belt drawn into them)";
       parameter Real RollerDrop(unit = "mm") = 0 "A second roller at each end, so far below the first, the belt's lower run round it (its look; 0: one roller at each end)";
       parameter Real RollerSetback(unit = "mm") = 0 "That second roller so far in from the first, along x (its look)";
       parameter Integer Frame = 1 "Its frame (its look): 1 two side profiles on legs beside the belt, its motor at the start; 2 a slot profile 40 x 40 under the belt's upper run, its top 9.8 mm under the upper rollers' axes, at each end two side plates 3 mm thick, a block between them, a countersunk screw and two socket head screws M4 through each plate, drawn for rollers d 20, 21 mm apart, the lower 3 mm in";

@@ -463,7 +463,8 @@ impl PhysicsHooks for Belts {
 
 struct Belt {
     inst: String,
-    collider: ColliderHandle,
+    /// its upper run, a slab, and its ends round its rollers
+    colliders: Vec<ColliderHandle>,
     /// along its frame's x, in the world
     along: Vector,
     /// m/s while it runs
@@ -836,8 +837,19 @@ impl FlowSide {
                     // (its belt: Length along x from frame_a, Width across, its top Height above it)
                     let (l, w, h) = (mm(&inst, "Length", 1000.0) as f32 / 1000.0, mm(&inst, "Width", 100.0) as f32 / 1000.0, mm(&inst, "Height", 300.0) as f32 / 1000.0);
                     let t = 0.01;
-                    let collider = side.world.insert_collider(ColliderBuilder::cuboid(l / 2.0, w / 2.0, t / 2.0).translation(f.point(l / 2.0, 0.0, h - t / 2.0)).rotation(f.rotation()).friction(0.8).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS).build(), None);
-                    side.belts.push(Belt { inst, collider, along: f.x, speed: mm(&p.inst, "Speed", 100.0) / 1000.0 });
+                    let slab = ColliderBuilder::cuboid(l / 2.0, w / 2.0, t / 2.0).translation(f.point(l / 2.0, 0.0, h - t / 2.0)).rotation(f.rotation());
+                    let mut colliders = vec![side.world.insert_collider(slab.friction(0.8).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS).build(), None)];
+                    // (its ends round, as the belt runs round its rollers: a cylinder across it at each, the belt's
+                    // outer radius there, its top the belt's; a workpiece comes onto it up a curve, not against
+                    // a step, and goes off it down one)
+                    let r = (mm(&inst, "RollerRadius", 20.0) + mm(&inst, "BeltClearance", 0.0) + mm(&inst, "BeltThickness", 1.0)) as f32 / 1000.0;
+                    if r > 0.0 {
+                        for x in [0.0, l] {
+                            let end = ColliderBuilder::cylinder(w / 2.0, r).translation(f.point(x, 0.0, h - r)).rotation(f.rotation());
+                            colliders.push(side.world.insert_collider(end.friction(0.8).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS).build(), None));
+                        }
+                    }
+                    side.belts.push(Belt { inst, colliders, along: f.x, speed: mm(&p.inst, "Speed", 100.0) / 1000.0 });
                 }
                 FlowKind::Source => {
                     // (its class's size and mass, or a cube's of its own Size and Mass)
@@ -1073,11 +1085,13 @@ impl FlowSide {
         // (a housing, a portal, a post that reaches into a belt: said; the workpieces meet it there)
         for (inst, what, c) in &side.obstacles {
             for b in &side.belts {
-                let (Some(x), Some(y)) = (side.world.colliders.get(*c), side.world.colliders.get(b.collider)) else { continue };
-                if rapier3d::parry::query::intersection_test(x.position(), x.shape(), y.position(), y.shape()).is_ok_and(|r| r.intersecting) {
-                    let note = format!("material flow: {inst}'s {what} reaches into {}: move it out of the belt (its frame, in the 3D view)", b.inst);
-                    if !side.notes.contains(&note) {
-                        side.notes.push(note);
+                for bc in &b.colliders {
+                    let (Some(x), Some(y)) = (side.world.colliders.get(*c), side.world.colliders.get(*bc)) else { continue };
+                    if rapier3d::parry::query::intersection_test(x.position(), x.shape(), y.position(), y.shape()).is_ok_and(|r| r.intersecting) {
+                        let note = format!("material flow: {inst}'s {what} reaches into {}: move it out of the belt (its frame, in the 3D view)", b.inst);
+                        if !side.notes.contains(&note) {
+                            side.notes.push(note);
+                        }
                     }
                 }
             }
@@ -1469,7 +1483,9 @@ impl Side for FlowSide {
         let on = |n: String| look(&n).is_some_and(|v| v > 0.5);
         for b in &self.belts {
             let v = if on(format!("{}.Run", b.inst)) { b.speed } else { 0.0 };
-            self.hooks.speed.insert(b.collider, b.along * v as f32);
+            for c in &b.colliders {
+                self.hooks.speed.insert(*c, b.along * v as f32);
+            }
         }
         for src in self.sources.iter_mut() {
             let now = on(format!("{}.Release", src.inst));
@@ -1800,7 +1816,7 @@ impl Side for FlowSide {
         }
         for (c, depth) in deepest {
             let body = self.world.colliders.get(c).and_then(|c| c.parent());
-            let name = self.belts.iter().find(|b| b.collider == c).map(|b| b.inst.clone())
+            let name = self.belts.iter().find(|b| b.colliders.contains(&c)).map(|b| b.inst.clone())
                 .or_else(|| self.obstacles.iter().find(|o| o.2 == c).map(|o| format!("{} ({})", o.0, o.1)))
                 .or_else(|| body.and_then(|h| self.movers.iter().find(|m| m.body == h)).map(|m| m.inst.clone()))
                 .or_else(|| body.and_then(|h| self.world.bodies.get(h)).filter(|b| b.user_data != 0).map(|_| "a workpiece held".into()))
