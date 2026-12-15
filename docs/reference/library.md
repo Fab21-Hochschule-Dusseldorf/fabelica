@@ -6557,7 +6557,7 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 
 ### Fittings
 
-`Fabelica.Handling.Fittings`: Fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], ..), its y along (VX[i], ..), its z their cross product, each in its own frame: 1 a ball valve for tubes d 15, its run along z, its middle at the origin, its lever towards -y; 2 a push-in T for tubes d 15, its run along z, its middle at the origin, its branch along +x, a union nut on each port; 3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin; 4 a one-way flow control valve, banjo, M5 for a tube d 6, its screw along y (its thread at -y), its body along +z; 5 a smaller one, M5 for a tube d 4, its body along +z from (0, 13.5, 0); 6 a push-in elbow G1/8 for a tube d 8, its thread along -y, its port along +z; 7 a one-way flow control valve G1/4, its body along y, its port along +z from (0, 13.2, 0); 8 a tube d 15/11, Lengths[i] long along z from the origin. A part for all a machine's: fewer of the run's variables. No workpiece meets them.
+`Fabelica.Handling.Fittings`: Fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], ..), its y along (VX[i], ..), its z their cross product, each in its own frame: 1 a ball valve for tubes d 15, its run along z, its middle at the origin, its lever towards -y; 2 a push-in T for tubes d 15, its run along z, its middle at the origin, its branch along +x, a union nut on each port; 3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin; 4 a one-way flow control valve, banjo, M5 for a tube d 6, its screw along y (its thread at -y), its body along +z; 5 a smaller one, M5 for a tube d 4, its body along +z from (0, 13.5, 0); 6 a push-in elbow G1/8 for a tube d 8, its thread along -y, its port along +z; 7 a one-way flow control valve G1/4, its body along y, its port along +z from (0, 13.2, 0); 8 a tube d 15/11, Lengths[i] long along z from the origin; 9 a 2/2 solenoid valve for fluids, z up its axis from its body's bottom, its ports G1/4 along +-y, its plug towards +x; 10 a port's seal G1/4 and 11 a seal ring, from a port's face out along z; 12 a blanking cap, hex 24 across its flats, 7 thick; 13 a hose d 5.8, Lengths[i] long along z; 14 an inline connector for a tube d 15 along z from its bottom; 15 a push-in elbow for tubes d 15, its nut along -y from its corner, the other port down along -z; 16 a service unit (filter and regulator, its gauge) on its bracket, the bracket's plate at y 0 behind it, its bottom at z 0. A part for all a machine's: fewer of the run's variables. No workpiece meets them.
 
 See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
@@ -6571,7 +6571,7 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 
 | Parameter | Type | Default | Unit | Description |
 |---|---|---|---|---|
-| `Kinds[:]` | Integer | `zeros(0)` |  | Each fitting's kind: 1 ball valve, 2 push-in T, 3 elbow, 4 flow control valve M5, 5 a smaller one, 6 push-in elbow G1/8, 7 flow control valve G1/4, 8 tube Lengths[i] long |
+| `Kinds[:]` | Integer | `zeros(0)` |  | Each fitting's kind: 1 ball valve, 2 push-in T, 3 elbow, 4 flow control valve M5, 5 a smaller one, 6 push-in elbow G1/8, 7 flow control valve G1/4, 8 tube Lengths[i] long, 9 solenoid valve, 10 port seal, 11 seal ring, 12 blanking cap, 13 hose Lengths[i] long, 14 inline connector, 15 push-in elbow d 15, 16 service unit |
 | `X[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, x in frame_a |
 | `Y[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, y |
 | `Z[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, z |
@@ -6581,7 +6581,7 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 | `VX[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its y, x |
 | `VY[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Its y, y |
 | `VZ[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its y, z |
-| `Lengths[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | A tube's length (kind 8) |
+| `Lengths[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | A tube's or a hose's length (kinds 8, 13) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics
