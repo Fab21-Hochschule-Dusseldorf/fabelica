@@ -5712,6 +5712,16 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "The middle of its flange's top; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-40, 50), (40, 50), (34, -40), (-34, -40)], fill="{255, 255, 255}"), poly([(-37, 10), (37, 10), (34, -40), (-34, -40)], fill="{37, 99, 235}"), rect("{{-50, 54}, {50, 48}}", fill="{191, 191, 191}")), "Tank")),
+    block("Fittings", "Fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], ..), its y along (VX[i], ..), its z their cross product, each in its own frame: 1 a ball valve for tubes d 15, its run along z, its middle at the origin, its lever towards -y; 2 a push-in T for tubes d 15, its run along z, its middle at the origin, its branch along +x, a union nut on each port; 3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin; 4 a one-way flow control valve, banjo, M5 for a tube d 6, its screw along y (its thread at -y), its body along +z; 5 a smaller one, M5 for a tube d 4, its body along +z from (0, 13.5, 0); 6 a push-in elbow G1/8 for a tube d 8, its thread along -y, its port along +z; 7 a one-way flow control valve G1/4, its body along y, its port along +z from (0, 13.2, 0); 8 a tube d 15/11, Lengths[i] long along z from the origin. A part for all a machine's: fewer of the run's variables. No workpiece meets them",
+          '      parameter Integer Kinds[:] = zeros(0) "Each fitting\'s kind: 1 ball valve, 2 push-in T, 3 elbow, 4 flow control valve M5, 5 a smaller one, 6 push-in elbow G1/8, 7 flow control valve G1/4, 8 tube Lengths[i] long";\n'
+          + "".join('      parameter Real %s[size(Kinds, 1)]%s = %s "%s";\n' % (nm, '(each unit = "mm")' if nm in ("X", "Y", "Z", "Lengths") else "", d, desc) for nm, d, desc in [
+              ("X", "zeros(size(Kinds, 1))", "Where each is, x in frame_a"), ("Y", "zeros(size(Kinds, 1))", "Where each is, y"), ("Z", "zeros(size(Kinds, 1))", "Where each is, z"),
+              ("UX", "ones(size(Kinds, 1))", "Its x, x"), ("UY", "zeros(size(Kinds, 1))", "Its x, y"), ("UZ", "zeros(size(Kinds, 1))", "Its x, z"),
+              ("VX", "zeros(size(Kinds, 1))", "Its y, x"), ("VY", "ones(size(Kinds, 1))", "Its y, y"), ("VZ", "zeros(size(Kinds, 1))", "Its y, z"),
+              ("Lengths", "zeros(size(Kinds, 1))", "A tube's length (kind 8)")])
+          + frame("frame_a", -60, "Where the fittings' places are counted from"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(rect("{{-50, 8}, {50, -8}}", fill="{191, 191, 191}"), rect("{{-14, 22}, {14, -22}}", fill="{255, 255, 255}"), ell("{{-10, 40}, {10, 20}}", fill="{255, 255, 255}")), "Fittings")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):

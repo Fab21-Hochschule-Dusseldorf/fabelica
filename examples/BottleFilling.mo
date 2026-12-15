@@ -8,6 +8,7 @@ model BottleFilling "Bottles filled on a belt: a filler holds each while the mod
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toFiller(r = {0.7, 0, 0.3}, animation = false) "At 0.7 m, on the belt's top" annotation(Placement(transformation(origin = {-40, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.Tank tank(Level = 150) "The filler's supply tank above it, hung in its holder, water 150 mm deep in it" annotation(Placement(transformation(origin = {80, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toTank(r = {0.7, 0.115, 1.0}, animation = false) "Above the filler's column, its flange 1 m up" annotation(Placement(transformation(origin = {80, -60}, extent = {{-10, -10}, {10, 10}})));
+  Fabelica.Handling.Fittings outlet(Kinds = {1, 8}, X = {0, 0}, Y = {0, 0}, Z = {-450, -498.3}, UX = {1, 1}, VY = {1, -1}, Lengths = {0, 150}) "Under the tank's outlet a ball valve, its tube down to the filler" annotation(Placement(transformation(origin = {120, -20}, extent = {{-12, -12}, {12, 12}})));
   Fabelica.Handling.LightBarrier check(Width = 200) "Tells what each bottle holds" annotation(Placement(transformation(origin = {0, -20}, extent = {{-12, -12}, {12, 12}})));
   Modelica.Mechanics.MultiBody.Parts.FixedTranslation toCheck(r = {1.4, 0, 0.33}, animation = false) "Across the belt at 1.4 m, 30 mm above it" annotation(Placement(transformation(origin = {0, -60}, extent = {{-10, -10}, {10, 10}})));
   Fabelica.Handling.WorkpieceSink bin(Length = 300, Width = 300, Height = 200) "The bottles behind the belt's end" annotation(Placement(transformation(origin = {40, -20}, extent = {{-12, -12}, {12, 12}})));
@@ -26,6 +27,7 @@ equation
   connect(world.frame_b, toFiller.frame_a);
   connect(world.frame_b, toTank.frame_a);
   connect(toTank.frame_b, tank.frame_a);
+  connect(toTank.frame_b, outlet.frame_a);
   connect(toFiller.frame_b, filler.frame_a);
   connect(world.frame_b, toCheck.frame_a);
   connect(toCheck.frame_b, check.frame_a);

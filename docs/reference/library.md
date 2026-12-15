@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -6551,6 +6551,37 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 | `FittingVX[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its y, x |
 | `FittingVY[size(FittingKinds,1)]` | Real | `ones(size(FittingKinds, 1))` |  | Its y, y |
 | `FittingVZ[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` |  | Its y, z |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-fittings"></a>
+
+### Fittings
+
+`Fabelica.Handling.Fittings`: Fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], ..), its y along (VX[i], ..), its z their cross product, each in its own frame: 1 a ball valve for tubes d 15, its run along z, its middle at the origin, its lever towards -y; 2 a push-in T for tubes d 15, its run along z, its middle at the origin, its branch along +x, a union nut on each port; 3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin; 4 a one-way flow control valve, banjo, M5 for a tube d 6, its screw along y (its thread at -y), its body along +z; 5 a smaller one, M5 for a tube d 4, its body along +z from (0, 13.5, 0); 6 a push-in elbow G1/8 for a tube d 8, its thread along -y, its port along +z; 7 a one-way flow control valve G1/4, its body along y, its port along +z from (0, 13.2, 0); 8 a tube d 15/11, Lengths[i] long along z from the origin. A part for all a machine's: fewer of the run's variables. No workpiece meets them.
+
+See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | Where the fittings' places are counted from |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Kinds[:]` | Integer | `zeros(0)` |  | Each fitting's kind: 1 ball valve, 2 push-in T, 3 elbow, 4 flow control valve M5, 5 a smaller one, 6 push-in elbow G1/8, 7 flow control valve G1/4, 8 tube Lengths[i] long |
+| `X[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, x in frame_a |
+| `Y[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, y |
+| `Z[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | Where each is, z |
+| `UX[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Its x, x |
+| `UY[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its x, y |
+| `UZ[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its x, z |
+| `VX[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its y, x |
+| `VY[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Its y, y |
+| `VZ[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` |  | Its y, z |
+| `Lengths[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | A tube's length (kind 8) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

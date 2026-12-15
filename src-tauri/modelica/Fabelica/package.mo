@@ -7927,6 +7927,26 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-40, 50}, {40, 50}, {34, -40}, {-34, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-37, 10}, {37, 10}, {34, -40}, {-34, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 54}, {50, 48}}, lineColor = {63, 63, 70}, fillColor = {191, 191, 191}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Tank.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Tank;
+
+    model Fittings "Fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], ..), its y along (VX[i], ..), its z their cross product, each in its own frame: 1 a ball valve for tubes d 15, its run along z, its middle at the origin, its lever towards -y; 2 a push-in T for tubes d 15, its run along z, its middle at the origin, its branch along +x, a union nut on each port; 3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin; 4 a one-way flow control valve, banjo, M5 for a tube d 6, its screw along y (its thread at -y), its body along +z; 5 a smaller one, M5 for a tube d 4, its body along +z from (0, 13.5, 0); 6 a push-in elbow G1/8 for a tube d 8, its thread along -y, its port along +z; 7 a one-way flow control valve G1/4, its body along y, its port along +z from (0, 13.2, 0); 8 a tube d 15/11, Lengths[i] long along z from the origin. A part for all a machine's: fewer of the run's variables. No workpiece meets them"
+      parameter Integer Kinds[:] = zeros(0) "Each fitting's kind: 1 ball valve, 2 push-in T, 3 elbow, 4 flow control valve M5, 5 a smaller one, 6 push-in elbow G1/8, 7 flow control valve G1/4, 8 tube Lengths[i] long";
+      parameter Real X[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "Where each is, x in frame_a";
+      parameter Real Y[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "Where each is, y";
+      parameter Real Z[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "Where each is, z";
+      parameter Real UX[size(Kinds, 1)] = ones(size(Kinds, 1)) "Its x, x";
+      parameter Real UY[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its x, y";
+      parameter Real UZ[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its x, z";
+      parameter Real VX[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its y, x";
+      parameter Real VY[size(Kinds, 1)] = ones(size(Kinds, 1)) "Its y, y";
+      parameter Real VZ[size(Kinds, 1)] = zeros(size(Kinds, 1)) "Its y, z";
+      parameter Real Lengths[size(Kinds, 1)](each unit = "mm") = zeros(size(Kinds, 1)) "A tube's length (kind 8)";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Where the fittings' places are counted from" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 8}, {50, -8}}, lineColor = {63, 63, 70}, fillColor = {191, 191, 191}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-14, 22}, {14, -22}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Ellipse(extent = {{-10, 40}, {10, 20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Fittings.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Fittings;
   end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"
