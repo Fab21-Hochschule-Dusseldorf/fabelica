@@ -27,7 +27,8 @@ SECTIONS = [
 ];
 function arc_open(c, r, a0, a1) = [for (k = [0 : max(2, ceil(abs(a1 - a0) / 6)) - 1]) [c[0] + r * cos(a0 + (a1 - a0) * k / max(2, ceil(abs(a1 - a0) / 6))), c[1] + r * sin(a0 + (a1 - a0) * k / max(2, ceil(abs(a1 - a0) / 6)))]];
 function wire(w) = [for (s = w) for (p = len(s) == 2 ? [s] : arc_open([s[0], s[1]], s[2], s[3], s[4])) p];
-function sec(i) = SECTIONS[min(max(round(i), 1), len(SECTIONS)) - 1][1];
+// (a section by its number, or by ProfileSection's literal as the 3D view gives it, "S50x50")
+function sec(i) = let(n = is_num(i) ? round(i) : [for (k = [0 : len(SECTIONS) - 1]) if (str("S", SECTIONS[k][0]) == i) k + 1][0]) SECTIONS[min(max(is_num(n) ? n : 3, 1), len(SECTIONS)) - 1][1];
 module section(S) difference() {
   polygon(wire(S[0]));
   for (k = [1 : len(S) - 1]) polygon(wire(S[k]));

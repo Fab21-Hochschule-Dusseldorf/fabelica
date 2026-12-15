@@ -46,7 +46,8 @@ module duct(s, a, b) {
 }
 module lid(a, b) translate([0, 0, a]) linear_extrude(b - a) polygon(wire(LID));
 if (len(Kinds) == 0) multmatrix([[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) {
-  s = Size == 2 ? 2 : 1;
+  // (Size as the 3D view gives it, its literal's name, or its number)
+  s = Size == 2 || Size == "W40x60" ? 2 : 1;
   color(Color / 255) duct(s, 0, Length);
   if (Lid) color(LidColor / 255) translate([0, LID_AT[s - 1], 0]) lid(0, Length);
 }
