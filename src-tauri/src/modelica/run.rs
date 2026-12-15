@@ -623,7 +623,9 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // that run, and ngspice's results, alone)
         let session = session.and_then(|s| {
             // (too many values to record: said before the run before is stopped)
-            let n = s.variable_names().len() + inputs.iter().filter(|i| !s.variable_names().contains(&i.0)).count();
+            // (what it records, as below: not what reads its looks' parameters, read once; a look of many
+            // fasteners or profiles asks thousands of them)
+            let n = s.variable_names().iter().filter(|n| recorded(n)).count() + inputs.iter().filter(|i| !s.variable_names().contains(&i.0) && recorded(&i.0)).count();
             if !endless && ((stop - t0) / dt + 1.0) * n as f64 > MAX_VALUES as f64 {
                 // (what would fit, said: the Interval is what records, not what the solver steps by)
                 let fits = (stop - t0) * n as f64 / MAX_VALUES as f64;
@@ -697,7 +699,7 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         // (nor a dead time's cut for a linearization, `dead.lin__w`)
         // (nor what reads the parameters of its parts of a 3D look, `shape3d__3`: read once, below)
         // (nor the material flow's inputs, `flow__bin__count`: the parts' own outputs say them)
-        names.retain(|n| !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__"));
+        names.retain(|n| recorded(n));
         // (its parts of a 3D look and their parameters' values, as the compiled model has them at the start)
         // (all at once, as `sample` reads them: rumoca's `get` works out every value for each name)
         let at_start = s.state().map(|st| st.values).unwrap_or_default();
@@ -1858,4 +1860,11 @@ mod at_time {
         assert_eq!([super::step_in(&ev, Some(1.0), -1), super::step_in(&ev, Some(0.5), -1), super::step_in(&ev, Some(0.5), 1)], [Some(0.5), Some(0.0), Some(1.0)]);
         assert_eq!(super::step_in(&[], Some(1.0), 1), None);
     }
+}
+
+/// Whether a run records the variable: not the switches that force signals (`force__`, `forceval__`),
+/// a dead time's cut for a linearization (`lin__`), what reads its looks' parameters (`shape3d__`, read
+/// once), the material flow's inputs (`flow__`, its parts' outputs say them).
+fn recorded(n: &str) -> bool {
+    !n.split('.').any(|s| s.starts_with("force__") || s.starts_with("forceval__") || s.starts_with("lin__") || s.starts_with("shape3d__")) && !n.starts_with("flow__")
 }

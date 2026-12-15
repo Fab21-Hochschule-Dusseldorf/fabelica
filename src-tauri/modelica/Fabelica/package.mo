@@ -7809,7 +7809,7 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-70, -10}, {40, -10}, {70, 15}, {-40, 15}}, lineColor = {63, 63, 70}, fillColor = {215, 215, 220}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Plate.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Plate;
 
-    model Profile "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it"
+    model Profile "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it"
       parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";
       parameter Real Length(unit = "mm") = 500 "Along frame_a's x";
       parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section's box, its corners r 4 mm, its outer edges rounded r 2.5 mm";
@@ -7836,6 +7836,19 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real CornerVZ[size(CornerX, 1)] = ones(size(CornerX, 1)) "Their second legs' direction, z";
       parameter Integer CornerSizes[size(CornerX, 1)] = fill(40, size(CornerX, 1)) "Their sizes: 20, 40 or 80 (their legs' length, mm)";
       parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: a 40's cap on its diagonal face, in CapColor";
+      parameter Integer FastenerKinds[:] = zeros(0) "Its fasteners (their looks): 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2 mm thick, 6 hex nut 7 mm 2.5 thick, 7 hex nut M5, 8 hex nut 19 mm 5 thick, 9 thin hex nut M8 x 1, 10 socket head cap screw M5 x 10, 11 tooth lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12; each its axis along its z, its seat at its origin (a nut, a washer, a set screw from it along z, a screw's head below it)";
+      parameter Real FastenerX[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, x in frame_a";
+      parameter Real FastenerY[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, y";
+      parameter Real FastenerZ[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, z";
+      parameter Real FastenerUX[size(FastenerKinds, 1)] = ones(size(FastenerKinds, 1)) "Its x, x";
+      parameter Real FastenerUY[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its x, y";
+      parameter Real FastenerUZ[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its x, z";
+      parameter Real FastenerVX[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its y, x";
+      parameter Real FastenerVY[size(FastenerKinds, 1)] = ones(size(FastenerKinds, 1)) "Its y, y";
+      parameter Real FastenerVZ[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its y, z";
+      parameter Integer FastenerR[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its colour: red, 0 to 255";
+      parameter Integer FastenerG[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Green";
+      parameter Integer FastenerB[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Blue";
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its start, its section's middle; x along it" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
       parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
     equation

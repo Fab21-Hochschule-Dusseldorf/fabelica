@@ -3,15 +3,18 @@
 // 80 x 40, 160 x 16 (its first number across along y, its second along z; slots 5 at 20, 8 at 40 and 80, 10 at 50). An end cap 4 thick where CapStart, CapEnd,
 // outside its length: the section's outer box, its corners r 4, its outer edges rounded r 2.5. Its look alone: no
 // workpiece meets it. Colours Color, CapColor (0 to 255).
-// A frame of many (Fabelica.Handling.ProfileFrame): profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i],
+// A frame of many (StartX given): profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i],
 // EndZ[i]) in frame_a, of Sections[i], turned Turns[i] deg about its axis from where its first number lies level
 // (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both. Its corner
 // blocks (a frame's inner corners): block i, CornerSizes[i] 20, 40 or 80, at (CornerX[i], CornerY[i], CornerZ[i]), where
 // the two profiles' faces meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, a
-// 40's cap in CapColor where CornerCaps[i] is 1.
+// 40's cap in CapColor where CornerCaps[i] is 1. Its fasteners: fastener i of FastenerKinds[i] (1 to 15, see fastener())
+// at (FastenerX[i], ..), its x along (FastenerUX[i], ..), its y along (FastenerVX[i], ..), its axis their cross product,
+// in (FastenerR[i], FastenerG[i], FastenerB[i]).
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
 StartX = []; StartY = []; StartZ = []; EndX = []; EndY = []; EndZ = []; Sections = []; Turns = []; Caps = [];
 CornerX = []; CornerY = []; CornerZ = []; CornerUX = []; CornerUY = []; CornerUZ = []; CornerVX = []; CornerVY = []; CornerVZ = []; CornerSizes = []; CornerCaps = [];
+FastenerKinds = []; FastenerX = []; FastenerY = []; FastenerZ = []; FastenerUX = []; FastenerUY = []; FastenerUZ = []; FastenerVX = []; FastenerVY = []; FastenerVZ = []; FastenerR = []; FastenerG = []; FastenerB = [];
 // (each section's wires, the outer first, the others its bores and hollows: a line's start [u, v], an arc's [cu, cv,
 // r, from, to] (deg), each wire's segments in turn)
 SECTIONS = [
@@ -103,6 +106,69 @@ module corner(size, cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0]
   color(Color / 255) block(size == 20 ? B20 : size == 80 ? B80 : B40, $fn = 48);
   if (cap && size == 40) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) cap40();
 }
+// The fasteners of a frame, each its axis along z, its seat at z = 0 (the B1 thesis's as measured, within 0.02 mm)
+function f_arc(c, r, a0, a1, n) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
+SN5 = [[[-2.896, -3.323, 8, 65.4754, 36.9415], [1.5, -0.017, 2.5, 36.9341, -36.9524], [-2.896, 3.288, 8, -36.9415, -65.4725], [0.3, -3.717, 0.3, -65.3981, -180], [0, -3.717], [-0.3, -2.733, 0.3, 0, 70.5388], [-0.1, -2.167, 0.3, -109.4612, -180], [-0.4, -2.167], [-10.067, 0, 9.9, -12.4541, 12.4541], [-0.4, 2.135], [-0.1, 2.167, 0.3, 180, 109.4612], [-0.3, 2.733, 0.3, -70.5388, 0], [0, 2.733], [0.3, 3.683, 0.3, 180, 65.3981]]];
+SN8 = [[[2.9, 0, 4, 41.605, 0], [2.9, 0, 4, 0, -41.605], [-6.073, 7.968, 16, -41.605, -66.051], [0.3, -6.38, 0.3, -66.0762, -180], [0, -6.38], [-0.3, -4.4, 0.3, 0, 90], [-0.3, -4.1], [-0.4, -3.9, 0.2, -90, -180], [-0.6, -3.9], [-0.4, 3.9, 0.2, 180, 90], [-0.4, 4.1], [-0.3, 4.4, 0.3, -90, 0], [0, 4.4], [0.3, 6.38, 0.3, 180, 66.0762], [-6.073, -7.968, 16, 66.051, 41.605]]];
+SNR = [[[-4.757, -2.456], [-2.48, 3.193, 1, 167.465, 81.084], [0, 19, 15, -98.9166, -81.0834], [2.48, 3.193, 1, 98.916, 12.535], [3.456, 3.41], [3.78, -2.673, 1, 12.5226, -80.0949], [0, 19, 23, -80.106, -99.894], [-3.78, -2.673, 1, -99.9051, -192.5226]], [[0, 0, 1.621, -90, -450]]];
+// (a hex nut: across flats s, m thick from z 0, its flats turned rot about z, its corners cut by a cone from rf at each
+// face to its corners dh in, its bore rb countersunk 45 deg to rc)
+module hexnut(s, m, rb, rc, rf, dh, rot) {
+  e = s / sqrt(3);
+  difference() {
+    intersection() {
+      rotate([0, 0, rot]) cylinder(r = e, h = m, $fn = 6);
+      if (dh > 0) rotate_extrude($fn = 48) polygon([[0, 0], [rf, 0], [e + 0.01, dh * (e + 0.01 - rf) / (e - rf)], [e + 0.01, m - dh * (e + 0.01 - rf) / (e - rf)], [rf, m], [0, m]]);
+    }
+    rotate_extrude($fn = 48) polygon([[0, -0.01], [rc + 0.01, -0.01], [rb, rc - rb], [rb, m - (rc - rb)], [rc + 0.01, m + 0.01], [0, m + 0.01]]);
+  }
+}
+module screw_m5x10() difference() {
+  rotate_extrude($fn = 48) polygon(concat([[0, -5], [3.75, -5]], f_arc([3.75, -4.5], 0.5, 270, 360, 4), [[4.25, 0], [2.6, 0]], f_arc([2.6, 0.1], 0.1, 270, 180, 3), [[2.5, 9.509], [2.009, 10], [0, 10]]));
+  // (its socket down to where a drill's point of 120 deg cuts it: its flats to 2.32 deep, its corners 2.50)
+  intersection() {
+    translate([0, 0, -5.01]) rotate([0, 0, 30]) cylinder(d = 4 / cos(30), h = 5.01 - 1.167, $fn = 6);
+    rotate_extrude($fn = 48) polygon([[0, -5.01], [2.5, -5.01], [2.5, -1.167 - 2.5 * tan(30)], [0, -1.167]]);
+  }
+}
+module setscrew(r, l, rt, ht, rp, hp, rd, hd, s = 0, t = 0) difference() {
+  rotate_extrude($fn = 48) polygon([[0, 0], [rt, 0], [r, ht], [r, l - hp], [rp, l], [0, l]]);
+  if (s > 0) translate([0, 0, -0.01]) rotate([0, 0, 30]) cylinder(d = s / cos(30), h = t + 0.01, $fn = 6);
+  else translate([0, 0, -0.01]) cylinder(r1 = rd, r2 = 0, h = hd, $fn = 48);
+}
+module washer_m4() difference() {
+  cylinder(r = 4, h = 0.5, $fn = 48);
+  translate([0, 0, -0.01]) cylinder(r = 2.15, h = 0.52, $fn = 48);
+  for (a = [0 : 45 : 315]) rotate([0, 0, a]) translate([0, 0, -0.01]) linear_extrude(0.52) hull() { translate([2.61, 0]) circle(r = 0.463, $fn = 16); translate([1.5, -0.463]) square([0.01, 0.926]); }
+}
+module slotnut(sec, y0, y1, rb) difference() {
+  translate([0, y1, 0]) rotate([90, 0, 0]) linear_extrude(y1 - y0) polygon([for (p = wire(sec)) [p[1], p[0]]]);
+  cylinder(r = rb, h = 30, center = true, $fn = 32);
+}
+module slotnut_rhomb() difference() {
+  linear_extrude(4) polygon(wire(SNR[0]));
+  rotate_extrude($fn = 32) polygon([[0, -0.01], [2.01, -0.01], [1.621, 0.379], [1.621, 4 - 0.379], [2.01, 4.01], [0, 4.01]]);
+}
+// (kind k in its own frame: 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2
+// thick, 6 hex nut 7 2.5 thick, 7 hex nut M5, 8 hex nut 19 5 thick, 9 thin hex nut M8 x 1, 10 screw M5 x 10, 11 tooth
+// lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12)
+module fastener(k) {
+  if (k == 1) slotnut(SN5[0], -8.5, 3, 2);
+  if (k == 2) slotnut(SN8[0], -15.5, 7.5, 2);
+  if (k == 3) slotnut(SN8[0], -15.5, 7.5, 4);
+  if (k == 4) slotnut_rhomb();
+  if (k == 5) hexnut(7, 2.2, 1.621, 2.0, 3.45, 0.158, 30);
+  if (k == 6) hexnut(7, 2.5, 2.229, 2.5, 3.4, 0.113, 0);
+  if (k == 7) hexnut(8, 4, 2.067, 2.5, 3.98, 0.369, 0);
+  if (k == 8) hexnut(19, 5, 7.458, 8, 9.4, 0.421, 0);
+  if (k == 9) hexnut(13, 4, 3.458, 4, 0, 0, 30);
+  if (k == 10) screw_m5x10();
+  if (k == 11) washer_m4();
+  if (k == 12) setscrew(2.5, 5, 2.010, 0.283, 1.75, 0.75, 1.443, 0.833);
+  if (k == 13) setscrew(1.5, 3, 1.194, 0.177, 1.0, 0.5, 0.866, 0.5);
+  if (k == 14) setscrew(2.5, 50, 2.009, 0.283, 1.75, 0.75, 0, 0, 2.5, 3);
+  if (k == 15) difference() { cylinder(r = 11, h = 12, $fn = 64); translate([0, 0, -1]) cylinder(r = 4, h = 14, $fn = 32); }
+}
 // (a profile along x from 0, its section's middle on it: its section, its caps)
 module profile(i, l, cs, ce) {
   S = sec(i);
@@ -117,7 +183,13 @@ function placed(i) = let(a = [EndX[i] - StartX[i], EndY[i] - StartY[i], EndZ[i] 
   y0 = abs(x[2]) > 0.999 ? [0, 1, 0] : cross([0, 0, 1], x) / norm(cross([0, 0, 1], x)), z0 = cross(x, y0),
   t = i < len(Turns) ? Turns[i] : 0, y = y0 * cos(t) + z0 * sin(t), z = cross(x, y))
   [[x[0], y[0], z[0], StartX[i]], [x[1], y[1], z[1], StartY[i]], [x[2], y[2], z[2], StartZ[i]], [0, 0, 0, 1]];
-if (len(StartX) == 0 && len(CornerX) == 0) profile(Section, Length, CapStart, CapEnd);
+if (len(StartX) == 0 && len(CornerX) == 0 && len(FastenerKinds) == 0) profile(Section, Length, CapStart, CapEnd);
+for (i = [0 : 1 : len(FastenerKinds) - 1]) {
+  u = [FastenerUX[i], FastenerUY[i], FastenerUZ[i]] / norm([FastenerUX[i], FastenerUY[i], FastenerUZ[i]]);
+  v = [FastenerVX[i], FastenerVY[i], FastenerVZ[i]] / norm([FastenerVX[i], FastenerVY[i], FastenerVZ[i]]);
+  w = cross(u, v);
+  color([FastenerR[i], FastenerG[i], FastenerB[i]] / 255) multmatrix([[u[0], v[0], w[0], FastenerX[i]], [u[1], v[1], w[1], FastenerY[i]], [u[2], v[2], w[2], FastenerZ[i]], [0, 0, 0, 1]]) fastener(FastenerKinds[i]);
+}
 for (i = [0 : 1 : len(CornerX) - 1]) {
   u = [CornerUX[i], CornerUY[i], CornerUZ[i]] / norm([CornerUX[i], CornerUY[i], CornerUZ[i]]);
   v = [CornerVX[i], CornerVY[i], CornerVZ[i]] / norm([CornerVX[i], CornerVY[i], CornerVZ[i]]);

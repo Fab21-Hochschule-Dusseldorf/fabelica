@@ -6408,7 +6408,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Profile
 
-`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
+`Fabelica.Handling.Profile`: Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it.
 
 See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/stations-in-3d.md#starwheelentry).
 
@@ -6448,6 +6448,19 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `CornerVZ[size(CornerX,1)]` | Real | `ones(size(CornerX, 1))` |  | Their second legs' direction, z |
 | `CornerSizes[size(CornerX,1)]` | Integer | `fill(40, size(CornerX, 1))` |  | Their sizes: 20, 40 or 80 (their legs' length, mm) |
 | `CornerCaps[size(CornerX,1)]` | Integer | `ones(size(CornerX, 1))` |  | 1: a 40's cap on its diagonal face, in CapColor |
+| `FastenerKinds[:]` | Integer | `zeros(0)` |  | Its fasteners (their looks): 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2 mm thick, 6 hex nut 7 mm 2.5 thick, 7 hex nut M5, 8 hex nut 19 mm 5 thick, 9 thin hex nut M8 x 1, 10 socket head cap screw M5 x 10, 11 tooth lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12; each its axis along its z, its seat at its origin (a nut, a washer, a set screw from it along z, a screw's head below it) |
+| `FastenerX[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` | mm | Where each is, x in frame_a |
+| `FastenerY[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` | mm | Where each is, y |
+| `FastenerZ[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` | mm | Where each is, z |
+| `FastenerUX[size(FastenerKinds,1)]` | Real | `ones(size(FastenerKinds, 1))` |  | Its x, x |
+| `FastenerUY[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` |  | Its x, y |
+| `FastenerUZ[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` |  | Its x, z |
+| `FastenerVX[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` |  | Its y, x |
+| `FastenerVY[size(FastenerKinds,1)]` | Real | `ones(size(FastenerKinds, 1))` |  | Its y, y |
+| `FastenerVZ[size(FastenerKinds,1)]` | Real | `zeros(size(FastenerKinds, 1))` |  | Its y, z |
+| `FastenerR[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Its colour: red, 0 to 255 |
+| `FastenerG[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Green |
+| `FastenerB[size(FastenerKinds,1)]` | Integer | `zeros(size(FastenerKinds, 1))` |  | Blue |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

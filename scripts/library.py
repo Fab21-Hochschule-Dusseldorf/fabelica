@@ -5616,7 +5616,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its top's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-70, -10), (40, -10), (70, 15), (-40, 15)], fill="{215, 215, 220}")), "Plate")),
-    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
+    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i]; with CornerX its corner blocks (20, 40, 80), each at a frame's inner corner, a 40's cap on it; with FastenerKinds its screws, nuts, washers and slot nuts (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
           '      parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";\n'
           + par("Real", "Length", "500", "mm", "Along frame_a's x")
           + '      parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section\'s box, its corners r 4 mm, its outer edges rounded r 2.5 mm";\n'
@@ -5643,6 +5643,19 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      parameter Real CornerVZ[size(CornerX, 1)] = ones(size(CornerX, 1)) "Their second legs\' direction, z";\n'
           + '      parameter Integer CornerSizes[size(CornerX, 1)] = fill(40, size(CornerX, 1)) "Their sizes: 20, 40 or 80 (their legs\' length, mm)";\n'
           + '      parameter Integer CornerCaps[size(CornerX, 1)] = ones(size(CornerX, 1)) "1: a 40\'s cap on its diagonal face, in CapColor";\n'
+          + '      parameter Integer FastenerKinds[:] = zeros(0) "Its fasteners (their looks): 1 slot nut 5 M4, 2 slot nut 8 M4, 3 slot nut 8 M8, 4 rhombic slot nut M4, 5 hex nut M4 2.2 mm thick, 6 hex nut 7 mm 2.5 thick, 7 hex nut M5, 8 hex nut 19 mm 5 thick, 9 thin hex nut M8 x 1, 10 socket head cap screw M5 x 10, 11 tooth lock washer M4, 12 set screw M5 x 5, 13 set screw M3 x 3, 14 set screw M5 x 50, 15 a ring d 22 x 12; each its axis along its z, its seat at its origin (a nut, a washer, a set screw from it along z, a screw\'s head below it)";\n'
+          + '      parameter Real FastenerX[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, x in frame_a";\n'
+          + '      parameter Real FastenerY[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, y";\n'
+          + '      parameter Real FastenerZ[size(FastenerKinds, 1)](each unit = "mm") = zeros(size(FastenerKinds, 1)) "Where each is, z";\n'
+          + '      parameter Real FastenerUX[size(FastenerKinds, 1)] = ones(size(FastenerKinds, 1)) "Its x, x";\n'
+          + '      parameter Real FastenerUY[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its x, y";\n'
+          + '      parameter Real FastenerUZ[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its x, z";\n'
+          + '      parameter Real FastenerVX[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its y, x";\n'
+          + '      parameter Real FastenerVY[size(FastenerKinds, 1)] = ones(size(FastenerKinds, 1)) "Its y, y";\n'
+          + '      parameter Real FastenerVZ[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its y, z";\n'
+          + '      parameter Integer FastenerR[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Its colour: red, 0 to 255";\n'
+          + '      parameter Integer FastenerG[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Green";\n'
+          + '      parameter Integer FastenerB[size(FastenerKinds, 1)] = zeros(size(FastenerKinds, 1)) "Blue";\n'
           + frame("frame_a", -60, "Its start, its section's middle; x along it"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 12}, {70, -12}}", fill="{217, 214, 219}"), rect("{{-70, 4}, {70, -4}}", fill="{255, 255, 255}")), "Profile")),
