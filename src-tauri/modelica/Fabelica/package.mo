@@ -7257,6 +7257,8 @@ of the modeller. Increase nPorts to add an additional port.
 
     type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct's size (mm)";
 
+    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top") "How a Cylinder looks";
+
     type ProximityLook = enumeration(Cylinder "A cylinder 18 mm across, 60 long", LaserOnPost "A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across", Reflex "A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face") "How a Proximity sensor looks";
 
     type ProfileSection = enumeration(S20x20 "20 x 20, slots 5", S40x20 "40 x 20, slots 8", S40x40 "40 x 40, slots 8", S50x50 "50 x 50, slots 10", S80x40 "80 x 40, slots 8", S160x16 "160 x 16, slots 8") "An aluminium slot profile's section (mm): its first number across, its second up";
@@ -7494,13 +7496,16 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 40}, {10, -40}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Rectangle(extent = {{10, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Present then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{30, 20}, {40, 0}, {30, -20}}, color = {63, 63, 70}), Line(points = {{45, 30}, {60, 0}, {45, -30}}, color = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Rfid.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Rfid;
 
-    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
       parameter Real Stroke(unit = "mm") = 100 "Stroke";
       parameter Real Bore(unit = "mm") = 32 "Bore: the piston's diameter";
       parameter Real RodDiameter(unit = "mm") = 12 "Rod diameter";
       parameter Real Plate(unit = "mm") = 0 "A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter)";
       parameter Real TExtend(unit = "s") = 0.5 "Time to run out";
       parameter Real TRetract(unit = "s") = 0.5 "Time to run in";
+      parameter CylinderLook Look = CylinderLook.Standard "How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle";
+      parameter Real Length(unit = "mm") = 400 "Look Slide: its profile's length with its two end caps, 25 each";
+      parameter Real SlideAt(unit = "mm") = 79.1 "Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap)";
       Interfaces.BooleanInput Extend "1: out, 0: in (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.BooleanOutput IsExtended "End switch: out" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput IsRetracted "End switch: in" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
@@ -7514,7 +7519,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
       Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
       Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
-      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
     equation
       der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
       drive.s_ref = Travel/1000;

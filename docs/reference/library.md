@@ -5576,6 +5576,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 | Type | Values | Description |
 |---|---|---|
 | `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
+| `CylinderLook` | `Standard` (A housing Bore + 14 mm square, its rod), `Slide` (A rodless linear drive: a profile 45 x 45, its slide 105 long on top) | How a Cylinder looks |
 | `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across), `Reflex` (A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face) | How a Proximity sensor looks |
 | `ProfileSection` | `S20x20` (20 x 20, slots 5), `S40x20` (40 x 20, slots 8), `S40x40` (40 x 40, slots 8), `S50x50` (50 x 50, slots 10), `S80x40` (80 x 40, slots 8), `S160x16` (160 x 16, slots 8) | An aluminium slot profile's section (mm): its first number across, its second up |
 | `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
@@ -5989,7 +5990,7 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 
 ### Cylinder
 
-`Fabelica.Handling.Cylinder`: Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end. Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
+`Fabelica.Handling.Cylinder`: Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's).
 
 See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#pickandplace), [A sorting line: a station, two kinds, a pusher](../examples/stations-in-3d.md#sortingline), [A filling turntable: fill, inspect, tag, reject](../examples/stations-in-3d.md#fillingturntable), [A capping turntable: a gripper sets caps on the bottles](../examples/stations-in-3d.md#cappingturntable).
 
@@ -6013,6 +6014,9 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Plate` | Real | `0` | mm | A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter) |
 | `TExtend` | Real | `0.5` | s | Time to run out |
 | `TRetract` | Real | `0.5` | s | Time to run in |
+| `Look` | CylinderLook | `CylinderLook.Standard` |  | How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle |
+| `Length` | Real | `400` | mm | Look Slide: its profile's length with its two end caps, 25 each |
+| `SlideAt` | Real | `79.1` | mm | Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap) |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**
