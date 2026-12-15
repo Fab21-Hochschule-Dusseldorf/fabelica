@@ -9065,20 +9065,23 @@ fn a_run_reads_its_parts_parameters() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = |n: &str, t: &str| std::fs::write(dir.join(n), t).unwrap();
-    file("Conveyor.mo", "model Conveyor\n  parameter Modelica.Units.SI.Length L = 1;\n  parameter Modelica.Units.SI.Length B = 0.3;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Conveyor;\n");
+    file("Conveyor.mo", "model Conveyor\n  parameter Modelica.Units.SI.Length L = 1;\n  parameter Modelica.Units.SI.Length B = 0.3;\n  parameter Real P[:] = {1, 2};\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Conveyor;\n");
     file("Conveyor.scad", "L = 1000; B = 300;\ncube([L, B, 10]);\n");
     file("Station.mo", "model Station\n  parameter Real len = 1;\n  Conveyor conv(L = 2*len);\nend Station;\n");
     file("Cylinder.mo", "model Cylinder\n  parameter Modelica.Units.SI.Length stroke = 0.2;\n  parameter Boolean plate = true;\nprotected\n  parameter Modelica.Units.SI.Length housing = stroke + 0.06;\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Cylinder;\n");
     file("Bottle.mo", "model Bottle\n  type Kind = enumeration(Round, Square);\n  parameter Modelica.Units.SI.Diameter D = 0.07;\n  parameter Kind kind = Kind.Square;\n  parameter String label = \"x\";\n  annotation(__fabelica(shape3d(file = \"Conveyor.scad\")));\nend Bottle;\n");
-    let text = "model Cell\n  parameter Real len = 0.8;\n  parameter Boolean spare = false;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Station station(len = len);\n  Cylinder cyl(stroke = 0.25);\n  Bottle bottle[3](each D = 0.06);\n  Conveyor extra(L = 9) if spare;\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Cell;\n";
+    let text = "model Cell\n  parameter Real len = 0.8;\n  parameter Boolean spare = false;\n  inner Modelica.Mechanics.MultiBody.World world(n = {0, 0, -1});\n  Station station(len = len);\n  Cylinder cyl(stroke = 0.25);\n  Bottle bottle[3](each D = 0.06);\n  Conveyor extra(L = 9) if spare;\n  Conveyor given(P = {3, 4.5, -6e-1});\n  Conveyor worked(P = {len, 2*len});\n  Real x(start = 0);\nequation\n  der(x) = 1;\n  annotation(experiment(StopTime = 0.1, Interval = 0.05));\nend Cell;\n";
     file("Cell.mo", text);
     let st = start_telling(&load(text), Some(&dir), &[], 0.0, false, None, |_| {}, Arc::new(|_| {})).unwrap_or_else(|e| panic!("{e}"));
     let got: Vec<(String, Vec<(String, serde_json::Value)>)> = st.shapes.iter().map(|s| (s.inst.clone(), s.values.clone())).collect();
     let v = |pairs: &[(&str, serde_json::Value)]| pairs.iter().map(|(n, x)| (n.to_string(), x.clone())).collect::<Vec<_>>();
     assert_eq!(got, vec![
-        ("station.conv".to_string(), v(&[("L", 1.6.into()), ("B", 0.3.into())])),
+        ("station.conv".to_string(), v(&[("L", 1.6.into()), ("B", 0.3.into()), ("P", vec![1.0, 2.0].into())])),
         ("cyl".to_string(), v(&[("stroke", 0.25.into()), ("plate", 1.0.into()), ("housing", 0.31.into())])),
         ("bottle[]".to_string(), v(&[("D", 0.06.into()), ("kind", "Square".into())])),
+        // (an array given in numbers, by the part or its class: those, not read of the run; one worked out: read)
+        ("given".to_string(), v(&[("L", 1.0.into()), ("B", 0.3.into()), ("P", vec![3.0, 4.5, -0.6].into())])),
+        ("worked".to_string(), v(&[("L", 1.0.into()), ("B", 0.3.into()), ("P", vec![0.8, 1.6].into())])),
     ], "{:?}", st.log);
     // (a String: none, said)
     assert_eq!(st.shapes[2].skipped, vec!["label".to_string()]);

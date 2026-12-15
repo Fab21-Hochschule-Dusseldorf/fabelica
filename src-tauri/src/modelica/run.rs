@@ -705,6 +705,8 @@ fn start_as(owner: u64, items: &[Item], dir: Option<&std::path::Path>, libs: &[s
         let at_start = s.state().map(|st| st.values).unwrap_or_default();
         let get = |n: &str| at_start.get(n).copied().or_else(|| s.get(n).ok().flatten());
         let value = |v: &str, array: bool| match array {
+            // (given in numbers in the model's text: those)
+            _ if v.starts_with('=') => serde_json::from_str(&v[1..]).ok(),
             false => get(v).filter(|x| x.is_finite()).map(serde_json::Value::from),
             // (one not worked out, NaN, would be a null: none, the file's own)
             true => Some((1..).map_while(|i| get(&format!("{v}[{i}]"))).collect::<Vec<f64>>()).filter(|a| a.iter().all(|x| x.is_finite())).map(serde_json::Value::from),

@@ -124,14 +124,23 @@ fn from_outside(binding: &str, one: &str, hidden: &[(String, String)], publics: 
     Some(out)
 }
 
+/// An array of numbers as Modelica writes it, `{1, -2.5, 3e-3}`; none of anything else.
+fn numbers(text: &str) -> Option<Vec<f64>> {
+    let inner = text.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
+    if inner.is_empty() {
+        return Some(vec![]);
+    }
+    inner.split(',').map(|x| x.trim().parse::<f64>().ok().filter(|x| x.is_finite())).collect()
+}
+
 /// What a run of a model with parts of a 3D look asks of its compile ([MoLib::shape_asks]): a
 /// variable for each of their parameters, bound to it (`Real shape3d__3 = belt.L;`), read at the
 /// run's start; its World's gravity too (which way is up). None of it where there is neither.
 #[derive(Clone, Debug, Default)]
 pub struct ShapeAsks {
     pub decls: Vec<String>,
-    /// each part: where it is, its look, its parameters' (name, variable, an array, an enumeration's
-    /// literals), those of none
+    /// each part: where it is, its look, its parameters' (name, variable (`=` and its values: given
+    /// in numbers, no variable), an array, an enumeration's literals), those of none
     pub parts: Vec<(String, Shape3d, Vec<(String, String, bool, Vec<String>)>, Vec<String>)>,
     /// the variable that has the World's `n`
     pub world: Option<String>,
@@ -902,6 +911,18 @@ impl MoLib {
                         }
                     },
                 };
+                // (an array the model's own part gives in numbers, by its modifier, `frame(StartX = {1, 2})`,
+                // or by its class's default, `Color = {217, 214, 219}`: those values, no variable to read them
+                // by (one an element, the run working each out every step: B1's frame, ducts and tank a
+                // fifth of its run))
+                // ponytail: the text's values, not a run's --param of the array (none sets an array)
+                if dims == 1 && !one.is_empty() && !one.contains(['.', '[']) {
+                    let given = lib.find(scope).and_then(|c| c.components.get(&one)).map(|c| c.modifications.get(name).map(|e| e.to_string()));
+                    if let Some(values) = given.and_then(|m| m.or_else(|| lib.param_value(&ty, name, 0))).and_then(|t| numbers(&t)) {
+                        wanted.push((name.clone(), format!("={}", serde_json::Value::from(values)), true, literals));
+                        continue;
+                    }
+                }
                 let decl = match (lib.builtin(&pt, 0), dims) {
                     (_, 0) if !literals.is_empty() => format!("Real {v} = Integer({of});"),
                     (Some("Boolean"), 0) => format!("Real {v} = if {of} then 1 else 0;"),
