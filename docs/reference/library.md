@@ -5576,7 +5576,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 | Type | Values | Description |
 |---|---|---|
 | `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
-| `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across) | How a Proximity sensor looks |
+| `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across), `Reflex` (A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face) | How a Proximity sensor looks |
 | `ProfileSection` | `S20x20` (20 x 20, slots 5), `S40x20` (40 x 20, slots 8), `S40x40` (40 x 40, slots 8), `S50x50` (50 x 50, slots 10), `S80x40` (80 x 40, slots 8), `S160x16` (160 x 16, slots 8) | An aluminium slot profile's section (mm): its first number across, its second up |
 | `Distribution` | `Fixed` (Always the mean), `Exponential` (Exponential with the mean (arrivals: a Poisson process)), `Uniform` (Uniform within the mean +- Spread) | How a time of the material flow is drawn: a WorkpieceSource's arrivals, a Station's processing (a run's seed, --seed, draws them) |
 | `WorkpieceShape` | `Box` (A box: Length along x, Width across, Height up), `Cylinder` (A cylinder standing: Diameter, Height) | What a workpiece class is to the material flow's physics: its look may be any |
@@ -5899,12 +5899,13 @@ See the examples [A filling turntable: fill, inspect, tag, reject](../examples/s
 |---|---|---|---|---|
 | `Range` | Real | `100` | mm | How far it sees |
 | `Principle` | SensingPrinciple | `SensingPrinciple.Optical` |  | Optical, Ultrasonic, Capacitive: anything; Inductive: metal workpieces only |
-| `Look` | ProximityLook | `ProximityLook.Cylinder` |  | How it looks: a cylinder 18 mm across, or a laser sensor 4 mm across through the top of a post, its axis 12.9 mm behind the face, the post down along -z |
+| `Look` | ProximityLook | `ProximityLook.Cylinder` |  | How it looks: a cylinder 18 mm across; a laser sensor 4 mm across through the top of a post, its axis 12.9 mm behind the face, the post down along -z; or a diffuse reflective sensor, its window side at the face, z its top |
 | `PostLength` | Real | `40` | mm | LaserOnPost: its post's length, its top 5 mm above the sensor's axis |
 | `Clamp` | Boolean | `false` |  | LaserOnPost: the clamp that holds the post (a block 28 x 16 x 12 mm slit to its bore, a screw across the slit) |
 | `ClampAt` | Real | `0` | mm | LaserOnPost: the clamp's underside above the post's foot |
 | `ClampTurn` | Real | `0` | deg | LaserOnPost: the clamp turned so about the post (z) from where its slit points along -y |
 | `ClampFlip` | Boolean | `false` |  | LaserOnPost: the clamp upside down |
+| `Bracket` | Boolean | `false` |  | Reflex: the angle of sheet it sits on, its leg down |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**

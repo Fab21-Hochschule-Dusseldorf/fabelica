@@ -7257,7 +7257,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct's size (mm)";
 
-    type ProximityLook = enumeration(Cylinder "A cylinder 18 mm across, 60 long", LaserOnPost "A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across") "How a Proximity sensor looks";
+    type ProximityLook = enumeration(Cylinder "A cylinder 18 mm across, 60 long", LaserOnPost "A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across", Reflex "A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face") "How a Proximity sensor looks";
 
     type ProfileSection = enumeration(S20x20 "20 x 20, slots 5", S40x20 "40 x 20, slots 8", S40x40 "40 x 40, slots 8", S50x50 "50 x 50, slots 10", S80x40 "80 x 40, slots 8", S160x16 "160 x 16, slots 8") "An aluminium slot profile's section (mm): its first number across, its second up";
 
@@ -7428,12 +7428,13 @@ of the modeller. Increase nPorts to add an additional port.
     model Proximity "Proximity sensor for material flow, diffuse: it looks along frame_a's x from frame_a, its face, up to Range. Present while it sees something there, Distance how far it is (Range where nothing). Principle Optical, Ultrasonic or Capacitive: it sees anything solid, a workpiece, a belt, a machine part, so aim it where only the workpieces come within Range; Inductive: metal workpieces only (their class's Material). As a barrier's, Present over a run's step where it saw something at any time of the step, Distance the last it saw in the step (Range where it saw nothing). frame_a at its face, x its axis, on a frame that does not move: its beam stays where the run starts it; its face clear of other parts (inside one it sees that one, at 0)"
       parameter Real Range(unit = "mm") = 100 "How far it sees";
       parameter SensingPrinciple Principle = SensingPrinciple.Optical "Optical, Ultrasonic, Capacitive: anything; Inductive: metal workpieces only";
-      parameter ProximityLook Look = ProximityLook.Cylinder "How it looks: a cylinder 18 mm across, or a laser sensor 4 mm across through the top of a post, its axis 12.9 mm behind the face, the post down along -z";
+      parameter ProximityLook Look = ProximityLook.Cylinder "How it looks: a cylinder 18 mm across; a laser sensor 4 mm across through the top of a post, its axis 12.9 mm behind the face, the post down along -z; or a diffuse reflective sensor, its window side at the face, z its top";
       parameter Real PostLength(unit = "mm") = 40 "LaserOnPost: its post's length, its top 5 mm above the sensor's axis";
       parameter Boolean Clamp = false "LaserOnPost: the clamp that holds the post (a block 28 x 16 x 12 mm slit to its bore, a screw across the slit)";
       parameter Real ClampAt(unit = "mm") = 0 "LaserOnPost: the clamp's underside above the post's foot";
       parameter Real ClampTurn(unit = "deg") = 0 "LaserOnPost: the clamp turned so about the post (z) from where its slit points along -y";
       parameter Boolean ClampFlip = false "LaserOnPost: the clamp upside down";
+      parameter Boolean Bracket = false "Reflex: the angle of sheet it sits on, its leg down";
       Interfaces.BooleanOutput Present "1: it sees something within Range" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.RealOutput Distance(unit = "mm") "How far what it sees is; Range where nothing" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
       Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "Its face; x its axis" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
