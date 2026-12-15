@@ -5616,13 +5616,22 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its top's middle; z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(poly([(-70, -10), (40, -10), (70, 15), (-40, 15)], fill="{215, 215, 220}")), "Plate")),
-    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
+    block("Profile", "Aluminium slot profile of a frame, its look: Length along frame_a's x from frame_a, its section's middle on that axis, its Section's first number across along y, its second along z; an end cap where CapStart, CapEnd, outside its length. With StartX given a whole frame of them at once: profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i], EndZ[i]) in frame_a, of Sections[i], turned Turns[i] about its axis, Caps[i] (a frame made from a CAD's, a part for all its profiles: fewer of the run's variables). A machine's frame, a post, a crossbar drawn as they are; no workpiece meets it",
           '      parameter ProfileSection Section = ProfileSection.S40x40 "Its section (mm): its first number across along y, its second along z";\n'
           + par("Real", "Length", "500", "mm", "Along frame_a's x")
           + '      parameter Boolean CapStart = false "An end cap at its start, 4 mm thick: the section\'s box, its corners r 4 mm, its outer edges rounded r 2.5 mm";\n'
           + '      parameter Boolean CapEnd = false "The same at its end";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {217, 214, 219} "Its colour";\n'
           + '      parameter Modelica.Mechanics.MultiBody.Types.Color CapColor = {58, 58, 58} "Its caps\' colour";\n'
+          + '      parameter Real StartX[:](each unit = "mm") = zeros(0) "A frame: its profiles\' starts in frame_a, x (none: the one profile above)";\n'
+          + '      parameter Real StartY[size(StartX, 1)](each unit = "mm") = zeros(size(StartX, 1)) "Their starts, y";\n'
+          + '      parameter Real StartZ[size(StartX, 1)](each unit = "mm") = zeros(size(StartX, 1)) "Their starts, z";\n'
+          + '      parameter Real EndX[size(StartX, 1)](each unit = "mm") = zeros(size(StartX, 1)) "Their ends, x";\n'
+          + '      parameter Real EndY[size(StartX, 1)](each unit = "mm") = zeros(size(StartX, 1)) "Their ends, y";\n'
+          + '      parameter Real EndZ[size(StartX, 1)](each unit = "mm") = zeros(size(StartX, 1)) "Their ends, z";\n'
+          + '      parameter Integer Sections[size(StartX, 1)] = fill(3, size(StartX, 1)) "Their sections, ProfileSection\'s by number: 1 20 x 20, 2 40 x 20, 3 40 x 40, 4 50 x 50, 5 80 x 40, 6 160 x 16 (a look takes no array of an enumeration)";\n'
+          + '      parameter Real Turns[size(StartX, 1)](each unit = "deg") = zeros(size(StartX, 1)) "Each turned so about its axis from where its section\'s first number lies level (across it and z; along y where it stands upright)";\n'
+          + '      parameter Integer Caps[size(StartX, 1)] = zeros(size(StartX, 1)) "Their end caps: 1 at its start, 2 at its end, 3 both";\n'
           + frame("frame_a", -60, "Its start, its section's middle; x along it"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 12}, {70, -12}}", fill="{217, 214, 219}"), rect("{{-70, 4}, {70, -4}}", fill="{255, 255, 255}")), "Profile")),

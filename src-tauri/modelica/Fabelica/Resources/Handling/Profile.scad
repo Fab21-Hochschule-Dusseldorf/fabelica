@@ -3,7 +3,11 @@
 // 80 x 40, 160 x 16 (its first number across along y, its second along z; slots 5 at 20, 8 at 40 and 80, 10 at 50). An end cap 4 thick where CapStart, CapEnd,
 // outside its length: the section's outer box, its corners r 4, its outer edges rounded r 2.5. Its look alone: no
 // workpiece meets it. Colours Color, CapColor (0 to 255).
+// A frame of many (Fabelica.Handling.ProfileFrame): profile i from (StartX[i], StartY[i], StartZ[i]) to (EndX[i], EndY[i],
+// EndZ[i]) in frame_a, of Sections[i], turned Turns[i] deg about its axis from where its first number lies level
+// (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both.
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
+StartX = []; StartY = []; StartZ = []; EndX = []; EndY = []; EndZ = []; Sections = []; Turns = []; Caps = [];
 // (each section's wires, the outer first, the others its bores and hollows: a line's start [u, v], an arc's [cu, cv,
 // r, from, to] (deg), each wire's segments in turn)
 SECTIONS = [
@@ -16,23 +20,39 @@ SECTIONS = [
 ];
 function arc_open(c, r, a0, a1) = [for (k = [0 : max(2, ceil(abs(a1 - a0) / 6)) - 1]) [c[0] + r * cos(a0 + (a1 - a0) * k / max(2, ceil(abs(a1 - a0) / 6))), c[1] + r * sin(a0 + (a1 - a0) * k / max(2, ceil(abs(a1 - a0) / 6)))]];
 function wire(w) = [for (s = w) for (p = len(s) == 2 ? [s] : arc_open([s[0], s[1]], s[2], s[3], s[4])) p];
-SEC = SECTIONS[min(max(round(Section), 1), len(SECTIONS)) - 1][1];
-module section() difference() {
-  polygon(wire(SEC[0]));
-  for (k = [1 : len(SEC) - 1]) polygon(wire(SEC[k]));
+function sec(i) = SECTIONS[min(max(round(i), 1), len(SECTIONS)) - 1][1];
+module section(S) difference() {
+  polygon(wire(S[0]));
+  for (k = [1 : len(S) - 1]) polygon(wire(S[k]));
 }
-color(Color / 255) rotate([90, 0, 90]) linear_extrude(max(Length, 0.01)) section();
 // (a cap in its own frame: across in x and y, 4 thick along z, its rounded side at z 4)
-OUT = wire(SEC[0]);
-CW = max([for (p = OUT) p[0]]) - min([for (p = OUT) p[0]]); CH = max([for (p = OUT) p[1]]) - min([for (p = OUT) p[1]]);
-module cap() intersection() {
-  hull() for (x = [-1, 1], y = [-1, 1]) translate([x * (CW / 2 - 4), y * (CH / 2 - 4), 0]) {
-    cylinder(r = 4, h = 1.5, $fn = 48);
-    translate([0, 0, 1.5]) rotate_extrude($fn = 48) intersection() { translate([1.5, 0]) circle(r = 2.5, $fn = 24); translate([0, -2.5]) square([4, 5]); }
+module cap(S) {
+  out = wire(S[0]);
+  cw = max([for (p = out) p[0]]) - min([for (p = out) p[0]]); ch = max([for (p = out) p[1]]) - min([for (p = out) p[1]]);
+  intersection() {
+    hull() for (x = [-1, 1], y = [-1, 1]) translate([x * (cw / 2 - 4), y * (ch / 2 - 4), 0]) {
+      cylinder(r = 4, h = 1.5, $fn = 48);
+      translate([0, 0, 1.5]) rotate_extrude($fn = 48) intersection() { translate([1.5, 0]) circle(r = 2.5, $fn = 24); translate([0, -2.5]) square([4, 5]); }
+    }
+    translate([-cw, -ch, 0]) cube([2 * cw, 2 * ch, 4]);
   }
-  translate([-CW, -CH, 0]) cube([2 * CW, 2 * CH, 4]);
 }
-color(CapColor / 255) {
-  if (CapStart) rotate([0, -90, 0]) rotate([0, 0, 90]) cap();
-  if (CapEnd) translate([Length, 0, 0]) rotate([0, 90, 0]) rotate([0, 0, -90]) cap();
+// (a profile along x from 0, its section's middle on it: its section, its caps)
+module profile(i, l, cs, ce) {
+  S = sec(i);
+  color(Color / 255) rotate([90, 0, 90]) linear_extrude(max(l, 0.01)) section(S);
+  color(CapColor / 255) {
+    if (cs) rotate([0, -90, 0]) rotate([0, 0, 90]) cap(S);
+    if (ce) translate([l, 0, 0]) rotate([0, 90, 0]) rotate([0, 0, -90]) cap(S);
+  }
+}
+// (profile i of a frame: its axis from its start to its end, its first number's direction level, turned about it)
+function placed(i) = let(a = [EndX[i] - StartX[i], EndY[i] - StartY[i], EndZ[i] - StartZ[i]], x = a / norm(a),
+  y0 = abs(x[2]) > 0.999 ? [0, 1, 0] : cross([0, 0, 1], x) / norm(cross([0, 0, 1], x)), z0 = cross(x, y0),
+  t = i < len(Turns) ? Turns[i] : 0, y = y0 * cos(t) + z0 * sin(t), z = cross(x, y))
+  [[x[0], y[0], z[0], StartX[i]], [x[1], y[1], z[1], StartY[i]], [x[2], y[2], z[2], StartZ[i]], [0, 0, 0, 1]];
+if (len(StartX) == 0) profile(Section, Length, CapStart, CapEnd);
+else for (i = [0 : len(StartX) - 1]) {
+  c = i < len(Caps) ? Caps[i] : 0;
+  multmatrix(placed(i)) profile(i < len(Sections) ? Sections[i] : 3, norm([EndX[i] - StartX[i], EndY[i] - StartY[i], EndZ[i] - StartZ[i]]), c % 2 == 1, c >= 2);
 }
