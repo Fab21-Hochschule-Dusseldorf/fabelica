@@ -5606,6 +5606,19 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Speed` | Real | `100` | mm/s | Belt speed |
 | `RollerRadius` | Real | `20` | mm | Its rollers' radius, at its start and its end (its look) |
 | `BeltThickness` | Real | `1` | mm | Its belt's thickness round them (its look) |
+| `BeltClearance` | Real | `0` | mm | Between its rollers and its belt (its look; less than 0: the belt drawn into them) |
+| `RollerDrop` | Real | `0` | mm | A second roller at each end, so far below the first, the belt's lower run round it (its look; 0: one roller at each end) |
+| `RollerSetback` | Real | `0` | mm | That second roller so far in from the first, along x (its look) |
+| `Frame` | Integer | `1` |  | Its frame (its look): 1 two side profiles on legs beside the belt, its motor at the start; 2 a slot profile 40 x 40 under the belt's upper run, its top 9.8 mm under the upper rollers' axes, at each end two side plates 3 mm thick, a block between them, a countersunk screw and two socket head screws M4 through each plate, drawn for rollers d 20, 21 mm apart, the lower 3 mm in |
+| `DriveAt` | Real | `0` | mm | Frame 2: its drive's middle along x, a gearbox under the profile on a plate at its side screwed to it by two M8, its motor beside it (its look; 0: none) |
+| `DriveSide` | Integer | `1` |  | Frame 2: its motor on the side +y, towards the start (1), or turned half round (-1) (its look) |
+| `MotorOffset[2]` | Real | `{0, 0}` | mm | Frame 2: its motor and its flange moved so from their place, along x and up (its look) |
+| `EndBrackets[2]` | Boolean | `{false, false}` |  | Frame 2: a holder of sheet over the belt's end, at its start, at its end, an M3 through it into each plate (its look) |
+| `BeltColor` | Modelica.Mechanics.MultiBody.Types.Color | `{38, 38, 38}` |  | Its belt's colour |
+| `ProfileColor` | Modelica.Mechanics.MultiBody.Types.Color | `{192, 192, 192}` |  | Its profiles' colour |
+| `PartColor` | Modelica.Mechanics.MultiBody.Types.Color | `{105, 105, 105}` |  | Its rollers', end plates', blocks' and screws' colour |
+| `DriveColor` | Modelica.Mechanics.MultiBody.Types.Color | `{70, 130, 180}` |  | Its drive's colour |
+| `BracketColor` | Modelica.Mechanics.MultiBody.Types.Color | `{203, 203, 203}` |  | Its end holders' colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 

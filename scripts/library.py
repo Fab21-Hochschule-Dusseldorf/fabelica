@@ -5281,7 +5281,20 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
     block("Conveyor", "Belt conveyor: Run 1 moves its belt along frame_a's x at Speed (its motor's contactor). frame_a at the belt's start, on the floor, z up; its belt's top Height above it. Travel: how far its belt has moved, for what rides on it",
           par("Real", "Length", "1000", "mm", "Length") + par("Real", "Width", "100", "mm", "Belt width") + par("Real", "Height", "300", "mm", "The belt's top above frame_a")
           + par("Real", "Speed", "100", "mm/s", "Belt speed") + par("Real", "RollerRadius", "20", "mm", "Its rollers' radius, at its start and its end (its look)")
-          + par("Real", "BeltThickness", "1", "mm", "Its belt's thickness round them (its look)") + SHOW3D
+          + par("Real", "BeltThickness", "1", "mm", "Its belt's thickness round them (its look)")
+          + par("Real", "BeltClearance", "0", "mm", "Between its rollers and its belt (its look; less than 0: the belt drawn into them)")
+          + par("Real", "RollerDrop", "0", "mm", "A second roller at each end, so far below the first, the belt's lower run round it (its look; 0: one roller at each end)")
+          + par("Real", "RollerSetback", "0", "mm", "That second roller so far in from the first, along x (its look)")
+          + '      parameter Integer Frame = 1 "Its frame (its look): 1 two side profiles on legs beside the belt, its motor at the start; 2 a slot profile 40 x 40 under the belt\'s upper run, its top 9.8 mm under the upper rollers\' axes, at each end two side plates 3 mm thick, a block between them, a countersunk screw and two socket head screws M4 through each plate, drawn for rollers d 20, 21 mm apart, the lower 3 mm in";\n'
+          + par("Real", "DriveAt", "0", "mm", "Frame 2: its drive's middle along x, a gearbox under the profile on a plate at its side screwed to it by two M8, its motor beside it (its look; 0: none)")
+          + '      parameter Integer DriveSide = 1 "Frame 2: its motor on the side +y, towards the start (1), or turned half round (-1) (its look)";\n'
+          + '      parameter Real MotorOffset[2](each unit = "mm") = {0, 0} "Frame 2: its motor and its flange moved so from their place, along x and up (its look)";\n'
+          + '      parameter Boolean EndBrackets[2] = {false, false} "Frame 2: a holder of sheet over the belt\'s end, at its start, at its end, an M3 through it into each plate (its look)";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color BeltColor = {38, 38, 38} "Its belt\'s colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color ProfileColor = {192, 192, 192} "Its profiles\' colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color PartColor = {105, 105, 105} "Its rollers\', end plates\', blocks\' and screws\' colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color DriveColor = {70, 130, 180} "Its drive\'s colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color BracketColor = {203, 203, 203} "Its end holders\' colour";\n' + SHOW3D
           + rin("Run", pin_l(0), "", "1: runs (its motor's contactor)", boolean=True)
           + frame("frame_a", -60, "The belt's start, on the floor; z up")
           + "      Real Travel(unit = \"mm\", start = 0) \"How far its belt has moved\";\n",
