@@ -7884,6 +7884,25 @@ of the modeller. Increase nPorts to add an additional port.
       frame_a.t = zeros(3);
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-70, 14}, {70, -14}}, lineColor = {63, 63, 70}, fillColor = {191, 191, 191}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-62, 8}, {62, -8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-60, 14}, {-54, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-46, 14}, {-40, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-32, 14}, {-26, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-18, 14}, {-12, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-4, 14}, {2, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{10, 14}, {16, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{24, 14}, {30, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{38, 14}, {44, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{52, 14}, {58, 8}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/WiringDuct.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end WiringDuct;
+
+    model Tank "Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. Drawn as it is, Opacity seen through; no workpiece meets it"
+      parameter Real Width(unit = "mm") = 240 "Its flange along x";
+      parameter Real Depth(unit = "mm") = 240 "Its flange along y";
+      parameter Real Height(unit = "mm") = 393 "From its flange's top down to its outlet stub's end";
+      parameter Boolean Lid = true "Its lid on half its opening (towards +x)";
+      parameter Boolean Holder = true "The sheet frame it hangs in, under its flange, two tabs up along y";
+      parameter Real Level(unit = "mm") = 0 "Water so deep in it (0: none)";
+      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {255, 255, 255} "Its colour, its lid's, its plug's";
+      parameter Real Opacity = 0.5 "Seen through so: 1 opaque, 0 not seen";
+      parameter Modelica.Mechanics.MultiBody.Types.Color HolderColor = {191, 191, 191} "Its holder's colour";
+      parameter Modelica.Mechanics.MultiBody.Types.Color WaterColor = {0, 0, 255} "The water's colour";
+      Modelica.Mechanics.MultiBody.Interfaces.Frame_a frame_a "The middle of its flange's top; z up" annotation(Placement(transformation(extent = {{-72, -72}, {-48, -48}})));
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      frame_a.f = zeros(3);
+      frame_a.t = zeros(3);
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-40, 50}, {40, 50}, {34, -40}, {-34, -40}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Polygon(points = {{-37, 10}, {37, 10}, {34, -40}, {-34, -40}}, lineColor = {63, 63, 70}, fillColor = {37, 99, 235}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 54}, {50, 48}}, lineColor = {63, 63, 70}, fillColor = {191, 191, 191}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Tank.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
+    end Tank;
   end Handling;
 
   package Electronics "What sits at a microcontroller's pins (an MCU block's, the emulated Raspberry Pi Pico 2): sensors in their circuits into an input pin (PT1000, NTC, potentiometer, push button, pressure sensor, a 4-20 mA loop's shunt) and what an output pin drives (LED, relay module, hobby servo, MOSFET power stage). Pin in V; an output pin's mean voltage over a model step taken as the duty of a 3.3 V push-pull source"

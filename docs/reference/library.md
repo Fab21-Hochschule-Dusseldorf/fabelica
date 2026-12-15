@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -6499,6 +6499,36 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 | `VZ[size(Kinds,1)]` | Real | `ones(size(Kinds, 1))` |  | Its open side, z |
 | `From[size(Kinds,1)]` | Real | `zeros(size(Kinds, 1))` | mm | It from here along it |
 | `To[size(Kinds,1)]` | Real | `fill(100, size(Kinds, 1))` | mm | To here |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-tank"></a>
+
+### Tank
+
+`Fabelica.Handling.Tank`: Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. Drawn as it is, Opacity seen through; no workpiece meets it.
+
+See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
+
+**Connectors**
+
+| Connector | Kind | Unit | Description |
+|---|---|---|---|
+| `frame_a` | MultiBody frame (a) |  | The middle of its flange's top; z up |
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Width` | Real | `240` | mm | Its flange along x |
+| `Depth` | Real | `240` | mm | Its flange along y |
+| `Height` | Real | `393` | mm | From its flange's top down to its outlet stub's end |
+| `Lid` | Boolean | `true` |  | Its lid on half its opening (towards +x) |
+| `Holder` | Boolean | `true` |  | The sheet frame it hangs in, under its flange, two tabs up along y |
+| `Level` | Real | `0` | mm | Water so deep in it (0: none) |
+| `Color` | Modelica.Mechanics.MultiBody.Types.Color | `{255, 255, 255}` |  | Its colour, its lid's, its plug's |
+| `Opacity` | Real | `0.5` |  | Seen through so: 1 opaque, 0 not seen |
+| `HolderColor` | Modelica.Mechanics.MultiBody.Types.Color | `{191, 191, 191}` |  | Its holder's colour |
+| `WaterColor` | Modelica.Mechanics.MultiBody.Types.Color | `{0, 0, 255}` |  | The water's colour |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 ## Electronics

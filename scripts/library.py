@@ -5681,6 +5681,20 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + frame("frame_a", -60, "Its start, its base's underside, its middle; x along it, z up"),
           "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-70, 14}, {70, -14}}", fill="{191, 191, 191}"), rect("{{-62, 8}, {62, -8}}", fill="{255, 255, 255}"), *[rect("{{%d, 14}, {%d, 8}}" % (x, x + 6), fill="{255, 255, 255}") for x in range(-60, 60, 14)]), "WiringDuct")),
+    block("Tank", "Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. Drawn as it is, Opacity seen through; no workpiece meets it",
+          par("Real", "Width", "240", "mm", "Its flange along x")
+          + par("Real", "Depth", "240", "mm", "Its flange along y")
+          + par("Real", "Height", "393", "mm", "From its flange's top down to its outlet stub's end")
+          + '      parameter Boolean Lid = true "Its lid on half its opening (towards +x)";\n'
+          + '      parameter Boolean Holder = true "The sheet frame it hangs in, under its flange, two tabs up along y";\n'
+          + par("Real", "Level", "0", "mm", "Water so deep in it (0: none)")
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color Color = {255, 255, 255} "Its colour, its lid\'s, its plug\'s";\n'
+          + par("Real", "Opacity", "0.5", "", "Seen through so: 1 opaque, 0 not seen")
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color HolderColor = {191, 191, 191} "Its holder\'s colour";\n'
+          + '      parameter Modelica.Mechanics.MultiBody.Types.Color WaterColor = {0, 0, 255} "The water\'s colour";\n'
+          + frame("frame_a", -60, "The middle of its flange's top; z up"),
+          "      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
+          look(block_ic(poly([(-40, 50), (40, 50), (34, -40), (-34, -40)], fill="{255, 255, 255}"), poly([(-37, 10), (37, 10), (34, -40), (-34, -40)], fill="{37, 99, 235}"), rect("{{-50, 54}, {50, 48}}", fill="{191, 191, 191}")), "Tank")),
 ])
 # Electronics -------------------------------------------------------------------------------------
 # What sits at a microcontroller's pins (an MCU block's, fabelica's emulated Raspberry Pi Pico 2):
