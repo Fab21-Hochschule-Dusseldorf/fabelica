@@ -50,6 +50,12 @@
       "license": "GPL-2.0-or-later; the build links CGAL (GPL-3.0-or-later) and others"
     },
     {
+      "name": "BOLTS",
+      "url": "https://github.com/boltsparts/BOLTS",
+      "use": "The 3D view: the Handling parts' screws, its hexagon socket screws ISO 4762 and ISO 10642 (its OpenSCAD modules and tables, in the Conveyor's look)",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
       "name": "Zustand",
       "url": "https://github.com/pmndrs/zustand",
       "use": "App state",

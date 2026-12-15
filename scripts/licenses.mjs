@@ -21,6 +21,7 @@ out += rule("1. Code adapted into fabelica");
 out += item("OpenPCB - design tokens, theme handling, UI primitives (src/index.css, src/lib, src/ui)\nhttps://github.com/OpenPCB-app/OpenPCB - Copyright OpenPCB contributors - AGPL-3.0-or-later",
   "The license text is the GNU Affero General Public License v3.0, the same as fabelica's (see LICENSE).");
 out += item("SwiftFlow - canvas interaction (viewport, zoom, MiniMap, Controls, selection box)\nhttps://github.com/aaurelions/SwiftFlow - MIT", third("swiftflow.txt"));
+out += item("BOLTS - hexagon socket screws ISO 4762 and ISO 10642 in the Handling parts' looks\n(src-tauri/modelica/Fabelica/Resources/Handling/Conveyor.scad, its part marked as BOLTS's: OpenSCAD modules and tables, its changes said there)\nhttps://github.com/boltsparts/BOLTS - Copyright (C) 2013 Johannes Reinhardt - LGPL-2.1-or-later", third("bolts.txt"));
 
 out += rule("2. Bundled binaries, loaded at runtime");
 out += item("ngspice 47 - simulation engine, bundled with the Windows installer (official ngspice.dll package) and the\nmacOS app (built unmodified from the ngspice-47 source)\nhttps://ngspice.sourceforge.io - source: https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/\nModified BSD; some parts LGPL-2.0, LGPL-2.0-or-later, GPL-2.0-or-later (XSPICE table model), MPL-2.0, public domain", third("ngspice.txt"));

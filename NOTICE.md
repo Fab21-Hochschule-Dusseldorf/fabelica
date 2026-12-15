@@ -15,6 +15,7 @@ the app shows them under About (the ⓘ button in the toolbar).
 | [three.js](https://threejs.org) | The 3D view | MIT |
 | [Mediabunny](https://mediabunny.dev) | The 3D view's animation as a video (MP4) | MPL-2.0 |
 | [OpenSCAD](https://openscad.org) | The 3D view: a class's OpenSCAD file made its parts (its WebAssembly build, bundled) | GPL-2.0-or-later; the build links CGAL (GPL-3.0-or-later) and others |
+| [BOLTS](https://github.com/boltsparts/BOLTS) | The 3D view: the Handling parts' screws, its hexagon socket screws ISO 4762 and ISO 10642 (its OpenSCAD modules and tables, in the Conveyor's look) | LGPL-2.1-or-later |
 | [Zustand](https://github.com/pmndrs/zustand) | App state | MIT |
 | [Tailwind CSS, tailwind-merge, clsx](https://tailwindcss.com) | Styling | MIT |
 | [Lucide](https://lucide.dev) | Icons | ISC |

@@ -49,21 +49,170 @@ module plate2d() difference() {
     [[12, -7], [12, 7], [-28, 7]]));
   for (h = [[0, 0, 4], [-3, -21, 4], [-20.5, 2, 2], [-21, -21, 2], [-8, -10, 1.5], [-21, -6, 2.5]]) translate([h[0], h[1]]) circle(r = h[2], $fn = 32);
 }
-// (a countersunk M3 x 16, its head d 6 in the plate's outer face, a hexagon socket of 2)
-module screw() difference() {
-  union() { cylinder(d = 3, h = 16, $fn = 24); cylinder(d1 = 6, d2 = 3, h = 1.5, $fn = 32); }
-  translate([0, 0, -0.01]) cylinder(d = 2 / cos(30), h = 1.5, $fn = 6);
+// (the screws: BOLTS's hexagon socket screws ISO 4762 and ISO 10642, d 32 round)
+
+// ---- BOLTS's part ----
+/*
+ * BOLTS - Open Library of Technical Specifications
+ * Copyright (C) 2013 Johannes Reinhardt <jreinhardt@ist-dein-freund.de>
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+// BOLTS' hexagon socket screws for the Conveyor's look, from https://github.com/boltsparts/BOLTS
+// (its archive, boltsparts/BOLTS_archive): hex_socket1 and hex_socket2 of openscad/hex_socket/hex_socket.scad, the
+// modules they use of backends/openscad/common.scad, BOLTS_THREAD_COLOR of backends/openscad/conf.scad, the tables of
+// the classes hexsocketcountersunk and hexsocketheadcap of data/hex_socket.blt (None as "None", as BOLTS's OpenSCAD
+// backend writes it). Changed for Fabelica (2026-12-15): in hex_socket2 the debug modifier # off its threaded shaft,
+// and its check of h, a variable it does not have, left out; iso4762 and iso10642 added, which call them by a
+// table's key as BOLTS's own parts do. A screw's thread along +z. (Until the end of BOLTS's part: LGPL 2.1+, the rest of the file fabelica's.)
+
+BOLTS_THREAD_COLOR = [0,1,0];
+
+module BOLTS_error(msg){
+	echo(str("BOLTS Error: ",msg));
 }
-// (a hexagon socket head cap screw ISO 4762 of thread M`m`, `l` long: its head on -z, its shank along +z from 0; d, the
-// head's d and height, the socket's width and depth: the standard's, as BOLTS has them (its data LGPL 2.1+))
-ISO4762 = [[3, 5.5, 3, 2.5, 1.3], [4, 7, 4, 3, 2], [5, 8.5, 5, 4, 2.5], [6, 10, 6, 5, 3], [8, 13, 8, 6, 4]];
-module socket_screw(m, l) {
-  q = [for (r = ISO4762) if (r[0] == m) r][0];
-  difference() {
-    union() { translate([0, 0, -q[2]]) cylinder(d = q[1], h = q[2], $fn = 32); cylinder(d = q[0], h = l, $fn = 24); }
-    translate([0, 0, -q[2] - 0.01]) cylinder(d = q[3] / cos(30), h = q[4] + 0.01, $fn = 6);
-  }
+
+module BOLTS_check_dimension_defined(dim, descr){
+	if(dim == "None"){
+		BOLTS_error(str("Dimension unspecified",descr));
+	}
 }
+
+module BOLTS_check_dimension_positive(dim, message){
+	if(dim < 0){
+		BOLTS_error(message);
+	}
+}
+
+module BOLTS_thread_external(d1,l){
+	color(BOLTS_THREAD_COLOR)
+		cylinder(r=0.5*d1,h= l);
+}
+
+module BOLTS_hex_socket_neg(t,s){
+	a = s/tan(60);
+	//The fudging here is to avoid coincident faces when subtracting from a
+	//body (see e.g. hex_socket)
+	translate([0,0,t/2-0.01]) union(){
+		rotate([0,0, 30]) cube([a,s,t+0.01],true);
+		rotate([0,0,150]) cube([a,s,t+0.01],true);
+		rotate([0,0,270]) cube([a,s,t+0.01],true);
+	}
+}
+
+module hex_socket1(d1,d2,b1,b2,b3,k_max,s,t,L,h_max,l){
+	b = (l <= L) ? l - k_max - h_max :
+		l < 125 ? b1 :
+		l < 200 ? b2 :
+		b3;
+	h = l - k_max - b;
+
+	//TODO: These checks are not very careful
+	BOLTS_check_dimension_defined(b,"threaded shaft length b");
+	BOLTS_check_dimension_defined(t,"socket depth t");
+	BOLTS_check_dimension_defined(h_max,"unthreaded shaft length h_max");
+
+	difference(){
+		union(){
+			//Head
+			cylinder(r1=d2/2,r2=d1/2,h = k_max);
+			//unthreaded shaft
+			cylinder(r=d1/2,h=k_max+h);
+			//threaded shaft
+			translate([0,0,k_max+h]) BOLTS_thread_external(d1,b);
+		}
+		BOLTS_hex_socket_neg(t,s);
+	}
+}
+
+module hex_socket2(d1,d2,b,k,s,t_min,L,l){
+	h_unthreaded = (l<= L) ? 0 : l - b;
+	h_threaded = (l<= L) ? l : b;
+
+	difference(){
+		union(){
+			//Head
+			translate([0,0,-k]) cylinder(r=d2/2,h = k);
+			//unthreaded shaft
+			cylinder(r=d1/2,h=h_unthreaded);
+			//threaded shaft
+			translate([0,0,h_unthreaded]) BOLTS_thread_external(d1,h_threaded);
+		}
+		translate([0,0,-k]) BOLTS_hex_socket_neg(t_min,s);
+	}
+}
+
+// hexsocketcountersunk (ISO 10642, DIN 7991): [d1, d2, b1, b2, b3, k_max, s, t, alpha, L, h_max]
+HEXSOCKETCOUNTERSUNK = [
+	["M2",   [2,    4,   "None", "None", "None", 1.2,  1.25, "None", 90,     12,     "None"]],
+	["M2.5", [2.5,  5,   "None", "None", "None", 1.5,  1.5,  "None", 90,     16,     "None"]],
+	["M3",   [3,    6,   12,     "None", "None", 1.7,  2,    1.2,    90,     30,     3.2]],
+	["M4",   [4,    8,   14,     "None", "None", 2.3,  2.5,  1.8,    90,     30,     4.4]],
+	["M5",   [5,    10,  16,     "None", "None", 2.8,  3,    2.3,    90,     35,     5.2]],
+	["M6",   [6,    12,  18,     24,     "None", 3.3,  4,    2.5,    90,     40,     6.3]],
+	["M8",   [8,    16,  22,     28,     "None", 4.4,  5,    3.5,    90,     45,     8.2]],
+	["M10",  [10,   20,  26,     32,     45,     5.5,  6,    4.4,    90,     55,     10]],
+	["M12",  [12,   24,  30,     36,     49,     6.5,  8,    4.6,    90,     60,     11.8]],
+	["M14",  [14,   27,  34,     40,     "None", 7,    10,   4.8,    90,     65,     13]],
+	["M16",  [16,   30,  38,     44,     57,     7.5,  10,   5.3,    90,     70,     13.5]],
+	["M18",  [18,   33,  43,     "None", "None", 8,    12,   "None", 90,     60,     "None"]],
+	["M20",  [20,   36,  46,     52,     65,     8.5,  12,   5.9,    90,     90,     16]],
+	["M22",  [22,   36,  "None", "None", "None", 13.1, 14,   "None", "None", "None", "None"]],
+	["M24",  [24,   39,  54,     60,     "None", 14,   14,   10.3,   60,     90,     23]]];
+
+// hexsocketheadcap (ISO 4762, DIN 912): [d1, d2, b, k, s, t_min, L]
+HEXSOCKETHEADCAP = [
+	["M1.4", [1.4, 2.6, "None", 1.4, 1.25, "None", 12]],
+	["M1.6", [1.6, 3,   15,     1.6, 1.5,  0.7,    16]],
+	["M1.8", [1.8, 3.4, "None", 1.8, 1.5,  "None", 16]],
+	["M2",   [2,   3.8, 16,     2,   1.5,  1,      20]],
+	["M2.5", [2.5, 4.5, 17,     2.5, 2,    1.1,    25]],
+	["M3",   [3,   5.5, 18,     3,   2.5,  1.3,    20]],
+	["M4",   [4,   7,   20,     4,   3,    2,      25]],
+	["M5",   [5,   8.5, 22,     5,   4,    2.5,    25]],
+	["M6",   [6,   10,  24,     6,   5,    3,      30]],
+	["M8",   [8,   13,  28,     8,   6,    4,      35]],
+	["M10",  [10,  16,  32,     10,  8,    5,      40]],
+	["M12",  [12,  18,  36,     12,  10,   6,      50]],
+	["M14",  [14,  21,  40,     14,  12,   7,      55]],
+	["M16",  [16,  24,  44,     16,  14,   8,      60]],
+	["M18",  [18,  27,  48,     18,  14,   9,      65]],
+	["M20",  [20,  30,  52,     20,  17,   10,     70]],
+	["M22",  [22,  33,  56,     22,  17,   11,     75]],
+	["M24",  [24,  36,  60,     24,  19,   12,     80]],
+	["M27",  [27,  40,  66,     27,  19,   13.5,   90]],
+	["M30",  [30,  45,  72,     30,  22,   15.5,   100]],
+	["M33",  [33,  50,  78,     33,  24,   18,     100]],
+	["M36",  [36,  54,  84,     36,  27,   19,     110]],
+	["M42",  [42,  63,  96,     42,  32,   24,     130]]];
+
+function bolts_row(table, key) = [for (r = table) if (r[0] == key) r[1]][0];
+
+// A hexagon socket head cap screw ISO 4762 `key` (as "M4"), `l` long: its head on -z, its thread from 0 along +z.
+module iso4762(key, l) {
+	r = bolts_row(HEXSOCKETHEADCAP, key);
+	hex_socket2(r[0], r[1], r[2], r[3], r[4], r[5], r[6], l);
+}
+
+// A hexagon socket countersunk head screw ISO 10642 `key`, `l` long: its head's top at 0, its thread along +z.
+module iso10642(key, l) {
+	r = bolts_row(HEXSOCKETCOUNTERSUNK, key);
+	hex_socket1(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], l);
+}
+// ---- end of BOLTS's part ----
+
 // (the holder over the belt's end: two legs 1 thick outside the plates, a bridge 1 thick over them, bent r 1 inside)
 module leg2d() difference() {
   polygon(concat(arc([2, 2], 2, 270, 180, 4), arc([2, 23.8], 2, 180, 90, 4), [[16, 25.8]], arc([16, 27.8], 2, 270, 360, 4), [[18, 28.6], [25, 28.6]],
@@ -87,10 +236,10 @@ module end_unit(bracket) {
   color(PartColor / 255) {
     for (s = [-1, 1]) translate([0, s * (Width / 2 + 3.5), 0]) rotate([90, 0, 0]) linear_extrude(3, center = true) plate2d();
     translate([-28, -(Width / 2 + 2), -30.2]) cube([15, Width + 4, 40]);
-    for (s = [-1, 1]) translate([-21, s * (Width / 2 + 5), -6]) rotate([s > 0 ? 90 : -90, 0, 0]) screw();
+    for (s = [-1, 1]) translate([-21, s * (Width / 2 + 5), -6]) rotate([s > 0 ? 90 : -90, 0, 0]) iso10642("M3", 16, $fn = 32);
     // (M4 x 10 through the plates' holes d 4 into the block; M3 x 5 through the holder's slot into the plate's hole d 3)
-    for (s = [-1, 1], h = [[-20.5, 2], [-21, -21]]) translate([h[0], s * (Width / 2 + 5), h[1]]) rotate([s > 0 ? 90 : -90, 0, 0]) socket_screw(4, 10);
-    if (bracket) for (s = [-1, 1]) translate([-8, s * (Width / 2 + 6), -10]) rotate([s > 0 ? 90 : -90, 0, 0]) socket_screw(3, 5);
+    for (s = [-1, 1], h = [[-20.5, 2], [-21, -21]]) translate([h[0], s * (Width / 2 + 5), h[1]]) rotate([s > 0 ? 90 : -90, 0, 0]) iso4762("M4", 10, $fn = 32);
+    if (bracket) for (s = [-1, 1]) translate([-8, s * (Width / 2 + 6), -10]) rotate([s > 0 ? 90 : -90, 0, 0]) iso4762("M3", 5, $fn = 32);
   }
   if (bracket) color(BracketColor / 255) bracket();
 }
@@ -126,6 +275,6 @@ if (Frame == 2) {
   if (DriveAt > 0) translate([DriveAt, 0, zr]) rotate([0, 0, DriveSide < 0 ? 180 : 0]) {
     color(DriveColor / 255) drive();
     // (M8 x 12 through its plate's holes d 8 into the profile's slot)
-    color(PartColor / 255) for (l = [-18.69, 2.1]) translate([l, 25, -10.7]) rotate([90, 0, 0]) socket_screw(8, 12);
+    color(PartColor / 255) for (l = [-18.69, 2.1]) translate([l, 25, -10.7]) rotate([90, 0, 0]) iso4762("M8", 12, $fn = 32);
   }
 }
