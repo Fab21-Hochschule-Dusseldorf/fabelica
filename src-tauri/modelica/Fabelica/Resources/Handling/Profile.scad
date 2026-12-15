@@ -8,7 +8,7 @@
 // (across it and z, or along y where it stands upright), Caps[i] 1 at its start, 2 at its end, 3 both. Its corner
 // blocks (a frame's inner corners): block i, CornerSizes[i] 20, 40 or 80, at (CornerX[i], CornerY[i], CornerZ[i]), where
 // the two profiles' faces meet, its first leg along (CornerUX[i], ..), its second along (CornerVX[i], ..), in Color, a
-// cap in CapColor where CornerCaps[i] is 1. Its fasteners: fastener i of FastenerKinds[i] (1 to 15, see fastener())
+// cap in CapColor where CornerCaps[i] is 1. Its fasteners: fastener i of FastenerKinds[i] (1 to 16, see fastener())
 // at (FastenerX[i], ..), its x along (FastenerUX[i], ..), its y along (FastenerVX[i], ..), its axis their cross product,
 // in (FastenerR[i], FastenerG[i], FastenerB[i]).
 Section = 3; Length = 500; CapStart = false; CapEnd = false; Color = [217, 214, 219]; CapColor = [58, 58, 58];
@@ -179,6 +179,8 @@ module fastener(k) {
   if (k == 13) setscrew(1.5, 3, 1.194, 0.177, 1.0, 0.5, 0.866, 0.5);
   if (k == 14) setscrew(2.5, 50, 2.009, 0.283, 1.75, 0.75, 0, 0, 2.5, 3);
   if (k == 15) difference() { cylinder(r = 11, h = 12, $fn = 64); translate([0, 0, -1]) cylinder(r = 4, h = 14, $fn = 32); }
+  // (a levelling foot: its base d 45, 11 high, its top domed to its stud d 20, 50 up from the floor)
+  if (k == 16) rotate_extrude($fn = 64) polygon([[0, 0], [22.49, 0], [22.44, 10.98], [22.3, 11.95], [21.99, 13.14], [21.53, 14.28], [21.07, 15.14], [20.06, 16.53], [18.84, 17.73], [17.64, 18.58], [16.32, 19.24], [14.93, 19.7], [13.48, 19.95], [10, 20], [10, 50], [0, 50]]);
 }
 // (a profile along x from 0, its section's middle on it: its section, its caps)
 module profile(i, l, cs, ce) {
