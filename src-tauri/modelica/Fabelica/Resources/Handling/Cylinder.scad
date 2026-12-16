@@ -3,7 +3,8 @@
 // Look Slide: a rodless linear drive Length long, its profile 45 x 45 centred on x, its slide on its +z side at SlideAt
 // (its leg along +y);
 // Look RotaryLinear: only the rod of a rotary-linear unit (the Swivel's Look RotaryLinear its housing, frame_a where the
-// rod comes out), the B1 thesis's as measured: d 12, its piston d 20, its end 70 out at Travel 0 (frame_b), 278 long
+// rod comes out), the B1 thesis's as measured: d 12, its piston d 20, 278 long, its end 20 out at Travel 0 (frame_b), 70
+// at its full stroke 50
 Stroke = 100; Bore = 32; RodDiameter = 12; Plate = 0; Housing = 160; RodOut = 15; Look = 1; Length = 400; SlideAt = 79.1;
 SwitchAt = []; part = "frame_a";
 L = is_num(Look) ? Look : Look == "Slide" ? 2 : Look == "Compact" ? 3 : Look == "RotaryLinear" ? 4 : 1;
@@ -96,7 +97,7 @@ module rlu_rod() difference() {
 }
 if (L == 4) {
   if (part == "rod.frame_a")
-    multmatrix([[-1, 0, 0, -154.8], [0, -0.4324, -0.9017, 0], [0, -0.9017, 0.4324, 0], [0, 0, 0, 1]]) color([128, 128, 128] / 255) rlu_rod();
+    multmatrix([[-1, 0, 0, -204.8], [0, -0.4324, -0.9017, 0], [0, -0.9017, 0.4324, 0], [0, 0, 0, 1]]) color([128, 128, 128] / 255) rlu_rod();
 } else if (L == 3) {
   if (part == "frame_a") compact_body();
   if (part == "rod.frame_a") compact_rod();

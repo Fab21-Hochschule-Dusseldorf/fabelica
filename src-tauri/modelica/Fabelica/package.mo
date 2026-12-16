@@ -7257,7 +7257,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct's size (mm)";
 
-    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0", RotaryLinear "Only the rod of a rotary-linear unit, d 12, 278 long, its end 70 mm out at Travel 0: its housing the Swivel's Look RotaryLinear") "How a Cylinder looks";
+    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0", RotaryLinear "Only the rod of a rotary-linear unit, d 12, 278 long, its end 20 mm out at Travel 0: its housing the Swivel's Look RotaryLinear") "How a Cylinder looks";
 
     type SwivelLook = enumeration(Standard "A column, its drive at the top, an arm", RotaryLinear "A rotary-linear unit's housing 69 x 69 x 193 up from frame_a, its fixing plate, its stroke's magnetic switches, its turn's inductive sensors and the flag they sense") "How a Swivel looks";
 
@@ -7527,7 +7527,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
       Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
       Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
-      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} elseif Look == CylinderLook.RotaryLinear then {0.07, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} elseif Look == CylinderLook.RotaryLinear then {0.02, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
     equation
       der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
       drive.s_ref = Travel/1000;
