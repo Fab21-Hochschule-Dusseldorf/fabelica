@@ -7257,7 +7257,9 @@ of the modeller. Increase nPorts to add an additional port.
 
     type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct's size (mm)";
 
-    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top") "How a Cylinder looks";
+    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0") "How a Cylinder looks";
+
+    type RfidLook = enumeration(Box "A box 24 x 40 x 40 behind its face", M18 "A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back") "How an Rfid head looks";
 
     type ProximityLook = enumeration(Cylinder "A cylinder 18 mm across, 60 long", LaserOnPost "A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across", Reflex "A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face") "How a Proximity sensor looks";
 
@@ -7477,6 +7479,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     model Rfid "RFID read/write head for material flow: every workpiece carries a tag. It reads the one in its field, a box Range long along frame_a's x from frame_a, its face, Range across and up: Present while one is in it, Uid that workpiece's number (its own, from 1), Data what was last written to its tag (0: nothing yet). A rising edge of Write writes Value to the tag in its field. As a barrier's, over a run's step where one was in it at any time of the step; Write is read at each of the run's steps. frame_a at its face, x towards the workpieces, on a frame that does not move: its field stays where the run starts it"
       parameter Real Range(unit = "mm") = 40 "How far it reaches";
+      parameter RfidLook Look = RfidLook.Box "How it looks: a box behind its face, or a cylindrical head M18 along -x from its face";
       Interfaces.BooleanInput Write "1: writes Value to the tag in its field (its rising edge)" annotation(Placement(transformation(extent = {{-120, 20}, {-100, 40}})));
       Interfaces.RealInput Value "What Write writes" annotation(Placement(transformation(extent = {{-120, -40}, {-100, -20}})));
       Interfaces.BooleanOutput Present "1: a tag in its field" annotation(Placement(transformation(extent = {{100, 30}, {120, 50}})));
@@ -7496,7 +7499,7 @@ of the modeller. Increase nPorts to add an additional port.
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-50, 40}, {10, -40}}, lineColor = {63, 63, 70}, fillColor = {232, 232, 232}, fillPattern = FillPattern.Solid), Rectangle(extent = {{10, 30}, {20, -30}}, lineColor = {63, 63, 70}, fillColor = DynamicSelect({255, 255, 255}, if Present then {240, 240, 240} else {128, 128, 128}), fillPattern = FillPattern.Solid), Line(points = {{30, 20}, {40, 0}, {30, -20}}, color = {63, 63, 70}), Line(points = {{45, 30}, {60, 0}, {45, -30}}, color = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Rfid.scad", parts = {Part(name = "frame_a", frame = "frame_a", visible = Show3D)}, up = {0, 0, 1})));
     end Rfid;
 
-    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
+    model Cylinder "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0; Look Compact: a compact cylinder Length long, frame_b at its rod's end). Kinematic: it gets where it is told, whatever its load (the force that takes is its drive's)"
       parameter Real Stroke(unit = "mm") = 100 "Stroke";
       parameter Real Bore(unit = "mm") = 32 "Bore: the piston's diameter";
       parameter Real RodDiameter(unit = "mm") = 12 "Rod diameter";
@@ -7504,8 +7507,9 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real TExtend(unit = "s") = 0.5 "Time to run out";
       parameter Real TRetract(unit = "s") = 0.5 "Time to run in";
       parameter CylinderLook Look = CylinderLook.Standard "How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle";
-      parameter Real Length(unit = "mm") = 400 "Look Slide: its profile's length with its two end caps, 25 each";
+      parameter Real Length(unit = "mm") = 400 "Look Slide: its profile's length with its two end caps, 25 each; Look Compact: its body's length";
       parameter Real SlideAt(unit = "mm") = 79.1 "Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap)";
+      parameter Real SwitchAt[:](each unit = "mm") = zeros(0) "Look Slide: its magnetic switches, in the slot of its -y face, each so far from frame_a along x (its plug's end towards frame_a)";
       Interfaces.BooleanInput Extend "1: out, 0: in (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.BooleanOutput IsExtended "End switch: out" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput IsRetracted "End switch: in" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
@@ -7519,7 +7523,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
       Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
       Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
-      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
     equation
       der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
       drive.s_ref = Travel/1000;

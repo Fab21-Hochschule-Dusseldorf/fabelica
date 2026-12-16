@@ -5308,7 +5308,8 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
     # parts set where they come and go and see them, Conveyors carry them; a part's outputs the run
     # sets through its Flow… variable, which prepare.rs binds to the run's input `flow__<inst>__…`)
     'type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct\'s size (mm)";\n',
-    'type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top") "How a Cylinder looks";\n',
+    'type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0") "How a Cylinder looks";\n',
+    'type RfidLook = enumeration(Box "A box 24 x 40 x 40 behind its face", M18 "A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back") "How an Rfid head looks";\n',
     'type ProximityLook = enumeration(Cylinder "A cylinder 18 mm across, 60 long", LaserOnPost "A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across", Reflex "A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face") "How a Proximity sensor looks";\n',
     'type ProfileSection = enumeration(S20x20 "20 x 20, slots 5", S40x20 "40 x 20, slots 8", S40x40 "40 x 40, slots 8", S50x50 "50 x 50, slots 10", S80x40 "80 x 40, slots 8", S160x16 "160 x 16, slots 8") "An aluminium slot profile\'s section (mm): its first number across, its second up";\n',
     'type Distribution = enumeration(Fixed "Always the mean", Exponential "Exponential with the mean (arrivals: a Poisson process)", Uniform "Uniform within the mean +- Spread") "How a time of the material flow is drawn: a WorkpieceSource\'s arrivals, a Station\'s processing (a run\'s seed, --seed, draws them)";\n',
@@ -5422,6 +5423,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           look(block_ic(rect("{{-40, 40}, {30, 0}}", fill=STEEL), rect("{{30, 30}, {50, 10}}", fill=state("Present")), line([(40, 0), (10, -40)], color="{220, 38, 38}"), line([(40, 0), (70, -40)], color="{220, 38, 38}")), "Camera")),
     block("Rfid", "RFID read/write head for material flow: every workpiece carries a tag. It reads the one in its field, a box Range long along frame_a's x from frame_a, its face, Range across and up: Present while one is in it, Uid that workpiece's number (its own, from 1), Data what was last written to its tag (0: nothing yet). A rising edge of Write writes Value to the tag in its field. As a barrier's, over a run's step where one was in it at any time of the step; Write is read at each of the run's steps. frame_a at its face, x towards the workpieces, on a frame that does not move: its field stays where the run starts it",
           par("Real", "Range", "40", "mm", "How far it reaches")
+          + '      parameter RfidLook Look = RfidLook.Box "How it looks: a box behind its face, or a cylindrical head M18 along -x from its face";\n'
           + rin("Write", pin_l(30), "", "1: writes Value to the tag in its field (its rising edge)", boolean=True) + rin("Value", pin_l(-30), "", "What Write writes")
           + rout("Present", pin_r(40), "", "1: a tag in its field", boolean=True)
           + rout("Uid", pin_r(0), "", "The number of the workpiece in its field (from 1); 0: none")
@@ -5430,13 +5432,14 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           + '      Real FlowPresent = 0 "1 while a tag is in its field (the run sets it)";\n      Real FlowUid = 0 "Its number (the run sets it)";\n      Real FlowData = 0 "Its data (the run sets it)";\n',
           "      Present = FlowPresent > 0.5;\n      Uid = FlowUid;\n      Data = FlowData;\n      frame_a.f = zeros(3);\n      frame_a.t = zeros(3);\n",
           look(block_ic(rect("{{-50, 40}, {10, -40}}", fill=STEEL), rect("{{10, 30}, {20, -30}}", fill=state("Present")), line([(30, 20), (40, 0), (30, -20)]), line([(45, 30), (60, 0), (45, -30)])), "Rfid")),
-    block("Cylinder", "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0). " + KINEMATIC,
+    block("Cylinder", "Pneumatic cylinder, double acting, on a 5/2 valve: Extend 1 runs its rod out by Stroke within TExtend, 0 back in within TRetract, each at a steady speed (as its exhaust throttles set it); its end switches. Its axis along frame_a's x: frame_a at its housing's back, frame_b at its rod's end (Look Slide: a rodless linear drive, frame_b on its slide's top, the slide SlideAt from frame_a at Travel 0; Look Compact: a compact cylinder Length long, frame_b at its rod's end). " + KINEMATIC,
           par("Real", "Stroke", "100", "mm", "Stroke") + par("Real", "Bore", "32", "mm", "Bore: the piston's diameter") + par("Real", "RodDiameter", "12", "mm", "Rod diameter")
           + par("Real", "Plate", "0", "mm", "A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter)")
           + par("Real", "TExtend", "0.5", "s", "Time to run out") + par("Real", "TRetract", "0.5", "s", "Time to run in")
           + '      parameter CylinderLook Look = CylinderLook.Standard "How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide\'s leg along +y, frame_b on the slide\'s top, in its middle";\n'
-          + par("Real", "Length", "400", "mm", "Look Slide: its profile's length with its two end caps, 25 each")
+          + par("Real", "Length", "400", "mm", "Look Slide: its profile's length with its two end caps, 25 each; Look Compact: its body's length")
           + par("Real", "SlideAt", "79.1", "mm", "Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap)")
+          + '      parameter Real SwitchAt[:](each unit = "mm") = zeros(0) "Look Slide: its magnetic switches, in the slot of its -y face, each so far from frame_a along x (its plug\'s end towards frame_a)";\n'
           + rin("Extend", pin_l(0), "", "1: out, 0: in (its valve's coil)", boolean=True)
           + SWITCHES(("IsExtended", "End switch: out"), ("IsRetracted", "End switch: in"))
           + frame("frame_a", -60, "Its housing's back; its axis along x") + frame("frame_b", 60, "Its rod's end", b=True)
@@ -5451,7 +5454,7 @@ parts["Handling"] = ('"A station\'s moving parts in 3D, as the PLC sees them: be
           protected=par("Real", "Housing", "Stroke + 0.5*Bore + 44", "mm", "Housing length") + par("Real", "RodOut", "15", "mm", "Rod out of the housing, in")
           + "      %sJoints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) \"The rod's guide\";\n" % MB
           + "      Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) \"Holds the rod at Travel\";\n"
-          + "      %sParts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} else {(Housing + RodOut)/1000, 0, 0}, animation = false) \"To the rod's end (Look Slide: the slide's top)\";\n" % MB),
+          + "      %sParts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) \"To the rod's end (Look Slide: the slide's top)\";\n" % MB),
     block("Swivel", "Pneumatic swivel drive on a column: Turn 1 turns its arm by Angle about frame_a's z within TTurn, 0 back; its end switches. frame_a at the column's foot, z up; the arm Height above it, Reach long; frame_b at its end, its x down: the tool's axis (a Cylinder hangs from it as it is). In a material flow the workpieces meet its arm. " + KINEMATIC,
           par("Real", "Angle", "180", "deg", "Turned by, counterclockwise from above (below 0: clockwise)") + par("Real", "Reach", "200", "mm", "The arm's length: its axis to frame_b")
           + par("Real", "Height", "400", "mm", "The arm above frame_a") + par("Real", "TTurn", "1", "s", "Time to turn, either way")

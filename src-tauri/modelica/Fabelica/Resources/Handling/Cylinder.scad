@@ -1,8 +1,10 @@
 // Fabelica.Handling.Cylinder (mm): its housing along x from frame_a, its rod and piston at rod.frame_a (Travel along x);
+// Look Compact: a compact cylinder Length long, its body Bore + 18 square with T-slots, its rod out 6 at Travel 0;
 // Look Slide: a rodless linear drive Length long, its profile 45 x 45 centred on x, its slide on its +z side at SlideAt
 // (its leg along +y)
-Stroke = 100; Bore = 32; RodDiameter = 12; Plate = 0; Housing = 160; RodOut = 15; Look = 1; Length = 400; SlideAt = 79.1; part = "frame_a";
-L = is_num(Look) ? Look : Look == "Slide" ? 2 : 1;
+Stroke = 100; Bore = 32; RodDiameter = 12; Plate = 0; Housing = 160; RodOut = 15; Look = 1; Length = 400; SlideAt = 79.1;
+SwitchAt = []; part = "frame_a";
+L = is_num(Look) ? Look : Look == "Slide" ? 2 : Look == "Compact" ? 3 : 1;
 w = Bore + 14;
 function arc_open(c, r, a0, a1) = let(n = max(2, ceil(abs(a1 - a0) / 6))) [for (k = [0 : n - 1]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
 function wire(w) = [for (s = w) for (p = len(s) == 2 ? [s] : arc_open([s[0], s[1]], s[2], s[3], s[4])) p];
@@ -30,6 +32,15 @@ module drive_body() color([176, 176, 176] / 255) {
     }
   }
 }
+// (a magnetic switch in a T-slot, its plug M8 at its end, the B1 thesis's as measured: in its own frame its body along z
+// from 0, its slot side at y 0, its plug down along -z)
+module mag_switch() color([51, 51, 51] / 255) {
+  translate([-3.8, 0, 0]) cube([7.6, 16.9, 11.6]);
+  hull() { translate([-3.8, 0, 11.6]) cube([7.6, 14.9, 0.01]); translate([-3.2, 0, 13.7]) cube([6.4, 11.2, 0.01]); }
+  translate([-3.15, 0, 13.7]) cube([6.3, 10.2, 16.25]);
+  translate([0, 13.1, -6.7]) { cylinder(r = 3.25, h = 6.8, $fn = 24); translate([0, 0, 2]) cylinder(r = 3.75, h = 4.7, $fn = 24); }
+  translate([0, 10.2, 27.2]) rotate([-90, 0, 0]) cylinder(r = 1.5, h = 0.8, $fn = 16);
+}
 module drive_slide() color([176, 176, 176] / 255) {
   difference() {
     yz(SlideAt - 52.5, 105) polygon(wire(SLIDE_CAR));
@@ -40,8 +51,36 @@ module drive_slide() color([176, 176, 176] / 255) {
   // (its wipers at its ends)
   for (s = [-1, 1]) translate([SlideAt + s * 52.5, 0, 39]) rotate([0, s * 90, 0]) cylinder(r = 4.5, h = 1.6, $fn = 24);
 }
-if (L == 2) {
-  if (part == "frame_a") drive_body();
+// (Look Compact, the B1 thesis's bore 32 as measured, scaled by Bore / 32 across: its body's section, centred, its tie rods'
+// bores at the corners, counterbored at both ends, two ports G1/8 on its -z face 8 from its ends; its piston d 32, 4 thick,
+// 16 from its back at Travel 0, its rod d 12 out of its front by 6, flats 10 across and a thread M5 at its end)
+COMPACT = [[-10.307, -25], [-16, -16, 9, -90, -180], [-25, -16], [-24.6, -7.6, 0.4, 180, 90], [-24.6, -7.2], [-23.6, -7.5, 0.3, 90, 0], [-22.9, -7.5, 0.4, 180, 270], [-22.9, -7.9], [-20.3, -7.5, 0.4, -90, 0], [-19.9, -7.5], [-20.3, -1.5, 0.4, 0, 90], [-20.3, -1.1], [-22.9, -1.5, 0.4, 90, 180], [-23.6, -1.5, 0.3, 0, -90], [-23.6, -1.8], [-24.6, -1.4, 0.4, -90, -180], [-25, -1.4], [-24.6, 1.4, 0.4, 180, 90], [-24.6, 1.8], [-23.6, 1.5, 0.3, 90, 0], [-22.9, 1.5, 0.4, 180, 270], [-22.9, 1.1], [-20.3, 1.5, 0.4, -90, 0], [-19.9, 1.5], [-20.3, 7.5, 0.4, 0, 90], [-20.3, 7.9], [-22.9, 7.5, 0.4, 90, 180], [-23.6, 7.5, 0.3, 0, -90], [-23.6, 7.2], [-24.6, 7.6, 0.4, -90, -180], [-25, 7.6], [-16, 16, 9, 180, 90], [-16, 25], [-7.6, 24.6, 0.4, 90, 0], [-7.2, 24.6], [-7.5, 23.6, 0.3, 0, -90], [-7.5, 22.9, 0.4, 90, 180], [-7.9, 22.9], [-7.5, 20.3, 0.4, 180, 270], [-7.5, 19.9], [-1.5, 20.3, 0.4, -90, 0], [-1.1, 20.3], [-1.5, 22.9, 0.4, 0, 90], [-1.5, 23.6, 0.3, -90, -180], [-1.8, 23.6], [-1.4, 24.6, 0.4, 180, 90], [-1.4, 25], [1.4, 24.6, 0.4, 90, 0], [1.8, 24.6], [1.5, 23.6, 0.3, 0, -90], [1.5, 22.9, 0.4, 90, 180], [1.1, 22.9], [1.5, 20.3, 0.4, 180, 270], [1.5, 19.9], [7.5, 20.3, 0.4, -90, 0], [7.9, 20.3], [7.5, 22.9, 0.4, 0, 90], [7.5, 23.6, 0.3, -90, -180], [7.2, 23.6], [7.6, 24.6, 0.4, 180, 90], [7.6, 25], [16, 16, 9, 90, 0], [25, 16], [24.6, 7.6, 0.4, 0, -90], [24.6, 7.2], [23.6, 7.5, 0.3, -90, -180], [22.9, 7.5, 0.4, 0, 90], [22.9, 7.9], [20.3, 7.5, 0.4, 90, 180], [19.9, 7.5], [20.3, 1.5, 0.4, 180, 270], [20.3, 1.1], [22.9, 1.5, 0.4, -90, 0], [23.6, 1.5, 0.3, 180, 90], [23.6, 1.8], [24.6, 1.4, 0.4, 90, 0], [25, 1.4], [24.6, -1.4, 0.4, 0, -90], [24.6, -1.8], [23.6, -1.5, 0.3, -90, -180], [22.9, -1.5, 0.4, 0, 90], [22.9, -1.1], [20.3, -1.5, 0.4, 90, 180], [19.9, -1.5], [20.3, -7.5, 0.4, 180, 270], [20.3, -7.9], [22.9, -7.5, 0.4, -90, 0], [23.6, -7.5, 0.3, 180, 90], [23.6, -7.2], [24.6, -7.6, 0.4, 90, 0], [25, -7.6], [16, -16, 9, 0, -90], [16, -25], [10.307, -25.4, 0.4, 90, 164.9209], [9.921, -25.296], [9.157, -26.6, 0.4, -15.0419, -90], [9.157, -27], [-9.157, -26.6, 0.4, -90, -164.9581], [-9.544, -26.704], [-10.307, -25.4, 0.4, 15.0791, 90]];
+module compact_body() let(k = Bore / 32) color([176, 176, 176] / 255) difference() {
+  rotate([90, 0, 90]) linear_extrude(Length) scale(k) polygon(wire(COMPACT));
+  for (y = [-16, 16], z = [-16, 16]) translate([0, y * k, z * k]) {
+    for (x = [-1, Length - 5]) translate([x, 0, 0]) rotate([0, 90, 0]) cylinder(r = 5.05 * k, h = 6, $fn = 24);
+    translate([-1, 0, 0]) rotate([0, 90, 0]) cylinder(r = 2.458 * k, h = Length + 2, $fn = 16);
+  }
+  translate([Length - 25, 0, 0]) rotate([0, 90, 0]) cylinder(r = 6 * k, h = 26, $fn = 32);
+  for (x = [8, Length - 8]) translate([x, 0, -25 * k - 1]) cylinder(r = 4.283, h = 10, $fn = 24);
+}
+module compact_rod() let(k = Bore / 32) color([210, 210, 215] / 255) {
+  translate([16, 0, 0]) rotate([0, 90, 0]) cylinder(r = 16 * k, h = 4, $fn = 48);
+  difference() {
+    translate([20, 0, 0]) rotate([0, 90, 0]) cylinder(r = 6 * k, h = Length - 14, $fn = 32);
+    for (s = [-1, 1]) translate([Length + 1.3, s > 0 ? 5 * k : -7 * k - 5, -10]) cube([10, 5 + 2 * k, 20]);
+    translate([Length + 6 - 10, 0, 0]) rotate([0, 90, 0]) cylinder(r = 2.458 * k, h = 11, $fn = 16);
+  }
+}
+if (L == 3) {
+  if (part == "frame_a") compact_body();
+  if (part == "rod.frame_a") compact_rod();
+} else if (L == 2) {
+  if (part == "frame_a") {
+    drive_body();
+    // (its magnetic switches in the slot of its -y face, each SwitchAt[i] from frame_a, its plug towards frame_a)
+    for (x = SwitchAt) multmatrix([[0, 0, 1, x], [0, -1, 0, -17.8], [1, 0, 0, 0], [0, 0, 0, 1]]) mag_switch();
+  }
   if (part == "rod.frame_a") drive_slide();
 } else {
   if (part == "frame_a") {
