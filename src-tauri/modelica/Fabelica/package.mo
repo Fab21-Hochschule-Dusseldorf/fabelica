@@ -7261,7 +7261,7 @@ of the modeller. Increase nPorts to add an additional port.
 
     type SwivelLook = enumeration(Standard "A column, its drive at the top, an arm", RotaryLinear "A rotary-linear unit's housing 69 x 69 x 193 up from frame_a, its fixing plate, its stroke's magnetic switches, its turn's inductive sensors and the flag they sense") "How a Swivel looks";
 
-    type GripperLook = enumeration(Standard "A box for its body, a slide and a finger for each jaw", Parallel "A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger") "How a Gripper looks";
+    type GripperLook = enumeration(Standard "A box for its body, a slide and a finger for each jaw", Parallel "A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger", Cap "A parallel gripper for screw caps: its body round frame_a, its flange 58.65 mm behind it, each jaw's finger sitting on a cap d 42") "How a Gripper looks";
 
     type RfidLook = enumeration(Box "A box 24 x 40 x 40 behind its face", M18 "A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back") "How an Rfid head looks";
 
@@ -7325,6 +7325,19 @@ of the modeller. Increase nPorts to add an additional port.
     equation
       annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 20}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = {220, 38, 38}, fillPattern = FillPattern.Solid), Line(points = {{-18, 20}, {-18, -20}}, color = {63, 63, 70}), Line(points = {{-6, 20}, {-6, -20}}, color = {63, 63, 70}), Line(points = {{6, 20}, {6, -20}}, color = {63, 63, 70}), Line(points = {{18, 20}, {18, -20}}, color = {63, 63, 70}), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Cap.scad", parts = {Part(name = "cap", frame = "", visible = Show3D)}, up = {0, 0, 1})));
     end Cap;
+
+    model Fab21Cap "Workpiece class for material flow, not placed: the white screw cap of the Fab21 model factory's bottling station (B1), as its CAD data has it, 41.9 mm across, 25 mm high, its skirt 7.7 mm down round a Fab21Bottle's neck; to the physics the 17.3 mm of it above the bottle's top, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps of it go (its Workpiece the name Fabelica.Handling.Fab21Cap). As a Cap: a Gripper carries one and sets it on a bottle, where it joins it"
+      parameter WorkpieceShape Shape = WorkpieceShape.Cylinder "Its shape to the physics: a cylinder standing";
+      parameter Real Diameter(unit = "mm") = 41.9 "Diameter";
+      parameter Real Height(unit = "mm") = 17.3 "Its part above the bottle's top";
+      parameter Real Mass(unit = "kg") = 0.005 "Its mass: white plastic";
+      parameter WorkpieceMaterial Material = WorkpieceMaterial.Plastic "What it is made of";
+      parameter Real Friction = 0.4 "Its friction (plastic)";
+      parameter Real EdgeRadius(unit = "mm") = 1 "Its edges' rounding to the physics";
+      parameter Boolean Show3D = true "Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same";
+    equation
+      annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {100, -60}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-30, 20}, {30, -20}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Rectangle(extent = {{-26, -20}, {26, -32}}, lineColor = {63, 63, 70}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid), Text(extent = {{-150, 94}, {150, 64}}, textString = "%name")}), __fabelica(shape3d(file = "modelica://Fabelica/Resources/Handling/Fab21Cap.scad", parts = {Part(name = "cap", frame = "", visible = Show3D)}, up = {0, 0, 1})));
+    end Fab21Cap;
 
     model WorkpieceSource "Workpiece source for material flow: lets go a cube of Size and Mass at frame_a, its bottom there, or a workpiece of the class Workpiece names (Fabelica.Handling.Bottle, or one of the folder's: its shape, size, mass and look), every Period s from the start (Period 0: at each rising edge of Release), or at random as Arrivals says (exponential with the mean Period, uniform within Period +- Spread; a run's seed, --seed, makes them), of kind 1 or 2 (Share2), as a magazine: one asked while the last still lies there waits until its place is free; Count: how many so far. The workpieces are rigid bodies (Rapier, run beside the model): Conveyors carry them, LightBarriers see them, Stations process them, a Cylinder's Plate pushes them, a WorkpieceSink takes them away (parts at the diagram's top level, as SPICE and MCU blocks). Release is read at each of the run's steps: a pulse shorter than the Interval may be missed. frame_a above a belt, z up"
       parameter Real Size(unit = "mm") = 50 "The cube's edge";
@@ -7578,8 +7591,8 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Stroke(unit = "mm") = 10 "Each jaw's travel";
       parameter Real Gap(unit = "mm") = 20 "The jaws' gap, closed";
       parameter Real T(unit = "s") = 0.2 "Time to close, and to open";
-      parameter GripperLook Look = GripperLook.Standard "How it looks: a box and its jaws; or a parallel gripper (its body 80 x 48.5 x 42 behind frame_a, the front of its jaws' guides)";
-      parameter Boolean Fingers = true "Look Parallel: its fingers, each with two round grooves for a bottle d 42";
+      parameter GripperLook Look = GripperLook.Standard "How it looks: a box and its jaws; or a parallel gripper (its body 80 x 48.5 x 42 behind frame_a, the front of its jaws' guides); or one for screw caps (Cap: its flange, where it hangs from a rod's end, 58.65 mm behind frame_a, its fingers' seat on a cap d 42 61.35 beyond it; Gap 41.9 closes them on the cap)";
+      parameter Boolean Fingers = true "Look Parallel: its fingers, each with two round grooves for a bottle d 42; Look Cap: its fingers, each with a seat and a lip for a cap d 42";
       Interfaces.BooleanInput Close "1: close, 0: open (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.BooleanOutput IsClosed "End switch: closed" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput IsOpen "End switch: open" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));

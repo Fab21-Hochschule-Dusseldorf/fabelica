@@ -1,5 +1,5 @@
 // Fabelica.Handling.Swivel (mm): its column on frame_a, z up, its drive at the top; its arm at arm.frame_a (Height up, turned about z), Reach out along x; frame_b at the arm's end, at its underside
-// Look RotaryLinear: a rotary-linear unit, the B1 thesis's as measured: its housing 69 square, 193 long, up from frame_a
+// Look RotaryLinear: a rotary-linear unit, B1's as measured: its housing 69 square, 193 long, up from frame_a
 // on its axis (z), its fixing plate on its +y side, its stroke's two magnetic switches in a slot on its -y side, its end
 // cap at the top with the turn's two inductive sensors M5; at arm.frame_a the flag they sense. With Height and Reach 0,
 // frame_b is where its rod comes out: its rod the Cylinder's Look RotaryLinear, hanging from frame_b
@@ -19,7 +19,7 @@ module standard() {
   }
 }
 // (Look RotaryLinear: each solid an outline in slabs along an axis less its bores, or a half section turned)
-// (a magnetic switch in a T-slot, its plug M8 at its end, the B1 thesis's as measured: in its own frame its body along z
+// (a magnetic switch in a T-slot, its plug M8 at its end, B1's as measured: in its own frame its body along z
 // from 0, its slot side at y 0, its plug down along -z)
 module mag_switch() color([51, 51, 51] / 255) {
   translate([-3.8, 0, 0]) cube([7.6, 16.9, 11.6]);

@@ -1,6 +1,6 @@
 // Fabelica.Handling.Fittings (mm): fittings, valves and tubes of a machine's pneumatics and its fluid lines, their look
 // alone: fitting i of Kinds[i] at (X[i], Y[i], Z[i]) in frame_a, its x along (UX[i], UY[i], UZ[i]), its y along (VX[i],
-// VY[i], VZ[i]), its z their cross product; each in its colours, the B1 thesis's as measured, in its own frame:
+// VY[i], VZ[i]), its z their cross product; each in its colours, B1's as measured, in its own frame:
 //  1 a ball valve for tubes d 15, its run along z (96.6 long, its middle at the origin), its lever towards -y;
 //  2 a push-in T for tubes d 15, its run along z (80.96, its middle at the origin), its branch along +x, a union nut on each;
 //  3 an elbow for tubes d 15, its arms along +y and -x from its corner at the origin, their ends 41 out;

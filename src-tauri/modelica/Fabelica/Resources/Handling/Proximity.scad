@@ -2,10 +2,10 @@
 // cylindrical sensor 18 across; 2 (LaserOnPost) a laser sensor 4 across, 17 long, through the top of a post 12 across
 // PostLength long, its axis 5 below the post's top and 12.9 behind the face, the post down along -z; where Clamp, the
 // clamp that holds the post, ClampAt above the post's foot (a block 28 x 16 x 12 slit to its bore, an M4 screw across
-// the slit), its slit towards -y, turned ClampTurn deg about the post from there, upside down where ClampFlip. The B1
-// thesis's laser diffuse sensor set as measured (within 0.6 mm, its sensor's back and the clamp's chamfers left out).
+// the slit), its slit towards -y, turned ClampTurn deg about the post from there, upside down where ClampFlip. B1's
+// laser diffuse sensor set as measured (within 0.6 mm, its sensor's back and the clamp's chamfers left out).
 // 3 (Reflex) a diffuse reflective sensor in a housing 20 x 31.3 x 11, its window side at the face, an M12 plug at its
-// back; where Bracket, the angle of sheet it sits on, its leg down: the B1 thesis's as measured.
+// back; where Bracket, the angle of sheet it sits on, its leg down: B1's as measured.
 Range = 100; part = "frame_a"; Look = 1; PostLength = 40; Clamp = false; ClampAt = 0; ClampTurn = 0; ClampFlip = false; Bracket = false;
 // (the post's axis, behind the face; the sensor's axis 5 below its top)
 PX = -12.872;

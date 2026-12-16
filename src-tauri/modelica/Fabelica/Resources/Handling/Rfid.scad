@@ -1,6 +1,6 @@
 // Fabelica.Handling.Rfid (mm): a read/write head, its face at frame_a, x towards the workpieces. Look Box: a box 24 x 40 x
 // 40 behind its face; Look M18: a cylindrical head M18 x 1, 63.5 long behind its face (its face d 16.3, its thread d 18,
-// two hex nuts 24 across their flats on it, its plug M8 at its back), the B1 thesis's as measured.
+// two hex nuts 24 across their flats on it, its plug M8 at its back), B1's as measured.
 Range = 40; Look = 1; part = "frame_a";
 L = is_num(Look) ? Look : Look == "M18" ? 2 : 1;
 function arc_open(c, r, a0, a1) = let(n = max(2, ceil(abs(a1 - a0) / 6))) [for (k = [0 : n - 1]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];

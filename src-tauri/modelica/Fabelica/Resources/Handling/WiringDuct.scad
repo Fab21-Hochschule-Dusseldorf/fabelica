@@ -6,7 +6,7 @@
 // Many at once (Kinds given): piece i, Kinds[i] 1 a 40 x 40, 2 a 40 x 60, 3 a lid, from From[i] to To[i] along
 // (UX[i], UY[i], UZ[i]) from (X[i], Y[i], Z[i]) in frame_a, its open side (a lid's top) towards (VX[i], VY[i], VZ[i]);
 // a duct's fingers and slots where a whole one's are from that point (a duct cut to length keeps them).
-// Measured from the B1 thesis's ducts and lids: within 0.02 mm, but at the 40 x 40's heads' feet (a fillet r 0.5 left out: 0.2).
+// Measured from B1's ducts and lids: within 0.02 mm, but at the 40 x 40's heads' feet (a fillet r 0.5 left out: 0.2).
 Size = 1; Length = 500; Lid = true; Color = [191, 191, 191]; LidColor = [191, 191, 191];
 Kinds = []; X = []; Y = []; Z = []; UX = []; UY = []; UZ = []; VX = []; VY = []; VZ = []; From = []; To = [];
 // (sections in a duct's own frame: x across, y up from its base's underside, z along; a line's start [x, y], an arc's

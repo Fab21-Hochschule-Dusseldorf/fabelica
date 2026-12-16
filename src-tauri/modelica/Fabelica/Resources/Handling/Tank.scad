@@ -1,5 +1,5 @@
 // Fabelica.Handling.Tank (mm): a plastic tank, its look alone, hung by its flange: frame_a at the middle of the
-// flange's top, z up, the tank below it. Its shape the B1 thesis's 10 l tank's as measured (within 0.3 mm), scaled to
+// flange's top, z up, the tank below it. Its shape B1's 10 l tank's as measured (within 0.3 mm), scaled to
 // Width x Depth x Height (its flange 240 x 240, 393 from the flange's top to its outlet stub's end): walls 3 thick,
 // drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it, a flange
 // 3 thick, its corners r 20. Where Lid its lid on half its opening (a tray with a rim and a grip); where Holder the
@@ -8,7 +8,7 @@
 // connector, 2 a push-in plug, 3 a blanking plug, 4 a screw-in connector, 5 a hex nut 8 across its flats, 4 thick, its bore d 4, 6
 // a cable tie's head, 7 a float level switch) at (FittingX[i], ..) in frame_a, its x along (FittingUX[i], ..), its y along (FittingVX[i], ..), its
 // axis their cross product, from the end of its axis (a nut from its face, a tie's head round its middle); each in
-// its colours, the B1 thesis's as measured (a stack of round pieces each, as the CAD has them).
+// its colours, B1's as measured (a stack of round pieces each, as the CAD has them).
 Width = 240; Depth = 240; Height = 393; Lid = true; Holder = true; Level = 0;
 Color = [255, 255, 255]; Opacity = 0.5; HolderColor = [191, 191, 191]; WaterColor = [0, 0, 255];
 FittingKinds = []; FittingX = []; FittingY = []; FittingZ = []; FittingUX = []; FittingUY = []; FittingUZ = []; FittingVX = []; FittingVY = []; FittingVZ = [];

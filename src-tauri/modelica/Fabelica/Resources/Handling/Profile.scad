@@ -47,7 +47,7 @@ module cap(S) {
 }
 // The corner blocks 20, 40, 80 (an angle of die-cast metal in a frame's inner corner) in their own frame: x across,
 // their legs against the profiles' faces y = 0 and z = 0, reaching to y, z -L; their caps on their diagonal faces.
-// Measured from the B1 thesis's: within 0.010 (20), 0.012 (40), 0.023 mm (80).
+// Measured from B1's: within 0.010 (20), 0.012 (40), 0.023 mm (80).
 s2 = sqrt(2);
 function c_arc(c, r, a0, a1, n = 8) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
 // (each size: L its legs' length, t their thickness, co its corner's chamfer, xm where that ends across, rc its corner's
@@ -117,7 +117,7 @@ module corner(size, cap) multmatrix([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0]
   if (cap && size == 40) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -20.5461], [0, 1 / s2, -1 / s2, -20.4539], [0, 0, 0, 1]]) bcap(25.84, [0]);
   if (cap && size == 80) color(CapColor / 255) multmatrix([[1, 0, 0, 0], [0, -1 / s2, -1 / s2, -40.116], [0, 1 / s2, -1 / s2, -40.884], [0, 0, 0, 1]]) bcap(53.86, [-36.095, 36.095]);
 }
-// The fasteners of a frame, each its axis along z, its seat at z = 0 (the B1 thesis's as measured, within 0.02 mm)
+// The fasteners of a frame, each its axis along z, its seat at z = 0 (B1's as measured, within 0.02 mm)
 function f_arc(c, r, a0, a1, n) = [for (k = [0 : n]) [c[0] + r * cos(a0 + (a1 - a0) * k / n), c[1] + r * sin(a0 + (a1 - a0) * k / n)]];
 SN5 = [[[-2.896, -3.323, 8, 65.4754, 36.9415], [1.5, -0.017, 2.5, 36.9341, -36.9524], [-2.896, 3.288, 8, -36.9415, -65.4725], [0.3, -3.717, 0.3, -65.3981, -180], [0, -3.717], [-0.3, -2.733, 0.3, 0, 70.5388], [-0.1, -2.167, 0.3, -109.4612, -180], [-0.4, -2.167], [-10.067, 0, 9.9, -12.4541, 12.4541], [-0.4, 2.135], [-0.1, 2.167, 0.3, 180, 109.4612], [-0.3, 2.733, 0.3, -70.5388, 0], [0, 2.733], [0.3, 3.683, 0.3, 180, 65.3981]]];
 SN8 = [[[2.9, 0, 4, 41.605, 0], [2.9, 0, 4, 0, -41.605], [-6.073, 7.968, 16, -41.605, -66.051], [0.3, -6.38, 0.3, -66.0762, -180], [0, -6.38], [-0.3, -4.4, 0.3, 0, 90], [-0.3, -4.1], [-0.4, -3.9, 0.2, -90, -180], [-0.6, -3.9], [-0.4, 3.9, 0.2, 180, 90], [-0.4, 4.1], [-0.3, 4.4, 0.3, -90, 0], [0, 4.4], [0.3, 6.38, 0.3, 180, 66.0762], [-6.073, -7.968, 16, 66.051, 41.605]]];

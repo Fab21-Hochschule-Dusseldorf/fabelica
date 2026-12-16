@@ -39,7 +39,7 @@ Units are plant units (bar, °C, %, m³/h, mm, kW), as each parameter and connec
 | [Automation.Predictive](#automationpredictive) | MPC, LinearMPC |
 | [Automation.Learned](#automationlearned) | MLPController |
 | [Automation.MTP](#automationmtp) | Types, ProcedurePort, ProcedureSocket, ParameterPort, ParameterSocket, CallPort, CallSocket, Service, Procedure, AnaServParam, DIntServParam, BinServParam, AnaView, DIntView, BinView, AnaMon, DIntMon, BinMon, BinVlv, MonBinVlv, BinDrv, MonBinDrv, AnaVlv, MonAnaVlv, AnaDrv, MonAnaDrv, PIDCtrl, LockView4, LockView8, LockView16, AnaMan, AnaManInt, DIntMan, DIntManInt, BinMan, BinManInt, AnaProcessValueOut, AnaReportValue, AnaProcessValueIn, DIntProcessValueIn, BinProcessValueIn, PeaInformationLabel |
-| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings |
+| [Handling](#handling) | Conveyor, Bottle, Fab21Bottle, Cap, Fab21Cap, WorkpieceSource, WorkpieceSink, LightBarrier, Station, Filler, Proximity, Camera, Rfid, Cylinder, Swivel, Gripper, LinearAxis, RotaryTable, StarWheel, Fixture, Guide, LeadIn, Channel, GuideRing, Plate, Profile, WiringDuct, Tank, Fittings |
 | [Electronics](#electronics) | GPIOOutput, GPIOPin, GPIOInput, BouncingSwitch, Sensor3Wire, Input24V, HighSideSwitch, Solenoid, PT1000, NTC, Potentiometer, PushButton, PressureSensor, CurrentShunt, LED, Relay, Servo, PWMDriver |
 
 ## Interfaces
@@ -5578,7 +5578,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 | `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
 | `CylinderLook` | `Standard` (A housing Bore + 14 mm square, its rod), `Slide` (A rodless linear drive: a profile 45 x 45, its slide 105 long on top), `Compact` (A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0), `RotaryLinear` (Only the rod of a rotary-linear unit, d 12, 278 long, its end 20 mm out at Travel 0: its housing the Swivel's Look RotaryLinear) | How a Cylinder looks |
 | `SwivelLook` | `Standard` (A column, its drive at the top, an arm), `RotaryLinear` (A rotary-linear unit's housing 69 x 69 x 193 up from frame_a, its fixing plate, its stroke's magnetic switches, its turn's inductive sensors and the flag they sense) | How a Swivel looks |
-| `GripperLook` | `Standard` (A box for its body, a slide and a finger for each jaw), `Parallel` (A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger) | How a Gripper looks |
+| `GripperLook` | `Standard` (A box for its body, a slide and a finger for each jaw), `Parallel` (A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger), `Cap` (A parallel gripper for screw caps: its body round frame_a, its flange 58.65 mm behind it, each jaw's finger sitting on a cap d 42) | How a Gripper looks |
 | `RfidLook` | `Box` (A box 24 x 40 x 40 behind its face), `M18` (A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back) | How an Rfid head looks |
 | `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across), `Reflex` (A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face) | How a Proximity sensor looks |
 | `ProfileSection` | `S20x20` (20 x 20, slots 5), `S40x20` (40 x 20, slots 8), `S40x40` (40 x 40, slots 8), `S50x50` (50 x 50, slots 10), `S80x40` (80 x 40, slots 8), `S160x16` (160 x 16, slots 8) | An aluminium slot profile's section (mm): its first number across, its second up |
@@ -5702,6 +5702,25 @@ See example [A capping turntable: a gripper sets caps on the bottles](../example
 | `Diameter` | Real | `30` | mm | Diameter |
 | `Height` | Real | `15` | mm | Height |
 | `Mass` | Real | `0.01` | kg | Its mass |
+| `Material` | WorkpieceMaterial | `WorkpieceMaterial.Plastic` |  | What it is made of |
+| `Friction` | Real | `0.4` |  | Its friction (plastic) |
+| `EdgeRadius` | Real | `1` | mm | Its edges' rounding to the physics |
+| `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
+
+<a id="fabelica-handling-fab21cap"></a>
+
+### Fab21Cap
+
+`Fabelica.Handling.Fab21Cap`: Workpiece class for material flow, not placed: the white screw cap of the Fab21 model factory's bottling station (B1), as its CAD data has it, 41.9 mm across, 25 mm high, its skirt 7.7 mm down round a Fab21Bottle's neck; to the physics the 17.3 mm of it above the bottle's top, a cylinder of Diameter and Height standing; a WorkpieceSource lets caps of it go (its Workpiece the name Fabelica.Handling.Fab21Cap). As a Cap: a Gripper carries one and sets it on a bottle, where it joins it.
+
+**Parameters**
+
+| Parameter | Type | Default | Unit | Description |
+|---|---|---|---|---|
+| `Shape` | WorkpieceShape | `WorkpieceShape.Cylinder` |  | Its shape to the physics: a cylinder standing |
+| `Diameter` | Real | `41.9` | mm | Diameter |
+| `Height` | Real | `17.3` | mm | Its part above the bottle's top |
+| `Mass` | Real | `0.005` | kg | Its mass: white plastic |
 | `Material` | WorkpieceMaterial | `WorkpieceMaterial.Plastic` |  | What it is made of |
 | `Friction` | Real | `0.4` |  | Its friction (plastic) |
 | `EdgeRadius` | Real | `1` | mm | Its edges' rounding to the physics |
@@ -6091,8 +6110,8 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Stroke` | Real | `10` | mm | Each jaw's travel |
 | `Gap` | Real | `20` | mm | The jaws' gap, closed |
 | `T` | Real | `0.2` | s | Time to close, and to open |
-| `Look` | GripperLook | `GripperLook.Standard` |  | How it looks: a box and its jaws; or a parallel gripper (its body 80 x 48.5 x 42 behind frame_a, the front of its jaws' guides) |
-| `Fingers` | Boolean | `true` |  | Look Parallel: its fingers, each with two round grooves for a bottle d 42 |
+| `Look` | GripperLook | `GripperLook.Standard` |  | How it looks: a box and its jaws; or a parallel gripper (its body 80 x 48.5 x 42 behind frame_a, the front of its jaws' guides); or one for screw caps (Cap: its flange, where it hangs from a rod's end, 58.65 mm behind frame_a, its fingers' seat on a cap d 42 61.35 beyond it; Gap 41.9 closes them on the cap) |
+| `Fingers` | Boolean | `true` |  | Look Parallel: its fingers, each with two round grooves for a bottle d 42; Look Cap: its fingers, each with a seat and a lip for a cap d 42 |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
