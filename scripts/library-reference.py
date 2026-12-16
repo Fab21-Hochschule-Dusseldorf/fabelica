@@ -264,6 +264,14 @@ def page(packages):
         for kind, c, desc, _, body in classes:
             if kind in ("model", "block"):
                 out += model(kind, c, desc, body, name, prev, ex)
+            # (a package of ready-made parts within, Handling's Fab21: each a class of the library with values
+            # set, `extends Fabelica.Handling.Gripper(...)`; its table, an anchor for each)
+            elif kind == "package" and (subs := [(m.group(1), m.group(2), e.group(1)) for k, l in enumerate(body[:-1])
+                                                 if (m := re.match(r'^      model (\w+) "((?:[^"\\]|\\.)*)"$', l)) and (e := re.match(r"^        extends Fabelica\.([\w.]+)\(", body[k + 1]))]):
+                full = "Fabelica.%s.%s" % (name, c)
+                out += [anchor(full), "", "### %s" % c, "", "`%s`: %s" % (full, sentence(desc)), ""] + used(full, ex)
+                rows = [[anchor("%s.%s" % (full, n)) + code(n), "[%s](#%s)" % (b.rsplit(".", 1)[-1], ("fabelica." + b).lower().replace(".", "-")), md(d)] for n, d, b in subs]
+                out += table(["Class", "Of", "Description"], rows)
     return "\n".join(out).rstrip() + "\n"
 
 
