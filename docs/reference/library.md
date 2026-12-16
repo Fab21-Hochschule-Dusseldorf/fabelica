@@ -5577,6 +5577,7 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 |---|---|---|
 | `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
 | `CylinderLook` | `Standard` (A housing Bore + 14 mm square, its rod), `Slide` (A rodless linear drive: a profile 45 x 45, its slide 105 long on top), `Compact` (A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0) | How a Cylinder looks |
+| `GripperLook` | `Standard` (A box for its body, a slide and a finger for each jaw), `Parallel` (A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger) | How a Gripper looks |
 | `RfidLook` | `Box` (A box 24 x 40 x 40 behind its face), `M18` (A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back) | How an Rfid head looks |
 | `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across), `Reflex` (A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face) | How a Proximity sensor looks |
 | `ProfileSection` | `S20x20` (20 x 20, slots 5), `S40x20` (40 x 20, slots 8), `S40x40` (40 x 40, slots 8), `S50x50` (50 x 50, slots 10), `S80x40` (80 x 40, slots 8), `S160x16` (160 x 16, slots 8) | An aluminium slot profile's section (mm): its first number across, its second up |
@@ -6088,6 +6089,8 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Stroke` | Real | `10` | mm | Each jaw's travel |
 | `Gap` | Real | `20` | mm | The jaws' gap, closed |
 | `T` | Real | `0.2` | s | Time to close, and to open |
+| `Look` | GripperLook | `GripperLook.Standard` |  | How it looks: a box and its jaws; or a parallel gripper (its body 80 x 48.5 x 42 behind frame_a, the front of its jaws' guides) |
+| `Fingers` | Boolean | `true` |  | Look Parallel: its fingers, each with two round grooves for a bottle d 42 |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 | `ShowState` | Boolean | `true` |  | Its state as a word on its symbol while it runs (Open/Closed, Run/Stop, On/Off): ISA-101 greys alone are easily misread |
 
@@ -6520,7 +6523,7 @@ See example [Bottles from a belt off the wheel's axis: a lead-in](../examples/st
 
 ### Tank
 
-`Fabelica.Handling.Tank`: Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. With FittingKinds its fittings (bulkhead connectors, plugs, a screw-in connector), its holder's nuts and its lid's cable ties, each at (FittingX[i], ..) in frame_a, its axis along the cross product of (FittingUX[i], ..) and (FittingVX[i], ..). Drawn as it is, Opacity seen through; no workpiece meets it.
+`Fabelica.Handling.Tank`: Plastic tank of a machine, its look: hung by its flange, frame_a at the middle of the flange's top, z up, the tank below it. Its shape a 10 l tank's (its flange 240 x 240, 393 high to its outlet stub's end) scaled to Width x Depth x Height: walls 3 thick drawn in 2 deg, their corners r 25, a bottom sloping at 15 deg to an outlet stub d 40 with a plug in it. Where Lid its lid on half its opening, where Holder the sheet frame it hangs in (two tabs to fasten it by), water Level deep in it. With FittingKinds its fittings (bulkhead connectors, plugs, a screw-in connector, a float level switch), its holder's nuts and its lid's cable ties, each at (FittingX[i], ..) in frame_a, its axis along the cross product of (FittingUX[i], ..) and (FittingVX[i], ..). Drawn as it is, Opacity seen through; no workpiece meets it.
 
 See example [Bottles filled on a belt: a workpiece class and a filler](../examples/stations-in-3d.md#bottlefilling).
 
@@ -6544,7 +6547,7 @@ See example [Bottles filled on a belt: a workpiece class and a filler](../exampl
 | `Opacity` | Real | `0.5` |  | Seen through so: 1 opaque, 0 not seen |
 | `HolderColor` | Modelica.Mechanics.MultiBody.Types.Color | `{191, 191, 191}` |  | Its holder's colour |
 | `WaterColor` | Modelica.Mechanics.MultiBody.Types.Color | `{0, 0, 255}` |  | The water's colour |
-| `FittingKinds[:]` | Integer | `zeros(0)` |  | Its fittings (their looks): 1 bulkhead connector, 2 push-in plug, 3 blanking plug, 4 screw-in connector, 5 hex nut 8 across its flats, 4 thick, 6 cable tie's head; each from the end of its axis, along its z (a nut from its face, a tie's head round its middle) |
+| `FittingKinds[:]` | Integer | `zeros(0)` |  | Its fittings (their looks): 1 bulkhead connector, 2 push-in plug, 3 blanking plug, 4 screw-in connector, 5 hex nut 8 across its flats, 4 thick, 6 cable tie's head, 7 float level switch; each from the end of its axis, along its z (a nut from its face, a tie's head round its middle, a level switch from its flange, its float along +z) |
 | `FittingX[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, x in frame_a |
 | `FittingY[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, y |
 | `FittingZ[size(FittingKinds,1)]` | Real | `zeros(size(FittingKinds, 1))` | mm | Where each is, z |

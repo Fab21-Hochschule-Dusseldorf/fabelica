@@ -6,7 +6,7 @@
 // sheet frame it hangs in, 2.4 thick, with two tabs; water Level mm deep in it. Colours Color at Opacity (the tank,
 // its lid, its plug), HolderColor, WaterColor (0 to 255). Its fittings: fitting i of FittingKinds[i] (1 a bulkhead
 // connector, 2 a push-in plug, 3 a blanking plug, 4 a screw-in connector, 5 a hex nut 8 across its flats, 4 thick, its bore d 4, 6
-// a cable tie's head) at (FittingX[i], ..) in frame_a, its x along (FittingUX[i], ..), its y along (FittingVX[i], ..), its
+// a cable tie's head, 7 a float level switch) at (FittingX[i], ..) in frame_a, its x along (FittingUX[i], ..), its y along (FittingVX[i], ..), its
 // axis their cross product, from the end of its axis (a nut from its face, a tie's head round its middle); each in
 // its colours, the B1 thesis's as measured (a stack of round pieces each, as the CAD has them).
 Width = 240; Depth = 240; Height = 393; Lid = true; Holder = true; Level = 0;
@@ -54,6 +54,21 @@ module fitting(k) {
   if (k >= 1 && k <= 4) for (p = FITTINGS[k - 1]) color(p[0] / 255) rotate_extrude($fn = 48) polygon(p[1]);
   if (k == 5) color([203, 203, 224] / 255) difference() { cylinder(r = 8 / sqrt(3), h = 4, $fn = 6); translate([0, 0, -0.1]) cylinder(d = 3.98, h = 4.2, $fn = 24); }
   if (k == 6) color("white") cube([4.46, 4.846, 5.015], center = true);
+  if (k == 7) level_switch();
+}
+// (7: a float level switch, as measured: its flange d 30 at the origin, its float along +z inside, its body, hex nut 23
+// across its flats and its cable's stem along -z outside; its float's guide 16.4 x 12.3, its float d 17.2, 1.7 above its axis)
+module rod_z(r, z0, z1, y = 0) translate([0, y, z0]) cylinder(r = r, h = z1 - z0, $fn = 32);
+module level_switch() color("white") {
+  rod_z(2.5, -41.8, -21.6, 5.2);
+  rod_z(8, -21.7, -10.6, 0.5);
+  translate([0, 0, -10.6]) rotate([0, 0, 30]) cylinder(r = 11.5 / cos(30), h = 6, $fn = 6);
+  rod_z(8, -4.7, -2.4);
+  rod_z(15, -2.5, 0);
+  rod_z(13.95, 0, 2.5);
+  translate([0, -2.85, 2.4]) scale([1, 6.15 / 8.2, 1]) cylinder(r = 8.2, h = 37.8, $fn = 32);
+  rod_z(4.35, 2.4, 42);
+  translate([0, -1.7, 41.4]) { cylinder(r = 8.6, h = 26.2, $fn = 32); translate([0, 0, 26.2]) cylinder(r1 = 8.6, r2 = 7.6, h = 1, $fn = 32); }
 }
 module slice(s) translate([0, 0, s[0]]) linear_extrude(0.001) offset(r = s[2], $fn = 64) square(2 * (s[1] - s[2]), center = true);
 module hull_of(t) hull() for (s = t) slice(s);
