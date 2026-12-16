@@ -5576,7 +5576,8 @@ A station's moving parts in 3D, as the PLC sees them: belt conveyor, pneumatic c
 | Type | Values | Description |
 |---|---|---|
 | `WiringDuctSize` | `W40x40` (40 wide, 40 high with its lid), `W40x60` (40 wide, 60 high with its lid) | A slotted wiring duct's size (mm) |
-| `CylinderLook` | `Standard` (A housing Bore + 14 mm square, its rod), `Slide` (A rodless linear drive: a profile 45 x 45, its slide 105 long on top), `Compact` (A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0) | How a Cylinder looks |
+| `CylinderLook` | `Standard` (A housing Bore + 14 mm square, its rod), `Slide` (A rodless linear drive: a profile 45 x 45, its slide 105 long on top), `Compact` (A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0), `RotaryLinear` (Only the rod of a rotary-linear unit, d 12, 278 long, its end 70 mm out at Travel 0: its housing the Swivel's Look RotaryLinear) | How a Cylinder looks |
+| `SwivelLook` | `Standard` (A column, its drive at the top, an arm), `RotaryLinear` (A rotary-linear unit's housing 69 x 69 x 193 up from frame_a, its fixing plate, its stroke's magnetic switches, its turn's inductive sensors and the flag they sense) | How a Swivel looks |
 | `GripperLook` | `Standard` (A box for its body, a slide and a finger for each jaw), `Parallel` (A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger) | How a Gripper looks |
 | `RfidLook` | `Box` (A box 24 x 40 x 40 behind its face), `M18` (A cylindrical head M18 x 1, 63.5 long behind its face, two hex nuts on it, its plug M8 at its back) | How an Rfid head looks |
 | `ProximityLook` | `Cylinder` (A cylinder 18 mm across, 60 long), `LaserOnPost` (A laser sensor 4 mm across, 17 long, through the top of a post 12 mm across), `Reflex` (A diffuse reflective sensor in a housing 20 x 31.3 x 11 mm, its window side at the face) | How a Proximity sensor looks |
@@ -6017,7 +6018,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Plate` | Real | `0` | mm | A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter) |
 | `TExtend` | Real | `0.5` | s | Time to run out |
 | `TRetract` | Real | `0.5` | s | Time to run in |
-| `Look` | CylinderLook | `CylinderLook.Standard` |  | How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle |
+| `Look` | CylinderLook | `CylinderLook.Standard` |  | How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle; or only a rotary-linear unit's rod (RotaryLinear), frame_b at its end |
 | `Length` | Real | `400` | mm | Look Slide: its profile's length with its two end caps, 25 each; Look Compact: its body's length |
 | `SlideAt` | Real | `79.1` | mm | Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap) |
 | `SwitchAt[:]` | Real | `zeros(0)` | mm | Look Slide: its magnetic switches, in the slot of its -y face, each so far from frame_a along x (its plug's end towards frame_a) |
@@ -6056,6 +6057,7 @@ See the examples [Pick and place by a step chain](../examples/stations-in-3d.md#
 | `Reach` | Real | `200` | mm | The arm's length: its axis to frame_b |
 | `Height` | Real | `400` | mm | The arm above frame_a |
 | `TTurn` | Real | `1` | s | Time to turn, either way |
+| `Look` | SwivelLook | `SwivelLook.Standard` |  | How it looks: a column and its arm; or a rotary-linear unit (RotaryLinear) up from frame_a on its axis, with Height and Reach 0 frame_b where its rod (a Cylinder, Look RotaryLinear) comes out |
 | `Show3D` | Boolean | `true` |  | Drawn in the 3D view; off: hidden there (a station's CAD look shows it already, or there is nothing in it to see), all else the same |
 
 **Variables**

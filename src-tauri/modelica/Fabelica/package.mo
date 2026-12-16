@@ -7257,7 +7257,9 @@ of the modeller. Increase nPorts to add an additional port.
 
     type WiringDuctSize = enumeration(W40x40 "40 wide, 40 high with its lid", W40x60 "40 wide, 60 high with its lid") "A slotted wiring duct's size (mm)";
 
-    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0") "How a Cylinder looks";
+    type CylinderLook = enumeration(Standard "A housing Bore + 14 mm square, its rod", Slide "A rodless linear drive: a profile 45 x 45, its slide 105 long on top", Compact "A compact cylinder: its body Bore + 18 mm square with T-slots, Length long, its rod out 6 mm at Travel 0", RotaryLinear "Only the rod of a rotary-linear unit, d 12, 278 long, its end 70 mm out at Travel 0: its housing the Swivel's Look RotaryLinear") "How a Cylinder looks";
+
+    type SwivelLook = enumeration(Standard "A column, its drive at the top, an arm", RotaryLinear "A rotary-linear unit's housing 69 x 69 x 193 up from frame_a, its fixing plate, its stroke's magnetic switches, its turn's inductive sensors and the flag they sense") "How a Swivel looks";
 
     type GripperLook = enumeration(Standard "A box for its body, a slide and a finger for each jaw", Parallel "A parallel gripper: its body behind frame_a, its centring sleeves, each jaw's slide and finger") "How a Gripper looks";
 
@@ -7508,7 +7510,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Plate(unit = "mm") = 0 "A square plate at the rod's end, its edge (0: none): in a material flow the rod's end, with its plate, pushes the workpieces (a pusher, a diverter)";
       parameter Real TExtend(unit = "s") = 0.5 "Time to run out";
       parameter Real TRetract(unit = "s") = 0.5 "Time to run in";
-      parameter CylinderLook Look = CylinderLook.Standard "How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle";
+      parameter CylinderLook Look = CylinderLook.Standard "How it looks: a housing and its rod; or a rodless linear drive (Slide), its profile 45 x 45 along x, its slide on its +z side, the slide's leg along +y, frame_b on the slide's top, in its middle; or only a rotary-linear unit's rod (RotaryLinear), frame_b at its end";
       parameter Real Length(unit = "mm") = 400 "Look Slide: its profile's length with its two end caps, 25 each; Look Compact: its body's length";
       parameter Real SlideAt(unit = "mm") = 79.1 "Look Slide: the slide's middle at Travel 0, from frame_a along x (79.1: against its end cap)";
       parameter Real SwitchAt[:](each unit = "mm") = zeros(0) "Look Slide: its magnetic switches, in the slot of its -y face, each so far from frame_a along x (its plug's end towards frame_a)";
@@ -7525,7 +7527,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real RodOut(unit = "mm") = 15 "Rod out of the housing, in";
       Modelica.Mechanics.MultiBody.Joints.Prismatic slide(useAxisFlange = true, n = {1, 0, 0}) "The rod's guide";
       Modelica.Mechanics.Translational.Sources.Position drive(exact = false, f_crit = 50) "Holds the rod at Travel";
-      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
+      Modelica.Mechanics.MultiBody.Parts.FixedTranslation tip(r = if Look == CylinderLook.Slide then {SlideAt/1000, 0, 0.046} elseif Look == CylinderLook.Compact then {(Length + 6)/1000, 0, 0} elseif Look == CylinderLook.RotaryLinear then {0.07, 0, 0} else {(Housing + RodOut)/1000, 0, 0}, animation = false) "To the rod's end (Look Slide: the slide's top)";
     equation
       der(Travel) = if Extend and Travel < Stroke then Stroke/max(TExtend, 0.01) elseif not Extend and Travel > 0 then -Stroke/max(TRetract, 0.01) else 0;
       drive.s_ref = Travel/1000;
@@ -7544,6 +7546,7 @@ of the modeller. Increase nPorts to add an additional port.
       parameter Real Reach(unit = "mm") = 200 "The arm's length: its axis to frame_b";
       parameter Real Height(unit = "mm") = 400 "The arm above frame_a";
       parameter Real TTurn(unit = "s") = 1 "Time to turn, either way";
+      parameter SwivelLook Look = SwivelLook.Standard "How it looks: a column and its arm; or a rotary-linear unit (RotaryLinear) up from frame_a on its axis, with Height and Reach 0 frame_b where its rod (a Cylinder, Look RotaryLinear) comes out";
       Interfaces.BooleanInput Turn "1: turn by Angle, 0: back (its valve's coil)" annotation(Placement(transformation(extent = {{-120, -10}, {-100, 10}})));
       Interfaces.BooleanOutput IsTurned "End switch: turned by Angle" annotation(Placement(transformation(extent = {{100, 20}, {120, 40}})));
       Interfaces.BooleanOutput IsHome "End switch: back" annotation(Placement(transformation(extent = {{100, -40}, {120, -20}})));
