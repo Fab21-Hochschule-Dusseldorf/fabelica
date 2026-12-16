@@ -57,14 +57,19 @@ models come from. It ships no files of other simulation or automation products.
   other tools.
 - **Machines in 3D**: Modelica's MultiBody parts and the library's Handling assemblies (conveyors,
   cylinders, swivels, grippers, linear axes, rotary tables) drawn in a 3D view as the run moves
-  them, in looks of OpenSCAD (bundled) or from CAD files. A part is picked, moved and sized in the
-  view, its start checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
+  them, in looks of OpenSCAD (bundled; fabelica evaluates the files itself and exports a part as an
+  exact STEP or STL solid) or from CAD files. A part is picked, moved and sized in the view, its start
+  checked before a run; a run plays back and exports as an MP4 video or a glTF scene.
 - **Material flow**: workpieces as rigid bodies (Rapier) beside the model, cubes or classes of
   their own (a bottle with its look and its content): sources with random arrivals, belts, light
   barriers that tell kinds and contents apart, stations with processing times and failures, fillers
-  the model fills, cylinders that push them off, bins. The model sees and steers them as a PLC
-  would; a run's statistics give throughput, lead time, work in progress, each station's busy,
-  blocked, starved and down shares, from a warm-up on and over replications with 95 % intervals.
+  the model fills, cylinders that push them off, bins; rotary indexing tables with star wheels, guide
+  rings and lead-ins, grippers that carry workpieces and set a cap on a bottle, proximity sensors,
+  cameras and RFID heads, fixtures of an OpenSCAD or STL file's shape. The model sees and steers them
+  as a PLC would; a run's statistics give throughput, lead time, work in progress, each station's
+  busy, blocked, starved and down shares, from a warm-up on and over replications with 95 % intervals,
+  and how deep the physics let a workpiece into a part. The example *B1Station* is the Fab21 model
+  factory's bottling station, its parts the library's (*Fabelica › Handling › Fab21*).
 - **Process equipment assemblies (MTP)**: a diagram with the library's MTP blocks (services, procedures,
   parameters, indicators after VDI/VDE/NAMUR 2658) is a PEA; its MTP is exported for a process
   orchestration layer. Its logic runs on a PLC (Structured Text or PLCopen XML with the PEA's frame), or
@@ -134,9 +139,9 @@ fabelica is young, and so is its Modelica engine. Know this before you depend on
   the computer has none) and MicroPython, once: it needs the Internet then.
 - **The first compile after a start** reads the libraries and takes some seconds; the toolbar says
   what the start is doing.
-- **Material flow is young.** Workpieces are boxes or standing cylinders to the physics (any look);
-  the parts stand where they were at a run's start, only a cylinder's rod moves the workpieces;
-  no gripping or assembly yet, no bulk material.
+- **Material flow is young.** Workpieces are boxes or standing cylinders to the physics (any look),
+  their edges rounded; the drives are kinematic (they go where the model says, whatever their load);
+  no bulk material.
 - **Libraries from GitHub** are taken from public repositories only.
 - **Exported code** is not verified or certified, and not made for safety functions.
 - **MTP** covers services, their parameters and indicators, not yet the active elements (valves, drives,
