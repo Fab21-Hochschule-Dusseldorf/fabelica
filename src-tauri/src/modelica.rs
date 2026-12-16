@@ -73,7 +73,7 @@ pub const FABELICA_LIB: &str = include_str!("../modelica/Fabelica/package.mo");
 
 /// The bundled library's files beside its package.mo (`modelica://Fabelica/Resources/…`): the looks
 /// of its Handling parts, and the palette its symbols' colors are roles of (ISA-101, #24).
-pub const FABELICA_RESOURCES: [(&str, &str); 27] = [
+pub const FABELICA_RESOURCES: [(&str, &str); 28] = [
     ("Resources/Palette/isa101.json", include_str!("../modelica/Fabelica/Resources/Palette/isa101.json")),
     ("Resources/Handling/Conveyor.scad", include_str!("../modelica/Fabelica/Resources/Handling/Conveyor.scad")),
     ("Resources/Handling/Profile.scad", include_str!("../modelica/Fabelica/Resources/Handling/Profile.scad")),
@@ -101,6 +101,7 @@ pub const FABELICA_RESOURCES: [(&str, &str); 27] = [
     ("Resources/Handling/Camera.scad", include_str!("../modelica/Fabelica/Resources/Handling/Camera.scad")),
     ("Resources/Handling/Rfid.scad", include_str!("../modelica/Fabelica/Resources/Handling/Rfid.scad")),
     ("Resources/Handling/Cap.scad", include_str!("../modelica/Fabelica/Resources/Handling/Cap.scad")),
+    ("Resources/Handling/Fab21Cap.scad", include_str!("../modelica/Fabelica/Resources/Handling/Fab21Cap.scad")),
 ];
 
 /// The bundled library's files, package.mo first, by their paths in its folder.
@@ -110,7 +111,7 @@ pub fn fabelica_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// The Fabelica library's examples, examples/*.mo, in the order they came (the tests index them so;
 /// a new one goes at the end). Their themes and titles: [example_index].
-pub const EXAMPLES: [(&str, &str); 68] = [
+pub const EXAMPLES: [(&str, &str); 69] = [
     ("TankWithPlc", include_str!("../../examples/TankWithPlc.mo")),
     ("ProductCooler", include_str!("../../examples/ProductCooler.mo")),
     ("TankTransfer", include_str!("../../examples/TankTransfer.mo")),
@@ -179,6 +180,7 @@ pub const EXAMPLES: [(&str, &str); 68] = [
     ("StarWheelEntry", include_str!("../../examples/StarWheelEntry.mo")),
     ("FillingTurntable", include_str!("../../examples/FillingTurntable.mo")),
     ("CappingTurntable", include_str!("../../examples/CappingTurntable.mo")),
+    ("B1Station", include_str!("../../examples/B1Station.mo")),
 ];
 
 /// The files an example needs beside it, (example, file, text) each, written to the folder it
@@ -186,7 +188,7 @@ pub const EXAMPLES: [(&str, &str); 68] = [
 /// project's settings (a learned controller's training task), its MCU blocks' descriptions and
 /// programs (a program in a folder of its own: the other .py files of its folder go onto the chip),
 /// its superstate's class (a class of the diagram's folder).
-pub const EXAMPLE_FILES: [(&str, &str, &str); 25] = [
+pub const EXAMPLE_FILES: [(&str, &str, &str); 41] = [
     ("SortingLine", "chute.stl", include_str!("../../examples/chute.stl")),
     ("LevelControlAnalogFilter", "LevelFilter.asc", include_str!("../../examples/LevelFilter.asc")),
     ("InvertedPendulum", "fabelica.json", include_str!("../../examples/fabelica.json")),
@@ -212,6 +214,22 @@ pub const EXAMPLE_FILES: [(&str, &str, &str); 25] = [
     ("PicoOpenDrain", "opendrain/main.py", include_str!("../../examples/opendrain/main.py")),
     ("PicoLatency", "LatencyPico.mcu.json", include_str!("../../examples/LatencyPico.mcu.json")),
     ("PicoLatency", "latency/main.py", include_str!("../../examples/latency/main.py")),
+    ("B1Station", "B1.mo", include_str!("../../examples/B1.mo")),
+    ("B1Station", "Resources/camera.scad", include_str!("../../examples/Resources/camera.scad")),
+    ("B1Station", "Resources/filling.scad", include_str!("../../examples/Resources/filling.scad")),
+    ("B1Station", "Resources/guides_rest.scad", include_str!("../../examples/Resources/guides_rest.scad")),
+    ("B1Station", "Resources/openscad/conveyors/bottle_stopper.scad", include_str!("../../examples/Resources/openscad/conveyors/bottle_stopper.scad")),
+    ("B1Station", "Resources/openscad/conveyors/measured.scad", include_str!("../../examples/Resources/openscad/conveyors/measured.scad")),
+    ("B1Station", "Resources/openscad/plates/base_plate.scad", include_str!("../../examples/Resources/openscad/plates/base_plate.scad")),
+    ("B1Station", "Resources/openscad/plates/corner_brackets.scad", include_str!("../../examples/Resources/openscad/plates/corner_brackets.scad")),
+    ("B1Station", "Resources/openscad/plates/fixing_plate_90x30.scad", include_str!("../../examples/Resources/openscad/plates/fixing_plate_90x30.scad")),
+    ("B1Station", "Resources/openscad/plates/mounting_plate.scad", include_str!("../../examples/Resources/openscad/plates/mounting_plate.scad")),
+    ("B1Station", "Resources/openscad/profiles/measured.scad", include_str!("../../examples/Resources/openscad/profiles/measured.scad")),
+    ("B1Station", "Resources/openscad/profiles/measured_sections.scad", include_str!("../../examples/Resources/openscad/profiles/measured_sections.scad")),
+    ("B1Station", "Resources/openscad/rotary_table/bottle_guide.scad", include_str!("../../examples/Resources/openscad/rotary_table/bottle_guide.scad")),
+    ("B1Station", "Resources/openscad/rotary_table/star_wheels.scad", include_str!("../../examples/Resources/openscad/rotary_table/star_wheels.scad")),
+    ("B1Station", "Resources/plate.scad", include_str!("../../examples/Resources/plate.scad")),
+    ("B1Station", "Resources/station_parts.scad", include_str!("../../examples/Resources/station_parts.scad")),
 ];
 
 /// Example `name`'s entry in the manual (docs/examples/): its theme's page, its name as the anchor.

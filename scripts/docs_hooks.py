@@ -3,6 +3,8 @@
 The examples' pages (docs/examples/) link each example's file to download, `TankWithPlc.mo`: the one in
 examples/ (outside docs/, where the app takes it from), served as examples/TankWithPlc.mo; an APC file
 there (`ApcTank.apc`), a measured test (`LevelFlowRig-flow-steps.csv`) and a look (`InvertedPendulum.scad`) too.
+An example of a package and a folder of its own files besides (ZIPS: B1Station, its package B1 and its
+Resources/) as one archive, examples/B1Station.zip.
 
 scripts/docs-video.py makes the videos in build/videos/ (not in git: 20 MB, and made again whenever a
 tutorial changes). A page shows one with `<video>` from `../videos/<name>.mp4`; after the build this
@@ -11,13 +13,17 @@ copies build/videos/<name>.mp4 into the site, and its subtitles (.srt) as WebVTT
 `mkdocs gh-deploy` refuses to publish a page whose video is missing (an empty player); a plain
 build or `mkdocs serve` only says so, so the pages can be checked without the videos (CI).
 """
+import io
 import pathlib
 import re
 import shutil
+import zipfile
 
 from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import File
 
+# (an example with files of its own beside it: what goes into its archive, examples/<name>.zip)
+ZIPS = {"B1Station": ("B1Station.mo", "B1.mo", "Resources")}
 SHOWN = re.compile(r'src="(?:\.\./)*videos/([\w-]+)\.mp4"')
 state = {"command": "build", "wanted": set()}
 
@@ -33,6 +39,14 @@ def on_files(files, config, **_):
     # (an MCU block's program, in a folder of its own: dimmer/main.py)
     for py in sorted(ex.glob("*/main.py")):
         files.append(File.generated(config, f"examples/{py.parent.name}/{py.name}", abs_src_path=str(py)))
+    for name, parts in ZIPS.items():
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for part in parts:
+                for f in sorted([ex / part] if (ex / part).is_file() else (ex / part).rglob("*")):
+                    if f.is_file():
+                        z.write(f, f"{name}/{f.relative_to(ex)}")
+        files.append(File.generated(config, f"examples/{name}.zip", content=buf.getvalue()))
     return files
 
 

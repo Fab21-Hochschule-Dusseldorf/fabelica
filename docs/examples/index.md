@@ -109,6 +109,7 @@ Handling parts in a station, watched in the 3D view.
 - [**Bottles from a belt off the wheel's axis: a lead-in**](stations-in-3d.md#starwheelentry) (`StarWheelEntry`): Fab21 bottles in a channel on a belt that runs past a star wheel 100 mm off its axis; a lead-in pushes each over into the pocket waiting, the wheel turns them on over a dead plate inside a guide ring.
 - [**A filling turntable: fill, inspect, tag, reject**](stations-in-3d.md#fillingturntable) (`FillingTurntable`): bottles filled in their star wheel pockets, a proximity sensor, a camera and RFID heads, the bad ones pushed off the outfeed by a cylinder.
 - [**A capping turntable: a gripper sets caps on the bottles**](stations-in-3d.md#cappingturntable) (`CappingTurntable`): the filling turntable with a capper, a gripper on a swivel arm taking caps from a magazine and setting them on the bottles, which then ride with their caps as one.
+- [**The bottling station B1 of the model factory**](stations-in-3d.md#b1station) (`B1Station`): the Fab21 model factory's bottling station B1, put together from the library's Handling parts as its CAD data has them; bottles filled, capped, screwed and inspected at the stations of a rotary indexing table.
 
 ## Process equipment assemblies
 

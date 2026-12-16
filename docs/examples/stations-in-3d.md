@@ -113,3 +113,19 @@ Stations of the library's [Handling](../reference/library.md#handling) parts: co
 **What you should see.** In 90 s the source lets 23 bottles go and the magazine 15 caps; 9 good bottles, each with its cap, reach the end, and the 2 bad ones that got that far are pushed off; none falls. The camera sees every bottle at the standing table full and closed.
 
 [Download CappingTurntable.mo](CappingTurntable.mo){ download="CappingTurntable.mo" }
+
+## The bottling station B1 of the model factory {#b1station}
+
+![The bottling station B1 in the 3D view during a run, seen from the front between its posts: the tank and its valves over the filling unit on the left, the capping unit's gripper setting a cap in the middle, the rotary-linear unit with its cap gripper on the right, the rotary indexing table with its star wheel, guide ring and bottles below them, the belts in front.](../img/examples/B1Station.png)
+
+**The plant.** The bottling station B1 of the Fab21 model factory of Hochschule Düsseldorf, put together from the library's [Handling](../reference/library.md#handling) parts with the parameters its CAD data has: the frame of slot profiles with its fasteners, the belts, the rotary indexing table with its star wheel, guide ring and lead-in, the laser and reflex sensors, the RFID heads, the rotary-linear unit (a Swivel and a Cylinder, Look RotaryLinear) with its cap gripper (Gripper, Look Cap), the holder under the table (Look Parallel), the filling unit's linear drive (Cylinder, Look Slide), the tank with its fittings, the wiring ducts. The bottles are `Fabelica.Handling.Fab21Bottle`, their caps `Fabelica.Handling.Fab21Cap`. What only B1 has is in its package B1 (`B1.mo`, its OpenSCAD files in `Resources/`): the inspector camera, the station's own plates, brackets and enclosures, the filling unit's parts. The guides are a Fixture of an OpenSCAD file, which fabelica reads itself and gives the physics as native shapes. Physics and look know the same places: each part stands, and each station works, where the CAD has it.
+
+**How it runs.** The table stops twice a turn. At its entry stop a bottle comes off the front belt into the pocket there (`bg4`). At its outlet stop its pockets stand under the stations: the filler fills the bottle under its hose, the capping unit takes a cap from its magazine and sets it on the next bottle (a linear drive, a hoist and a gripper of the library, standing in: the cap station is not part of B1), the holder under the table grips the bottle at the screwer while the rotary-linear unit lowers its gripper onto the cap and turns it, and the camera checks the bottle at the quality check; the bottle in the outlet pocket leaves onto the front belt, a bad one onto the reject profile.
+
+**Try it.** Run it with the 3D view open; the station's look takes a few seconds to be made. Plot `table.Turned`, `filler.Content` and `screwHoist.Travel`, and watch the filler, the capping unit and the screwer at the outlet stop. Right-click the star wheel in the 3D view and choose **Export as STEP…**: its OpenSCAD file as an exact solid.
+
+**What you should see.** In 120 s the source lets 30 bottles go and the magazine 15 caps; the station is slower, so the bottles queue on the infeed. The filler fills 16, 14 get their caps, and the first 8 leave capped onto the front belt, some 67 s after they were let go; none falls, none spills.
+
+The HSD logo on the inspector camera (in `Resources/camera.scad`) is a mark of Hochschule Düsseldorf and not under fabelica's licence.
+
+[Download B1Station.zip](B1Station.zip){ download="B1Station.zip" }: the model, [B1Station.mo](B1Station.mo){ download="B1Station.mo" }, its package B1 and its OpenSCAD files in Resources/, which the model needs beside it.
